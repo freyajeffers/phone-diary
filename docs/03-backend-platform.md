@@ -1,6 +1,10 @@
 # Backend platform: placement, config, deployment, SLOs
 
-> Part of the Phone Diary specification. Index: [README](../README.md) · §13.1, §13.15, §13.16, §13.17, §13.20
+> Part of the Phone Diary specification. Index: [README](../README.md) · §13, §13.1, §13.15, §13.16, §13.17, §13.20
+
+## 13. Backend and parent portal — implementation specification
+
+Section 12 defines what the backend must do. This section defines how it is built, what its tables and routes are, how a policy travels from an editor form to an offline Android device, what the parent sees on each screen, and what evidence proves each of those things works.
 
 ### 13.1 Platform architecture
 
