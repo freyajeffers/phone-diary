@@ -1,0 +1,63 @@
+# Android / Gradle
+.gradle/
+build/
+app/build/
+*.apk
+*.aab
+*.ap_
+*.dex
+local.properties
+captures/
+.cxx/
+
+# Android Studio / IntelliJ
+.idea/
+*.iml
+*.hprof
+
+# Kotlin
+.kotlin/
+
+# Signing material — never commit
+*.jks
+*.keystore
+*.p12
+keystore.properties
+signing.properties
+
+# Secrets and environment
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Node / portal
+node_modules/
+.next/
+out/
+dist/
+.turbo/
+*.log
+
+# Python / ops
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Supabase local state
+supabase/.branches/
+supabase/.temp/
+
+# Databases and exports
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+exports/
+
+# OS
+.DS_Store
+Thumbs.db
