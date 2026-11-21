@@ -1,0 +1,570 @@
+# Security, privacy, and data integrity
+
+> Part of the Phone Diary specification. Index: [README](../README.md) · §6, §12.8, §17, §18
+
+## 6. Security, privacy, and safety requirements
+
+1. Threat-model parent account takeover, malicious enrolled device, lost phone, replayed command, stale policy, backend insider, compromised push transport, and abusive parent access.
+2. Use short-lived access tokens, refresh-token rotation, device-bound keys, signed policy envelopes, nonce/replay protection, and server-side authorization on every family/device boundary.
+3. Encrypt local databases and sensitive exports; encrypt transport; use private object storage; avoid secrets in logs, notifications, analytics, crash reports, or URLs.
+4. Default to no message body, no precise location, no sensor stream, and no media upload.
+5. Request one informed, category-based consent during first launch or from Settings for: app usage, notification metadata, location, sensor snapshots, screenshot, audio, video, and cloud export. Do not force a fresh app-level prompt for every request while consent is valid.
+6. During onboarding, after the user enables a category and reads its disclosure, launch the matching native Android request or special-access Settings page. Keep Android runtime permissions and system-mediated confirmations separate from app consent; request them only when the corresponding module is enabled and explain failures.
+7. Display a permission dashboard showing exactly what is enabled, what is collected, retention, and where it is stored, with independent revocation controls and consent timestamps.
+8. Retention defaults: short local raw-event window, longer aggregated summaries, explicit media expiry, configurable family deletion. Deletion must be verifiable and audited without retaining deleted content.
+9. Parent access to sensitive data requires an explicit reason/action and appears in the audit log visible to the family owner.
+10. Do not use third-party analytics or advertising SDKs in the initial product.
+11. COPPA/CCPA child-privacy, local recording laws, Android platform rules, and family/employee monitoring rules require legal review before distribution. Product copy must not promise exhaustive monitoring.
+
+### 12.8 Security and abuse-case expansion
+
+#### Threat cases and controls
+
+| Threat | Control | Verification |
+|---|---|---|
+| Stolen parent session | short-lived tokens, rotation, re-auth, device/session revoke | token replay/rotation tests |
+| Malicious enrolled device | device-bound keys, family audience, quotas, revocation | forged device and cross-family tests |
+| Replayed pause/bonus command | unique command id, nonce, monotonic revision, expiry | duplicate/reordered command tests |
+| Stale policy | max-age, last-known-good, visible stale state | offline/clock/expiry tests |
+| Backend tenant escape | server authorization + RLS + query tests | two-family isolation suite |
+| Push interception | push contains wake-up only; signed fetch | inspect push payload and forged policy tests |
+| Lost phone | revoke device, token invalidation, local lock option | revocation end-to-end |
+| Abusive parent access | role scope, sensitive-access audit, optional child-visible notice | access-log tests |
+| Export URL leak | short-lived signed URL, no sensitive query strings | URL expiry/referrer tests |
+| Database theft | SQLCipher/Keystore, encrypted export keys | wrong-key and offline-disk tests |
+| Event flooding | device quotas, batch limits, server rate limits | load/rate tests |
+| Consent confusion | category disclosures, exact state dashboard, versioned consent | UI and state-machine tests |
+| Media request abuse | expiry, consent check, visible request, Android confirmation | request cancellation/denial tests |
+| Insider access | least privilege, break-glass approval, redacted logs | operator role tests |
+
+#### Privacy classification
+
+- **Class A — operational:** app version, policy revision, health heartbeat, permission state. Short/medium retention.
+- **Class B — usage:** package name, durations, schedules, enforcement decisions. Medium retention, aggregated by default.
+- **Class C — contextual:** location, sensors, network totals, notification metadata. Opt-in, short raw retention, field-level redaction.
+- **Class D — content/media:** notification body, screenshots, audio, video, exports. Off by default, encrypted, shortest retention, explicit access audit.
+
+The backend schema, API authorization, UI, retention worker, and export code must all use the same classification. A classification written only in documentation is not a control.
+
+#### Consent lifecycle
+
+Consent records are append-only history plus a current effective projection. A consent grant contains disclosure version, categories, purposes, retention, destination, and timestamp. Revocation immediately disables collection/upload for that category locally; queued records are either deleted or retained only when the user explicitly chooses local retention. Material changes—new purpose, new destination, broader fields, materially longer retention—require a new consent version. A normal remote action does not require a new app-level prompt when valid consent remains active, but the request still checks current category state and native platform state.
+
+## 17. Immutable data plane
+
+The goal is not "clients are discouraged from writing." It is: **no path exists by which a client, a stolen token, or a future careless function can alter history, identity, or audit records** — and any attempt fails loudly.
+
+### 17.1 Who could tamper, and what stops each
+
+| Actor | Capability | Control |
+|---|---|---|
+| Client with the `anon` key | none; `anon` has no table grants and no execute except enrollment | grant floor (§17.2) |
+| Signed-in parent/device with a valid JWT | can call granted RPCs | RPC validation + scope re-derivation + column guards |
+| Stolen JWT | same as above until expiry | short expiry, revocation, `current_device_id()` null after revoke |
+| Compromised portal | holds a session, not a database credential | portal has no write grants; it calls RPCs |
+| Compromised Edge Function | holds `service_role` | function bodies are minimal and reviewed; write surface is the function list |
+| Careless future function | could `update devices set family_id = ...` | column guard rejects every non-whitelisted column |
+| Migration author error | could add a table without its revoke | default privileges + CI enumeration test (§17.10) |
+| Operator with SQL access | can do anything | break-glass only, audited; stated honestly in §17.11 |
+
+### 17.2 Grant floor
+
+```sql
+-- 1. Nothing in public is writable by API roles
+revoke all on all tables    in schema public from anon, authenticated;
+revoke all on all sequences in schema public from anon, authenticated;
+revoke all on all functions in schema public from anon, authenticated;
+
+-- 2. Views are read-only, and read as the caller
+revoke all on all tables in schema public from anon, authenticated;
+
+-- 3. Future objects: revoke by default, then grant deliberately
+alter default privileges for role app_owner in schema public
+  revoke all on tables from anon, authenticated;
+alter default privileges for role app_owner in schema public
+  revoke all on sequences from anon, authenticated;
+alter default privileges for role app_owner in schema public
+  revoke all on functions from anon, authenticated;
+
+-- 4. Rebuild the allowed surface explicitly
+grant select on public.v_family_overview, public.v_device_health,
+                public.v_usage_daily, public.v_policy_current,
+                public.v_policy_history, public.v_audit_recent,
+                public.v_consent_current, public.v_commands_pending
+  to authenticated;
+
+grant execute on function public.rpc_sync_v1(jsonb, text) to authenticated;
+-- … one grant per RPC, never a blanket grant
+grant execute on function public.rpc_enroll_device_v1(text, text, text, text, text) to anon;
+```
+
+`TRUNCATE`, `TRIGGER`, `REFERENCES`, and `MAINTAIN` (Postgres 17) are included in `all` and are therefore revoked too. A grant of `SELECT` alone cannot be escalated into a write through a view: a view is only auto-updatable when it is a simple projection **and** the caller holds the underlying `INSERT`/`UPDATE` privilege, which it no longer does.
+
+### 17.3 RLS posture
+
+RLS is enabled on every tenant table and **no permissive write policy exists anywhere**. Reads are served by `security_invoker` views; writes are served by `security definer` functions.
+
+```sql
+alter table public.devices enable row level security;
+
+create policy devices_read on public.devices
+  for select to authenticated
+  using (public.is_family_member(family_id));
+
+-- deliberately absent: any insert/update/delete/ALL policy
+```
+
+Consequences to state plainly:
+
+- The table owner (`app_owner`) bypasses RLS by design. That is why definer functions work and why migrations must run as a role that is not `app_owner`.
+- `anon` and `authenticated` never own a table, sequence, function, or view.
+- Do **not** use `force row level security` here: it would also apply to the definer functions' owner and break every write.
+- A read policy grants nothing that the grant floor has not already granted; both must be present for access.
+
+### 17.4 Column guards: updates cannot change identity
+
+Even a compromised or careless function can only change the columns it names. A per-table guard rejects every other column.
+
+```sql
+create or replace function public.guard_update()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_allowed text[] := string_to_array(coalesce(tg_argv[0], ''), ',');
+  v_before jsonb := to_jsonb(OLD) - v_allowed;
+  v_after  jsonb := to_jsonb(NEW) - v_allowed;
+begin
+  if v_before <> v_after then
+    raise exception using
+      errcode = 'PT403',
+      message = 'IMMUTABLE_COLUMNS';
+  end if;
+  return NEW;
+end;
+$$;
+
+create trigger devices_guard before update on public.devices
+  for each row execute function public.guard_update(
+    'nickname,policy_state,last_seen_at,last_policy_revision,app_version,os_version,model,enrollment_state,revoked_at,revoked_by'
+  );
+
+create trigger policies_guard before update on public.policies
+  for each row execute function public.guard_update('current_revision,status,updated_at');
+
+create trigger command_guard before update on public.commands
+  for each row execute function public.guard_update('state,applied_at,rejection_code');
+
+create trigger deletion_guard before update on public.deletion_jobs
+  for each row execute function public.guard_update('state,counts,completed_at');
+
+create trigger export_guard before update on public.exports
+  for each row execute function public.guard_update('state,object_key,size_bytes,sha256,expires_at,completed_at,error_code');
+```
+
+Immutable by construction: `family_id`, `device_id`, `user_id`, `created_at`, `event_id`, `body`, `signature`, `body_sha256`, `kind`, `nonce`, `issued_by`, `payload`, and every hash column. A rename cannot move a device between families; a policy revision cannot be edited after signing.
+
+### 17.5 Append-only tables
+
+```sql
+create or replace function public.deny_write()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+begin
+  raise exception using
+    errcode = 'PT403',
+    message = 'APPEND_ONLY',
+    detail  = tg_table_name || '.' || tg_op;
+end;
+$$;
+
+-- never edited, never deleted
+create trigger audit_append_only before update or delete on public.audit_log
+  for each row execute function public.deny_write();
+
+-- never edited; deletion is a separate, authorized operation (see below)
+create trigger events_no_edit before update on public.device_events
+  for each row execute function public.deny_write();
+
+create trigger policy_rev_no_edit before update on public.policy_revisions
+  for each row execute function public.deny_write();
+
+create trigger consent_no_edit before update on public.permission_consents
+  for each row execute function public.deny_write();
+
+create trigger policy_ack_no_edit before update on public.policy_acknowledgements
+  for each row execute function public.deny_write();
+```
+
+Correction path for a wrong event: insert a compensating event. Correction path for consent: insert a new row with `enabled = false`. Nothing is edited, so there is no silent rewrite.
+
+#### Deletion is not editing
+
+Append-only forbids rewriting a row. It does not forbid removing one, or the product could never honour a retention promise or a deletion request.
+
+| Operation | Who may | Control |
+|---|---|---|
+| `INSERT` | `security definer` functions only | no client grant; validated per function |
+| `UPDATE` | never on log tables | `deny_write()` trigger |
+| `DELETE` | `app_owner` only, from retention and deletion jobs | clients hold no `DELETE` grant; each run records counts in `audit_log` |
+| `TRUNCATE` | nobody in application roles | revoked in the grant floor |
+
+So the log is immutable in content and bounded in time: a row is written once, read many times, and eventually deleted in whole by a job that reports how many it removed. Nothing is ever rewritten in place, which is what makes the hash chain verifiable.
+
+Exceptions that must stay mutable, and why:
+
+- `device_events.retention_expires_at` is not updated — retention deletes whole rows instead of rewriting them.
+- `daily_summaries` and `usage_buckets` are derived state and may be recomputed; they carry `aggregation_version` so a recomputation is visibly a new version, not a quiet overwrite.
+- `audit_log` is never deleted, including on family deletion; it records the deletion itself with counts only, no content.
+
+### 17.6 Tamper evidence
+
+Immutability triggers stop the application; hashes make a database-level rewrite detectable.
+
+```sql
+create table public.family_chain (
+  family_id uuid primary key references public.families(id) on delete restrict,
+  seq bigint not null default 0,
+  head_hash text not null
+);
+
+create or replace function public.append_audit(
+  p_family uuid, p_actor_type text, p_actor uuid, p_action text,
+  p_target_type text, p_target uuid, p_detail jsonb default '{}'::jsonb
+)
+returns text
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare v_prev text; v_seq bigint; v_hash text; v_payload text;
+begin
+  select head_hash, seq into v_prev, v_seq
+  from public.family_chain where family_id = p_family for update;
+
+  if v_prev is null then
+    v_prev := repeat('0', 64);
+    v_seq := 0;
+    insert into public.family_chain (family_id, seq, head_hash)
+    values (p_family, 0, v_prev);
+  end if;
+
+  v_payload := v_prev || '|' || p_action || '|' || coalesce(p_actor::text, '')
+            || '|' || coalesce(p_target::text, '') || '|' || p_detail::text
+            || '|' || now()::text;
+  v_hash := encode(extensions.digest(v_payload, 'sha256'), 'hex');
+
+  insert into public.audit_log (
+    id, family_id, actor_type, actor_id, action, target_type, target_id,
+    detail, prev_hash, entry_hash
+  ) values (
+    gen_random_uuid(), p_family, p_actor_type, p_actor, p_action, p_target_type, p_target,
+    p_detail, v_prev, v_hash
+  );
+
+  update public.family_chain set seq = v_seq + 1, head_hash = v_hash where family_id = p_family;
+  return v_hash;
+end;
+$$;
+```
+
+Verification is a function, not a manual claim:
+
+```sql
+create or replace function public.verify_audit_chain(p_family uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare r record; v_prev text := repeat('0',64); v_expect text; v_bad int := 0; v_n int := 0;
+begin
+  for r in
+    select * from public.audit_log where family_id = p_family order by created_at, id
+  loop
+    v_expect := encode(extensions.digest(
+      v_prev || '|' || r.action || '|' || coalesce(r.actor_id::text,'')
+      || '|' || coalesce(r.target_id::text,'') || '|' || r.detail::text
+      || '|' || r.created_at::text, 'sha256'), 'hex');
+    if r.prev_hash <> v_prev or r.entry_hash <> v_expect then
+      v_bad := v_bad + 1;
+    end if;
+    v_prev := r.entry_hash;
+    v_n := v_n + 1;
+  end loop;
+  return jsonb_build_object('entries', v_n, 'broken', v_bad);
+end;
+$$;
+```
+
+The same pattern applies per device stream: `device_events.prev_hash` and `entry_hash` chained over `event_id`, so a deleted or altered event breaks verification for that device.
+
+```sql
+create or replace function public.chain_events()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $$
+declare v_prev text;
+begin
+  select entry_hash into v_prev
+  from public.device_events
+  where device_id = NEW.device_id
+  order by recorded_at desc, event_id desc
+  limit 1;
+
+  v_prev := coalesce(v_prev, repeat('0', 64));
+  NEW.prev_hash  := v_prev;
+  NEW.entry_hash := encode(extensions.digest(
+    v_prev || '|' || NEW.event_id::text || '|' || NEW.payload::text, 'sha256'), 'hex');
+  return NEW;
+end;
+$$;
+
+create trigger events_chain before insert on public.device_events
+  for each row execute function public.chain_events();
+```
+
+The columns are `not null` without a default; a `BEFORE INSERT` trigger runs before constraint checking, so the chain function satisfies them. Per-device concurrency is safe because the client sends one envelope at a time (§16.6) and a batch is a single statement. `audit_log` is written only by `append_audit`; no granted path inserts into it directly.
+
+Run `verify_audit_chain` in the nightly job and alert on `broken > 0`. A break means someone bypassed the application.
+
+### 17.7 Function hardening
+
+Every RPC obeys all of these; a review checklist item, not a convention.
+
+1. `security definer`, owned by `app_owner`, `set search_path = public, pg_temp`.
+2. No `execute format(...)` with any caller-supplied value. No dynamic SQL at all.
+3. Arguments typed (`uuid`, `int`, `timestamptz`); never `text` parsed into SQL.
+4. Scope re-derived from `auth.uid()`; `family_id`/`device_id` arguments are hints that are verified, never trusted.
+5. `raise_app()` for failure; never `raise notice` for a control-flow decision.
+6. No `SECURITY INVOKER` bypass by calling a view that writes; views are read-only.
+7. No `COPY`, no `dblink`, no `lo_import`, no file access.
+8. `revoke execute from public` on creation, then grant to one role.
+9. Never returns another family's identifiers, even in an error message.
+10. Reviewed together with its pgTAP test in the same pull request.
+
+### 17.8 Storage immutability
+
+- No `INSERT`/`UPDATE`/`DELETE` policy on `storage.objects` for `anon` or `authenticated`.
+- Uploads happen only through a URL issued by an RPC, scoped to one object key, one content type, one size, and a 15-minute expiry.
+- Object keys are content-addressed (`<family>/<sha256>`), so a different payload cannot overwrite an existing artifact — it produces a different key.
+- A completed artifact records `sha256` and `size_bytes`; the server computes or verifies the hash, never trusts the client's claim alone.
+- Deletion is a server job driven by a `deletion_jobs` row, not a client call.
+- `assets` (portal CSS/JS) is the only public bucket and is write-restricted to the deploy pipeline.
+
+### 17.9 Operator access
+
+- No human uses `postgres` or `service_role` interactively against production.
+- Break-glass: a named role, time-boxed credential, reason recorded in `audit_log`, and a second approver for anything touching content tables.
+- Every break-glass session produces an audit entry before it starts, not after.
+- Reads through the dashboard are treated as audited administration, not as product usage.
+
+### 17.10 Verification suite
+
+| Test | Assertion |
+|---|---|
+| enumerate grants | no `INSERT`/`UPDATE`/`DELETE`/`TRUNCATE`/`REFERENCES`/`TRIGGER` on any `public` table for `anon` or `authenticated` |
+| direct write attempt per table | `42501 insufficient_privilege` for every tenant table |
+| direct write through a view | fails; views are read-only for API roles |
+| `anon` execute surface | only `rpc_enroll_device_v1` |
+| immutable column update | `PT403 IMMUTABLE_COLUMNS` when a function changes `family_id` |
+| append-only table update | `PT403 APPEND_ONLY` on `audit_log`, `device_events`, `policy_revisions` |
+| delete attempt | `42501` for clients; deletion only via `deletion_jobs` |
+| audit chain | `verify_audit_chain` returns `broken = 0` after a normal flow |
+| tamper simulation | manual `update audit_log set action = 'x'` as owner is blocked by the trigger; if triggers are dropped, `verify_audit_chain` reports the break |
+| HTTP probe | `PATCH /rest/v1/devices?id=eq.<id>` with a valid user JWT returns 401/403 |
+| storage probe | `POST /storage/v1/object/media/...` with a user JWT returns 403 |
+| migration guard | CI fails if a new table lacks its revoke |
+
+### 17.11 What this does not prevent
+
+Stated explicitly so nobody mistakes this for a stronger guarantee than it is:
+
+- **The database owner can change anything.** A superuser can disable triggers, drop the chain, and rewrite rows. Detection then depends on off-site backups and on the chain verification recorded in an external system.
+- **Supabase platform staff** have infrastructure-level access; this design does not defend against the platform operator.
+- **Key compromise** — a leaked `service_role` key bypasses RLS by design. Rotation, scoping to functions, and never shipping it to a client are the controls, not immutability.
+- **Backup tampering** is out of scope; backups are encrypted at rest and their checksums recorded at creation.
+- **Legal compulsion** against the operator is a policy question, not a technical control.
+
+The honest claim is: *the application cannot rewrite its own history, and a rewrite that bypasses the application is detectable.* That is a narrower and more defensible guarantee than "the data can never be changed."
+
+## 18. Device-side data integrity
+
+Server immutability is worthless if the phone can be edited into reporting whatever it likes. This section covers the other half: the device is treated as an **untrusted claimant**, and every local control is designed so tampering either fails or becomes visible.
+
+### 18.1 Threat model on the device
+
+| Actor | Capability | Realistic control |
+|---|---|---|
+| Curious child, non-rooted | change system time, force-stop, disable permissions, revoke admin | server-side time, permission reconciliation, fail-closed enforcement |
+| Child with developer options + ADB | `pm clear`, backup/restore, uninstall | `allowBackup=false`, no debuggable release, re-enrollment required |
+| Rooted device | read/modify app-private files, hook the process | SQLCipher + MAC + hash chain detect it; Play Integrity flags it; server high-water marks reject rollback |
+| Modified APK / repackaged build | bypass local checks | server verifies device signature and attestation; modified build cannot sign |
+| Malware with root | inject events, suppress blocking | attestation signal, server anomaly detection, parent alert |
+| Cloned device (backup restored to new hardware) | reuse a device identity | identity bound to a hardware Keystore key; clone lacks the key |
+
+Stated plainly: a fully rooted device with process instrumentation can defeat local checks. The design goal is that it cannot do so **silently** and cannot make the server accept a forged history.
+
+### 18.2 Principle: local state is a claim
+
+- Enforcement input the server signs: **policy** (§13.7). The device verifies, never invents.
+- Everything the device reports — usage totals, events, acks — is a **claim** subject to server validation and plausibility checks (§18.9).
+- Local counters may be edited; therefore the **authoritative high-water marks live on the server** and are immutable.
+- No local value is ever trusted because it is stored in app-private storage.
+
+### 18.3 Local storage integrity
+
+| Control | Effect |
+|---|---|
+| SQLCipher with a Keystore-wrapped 256-bit key | database is unreadable and unwritable without the key |
+| SQLCipher page HMAC (default) | a flipped byte makes the DB fail to open rather than return altered rows |
+| Per-row MAC over critical columns | detects row-level substitution even if pages are re-assembled |
+| Local hash chain over the event queue | mirrors the server chain; a deleted or edited queued event breaks it |
+| Integrity check at startup | verify chain head + row MACs before enforcement begins |
+
+```text
+app start
+  -> open SQLCipher with Keystore key
+  -> verify event-queue chain and row MACs
+  -> verify stored policy signature and revision
+  -> if any check fails: enter DEGRADED (§18.7), never "allow all"
+```
+
+Critical columns carrying a row MAC: usage intervals (`package`, `start`, `end`), policy cache (`revision`, `body_hash`), pending commands (`id`, `state`), local consent projection (`category`, `enabled`).
+
+### 18.4 Hardware-backed anchors
+
+> **Partly superseded by §19.3.** The product ships on F-Droid and sideloaded APKs, so Play Integrity is unavailable. **Key Attestation is the primary mechanism.** References to Play Integrity below apply only to optional Play-enabled builds.
+
+- Device identity is an **Android Keystore EC key** generated at enrollment, non-exportable, hardware-backed where available (StrongBox preferred, TEE fallback, software only if neither exists — and then flagged).
+- Enrollment sends a **key attestation** certificate chain; the server verifies the chain and records the security level in `device_attestations`.
+- Every sync envelope is signed with that key; the server verifies before parsing the body. A repackaged APK cannot sign as the enrolled device.
+- The key is invalidated by lock-screen changes where the platform allows it (`setUserAuthenticationRequired` is not used here, because a background sync cannot prompt — instead the key is bound to the app's UID and hardware, and its loss forces re-enrollment).
+
+```sql
+create table public.device_attestations (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  kind text not null check (kind in ('key_attestation','play_integrity','boot_state')),
+  security_level text check (security_level in ('strongbox','tee','software','unknown')),
+  verdict jsonb not null default '{}'::jsonb,   -- redacted: no raw token, no PII
+  app_version text,
+  observed_at timestamptz not null default now()
+);
+create index on device_attestations (device_id, observed_at desc);
+```
+
+Attestation verdicts are recorded, not trusted blindly. A `software` security level is a signal that the device cannot meaningfully attest; the parent sees that on the device card.
+
+### 18.5 Request signing and replay defense
+
+Every `rpc_sync_v1` call carries:
+
+```json
+{
+  "device_signature": "base64(ECDSA over canonical envelope)",
+  "key_id": "device-key-fingerprint",
+  "seq": 1042,
+  "integrity_token": "optional Play Integrity token"
+}
+```
+
+The function verifies, before any write:
+
+1. `key_id` matches the enrolled device's fingerprint;
+2. the signature covers the canonical envelope (§14.8 canonicalization rules, applied to the envelope);
+3. `seq` is strictly greater than `devices.last_sync_seq` — a lower value is a replay or a rollback, rejected with `PT409`;
+4. the envelope's `cycle_id` has not been seen (idempotency table);
+5. if `integrity_token` is present, it is forwarded to the `verify-integrity` Edge Function and its verdict recorded — **never** used as the sole gate.
+
+High-water marks the server keeps and never decreases: `last_sync_seq`, `last_policy_revision`, `last_ack_revision`, `max_event_observed_at`, `max_usage_date`. These are the anti-rollback anchor, because device storage can always be restored to an older copy.
+
+### 18.6 Time integrity
+
+Wall-clock changes are the cheapest attack on a screen-time budget.
+
+- Budget consumption uses **monotonic elapsed time** within a boot (`SystemClock.elapsedRealtime()`), not wall clock.
+- Each boot increments a boot counter persisted in Keystore-wrapped storage and reported on sync; a decrease fails plausibility.
+- Daily boundaries use **server time** where available; offline, the device uses its best estimate and marks affected buckets `estimated`.
+- A jump between wall clock and monotonic time beyond a threshold emits a `TIME_ANOMALY` event and flags the day's usage as untrusted.
+- The server rejects `observed_at` more than five minutes in the future and more than thirty days in the past (§14.7).
+
+### 18.7 Fail-closed behaviour
+
+| Failure | Behaviour |
+|---|---|
+| Local DB fails MAC/chain verification | wipe derived state, re-sync policy, remain **degraded**: existing rules still apply, new time is not granted |
+| No valid signed policy available | apply the last known-good policy; if none, restrict to allowlist (phone, emergency, settings, launcher) |
+| Policy expired beyond max age | same as above; show "policy needs sync" |
+| Device key missing/invalidated | stop sync, require re-enrollment, keep enforcing last policy |
+| Attestation failed | continue enforcing, flag device, notify parent |
+| Clock anomaly detected | mark day untrusted, keep enforcing on monotonic time |
+
+There is no branch in which an integrity failure results in *less* restriction. That property is the point.
+
+### 18.8 Backup, ADB, and clone defense
+
+```xml
+<application
+    android:allowBackup="false"
+    android:fullBackupContent="false"
+    android:dataExtractionRules="@xml/data_extraction_rules"
+    android:debuggable="false"
+    android:usesCleartextTraffic="false">
+```
+
+- `dataExtractionRules` excludes the database, Keystore-wrapped blobs, and preferences from cloud and device-transfer backup.
+- Release builds are not debuggable; `run-as` reads nothing of value.
+- A restored backup on different hardware lacks the Keystore key → enrollment fails → re-enrollment required, and the old device row is revoked.
+- `adb shell pm clear` wipes local state; the server sees the device stop syncing, marks it stale, and the device must re-enroll to resume.
+- Uninstall/reinstall creates a new anonymous identity; the old device row is revoked when the parent re-enrolls.
+
+### 18.9 Server-side plausibility checks
+
+Cheap checks that catch fabricated data without accusing honest devices:
+
+| Check | Flag |
+|---|---|
+| usage seconds exceed wall-clock window | impossible usage |
+| events per day far above the device's baseline | burst anomaly |
+| sync gap followed by back-dated events | backfill pattern |
+| `seq` or revision lower than high-water mark | rollback attempt |
+| usage for a package not in the installed set the device reported | inconsistency |
+| daily total exceeds 24 h | impossible |
+| repeated attestation failures | untrusted device |
+
+Flags do not silently change enforcement. They raise an `alerts` row, appear on the device card, and are auditable.
+
+### 18.10 What device-side control cannot achieve
+
+- A rooted device with Frida/Xposed can patch the running process; local blocking becomes advisory on that device.
+- A determined attacker can suppress events; the server then sees gaps, not truth.
+- Play Integrity has quotas and can be bypassed on some emulators and older devices; it is a signal, not a guarantee.
+- Keystore-backed keys resist extraction but not a compromised OS that signs on the attacker's behalf.
+- Therefore: **enforcement that matters must be re-validated server-side**, and the parent must be able to see when a device is reporting implausibly or is unattested.
+
+### 18.11 Verification matrix
+
+| Check | Method |
+|---|---|
+| DB edited with `sqlite3` offline | SQLCipher fails to open; app enters degraded mode |
+| One byte flipped in DB file | page HMAC failure, not silent data change |
+| Row copied between devices | row MAC mismatch |
+| Event deleted from queue | local chain verification fails |
+| Envelope replayed | `PT409` on `seq` |
+| Envelope signed with wrong key | rejected before parsing |
+| Clock moved forward 3 h | budget unaffected; `TIME_ANOMALY` recorded |
+| Device rebooted repeatedly | boot counter increments; rollback detected |
+| Backup restored to second phone | enrollment fails; re-enrollment required |
+| Modified APK installed over the app | signature mismatch prevents install; new package cannot sign envelopes |
+| Attestation failure | device flagged, enforcement unchanged |
+| DB deleted entirely | degraded mode with last policy, not unrestricted |

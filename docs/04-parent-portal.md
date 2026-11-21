@@ -1,0 +1,205 @@
+# Parent portal
+
+> Part of the Phone Diary specification. Index: [README](../README.md) · §12.7, §13.10, §13.11
+
+### 12.7 Parent web dashboard specification
+
+> This subsection lists the dashboard at plan level. Screen-by-screen behavior, routing, component inventory, state model, accessibility, auth/step-up flows, and portal testing are specified in **§13.10–§13.11 and §13.18**.
+
+#### Screens
+
+1. **Sign in / recovery:** authentication, device/session list, recovery warnings.
+2. **Family overview:** devices, policy states, stale/offline banners, current pause/focus state.
+3. **Device detail:** usage summary, health, permission dashboard, consent categories, recent audit events.
+4. **Policy editor:** apps/categories, budgets, schedules, exceptions, domain rules, conflict preview.
+5. **Requests:** bonus time, media/request queue, expiry, reason, approval/deny with audit explanation.
+6. **Reports:** daily/weekly usage, completeness, trends, policy changes, no false precision.
+7. **Data controls:** retention, export, revoke, delete, consent documentation.
+8. **Family administration:** adults, roles, invites, ownership transfer, recovery.
+
+#### Dashboard invariants
+
+- Every chart has a time window, timezone, source, completeness, and last sync time.
+- Aggregated data never displays `0` when the source is unavailable; it displays unavailable/stale.
+- A policy edit shows the resulting schedule and effective time before publish.
+- Destructive actions require re-authentication and explicit confirmation.
+- Raw sensitive content is hidden by default and access is auditable.
+- A revoked or stale device is visually distinct from a device with no usage.
+- The dashboard never claims a device is online merely because it was online at enrollment.
+
+### 13.10 Parent portal specification
+
+#### Stack
+
+**The portal is a self-hosted server-rendered app.** Next.js in standalone mode, or Hono with server-rendered JSX, runs as a `systemd` service behind the existing reverse proxy and Cloudflare tunnel, with its own session cookie. Supabase provides identity and data; it does not serve HTML.
+
+Rationale: free-tier Edge Functions cannot serve HTML without a paid custom domain and are explicitly not intended for frontend hosting; a page that renders slowly would also collide with the 2 s CPU budget. A host process has no such ceiling, and it can run the portal while every data operation stays in Edge Functions and RLS.
+
+| Layer | Choice | Constraint |
+|---|---|---|
+| Runtime | Node 22 LTS (Next standalone) or Bun (Hono) | pinned version, one image |
+| Rendering | SSR, streaming where useful | no client-side data fetching for primary content |
+| Interactivity | progressive enhancement | JS ≤ 60 KB gzipped per page |
+| Charts | server-rendered SVG plus a data table | no chart library shipped to the client |
+| Styling | prebuilt CSS with design tokens | no runtime CSS-in-JS |
+| Data access | Postgres through the session pooler with the caller's JWT | RLS applies |
+| Sessions | `HttpOnly` cookie backed by a server session record | no tokens in JavaScript |
+| Assets | host-served with immutable hashes | cached at the edge |
+
+Hard requirements:
+
+1. Runs behind TLS with HSTS and never listens on a public interface directly.
+2. Every page renders with the caller's JWT; the portal never uses `service_role`.
+3. Session cookie is `HttpOnly`, `Secure`, `SameSite=Lax`, rotated on privilege change.
+4. Pagination, filtering, and date ranges are query-string driven GETs; mutations are POST with redirect-after-post.
+5. Navigation, policy editing, and deletion work with JavaScript disabled.
+6. No third-party scripts. CSP is `default-src 'self'`.
+7. Mutations call the same RPCs the API uses; the portal never writes a tenant table directly.
+
+#### Portal structure
+
+```text
+portal/
+├── index.ts                # Hono app, middleware order, route table
+├── middleware/
+│   ├── session.ts          # cookie parse, JWT verify, refresh, redirect
+│   ├── csrf.ts             # token issue and verify
+│   ├── security.ts         # CSP, HSTS, referrer policy, frame-ancestors
+│   └── errors.ts           # HTML error pages with request id
+├── routes/
+│   ├── auth.ts
+│   ├── overview.ts
+│   ├── device.ts
+│   ├── policy.ts
+│   ├── requests.ts
+│   ├── reports.ts
+│   ├── people.ts
+│   ├── data.ts
+│   └── audit.ts
+├── views/
+│   ├── layout.ts
+│   ├── components/
+│   └── pages/
+├── assets/
+│   ├── portal.css
+│   └── portal.js           # ≤60 KB gzipped, enhancement only
+└── lib/
+    ├── db.ts               # pooled client per request
+    ├── queries.ts          # family-scoped queries, RLS-dependent
+    └── format.ts           # Intl date and number formatting
+```
+
+#### Rendering and caching rules
+
+- Documents render per request; response is `Cache-Control: no-store`.
+- Static assets carry content hashes and long cache lifetimes; the asset manifest deploys atomically with the function.
+- A page needing more than three queries is a design defect — precompute in Postgres or a materialized view.
+- Long lists paginate server-side with a cursor in the query string.
+- A partial failure renders a per-section error state, not a 500 for the whole route.
+- Redirects after POST prevent duplicate submissions on refresh.
+
+#### Failure modes specific to a self-hosted portal
+
+| Failure | Symptom | Mitigation |
+|---|---|---|
+| Reverse proxy misconfigured | 502 or cookie not set | config test in CI, health endpoint, explicit `Domain`/`Path` |
+| Process restart | brief 502s | systemd restart policy plus a readiness gate |
+| Event-loop blocking | slow pages under load | bounded queries, no sync crypto, no large JSON serialization |
+| Upstream timeout | request hangs | proxy timeouts shorter than the app's own query budgets |
+| Cookie misconfigured | login loop | `Secure` cookie, explicit domain, verified on the public hostname |
+| Asset 404 after deploy | unstyled page | hashed manifest deployed with the function |
+
+#### Client-side JavaScript budget
+
+The enhancement bundle is capped, and the cap is tested in CI:
+
+| Concern | Budget |
+|---|---|
+| Total JS per page | ≤ 60 KB gzipped |
+| Blocking scripts | 0 (`type="module"`, `defer`) |
+| Third-party requests | 0 |
+| Layout shift from enhancement | 0 (no JS-dependent layout) |
+| Charts | server SVG; no chart library shipped |
+
+If a feature cannot fit the budget, it is server-rendered or dropped — not added as a framework.
+
+#### Route map
+
+| Route | Purpose | Auth | Step-up |
+|---|---|---|---|
+| `/sign-in` | OIDC sign-in | none | no |
+| `/mfa` | second factor | partial session | no |
+| `/invite/[token]` | accept invite | authenticated matching email | owner invite: yes |
+| `/onboarding` | create family, name device | user | no |
+| `/f/[familyId]` | overview | member | no |
+| `/f/[familyId]/devices/[deviceId]` | device detail | member | no |
+| `/f/[familyId]/devices/[deviceId]/policy` | policy editor | owner/parent | no |
+| `/f/[familyId]/devices/[deviceId]/diary` | events and snapshots | member, category-gated | sensitive read: yes |
+| `/f/[familyId]/requests` | bonus/media requests | owner/parent | approval of media: yes |
+| `/f/[familyId]/reports` | usage reports | member | no |
+| `/f/[familyId]/people` | members and invites | owner/parent | invite: no, remove: yes |
+| `/f/[familyId]/settings/data` | retention, export, deletion | owner | yes |
+| `/f/[familyId]/audit` | audit log | member (scoped) | sensitive: yes |
+| `/account/security` | sessions, MFA, recovery | user | no |
+
+Unauthorized family ids return a generic not-found page, not a permission error that confirms existence.
+
+#### Screen specifications
+
+**Overview.** Device cards showing nickname, model, policy state (`active`, `stale`, `revoked`, `never synced`), last check-in relative time with absolute time on hover/focus, today's usage with completeness label, active pause/focus state, and pending requests. Empty state explains enrollment. A stale device shows a distinct banner with the age of the last sync and a "why this matters" link rather than a red alarm.
+
+**Device detail.** Tabs: Overview, Usage, Policy, Permissions, Diary, Audit. The Permissions tab mirrors the device's consent records: category, state, disclosure version, granted timestamp, native state, and what data stops flowing if revoked. It must not offer a control that implies the parent can grant a native permission remotely.
+
+**Policy editor.** Sections: Apps and categories, Daily budgets, Schedules, Focus and bedtime, Exceptions, Domains (feature-flagged). Behaviors:
+
+- load current published revision and any draft;
+- mark dirty state and guard navigation;
+- validate on blur and on submit, with field-level errors from the API `issues` array;
+- show a conflict panel that names both rules and the resolution;
+- show an effect preview for the next seven days: which apps are blocked when, remaining budget per day;
+- publish requires `If-Match` with the current revision; a `412` offers reload-and-merge rather than silently overwriting;
+- after publish, show revision number, publisher, and the device ack state separately — publication is not application.
+
+**Requests.** Bonus-time and data requests as cards with requester, reason, expiry, and current state. Approve/deny writes an audit entry with a reason code. Media approvals require step-up and display exactly what will be captured and for how long. An expired request is visually distinct and cannot be approved.
+
+**Reports.** Date range presets (today, 7 days, 30 days, custom ≤ 92 days), device filter, per-day stacked bars by category, top-apps table, completeness badges, and a "data source" footnote. Charts need a table equivalent and must not be the only representation of the data.
+
+**People.** Members with role, status, last active, and actions permitted by the matrix. Invites show pending/expired with resend and revoke. Removing a member requires confirmation that names the consequence.
+
+**Data settings.** Retention controls limited to what the plan permits, export with scope checkboxes and format choice, deletion with typed confirmation and a receipt link. Deletion explains device-offline behavior and backup lag; it must not claim immediate erasure everywhere.
+
+**Audit.** Filterable by action and actor, showing timestamp, actor label, action, target, and request id. Sensitive reads appear here. Entries never include content payloads.
+
+#### Component inventory
+
+`AppShell`, `FamilySwitcher`, `DeviceCard`, `PolicyStateBadge`, `StaleBanner`, `CompletenessBadge`, `UsageBarChart`, `UsageTable`, `BudgetEditor`, `ScheduleEditor`, `TimeWindowPicker`, `ConflictPanel`, `EffectPreview`, `PublishDialog`, `PermissionRow`, `ConsentBadge`, `RequestCard`, `ExpiryCountdown`, `AuditTable`, `EmptyState`, `ErrorState`, `ConfirmDestructive`, `StepUpDialog`, `ExportProgress`, `DeletionReceipt`.
+
+Each interactive component needs: accessible name, role, keyboard operation, focus-visible style, disabled explanation, and a loading state.
+
+#### State model per screen
+
+Every data screen renders one of: `loading`, `ready`, `empty`, `partial`, `stale`, `error`, `forbidden`. A partial response (some devices unreachable) must render per-device state rather than failing the page. Errors show the request id and a retry action, never a raw exception.
+
+#### Accessibility and responsiveness
+
+- WCAG 2.2 AA: contrast, focus order, target size, no keyboard traps, visible focus.
+- Full keyboard operability for the policy editor, including time pickers and conflict navigation.
+- Charts: `role="img"` with a text summary plus a linked data table.
+- Respect `prefers-reduced-motion`; no animation required to understand state.
+- Breakpoints: 360 px single column, 768 px two column, 1280 px with persistent navigation.
+- Text zoom to 200% without clipped controls; no fixed-height rows containing text.
+- Localized dates, times, and numbers via `Intl` with the family timezone, never the browser's implicit zone for policy times.
+
+### 13.11 Portal authentication and session security
+
+- OIDC authorization code with PKCE; no implicit flow.
+- Session stored in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie issued by the portal function; no token in `localStorage` and no session state in client JavaScript.
+- CSRF protection for mutations via double-submit token or strict `SameSite` plus origin checks.
+- MFA required for owners and parents before any sensitive action; step-up issues a short-lived claim recorded in the audit log.
+- Refresh-token rotation with reuse detection: a replayed refresh token revokes the session family and alerts the account owner.
+- Idle timeout (configurable, default 30 minutes) and absolute session lifetime (default 12 hours) for the portal.
+- Sign-out revokes server-side, not just the cookie.
+- Invite acceptance requires the authenticated email to match the invite email exactly.
+- Recovery uses verified email plus MFA reset policy; recovery events are audited and shown in the session list.
+- CSP with no `unsafe-inline` in production, `frame-ancestors 'none'`, HSTS, and `Referrer-Policy: no-referrer`.
+- Sign-in and step-up are rate limited per account and per IP hash.

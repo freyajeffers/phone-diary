@@ -1,0 +1,99 @@
+# Release engineering: F-Droid, signing, gates
+
+> Part of the Phone Diary specification. Index: [README](../README.md) · §20
+
+## 20. F-Droid release engineering
+
+Distribution is our own signed repository plus direct APK. Both already have working infrastructure on this host; the plan reuses it rather than inventing a channel.
+
+### 20.1 Channels
+
+| Channel | Mechanism | Update path |
+|---|---|---|
+| F-Droid client | `https://fdroid.freyajeffers.rocks/repo` (existing repo, index signed by `keystore.p12`) | client auto-updates |
+| Direct APK | download from the portal or the repo URL | in-app check of the signed index, install via `PackageInstaller` with user confirmation |
+
+Existing infrastructure to extend, not replace:
+
+```text
+/home/freya/Projects/fdroid-repo-public/
+├── config.yml                 # sdk_path, keystore, repo settings
+├── keystore.p12               # repo signing key  (mode 0600 — verify)
+├── metadata/                  # per-app YAML: com.jeffers.<app>.yml
+├── repo/                      # APKs + signed index-v2
+└── tmp/
+fdroid-watcher.service         # hard-links new APKs into repo/
+fdroid-repo.service            # serves /repo only, 127.0.0.1:8788
+```
+
+The new app needs one metadata file and an APK drop; the watcher and index update already run.
+
+### 20.2 Build flavors
+
+| Flavor | Google Play Services | Push | Distribution |
+|---|---|---|---|
+| `foss` (default) | none | polling only; optional UnifiedPush/ntfy | F-Droid + direct APK |
+| `gms` (optional) | FCM | push wake-ups | not publicly distributed |
+
+The default build must contain **no GMS classes at all** — not a disabled flag, no stub. If a class is missing, the app degrades to polling, which §19.2 already requires to be behaviourally identical.
+
+UnifiedPush is the F-Droid-compatible push option: the device registers with whichever distributor the user has installed, and we send through that endpoint. Treat it as an accelerator with the same "never load-bearing" rule as FCM.
+
+### 20.3 Reproducible builds
+
+Not strictly required by F-Droid when we sign our own builds, but it is the only way a third party can verify that the APK matches the source — which matters for a product that asks to be trusted with a child's device.
+
+Requirements:
+
+- pin Gradle wrapper, AGP, Kotlin, Compose BOM, and KSP in `libs.versions.toml`;
+- no build timestamps or absolute paths embedded in resources or BuildConfig;
+- release `versionName` must be a constant from the version catalog, not a git hash (the PantryCraft debug-only commit suffix must not leak into release builds);
+- deterministic serialization: no `HashMap` iteration in generated resources;
+- D8/R8 given identical inputs produce identical output — verify, do not assume;
+- build twice in clean containers and compare SHA-256 of the APK; publish the hash next to the download.
+
+### 20.4 Signing and key custody
+
+- One release key, recorded fingerprint, stored offline in two copies plus the repo key.
+- APK Signature Scheme v2/v3; no v1-only builds.
+- Losing the key means every user must uninstall — which destroys local enforcement history and forces re-enrollment. Key custody is therefore a release gate, not an ops detail.
+- The repo key (`keystore.p12`) signs the index and is separate from the app key. Losing the repo key forces every user to remove and re-add the repository.
+
+### 20.5 Versioning
+
+`versionCode` = `YYYYMMDDNN` (date + daily counter), strictly increasing, never reused. `versionName` = semantic `major.minor.patch`. A rollback is a *higher* versionCode built from a previous tag, never a lower one.
+
+### 20.6 Metadata and anti-features
+
+```yaml
+# metadata/com.jeffers.<app>.yml
+Categories: [System, Security]
+License: <chosen licence>
+Summary: <one line>
+Description: <what it does, what it does not do>
+RepoType: git
+Repo: <repository url>
+Builds: <versionName/versionCode>
+AntiFeatures: []            # default build: no tracking, no non-free dep, no non-free network
+```
+
+If the `gms` flavor ever ships publicly it must declare `NonFreeDep` and `NonFreeNet`. Keeping it undistributed avoids that entirely.
+
+### 20.7 Release gate
+
+1. clean-checkout build of the `foss` flavor;
+2. ktlint, lint, detekt, unit tests, migration tests;
+3. byte-identical rebuild check (hash comparison);
+4. APK scan for GMS classes, analytics SDKs, and secrets;
+5. versionCode monotonicity check against the published index;
+6. `fdroid update` succeeds and the index signature verifies;
+7. changelog entry and mapping file archived;
+8. install the built APK on the API 31 and API 37 devices and complete one enrollment.
+
+### 20.8 What not to do
+
+- Do not publish a build whose versionCode was generated from a timestamp that can collide.
+- Do not ship a `gms` flavor to the public repo "temporarily".
+- Do not reuse the repo key as the app key.
+- Do not rely on the F-Droid client being installed — direct-APK users must still get working updates.
+- Do not claim reproducible builds until the two-build hash comparison is in CI.

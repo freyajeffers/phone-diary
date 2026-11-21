@@ -1,0 +1,316 @@
+# Android client and sync protocol
+
+> Part of the Phone Diary specification. Index: [README](../README.md) · §12.3, §15, §16
+
+### 12.3 Android application specification
+
+#### Module structure
+
+Recommended initial modules:
+
+```text
+android-app/
+├── app/                         # application, manifest, navigation, DI root
+├── core/model/                  # serializable domain models and enums
+├── core/crypto/                 # Keystore, signatures, key rotation, redaction
+├── core/database/               # Room entities, DAOs, migrations, encrypted factory
+├── core/network/                # HTTP client, auth, retry, pinning decision
+├── core/permissions/            # consent state + native/special-access probes
+├── feature/onboarding/          # disclosures, consent, permission flow
+├── feature/enrollment/          # QR/deep link and device registration
+├── feature/policy/              # policy cache, evaluator, conflicts, publication
+├── feature/enforcement/         # block surface, pause, focus, bonus time
+├── feature/usage/               # UsageStats ingestion and aggregation
+├── feature/diary/               # event producers, snapshots, retention
+├── feature/requests/            # visible request queue and status
+├── feature/settings/            # permission dashboard and data controls
+└── benchmark/                   # startup, policy, database, and battery benchmarks
+```
+
+Use clear ownership boundaries. A feature may call a domain repository, but UI code does not write Room directly, permission probes do not decide policy, and network DTOs do not become database entities without an explicit mapper.
+
+#### Android components
+
+- `PhoneDiaryApplication`: initializes logging/redaction, encrypted database, dependency graph, and low-memory cleanup.
+- `MainActivity`: onboarding, parent/device mode, navigation, and lifecycle-aware state collection.
+- `PolicyStatusNotification`: persistent status notification only when a feature requires it; channel importance is chosen once and documented.
+- `UsageObservationCoordinator`: reads UsageStats on a bounded schedule and converts observations to intervals.
+- `PolicyEvaluator`: pure deterministic evaluator; no Android framework dependency in its core.
+- `PolicyEnforcementService` or approved accessibility component: only the minimum mechanism needed for the selected blocking approach; lifecycle and permission state are checked on every action.
+- `PolicySyncWorker`: fetches signed policy revisions, validates them, stores them transactionally, and acknowledges only after local application.
+- `EventUploadWorker`: batches redacted events, applies size/count limits, retries with backoff, and deletes only acknowledged records subject to retention.
+- `PermissionReconciliationWorker`: periodically rechecks native permission/special-access state and emits changes; it never re-prompts from the background.
+- `BootReceiver`/`UserUnlockedReceiver`: restores safe local state and schedules work; only use Direct Boot for verified requirements.
+- Optional `NotificationListenerService`, `VpnService`, or foreground capture service: each is independently registered, disclosed, and disabled when its consent or native permission is absent.
+
+#### Onboarding permission matrix
+
+| Capability | Android mechanism | App consent category | Onboarding behavior | Failure behavior |
+|---|---|---|---|---|
+| Visible status notifications | `POST_NOTIFICATIONS` on supported API | app status | explain, request natively | app works without notification but health is degraded |
+| App usage summaries | Usage Access Settings | usage | explain scope, open Settings, recheck on return | no usage totals; policy can use manual/local fallback |
+| App blocking | Accessibility service scoped to package blocking (decided) | enforcement | explain exact behavior before Settings | budgets/reporting work; blocking disabled |
+| Notification metadata | `NotificationListenerService` access | notification metadata | explain package/timestamp fields, open Settings | module stays off |
+| Location | fine/coarse runtime permission; background only if justified | location | request only if selected | snapshots mark unavailable |
+| Sensors | normal/special hardware access as applicable | sensors | explain sampled values | unavailable fields; no fake zeros |
+| Domain controls | `VpnService.prepare()` and user approval | domain filtering | disclose VPN, request when selected | domain controls off |
+| Camera | `CAMERA` runtime permission | video/photo | request only when media module selected | media request fails safely |
+| Microphone | `RECORD_AUDIO` runtime permission | audio/video | request only when media module selected | media request fails safely |
+| Screenshot | MediaProjection user consent | screenshot | request at action time if Android requires it | request expires/fails; no capture |
+| Export | Storage Access Framework | cloud/export | system picker on first export or Settings | local encrypted export remains available |
+
+The app must not request special access merely because it exists. It must explain why the selected module needs it, show the data scope, and offer a reduced-functionality path.
+
+#### Local state machine
+
+```text
+LOCAL_ONLY
+  -> ENROLLING
+  -> ENROLLED_NO_POLICY
+  -> POLICY_SYNCING
+  -> POLICY_ACTIVE
+  -> POLICY_STALE
+  -> REVOKED
+  -> LOCAL_ONLY
+```
+
+Transitions are persisted transactionally. `POLICY_STALE` has a maximum age and a configured fallback. A failed sync cannot erase the last known-good policy. `REVOKED` stops uploads and invalidates local remote requests but preserves the user's local data until the documented deletion flow is used.
+
+#### Local database design
+
+Use encrypted Room with migrations and no destructive fallback. Core tables:
+
+- `device_identity`: generated key id, device nickname, family id, enrollment state, last server cursor.
+- `consent_records`: category, disclosure version, enabled, granted timestamp, revoked timestamp, native state, source (`onboarding`/`settings`), legal/policy version.
+- `policy_revisions`: revision id, parent revision, signed envelope, effective interval, applied state, rejection reason, checksum.
+- `app_rules`, `schedule_rules`, `domain_rules`, `bonus_grants`, `pause_commands`.
+- `usage_intervals`: package, start/end, confidence, source, upload state.
+- `usage_buckets`: local day, package/category, seconds, completeness, policy timezone.
+- `event_records`: event envelope, encrypted details where necessary, upload state, retention deadline.
+- `snapshots`: summary fields, source/status fields, consent version, retention deadline.
+- `media_artifacts`: local URI, hash, size, type, request id, upload state, expiry.
+- `sync_cursor`: stream name, server cursor, last success, retry state.
+- `audit_records`: local user-visible security and consent events.
+
+Indexes must support `(device_id, observed_at)`, `(package_name, observed_at)`, upload state, retention deadline, and policy effective time. High-frequency event tables need bounded compaction and a transactionally recorded aggregation watermark.
+
+## 15. Android client integration with Supabase
+
+### 15.1 Client stack
+
+- Kotlin, Compose, `supabase-kt` with the `postgrest` and `auth` modules (version pinned in the catalog, not floated).
+- Room for the offline queue and local policy/evaluator state; Supabase is never the local source of truth for enforcement.
+- Kotlin serialization for DTOs generated from `contracts/`.
+- WorkManager for sync; a foreground service only where Android requires visible work.
+- No `service_role` key, no admin credential, no signing key in the APK.
+
+### 15.2 Two auth modes
+
+| Actor | Supabase auth | Where it is created |
+|---|---|---|
+| Parent | email/password or OAuth + TOTP MFA | portal or app, standard sign-in |
+| Device | anonymous sign-in | `rpc_enroll_device_v1` binds `auth.uid()` to a device row |
+
+Device enrollment sequence:
+
+1. Parent creates an enrollment code in the portal.
+2. Device calls `signInAnonymously()`.
+3. Device calls `rpc_enroll_device_v1(code, publicKey, model, os, appVersion)`.
+4. Function validates the code hash, expiry, and single use; inserts the device with `user_id = auth.uid()`.
+5. Device stores the refresh token in encrypted storage; the session is the device identity.
+
+Consequences to design for:
+
+- Clearing app data or reinstalling loses the session; the device must re-enroll and the old row is revoked.
+- Anonymous sign-ins are rate limited per IP (default 30/hour); a household enrolling several devices at once is fine, a classroom is not.
+- A revoked device keeps a valid JWT until expiry; `current_device_id()` returns null after revocation, so every RPC fails closed.
+
+### 15.3 Sync loop
+
+```text
+foreground/periodic
+  -> refresh session if expiring
+  -> build one envelope: device state, events, usage, policy ack, command acks, media manifest (§16)
+  -> call rpc_sync_v1 once; on 429 back off with jitter and keep the queue
+  -> trim the queue only for items the response explicitly accepted
+  -> verify and apply any returned policy atomically
+  -> execute returned commands locally; acks ride the next envelope
+  -> mark queue items delivered only after a 2xx response
+```
+
+Rules:
+
+- Enforcement never blocks on the network; the queue drains opportunistically.
+- A failed RPC never deletes queued data.
+- `409`/`412` are terminal for that item: log, drop, surface a diagnostic.
+- `429` is retryable with `Retry-After` or exponential backoff.
+- `401` triggers one refresh attempt, then surfaces "signed out" and stops.
+
+### 15.4 RPC call inventory (client side)
+
+| Client action | RPC |
+|---|---|
+| Sync (everything below in one call) | `rpc_sync_v1` |
+| Enroll | `rpc_enroll_device_v1` |
+| Heartbeat | `rpc_heartbeat_v1` |
+| Upload events | `rpc_ingest_events_v1` |
+| Upload usage | `rpc_ingest_usage_v1` |
+| Pull policy | `rpc_fetch_policy_v1` |
+| Ack policy | `rpc_ack_policy_v1` |
+| Pull commands | `rpc_fetch_commands_v1` |
+| Ack command | `rpc_ack_command_v1` |
+
+The client calls nothing else. Parent-only functions are never shipped in the device build's call surface, even though RLS would reject them.
+
+### 15.5 Error mapping
+
+| HTTP/SQLSTATE | Client behavior |
+|---|---|
+| `PT401` | refresh once, else sign out |
+| `PT403` | stop; device likely revoked; show support message |
+| `PT404` | drop item; do not retry |
+| `PT409` | drop item; record diagnostic |
+| `PT410` | drop item; mark expired locally |
+| `PT413` | split batch and retry once |
+| `PT422` | keep local, mark policy rejected, report to portal |
+| `PT429` | backoff; keep queue |
+| network/5xx | retry with capped exponential backoff |
+
+### 15.6 Verification matrix
+
+| Check | Method |
+|---|---|
+| Anonymous sign-in works on a clean install | device test |
+| Enrollment code single-use and expiring | two devices, one code |
+| Revoked device fails closed | revoke mid-session, call each RPC |
+| Policy signature rejected when tampered | modify envelope, expect `PT422` |
+| Queue survives process death | kill process with pending batch |
+| Queue survives reboot | reboot with airplane mode off |
+| 429 backoff respects `Retry-After` | throttled test account |
+| Reinstall requires re-enrollment | clear data, relaunch |
+| No secret in the APK | `strings`/`apkanalyzer` scan |
+
+## 16. Batch upload protocol
+
+Every client-to-server state change travels in **one request per sync cycle**. Separate calls per collection waste radio wakeups, multiply retry complexity, and turn a partial network failure into five half-completed writes.
+
+### 16.1 The sync envelope
+
+Single entry point: `rpc_sync_v1(p_envelope jsonb, p_idempotency_key text)`.
+
+```json
+{
+  "schema_version": 1,
+  "cycle_id": "uuid",
+  "key_id": "device-key-fingerprint",
+  "seq": 1042,
+  "device_signature": "base64(ECDSA over canonical envelope)",
+  "integrity_token": "optional Play Integrity token",
+  "device": {
+    "app_version": "0.1.4",
+    "os_version": "17",
+    "capabilities": {"usage": "granted", "notifications": "denied"},
+    "policy_state": "active"
+  },
+  "events": [ { "event_id": "uuid", "event_type": "...", "observed_at": "...", "payload": {} } ],
+  "usage": [ { "local_date": "2026-11-21", "package_name": "com.x", "foreground_seconds": 1200, "completeness": "complete" } ],
+  "policy_ack": { "revision": 42, "result": "applied", "reason_code": null },
+  "command_acks": [ { "command_id": "uuid", "state": "applied", "rejection_code": null } ],
+  "media_manifest": [ { "request_id": "uuid", "kind": "screenshot", "sha256": "...", "size_bytes": 812345 } ],
+  "cursor": { "policy_revision": 42, "command_cursor": "opaque" }
+}
+```
+
+Response:
+
+```json
+{
+  "events":   { "accepted": 480, "rejected": 20, "reject_detail": [{"index": 7, "code": "SCHEMA_UNSUPPORTED"}] },
+  "usage":    { "accepted": 12, "rejected": 0 },
+  "policy":   { "revision": 43, "envelope": { }, "sha256": "..." },
+  "commands": [ { "command_id": "uuid", "kind": "pause", "payload": {}, "expires_at": "..." } ],
+  "media":    { "upload": [ { "request_id": "uuid", "url": "https://...", "expires_at": "..." } ] },
+  "server_time": "2026-11-21T23:10:00Z"
+}
+```
+
+The response carries everything the device needs for the next cycle: new policy, pending commands, and upload URLs. One round trip per cycle.
+
+### 16.2 Caps and budgets
+
+| Collection | Max items | Max bytes | Reject code when exceeded |
+|---|---:|---:|---|
+| `events` | 500 | 512 KB | `PT413 PAYLOAD_TOO_LARGE` |
+| `usage` | 200 | 64 KB | `PT413` |
+| `command_acks` | 50 | 8 KB | `PT413` |
+| `media_manifest` | 20 | 16 KB | `PT413` |
+| Envelope total | — | 1 MB | `PT413` |
+
+The client builds the envelope to fit. It never sends a partial collection that exceeds a cap; it splits into multiple cycles instead, oldest first.
+
+### 16.3 Server processing
+
+1. Resolve device once via `current_device_id()`; fail closed with `PT403`.
+2. Consume quota once for the whole envelope, not per collection.
+3. Process collections in a fixed order: `policy_ack` → `command_acks` → `usage` → `events` → `media_manifest`.
+4. Each collection is atomic on its own. A failure in one does not roll back another; the response reports per-collection results.
+5. Duplicate `event_id`s are silent no-ops; duplicate `policy_ack` for the same revision is idempotent.
+6. `cycle_id` and `p_idempotency_key` make the whole envelope replay-safe.
+7. The response is recorded against the idempotency key before commit, so a retry returns the same body instead of reprocessing.
+
+Ordering rationale: acknowledgements first so the server state stops reporting a stale policy or a queued command that already landed; then usage, which feeds the next aggregation; then events; then media manifests.
+
+### 16.4 Partial failure semantics
+
+| Situation | Client action |
+|---|---|
+| Entire request fails (network/5xx) | keep everything, retry whole envelope |
+| Envelope rejected `PT413` | split, retry oldest subset |
+| One collection rejects items | drop rejected items, keep accepted ones out of the queue |
+| `policy_ack` rejected `PT412` | fetch policy again, ack the newer revision |
+| `command_ack` rejected `PT410` | mark command expired locally |
+| Media URL issued but upload failed | re-request in the next cycle; do not retry the URL forever |
+
+The device queue is only trimmed for items the server explicitly accepted. "Sent" is not "accepted".
+
+### 16.5 Media batching
+
+Binary payloads do not go in the JSON envelope. The manifest declares them, the response returns per-item upload URLs, and the client uploads sequentially within one cycle:
+
+```text
+cycle N:   envelope(media_manifest[3])  -> response(upload urls[3], expiring)
+           upload 1 -> upload 2 -> upload 3   (sequential, each resumable)
+cycle N+1: envelope(media_confirmed[3]) -> server marks artifacts complete
+```
+
+Rules:
+
+- upload URLs are single-use and expire in 15 minutes;
+- a manifest item is not "complete" until the server has verified size and SHA-256;
+- a failed upload is retried once in the same cycle, then deferred;
+- media never blocks event or usage delivery; it is its own collection in the same envelope.
+
+### 16.6 Coalescing and cadence
+
+| Trigger | Behaviour |
+|---|---|
+| Foreground sync | one envelope immediately, then every 5 minutes while foregrounded |
+| Background WorkManager | one envelope per 15-minute window, network-constrained |
+| Queue reaches 80% of caps | send early, even in background |
+| Policy push received | fetch policy; piggyback any queued acks in the same call |
+| App start | send pending queue before scheduling new work |
+
+One envelope in flight at a time. A second cycle waits for the first to complete or time out, so cycles cannot interleave and reorder acknowledgements.
+
+### 16.7 Verification
+
+| Check | Expected |
+|---|---|
+| 500 events + 200 usage + 5 acks in one call | 200 OK, all collections reported |
+| Envelope over 1 MB | `PT413`, nothing written |
+| Duplicate `cycle_id` | identical response body, no duplicate rows |
+| Event collection fails validation | usage and acks still committed |
+| Policy ack for stale revision | `PT412` on that collection, others succeed |
+| Media manifest with 3 items | 3 URLs, all expiring |
+| Upload interrupted mid-batch | resume/defer without duplicating the artifact |
+| App killed after 200 OK, before queue trim | next cycle re-sends; server dedupes |

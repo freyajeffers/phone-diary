@@ -1,0 +1,71 @@
+# Phone Diary — Family Safety Specification
+
+A privacy-first Android family-safety product: preventive parental controls comparable to Aura, plus the transparent activity diary modelled on the attached MacroDroid package. Supabase is the data plane; a small self-hosted host serves the portal, backups, and attestation.
+
+**Status:** specification only. No application code exists yet. Every statement here is a requirement, a decision, or a task — not a claim that something works.
+
+**Safety boundary:** transparent, permission-scoped monitoring only. No covert capture, no hidden recording, no Android-consent bypass. The app cannot and must not silently record audio/video, read passwords or arbitrary app databases, or defeat device security.
+
+## Locked decisions
+
+| # | Decision | Where |
+|---|---|---|
+| 1 | Distribution: F-Droid + direct APK. No Google Play. | §19, §20 |
+| 2 | Blocking: Accessibility service with a visible block screen. | §19, §12.3 |
+| 3 | Supabase free tier indefinitely (500 MB budget, no automatic backups). | §19.4 |
+| 4 | US–California, children under 13 (COPPA + CCPA/CPRA). | §19.5 |
+| 5 | Child has their own device; enrollment binds the device, not a Google identity. | §19 |
+| 6 | Android floor: `minSdk 31`, `compileSdk`/`targetSdk` 37, JDK 17. | §19.7 |
+| 7 | Attestation verified on the portal host (`POST /attest`), not in SQL. | §19.8 |
+
+## Document map
+
+Section numbers (§) are global and stable across files. A reference like §19.4 resolves through this table.
+
+| File | Sections | Contents |
+|---|---|---|
+| [docs/01-product-and-scope.md](docs/01-product-and-scope.md) | §1–§3, §11 | product definition, verified inputs, scope boundaries, known blockers |
+| [docs/02-architecture-and-data.md](docs/02-architecture-and-data.md) | §4–§5 | target architecture, repository layout, core data model |
+| [docs/03-backend.md](docs/03-backend.md) | §13 | Supabase platform split, schema DDL, RLS, RPC catalog, policy publishing, ingest, jobs, deployment, SLOs |
+| [docs/04-parent-portal.md](docs/04-parent-portal.md) | §12.7, §13.10–§13.11 | dashboard screens, route map, session security |
+| [docs/05-sql-implementation.md](docs/05-sql-implementation.md) | §14 | migration order, grants, error registry, function bodies, pgTAP plan |
+| [docs/06-security-and-integrity.md](docs/06-security-and-integrity.md) | §6, §12.8, §17–§18 | requirements, threat model, immutable data plane, device integrity |
+| [docs/07-android-and-sync.md](docs/07-android-and-sync.md) | §12.3, §15–§16 | app modules, client integration, batch upload protocol |
+| [docs/08-release-engineering.md](docs/08-release-engineering.md) | §20 | F-Droid repository, reproducible builds, signing, release gate |
+| [docs/09-delivery-and-quality.md](docs/09-delivery-and-quality.md) | §7–§10, §12 | phases, work packages, test matrix, backlog, definition of done |
+| [docs/10-decisions.md](docs/10-decisions.md) | §12.15, §13.21, §19 | decision registers and locked decisions |
+
+## Reading order
+
+1. §1–§3 — what the product is and is not.
+2. §19 — the decisions that constrain everything else.
+3. §4–§5, then §13 — how the system is shaped.
+4. §14, §17, §18 — how it is made correct and tamper-evident.
+5. §15–§16 — how a device talks to it.
+6. §7, §9, §12 — what to build, in what order.
+7. §20 — how it ships.
+
+## Open items
+
+| Item | Blocking |
+|---|---|
+| Licence choice | F-Droid metadata (`License:`) |
+| Product name and `applicationId` (`com.jeffers.<name>`) | package identity, repo metadata |
+| AGP version supporting `compileSdk 37` | Phase 2 toolchain pin |
+| COPPA/CCPA legal review | public release |
+
+## Repository layout
+
+```text
+phone-diary/
+├── README.md
+└── docs/            # the specification set
+```
+
+`android-app/`, `server/`, `portal/`, `supabase/`, `contracts/`, and `ops/` are planned (§4) and not yet created.
+
+## Conventions
+
+- `MUST`/`MUST NOT` are requirements; tables of decisions state the choice and the reason.
+- A claim is verified, assumed, or blocked — assume verified only when a section cites a source or a test.
+- Destructive actions (data wipe, key rotation, deletion) name their consequence before the command.
