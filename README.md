@@ -15,8 +15,10 @@ A privacy-first Android family-safety product: preventive parental controls comp
 | 3 | Supabase free tier indefinitely (500 MB budget, no automatic backups). | §19.4 |
 | 4 | US–California, children under 13 (COPPA + CCPA/CPRA). | §19.5 |
 | 5 | Child has their own device; enrollment binds the device, not a Google identity. | §19 |
-| 6 | Android floor: `minSdk 31`, `compileSdk`/`targetSdk` 37, JDK 17. | §19.7 |
+| 6 | Android: `minSdk 31`, `compileSdk 37`, `targetSdk 36`, JDK 17. | §19.7, §21.1 |
 | 7 | Attestation verified on the portal host (`POST /attest`), not in SQL. | §19.8 |
+| 8 | Licence GPL-3.0-or-later; `applicationId` `com.jeffers.phonediary`. | §21.1 |
+| 9 | Toolchain: AGP 9.5.1, Kotlin 2.4.21, Gradle 9.8.2. | §21.1 |
 
 ## Document map
 
@@ -48,14 +50,16 @@ Section numbers (§) are global and stable across files. A reference like §19.4
 6. §7, §9, §12 — what to build, in what order.
 7. §20 — how it ships.
 
-## Open items
+## Status of open items
 
-| Item | Blocking |
+Planning is closed out in §21. No decision blocks implementation.
+
+| Item | Status |
 |---|---|
-| Licence choice | F-Droid metadata (`License:`) |
-| Product name and `applicationId` (`com.jeffers.<name>`) | package identity, repo metadata |
-| AGP version supporting `compileSdk 37` | Phase 2 toolchain pin |
-| COPPA/CCPA legal review | public release |
+| Licence, package identity, toolchain | decided (§21.1) |
+| Verification of 15 technical claims | complete (§21.2) |
+| COPPA/CCPA legal review | external dependency; blocks public release, not development (§21.3) |
+| Key Attestation prototype, UsageStats gaps, Accessibility blocking | Phase 0 spikes, scheduled (§21.4) |
 
 ## Repository layout
 

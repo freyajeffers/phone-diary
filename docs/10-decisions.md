@@ -156,7 +156,7 @@ Where this section and earlier text disagree, this section wins:
 |---|---|---|
 | `minSdk` | **31** (Android 12) | `dataExtractionRules`, modern Keystore/attestation behaviour, scoped storage maturity |
 | `compileSdk` | **37** | current Android generation; matches the target device |
-| `targetSdk` | **37** | no Play deadline applies, but targeting current keeps behaviour explicit |
+| `targetSdk` | **36** | both local projects target 36; 37 behaviour changes are unexercised (§21.1) |
 | JDK | 17 | AGP requirement |
 
 Consequences to plan for rather than discover:
@@ -169,3 +169,68 @@ Consequences to plan for rather than discover:
 ### 19.8 Attestation verification placement (decided)
 
 `POST /attest` on the portal host, verified in Node, not in SQL and not in an Edge Function. Rationale and failure behaviour are in §19.3. The endpoint is unauthenticated but rate-limited, accepts only a certificate chain and app version, returns a short-lived signed token, and stores nothing but the resulting `device_attestations` row written by the enrollment RPC.
+
+## 21. Planning close-out
+
+Planning is complete when every decision is either made or named as an external dependency, and every technical claim is traced to a source or a test. This section is that record.
+
+### 21.1 Decisions closed at planning
+
+| Decision | Value | Rationale |
+|---|---|---|
+| Licence | **GPL-3.0-or-later** | F-Droid compatible; copyleft matches a privacy claim that depends on verifiable source |
+| Product name | **Phone Diary** | matches the source macro package; no rename churn |
+| `applicationId` / `namespace` | **`com.jeffers.phonediary`** | consistent with `com.jeffers.notimindlite` and `com.jeffers.pantrycraft`; collision check clean |
+| Toolchain pin | **AGP 9.5.1, Kotlin 2.4.21, Gradle 9.8.2, JDK 17** | the set already compiling `compileSdk 37` in two projects on this host |
+| `compileSdk` | **37** | `android-37.0` installed locally |
+| `targetSdk` | **36** | both existing projects target 36; 37 behavior changes are unexercised, and no Play deadline applies |
+| `minSdk` | **31** | `dataExtractionRules`, Keystore attestation, scoped storage |
+| Retention | 72 h / 2,000 rows events; 90 d usage; 400 d summaries | fits 500 MB permanently (§19.4) |
+| Attestation | Key Attestation, verified on host | Play Integrity unavailable without Play (§19.1) |
+| Blocking | Accessibility + visible block screen | decided, §19 |
+
+`targetSdk` is the one value revised during finalization: §19.7 said 37, but no project on this host has exercised it, so the plan now pins 36 and records 37 as a later, tested step.
+
+### 21.2 Verification record
+
+| # | Claim | Evidence | Result |
+|---|---|---|---|
+| 1 | Free tier: 500 MB DB, 1 GB storage, 5 GB egress, 50k MAU, 2 projects, pause after 7 days | Supabase pricing page | verified |
+| 2 | Free tier has no automatic backups; `db dump` is the documented path | Supabase backups doc | verified |
+| 3 | Custom domains are a paid add-on and are not for hosting frontends | Supabase custom-domains doc | verified |
+| 4 | Edge Functions: 150 s wall (free), 2 s CPU, 256 MB, 150 s idle, 20/5 MB bundle, 100 functions | Supabase function-limits doc | verified |
+| 5 | Direct Postgres is IPv6-only on free; shared pooler is IPv4 on 5432/6543 | Supabase connecting-to-Postgres doc | verified |
+| 6 | Anonymous users are `authenticated` with an `is_anonymous` claim; no auto-cleanup; 30 sign-ins/hour/IP default | Supabase anonymous-auth doc | verified |
+| 7 | `pg_net` is async and **beta** | Supabase pg_net doc | verified |
+| 8 | Cron guidance: ≤ 8 concurrent jobs, ≤ 10 min each | Supabase cron doc | verified |
+| 9 | SQLSTATE `PTxyz` maps to HTTP `xyz` | PostgREST errors doc | verified |
+| 10 | PostgREST pagination is `limit`/`offset`/`Range`, not a cursor parameter | PostgREST pagination doc | verified |
+| 11 | SQLCipher: AES-256-CBC, 4096-byte pages, per-page HMAC-SHA512, PBKDF2-HMAC-SHA512 256k | Zetetic SQLCipher design doc | verified |
+| 12 | Android platform 37 present on this host | `$ANDROID_HOME/platforms` → `android-37.0` | verified |
+| 13 | AGP 9.5.1 + Gradle 9.8.2 + Kotlin 2.4.21 + JDK 17 builds `compileSdk 37` | NotiMind-Lite and PantryCraft build configs | verified (indirect) |
+| 14 | `com.jeffers.phonediary` is unused | grep across projects; F-Droid metadata holds only notimindlite and pantrycraft | verified |
+| 15 | Internal cross-references resolve | scripted §-scan over all docs: 76 references, 0 dangling | verified |
+
+Also verified and repaired during this pass: the backend split had dropped the `## 13.` heading and its intro paragraph from every file; the §-scan caught it, and the text was restored from git history.
+
+### 21.3 Residual risks and external dependencies
+
+| Item | Status | Mitigation |
+|---|---|---|
+| COPPA/CCPA legal review | **external, outstanding** | no public release before written review; consent record design is ready for counsel |
+| Key Attestation chain verification on the host | unprototyped | Phase 0 spike; failure mode is "enrollment refuses", which fails closed |
+| `targetSdk 37` migration | deferred | ship on 36, migrate after a full device pass |
+| `pg_net` beta for email and keepalive | accepted risk | keepalive is also driven from the host `ops` timer; email failure degrades to in-app alerts |
+| 100–150 device ceiling on 500 MB | arithmetic, not measured | alarm at 70%; measure with synthetic load in Phase 3 |
+| Play Integrity unavailable | accepted consequence | attestation rests on Key Attestation; §18.10 limits re-stated |
+
+### 21.4 Exit criteria to begin implementation
+
+Planning is done; implementation starts when these are true:
+
+1. this specification is committed and tagged `plan-v1`;
+2. the four open decisions above are either resolved or consciously accepted by the owner;
+3. Phase 0 spikes are scheduled: UsageStats gaps, Key Attestation verification, Accessibility blocking on API 31–37.
+
+Everything else — schema, RPC bodies, sync envelope, retention math, release pipeline — is specified precisely enough to build without further design work.
+
