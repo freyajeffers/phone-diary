@@ -1,0 +1,473 @@
+# Backend data: schema, tenancy, authorization
+
+> Part of the Phone Diary specification. Index: [README](../README.md) · §13.2, §13.3, §13.4
+
+### 13.2 Database schema
+
+Postgres 16+. All tables carry `created_at timestamptz not null default now()`. Every family-scoped table carries `family_id uuid not null` even when it is reachable through a parent row, because it makes row-level security and index design uniform. Primary keys are UUIDv7 where ordering matters, UUIDv4 elsewhere.
+
+#### Identity and tenancy
+
+```sql
+create table users (
+  id uuid primary key,
+  email_verified boolean not null default false,
+  display_name text not null,
+  locale text not null default 'en-US',
+  timezone text not null default 'UTC',
+  created_at timestamptz not null default now(),
+  disabled_at timestamptz
+);
+
+create table families (
+  id uuid primary key,
+  name text not null check (length(name) between 1 and 80),
+  created_by uuid not null references users(id),
+  plan text not null default 'free',
+  data_region text not null default 'us',
+  deletion_state text not null default 'active'
+    check (deletion_state in ('active','pending_deletion','deleted')),
+  created_at timestamptz not null default now()
+);
+
+create table family_memberships (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  user_id uuid not null references users(id),
+  role text not null check (role in ('owner','parent','viewer')),
+  status text not null default 'active'
+    check (status in ('invited','active','suspended','removed')),
+  invited_by uuid references users(id),
+  accepted_at timestamptz,
+  unique (family_id, user_id)
+);
+
+create table family_invites (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  email text not null,
+  role text not null check (role in ('parent','viewer')),
+  token_hash bytea not null,
+  expires_at timestamptz not null,
+  accepted_at timestamptz,
+  revoked_at timestamptz,
+  created_by uuid not null references users(id)
+);
+```
+
+#### Devices and enrollment
+
+```sql
+create table devices (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  user_id uuid references auth.users(id),   -- anonymous or linked auth user
+  nickname text not null,
+  platform text not null default 'android',
+  app_version text,
+  os_version text,
+  model text,
+  public_key_pem text not null,
+  key_fingerprint text not null,
+  enrollment_state text not null default 'pending'
+    check (enrollment_state in ('pending','active','revoked','wiped')),
+  last_seen_at timestamptz,
+  last_policy_revision integer,
+  last_sync_seq bigint not null default 0,
+  policy_state text not null default 'none'
+    check (policy_state in ('none','active','stale','rejected')),
+  revoked_at timestamptz,
+  revoked_by uuid references users(id),
+  created_at timestamptz not null default now(),
+  unique (family_id, key_fingerprint)
+);
+
+create unique index devices_user_id_key on devices (user_id) where user_id is not null;
+
+create table enrollment_sessions (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  code_hash bytea not null,
+  created_by uuid not null references users(id),
+  expires_at timestamptz not null,
+  consumed_at timestamptz,
+  device_id uuid references devices(id),
+  attempts integer not null default 0
+);
+
+create table device_capabilities (
+  device_id uuid not null references devices(id) on delete cascade,
+  capability text not null,
+  state text not null
+    check (state in ('granted','denied','limited','unavailable','not_requested','policy_restricted')),
+  checked_at timestamptz not null,
+  primary key (device_id, capability)
+);
+
+create table permission_consents (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  category text not null,
+  disclosure_version integer not null,
+  enabled boolean not null,
+  source text not null check (source in ('onboarding','settings','server_policy')),
+  native_state text,
+  granted_at timestamptz,
+  revoked_at timestamptz,
+  created_at timestamptz not null default now()
+);
+create index on permission_consents (device_id, category, created_at desc);
+```
+
+Consent rows are append-only. The current effective consent is the latest row per `(device_id, category)`; a partial unique index or a view provides that projection.
+
+#### Policy
+
+```sql
+create table policies (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  current_revision integer not null default 0,
+  status text not null default 'draft'
+    check (status in ('draft','validated','published','superseded','retired')),
+  created_by uuid not null references users(id),
+  updated_at timestamptz not null default now()
+);
+
+create table policy_revisions (
+  id uuid primary key,
+  policy_id uuid not null references policies(id) on delete cascade,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  revision integer not null,
+  body jsonb not null,                 -- validated rule tree
+  envelope jsonb not null,             -- signed canonical document
+  body_sha256 text not null,
+  signature text not null,
+  signing_key_id text not null,
+  effective_from timestamptz not null,
+  expires_at timestamptz,
+  published_by uuid not null references users(id),
+  published_at timestamptz not null default now(),
+  superseded_at timestamptz,
+  unique (policy_id, revision)
+);
+create index on policy_revisions (device_id, revision desc);
+
+create table policy_acknowledgements (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  revision integer not null,
+  result text not null check (result in ('applied','rejected','superseded')),
+  reason_code text,
+  acknowledged_at timestamptz not null default now()
+);
+```
+
+Rule storage inside `body` is documented by `POLICY_SCHEMA.md`; the columns exist so policy listing, fanout, and conflict checks do not require parsing every envelope.
+
+#### Commands
+
+```sql
+create table commands (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  kind text not null check (kind in ('pause','resume','bonus_time','data_request','deletion','policy_refresh')),
+  payload jsonb not null,
+  nonce uuid not null,
+  issued_by uuid references users(id),
+  issued_at timestamptz not null default now(),
+  expires_at timestamptz not null,
+  state text not null default 'queued'
+    check (state in ('queued','delivered','applied','rejected','expired','cancelled')),
+  applied_at timestamptz,
+  rejection_code text,
+  unique (device_id, nonce)
+);
+
+create table command_deliveries (
+  id uuid primary key,
+  command_id uuid not null references commands(id) on delete cascade,
+  transport text not null check (transport in ('fcm','poll','email')),
+  attempt integer not null,
+  result text not null,
+  detail_code text,
+  attempted_at timestamptz not null default now()
+);
+```
+
+#### Ingested data
+
+```sql
+create table device_events (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  event_id uuid not null,
+  event_type text not null,
+  schema_version integer not null,
+  observed_at timestamptz not null,
+  recorded_at timestamptz not null,
+  received_at timestamptz not null default now(),
+  timezone text,
+  status text not null,
+  source text not null,
+  consent_category text,
+  consent_version integer,
+  policy_revision integer,
+  payload jsonb not null,
+  prev_hash text not null,
+  entry_hash text not null,
+  retention_expires_at timestamptz not null,
+  unique (device_id, event_id)
+);
+create index on device_events (family_id, observed_at desc);
+create index on device_events (retention_expires_at);
+
+create table event_rejections (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  event_id uuid,
+  reason_code text not null,
+  detail text,
+  rejected_at timestamptz not null default now()
+);
+
+create table usage_buckets (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  local_date date not null,
+  timezone text not null,
+  package_name text not null,
+  category text,
+  foreground_seconds integer not null check (foreground_seconds >= 0),
+  source text not null check (source in ('usage_stats','device_report','estimated')),
+  completeness text not null check (completeness in ('complete','partial','estimated')),
+  last_sync_at timestamptz,
+  unique (device_id, local_date, package_name, source)
+);
+
+create table daily_summaries (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  local_date date not null,
+  timezone text not null,
+  total_foreground_seconds integer not null,
+  top_apps jsonb not null,           -- [{package, seconds, category}]
+  completeness text not null,
+  aggregation_version integer not null,
+  computed_at timestamptz not null default now(),
+  unique (device_id, local_date, aggregation_version)
+);
+```
+
+#### Portal operations
+
+```sql
+create table audit_log (
+  id uuid primary key,
+  family_id uuid references families(id) on delete set null,
+  actor_type text not null check (actor_type in ('user','device','system','operator')),
+  actor_id uuid,
+  action text not null,
+  target_type text,
+  target_id uuid,
+  request_id text,
+  ip_hash bytea,
+  detail jsonb not null default '{}'::jsonb,  -- redacted, never content
+  prev_hash text not null,
+  entry_hash text not null,
+  created_at timestamptz not null default now()
+);
+create index on audit_log (family_id, created_at desc);
+
+create table exports (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  requested_by uuid not null references users(id),
+  scope jsonb not null,
+  format text not null check (format in ('jsonl_zip','csv_zip')),
+  state text not null default 'queued'
+    check (state in ('queued','running','ready','expired','failed','cancelled')),
+  object_key text,
+  size_bytes bigint,
+  sha256 text,
+  expires_at timestamptz,
+  completed_at timestamptz,
+  error_code text
+);
+
+create table deletion_jobs (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  requested_by uuid not null references users(id),
+  scope text not null check (scope in ('events','media','device','family')),
+  target_id uuid,
+  state text not null default 'queued'
+    check (state in ('queued','running','awaiting_device','completed','partially_completed','failed')),
+  counts jsonb not null default '{}'::jsonb,
+  requested_at timestamptz not null default now(),
+  completed_at timestamptz
+);
+
+create table idempotency_keys (
+  key text primary key,
+  family_id uuid not null,
+  route text not null,
+  request_fingerprint text not null,
+  response_status integer not null,
+  response_body jsonb not null,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null
+);
+
+create table server_signing_keys (
+  key_id text primary key,
+  algorithm text not null default 'Ed25519',
+  public_key_pem text not null,
+  private_key_ref text not null,      -- secret-manager reference, never the key
+  state text not null check (state in ('active','rotating','retired')),
+  created_at timestamptz not null default now(),
+  retired_at timestamptz
+);
+```
+
+#### Storage and push
+
+```sql
+create table device_push_tokens (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  token text not null,
+  platform text not null default 'android',
+  created_at timestamptz not null default now(),
+  last_used_at timestamptz,
+  revoked_at timestamptz,
+  unique (device_id, token)
+);
+
+create table alerts (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid references devices(id) on delete cascade,
+  kind text not null,
+  severity text not null check (severity in ('info','warning','critical')),
+  dedupe_key text not null,
+  state text not null default 'open' check (state in ('open','acknowledged','resolved')),
+  evidence jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz,
+  unique (family_id, dedupe_key, created_at)
+);
+```
+
+Buckets are created by migration, never by the dashboard:
+
+| Bucket | Public | Contents | Policy |
+|---|---|---|---|
+| `exports` | no | encrypted export archives | requester reads own export; functions write |
+| `media` | no | request-scoped captures, if enabled | family member with active consent; expiry enforced |
+| `assets` | yes | hashed portal CSS/JS | read-only |
+
+Storage policies reuse the same helpers, for example `(storage.foldername(name))[1] = family_id::text and public.is_family_member(family_id)`.
+
+### 13.3 Multi-tenancy and row-level security
+
+Supabase exposes Postgres directly, so authorization is enforced in the database, not only in application code. Four layers, all required:
+
+1. **Grants.** Revoke the default `anon` and `authenticated` grants on every tenant table. A policy does not remove a grant; both must be set.
+2. **Policies.** Every tenant table filters on family membership derived from `auth.uid()`, never from a client-supplied `family_id`.
+3. **Helper functions.** Membership checks live in one `stable` SQL function so policy logic is reviewed once and indexed once.
+4. **Function boundary.** Edge Functions and security-definer RPCs re-check the same rules; `service_role` bypasses RLS and is therefore restricted to named privileged operations.
+
+```sql
+-- helper: one definition, used by every policy
+create or replace function public.is_family_member(target_family uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1
+    from public.family_memberships m
+    where m.family_id = target_family
+      and m.user_id = (select auth.uid())
+      and m.status = 'active'
+  );
+$$;
+
+-- helper: role check for privileged writes
+create or replace function public.has_family_role(target_family uuid, allowed text[])
+returns boolean
+language sql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+  select exists (
+    select 1
+    from public.family_memberships m
+    where m.family_id = target_family
+      and m.user_id = (select auth.uid())
+      and m.status = 'active'
+      and m.role = any(allowed)
+  );
+$$;
+
+alter table public.devices enable row level security;
+
+-- read-only for API roles: every write goes through an RPC (§17)
+revoke all on public.devices from anon, authenticated;
+grant select on public.devices to authenticated;
+
+create policy devices_read on public.devices
+  for select to authenticated
+  using (public.is_family_member(family_id));
+
+-- deliberately no insert/update/delete policy
+```
+
+Rules:
+
+- Policies call `(select auth.uid())` or a wrapped helper, not bare `auth.uid()` in a hot predicate, so the planner evaluates it once per statement.
+- Security-definer functions pin `search_path` and live in `public`; they never accept a caller-supplied user id.
+- Recursive policies are avoided by routing membership checks through the helper rather than a self-referencing subquery on `family_memberships`.
+- `service_role` is used only by Edge Functions performing a specific privileged action, and that action is named in the audit log.
+- Cross-family reads return no rows or `404`; the API never confirms that another family's identifier exists.
+- Every table has indexes supporting its policy predicate (`family_memberships(user_id, family_id)`, `devices(family_id)`, and the same for each tenant table).
+- `supabase test db` runs pgTAP suites that attempt every table operation as: a member of family A, a member of family B, an `anon` caller, and a revoked device.
+
+### 13.4 Authorization matrix
+
+| Action | owner | parent | viewer | device | operator | worker |
+|---|---|---|---|---|---|---|
+| Create/rename family | yes | no | no | no | no | no |
+| Invite adult | yes | yes | no | no | no | no |
+| Remove adult | yes | self only | no | no | no | no |
+| Transfer ownership | yes | no | no | no | no | no |
+| Create enrollment session | yes | yes | no | no | no | no |
+| Revoke device | yes | yes | no | self | no | no |
+| Read device health | yes | yes | yes | self | redacted | internal |
+| Read usage summaries | yes | yes | yes | self | no | internal |
+| Read raw events | yes | yes | no | self | no | internal |
+| Read notification metadata | yes | yes | no | self | no | internal |
+| Read media | yes | yes | no | self | no | no |
+| Publish policy | yes | yes | no | no | no | no |
+| Issue pause/bonus | yes | yes | no | no | no | no |
+| Approve data request | yes | yes | no | no | no | no |
+| Start export | yes | yes | no | no | no | no |
+| Delete family data | yes | no | no | no | no | no |
+| Read audit log | yes | own actions | own actions | own actions | break-glass | internal |
+| Rotate signing key | no | no | no | no | platform | internal |
+
+Step-up re-authentication (fresh MFA within five minutes) is required for: invite acceptance as owner, ownership transfer, device revoke-all, export containing Class C/D data, family deletion, signing-key rotation, and adding a new adult.

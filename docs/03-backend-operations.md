@@ -1,0 +1,153 @@
+# Backend operations: exports, deletion, jobs, tests, packages
+
+> Part of the Phone Diary specification. Index: [README](../README.md) · §13.12, §13.13, §13.14, §13.18, §13.19, §13.22
+
+### 13.12 Exports
+
+An export is an asynchronous job that produces a manifest plus data files:
+
+```text
+export-<id>/
+├── manifest.json        # scope, schema versions, row counts, timestamps, checksums
+├── events.jsonl
+├── usage.csv
+├── devices.json
+├── policies.json
+└── audit.jsonl
+```
+
+Rules:
+
+- scope is explicit; the API rejects an empty or unbounded scope;
+- exports are built by an Edge Function while they stay under one invocation's limits, and handed to the host `ops` process when they exceed memory or wall clock;
+- Class C/D data requires step-up and is off by default in the export form;
+- the archive is encrypted with a user-supplied passphrase (AES-256-GCM) or an age recipient key; the passphrase is never stored;
+- the download URL is short-lived (default 15 minutes), single-use where possible, and not logged;
+- the job records row counts and a SHA-256 of each file;
+- expired exports are deleted from object storage by the retention worker, with the deletion audited;
+- large exports stream to object storage rather than buffering in memory;
+- a failed export never leaves a partially downloadable archive.
+
+### 13.13 Deletion workflow
+
+```text
+requested -> authorized -> ingestion_paused -> device_notified
+  -> local_deletion_pending (if device offline)
+  -> server_rows_deleted -> objects_deleted -> backups_pending
+  -> completed | partially_completed
+```
+
+Implementation requirements:
+
+- stop new ingest for the scope before deleting, so the job does not chase a moving target;
+- delete in bounded batches with progress recorded, never one unbounded transaction;
+- delete derived rows (summaries, indexes, materialized views) in the same job;
+- object storage deletion covers all versions and in-progress multipart uploads;
+- backups have a documented maximum lag and the receipt states it;
+- the receipt contains counts and timestamps only, never deleted content;
+- a device that is offline at request time keeps a signed pending deletion command and executes it on next contact;
+- partial completion is reported honestly with the outstanding scope.
+
+### 13.14 Background jobs
+
+| Job | Trigger | Interval | Idempotency |
+|---|---|---|---|
+| Policy fanout | publish | event-driven | `(policy_id, revision, device_id)` |
+| Command delivery retry | command queued | 1 min backoff ladder | `(command_id, attempt)` |
+| Aggregation | schedule + ingest threshold | 15 min | `(device_id, local_date, version)` |
+| Stale device detector | schedule | 10 min | `(device_id, bucket)` |
+| Alert generation | aggregation | 15 min | `(family_id, alert_key, cooldown)` |
+| Retention sweep | schedule | hourly | row deadline |
+| Export processor | export queued | continuous | `export_id` |
+| Deletion processor | deletion queued | continuous | `deletion_id` |
+| Backup verification | schedule | daily | `(backup_id, date)` |
+| Key rotation check | schedule | daily | `(key_id, date)` |
+
+Execution mapping:
+
+- `pg_cron` runs `job_*` functions directly as SQL: no HTTP, no cron secret, no cold start.
+- Each invocation claims a bounded batch from `jobs` with `select ... for update skip locked`, processes it, and returns counts.
+- A chunk that cannot finish writes a cursor and returns; the next tick resumes it.
+- `jobs` rows provide leases, attempt counts, and visibility; `pg_cron` provides only the tick.
+- Missed runs are detected by comparing `last_success_at` against the expected cadence and alerting.
+- Backups and oversized exports run on the host, because neither fits a function.
+- `pg_net` is used only for outbound email and keepalive checks, never to call our own functions.
+
+Job infrastructure requirements:
+
+- a `jobs` table with `state`, `attempts`, `run_after`, `locked_by`, `locked_until`, and `last_error_code`;
+- `select ... for update skip locked` for claiming work, so multiple workers are safe;
+- exponential backoff with jitter and a maximum attempt count;
+- a dead-letter state with an operator-visible count and an alert threshold;
+- every job logs a stable correlation id and never logs payload content;
+- workers expose a heartbeat so a stalled worker is visible rather than silently idle.
+
+### 13.18 Backend and portal test plan
+
+| Layer | Tests | Evidence |
+|---|---|---|
+| Unit | policy validation, conflict resolution, schedule/DST, canonicalization, completeness math, authorization helpers | coverage report |
+| Contract | PostgREST view shapes, Edge Function request/response schemas, schema version acceptance window | generated-type diff on every PR |
+| Integration | real Postgres, migrations up/down, idempotent ingest, partial batch, RLS enforcement | containerized test run |
+| Security | authorization matrix per role, cross-family isolation, replay, token rotation, signed-URL expiry, rate limits, CSP headers | security suite report |
+| Load | 10k devices, ingest sustained, report query p95, publish fanout burst | load report with plans |
+| Failure injection | database failover, object storage outage, worker crash mid-job, FCM outage | chaos notes |
+| Portal e2e | sign-in, invite, enroll, publish policy, view report, export, delete, plus a JavaScript-disabled pass | Playwright traces and HTML snapshots |
+| Portal accessibility | axe plus manual keyboard and screen-reader pass on policy editor and reports | a11y report |
+| Visual | key screens at 360/768/1280, light/dark, 200% zoom | snapshot diffs |
+| Backup | restore to a scratch database and verify row counts | restore report |
+
+No backend feature is "done" from unit tests alone: the authorization matrix, a real-Postgres integration test, and one end-to-end portal path are the minimum evidence.
+
+### 13.19 Backend and portal work packages
+
+| ID | Package | Depends on |
+|---|---|---|
+| `B0.1` | Data-plane spike: RLS, session pooler, Auth flows, dump/restore | §13.1 |
+| `B0.2` | Schema and migration baseline | B0.1 |
+| `B0.3` | Tenancy and RLS harness with isolation tests | B0.2 |
+| `B1.1` | Auth, sessions, step-up, rate limits | B0.3 |
+| `B1.2` | Family, membership, invite flows | B1.1 |
+| `B1.3` | Device enrollment and key registry | B1.2 |
+| `B2.1` | Policy draft/validate/preview/publish | B1.3 |
+| `B2.2` | Canonicalization and signing | B2.1 |
+| `B2.3` | Fanout and command delivery with acks | B2.2 |
+| `B3.1` | Event and usage ingest with quotas | B1.3 |
+| `B3.2` | Rejection taxonomy and dead-letter | B3.1 |
+| `B3.3` | Aggregation and daily summaries | B3.1 |
+| `B4.1` | Reports API with completeness and provenance | B3.3 |
+| `B4.2` | Audit log and family-visible reads | B1.2 |
+| `B5.1` | Portal service: SSR shell, session middleware, CSRF, CSP, route protection | B1.1 |
+| `B5.2` | Overview and device detail | B5.1, B4.1 |
+| `B5.3` | Policy editor with validation and preview | B5.1, B2.1 |
+| `B5.4` | Requests, reports, people, audit screens | B5.2 |
+| `B6.1` | Exports with encryption and expiry | B4.1 |
+| `B6.2` | Deletion workflow and receipts | B3.1 |
+| `B6.3` | Retention and object lifecycle | B3.1 |
+| `B7.1` | Jobs framework, leases, dead-letter | B1.1 |
+| `B7.2` | Observability, SLOs, dashboards, alerts | B7.1 |
+| `B7.3` | Backup/restore drills and runbooks | B7.1 |
+| `B8.1` | Load, security, and accessibility gates | all |
+| `B8.2` | Staging parity and release checklist | B8.1 |
+
+### 13.22 Additional documentation artifacts
+
+```text
+docs/
+├── BACKEND_ARCHITECTURE.md
+├── DATA_MODEL.md
+├── API_GUIDE.md
+├── POLICY_PUBLISHING.md
+├── INGEST_PROTOCOL.md
+├── AGGREGATION_DEFINITIONS.md
+├── PORTAL_UX_SPEC.md
+├── EDGE_PORTAL.md
+├── PORTAL_ACCESSIBILITY.md
+├── EXPORT_FORMAT.md
+├── DELETION_RECEIPT.md
+├── JOBS_AND_SCHEDULES.md
+├── SLO_AND_ALERTING.md
+└── DEPLOYMENT.md
+```
+
+Each document names its verified facts, assumptions, and blocking decisions. The API guide is generated from the committed OpenAPI artifact; the data model document is generated from migrations and reviewed by hand, so drift is visible in a diff.

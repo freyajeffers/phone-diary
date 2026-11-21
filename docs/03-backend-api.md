@@ -1,0 +1,306 @@
+# Backend API: conventions, RPC catalog, policy, ingest, reports
+
+> Part of the Phone Diary specification. Index: [README](../README.md) · §13.5, §13.6, §13.7, §13.8, §13.9
+
+### 13.5 API conventions
+
+- Base path is `/rest/v1`. RPC names carry a version suffix (`rpc_ingest_events_v1`); a breaking change ships a new name, never a mutated one.
+- All timestamps are RFC 3339 UTC with `Z`; local dates are separate `date` fields with an explicit `timezone`.
+- Requests and responses are JSON except ingest batches, which accept `application/x-ndjson` for streaming.
+- Mutations take `p_idempotency_key`; replaying a key with a different body raises `PT409`.
+- Pagination is keyset: `?order=observed_at.desc&observed_at=lt.<timestamp>&limit=50`. PostgREST reports the range in `Content-Range`; `offset` is not used on large tables.
+- Filtering is bounded by what a view exposes; an unknown column is rejected by PostgREST rather than silently ignored.
+- Concurrency is explicit: mutating RPCs take `p_expected_revision`; a mismatch raises `PT412 STALE_REVISION`.
+- Rate limits are enforced in SQL (`rate_limits` plus `consume()`), because PostgREST has no per-route limiter. The function raises SQLSTATE `PT429`, which PostgREST maps to HTTP 429.
+- Errors use the PostgREST shape `{code, message, details, hint}`; `code` is the stable contract and `message` is never surfaced raw to a user.
+- The portal and host services set `X-Request-Id`; PostgREST does not, so RPCs accept `p_request_id` where correlation matters.
+- Batch responses are per-item: `{"accepted": [...], "rejected": [{"index": 7, "code": "SCHEMA_INVALID"}]}`. A partial success is never reported as a total failure.
+
+Error codes are a closed set: `UNAUTHENTICATED`, `FORBIDDEN`, `NOT_FOUND`, `VALIDATION_FAILED`, `POLICY_CONFLICT`, `STALE_REVISION`, `IDEMPOTENCY_MISMATCH`, `RATE_LIMITED`, `QUOTA_EXCEEDED`, `CONSENT_REQUIRED`, `DEVICE_REVOKED`, `SCHEMA_UNSUPPORTED`, `CONFLICT_STATE`, `INTERNAL`.
+
+### 13.6 Endpoint contracts
+
+The tables below describe the logical API surface. Mechanism mapping:
+
+| Surface | Mechanism | Endpoint |
+|---|---|---|
+| Read models (lists, detail, reports) | PostgREST views | `GET /rest/v1/<view>` |
+| Every mutation (enroll, ingest, policy, commands, export, delete) | RPC | `POST /rest/v1/rpc/<name>` |
+| Signed policy bytes | Edge Function | `POST /functions/v1/sign-policy` |
+| Push wake-ups | Edge Function | `POST /functions/v1/notify-fcm` |
+| Device attestation | SQL, inside `rpc_enroll_device_v1` | Key Attestation chain, verified once (§19.3) |
+| Media and exports | Storage signed URL | short-lived URL |
+
+Clients hold **no** INSERT/UPDATE/DELETE grant on tenant tables. Reads go through views, writes go through RPC, and the grant surface is the function list.
+
+#### RPC catalog
+
+Every function is `security definer`, pins `search_path`, is revoked from `public`/`anon`, and is granted only to the intended role.
+
+| Function | Caller | Purpose |
+|---|---|---|
+| `rpc_create_family_v1(name)` | parent | create family + owner membership + audit |
+| `rpc_invite_member_v1(family_id, email, role)` | owner/parent | create invite token hash, send email |
+| `rpc_accept_invite_v1(token)` | invitee | verify email match, join family |
+| `rpc_remove_member_v1(family_id, user_id)` | owner / self | end membership |
+| `rpc_rename_device_v1(device_id, nickname)` | owner/parent | rename device |
+| `rpc_create_enrollment_v1(family_id, ttl_seconds)` | owner/parent | one-time code + QR payload |
+| `rpc_revoke_device_v1(device_id)` | owner/parent | revoke, invalidate commands |
+| `rpc_save_policy_draft_v1(device_id, body)` | owner/parent | store draft, return revision |
+| `rpc_validate_policy_v1(device_id, body)` | owner/parent | structural and semantic issues |
+| `rpc_policy_canonical_v1(device_id, body)` | owner/parent | canonical JSON + SHA-256 for signing |
+| `rpc_publish_policy_v1(device_id, expected_revision, body, signature, key_id)` | owner/parent | atomic publish + fanout enqueue |
+| `rpc_issue_command_v1(device_id, kind, payload, ttl_seconds)` | owner/parent | pause, bonus, data request |
+| `rpc_cancel_command_v1(command_id)` | issuer | cancel while queued |
+| `rpc_request_export_v1(scope, format)` | owner/parent | queue export job |
+| `rpc_request_deletion_v1(scope, target_id)` | owner | queue deletion job |
+| `rpc_ack_alert_v1(alert_id)` | owner/parent | acknowledge alert |
+| `rpc_enroll_device_v1(code, public_key, model, os_version, app_version)` | anonymous device | bind `auth.uid()` to a device row |
+| `rpc_heartbeat_v1(state)` | device | last-seen, capabilities, policy state |
+| `rpc_sync_v1(envelope, idempotency_key)` | device | batched events, usage, acks, and media manifest in one call; returns policy and commands (§16) |
+| `rpc_ingest_events_v1(batch)` | device | validate + idempotent insert ≤500 |
+| `rpc_ingest_usage_v1(batch)` | device | upsert ≤200 buckets |
+| `rpc_fetch_policy_v1()` | device | signed envelope at current revision |
+| `rpc_ack_policy_v1(revision, result, reason_code)` | device | record apply/reject |
+| `rpc_fetch_commands_v1()` | device | pending, non-expired commands |
+| `rpc_ack_command_v1(command_id, state, rejection_code)` | device | command state transition |
+| `job_aggregate_day(device_id, local_date)`, `job_retention()`, `job_alerts()`, `job_keepalive()`, `job_email_digest()` | `pg_cron` | scheduled work, never exposed |
+
+Function rules:
+
+1. First statement resolves the caller: `auth.uid()` must map to an active membership or an active device; otherwise raise `PT403`.
+2. Mutations take `p_idempotency_key text` and check `idempotency_keys` inside the same transaction.
+3. Success returns `jsonb` with explicit fields; failure raises a SQLSTATE from the closed set in §13.5.
+4. A function never trusts a `family_id` or `device_id` argument without re-deriving the caller's scope.
+5. Device functions additionally require `auth.jwt()->>'is_anonymous' = 'true'` and an active `devices` row for `auth.uid()`.
+
+#### Auth and session
+
+| Method | Path | Notes |
+|---|---|---|
+| `POST` | `/v1/auth/session` | exchanges OIDC code, sets session cookie, returns principal |
+| `POST` | `/v1/auth/refresh` | rotates refresh token; reuse detection revokes the family of tokens |
+| `POST` | `/v1/auth/logout` | revokes current session |
+| `GET` | `/v1/auth/sessions` | lists active sessions with device/last-seen |
+| `DELETE` | `/v1/auth/sessions/{id}` | revokes one session |
+| `POST` | `/v1/auth/step-up` | fresh MFA, returns short-lived step-up claim |
+
+```json
+// GET /v1/me
+{
+  "user": {"id": "...", "display_name": "Freya", "timezone": "America/Los_Angeles"},
+  "families": [
+    {"id": "...", "name": "Jeffers", "role": "owner", "device_count": 2}
+  ],
+  "step_up_valid_until": "2026-11-21T23:05:00Z"
+}
+```
+
+#### Families and members
+
+| Method | Path | Body / notes |
+|---|---|---|
+| `POST` | `/v1/families` | `{name}`; creator becomes owner |
+| `GET` | `/v1/families/{id}` | summary with device and member counts |
+| `PATCH` | `/v1/families/{id}` | `{name}`; owner only |
+| `GET` | `/v1/families/{id}/members` | members with roles and status |
+| `POST` | `/v1/families/{id}/invites` | `{email, role}`; sends email, returns invite id and expiry |
+| `POST` | `/v1/invites/{token}/accept` | accepts; requires matching verified email |
+| `DELETE` | `/v1/families/{id}/members/{userId}` | owner, or self-removal |
+| `POST` | `/v1/families/{id}/transfer-ownership` | `{target_user_id}`; step-up required |
+
+#### Devices and enrollment
+
+| Method | Path | Body / notes |
+|---|---|---|
+| `POST` | `/v1/enrollment-sessions` | `{expires_in_seconds}`; returns code, QR payload, expiry |
+| `POST` | `/v1/enrollment-sessions/{id}/complete` | device public key, model, os, app version |
+| `GET` | `/v1/devices` | family-scoped list with health |
+| `GET` | `/v1/devices/{id}` | detail incl. capabilities and policy state |
+| `PATCH` | `/v1/devices/{id}` | `{nickname}` |
+| `POST` | `/v1/devices/{id}/revoke` | step-up for revoke-all scope |
+| `GET` | `/v1/devices/{id}/capabilities` | last reported permission/consent state |
+
+```json
+// POST /v1/enrollment-sessions  -> 201
+{
+  "id": "es_...",
+  "code": "K7QP-2M4X",
+  "qr_payload": "phonediary://enroll?session=es_...&code=K7QP-2M4X",
+  "expires_at": "2026-11-21T23:15:00Z",
+  "created_by": "user_..."
+}
+```
+
+#### Policy
+
+| Method | Path | Body / notes |
+|---|---|---|
+| `GET` | `/v1/devices/{id}/policy` | current draft and published revision metadata |
+| `PUT` | `/v1/devices/{id}/policy/draft` | full rule tree; validates without publishing |
+| `POST` | `/v1/devices/{id}/policy/validate` | returns errors, warnings, and conflicts |
+| `POST` | `/v1/devices/{id}/policy/preview` | returns computed schedule/budget effects for a date range |
+| `POST` | `/v1/devices/{id}/policy/publish` | requires `If-Match: revision`; signs and fans out |
+| `GET` | `/v1/devices/{id}/policy/revisions` | revision history with ack state |
+| `GET` | `/v1/devices/{id}/policy` (device auth) | returns the signed envelope for the device |
+| `POST` | `/v1/devices/{id}/policy/ack` | `{revision, result, reason_code}` |
+
+Validation errors are structured so the editor can point at a field:
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_FAILED",
+    "request_id": "req_...",
+    "retryable": false,
+    "details": {
+      "issues": [
+        {"path": "rules.schedules[1].end_local", "code": "OVERLAP", "message": "Overlaps schedule[0] on Mon-Fri", "severity": "error"},
+        {"path": "rules.apps[3].daily_budget_seconds", "code": "SUSPICIOUSLY_LOW", "message": "Under 5 minutes", "severity": "warning"}
+      ],
+      "conflicts": [{"rule_ids": ["sch_1", "sch_2"], "resolution": "priority:sch_1"}]
+    }
+  }
+}
+```
+
+#### Commands
+
+| Method | Path | Body / notes |
+|---|---|---|
+| `POST` | `/v1/devices/{id}/commands` | `{kind, payload, ttl_seconds}`; returns command id and expiry |
+| `GET` | `/v1/devices/{id}/commands?state=queued` | device auth; pending, non-expired commands |
+| `POST` | `/v1/commands/{id}/ack` | `{state, rejection_code}` |
+| `POST` | `/v1/commands/{id}/cancel` | issuer, only while queued/delivered |
+
+#### Ingest
+
+| Method | Path | Body / notes |
+|---|---|---|
+| `POST` | `/v1/devices/{id}/events:batch` | NDJSON or JSON array; ≤500 events or 1 MB |
+| `POST` | `/v1/devices/{id}/usage:batch` | ≤200 buckets |
+| `POST` | `/v1/devices/{id}/heartbeat` | minimal health payload, cheap and frequent |
+
+#### Reports, exports, deletion, audit
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/v1/families/{id}/reports/daily?from=&to=&device_id=` | ≤92-day range |
+| `GET` | `/v1/devices/{id}/usage?from=&to=&granularity=day\|hour` | completeness included |
+| `GET` | `/v1/families/{id}/audit?from=&to=&action=` | family-visible actions |
+| `POST` | `/v1/families/{id}/exports` | `{scope, format}`; async |
+| `GET` | `/v1/exports/{id}` | state, size, checksum, expiry |
+| `GET` | `/v1/exports/{id}/download` | short-lived signed URL, step-up for Class C/D |
+| `POST` | `/v1/families/{id}/deletion` | `{scope, target_id}`; step-up |
+| `GET` | `/v1/deletion/{id}` | job state and non-content counts |
+
+### 13.7 Policy publishing workflow
+
+```text
+draft (editable)
+  -> validate (structural + semantic)
+  -> preview (computed effects, conflicts)
+  -> publish (If-Match revision)
+      -> canonicalize + hash
+      -> sign with active server key
+      -> insert revision N (immutable)
+      -> update policy.current_revision
+      -> enqueue fanout job
+      -> audit PUBLISH_POLICY
+  -> fanout (push wake-up + poll fallback)
+  -> device fetch / apply / ack
+  -> ack recorded; policy_state updated
+```
+
+#### Validation invariants
+
+- revision must be `current_revision + 1`;
+- effective window must be non-empty and start in the future or now, not the past beyond a tolerance;
+- budgets are `0 <= seconds <= 86400`;
+- schedules use valid local times and known IANA timezones;
+- cross-midnight windows are explicit intervals, not implicit;
+- no duplicate package rule; category and package rules may coexist with documented precedence;
+- domain patterns are validated and reject malformed wildcards;
+- exception lists must always include emergency calling;
+- payload must reference only known rule schema versions;
+- total rule count and serialized size are bounded.
+
+#### Canonicalization and signing
+
+Sign a deterministic serialization: sorted keys, normalized whitespace, explicit null handling, and no float ambiguity. Store `body_sha256` over the canonical body and sign the envelope containing `policy_id`, `revision`, `device_id`, `issued_at`, `effective_from`, `expires_at`, and the body hash. The device verifies signature, audience, revision monotonicity, and clock window before applying.
+
+#### Rollback
+
+There is no "unpublish." Rolling back means publishing a new revision that restores previous rules, with an audit note and optional expiry. Retired revisions stay queryable for audit but are never served.
+
+#### Schema evolution
+
+Policy and event schemas carry an integer version. The server accepts a documented N-2 window of client schema versions, and the client rejects unknown major versions with a visible diagnostic. Removing or renaming a field requires a new major version and a migration plan; adding optional fields is a minor change.
+
+### 13.8 Ingest pipeline
+
+Ingest is `rpc_ingest_events_v1(batch jsonb)` and `rpc_ingest_usage_v1(batch jsonb)`. Each takes a JSON array, validates and inserts inside one transaction, and returns per-item results.
+
+`rpc_sync_v1` (§16) is the batched entry point: it calls the same per-collection logic in a fixed order and returns one combined result. The single-collection functions remain for retry, diagnostics, and tests.
+
+#### Limits
+
+| Limit | Value | Enforcement |
+|---|---|---|
+| Events per batch | 500 | reject `413` |
+| Bytes per batch | 1 MB | reject `413` |
+| Buckets per batch | 200 | reject `413` |
+| Accepted schema versions | current and previous two | reject `SCHEMA_UNSUPPORTED` |
+| Events per device per day | configured quota, default 100k | `429 QUOTA_EXCEEDED` with `Retry-After` |
+| Heartbeats per device per hour | 12 | coalesced or `429` |
+| Event age | ≤ 30 days | reject `EVENT_TOO_OLD` |
+
+#### Processing order
+
+1. authenticate device and resolve `family_id` server-side;
+2. verify batch envelope: count, size, schema version, monotonic batch sequence;
+3. begin transaction, `set local app.family_id`;
+4. insert events with `on conflict (device_id, event_id) do nothing`;
+5. classify conflicts: duplicate (silent success) versus payload mismatch (reject with code);
+6. validate each event's consent category against the current consent projection; drop or reject disallowed categories and record the reason;
+7. update device `last_seen_at` and health fields;
+8. write rejection rows for failed items;
+9. commit;
+10. emit `ingest.completed` metrics and, if daily thresholds crossed, enqueue aggregation.
+
+Partial failure is normal. The response lists accepted and rejected indices; the client keeps rejected items in a dead-letter table with a bounded retry count and surfaces a health diagnostic after repeated permanent failures.
+
+#### Clock and ordering
+
+Server time is authoritative for `received_at`. Client `observed_at` is preserved and sanity-checked: a future timestamp beyond five minutes, or an out-of-order sequence beyond the accepted window, produces a warning record rather than silent reordering. Reports sort by `observed_at` and use `received_at` for freshness, so a device with a wrong clock produces visibly odd but explainable data rather than corrupting aggregates.
+
+#### Aggregation trigger
+
+Aggregation runs on a schedule and on demand. Insert-time triggers are avoided because a large backfill would amplify them. The worker recomputes idempotently for `(device_id, local_date)` using the current `aggregation_version`, so late events change the result rather than appending duplicates.
+
+### 13.9 Aggregation and reporting
+
+#### Definitions
+
+- `foreground_seconds` counts only intervals with a confident start and end. Gaps are not extrapolated.
+- `completeness` is `complete` when coverage ≥ 95% of the reported device-awake window, `partial` when 50–95%, and `estimated` below 50% or when the only source is device-reported totals.
+- Timezone is the policy timezone stored on the device record, falling back to family timezone; a timezone change is recorded as an event and creates a new bucket boundary rather than rewriting history.
+- Late events within the retention window may recompute closed days; recomputation is logged with the previous and new totals.
+
+#### Report queries
+
+| Report | Source | Notes |
+|---|---|---|
+| Daily total usage | `daily_summaries` | one row per device per local date |
+| Top apps | `usage_buckets` | ordered by seconds, limited to 10 |
+| Category split | `usage_buckets` + category map | unknown category shown as `uncategorized` |
+| Schedule adherence | `device_events` `POLICY_APPLIED`/block events | counts, not moral judgments |
+| Device uptime | heartbeats | gaps shown as gaps |
+| Policy history | `policy_revisions` + acks | revision, publisher, apply result |
+| Permission changes | `device_events` | granted/revoked with timestamps |
+
+Every report row includes `source`, `window_start`, `window_end`, `timezone`, `completeness`, and `last_sync_at`. The API never returns a bare number without those fields.
+
+#### Query performance
+
+Materialized views are acceptable for daily summaries but must be refreshable per device to avoid a family-wide stall. Indexes are designed from real query plans: `(device_id, local_date)` on buckets and summaries, `(family_id, observed_at desc)` on events, and partial indexes on `state` columns used by workers. Any query returning more than a bounded page must paginate.

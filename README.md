@@ -26,7 +26,10 @@ Section numbers (§) are global and stable across files. A reference like §19.4
 |---|---|---|
 | [docs/01-product-and-scope.md](docs/01-product-and-scope.md) | §1–§3, §11 | product definition, verified inputs, scope boundaries, known blockers |
 | [docs/02-architecture-and-data.md](docs/02-architecture-and-data.md) | §4–§5 | target architecture, repository layout, core data model |
-| [docs/03-backend.md](docs/03-backend.md) | §13 | Supabase platform split, schema DDL, RLS, RPC catalog, policy publishing, ingest, jobs, deployment, SLOs |
+| [docs/03-backend-platform.md](docs/03-backend-platform.md) | §13.1, §13.15–§13.17, §13.20 | placement rule, config and secrets, deployment topology, SLOs, capacity |
+| [docs/03-backend-data.md](docs/03-backend-data.md) | §13.2–§13.4 | schema DDL, tenancy and RLS, authorization matrix |
+| [docs/03-backend-api.md](docs/03-backend-api.md) | §13.5–§13.9 | API conventions, RPC catalog, policy publishing, ingest, aggregation |
+| [docs/03-backend-operations.md](docs/03-backend-operations.md) | §13.12–§13.14, §13.18–§13.19, §13.22 | exports, deletion, jobs, backend test plan, work packages |
 | [docs/04-parent-portal.md](docs/04-parent-portal.md) | §12.7, §13.10–§13.11 | dashboard screens, route map, session security |
 | [docs/05-sql-implementation.md](docs/05-sql-implementation.md) | §14 | migration order, grants, error registry, function bodies, pgTAP plan |
 | [docs/06-security-and-integrity.md](docs/06-security-and-integrity.md) | §6, §12.8, §17–§18 | requirements, threat model, immutable data plane, device integrity |
