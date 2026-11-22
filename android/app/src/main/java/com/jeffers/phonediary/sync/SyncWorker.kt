@@ -105,7 +105,7 @@ class SyncWorker(
                 .getSharedPreferences("capture", 0)
                 .edit()
                 .putString("blocked", blocked.joinToString(","))
-                .putString("retention_days", days)
+                .putInt("retention_days", days.toIntOrNull() ?: 7)
                 .apply()
         }
 

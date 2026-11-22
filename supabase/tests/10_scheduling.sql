@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(10);
+select extensions.plan(11);
 
 -- ---------------------------------------------------------------------------
 -- fixtures
@@ -62,9 +62,15 @@ grant execute on all functions in schema extensions to authenticated;
 -- retention
 -- ---------------------------------------------------------------------------
 select extensions.is(
-  (public.job_retention_v1() ->> 'device_events')::int >= 1,
+  (public.job_retention_v1() ->> 'device_events_offloaded')::int >= 1,
   true,
-  'retention claims the event past its 72 h window');
+  'retention offloads the event past its window rather than destroying it');
+
+select extensions.is(
+  (select count(*)::int from public.archived_device_events
+    where device_id = 'dddddddd-0000-0000-0000-000000000001'),
+  1,
+  'the expired event is in the archive, still readable');
 
 select extensions.is(
   (select count(*)::int from public.device_events

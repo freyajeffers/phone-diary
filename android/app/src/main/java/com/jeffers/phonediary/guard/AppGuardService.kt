@@ -52,6 +52,8 @@ class AppGuardService : AccessibilityService() {
 
     private val events by lazy { com.jeffers.phonediary.notifications.EventStore(applicationContext) }
 
+    private val capturePolicy by lazy { com.jeffers.phonediary.apps.CapturePolicy(applicationContext) }
+
     /** Launcher, system UI, keyboards, and this app: never paused, never budgeted. */
     private var exemptPackages: Set<String> = emptySet()
 
@@ -111,6 +113,8 @@ class AppGuardService : AccessibilityService() {
      * counts opens, not window changes.
      */
     private fun recordForeground(packageName: String) {
+        if (capturePolicy.isBlocked(packageName)) return
+
         val now = System.currentTimeMillis()
         val last = lastForegroundAt[packageName] ?: 0L
         if (now - last < FOREGROUND_EVENT_INTERVAL_MILLIS) return

@@ -35,6 +35,10 @@ class AppEventReceiver : BroadcastReceiver() {
         }
 
         val packageName = intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: return
+
+        // A blocked app's installs and removals are not recorded either. The block
+        // is about that app, not only about its messages.
+        if (CapturePolicy(context).isBlocked(packageName)) return
         val label = labelFor(context, packageName)
         val now = Instant.now().toString()
 

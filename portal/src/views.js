@@ -242,11 +242,13 @@ function captureSection(device, family, csrf, capture, installedApps) {
   </label>
   <button type="submit">Save</button>
 </form>
-<p class="meta">Old entries are deleted when they expire. The maximum is 90 days; shorter is safer.</p>
+<p class="meta">Once an entry passes this window it moves out of the live set and stays readable —
+search and the diary still find it. The maximum is 90 days; shorter is safer.</p>
 
 <h2>Not recorded</h2>
-<p class="meta">A blocked app is skipped before anything is read, and anything already kept for it is deleted.
-The phone shows this same list to whoever uses it.</p>
+<p class="meta">A blocked app is skipped before anything is read, and nothing new is recorded for it.
+What was already recorded is kept — a block is about what happens next, not about rewriting
+the past. The phone shows this same list to whoever uses it.</p>
 <table><tbody>${blockedRows}</tbody></table>
 ${options ? `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">

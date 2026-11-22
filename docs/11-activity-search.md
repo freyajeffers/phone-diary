@@ -180,6 +180,29 @@ parent can see "37 events discarded by your block list" rather than silence.
 
 ---
 
+### Retention offloads; it does not delete
+
+Expiry used to delete. It now moves the row to `archived_device_events`, and every
+reader unions live and archived through `all_device_events` — search, the diary,
+app digests, location. A parent who searches "tracking number" six months later gets
+the same answer as on the day it arrived.
+
+The consequences worth stating:
+
+- **Blocking is forward-only.** `rpc_block_app_v1` deletes nothing; it stops future
+  capture and reports how many events it retained. Deleting rows out of a
+  hash-chained table would have broken chain verification, and "stop recording this"
+  is not "forget what you saw".
+- **Blocked apps are not offloaded either.** Their events stay in the live table
+  until the block is lifted. Retention is the one place where keeping less is the
+  safer default, so this is an explicit, visible exception: the job reports
+  `retained_for_blocked_apps`.
+- **Vectors move with the row.** `event_embeddings` cascades from `device_events`, so
+  the embedding is copied into the archive row before the live row goes; semantic
+  search keeps working over archived events.
+- **A block is not a secret.** The child reads the same list through
+  `rpc_capture_policy_v1`, which accepts the `child` role.
+
 ## 22.5 Statistics
 
 No new capture. From data we have:

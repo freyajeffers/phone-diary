@@ -6,6 +6,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.jeffers.phonediary.data.DeviceEvent
+import com.jeffers.phonediary.apps.CapturePolicy
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.SyncJson
 import kotlinx.serialization.json.JsonObject
@@ -31,9 +32,13 @@ import java.util.UUID
  * notifications they summarise are recorded individually.
  *
  * Never captured: our own notifications, ongoing/foreground-service
- * notifications (state, not messages), group summaries, and system UI.
+ * notifications (state, not messages), group summaries, system UI, and any app a
+ * parent has blocked — a block is applied before a single field is read, not after
+ * the event reaches the server.
  */
 class NotificationCollector : NotificationListenerService() {
+
+    private val capturePolicy by lazy { CapturePolicy(applicationContext) }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return
@@ -43,6 +48,10 @@ class NotificationCollector : NotificationListenerService() {
         if (pkg == SYSTEM_UI) return
         if (sbn.isOngoing) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
+
+        // Before anything is read, including the title: a family that blocked this
+        // app does not get its text leaving the phone to be dropped on the server.
+        if (capturePolicy.isBlocked(pkg)) return
 
         // The policy decides whether notifications are collected at all; the
         // consent record decides whether the text is. Two separate yeses, in the

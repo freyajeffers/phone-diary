@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(8);
+select extensions.plan(9);
 
 -- ---------------------------------------------------------------------------
 -- fixtures
@@ -79,10 +79,18 @@ values
 
 set local role authenticated;
 
+-- Blocking is forward-only. The first version deleted the app's history, which was
+-- wrong twice: it is not what a block means, and deleting rows out of a hash-chained
+-- table leaves the chain unverifiable.
 select extensions.is(
   (public.rpc_block_app_v1('dddddddd-0000-0000-0000-0000000000a1', 'com.example.secret')) ->> 'deleted_events',
+  '0',
+  'blocking deletes nothing');
+
+select extensions.is(
+  (public.rpc_block_app_v1('dddddddd-0000-0000-0000-0000000000a1', 'com.example.secret')) ->> 'retained_events',
   '1',
-  'blocking an app deletes what was already kept for it');
+  'what was already recorded is retained, and counted so the parent can see it');
 
 select extensions.is(
   (public.rpc_capture_policy_v1('dddddddd-0000-0000-0000-0000000000a1') -> 'blocked') -> 0,
@@ -91,8 +99,8 @@ select extensions.is(
 
 select extensions.is(
   jsonb_array_length(public.rpc_activity_v1('dddddddd-0000-0000-0000-0000000000a1', 10)),
-  0,
-  'a blocked app leaves nothing in the timeline');
+  1,
+  'the retained event is still in the diary, because a block is about the future');
 
 -- ---------------------------------------------------------------------------
 -- the device reads the same policy without arguments
