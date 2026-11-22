@@ -39,6 +39,62 @@ export type Database = {
   }
   public: {
     Tables: {
+      audit_log: {
+        Row: {
+          action: string
+          actor_id: string | null
+          actor_type: string
+          created_at: string
+          detail: Json
+          entry_hash: string
+          family_id: string
+          id: string
+          ip_hash: string | null
+          prev_hash: string
+          request_id: string | null
+          target_id: string | null
+          target_type: string | null
+        }
+        Insert: {
+          action: string
+          actor_id?: string | null
+          actor_type: string
+          created_at?: string
+          detail?: Json
+          entry_hash: string
+          family_id: string
+          id?: string
+          ip_hash?: string | null
+          prev_hash: string
+          request_id?: string | null
+          target_id?: string | null
+          target_type?: string | null
+        }
+        Update: {
+          action?: string
+          actor_id?: string | null
+          actor_type?: string
+          created_at?: string
+          detail?: Json
+          entry_hash?: string
+          family_id?: string
+          id?: string
+          ip_hash?: string | null
+          prev_hash?: string
+          request_id?: string | null
+          target_id?: string | null
+          target_type?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "audit_log_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       device_capabilities: {
         Row: {
           capability: string
@@ -258,6 +314,35 @@ export type Database = {
           },
         ]
       }
+      family_chain: {
+        Row: {
+          family_id: string
+          head_hash: string
+          seq: number
+          updated_at: string
+        }
+        Insert: {
+          family_id: string
+          head_hash: string
+          seq?: number
+          updated_at?: string
+        }
+        Update: {
+          family_id?: string
+          head_hash?: string
+          seq?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "family_chain_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: true
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       family_invites: {
         Row: {
           accepted_at: string | null
@@ -424,6 +509,189 @@ export type Database = {
           },
         ]
       }
+      policies: {
+        Row: {
+          created_at: string
+          created_by: string
+          current_revision: number
+          device_id: string
+          family_id: string
+          id: string
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          created_by: string
+          current_revision?: number
+          device_id: string
+          family_id: string
+          id?: string
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          created_by?: string
+          current_revision?: number
+          device_id?: string
+          family_id?: string
+          id?: string
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "policies_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "policies_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: true
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "policies_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      policy_acknowledgements: {
+        Row: {
+          acknowledged_at: string
+          device_id: string
+          family_id: string
+          id: string
+          reason_code: string | null
+          result: string
+          revision: number
+        }
+        Insert: {
+          acknowledged_at?: string
+          device_id: string
+          family_id: string
+          id?: string
+          reason_code?: string | null
+          result: string
+          revision: number
+        }
+        Update: {
+          acknowledged_at?: string
+          device_id?: string
+          family_id?: string
+          id?: string
+          reason_code?: string | null
+          result?: string
+          revision?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "policy_acknowledgements_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "policy_acknowledgements_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      policy_revisions: {
+        Row: {
+          body: Json
+          body_sha256: string
+          device_id: string
+          effective_from: string
+          envelope: Json
+          expires_at: string | null
+          family_id: string
+          id: string
+          policy_id: string
+          published_at: string
+          published_by: string
+          revision: number
+          signature: string
+          signing_key_id: string
+          superseded_at: string | null
+        }
+        Insert: {
+          body: Json
+          body_sha256: string
+          device_id: string
+          effective_from?: string
+          envelope: Json
+          expires_at?: string | null
+          family_id: string
+          id?: string
+          policy_id: string
+          published_at?: string
+          published_by: string
+          revision: number
+          signature: string
+          signing_key_id: string
+          superseded_at?: string | null
+        }
+        Update: {
+          body?: Json
+          body_sha256?: string
+          device_id?: string
+          effective_from?: string
+          envelope?: Json
+          expires_at?: string | null
+          family_id?: string
+          id?: string
+          policy_id?: string
+          published_at?: string
+          published_by?: string
+          revision?: number
+          signature?: string
+          signing_key_id?: string
+          superseded_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "policy_revisions_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "policy_revisions_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "policy_revisions_policy_id_fkey"
+            columns: ["policy_id"]
+            isOneToOne: false
+            referencedRelation: "policies"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "policy_revisions_published_by_fkey"
+            columns: ["published_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       users: {
         Row: {
           created_at: string
@@ -456,6 +724,18 @@ export type Database = {
       [_ in never]: never
     }
     Functions: {
+      append_audit: {
+        Args: {
+          p_action: string
+          p_actor: string
+          p_actor_type: string
+          p_detail?: Json
+          p_family: string
+          p_target?: string
+          p_target_type?: string
+        }
+        Returns: string
+      }
       current_device_id: { Args: never; Returns: string }
       ensure_user: { Args: { p_display_name?: string }; Returns: string }
       has_family_role: {
@@ -463,6 +743,34 @@ export type Database = {
         Returns: boolean
       }
       is_family_member: { Args: { target_family: string }; Returns: boolean }
+      require_family_role: {
+        Args: { allowed: string[]; target_family: string }
+        Returns: string
+      }
+      rpc_ack_policy_v1: {
+        Args: { p_reason_code?: string; p_result: string; p_revision: number }
+        Returns: Json
+      }
+      rpc_fetch_policy_v1: { Args: never; Returns: Json }
+      rpc_policy_canonical_v1: {
+        Args: { p_body: Json; p_device: string }
+        Returns: Json
+      }
+      rpc_publish_policy_v1: {
+        Args: {
+          p_body: Json
+          p_device: string
+          p_expected_revision: number
+          p_signature: string
+          p_signing_key_id: string
+        }
+        Returns: Json
+      }
+      rpc_validate_policy_v1: {
+        Args: { p_body: Json; p_device: string }
+        Returns: Json
+      }
+      verify_audit_chain: { Args: { p_family: string }; Returns: Json }
     }
     Enums: {
       [_ in never]: never
