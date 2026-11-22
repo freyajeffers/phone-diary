@@ -34,6 +34,7 @@ pairing fails with duplicate Kotlin extension registration without them.
 | Device keys | done — Ed25519 keypair, PEM export, SHA-256 fingerprint |
 | Pairing | done — the button really enrolls and reports the family it joined |
 | Sync worker | done — WorkManager periodic (15 min) plus immediate on pairing |
+| Policy application | done — verifies Ed25519 on-device, pins the key, acknowledges applied/rejected |
 | Usage collection | done — `UsageStatsManager`, gated on the `PACKAGE_USAGE_STATS` appop |
 | Accessibility-service blocking | **not built** |
 | Notification listener | **not built** |

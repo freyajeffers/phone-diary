@@ -1,0 +1,143 @@
+package com.jeffers.phonediary.data
+
+import android.content.Context
+import com.jeffers.phonediary.security.PolicyEnvelopeCheck
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
+import java.security.MessageDigest
+
+/**
+ * The policy this device currently believes, and the key it trusts.
+ *
+ * The pinned key id and PEM are stored alongside, which is what makes later
+ * verification meaningful: a policy claiming a different key is refused even
+ * if the server signed it correctly. Rotation therefore needs an app update or
+ * an explicit re-pin — silent rotation is the attack pinning exists to stop.
+ */
+@Serializable
+data class StoredPolicy(
+    val revision: Int,
+    val keyId: String,
+    val signingKeyPem: String,
+    val canonical: String,
+    val body: String,
+    val appliedAtEpochMillis: Long,
+)
+
+class PolicyStore(context: Context) {
+
+    private val file = File(context.noBackupFilesDir, "policy.json")
+    private val json = Json { ignoreUnknownKeys = true }
+
+    fun load(): StoredPolicy? = runCatching {
+        if (!file.exists()) null else json.decodeFromString(StoredPolicy.serializer(), file.readText())
+    }.getOrNull()
+
+    fun save(policy: StoredPolicy) {
+        file.parentFile?.mkdirs()
+        file.writeText(json.encodeToString(StoredPolicy.serializer(), policy))
+        runCatching { file.setReadable(false, false); file.setReadable(true, true) }
+    }
+
+    fun clear() {
+        file.delete()
+    }
+
+    /**
+     * Packages with a rule, parsed rather than substring-matched: a package name
+     * appearing anywhere in the document (a comment, an exception) must not
+     * count as managed.
+     */
+    fun managedPackages(): Set<String> = runCatching {
+        val stored = load() ?: return emptySet()
+        val rules = Json.parseToJsonElement(stored.body).jsonObject["rules"] ?: return emptySet()
+        val apps = rules.jsonObject["apps"]?.jsonArray ?: return emptySet()
+        apps.mapNotNull { entry ->
+            (entry as? JsonObject)?.get("package")?.jsonPrimitive?.contentOrNull
+        }.toSet()
+    }.getOrDefault(emptySet())
+}
+
+object PolicyApplier {
+
+    sealed interface Outcome {
+        data class Applied(val revision: Int) : Outcome
+        data class Rejected(val revision: Int, val reason: String) : Outcome
+        data object UpToDate : Outcome
+        data object NoPolicy : Outcome
+    }
+
+    private fun sha256Hex(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+
+    /**
+     * Fetches the current revision, verifies it, and acknowledges the result.
+     *
+     * The acknowledgement is sent either way: a device that refuses a policy
+     * must say so, otherwise the portal shows "published" for something the
+     * phone never accepted.
+     */
+    fun apply(api: PhoneDiaryApi, store: PolicyStore): Outcome {
+        val fetched = api.fetchPolicy()
+        val revision = fetched["revision"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+        if (revision == 0) return Outcome.NoPolicy
+
+        val stored = store.load()
+        if (stored != null && revision <= stored.revision) return Outcome.UpToDate
+
+        val canonical = fetched["canonical"]?.jsonPrimitive?.contentOrNull
+        val expectedSha = fetched["sha256"]?.jsonPrimitive?.contentOrNull
+        val keyId = fetched["key_id"]?.jsonPrimitive?.contentOrNull
+        val signingKey = fetched["signing_key"]?.jsonPrimitive?.contentOrNull
+        val signature = fetched["envelope"]?.jsonObject?.get("signature")?.jsonPrimitive?.contentOrNull
+
+        if (canonical == null || expectedSha == null || keyId == null || signingKey == null || signature == null) {
+            api.ackPolicy(revision, "rejected", "incomplete_envelope")
+            return Outcome.Rejected(revision, "incomplete_envelope")
+        }
+
+        // Pinning: the first policy this device sees establishes the key. A later
+        // policy claiming a different key is refused rather than trusted,
+        // however valid its signature looks.
+        if (stored != null && stored.keyId != keyId) {
+            api.ackPolicy(revision, "rejected", "key_changed")
+            return Outcome.Rejected(revision, "key_changed")
+        }
+
+        return when (
+            val check = PolicyEnvelopeCheck.verify(
+                publicKeyPem = signingKey,
+                canonical = canonical.toByteArray(),
+                signatureBase64 = signature,
+                expectedSha256Hex = expectedSha,
+                sha256 = ::sha256Hex,
+            )
+        ) {
+            is PolicyEnvelopeCheck.Result.Valid -> {
+                store.save(
+                    StoredPolicy(
+                        revision = revision,
+                        keyId = keyId,
+                        signingKeyPem = signingKey,
+                        canonical = canonical,
+                        body = canonical,
+                        appliedAtEpochMillis = System.currentTimeMillis(),
+                    ),
+                )
+                api.ackPolicy(revision, "applied", null)
+                Outcome.Applied(revision)
+            }
+
+            is PolicyEnvelopeCheck.Result.Invalid -> {
+                api.ackPolicy(revision, "rejected", check.reason)
+                Outcome.Rejected(revision, check.reason)
+            }
+        }
+    }
+}

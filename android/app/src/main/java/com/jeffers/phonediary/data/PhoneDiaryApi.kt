@@ -130,11 +130,16 @@ class PhoneDiaryApi(
 
     fun fetchPolicy(): JsonObject = rpc("rpc_fetch_policy_v1", buildJsonObject { })
 
-    fun ackPolicy(revision: Int, state: String): JsonObject = rpc(
+    /**
+     * Reports the device's verdict on a revision: `applied` or `rejected`.
+     * The parameter names must match the RPC exactly — `p_result`, not `p_state`.
+     */
+    fun ackPolicy(revision: Int, result: String, reasonCode: String? = null): JsonObject = rpc(
         "rpc_ack_policy_v1",
         buildJsonObject {
             put("p_revision", revision)
-            put("p_state", state)
+            put("p_result", result)
+            if (reasonCode != null) put("p_reason_code", reasonCode)
         },
     )
 

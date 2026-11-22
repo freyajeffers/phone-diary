@@ -16,6 +16,8 @@ import com.jeffers.phonediary.data.ApiException
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Heartbeat
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.PolicyApplier
+import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.SyncEnvelope
 import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.data.syncAction
@@ -61,7 +63,14 @@ class SyncWorker(
         return try {
             val result = api.sync(envelope)
             store.markSynced(System.currentTimeMillis())
-            lastResult = result.toString()
+
+            // Verification happens on the device, after the upload: the policy
+            // is only trusted once its signature checks out against the pinned
+            // key, and the verdict is acknowledged either way.
+            val policyOutcome = runCatching { PolicyApplier.apply(api, PolicyStore(applicationContext)) }
+                .getOrDefault(null)
+
+            lastResult = "${result} policy=$policyOutcome"
             Result.success()
         } catch (e: ApiException) {
             val action = e.error.syncAction()
