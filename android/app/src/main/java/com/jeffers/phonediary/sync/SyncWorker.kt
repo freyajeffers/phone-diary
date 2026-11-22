@@ -13,6 +13,7 @@ import androidx.work.WorkerParameters
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.ApiError
 import com.jeffers.phonediary.data.ApiException
+import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Heartbeat
 import com.jeffers.phonediary.data.PhoneDiaryApi
@@ -20,12 +21,17 @@ import com.jeffers.phonediary.data.CommandApplier
 import com.jeffers.phonediary.data.PolicyApplier
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.BonusStore
+import com.jeffers.phonediary.device.DeviceInfo
+import com.jeffers.phonediary.location.LocationCollector
+import com.jeffers.phonediary.notifications.ConsentStore
 import com.jeffers.phonediary.notifications.EventStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.data.SyncEnvelope
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.data.syncAction
 import com.jeffers.phonediary.data.SyncAction
@@ -52,12 +58,57 @@ class SyncWorker(
         val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
         api.restoreSession(enrollment.toSession())
 
+        // What this phone is, refreshed each cycle: a model string that goes
+        // stale after an OS update is worse than no model string.
+        runCatching {
+            val info = DeviceInfo.collect(applicationContext)
+            api.rpc(
+                "rpc_update_device_info_v1",
+                buildJsonObject {
+                    put("p_info", buildJsonObject { info.forEach { (k, v) -> put(k, v) } })
+                },
+            )
+        }
+
         val collector = UsageCollector(applicationContext)
         val usage = collector.todayBuckets()
 
         // Anything the notification listener recorded since the last cycle.
         val events = EventStore(applicationContext)
-        val pendingEvents = events.peek()
+        val pendingEvents = events.peek().toMutableList()
+
+        // One position sample per cycle, and only when the policy requires it.
+        // A sample rather than a track: enough to answer "did they get there",
+        // without building a movement history nobody asked for.
+        val required = PolicyStore(applicationContext).requiredCategories()
+        if ("location" in required || "location_precise" in required) {
+            val precise = "location_precise" in required &&
+                ConsentStore(applicationContext).locationPreciseEnabled()
+
+            val sample = LocationCollector(applicationContext).currentSample(precise)
+            if (sample != null) {
+                pendingEvents.add(
+                    DeviceEvent(
+                        eventId = UUID.randomUUID().toString(),
+                        eventType = "LOCATION_SAMPLE",
+                        observedAt = java.time.Instant.now().toString(),
+                        source = "location_manager",
+                        consentCategory = if (precise) "location_precise" else "location",
+                        payload = buildJsonObject {
+                            put("latitude", sample.latitude)
+                            put("longitude", sample.longitude)
+                            put("accuracy_m", sample.accuracyMetres)
+                            put("provider", sample.provider)
+                            put("precision", sample.precision)
+                            sample.altitudeMetres?.let { put("altitude_m", it) }
+                            sample.speedMetresPerSecond?.let { put("speed_mps", it) }
+                            sample.bearingDegrees?.let { put("bearing_deg", it) }
+                            put("is_mocked", sample.isMocked)
+                        },
+                    ),
+                )
+            }
+        }
 
         val envelope = SyncEnvelope(
             cycleId = UUID.randomUUID().toString(),

@@ -138,7 +138,18 @@ class ConsentStore(context: Context) {
         prefs.edit().putBoolean(KEY_TEXT, enabled).apply()
     }
 
+    /**
+     * Exact coordinates are a separate yes from "location" — a family may want to
+     * know the neighbourhood and not the house.
+     */
+    fun locationPreciseEnabled(): Boolean = prefs.getBoolean(KEY_LOCATION, false)
+
+    fun setLocationPrecise(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_LOCATION, enabled).apply()
+    }
+
     private companion object {
         const val KEY_TEXT = "notification_text"
+        const val KEY_LOCATION = "location_precise"
     }
 }

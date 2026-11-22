@@ -23,6 +23,7 @@ import {
   familyCommands,
   getDevice,
   latestAcknowledgement,
+  latestLocation,
   notificationDigest,
   pendingTimeRequests,
   getFamily,
@@ -297,7 +298,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
-  const [policy, revision, usageRows, commands, ack, timeRequests, collectionGaps] = await Promise.all([
+  const [policy, revision, usageRows, commands, ack, timeRequests, collectionGaps, location] = await Promise.all([
     getPolicy(client, device.id),
     latestRevision(client, device.id),
     usageForDate(client, device.id, todayInLocalZone()),
@@ -305,6 +306,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     latestAcknowledgement(client, device.id),
     pendingTimeRequests(client, device.id),
     client.rpc("device_collection_gaps", { p_device: device.id }).then((r) => r.data ?? null),
+    latestLocation(client, device.id),
   ]);
 
   return html(
@@ -322,6 +324,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         ack,
         timeRequests,
         collectionGaps,
+        location,
         family,
         email: session.email,
         csrf,

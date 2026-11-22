@@ -1,0 +1,129 @@
+package com.jeffers.phonediary.location
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import android.location.LocationManager
+import android.util.Log
+import kotlin.math.round
+import androidx.core.content.ContextCompat
+
+/**
+ * A position sample, already reduced to the precision this family is allowed.
+ *
+ * The device coarsens before uploading, not only after: the server rounds what
+ * arrives as a second line of defence, but the strongest guarantee is that exact
+ * coordinates never leave the phone when the family has not consented to them.
+ */
+data class LocationSample(
+    val latitude: Double,
+    val longitude: Double,
+    val accuracyMetres: Float,
+    val provider: String,
+    val precision: String,
+    val altitudeMetres: Double? = null,
+    val speedMetresPerSecond: Float? = null,
+    val bearingDegrees: Float? = null,
+    val isMocked: Boolean = false,
+)
+
+object LocationPrecision {
+
+    /**
+     * Rounds to two decimals, roughly 1 km. Deliberately the same rule the server
+     * applies, so a coarse sample and a coarsened one are indistinguishable —
+     * otherwise the shape of the data would reveal which device had consent.
+     */
+    fun coarsen(value: Double): Double = round(value * 100.0) / 100.0
+
+    fun sample(
+        latitude: Double,
+        longitude: Double,
+        accuracy: Float,
+        provider: String,
+        precise: Boolean,
+        altitude: Double? = null,
+        speed: Float? = null,
+        bearing: Float? = null,
+        mocked: Boolean = false,
+    ): LocationSample {
+        val coords =
+            if (precise) latitude to longitude else coarsen(latitude) to coarsen(longitude)
+
+        return LocationSample(
+            latitude = coords.first,
+            longitude = coords.second,
+            accuracyMetres = accuracy,
+            provider = provider,
+            precision = if (precise) "exact" else "coarse",
+            // Altitude and speed describe the same position, so they are kept
+            // with it rather than discarded as "extra"; a mocked fix is marked
+            // so a parent is never shown a developer's test coordinate as real.
+            altitudeMetres = altitude,
+            speedMetresPerSecond = speed,
+            bearingDegrees = bearing,
+            isMocked = mocked,
+        )
+    }
+}
+
+/**
+ * Reads position from the platform, without Play Services.
+ *
+ * `LocationManager` rather than FusedLocationProvider because the app ships on
+ * F-Droid and must work on a device with no Google services at all.
+ *
+ * This deliberately does not request continuous updates: a periodic sample on the
+ * sync cycle answers the questions a parent actually asks ("did they get to
+ * school?") without building a movement trace, which is a different and more
+ * invasive product.
+ */
+class LocationCollector(private val context: Context) {
+
+    fun hasPermission(): Boolean {
+        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
+        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
+        return fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED
+    }
+
+    /**
+     * The freshest last-known fix across the available providers, or null when
+     * nothing has a position (a phone with location off, or a bare emulator).
+     */
+    fun currentSample(precise: Boolean): LocationSample? {
+        if (!hasPermission()) {
+            Log.i(TAG, "location required but not permitted; skipping")
+            return null
+        }
+
+        val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+
+        val best = manager.allProviders
+            .mapNotNull { provider ->
+                runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+            }
+            .maxByOrNull { it.time }
+
+        if (best == null) {
+            Log.i(TAG, "no last known location from any provider")
+            return null
+        }
+
+        return LocationPrecision.sample(
+            latitude = best.latitude,
+            longitude = best.longitude,
+            accuracy = best.accuracy,
+            provider = best.provider ?: "unknown",
+            precise = precise,
+            altitude = if (best.hasAltitude()) best.altitude else null,
+            speed = if (best.hasSpeed()) best.speed else null,
+            bearing = if (best.hasBearing()) best.bearing else null,
+            mocked = if (android.os.Build.VERSION.SDK_INT >= 31) best.isMock else false,
+        )
+    }
+
+    companion object {
+        private const val TAG = "PD_LOCATION"
+    }
+}

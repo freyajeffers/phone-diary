@@ -166,6 +166,62 @@ function ackNotice(ack) {
   </div>`;
 }
 
+const deviceInfoLabels = [
+  ["manufacturer", "Manufacturer"],
+  ["model", "Model"],
+  ["brand", "Brand"],
+  ["hardware", "Hardware"],
+  ["release", "Android"],
+  ["sdk_int", "SDK"],
+  ["security_patch", "Security patch"],
+  ["locale", "Locale"],
+  ["timezone", "Time zone"],
+  ["screen_width_px", "Screen width"],
+  ["screen_height_px", "Screen height"],
+  ["density_dpi", "Density"],
+  ["abi", "ABI"],
+  ["app_version", "App version"],
+];
+
+/** What the phone says it is — enough to confirm it is the right phone. */
+function deviceIdentitySection(device) {
+  const info = device.info ?? {};
+  const rows = deviceInfoLabels
+    .filter(([key]) => info[key] !== undefined && info[key] !== "")
+    .map(
+      ([key, label]) =>
+        `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(String(info[key]))}</td></tr>`,
+    )
+    .join("");
+
+  if (!rows) {
+    return `<h2>This phone</h2><p class="meta">It has not reported its details yet — they arrive with the next sync.</p>`;
+  }
+  return `<h2>This phone</h2><table><tbody>${rows}</tbody></table>`;
+}
+
+/** Where it last was, and how precisely anyone is entitled to know. */
+function locationSection(location) {
+  if (!location || !location.available) {
+    return `<h2>Last location</h2><p class="meta">No position recorded. Location is only collected when the policy requires it and the phone agrees.</p>`;
+  }
+
+  const coords = `${location.latitude}, ${location.longitude}`;
+  const parts = [
+    location.precision === "exact" ? "exact" : "approximate (~1 km)",
+    location.accuracy_m ? `±${location.accuracy_m} m` : null,
+    location.provider,
+    location.altitude_m ? `${location.altitude_m} m altitude` : null,
+    location.speed_mps ? `${location.speed_mps} m/s` : null,
+  ].filter(Boolean);
+
+  return `<h2>Last location</h2>
+${location.is_mocked ? `<div class="notice warn">This position is marked as a mock location by the device, so it may not be real.</div>` : ""}
+<p><strong>${escapeHtml(coords)}</strong></p>
+<p class="meta">${parts.map((p) => escapeHtml(String(p))).join(" · ")}</p>
+<p class="meta"><time datetime="${escapeHtml(location.observed_at ?? "")}">${escapeHtml(relativeTime(location.observed_at))}</time></p>`;
+}
+
 function collectionSection(gaps) {
   if (!gaps) return "";
   const required = Array.isArray(gaps.required) ? gaps.required : [];
@@ -212,7 +268,7 @@ function timeRequestSection(requests, device, family, csrf) {
 }
 
 /** @param {{device: any, policy: any, revision: any, usageRows: any[], commands: any[], family: any, email: string, csrf: string, ack?: any, timeRequests?: any[], collectionGaps?: any, flash?: string, error?: string}} opts */
-export function devicePage({ device, policy, revision, usageRows, commands, family, email, csrf, ack = null, timeRequests = [], collectionGaps = null, flash = "", error = "" }) {
+export function devicePage({ device, policy, revision, usageRows, commands, family, email, csrf, ack = null, timeRequests = [], collectionGaps = null, location = null, flash = "", error = "" }) {
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
 
@@ -250,6 +306,8 @@ ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
 ${ackNotice(ack)}
 ${collectionSection(collectionGaps)}
+${deviceIdentitySection(device)}
+${locationSection(location)}
 ${timeRequestSection(timeRequests, device, family, csrf)}
 
 <h2>Limits</h2>
@@ -446,11 +504,21 @@ phone has been granted notification access.</div>`;
         .map((part) => escapeHtml(String(part)))
         .join(" · ");
 
+      const details = Object.entries(latest)
+        .filter(([key]) => !["title", "text", "big_text", "sub_text"].includes(key))
+        .map(
+          ([key, value]) =>
+            `<tr><th>${escapeHtml(key)}</th><td>${escapeHtml(String(value ?? ""))}</td></tr>`,
+        )
+        .join("");
+
       return `<article class="card">
   <h3>${title}</h3>
   ${body ? `<p>${escapeHtml(body)}</p>` : `<p class="meta">No text recorded (consent not granted).</p>`}
+  ${latest.big_text && latest.big_text !== latest.text ? `<p class="meta">${escapeHtml(latest.big_text)}</p>` : ""}
   <p class="meta">${meta}</p>
   <p class="meta"><time datetime="${escapeHtml(entry.latest_at ?? "")}">${escapeHtml(relativeTime(entry.latest_at))}</time></p>
+  <details><summary class="meta">All captured fields</summary><table><tbody>${details}</tbody></table></details>
 </article>`;
     })
     .join("");

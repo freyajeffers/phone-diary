@@ -201,6 +201,26 @@ grep -q "first" <<<"$BODY" && bad "an older update leaked into the digest" || pa
 grep -q "No text recorded" <<<"$BODY" && pass "an event without consent says so plainly" || bad "missing consent note"
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='NOTIFICATION_POSTED';" >/dev/null
 
+echo "== device identity and last location are shown =="
+"${PSQL[@]}" "update public.devices set info = '{\"manufacturer\":\"Google\",\"model\":\"Pixel 7a\",\"release\":\"13\",\"sdk_int\":\"33\",\"locale\":\"en-US\",\"timezone\":\"America/Los_Angeles\",\"screen_width_px\":\"1080\",\"density_dpi\":\"420\",\"abi\":\"arm64-v8a\",\"app_version\":\"0.1.0\"}'::jsonb where id='$DEVICE';" >/dev/null
+"${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='LOCATION_SAMPLE';" >/dev/null
+"${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values ('$FAMILY','$DEVICE',gen_random_uuid(),'LOCATION_SAMPLE', now() - interval '3 minutes', now(), 'location', '{\"latitude\":39.53,\"longitude\":-119.81,\"accuracy_m\":12,\"provider\":\"gps\",\"precision\":\"coarse\",\"is_mocked\":false}', now() + interval '72 hours');" >/dev/null
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q "Pixel 7a" <<<"$BODY" && pass "the device reports what it is" || bad "device identity missing"
+grep -q "America/Los_Angeles" <<<"$BODY" && pass "locale and time zone are shown" || bad "time zone missing"
+grep -q "Last location" <<<"$BODY" && pass "the last position is shown" || bad "location missing"
+grep -q "approximate (~1 km)" <<<"$BODY" && pass "the precision is stated, not implied" || bad "precision not stated"
+grep -q "39.53, -119.81" <<<"$BODY" && pass "coarse coordinates are displayed as stored" || bad "coordinates missing"
+
+echo "== the diary exposes every captured field =="
+"${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='NOTIFICATION_POSTED';" >/dev/null
+"${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '2 minutes', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"notification_key\":\"e2e-meta\",\"group_key\":\"chat\",\"category\":\"msg\",\"channel_id\":\"messages\",\"priority\":\"2\",\"visibility\":\"1\",\"actions\":\"1\",\"title\":\"Mum\",\"text\":\"dinner at 7\",\"content_hash\":\"abc123\"}', now() + interval '72 hours');" >/dev/null
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary")
+grep -q "All captured fields" <<<"$BODY" && pass "the diary exposes the full metadata" || bad "metadata not exposed"
+grep -q "channel_id" <<<"$BODY" && pass "channel is listed" || bad "channel missing"
+grep -q "content_hash" <<<"$BODY" && pass "the dedupe hash is visible" || bad "hash missing"
+"${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type in ('NOTIFICATION_POSTED','LOCATION_SAMPLE');" >/dev/null
+
 echo "== reports =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/reports")
 grep -q "Usage reports" <<<"$BODY" && pass "reports page renders" || bad "reports page missing"

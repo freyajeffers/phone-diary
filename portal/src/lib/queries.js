@@ -42,7 +42,7 @@ export async function getDevice(client, deviceId) {
   const { data, error } = await client
     .from("devices")
     .select(
-      "id, family_id, nickname, model, platform, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, os_version, key_fingerprint, created_at",
+      "id, family_id, nickname, model, platform, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, os_version, key_fingerprint, created_at, info",
     )
     .eq("id", deviceId)
     .maybeSingle();
@@ -176,6 +176,14 @@ export async function notificationDigest(client, deviceId, limit = 100) {
   });
   if (error) throw new Error(error.message);
   return Array.isArray(data) ? data : [];
+}
+
+/** The most recent position sample, or {available:false}. */
+/** @param {any} client @param {string} deviceId */
+export async function latestLocation(client, deviceId) {
+  const { data, error } = await client.rpc("rpc_latest_location_v1", { p_device: deviceId });
+  if (error) return { available: false };
+  return data ?? { available: false };
 }
 
 /** @param {any} client @param {string} familyId */
