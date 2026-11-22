@@ -1382,6 +1382,18 @@ export type Database = {
         Returns: boolean
       }
       job_unembedded_events_v1: { Args: { p_limit?: number }; Returns: Json }
+      policy_capture_interval: {
+        Args: {
+          p_body: Json
+          p_default: number
+          p_key: string
+          p_max: number
+          p_min: number
+        }
+        Returns: number
+      }
+      policy_capture_issues: { Args: { p_body: Json }; Returns: Json }
+      policy_capture_v1: { Args: { p_body: Json }; Returns: Json }
       policy_category_allowed: {
         Args: { p_category: string }
         Returns: boolean
