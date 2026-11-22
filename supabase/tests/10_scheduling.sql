@@ -114,8 +114,19 @@ values ('dddddddd-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaa
         'ntfy', 'https://ntfy.sh/up_v2_retention')
 on conflict (device_id) do update set status = 'active';
 
--- No Vault secrets are set in the test environment, so the job must report the
--- reason instead of failing.
+-- Take the state rather than assume it: a developer's local stack may have the
+-- Vault secrets configured (as this one did, which broke the first version of
+-- this test). Removing them inside the transaction makes the unconfigured
+-- branch deterministic, and the rollback restores them.
+do $$
+begin
+  if to_regclass('vault.secrets') is not null then
+    delete from vault.secrets where name in ('pd_functions_url', 'pd_service_role_key');
+  end if;
+end;
+$$;
+
+-- No Vault secrets now, so the job must report the reason instead of failing.
 select extensions.is(
   public.job_flush_push_v1() ->> 'skipped',
   'not_configured',
