@@ -1,0 +1,215 @@
+package com.jeffers.phonediary.data
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+
+/**
+ * A failure the caller can branch on. [error] is the mapped enum; the raw
+ * SQLSTATE is kept for logs because it is what the backend teams grep for.
+ */
+class ApiException(
+    val error: ApiError,
+    override val message: String,
+    val rawCode: String? = null,
+    cause: Throwable? = null,
+) : IOException(message, cause)
+
+data class Session(val accessToken: String, val refreshToken: String?, val userId: String, val expiresAtEpochSeconds: Long)
+
+/**
+ * The backend client. Deliberately thin: PostgREST and GoTrue over HTTPS with
+ * the caller's own token, so RLS and the RPCs decide everything. No service
+ * role key exists on a device, and none of these calls bypass the API.
+ *
+ * `HttpURLConnection` rather than a networking library: this project already
+ * depends on BouncyCastle, and adding OkHttp or Ktor for four endpoints would
+ * be more supply chain than the job needs. All calls are blocking and must run
+ * off the main thread.
+ */
+class PhoneDiaryApi(
+    private val baseUrl: String,
+    private val anonKey: String,
+    private val timeoutMillis: Int = 15_000,
+) {
+    var session: Session? = null
+        private set
+
+    private val json = Json {
+        ignoreUnknownKeys = true
+        explicitNulls = false
+        encodeDefaults = false
+    }
+
+    // -----------------------------------------------------------------------
+    // Auth
+    // -----------------------------------------------------------------------
+
+    /**
+     * Creates an anonymous Supabase user. This is the device's account: it has
+     * no email, no password, and no way to sign in anywhere else, which is why
+     * deleting the device row is enough to revoke it.
+     */
+    fun signInAnonymously(): Session {
+        val body = buildJsonObject {
+            put("data", buildJsonObject { })
+        }
+        val response = request("POST", "/auth/v1/signup", body.toString(), token = null)
+        val session = parseSession(response) ?: throw ApiException(
+            ApiError.UNAUTHENTICATED,
+            "anonymous sign-in returned no session (is it enabled in the project?)",
+        )
+        this.session = session
+        return session
+    }
+
+    /** Email and password sign-in, used by the portal's siblings and by tests. */
+    fun signInWithPassword(email: String, password: String): Session {
+        val body = buildJsonObject {
+            put("email", email)
+            put("password", password)
+        }
+        val response = request("POST", "/auth/v1/token?grant_type=password", body.toString(), token = null)
+        val session = parseSession(response) ?: throw ApiException(ApiError.UNAUTHENTICATED, "sign-in returned no session")
+        this.session = session
+        return session
+    }
+
+    private fun parseSession(raw: String): Session? = runCatching {
+        val obj = Json.parseToJsonElement(raw).jsonObject
+        val access = obj["access_token"]?.jsonPrimitive?.content ?: return null
+        Session(
+            accessToken = access,
+            refreshToken = obj["refresh_token"]?.jsonPrimitive?.content,
+            userId = obj["user"]?.jsonObject?.get("id")?.jsonPrimitive?.content ?: "",
+            expiresAtEpochSeconds = obj["expires_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
+        )
+    }.getOrNull()
+
+    // -----------------------------------------------------------------------
+    // RPCs
+    // -----------------------------------------------------------------------
+
+    fun enrollDevice(
+        pairingCode: String,
+        nickname: String,
+        publicKeyPem: String,
+        keyFingerprint: String,
+    ): JsonObject = rpc(
+        "rpc_enroll_device_v1",
+        buildJsonObject {
+            put("p_code", pairingCode)
+            put("p_nickname", nickname)
+            put("p_public_key_pem", publicKeyPem)
+            put("p_key_fingerprint", keyFingerprint)
+        },
+    )
+
+    /** One envelope per cycle (§16). The server returns per-collection results. */
+    fun sync(envelope: SyncEnvelope): JsonObject {
+        val problems = envelope.validate()
+        if (problems.isNotEmpty()) {
+            throw ApiException(ApiError.PAYLOAD_TOO_LARGE, "envelope rejected locally: ${problems.first().message}")
+        }
+        val body = buildJsonObject {
+            put("p_envelope", SyncJson.parseToJsonElement(SyncJson.encodeToString(SyncEnvelope.serializer(), envelope)))
+        }
+        return rpc("rpc_sync_v1", body)
+    }
+
+    fun fetchPolicy(): JsonObject = rpc("rpc_fetch_policy_v1", buildJsonObject { })
+
+    fun ackPolicy(revision: Int, state: String): JsonObject = rpc(
+        "rpc_ack_policy_v1",
+        buildJsonObject {
+            put("p_revision", revision)
+            put("p_state", state)
+        },
+    )
+
+    /**
+     * Generic RPC call. Public because the portal and the tests exercise the
+     * same surface the app does; there is no privileged path here.
+     */
+    fun rpc(name: String, params: JsonObject = JsonObject(emptyMap())): JsonObject {
+        val response = request("POST", "/rest/v1/rpc/$name", params.toString(), requireSessionToken())
+        return runCatching { Json.parseToJsonElement(response).jsonObject }.getOrElse { JsonObject(emptyMap()) }
+    }
+
+    private fun requireSessionToken(): String =
+        session?.accessToken ?: throw ApiException(ApiError.UNAUTHENTICATED, "no session: sign in first")
+
+    // -----------------------------------------------------------------------
+    // Transport
+    // -----------------------------------------------------------------------
+
+    private fun request(method: String, path: String, body: String?, token: String?): String {
+        val connection = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+            requestMethod = method
+            connectTimeout = timeoutMillis
+            readTimeout = timeoutMillis
+            doOutput = body != null
+            setRequestProperty("apikey", anonKey)
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+            if (token != null) setRequestProperty("Authorization", "Bearer $token")
+        }
+
+        try {
+            body?.let { payload ->
+                connection.outputStream.use { it.write(payload.toByteArray()) }
+            }
+
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+
+            if (status !in 200..299) {
+                throw errorFrom(status, text)
+            }
+            return text
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: IOException) {
+            // Network failure is not an API verdict: the caller should retry.
+            throw ApiException(ApiError.UNKNOWN, "network error: ${e.message}", cause = e)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * PostgREST returns `code` as the SQLSTATE, which is how the server
+     * distinguishes a stale revision from a rate limit. Branching on the message
+     * would break the moment someone rewords it.
+     */
+    private fun errorFrom(status: Int, raw: String): ApiException {
+        val obj = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        val code = obj?.get("code")?.jsonPrimitive?.content
+        val message = obj?.get("message")?.jsonPrimitive?.content
+            ?: obj?.get("error_description")?.jsonPrimitive?.content
+            ?: obj?.get("msg")?.jsonPrimitive?.content
+            ?: "HTTP $status"
+
+        val mapped = ApiError.fromCode(code).takeIf { it != ApiError.UNKNOWN }
+            ?: when (status) {
+                400 -> ApiError.VALIDATION_FAILED
+                401 -> ApiError.UNAUTHENTICATED
+                403 -> ApiError.FORBIDDEN
+                404 -> ApiError.NOT_FOUND
+                409 -> ApiError.CONFLICT_STATE
+                413 -> ApiError.PAYLOAD_TOO_LARGE
+                422 -> ApiError.POLICY_INVALID
+                429 -> ApiError.RATE_LIMITED
+                else -> ApiError.UNKNOWN
+            }
+
+        return ApiException(mapped, message, code)
+    }
+}

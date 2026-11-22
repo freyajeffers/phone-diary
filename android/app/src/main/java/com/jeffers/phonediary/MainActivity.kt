@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -22,14 +24,20 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.data.PairingCode
+import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.security.DeviceKeys
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonPrimitive
 
 /**
  * Onboarding. Deliberately a single consent screen rather than a permission
@@ -52,13 +60,22 @@ private val DISCLOSURE = listOf(
     "Optional, off by default: approximate location, and notification text.",
 )
 
+private sealed interface PairState {
+    data object Idle : PairState
+    data object Working : PairState
+    data class Done(val familyId: String, val deviceId: String) : PairState
+    data class Failed(val message: String) : PairState
+}
+
 @Composable
 fun OnboardingScreen() {
     var consented by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf<String?>(null) }
+    var state by remember { mutableStateOf<PairState>(PairState.Idle) }
+    val scope = rememberCoroutineScope()
 
     val sendable = PairingCode.toSendable(code)
+    val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
     Column(
         modifier = Modifier
@@ -99,10 +116,10 @@ fun OnboardingScreen() {
             singleLine = true,
             isError = code.isNotEmpty() && sendable == null,
             supportingText = {
-                if (code.isNotEmpty() && sendable == null) {
-                    Text("That code is not complete yet (8 characters).")
-                } else if (sendable != null) {
-                    Text("Will pair with ${PairingCode.format(sendable)}")
+                when {
+                    code.isNotEmpty() && sendable == null ->
+                        Text("That code is not complete yet (8 characters).")
+                    sendable != null -> Text("Will pair with ${PairingCode.format(sendable)}")
                 }
             },
             keyboardOptions = KeyboardOptions(
@@ -112,19 +129,64 @@ fun OnboardingScreen() {
             modifier = Modifier.fillMaxWidth(),
         )
 
-        Button(
-            onClick = { message = "Pairing needs the API client, which is the next slice." },
-            enabled = consented && sendable != null,
-        ) { Text("Pair this phone") }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Button(
+                onClick = {
+                    val toSend = sendable ?: return@Button
+                    state = PairState.Working
+                    scope.launch { state = withContext(Dispatchers.IO) { pairDevice(toSend) } }
+                },
+                enabled = consented && sendable != null && state !is PairState.Working && configured,
+            ) { Text("Pair this phone") }
 
-        message?.let {
-            Spacer(Modifier.height(8.dp))
-            Text(it, style = MaterialTheme.typography.bodySmall)
+            if (state is PairState.Working) CircularProgressIndicator()
         }
 
+        when (val current = state) {
+            is PairState.Done -> Text(
+                "Paired. This phone is part of the family now, and the parent can see what it records.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            is PairState.Failed -> Text(current.message, style = MaterialTheme.typography.bodySmall)
+            else -> Unit
+        }
+
+        if (!configured) {
+            Text(
+                "This build has no backend configured, so pairing is disabled.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
+        Spacer(Modifier.height(4.dp))
         Text(
             "Nothing is uploaded until you pair, and nothing is recorded before you agree.",
             style = MaterialTheme.typography.bodySmall,
         )
     }
 }
+
+/**
+ * Enrollment: a fresh anonymous user for this device, a keypair generated on
+ * this phone, and one call that binds both to the family whose code was typed.
+ */
+private fun pairDevice(code: String): PairState = runCatching {
+    val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+    api.signInAnonymously()
+
+    val keys = DeviceKeys.generate()
+    val result = api.enrollDevice(
+        pairingCode = code,
+        nickname = "Android phone",
+        publicKeyPem = DeviceKeys.publicKeyPem(keys),
+        keyFingerprint = DeviceKeys.fingerprint(keys),
+    )
+
+    PairState.Done(
+        familyId = result["family_id"]?.jsonPrimitive?.content ?: "",
+        deviceId = result["device_id"]?.jsonPrimitive?.content ?: "",
+    )
+}.getOrElse { error -> PairState.Failed(error.message ?: "Pairing failed.") }

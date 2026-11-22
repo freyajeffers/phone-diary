@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Debug builds talk to the local Supabase stack over http://10.0.2.2:54321, so
+  cleartext is allowed here and only here. Release builds keep the platform
+  default (cleartext refused), which is why this lives in the debug source set.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:usesCleartextTraffic="true" />
+</manifest>

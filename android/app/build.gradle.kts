@@ -16,6 +16,20 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        // Supplied at build time, never committed:
+        //   ./gradlew assembleDebug -PpdSupabaseUrl=https://<ref>.supabase.co -PpdAnonKey=...
+        // The default is the emulator's loopback to the local stack.
+        buildConfigField(
+            "String",
+            "SUPABASE_URL",
+            "\"${project.findProperty("pdSupabaseUrl") ?: "http://10.0.2.2:54321"}\"",
+        )
+        buildConfigField(
+            "String",
+            "SUPABASE_ANON_KEY",
+            "\"${project.findProperty("pdAnonKey") ?: ""}\"",
+        )
     }
 
     buildFeatures {
