@@ -27,6 +27,12 @@ insert into public.devices (id, family_id, user_id, nickname, public_key_pem, ke
 values ('dddddddd-0000-0000-0000-0000000000b1', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
         '33333333-3333-3333-3333-333333333333', 'Filter Device', 'k', 'fp-filter', 'active');
 
+-- Screen and notification text is consent-gated at the table, so the
+-- fixture has to grant it, exactly as a real device does.
+insert into public.permission_consents
+  (family_id, device_id, category, disclosure_version, enabled, source, granted_at)
+values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'dddddddd-0000-0000-0000-0000000000b1', 'notification_text', 1, true, 'settings', now());
+
 insert into public.device_events (
   family_id, device_id, event_id, event_type, observed_at, recorded_at,
   consent_category, payload, retention_expires_at)

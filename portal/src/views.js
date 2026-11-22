@@ -491,6 +491,23 @@ export function policyPage({
     : `<h2>Apps on this phone</h2>
   <p class="meta">This phone has not reported its app list yet. It arrives with the next sync; the manual rows below still work.</p>`;
 
+  // Intervals are the policy's, so they are on the page rather than buried in the
+  // device. Defaults are shown as defaults, not as hidden behaviour.
+  const capture = body?.rules?.capture ?? {};
+  const captureFields = [
+    ["capture_screen_text", "screen_text_seconds", "Screen text every (seconds)", capture.screen_text_seconds ?? 10, 5, 600],
+    ["capture_app_open", "app_open_seconds", "App opens every (seconds)", capture.app_open_seconds ?? 10, 1, 3600],
+    ["capture_usage_reseed", "usage_reseed_seconds", "Re-read usage every (seconds)", capture.usage_reseed_seconds ?? 600, 60, 3600],
+    ["capture_sync", "sync_minutes", "Sync every (minutes)", capture.sync_minutes ?? 15, 15, 240],
+  ]
+    .map(
+      ([name, key, label, value, min, max]) => `<label style="display:block;margin:.35rem 0">
+        <span class="meta">${escapeHtml(label)}</span>
+        <input name="${name}" type="number" min="${min}" max="${max}" step="1" value="${escapeHtml(String(value))}" data-key="${key}">
+      </label>`,
+    )
+    .join("");
+
   const required = new Set(
     Array.isArray(body?.rules?.collection?.required) ? body.rules.collection.required : [],
   );
@@ -532,6 +549,11 @@ ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
     <thead><tr><th>App package</th><th>Minutes</th></tr></thead>
     <tbody>${rowHtml}</tbody>
   </table>
+
+  <h2>How often the phone reports</h2>
+  <p class="meta">Finer is more detail and more data; coarser is less of both. These are bounded so a
+  setting cannot flood the phone or silently stop collection.</p>
+  <div class="stack">${captureFields}</div>
 
   <h2>What this policy requires collected</h2>
   <p class="meta">A limit is only enforced if the data behind it exists. Required categories the device has not

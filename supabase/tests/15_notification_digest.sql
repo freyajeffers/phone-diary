@@ -31,6 +31,11 @@ values ('dddddddd-0000-0000-0000-000000000051', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaa
         '33333333-3333-3333-3333-333333333333', 'Digest Device', 'k', 'fp-digest', 'active');
 
 -- Three updates to one conversation, and one separate notification.
+-- Text is consent-gated at the table; the fixture grants it as a device would.
+insert into public.permission_consents
+  (family_id, device_id, category, disclosure_version, enabled, source, granted_at)
+values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'dddddddd-0000-0000-0000-000000000051', 'notification_text', 1, true, 'settings', now());
+
 insert into public.device_events (
   family_id, device_id, event_id, event_type, observed_at, recorded_at,
   consent_category, payload, retention_expires_at)

@@ -731,10 +731,31 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       return render({ error: problems.join("; ") });
     }
 
+    // Only the four known keys are read, and each is range-checked here as well as
+    // on the server: a bad number should be a form error, not a failed publish.
+    const capture = {};
+    const captureSpec = [
+      ["capture_screen_text", "screen_text_seconds", 5, 600],
+      ["capture_app_open", "app_open_seconds", 1, 3600],
+      ["capture_usage_reseed", "usage_reseed_seconds", 60, 3600],
+      ["capture_sync", "sync_minutes", 15, 240],
+    ];
+    for (const [field, key, min, max] of captureSpec) {
+      const raw = form?.get(field);
+      if (raw === null || raw === undefined || String(raw).trim() === "") continue;
+      const value = Number(raw);
+      if (!Number.isFinite(value) || value < min || value > max) {
+        problems.push(`${key} must be between ${min} and ${max}`);
+        continue;
+      }
+      capture[key] = Math.round(value);
+    }
+
     parsed = {
       ...current,
       rules: {
         ...(current?.rules ?? {}),
+        capture,
         apps,
         exceptions,
         // An empty selection means "this policy requires nothing", which is

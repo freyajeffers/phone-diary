@@ -69,7 +69,7 @@ enforces rather than promises.
 | Password fields are never read | `gatherText` returns at any node where `node.isPassword` is true — before its text is copied, so it cannot leak downstream |
 | A blocked app is never traversed | `ScreenText.isBlocked` is checked before the tree walk, from the family's block list |
 | At most 2 KB per capture | `ScreenText.DEFAULT_LIMIT`, re-applied on read by the server |
-| At most one capture per 20 s per app | `SCREEN_TEXT_INTERVAL_MILLIS` |
+| At most one capture per app per interval | `rules.capture.screen_text_seconds`, 10 s default, policy-settable (5–600) |
 | Depth bounded | Traversal stops at depth 25 |
 | Nothing sparse is stored | A capture that normalises to empty is dropped rather than stored as an empty row |
 | Shown back verbatim | The portal renders the captured text in the timeline, untruncated by summarising |

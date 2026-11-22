@@ -237,15 +237,19 @@ class SyncWorker(
 object SyncScheduler {
 
     /** WorkManager's floor for periodic work. */
-    private const val INTERVAL_MINUTES = 15L
-
     private val constraints = Constraints.Builder()
         .setRequiredNetworkType(NetworkType.CONNECTED)
         .build()
 
-    /** 15 minutes is the floor WorkManager allows for periodic work. */
+    /**
+     * The interval is the policy's, floored at 15 minutes because that is the
+     * shortest period WorkManager will run at all. Asking for less would not
+     * schedule more often; it would silently be rounded, which is worse than a
+     * documented floor.
+     */
     fun ensurePeriodic(context: Context) {
-        val request = PeriodicWorkRequestBuilder<SyncWorker>(INTERVAL_MINUTES, TimeUnit.MINUTES)
+        val minutes = com.jeffers.phonediary.data.PolicyStore(context).capture().syncMinutes
+        val request = PeriodicWorkRequestBuilder<SyncWorker>(minutes, TimeUnit.MINUTES)
             .setConstraints(constraints)
             .build()
 

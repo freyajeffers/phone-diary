@@ -12,6 +12,9 @@ FAMILY=d0d0d0d0-0000-0000-0000-000000000001
 DEVICE=d0d0d0d0-0000-0000-0000-0000000000d1
 JAR=$(mktemp)
 PSQL=(docker exec -i supabase_db_phone-diary psql -U postgres -tAc)
+# Notification and screen text are consent-gated at the table, so the harness
+# grants it for its own device — the same thing a real phone does on setup.
+"${PSQL[@]}" "insert into public.permission_consents (family_id, device_id, category, disclosure_version, enabled, source, granted_at) select family_id, id, 'notification_text', 1, true, 'settings', now() from public.devices where id='$DEVICE' and not exists (select 1 from public.permission_consents c where c.device_id='$DEVICE' and c.category='notification_text');" >/dev/null
 fail=0
 
 pass() { printf '  PASS  %s\n' "$1"; }

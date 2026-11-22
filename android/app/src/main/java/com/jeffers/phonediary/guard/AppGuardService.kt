@@ -117,7 +117,9 @@ class AppGuardService : AccessibilityService() {
 
         val now = System.currentTimeMillis()
         val last = lastForegroundAt[packageName] ?: 0L
-        if (now - last < FOREGROUND_EVENT_INTERVAL_MILLIS) return
+        // The interval is the policy's call, not ours: ten seconds by default,
+        // clamped by AppOpenThrottle so a policy cannot flood or mute the queue.
+        if (now - last < policy.capture().appOpenSeconds * 1000L) return
         lastForegroundAt[packageName] = now
 
         runCatching {
@@ -143,15 +145,17 @@ class AppGuardService : AccessibilityService() {
      *
      * Deliberate limits: password fields are skipped before their text is read,
      * a blocked app is skipped before any traversal, at most 2 KB is kept, and a
-     * package is captured at most once every 20 seconds. This is a thumbnail of a
-     * screen, not a recording of a session.
+     * package is captured at most once per the policy's interval (10 s by default).
+     * This is a thumbnail of a screen, not a recording of a session.
      */
     private fun captureScreenText(packageName: String, event: AccessibilityEvent) {
         if ("screen_text" !in policy.requiredCategories()) return
         if (ScreenText.isBlocked(packageName, captureBlocks())) return
 
         val now = System.currentTimeMillis()
-        if (now - (lastCaptureAt[packageName] ?: 0L) < SCREEN_TEXT_INTERVAL_MILLIS) return
+        // Ten seconds by default, and the policy decides: a coarser interval loses
+        // most of what a parent would look at, a finer one fills the queue.
+        if (now - (lastCaptureAt[packageName] ?: 0L) < policy.capture().screenTextSeconds * 1000L) return
 
         // The active root is preferred: event.source is often a container whose
         // children are not populated yet, which is how the first attempt stored an
@@ -257,7 +261,7 @@ class AppGuardService : AccessibilityService() {
      */
     private fun seedFromPlatformStats(force: Boolean = false) {
         val now = SystemClock.elapsedRealtime()
-        if (!force && now - lastSeedAtMillis < SEED_INTERVAL_MILLIS) return
+        if (!force && now - lastSeedAtMillis < policy.capture().usageReseedSeconds * 1000L) return
         lastSeedAtMillis = now
 
         if (!collector.hasAccess()) return
@@ -393,13 +397,8 @@ class AppGuardService : AccessibilityService() {
         /** Brief enough to win a launch race, long enough not to spin. */
         private const val RELAUNCH_GUARD_MILLIS = 1_200L
 
-        private const val SEED_INTERVAL_MILLIS = 10 * 60 * 1000L
-
-        /** One foreground event per package per ten minutes. */
-        private const val FOREGROUND_EVENT_INTERVAL_MILLIS = 10 * 60 * 1000L
 
         /** One screen capture per package per twenty seconds. */
-        private const val SCREEN_TEXT_INTERVAL_MILLIS = 20 * 1000L
     }
 }
 

@@ -96,6 +96,10 @@ class PolicyStore(context: Context) {
             ?: com.jeffers.phonediary.guard.PauseScope.MANAGED
     }.getOrDefault(com.jeffers.phonediary.guard.PauseScope.MANAGED)
 
+    /** How often the guard captures and reports, as the policy states it. */
+    fun capture(): com.jeffers.phonediary.guard.CapturePolicy =
+        com.jeffers.phonediary.guard.CapturePolicy.fromPolicyBody(load()?.body)
+
     /**
      * Packages with a rule, parsed rather than substring-matched: a package name
      * appearing anywhere in the document (a comment, an exception) must not

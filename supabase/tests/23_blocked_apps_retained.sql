@@ -31,6 +31,11 @@ values ('dddddddd-0000-0000-0000-0000000000d1', 'com.example.blocked',
         '11111111-1111-1111-1111-111111111111');
 
 -- Both are past their expiry.
+-- Text is consent-gated at the table; grant it as a device would.
+insert into public.permission_consents
+  (family_id, device_id, category, disclosure_version, enabled, source, granted_at)
+values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'dddddddd-0000-0000-0000-0000000000d1', 'notification_text', 1, true, 'settings', now());
+
 insert into public.device_events (
   family_id, device_id, event_id, event_type, observed_at, recorded_at,
   consent_category, payload, retention_expires_at)
