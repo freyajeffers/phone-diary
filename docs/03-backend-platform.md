@@ -181,20 +181,30 @@ Alerts route to an on-call owner with a runbook link. Each alert names the user-
 
 ### 13.20 Capacity and performance budgets
 
-Initial planning assumptions to validate with load tests:
+Measured on PostgreSQL 17.11 with the §13.2 schema and §19.4 retention (100 and 200 synthetic devices, `pg_total_relation_size`): **2.97 MB per device**, linear across the range. Full measurements in §19.4.
 
-| Dimension | Assumption | Design consequence |
+| Dimension | Value | Basis |
 |---|---|---|
-| Families | 10k at launch, 100k by year two | family_id indexes everywhere, RLS cost measured |
-| Devices per family | 1–4 | report queries scoped by device, not family-only |
-| Events per device per day | 2k–20k | batch ingest, retention 14 days, partition when > 50M rows |
-| Usage buckets per device per day | ≤ 200 packages | daily recompute is cheap |
-| Ingest sustained | 50 events/s at launch | single worker fine, horizontal later |
-| Publish burst | 1k devices in 60 s | fanout queue with backpressure |
-| Report query | ≤ 300 ms p95 for 30 days | precomputed summaries, never scan raw events for charts |
-| Storage per family per month | < 5 MB excluding media | retention keeps raw tables bounded |
-| Media | disabled by default | capacity planning deferred to 0.3 |
+| Database ceiling | **~168 devices at 500 MB**; alarm at ~118 | measured |
+| Devices per family | 1–4 | product assumption |
+| Buffered events per device | 2,000 rows / 72 h | retention decision |
+| Usage buckets per device | 40 packages × 90 days = 3,600 rows | measurement input |
+| Daily summaries per device | 400 rows | retention decision |
+| Ingest sustained | 50 events/s | batch insert on a single Postgres |
+| Report query | ≤ 300 ms p95 over 30 days | precomputed summaries only |
+| Publish burst | 168 devices in 60 s | fan-out queue with backpressure |
 
-Partition `device_events` by month once row count or index size justifies it; partitioning is a migration, so the decision must be made before the table reaches maintenance pain.
+Sensitivity, computed from the per-table split rather than guessed:
 
-**Free-tier budget.** The free tier is the production target (§19.4): no raw event history on the server, a 72-hour/2,000-row buffer, and derived state only. That supports roughly 100–150 active devices at 500 MB with indexes. Beyond that the options are a paid plan or a second project; neither is in scope.
+| Tracked packages per device | Usage-bucket cost | Total per device | Devices at 500 MB |
+|---:|---:|---:|---:|
+| 20 | 0.61 MB | 2.31 MB | ~216 |
+| 40 (measured) | 1.21 MB | 2.97 MB | ~168 |
+| 80 | 2.43 MB | 4.19 MB | ~119 |
+| 200 | 6.08 MB | 7.78 MB | ~64 |
+
+`usage_buckets` is 40% of storage and scales directly with packages × days, so it is the dominant capacity input. The app should cap the tracked-package list and the plan should treat the 90-day window as configurable, not fixed.
+
+Partition `device_events` by month only if a paid plan ever makes raw history large; at 2,000 rows per device and ~168 devices the table stays well under a million rows and partitioning would be premature.
+
+**Free-tier budget.** The free tier is the production target (§19.4): no raw event history on the server, a 72-hour/2,000-row buffer, and derived state only. ~168 devices at 500 MB is the ceiling; beyond that the options are a paid plan or a second project, and neither is in scope.

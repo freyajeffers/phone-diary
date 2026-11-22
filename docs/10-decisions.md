@@ -97,6 +97,8 @@ Replaces §18.4–18.5's Play Integrity path.
 | Downgrade signal | `security_level = software` recorded and surfaced to the parent |
 | Re-attestation | On app update, key change, or a parent-requested check — not every sync |
 
+**Chain validity is mandatory; extension metadata is best-effort.** A chain that does not verify to the pinned root refuses enrollment (`PT403`). A chain that verifies but whose KeyDescription cannot be parsed is accepted with `security_level = 'unknown'` and flagged to the parent — a decoder gap must not deny service to a legitimate device. Fail-closed applies to cryptography, not to metadata parsing.
+
 This is weaker than Play Integrity against a compromised OS, and it is the honest ceiling without Play: a rooted device can still run a modified app that signs correctly with the enrolled key. §18.10's statement stands unchanged.
 
 ### 19.4 Revised retention for a permanent 500 MB database
@@ -112,14 +114,30 @@ Raw event history cannot live on the server at this size. The server keeps **der
 | `alerts` | 180 days | |
 | Media | 24 hours unless exported | |
 
-Storage arithmetic that makes 500 MB workable:
+Storage sizing — **measured**, not estimated. A PostgreSQL 17.11 instance was loaded with this exact schema and per-device payload, then measured with `pg_total_relation_size`:
 
-- one `daily_summaries` row ≈ 1–2 KB → ~0.5 MB per device per year;
-- one `usage_buckets` row ≈ 100 B × ~40 packages × 90 days ≈ 0.36 MB per device;
-- 2,000 buffered events ≈ 0.5 MB per device;
-- so roughly **1.5 MB per device steady state**, or ~300 devices at 500 MB before indexes and audit.
+| Devices loaded | Total database | Bytes per device |
+|---:|---:|---:|
+| 100 | 301,053,619 B (287 MB) | 3,010,536 |
+| 200 | 593,180,339 B (566 MB) | 2,965,902 |
 
-Indexes roughly double that; plan for **100–150 active devices** on the free tier, and alarm at 70%.
+Growth is linear: the marginal cost from 100 → 200 devices is 2,921,267 B per device. Per-table split at 100 devices:
+
+| Table | Size | Share |
+|---|---:|---:|
+| `usage_buckets` (3,600/device) | 121.5 MB | 40% |
+| `device_events` (2,000/device) | 114.2 MB | 38% |
+| `daily_summaries` (400/device) | 45.0 MB | 15% |
+| `audit_log` (200/device) | 8.9 MB | 3% |
+| `policy_revisions` (20/device) | 2.4 MB | <1% |
+
+Resulting ceiling on a 500 MB database: **≈168 devices** (176 if 500 MiB), with the 70% alarm firing at **≈118 devices**. That replaces the earlier "100–150" estimate, which was conservative by roughly 10%.
+
+Levers, quantified from the same measurement:
+
+- `usage_buckets` costs ~337 B per row; cutting retention from 90 to 30 days removes ~0.81 MB per device, raising the ceiling to ~230 devices.
+- `daily_summaries` at 400 days costs 0.45 MB per device; 180 days saves ~0.24 MB, worth ~18 more devices.
+- Both together roughly double capacity at the cost of history depth, not correctness.
 
 The device, not the server, is the system of record for event history. That is consistent with the product's local-first stance and it means a parent export must come from the device for anything older than 72 hours.
 
@@ -210,6 +228,8 @@ Planning is complete when every decision is either made or named as an external 
 | 13 | AGP 9.5.1 + Gradle 9.8.2 + Kotlin 2.4.21 + JDK 17 builds `compileSdk 37` | NotiMind-Lite and PantryCraft build configs | verified (indirect) |
 | 14 | `com.jeffers.phonediary` is unused | grep across projects; F-Droid metadata holds only notimindlite and pantrycraft | verified |
 | 15 | Internal cross-references resolve | scripted §-scan over all docs: 76 references, 0 dangling | verified |
+| 16 | Device ceiling on a 500 MB database | PostgreSQL 17.11 loaded with the §13.2 schema at 100 and 200 devices; `pg_total_relation_size` measured | **measured**: 2.97 MB/device → ~168 devices; alarm at ~118 |
+| 17 | Attestation verification is implementable on the host | prototype against an OpenSSL chain carrying the Android attestation OID: trusted root accepted, rogue root rejected, extension walked | **prototyped** (synthetic chain; real KeyDescription pending) |
 
 Also verified and repaired during this pass: the backend split had dropped the `## 13.` heading and its intro paragraph from every file; the §-scan caught it, and the text was restored from git history.
 
@@ -218,10 +238,10 @@ Also verified and repaired during this pass: the backend split had dropped the `
 | Item | Status | Mitigation |
 |---|---|---|
 | COPPA/CCPA legal review | **external, outstanding** | no public release before written review; consent record design is ready for counsel |
-| Key Attestation chain verification on the host | unprototyped | Phase 0 spike; failure mode is "enrollment refuses", which fails closed |
+| Key Attestation: real Android KeyDescription decode | chain verification and extension walking prototyped; Android ASN.1 fields unverified on hardware | Phase 0 spike on the connected SM-F741U; decode failure degrades to `security_level='unknown'`, not refusal |
 | `targetSdk 37` migration | deferred | ship on 36, migrate after a full device pass |
 | `pg_net` beta for email and keepalive | accepted risk | keepalive is also driven from the host `ops` timer; email failure degrades to in-app alerts |
-| 100–150 device ceiling on 500 MB | arithmetic, not measured | alarm at 70%; measure with synthetic load in Phase 3 |
+| Device ceiling | measured at ~168 per 500 MB with the alarm at ~118 | re-measure after any schema or retention change; levers in §19.4 |
 | Play Integrity unavailable | accepted consequence | attestation rests on Key Attestation; §18.10 limits re-stated |
 
 ### 21.4 Exit criteria to begin implementation

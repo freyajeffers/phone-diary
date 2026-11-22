@@ -57,16 +57,21 @@ Planning is closed out in §21. No decision blocks implementation.
 | Item | Status |
 |---|---|
 | Licence, package identity, toolchain | decided (§21.1) |
-| Verification of 15 technical claims | complete (§21.2) |
+| Verification of 17 technical claims | complete; 2 by measurement/prototype (§21.2) |
+| Device ceiling on 500 MB | **measured** at ~168 devices (§19.4, `tools/capacity`) |
+| Attestation verification | **prototyped** on the host; real device chain in Phase 0 (§19.3, `tools/attest`) |
 | COPPA/CCPA legal review | external dependency; blocks public release, not development (§21.3) |
-| Key Attestation prototype, UsageStats gaps, Accessibility blocking | Phase 0 spikes, scheduled (§21.4) |
+| UsageStats gaps, Accessibility blocking, real KeyDescription | Phase 0 spikes (§21.4) |
 
 ## Repository layout
 
 ```text
 phone-diary/
 ├── README.md
-└── docs/            # the specification set
+├── docs/            # the specification set
+└── tools/
+    ├── capacity/    # reproducible storage measurement
+    └── attest/      # attestation verification prototype
 ```
 
 `android-app/`, `server/`, `portal/`, `supabase/`, `contracts/`, and `ops/` are planned (§4) and not yet created.
