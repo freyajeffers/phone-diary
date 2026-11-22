@@ -24,6 +24,7 @@ import {
   getDevice,
   activityFeed,
   appDigest,
+  capturePolicy,
   deviceApps,
   latestAcknowledgement,
   latestLocation,
@@ -301,7 +302,8 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
-  const [policy, revision, usageRows, commands, ack, timeRequests, collectionGaps, location] = await Promise.all([
+  const [policy, revision, usageRows, commands, ack, timeRequests, collectionGaps, location, capture, installedApps] =
+    await Promise.all([
     getPolicy(client, device.id),
     latestRevision(client, device.id),
     usageForDate(client, device.id, todayInLocalZone()),
@@ -310,6 +312,8 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     pendingTimeRequests(client, device.id),
     client.rpc("device_collection_gaps", { p_device: device.id }).then((r) => r.data ?? null),
     latestLocation(client, device.id),
+    capturePolicy(client, device.id),
+    deviceApps(client, device.id),
   ]);
 
   return html(
@@ -328,6 +332,8 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         timeRequests,
         collectionGaps,
         location,
+        capture,
+        installedApps,
         family,
         email: session.email,
         csrf,
@@ -379,6 +385,60 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
       body: diaryPage({ device, entries, activity, family, email: session.email, csrf }),
     }),
   );
+});
+
+// ---------------------------------------------------------------------------
+// Retention and capture blocks
+// ---------------------------------------------------------------------------
+app.post("/f/:familyId/devices/:deviceId/capture", async (c) => {
+  const client = c.get("client");
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+  const back = `/f/${family.id}/devices/${deviceId}`;
+
+  if (!(await deviceInFamily(client, family, deviceId))) {
+    return c.redirect(back, 303);
+  }
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect(back, 303);
+  }
+
+  const action = String(formValue(c, "action") ?? "");
+  let result;
+
+  if (action === "retention") {
+    result = await client.rpc("rpc_set_retention_v1", {
+      p_device: deviceId,
+      p_days: Number(formValue(c, "days")),
+    });
+  } else if (action === "block") {
+    result = await client.rpc("rpc_block_app_v1", {
+      p_device: deviceId,
+      p_package: String(formValue(c, "package") ?? ""),
+    });
+  } else if (action === "unblock") {
+    result = await client.rpc("rpc_unblock_app_v1", {
+      p_device: deviceId,
+      p_package: String(formValue(c, "package") ?? ""),
+    });
+  } else {
+    return c.redirect(back, 303);
+  }
+
+  if (result?.error) {
+    return html(
+      c,
+      layout({
+        title: "Capture settings",
+        email: c.get("session").email,
+        familyId: family.id,
+        body: errorPage({ message: result.error.message }),
+      }),
+      400,
+    );
+  }
+
+  return c.redirect(back, 303);
 });
 
 // ---------------------------------------------------------------------------

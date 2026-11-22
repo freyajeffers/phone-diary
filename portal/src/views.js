@@ -200,6 +200,62 @@ function deviceIdentitySection(device) {
   return `<h2>This phone</h2><table><tbody>${rows}</tbody></table>`;
 }
 
+/** How long things are kept, and which apps are never read. */
+function captureSection(device, family, csrf, capture, installedApps) {
+  const days = capture?.retention_days ?? 7;
+  const blocked = capture?.blocked ?? [];
+  const choices = [1, 7, 14, 30, 90]
+    .map(
+      (d) =>
+        `<option value="${d}" ${Number(days) === d ? "selected" : ""}>${d} day${d === 1 ? "" : "s"}</option>`,
+    )
+    .join("");
+
+  const blockedRows = blocked.length
+    ? blocked
+        .map(
+          (pkg) => `<tr><td class="meta">${escapeHtml(pkg)}</td>
+      <td><form method="post" action="/f/${family.id}/devices/${device.id}/capture">
+        <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+        <input type="hidden" name="action" value="unblock">
+        <input type="hidden" name="package" value="${escapeHtml(pkg)}">
+        <button type="submit" class="plain">Stop blocking</button>
+      </form></td></tr>`,
+        )
+        .join("")
+    : `<tr><td class="meta" colspan="2">Nothing is blocked.</td></tr>`;
+
+  const options = (installedApps ?? [])
+    .filter((a) => !a.removed && !blocked.includes(a.package))
+    .map(
+      (a) =>
+        `<option value="${escapeHtml(a.package)}">${escapeHtml(a.label || a.package)}</option>`,
+    )
+    .join("");
+
+  return `<h2>How long things are kept</h2>
+<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="action" value="retention">
+  <label>Keep
+    <select name="days">${choices}</select>
+  </label>
+  <button type="submit">Save</button>
+</form>
+<p class="meta">Old entries are deleted when they expire. The maximum is 90 days; shorter is safer.</p>
+
+<h2>Not recorded</h2>
+<p class="meta">A blocked app is skipped before anything is read, and anything already kept for it is deleted.
+The phone shows this same list to whoever uses it.</p>
+<table><tbody>${blockedRows}</tbody></table>
+${options ? `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="action" value="block">
+  <label>Block <select name="package">${options}</select></label>
+  <button type="submit">Block this app</button>
+</form>` : ""}`;
+}
+
 /** Where it last was, and how precisely anyone is entitled to know. */
 function locationSection(location) {
   if (!location || !location.available) {
@@ -268,7 +324,24 @@ function timeRequestSection(requests, device, family, csrf) {
 }
 
 /** @param {{device: any, policy: any, revision: any, usageRows: any[], commands: any[], family: any, email: string, csrf: string, ack?: any, timeRequests?: any[], collectionGaps?: any, flash?: string, error?: string}} opts */
-export function devicePage({ device, policy, revision, usageRows, commands, family, email, csrf, ack = null, timeRequests = [], collectionGaps = null, location = null, flash = "", error = "" }) {
+export function devicePage({
+  device,
+  policy,
+  revision,
+  usageRows,
+  commands,
+  family,
+  email,
+  csrf,
+  ack = null,
+  timeRequests = [],
+  collectionGaps = null,
+  location = null,
+  capture = null,
+  installedApps = [],
+  flash = "",
+  error = "",
+}) {
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
 
@@ -308,6 +381,7 @@ ${ackNotice(ack)}
 ${collectionSection(collectionGaps)}
 ${deviceIdentitySection(device)}
 ${locationSection(location)}
+${captureSection(device, family, csrf, capture, installedApps)}
 ${timeRequestSection(timeRequests, device, family, csrf)}
 
 <h2>Limits</h2>
@@ -532,6 +606,7 @@ export function reportsPage({ family, devices, totals, dates, email, csrf }) {
  */
 /** @param {{device: any, entries: any[], family: any, email: string, csrf: string}} opts */
 const activityLabels = {
+  SCREEN_TEXT: "screen text",
   APP_FOREGROUND_STARTED: "opened",
   APP_INSTALLED: "installed",
   APP_UNINSTALLED: "removed",
@@ -548,8 +623,12 @@ function activityTimeline(activity) {
     .map((e) => {
       const what = activityLabels[e.event_type] ?? e.event_type;
       const app = e.label || e.package || e.title || "—";
+      const quote =
+        e.event_type === "SCREEN_TEXT" && e.text
+          ? `<blockquote>${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
+          : "";
       return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
-        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span></li>`;
+        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${quote}</li>`;
     })
     .join("");
 

@@ -90,6 +90,25 @@ class SyncWorker(
             }
         }
 
+        // The child's own view of what is blocked and how long things are kept is
+        // the same policy the parent set, fetched by the device itself.
+        runCatching {
+            val capture = api.rpc("rpc_my_capture_policy_v1", buildJsonObject {})
+            val blocked = capture["blocked"]?.let { element ->
+                kotlinx.serialization.json.JsonArray(
+                    (element as? kotlinx.serialization.json.JsonArray).orEmpty(),
+                ).mapNotNull { it.jsonPrimitive.contentOrNull }
+            }.orEmpty()
+            val days = capture["retention_days"]?.jsonPrimitive?.contentOrNull ?: "7"
+
+            applicationContext
+                .getSharedPreferences("capture", 0)
+                .edit()
+                .putString("blocked", blocked.joinToString(","))
+                .putString("retention_days", days)
+                .apply()
+        }
+
         // What this phone is, refreshed each cycle: a model string that goes
         // stale after an OS update is worse than no model string.
         runCatching {

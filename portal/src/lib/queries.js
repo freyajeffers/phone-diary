@@ -202,6 +202,14 @@ export async function appDigest(client, deviceId, days = 7) {
   return Array.isArray(data) ? data : [];
 }
 
+/** Retention and the capture block list for a device. */
+/** @param {any} client @param {string} deviceId */
+export async function capturePolicy(client, deviceId) {
+  const { data, error } = await client.rpc("rpc_capture_policy_v1", { p_device: deviceId });
+  if (error) return { retention_days: 7, blocked: [] };
+  return { retention_days: data?.retention_days ?? 7, blocked: data?.blocked ?? [] };
+}
+
 /** Everything a parent can read as a timeline. */
 /** @param {any} client @param {string} deviceId @param {number} limit */
 export async function activityFeed(client, deviceId, limit = 100) {

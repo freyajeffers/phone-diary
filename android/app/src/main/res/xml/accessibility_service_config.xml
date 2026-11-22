@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  canRetrieveWindowContent="false" is the whole privacy design in one attribute:
-  the service learns which app is in the foreground, and is structurally unable
-  to read what is on screen. No message text, no passwords, no screenshots.
+  canRetrieveWindowContent is the privacy switch. It was "false" — the service
+  learned which app was in the foreground and was structurally unable to read the
+  screen. Screen text became an ordinary collection category by decision on
+  2026-11-22 (§22.2), so it is now "true", and the discipline moved into code:
+  nothing is read unless the policy requires screen_text, password fields are
+  skipped before their text is touched, blocked apps are skipped before traversal,
+  and each capture is capped at 2 KB. Android tells the user this service can read
+  the screen; that disclosure cannot be turned off, which is why this is not
+  covert capture.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
-    android:canRetrieveWindowContent="false"
+    android:canRetrieveWindowContent="true"
     android:notificationTimeout="100"
     android:description="@string/accessibility_service_description" />

@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.screen.ScreenText
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import android.content.Intent as AndroidIntent
@@ -45,6 +46,9 @@ class AppGuardService : AccessibilityService() {
 
     /** Last foreground event per package, to keep the queue readable. */
     private val lastForegroundAt = mutableMapOf<String, Long>()
+
+    /** Last screen-text capture per package. */
+    private val lastCaptureAt = mutableMapOf<String, Long>()
 
     private val events by lazy { com.jeffers.phonediary.notifications.EventStore(applicationContext) }
 
@@ -95,6 +99,7 @@ class AppGuardService : AccessibilityService() {
         currentPackage = pkg
         enteredAtMillis = SystemClock.elapsedRealtime()
         recordForeground(pkg)
+        captureScreenText(pkg, event)
         enforce(pkg, allowWhileShowing = false)
     }
 
@@ -127,6 +132,110 @@ class AppGuardService : AccessibilityService() {
             )
         }
     }
+
+    /**
+     * Reads what is on screen when — and only when — the policy requires screen
+     * text and the family has not blocked this app.
+     *
+     * Deliberate limits: password fields are skipped before their text is read,
+     * a blocked app is skipped before any traversal, at most 2 KB is kept, and a
+     * package is captured at most once every 20 seconds. This is a thumbnail of a
+     * screen, not a recording of a session.
+     */
+    private fun captureScreenText(packageName: String, event: AccessibilityEvent) {
+        if ("screen_text" !in policy.requiredCategories()) return
+        if (ScreenText.isBlocked(packageName, captureBlocks())) return
+
+        val now = System.currentTimeMillis()
+        if (now - (lastCaptureAt[packageName] ?: 0L) < SCREEN_TEXT_INTERVAL_MILLIS) return
+
+        // The active root is preferred: event.source is often a container whose
+        // children are not populated yet, which is how the first attempt stored an
+        // empty capture.
+        val raw = StringBuilder()
+        val active = runCatching { rootInActiveWindow }.getOrNull()
+        if (active != null) {
+            try {
+                gatherText(active, 0, raw)
+            } finally {
+                @Suppress("DEPRECATION")
+                runCatching { active.recycle() }
+            }
+        }
+
+        if (raw.isBlank()) {
+            val source = event.source
+            if (source != null) {
+                try {
+                    gatherText(source, 0, raw)
+                } finally {
+                    @Suppress("DEPRECATION")
+                    runCatching { source.recycle() }
+                }
+            }
+        }
+
+        val result = ScreenText.normalise(raw.toString())
+        // A capture of labels and separators is not content, and storing it would
+        // make the diary look like it recorded something it did not.
+        if (result.isEmpty) {
+            Log.i(TAG, "screen text from $packageName was too sparse to keep")
+            return
+        }
+
+        lastCaptureAt[packageName] = now
+        Log.i(TAG, "captured ${result.text.length} chars of screen text from $packageName")
+
+        runCatching {
+            val stamp = java.time.Instant.now().toString()
+            events.append(
+                com.jeffers.phonediary.data.DeviceEvent(
+                    eventId = java.util.UUID.randomUUID().toString(),
+                    eventType = "SCREEN_TEXT",
+                    observedAt = stamp,
+                    recordedAt = stamp,
+                    consentCategory = "screen_text",
+                    payload = buildJsonObject {
+                        put("package_name", packageName)
+                        put("label", labelFor(packageName))
+                        // Not "text": ingest strips a key named `text` when
+                        // notification-text consent is absent, which silently
+                        // deleted every screen capture.
+                        put("screen_text", result.text)
+                        put("truncated", result.truncated)
+                    },
+                ),
+            )
+        }
+    }
+
+    /**
+     * Walks the visible tree. Returning early on a password node is the important
+     * line: a password field's text is never copied into the buffer at all, so it
+     * cannot be sent even if everything downstream fails.
+     */
+    private fun gatherText(node: android.view.accessibility.AccessibilityNodeInfo?, depth: Int, out: StringBuilder) {
+        if (node == null || depth > 25 || out.length >= ScreenText.DEFAULT_LIMIT) return
+        if (node.isPassword) return
+
+        node.text?.toString()?.takeIf { it.isNotBlank() }?.let { out.append(it).append(' ') }
+        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { out.append(it).append(' ') }
+
+        for (index in 0 until node.childCount) {
+            gatherText(node.getChild(index), depth + 1, out)
+        }
+    }
+
+    /** The family's block list, as last synced from the server. */
+    private fun captureBlocks(): Set<String> = runCatching {
+        applicationContext.getSharedPreferences("capture", 0)
+            .getString("blocked", "")
+            .orEmpty()
+            .split(',')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .toSet()
+    }.getOrDefault(emptySet())
 
     /** Best effort: the label is for a parent reading the diary, not identity. */
     private fun labelFor(packageName: String): String = runCatching {
@@ -284,6 +393,9 @@ class AppGuardService : AccessibilityService() {
 
         /** One foreground event per package per ten minutes. */
         private const val FOREGROUND_EVENT_INTERVAL_MILLIS = 10 * 60 * 1000L
+
+        /** One screen capture per package per twenty seconds. */
+        private const val SCREEN_TEXT_INTERVAL_MILLIS = 20 * 1000L
     }
 }
 

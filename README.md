@@ -4,7 +4,7 @@ A privacy-first Android family-safety product: preventive parental controls comp
 
 **Status:** specification plus the first four migrations. The hosted Supabase project exists and its grant floor is verified; no application code yet.
 
-**Safety boundary:** transparent, permission-scoped monitoring only. No covert capture, no hidden recording, no Android-consent bypass. The app cannot and must not silently record audio/video, read passwords or arbitrary app databases, or defeat device security.
+**Safety boundary:** transparent, permission-scoped monitoring only. The app is visible by construction: the accessibility service it uses is listed in Android's own settings, and the child's screen states what is recorded, how long it is kept, and which apps are not recorded. It never records audio or video, never reads password fields, never reads arbitrary app databases, and never defeats device security. Screen text is collected only when the policy requires it, capped at 2 KB per capture, and skipped entirely for apps the family has blocked.
 
 ## Locked decisions
 

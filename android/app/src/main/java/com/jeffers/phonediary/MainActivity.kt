@@ -58,7 +58,11 @@ class MainActivity : ComponentActivity() {
 private val DISCLOSURE = listOf(
     "App usage: which apps are in the foreground, and for how long.",
     "Screen on and off, and when the phone is unlocked.",
-    "Optional, off by default: approximate location, and notification text.",
+    "Which apps are installed, opened, added, and removed.",
+    "Notification text, and approximate location — only when the parent's policy asks for it.",
+    "Screen text: the words visible on screen when the policy asks for it. Never in a " +
+        "password field, never from an app your family has blocked, and only a short " +
+        "excerpt each time rather than a recording.",
 )
 
 private sealed interface PairState {
@@ -101,8 +105,27 @@ fun OnboardingScreen() {
         }
 
         Text(
-            "You can see everything that is recorded, and the app cannot record audio, " +
-                "read messages, or capture the screen.",
+            "You can see everything that is recorded. The app cannot record audio or " +
+                "video, cannot read passwords, and cannot take screenshots.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
+        // The block list is shown here because it is a rule about this phone's
+        // owner, not a secret held over them.
+        val capturePrefs = context.getSharedPreferences("capture", 0)
+        val blocked = capturePrefs.getString("blocked", "").orEmpty()
+        val retention = capturePrefs.getString("retention_days", "7").orEmpty()
+        Text("What is kept", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "The diary keeps $retention days of activity.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            if (blocked.isBlank()) {
+                "No apps are blocked from recording."
+            } else {
+                "Not recorded, at your family's request: " + blocked.split(',').joinToString(", ")
+            },
             style = MaterialTheme.typography.bodySmall,
         )
 
