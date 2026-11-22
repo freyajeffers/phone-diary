@@ -35,9 +35,13 @@ insert into public.commands (family_id, device_id, kind, expires_at, state) valu
   ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'dddddddd-dddd-dddd-dddd-dddddddddddd',
    'pause', now() - interval '5 minutes', 'queued');
 
+-- Assertions scope to this suite's device rather than to the whole array: a
+-- developer's local database may hold other due devices, and a test must not
+-- depend on being alone in the world.
 select extensions.is(
-  public.job_push_due_v1(),
-  '[]'::jsonb,
+  (select count(*)::int from jsonb_array_elements(public.job_push_due_v1()) e
+    where e ->> 'device_id' = 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
+  0,
   'an endpoint whose only command has expired is not woken');
 
 insert into public.commands (family_id, device_id, kind, expires_at, state) values
@@ -45,14 +49,16 @@ insert into public.commands (family_id, device_id, kind, expires_at, state) valu
    'pause', now() + interval '1 hour', 'queued');
 
 select extensions.is(
-  (public.job_push_due_v1()) -> 0 ->> 'endpoint',
+  (select e ->> 'endpoint' from jsonb_array_elements(public.job_push_due_v1()) e
+    where e ->> 'device_id' = 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
   'https://ntfy.sh/up_v2_topic',
   'a device with a live queued command is woken at its endpoint');
 
 select extensions.is(
-  jsonb_array_length(public.job_push_due_v1()),
+  (select count(*)::int from jsonb_array_elements(public.job_push_due_v1()) e
+    where e ->> 'device_id' = 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
   1,
-  'exactly one target is returned');
+  'the device appears exactly once in the due set');
 
 -- ---------------------------------------------------------------------------
 -- failure accounting
@@ -82,8 +88,9 @@ select extensions.is(
   'the fifth consecutive failure disables the endpoint');
 
 select extensions.is(
-  public.job_push_due_v1(),
-  '[]'::jsonb,
+  (select count(*)::int from jsonb_array_elements(public.job_push_due_v1()) e
+    where e ->> 'device_id' = 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
+  0,
   'a disabled endpoint is no longer woken');
 
 select extensions.is(
