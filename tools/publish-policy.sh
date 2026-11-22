@@ -27,7 +27,13 @@ TOKEN=$(curl -s -X POST "$API_URL/auth/v1/token?grant_type=password" \
   | python3 -c "import sys,json;print(json.load(sys.stdin).get('access_token',''))")
 [[ -n "$TOKEN" ]] || { echo "error: could not sign in as $EMAIL" >&2; exit 1; }
 
-BODY="{\"rules\":{\"apps\":[{\"package\":\"$PACKAGE\",\"daily_budget_seconds\":$BUDGET}],\"exceptions\":[{\"kind\":\"emergency_calling\"}]}}"
+# PD_BODY_FILE overrides the generated body, for policies that need more than
+# one app rule (collection requirements, bedtime, and so on).
+if [[ -n "${PD_BODY_FILE:-}" ]]; then
+  BODY=$(cat "$PD_BODY_FILE")
+else
+  BODY="{\"rules\":{\"apps\":[{\"package\":\"$PACKAGE\",\"daily_budget_seconds\":$BUDGET}],\"exceptions\":[{\"kind\":\"emergency_calling\"}]}}"
+fi
 
 SIGNED=$(curl -s -X POST "$API_URL/functions/v1/sign-policy" \
   -H "Authorization: Bearer $TOKEN" -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
