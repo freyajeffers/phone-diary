@@ -1445,6 +1445,10 @@ export type Database = {
         Returns: Json
       }
       rpc_device_apps_v1: { Args: { p_device: string }; Returns: Json }
+      rpc_device_rhythm_v1: {
+        Args: { p_days?: number; p_device: string }
+        Returns: Json
+      }
       rpc_device_stats_v1: {
         Args: { p_days?: number; p_device: string }
         Returns: Json
