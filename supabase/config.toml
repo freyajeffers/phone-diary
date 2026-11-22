@@ -204,6 +204,15 @@ rp_display_name = "Phone Diary"
 rp_id = "127.0.0.1"
 rp_origins = ["http://127.0.0.1:8090", "http://localhost:8090"]
 
+[auth.external.google]
+enabled = true
+client_id = "env(PD_GOOGLE_CLIENT_ID)"
+secret = "env(PD_GOOGLE_CLIENT_SECRET)"
+# The local stack's own callback. The same client also carries the production one,
+# so one OAuth client serves both and there is no second secret to rotate.
+redirect_uri = "http://127.0.0.1:54321/auth/v1/callback"
+skip_nonce_check = false
+
 [auth.rate_limit]
 # Number of emails that can be sent per hour. Requires auth.email.smtp to be enabled.
 email_sent = 2
