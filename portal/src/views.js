@@ -5,6 +5,17 @@
 import { escapeHtml, relativeTime, absoluteTime, duration } from "./lib/format.js";
 import { passkeyConfig } from "./auth.js";
 
+/**
+ * JSON for a <script type="application/json"> block.
+ *
+ * Escapes "<" only. HTML-escaping the quotes (the obvious choice) makes
+ * JSON.parse throw in the browser, which fails silently: the page renders and the
+ * script never runs. Kept in one place so that mistake cannot come back.
+ */
+function jsonBlock(value) {
+  return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
 export const CSS = `
 :root {
   color-scheme: light dark;
@@ -134,38 +145,8 @@ ${passkeysAvailable
     ? `<button type="button" id="passkey-signin">Sign in with a passkey</button>
 <div class="notice bad" id="passkey-error" hidden></div>
 <script src="/assets/supabase.js"></script>
-<script>
-  document.getElementById("passkey-signin").addEventListener("click", async () => {
-    const fail = (message) => {
-      const box = document.getElementById("passkey-error");
-      box.textContent = message;
-      box.hidden = false;
-    };
-    try {
-      const client = window.supabase.createClient(
-        ${JSON.stringify(passkeyConfig.supabaseUrl)},
-        ${JSON.stringify(passkeyConfig.anonKey)},
-        { auth: { persistSession: false, detectSessionInUrl: false } },
-      );
-      const { data, error } = await client.auth.signInWithPasskey();
-      if (error || !data?.session) return fail(error?.message ?? "No passkey was used.");
-
-      // The tokens are exchanged for a server-side cookie; the page never keeps them.
-      const response = await fetch("/auth/session", {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-csrf": ${JSON.stringify(csrf)} },
-        body: JSON.stringify({
-          access_token: data.session.access_token,
-          refresh_token: data.session.refresh_token,
-        }),
-      });
-      if (!response.ok) return fail("That passkey was not accepted.");
-      window.location.href = "/";
-    } catch (err) {
-      fail(String(err && err.message ? err.message : err));
-    }
-  });
-</script>`
+<script type="application/json" id="pd-auth-config">${jsonBlock({ action: "passkey-signin", csrf, supabaseUrl: passkeyConfig.supabaseUrl, anonKey: passkeyConfig.anonKey })}</script>
+<script src="/assets/portal-auth.js"></script>`
     : `<p class="meta">Passkeys need HTTPS. Use a link or Google on this address.</p>`}
 <p class="meta">Adding a passkey happens after your first sign-in, from <a href="/account/passkeys">your account</a>.</p>
 ${passwordLogin ? `<h2>Development: password</h2>
@@ -190,7 +171,7 @@ export function fragmentCallbackPage({ csrf }) {
   // configuration is a JSON block (data, never executed).
   // Escaped for "<" only: HTML-escaping quotes here would make the JSON
   // unparseable, and JSON.parse failing is a silent dead page.
-  const config = JSON.stringify({ action: "fragment", csrf }).replace(/</g, "\\u003c");
+  const config = jsonBlock({ action: "fragment", csrf });
   return `
 <h1>Signing you in…</h1>
 <p class="meta">Finishing sign-in with Google.</p>
@@ -217,33 +198,8 @@ ${rows ? `<table><thead><tr><th>Name</th><th>Added</th></tr></thead><tbody>${row
 <button type="button" id="passkey-register">Add a passkey</button>
 <div class="notice bad" id="passkey-error" hidden></div>
 <script src="/assets/supabase.js"></script>
-<script>
-  document.getElementById("passkey-register").addEventListener("click", async () => {
-    const fail = (message) => {
-      const box = document.getElementById("passkey-error");
-      box.textContent = message;
-      box.hidden = false;
-    };
-    try {
-      // Registration needs a signed-in session, which the server holds in a cookie.
-      const bootstrap = await fetch("/auth/passkey/token", { headers: { "x-csrf": ${JSON.stringify(csrf)} } });
-      if (!bootstrap.ok) return fail("Sign in again before adding a passkey.");
-      const { access_token, refresh_token } = await bootstrap.json();
-
-      const client = window.supabase.createClient(
-        ${JSON.stringify(passkeyConfig.supabaseUrl)},
-        ${JSON.stringify(passkeyConfig.anonKey)},
-        { auth: { persistSession: false, detectSessionInUrl: false } },
-      );
-      await client.auth.setSession({ access_token, refresh_token });
-      const { error } = await client.auth.registerPasskey({ friendlyName: navigator.platform || "This device" });
-      if (error) return fail(error.message);
-      window.location.reload();
-    } catch (err) {
-      fail(String(err && err.message ? err.message : err));
-    }
-  });
-</script>`;
+<script type="application/json" id="pd-auth-config">${jsonBlock({ action: "passkey-register", csrf, supabaseUrl: passkeyConfig.supabaseUrl, anonKey: passkeyConfig.anonKey })}</script>
+<script src="/assets/portal-auth.js"></script>`;
 }
 
 /** @param {{families: any[], email: string}} opts */
