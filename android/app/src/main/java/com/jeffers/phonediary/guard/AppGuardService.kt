@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.UsageCollector
 
 /**
  * Applies the verified policy to what is actually on screen.
@@ -30,16 +31,20 @@ class AppGuardService : AccessibilityService() {
 
     private lateinit var policy: PolicyStore
     private lateinit var ledger: UsageLedger
+    private lateinit var collector: UsageCollector
 
     private var currentPackage: String? = null
     private var enteredAtMillis: Long = 0
     private var lastBlockAtMillis: Long = 0
+    private var lastSeedAtMillis: Long = 0
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         policy = PolicyStore(applicationContext)
         ledger = UsageLedger(applicationContext)
+        collector = UsageCollector(applicationContext)
         Log.i(TAG, "guard connected; managed=${policy.rules().keys}")
+        seedFromPlatformStats(force = true)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -66,6 +71,30 @@ class AppGuardService : AccessibilityService() {
         enforce(pkg, allowWhileShowing = false)
     }
 
+    /**
+     * The guard only sees usage while it is running, but the limit covers the
+     * whole day. Without this, a budget set at noon would be measured from noon
+     * and a child could spend the morning's allowance afterwards.
+     *
+     * Reseeding is periodic rather than per-event: querying the platform on
+     * every window change would cost more than it is worth.
+     */
+    private fun seedFromPlatformStats(force: Boolean = false) {
+        val now = SystemClock.elapsedRealtime()
+        if (!force && now - lastSeedAtMillis < SEED_INTERVAL_MILLIS) return
+        lastSeedAtMillis = now
+
+        if (!collector.hasAccess()) return
+
+        val managed = policy.rules().keys
+        val buckets = collector.todayBuckets().filter { it.packageName in managed }
+        if (buckets.isEmpty()) return
+
+        buckets.forEach { ledger.setAtLeast(it.packageName, it.foregroundSeconds) }
+        Log.i(TAG, "seeded from usage stats: " +
+            buckets.joinToString { "${it.packageName}=${it.foregroundSeconds}s" })
+    }
+
     private fun flushCurrent() {
         val pkg = currentPackage ?: return
         val elapsed = ((SystemClock.elapsedRealtime() - enteredAtMillis) / 1000).toInt()
@@ -75,6 +104,7 @@ class AppGuardService : AccessibilityService() {
     }
 
     private fun enforce(pkg: String, allowWhileShowing: Boolean) {
+        seedFromPlatformStats()
         val budget = policy.rules()[pkg] ?: return
         val used = ledger.secondsToday(pkg)
         if (used < budget) return
@@ -110,6 +140,8 @@ class AppGuardService : AccessibilityService() {
 
         /** Brief enough to win a launch race, long enough not to spin. */
         private const val RELAUNCH_GUARD_MILLIS = 1_200L
+
+        private const val SEED_INTERVAL_MILLIS = 10 * 60 * 1000L
     }
 }
 

@@ -32,6 +32,21 @@ class UsageLedger(context: Context) {
     fun secondsToday(packageName: String, zone: ZoneId = ZoneId.systemDefault()): Int =
         prefs.getInt(key(today(zone), packageName), 0)
 
+    /**
+     * Raises the recorded value to [seconds] if it is currently lower.
+     *
+     * Used to seed from UsageStatsManager: the platform knows about usage that
+     * happened before this service was running (or before it was installed).
+     * Never lowers the value, so a seed cannot erase time the guard itself
+     * observed.
+     */
+    fun setAtLeast(packageName: String, seconds: Int, zone: ZoneId = ZoneId.systemDefault()) {
+        if (seconds <= 0 || seconds <= secondsToday(packageName, zone)) return
+        val date = today(zone)
+        prefs.edit().putInt(key(date, packageName), seconds).apply()
+        pruneOlderThan(date)
+    }
+
     /** Yesterday's keys are useless and would grow without bound. */
     private fun pruneOlderThan(date: String) {
         val stale = prefs.all.keys.filter { it.substringBefore('|') != date }
