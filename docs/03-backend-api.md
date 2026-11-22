@@ -27,7 +27,7 @@ The tables below describe the logical API surface. Mechanism mapping:
 | Read models (lists, detail, reports) | PostgREST views | `GET /rest/v1/<view>` |
 | Every mutation (enroll, ingest, policy, commands, export, delete) | RPC | `POST /rest/v1/rpc/<name>` |
 | Signed policy bytes | Edge Function | `POST /functions/v1/sign-policy` |
-| Push wake-ups | Edge Function | `POST /functions/v1/notify-fcm` |
+| Push wake-ups | Edge Function | `POST /functions/v1/notify-push` (UnifiedPush, service-role only) |
 | Device attestation | SQL, inside `rpc_enroll_device_v1` | Key Attestation chain, verified once (§19.3) |
 | Media and exports | Storage signed URL | short-lived URL |
 

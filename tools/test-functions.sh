@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# Runs the JavaScript/TypeScript-side tests for the Edge Functions.
+#
+#   tools/test-functions.sh
+#
+# Deno is not required: both modules are plain ESM with JSDoc types, so they
+# run under Node. The SQL suites are separate — `npx supabase test db`.
+
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+echo "== RFC 8291 known-answer test =="
+node supabase/functions/_shared/webpush_test.mjs
+
+echo
+echo "== delivery test (local server) =="
+node supabase/functions/_shared/deliver_test.mjs

@@ -13,7 +13,7 @@
 | Blocking mechanism | Accessibility service with a visible block screen (decided) | Android | device test on Android 14–17 |
 | Backend platform | Supabase (Postgres, Auth, Storage, Edge Functions) | backend | RLS, ingest, signing, cron, portal HTML spike |
 | Supabase plan | free tier indefinitely; region chosen at project creation | operations | 500 MB budget math (§19.4), restore drill |
-| Push | polling by default; FCM optional where Play Services exist | Android/backend | behaviour identical without Play Services |
+| Push | polling by default; UnifiedPush optional | Android/backend | behaviour identical without Play Services, and no Google account at all |
 | Consent jurisdiction | US–California, children under 13 (decided) | product/legal | COPPA/CCPA review (§19.5) |
 | Child age range | under 13; the parent is the account holder (decided) | product/legal | verifiable consent record |
 | Raw-event retention | 72 hours and 2,000 rows per device (decided, §19.4) | product/legal | retention sign-off |
@@ -65,7 +65,7 @@ Five decisions were resolved and now supersede any earlier text that contradicts
 ### 19.1 What "no Play" removes
 
 - **Play Integrity is unavailable.** It verifies that the app was installed by Play; on F-Droid and sideloaded builds the verdict is absent or fails. Attestation therefore rests on **Android Key Attestation** (§19.3), which is a platform capability and works regardless of distribution.
-- **FCM requires Google Play Services.** A de-Googled device, and many F-Droid users, will not have it. Push becomes **optional**, not load-bearing.
+- **FCM requires Google Play Services**, which a de-Googled device does not have, so push is **optional** and not load-bearing. UnifiedPush removes the dependency entirely: the device registers with whichever distributor the user installed, and the server posts to that endpoint. It is now the only push path; the `gms` flavour exists for sideload builds only.
 - **Play declarations, data-safety forms, and the accessibility justification are no longer gates.** The Android platform rules still apply, and the visible consent design is still required by law and by decency.
 - **Crash reporting via Play vitals disappears.** Replace with nothing by default; the app writes local diagnostics the parent can export.
 
@@ -233,6 +233,7 @@ Planning is complete when every decision is either made or named as an external 
 | 18 | Migrations 0001–0004 apply and the grant floor holds on the hosted project | applied to `raqtetzymzzqskhukgzp`; grant/RLS queries and a cross-family isolation test run against it | **verified on Supabase** (see `supabase/README.md`) |
 | 19 | Supabase grants API roles full rights on new `postgres`-owned tables | `pg_default_acl` inspection of the hosted project | **confirmed**; closed by `20261122001514_default_privileges.sql`, probe table now shows `NONE` |
 | 20 | Local and hosted migration histories agree | `supabase migration list --remote` pairs 4↔4; `db push --dry-run --remote` reports `upToDate`; catalog fingerprint `5ef048fc…` identical on both | **verified after linking** |
+| 21 | UnifiedPush replaces FCM as the push path | `sign-policy`/`notify-push` functions; RFC 8291 known-answer test against the published Appendix A values; delivery test against a local server | **decided and implemented**: no Google account or service-account secret, payload is content-free, delivery verified including 5xx, 410, and connection-refused paths |
 
 Also verified and repaired during this pass: the backend split had dropped the `## 13.` heading and its intro paragraph from every file; the §-scan caught it, and the text was restored from git history.
 

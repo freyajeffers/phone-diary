@@ -15,7 +15,7 @@ phone-diary/
 ├── server/                      # shared policy, auth, and signing code + ops CLI
 ├── supabase/
 │   ├── migrations/              # versioned SQL, forward-only
-│   ├── functions/               # sign-policy required; notify-fcm optional
+│   ├── functions/               # sign-policy required; notify-push optional
 │   ├── tests/                   # pgTAP RLS and policy suites
 │   └── config.toml              # auth and storage settings
 ├── contracts/                   # JSON Schemas, event taxonomy, policy schema
@@ -48,7 +48,7 @@ phone-diary/
 - **API surface:** PostgREST views for RLS-enforced reads and RPC functions for every mutation. One Edge Function is required for Ed25519 signing; push is optional. The portal is a self-hosted server-rendered app.
 - **Database:** Postgres with RLS on every tenant table, family membership derived from `auth.uid()`. Policy revisions, consent records, events, and audit rows are written only by functions or security-definer RPCs.
 - **Object storage:** private Storage buckets with `storage.objects` policies; short-lived signed URLs for exports and media.
-- **Push delivery:** FCM called from an Edge Function as a wake-up only. The device fetches and verifies signed commands; no sensitive payload in push data.
+- **Push delivery:** UnifiedPush called from an Edge Function as a wake-up only. The device registers with whichever distributor it installed; the payload is content-free (`{"v":1,"t":"sync"}`) and the device fetches and verifies signed commands itself. No child data reaches the distributor.
 - **Scheduled work:** `pg_cron` invoking Edge Functions through `pg_net` for fanout, aggregation, retention, alert dedupe, and retry; the host handles only backups.
 - **Observability:** Supabase logs, Postgres statistics, redacted structured function logs; no raw diary or event payloads in logs.
 - **Environments:** local Supabase stack, staging project, production project; forward-only migrations; encrypted backups with restore drills.

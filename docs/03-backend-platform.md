@@ -20,7 +20,7 @@ Supabase free tier is the **data plane**. It provides Postgres (500 MB), Auth (5
 | Enrollment, heartbeat, ingest, policy fetch/ack, commands | RPC functions | one transaction, RLS-consistent, no extra hop |
 | Aggregation, retention, alerting, keepalive | SQL functions run by `pg_cron` | no HTTP, no compute tier |
 | Policy signing | Edge Function (`sign-policy`) | Postgres has no Ed25519 primitive |
-| Push delivery | optional Edge Function (`notify-fcm`) | only where Play Services exist; polling is the default (§19.1) |
+| Push delivery | optional Edge Function (`notify-push`) | UnifiedPush; no Play Services needed; polling is the default (§19.1) |
 | Device attestation | Key Attestation verified in SQL | no Google servers; captured once at enrollment (§19.3) |
 | Email alerts | `pg_net` from cron | static API key, no signing |
 | Portal HTML | self-hosted | no custom domain on the free tier |
@@ -38,7 +38,7 @@ One Edge Function is required (policy signing); push is an optional accelerator.
 | Policy signing | `sign-policy` returns a signature; `rpc_publish_policy` stores it | key never touches SQL |
 | Object storage | Supabase Storage, 1 GB | exports expire in 24 h; portal assets served by the host |
 | Scheduled work | `pg_cron` running SQL functions directly | ≤8 concurrent jobs, ≤10 min each |
-| Push | `notify-fcm` Edge Function | FCM v1 OAuth; tokens in `device_push_tokens` |
+| Push | `notify-push` Edge Function | UnifiedPush distributor endpoint per device in `push_endpoints`; no Google account |
 | Backups | host runs `supabase db dump` nightly plus Storage sync | mandatory on the free tier |
 
 #### Non-negotiable platform rules
@@ -82,7 +82,7 @@ phone-diary/
 | `rpc_*` functions (~20) | SQL functions | `/rest/v1/rpc/<name>` | every mutation |
 | `job_*` functions | SQL functions | not exposed | aggregation, retention, alerts, keepalive |
 | `sign-policy` | Edge Function | `functions/v1/sign-policy` | Ed25519 signature over canonical bytes |
-| `notify-fcm` | optional Edge Function | `functions/v1/notify-fcm` | push wake-ups where Play Services exist |
+| `notify-push` | optional Edge Function | `functions/v1/notify-push` | UnifiedPush wake-ups; service-role only; calls `job_push_due_v1` / `job_push_outcome_v1` |
 | Key Attestation check | SQL, inside `rpc_enroll_device_v1` | none | verifies the device certificate chain once (§19.3) |
 | `portal` | Node 22 (Next standalone) or Bun | `portal.<domain>` | SSR pages, forms, session cookie |
 | `ops` | Node/Python CLI on a timer | none | `db dump`, restore drill, large exports |
@@ -117,9 +117,9 @@ The RPC catalog is specified in §13.6.
 ### 13.15 Configuration, secrets, and environments
 
 - **Config:** `supabase/config.toml` for the local stack; host services read a `0600` environment file through `systemd`'s `EnvironmentFile=`.
-- **Secrets:** `supabase secrets set` holds function secrets (signing key, FCM service account); the portal and ops read a root-owned `0600` env file loaded at start and never logged.
+- **Secrets:** `supabase secrets set` holds function secrets (policy signing key); UnifiedPush needs no push provider credential, since each device carries its own distributor endpoint. The portal and ops read a root-owned `0600` env file loaded at start and never logged.
 - **Client keys:** the Android app and portal use only the `anon` key plus a user session. `service_role` exists only inside Edge Functions and CI.
-- **Required secrets (names only):** `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `SIGNING_KEY_ID`, `SIGNING_PRIVATE_KEY`, `FCM_SERVICE_ACCOUNT_JSON`, `EMAIL_API_KEY`, `SESSION_SECRET`, `PORTAL_BASE_URL`, `BACKUP_TARGET`.
+- **Required secrets (names only):** `DATABASE_URL`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `POLICY_SIGNING_KEY_ID`, `POLICY_SIGNING_KEY_PKCS8`, `EMAIL_API_KEY`, `SESSION_SECRET`, `PORTAL_BASE_URL`, `BACKUP_TARGET`.
 - **Environments:** local (`supabase start`), staging project, production project. Staging holds synthetic families only; production data is never copied down.
 - **Migrations:** forward-only, reviewed SQL; `supabase db diff` drafts, a human reviews, `supabase db push` applies from CI, never at process start.
 - **Feature flags:** rows in a `feature_flags` table read at request time, defaulting off, gated to staging first, and audited on change.
@@ -140,7 +140,7 @@ internet -> portal.<domain> -> reverse proxy -> portal (SSR, systemd)
 Android  -> <project>.supabase.co/functions/v1/* -> Edge Functions
 pg_cron  -> pg_net -> Edge Functions (aggregation, retention, alerts)
 Edge Functions -> transaction pooler :6543 -> Postgres (free, 500 MB)
-Edge Functions -> Storage (1 GB), FCM, email API
+Edge Functions -> Storage (1 GB), UnifiedPush distributors, email API
 portal -> session pooler :5432 -> Postgres
 ops    -> pg_dump -> off-site encrypted backups
 ```
