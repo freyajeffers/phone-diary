@@ -442,12 +442,63 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
     return render({ error: "Session expired. Reload and try again." });
   }
 
-  /** @type {unknown} */
+  /**
+   * Two ways in: the structured editor (the normal path) and the raw JSON box
+   * (for anything the editor does not model). The raw box wins when filled,
+   * because a parent who pasted a document meant it.
+   */
+  const form = c.get("formBody");
+  const rawBody = String(formValue(c, "raw_body") ?? "").trim();
+
+  /** @type {any} */
   let parsed;
-  try {
-    parsed = JSON.parse(String(formValue(c, "body")));
-  } catch (err) {
-    return render({ error: `That is not valid JSON: ${String(err).slice(0, 120)}` });
+
+  if (rawBody.length > 0) {
+    try {
+      parsed = JSON.parse(rawBody);
+    } catch (err) {
+      return render({ error: `That is not valid JSON: ${String(err).slice(0, 120)}` });
+    }
+  } else {
+    const current = (await latestRevision(client, deviceId))?.body ?? {};
+    const exceptions = Array.isArray(current?.rules?.exceptions)
+      ? [...current.rules.exceptions]
+      : [];
+
+    // Emergency calling is not optional; a policy without it is refused by the
+    // server, so the editor adds it rather than letting a parent publish
+    // something that will be rejected.
+    if (!exceptions.some((e) => e && e.kind === "emergency_calling")) {
+      exceptions.push({ kind: "emergency_calling" });
+    }
+
+    const packages = (form?.getAll("app_package") ?? []).map((p) => String(p).trim());
+    const minutes = form?.getAll("app_minutes") ?? [];
+    const apps = [];
+    const problems = [];
+
+    packages.forEach((pkg, index) => {
+      if (pkg.length === 0) return; // blank row means "not used"
+      if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(pkg)) {
+        problems.push(`${pkg} is not a valid package name`);
+        return;
+      }
+      const value = Number(minutes[index]);
+      if (!Number.isFinite(value) || value < 0 || value > 1440) {
+        problems.push(`minutes for ${pkg} must be between 0 and 1440`);
+        return;
+      }
+      apps.push({ package: pkg, daily_budget_seconds: Math.round(value * 60) });
+    });
+
+    if (problems.length > 0) {
+      return render({ error: problems.join("; ") });
+    }
+
+    parsed = {
+      ...current,
+      rules: { ...(current?.rules ?? {}), apps, exceptions },
+    };
   }
 
   // 1. Sign the canonical bytes. The function reads the canonical form from

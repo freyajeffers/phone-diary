@@ -66,7 +66,7 @@ check "the queued pause count increased by one" "$QUEUED" "$((QUEUED_BEFORE + 1)
 echo "== publish a policy =="
 NEW_BODY='{"rules":{"apps":[{"package":"com.instagram.android","daily_budget_seconds":1800}],"exceptions":[{"kind":"emergency_calling"}]}}'
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
-  --data-urlencode "csrf=$CSRF" --data-urlencode "body=$NEW_BODY" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body=$NEW_BODY" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 check "publish redirects" "$CODE" "303"
 
@@ -81,15 +81,39 @@ HASH=$("${PSQL[@]}" "select body_sha256 from public.policy_revisions where devic
 
 echo "== invalid policy is rejected =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
-  --data-urlencode "csrf=$CSRF" --data-urlencode "body={broken json" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body={broken json" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 check "malformed JSON returns 400" "$CODE" "400"
 
 echo "== a policy without an emergency exception is rejected =="
 UNSAFE='{"rules":{"apps":[],"exceptions":[]}}'
-BODY=$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "csrf=$CSRF" --data-urlencode "body=$UNSAFE" \
+BODY=$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body=$UNSAFE" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 grep -q "rejected this policy" <<<"$BODY" && pass "server-side validation surfaced to the parent" || bad "no validation message"
+
+echo "== the structured editor builds a valid policy =="
+# Two rows, including a blank one that must be ignored: the editor has to turn
+# minutes into seconds and drop empty inputs rather than publishing them.
+BEFORE_APPS=$("${PSQL[@]}" "select coalesce(jsonb_array_length((select body from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1)->'rules'->'apps'), 0);")
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" \
+  --data-urlencode "app_package=com.android.chrome" --data-urlencode "app_minutes=45" \
+  --data-urlencode "app_package=com.instagram.android" --data-urlencode "app_minutes=0" \
+  --data-urlencode "app_package=" --data-urlencode "app_minutes=60" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+check "structured publish redirects" "$CODE" "303"
+
+APPS=$("${PSQL[@]}" "select string_agg(a->>'package' || '=' || (a->>'daily_budget_seconds'), ',' order by a->>'package') from public.policy_revisions r, jsonb_array_elements(r.body->'rules'->'apps') a where r.device_id='$DEVICE' and r.revision=(select max(revision) from public.policy_revisions where device_id='$DEVICE');")
+check "minutes became seconds, blank row dropped" "$APPS" "com.android.chrome=2700,com.instagram.android=0"
+
+EXC=$("${PSQL[@]}" "select count(*) from public.policy_revisions r, jsonb_array_elements(r.body->'rules'->'exceptions') e where r.device_id='$DEVICE' and r.revision=(select max(revision) from public.policy_revisions where device_id='$DEVICE') and e->>'kind'='emergency_calling';")
+check "the emergency exception is preserved" "$EXC" "1"
+
+echo "== a bad package name is refused before publishing =="
+BODY=$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "csrf=$CSRF" \
+  --data-urlencode "app_package=not a package" --data-urlencode "app_minutes=30" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+grep -q "is not a valid package name" <<<"$BODY" && pass "invalid package rejected locally" || bad "invalid package accepted"
 
 echo "== an unknown device is a 404, not a crash =="
 # Previously the POST handlers dereferenced a null device and returned 500 with a

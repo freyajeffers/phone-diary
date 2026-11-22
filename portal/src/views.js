@@ -234,11 +234,32 @@ ${commandRows}`;
 /** @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, error?: string, flash?: string}} opts */
 export function policyPage({ device, policy, revision, family, email, csrf, error = "", flash = "" }) {
   const body =
-    revision?.body ??
-    {
+    revision?.body ?? {
       rules: { apps: [], exceptions: [{ kind: "emergency_calling" }] },
       bedtime: { start: "21:00", end: "07:00" },
     };
+
+  const apps = Array.isArray(body?.rules?.apps) ? body.rules.apps : [];
+  const exceptions = Array.isArray(body?.rules?.exceptions)
+    ? body.rules.exceptions
+    : [{ kind: "emergency_calling" }];
+
+  // Every row already present gets a form row, plus two blanks so a parent can
+  // add apps without finding a button first.
+  const rows = [...apps.map((a) => ({
+    packageName: a.package ?? "",
+    minutes: Math.round(Number(a.daily_budget_seconds ?? 0) / 60),
+  })), { packageName: "", minutes: 60 }, { packageName: "", minutes: 60 }];
+
+  const rowHtml = rows
+    .map(
+      (r) => `<tr>
+      <td><input name="app_package" value="${escapeHtml(r.packageName)}" placeholder="com.example.app" aria-label="Package name"></td>
+      <td><input name="app_minutes" type="number" min="0" max="1440" step="5" value="${r.minutes}" aria-label="Minutes per day"></td>
+    </tr>`,
+    )
+    .join("");
+
   const json = JSON.stringify(body, null, 2);
 
   return `
@@ -247,18 +268,37 @@ export function policyPage({ device, policy, revision, family, email, csrf, erro
 Current revision: ${policy?.current_revision ?? 0}.</p>
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
-<form class="stack" method="post" action="/f/${family.id}/devices/${device.id}/policy">
+
+<form method="post" action="/f/${family.id}/devices/${device.id}/policy">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <label for="body">Policy JSON</label>
-  <textarea id="body" name="body" spellcheck="false">${escapeHtml(json)}</textarea>
-  <div class="row">
+  <input type="hidden" name="mode" value="editor">
+  <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
+
+  <h2>Daily limits</h2>
+  <p class="meta">Minutes per day, per app. 0 means the app is closed for the day. Leave the package blank to ignore a row.</p>
+  <table>
+    <thead><tr><th>App package</th><th>Minutes</th></tr></thead>
+    <tbody>${rowHtml}</tbody>
+  </table>
+
+  <div class="row" style="margin-top:1rem">
     <button type="submit">Publish</button>
     <a href="/f/${family.id}/devices/${device.id}">Cancel</a>
   </div>
+
+  <details style="margin-top:1.5rem">
+    <summary class="meta">Advanced: edit the policy JSON directly</summary>
+    <p class="meta">If this is filled in, it replaces the limits above.</p>
+    <textarea name="raw_body" spellcheck="false" placeholder="Leave blank to use the limits above">${""}</textarea>
+    <p class="meta">Current document:</p>
+    <pre class="meta" style="white-space:pre-wrap">${escapeHtml(json)}</pre>
+  </details>
 </form>
+
 <h2>What is enforced today</h2>
 <p class="meta">An emergency-calling exception is mandatory: a policy without it is rejected at validation, because a pause must never block a call to emergency services.</p>`;
 }
+
 
 /** @param {{family: any, commands: any[], devices: any[], email: string, csrf: string}} opts */
 export function requestsPage({ family, commands, devices, email, csrf }) {
