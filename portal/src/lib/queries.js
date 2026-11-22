@@ -186,6 +186,30 @@ export async function latestLocation(client, deviceId) {
   return data ?? { available: false };
 }
 
+/** The installed-app list, for the policy checkboxes. */
+/** @param {any} client @param {string} deviceId */
+export async function deviceApps(client, deviceId) {
+  const { data, error } = await client.rpc("rpc_device_apps_v1", { p_device: deviceId });
+  if (error) return [];
+  return Array.isArray(data) ? data : [];
+}
+
+/** Apps opened, installed, or removed in the last N days. */
+/** @param {any} client @param {string} deviceId @param {number} days */
+export async function appDigest(client, deviceId, days = 7) {
+  const { data, error } = await client.rpc("rpc_app_digest_v1", { p_device: deviceId, p_days: days });
+  if (error) return [];
+  return Array.isArray(data) ? data : [];
+}
+
+/** Everything a parent can read as a timeline. */
+/** @param {any} client @param {string} deviceId @param {number} limit */
+export async function activityFeed(client, deviceId, limit = 100) {
+  const { data, error } = await client.rpc("rpc_activity_v1", { p_device: deviceId, p_limit: limit });
+  if (error) return [];
+  return Array.isArray(data) ? data : [];
+}
+
 /** @param {any} client @param {string} familyId */
 export async function memberCount(client, familyId) {
   const { count, error } = await client

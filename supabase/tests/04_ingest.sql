@@ -62,7 +62,7 @@ select extensions.is(
 select extensions.throws_ok(
   $$select public.rpc_ingest_events_v1((
       select jsonb_agg(jsonb_build_object(
-        'event_id', gen_random_uuid(), 'event_type', 'BULK',
+        'event_id', gen_random_uuid(), 'event_type', 'SCREEN_ON',
         'observed_at', now(), 'payload', '{}'::jsonb))
       from generate_series(1, 501)))$$,
   'PT413',

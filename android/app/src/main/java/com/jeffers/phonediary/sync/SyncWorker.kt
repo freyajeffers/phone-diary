@@ -21,6 +21,7 @@ import com.jeffers.phonediary.data.CommandApplier
 import com.jeffers.phonediary.data.PolicyApplier
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.BonusStore
+import com.jeffers.phonediary.apps.AppInventory
 import com.jeffers.phonediary.device.DeviceInfo
 import com.jeffers.phonediary.location.LocationCollector
 import com.jeffers.phonediary.notifications.ConsentStore
@@ -57,6 +58,37 @@ class SyncWorker(
 
         val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
         api.restoreSession(enrollment.toSession())
+
+        // The app list changes rarely; upload it only when it has, so a
+        // 15-minute cycle does not resend 200 rows every time.
+        runCatching {
+            val apps = AppInventory.collect(applicationContext)
+            val fingerprint = AppInventory.fingerprint(apps)
+            val prefs = applicationContext.getSharedPreferences("inventory", 0)
+            if (apps.isNotEmpty() && prefs.getString("fingerprint", null) != fingerprint) {
+                val reported = api.rpc(
+                    "rpc_report_apps_v1",
+                    buildJsonObject {
+                        put(
+                            "p_apps",
+                            kotlinx.serialization.json.JsonArray(
+                                apps.map { app ->
+                                    buildJsonObject {
+                                        put("package", app.packageName)
+                                        put("label", app.label)
+                                        put("version_name", app.versionName)
+                                        put("is_system", app.isSystem)
+                                    }
+                                },
+                            ),
+                        )
+                    },
+                )
+                if ("installed" in reported) {
+                    prefs.edit().putString("fingerprint", fingerprint).apply()
+                }
+            }
+        }
 
         // What this phone is, refreshed each cycle: a model string that goes
         // stale after an OS update is worse than no model string.

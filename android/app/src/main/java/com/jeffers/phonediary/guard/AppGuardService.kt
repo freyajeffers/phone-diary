@@ -6,6 +6,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.jeffers.phonediary.data.PolicyStore
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import android.content.Intent as AndroidIntent
 import com.jeffers.phonediary.data.UsageCollector
 
@@ -40,6 +42,11 @@ class AppGuardService : AccessibilityService() {
     private var enteredAtMillis: Long = 0
     private var lastBlockAtMillis: Long = 0
     private var lastSeedAtMillis: Long = 0
+
+    /** Last foreground event per package, to keep the queue readable. */
+    private val lastForegroundAt = mutableMapOf<String, Long>()
+
+    private val events by lazy { com.jeffers.phonediary.notifications.EventStore(applicationContext) }
 
     /** Launcher, system UI, keyboards, and this app: never paused, never budgeted. */
     private var exemptPackages: Set<String> = emptySet()
@@ -87,8 +94,45 @@ class AppGuardService : AccessibilityService() {
         flushCurrent()
         currentPackage = pkg
         enteredAtMillis = SystemClock.elapsedRealtime()
+        recordForeground(pkg)
         enforce(pkg, allowWhileShowing = false)
     }
+
+    /**
+     * An app was brought to the front.
+     *
+     * Throttled per package: a child flicking between two apps would otherwise
+     * fill the queue with events that say nothing new, and the parent's digest
+     * counts opens, not window changes.
+     */
+    private fun recordForeground(packageName: String) {
+        val now = System.currentTimeMillis()
+        val last = lastForegroundAt[packageName] ?: 0L
+        if (now - last < FOREGROUND_EVENT_INTERVAL_MILLIS) return
+        lastForegroundAt[packageName] = now
+
+        runCatching {
+            val stamp = java.time.Instant.ofEpochMilli(now).toString()
+            events.append(
+                com.jeffers.phonediary.data.DeviceEvent(
+                    eventId = java.util.UUID.randomUUID().toString(),
+                    eventType = "APP_FOREGROUND_STARTED",
+                    observedAt = stamp,
+                    recordedAt = stamp,
+                    payload = buildJsonObject {
+                        put("package_name", packageName)
+                        put("label", labelFor(packageName))
+                    },
+                ),
+            )
+        }
+    }
+
+    /** Best effort: the label is for a parent reading the diary, not identity. */
+    private fun labelFor(packageName: String): String = runCatching {
+        val pm = applicationContext.packageManager
+        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+    }.getOrDefault(packageName)
 
     /**
      * The guard only sees usage while it is running, but the limit covers the
@@ -237,6 +281,9 @@ class AppGuardService : AccessibilityService() {
         private const val RELAUNCH_GUARD_MILLIS = 1_200L
 
         private const val SEED_INTERVAL_MILLIS = 10 * 60 * 1000L
+
+        /** One foreground event per package per ten minutes. */
+        private const val FOREGROUND_EVENT_INTERVAL_MILLIS = 10 * 60 * 1000L
     }
 }
 

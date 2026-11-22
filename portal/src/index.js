@@ -22,6 +22,9 @@ import {
 import {
   familyCommands,
   getDevice,
+  activityFeed,
+  appDigest,
+  deviceApps,
   latestAcknowledgement,
   latestLocation,
   notificationDigest,
@@ -362,7 +365,10 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
     );
   }
 
-  const entries = await notificationDigest(client, device.id);
+  const [entries, activity] = await Promise.all([
+    notificationDigest(client, device.id),
+    activityFeed(client, device.id, 100),
+  ]);
 
   return html(
     c,
@@ -370,7 +376,7 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
       title: `Diary · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
-      body: diaryPage({ device, entries, family, email: session.email, csrf }),
+      body: diaryPage({ device, entries, activity, family, email: session.email, csrf }),
     }),
   );
 });
@@ -479,9 +485,10 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
     return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
-  const [policy, revision] = await Promise.all([
+  const [policy, revision, installedApps] = await Promise.all([
     getPolicy(client, device.id),
     latestRevision(client, device.id),
+    deviceApps(client, device.id),
   ]);
 
   return html(
@@ -490,7 +497,7 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
       title: `Policy · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
-      body: policyPage({ device, policy, revision, family, email: session.email, csrf }),
+      body: policyPage({ device, policy, revision, family, email: session.email, csrf, installedApps }),
     }),
   );
 });
@@ -514,10 +521,11 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
   }
 
   const render = async (opts) => {
-    const [device, policy, revision] = await Promise.all([
+    const [device, policy, revision, installedApps] = await Promise.all([
       getDevice(client, deviceId),
       getPolicy(client, deviceId),
       latestRevision(client, deviceId),
+      deviceApps(client, deviceId),
     ]);
     return html(
       c,
@@ -525,7 +533,7 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
         title: "Policy",
         email: session.email,
         familyId: family.id,
-        body: policyPage({ device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), ...opts }),
+        body: policyPage({ device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), installedApps, ...opts }),
       }),
       400,
     );
@@ -574,6 +582,23 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
     const apps = [];
     const problems = [];
 
+    // Ticked apps from the phone's own list. The package name is taken from the
+    // server's inventory, never from the form, so a tampered key cannot inject a
+    // package the parent was not shown.
+    const reported = await deviceApps(client, deviceId);
+    for (const app of reported) {
+      if (app.removed) continue;
+      const key = String(app.package).replace(/[^A-Za-z0-9]/g, "_");
+      if (!form?.get(`pick_${key}`)) continue;
+
+      const value = Number(form?.get(`minutes_${key}`));
+      if (!Number.isFinite(value) || value < 0 || value > 1440) {
+        problems.push(`minutes for ${app.package} must be between 0 and 1440`);
+        continue;
+      }
+      apps.push({ package: app.package, daily_budget_seconds: Math.round(value * 60) });
+    }
+
     packages.forEach((pkg, index) => {
       if (pkg.length === 0) return; // blank row means "not used"
       if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(pkg)) {
@@ -585,7 +610,11 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
         problems.push(`minutes for ${pkg} must be between 0 and 1440`);
         return;
       }
-      apps.push({ package: pkg, daily_budget_seconds: Math.round(value * 60) });
+      // A manual row replaces the ticked value for the same package.
+      const existing = apps.findIndex((a) => a.package === pkg);
+      const rule = { package: pkg, daily_budget_seconds: Math.round(value * 60) };
+      if (existing >= 0) apps[existing] = rule;
+      else apps.push(rule);
     });
 
     if (problems.length > 0) {

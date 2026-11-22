@@ -23,6 +23,14 @@
         <intent>
             <action android:name="android.view.InputMethod" />
         </intent>
+        <!-- Without this, getInstalledPackages returns only two packages: since
+             API 30 visibility filters the query, and the app list a parent picks
+             from would be empty. Launchable apps are the ones a limit can be
+             written against, so this is the right scope — not QUERY_ALL_PACKAGES. -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
     </queries>
 
     <application
@@ -74,5 +82,20 @@
             android:exported="false"
             android:launchMode="singleInstance"
             android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+        <!-- Installs, removals, and updates. These are protected system
+             broadcasts, so a non-exported receiver still receives them and no
+             other app can forge one. -->
+        <receiver
+            android:name=".apps.AppEventReceiver"
+            android:enabled="true"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <action android:name="android.intent.action.PACKAGE_REMOVED" />
+                <action android:name="android.intent.action.PACKAGE_REPLACED" />
+                <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
     </application>
 </manifest>

@@ -338,7 +338,17 @@ ${commandRows}`;
 }
 
 /** @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, error?: string, flash?: string}} opts */
-export function policyPage({ device, policy, revision, family, email, csrf, error = "", flash = "" }) {
+export function policyPage({
+  device,
+  policy,
+  revision,
+  family,
+  email,
+  csrf,
+  installedApps = [],
+  error = "",
+  flash = "",
+}) {
   const body =
     revision?.body ?? {
       rules: { apps: [], exceptions: [{ kind: "emergency_calling" }] },
@@ -365,6 +375,45 @@ export function policyPage({ device, policy, revision, family, email, csrf, erro
     </tr>`,
     )
     .join("");
+
+  // Checkboxes beat typing: no parent knows that Instagram is
+  // com.instagram.android, and a mistyped package silently limits nothing.
+  const budgets = new Map(apps.map((a) => [a.package, Math.round(Number(a.daily_budget_seconds ?? 0) / 60)]));
+  const key = (pkg) => pkg.replace(/[^A-Za-z0-9]/g, "_");
+  const present = installedApps.filter((a) => !a.removed);
+  const removed = installedApps.filter((a) => a.removed);
+
+  const appRow = (a) => {
+    const k = key(a.package);
+    const minutes = budgets.get(a.package) ?? 60;
+    return `<tr>
+      <td><label style="display:flex;gap:.5rem;align-items:center">
+        <input type="checkbox" name="pick_${k}" ${budgets.has(a.package) ? "checked" : ""}>
+        <span>${escapeHtml(a.label || a.package)}</span>
+      </label></td>
+      <td class="meta">${escapeHtml(a.package)}${a.is_system ? " · system" : ""}</td>
+      <td><input name="minutes_${k}" type="number" min="0" max="1440" step="5" value="${minutes}" aria-label="Minutes per day for ${escapeHtml(a.label || a.package)}"></td>
+    </tr>`;
+  };
+
+  const installedRows = present.map(appRow).join("");
+  const removedRows = removed
+    .map(
+      (a) => `<tr><td class="meta">${escapeHtml(a.label || a.package)}</td>
+      <td class="meta">${escapeHtml(a.package)}</td><td class="meta">no longer installed</td></tr>`,
+    )
+    .join("");
+
+  const installedSection = present.length
+    ? `<h2>Apps on this phone</h2>
+  <p class="meta">Tick an app and give it minutes per day. This list comes from the phone and refreshes when its apps change.</p>
+  <table>
+    <thead><tr><th>Include</th><th>Package</th><th>Minutes per day</th></tr></thead>
+    <tbody>${installedRows}</tbody>
+  </table>
+  ${removedRows ? `<details><summary class="meta">Apps that were removed</summary><table><tbody>${removedRows}</tbody></table></details>` : ""}`
+    : `<h2>Apps on this phone</h2>
+  <p class="meta">This phone has not reported its app list yet. It arrives with the next sync; the manual rows below still work.</p>`;
 
   const required = new Set(
     Array.isArray(body?.rules?.collection?.required) ? body.rules.collection.required : [],
@@ -398,8 +447,11 @@ ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
   <input type="hidden" name="mode" value="editor">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
 
+  ${installedSection}
+
   <h2>Daily limits</h2>
-  <p class="meta">Minutes per day, per app. 0 means the app is closed for the day. Leave the package blank to ignore a row.</p>
+  <p class="meta">Minutes per day, per app. 0 means the app is closed for the day. Leave the package blank to ignore a row.
+  A row here for an app that is also ticked above wins.</p>
   <table>
     <thead><tr><th>App package</th><th>Minutes</th></tr></thead>
     <tbody>${rowHtml}</tbody>
@@ -479,14 +531,43 @@ export function reportsPage({ family, devices, totals, dates, email, csrf }) {
  * fact from "Mum said: dinner at 7".
  */
 /** @param {{device: any, entries: any[], family: any, email: string, csrf: string}} opts */
-export function diaryPage({ device, entries, family, email, csrf }) {
+const activityLabels = {
+  APP_FOREGROUND_STARTED: "opened",
+  APP_INSTALLED: "installed",
+  APP_UNINSTALLED: "removed",
+  APP_UPDATED: "updated",
+  NOTIFICATION_POSTED: "notification",
+};
+
+function activityTimeline(activity) {
+  if (!activity || activity.length === 0) {
+    return `<p class="meta">No app activity recorded yet. Installs, removals and opens appear here once the phone has synced.</p>`;
+  }
+
+  const rows = activity
+    .map((e) => {
+      const what = activityLabels[e.event_type] ?? e.event_type;
+      const app = e.label || e.package || e.title || "—";
+      return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
+        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span></li>`;
+    })
+    .join("");
+
+  return `<ul class="timeline">${rows}</ul>`;
+}
+
+export function diaryPage({ device, entries, family, email, csrf, activity = [] }) {
   if (!entries || entries.length === 0) {
     return `
 <h1>Diary · ${escapeHtml(device.nickname)}</h1>
+<h2>What happened</h2>
+${activityTimeline(activity)}
 <p class="lede">Nothing recorded yet.</p>
 <div class="notice">Notifications appear here once the policy requires them and this
 phone has been granted notification access.</div>`;
   }
+
+  const timeline = `<h2>What happened</h2>${activityTimeline(activity)}`;
 
   const rows = entries
     .map((entry) => {

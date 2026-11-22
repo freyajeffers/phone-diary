@@ -1,0 +1,146 @@
+-- 19 — app inventory: reported by the device, chosen by the parent
+-- pgTAP: run with `supabase test db`
+begin;
+
+create extension if not exists pgtap with schema extensions;
+select extensions.plan(10);
+
+-- ---------------------------------------------------------------------------
+-- fixtures
+-- ---------------------------------------------------------------------------
+insert into auth.users (id) values
+  ('11111111-1111-1111-1111-111111111111'),
+  ('22222222-2222-2222-2222-222222222222'),
+  ('33333333-3333-3333-3333-333333333333');
+
+insert into public.users (id, display_name) values
+  ('11111111-1111-1111-1111-111111111111', 'Parent'),
+  ('22222222-2222-2222-2222-222222222222', 'Other parent'),
+  ('33333333-3333-3333-3333-333333333333', 'Device user');
+
+insert into public.families (id, name, created_by) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Apps Family', '11111111-1111-1111-1111-111111111111'),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Other Family', '22222222-2222-2222-2222-222222222222');
+
+insert into public.family_memberships (family_id, user_id, role, status) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '11111111-1111-1111-1111-111111111111', 'owner', 'active'),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '22222222-2222-2222-2222-222222222222', 'owner', 'active');
+
+insert into public.devices (id, family_id, user_id, nickname, public_key_pem, key_fingerprint, enrollment_state)
+values ('dddddddd-0000-0000-0000-000000000091', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        '33333333-3333-3333-3333-333333333333', 'Apps Device', 'k', 'fp-apps', 'active');
+
+grant usage on schema extensions to authenticated;
+grant execute on all functions in schema extensions to authenticated;
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
+
+-- ---------------------------------------------------------------------------
+-- the device reports
+-- ---------------------------------------------------------------------------
+select extensions.is(
+  (public.rpc_report_apps_v1('[
+     {"package":"com.example.chat","label":"Chat","version_name":"1.2","is_system":false},
+     {"package":"com.example.game","label":"Game","version_name":"3.0","is_system":false}
+   ]'::jsonb)) ->> 'installed',
+  '2',
+  'two apps are reported');
+
+select extensions.is(
+  (public.rpc_report_apps_v1('[
+     {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false}
+   ]'::jsonb)) ->> 'removed',
+  '1',
+  'an app missing from the next report is marked removed');
+
+-- Inspecting the table needs the owner: clients get no SELECT on device_apps,
+-- which is the point of only offering it through an RPC.
+reset role;
+
+select extensions.is(
+  (select removed_at is not null from public.device_apps
+    where device_id = 'dddddddd-0000-0000-0000-000000000091'
+      and package_name = 'com.example.game'),
+  true,
+  'the removal is recorded rather than deleted');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
+
+
+select extensions.is(
+  (public.rpc_report_apps_v1('[
+     {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false},
+     {"package":"com.example.game","label":"Game","version_name":"3.1","is_system":false}
+   ]'::jsonb)) ->> 'installed',
+  '2',
+  'a reinstalled app is present again');
+
+reset role;
+
+select extensions.is(
+  (select removed_at is null from public.device_apps
+    where device_id = 'dddddddd-0000-0000-0000-000000000091'
+      and package_name = 'com.example.game'),
+  true,
+  'reinstalling clears the removal flag');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
+
+
+-- ---------------------------------------------------------------------------
+-- the parent reads
+-- ---------------------------------------------------------------------------
+set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
+
+select extensions.is(
+  jsonb_array_length(public.rpc_device_apps_v1('dddddddd-0000-0000-0000-000000000091')),
+  2,
+  'the parent sees the list to choose from');
+
+select extensions.is(
+  (public.rpc_device_apps_v1('dddddddd-0000-0000-0000-000000000091') -> 0 ->> 'label'),
+  'Chat',
+  'the label comes from the device, so a parent can recognise the app');
+
+-- ---------------------------------------------------------------------------
+-- activity
+-- ---------------------------------------------------------------------------
+reset role;
+
+insert into public.device_events (
+  family_id, device_id, event_id, event_type, observed_at, recorded_at,
+  consent_category, payload, retention_expires_at)
+values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','dddddddd-0000-0000-0000-000000000091',
+   gen_random_uuid(),'APP_FOREGROUND_STARTED', now() - interval '10 minutes', now(),
+   'usage', '{"package_name":"com.example.chat","label":"Chat"}', now() + interval '72 hours'),
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa','dddddddd-0000-0000-0000-000000000091',
+   gen_random_uuid(),'APP_INSTALLED', now() - interval '8 minutes', now(),
+   'usage', '{"package_name":"com.example.new","label":"New"}', now() + interval '72 hours');
+
+set local role authenticated;
+
+select extensions.is(
+  (public.rpc_app_digest_v1('dddddddd-0000-0000-0000-000000000091', 7) -> 0 ->> 'opens'),
+  '1',
+  'opens are counted per app');
+
+select extensions.is(
+  jsonb_array_length(public.rpc_activity_v1('dddddddd-0000-0000-0000-000000000091', 10)),
+  2,
+  'the timeline interleaves app events');
+
+set local request.jwt.claims = '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}';
+
+select extensions.throws_ok(
+  $$select public.rpc_device_apps_v1('dddddddd-0000-0000-0000-000000000091')$$,
+  'PT404',
+  null,
+  'another family cannot enumerate this phone');
+
+select * from extensions.finish();
+
+rollback;
