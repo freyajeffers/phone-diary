@@ -256,6 +256,53 @@ grep -q "No matches" <<<"$BODY" && pass "two words are both required" || bad "AN
 
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type in ('NOTIFICATION_POSTED','APP_FOREGROUND_STARTED');" >/dev/null
 
+echo "== statistics and export =="
+"${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '1 hour', now(), 'notification_text', '{\"package_name\":\"com.example.chat\",\"label\":\"Chat\",\"title\":\"Mum\",\"text\":\"export me\"}', now() + interval '72 hours');" >/dev/null
+
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/stats")
+grep -q "Capture health" <<<"$BODY" && pass "the stats page renders health" || bad "stats health missing"
+grep -q "By day" <<<"$BODY" && pass "the stats page breaks the week into days" || bad "daily table missing"
+grep -q "Take a copy" <<<"$BODY" && pass "the stats page offers an export" || bad "export links missing"
+
+# The export must be verifiable: the served bytes and the advertised hash agree.
+curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/export?format=json" -o /tmp/pd-export.json -D /tmp/pd-export.headers
+HEADER_SHA=$(grep -i "^x-manifest-sha256:" /tmp/pd-export.headers | tr -d '\r' | awk '{print $2}')
+FILE_SHA=$(sha256sum /tmp/pd-export.json | awk '{print $1}')
+[ -n "$HEADER_SHA" ] && [ "$HEADER_SHA" = "$FILE_SHA" ] && pass "the export hash matches the file" || bad "export hash mismatch (${HEADER_SHA:0:12} vs ${FILE_SHA:0:12})"
+grep -q "export me" /tmp/pd-export.json && pass "the export contains the event" || bad "event missing from export"
+
+curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/export?format=csv" -o /tmp/pd-export.csv -D /tmp/pd-export-csv.headers
+CSV_SHA=$(grep -i "^x-manifest-sha256:" /tmp/pd-export-csv.headers | tr -d '\r' | awk '{print $2}')
+CSV_FILE_SHA=$(sha256sum /tmp/pd-export.csv | awk '{print $1}')
+[ "$CSV_SHA" = "$CSV_FILE_SHA" ] && pass "the CSV hash matches its file" || bad "csv hash mismatch"
+head -1 /tmp/pd-export.csv | grep -q "event_id,event_type" && pass "the CSV has a header row" || bad "csv header missing"
+
+curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/export?format=json&manifest=1" | grep -q '"sha256"' && pass "the manifest can be fetched on its own" || bad "manifest endpoint missing"
+
+# Cross-family access to the stats and export must fail closed.
+# A family this parent is not a member of. Using an id that does not exist keeps
+# the check honest: the route must refuse before it reveals whether it exists.
+FAM_OTHER=99999999-9999-9999-9999-999999999999
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAM_OTHER/devices/$DEVICE/stats")
+[ "$CODE" = "404" ] || [ "$CODE" = "403" ] && pass "another family cannot read these stats" || bad "cross-family stats returned $CODE"
+
+"${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='NOTIFICATION_POSTED';" >/dev/null
+
+echo "== demo and theme =="
+# The demo must work with no session at all, and must contain no form that writes.
+DEMO_BODY=$(curl -s "$BASE/demo")
+grep -q "invented data" <<<"$DEMO_BODY" && pass "the demo renders without a session" || bad "demo did not render"
+grep -q 'method="post"' <<<"$DEMO_BODY" && bad "the demo contains a writing form" || pass "the demo has no forms that write"
+grep -q "Take a copy" <<<"$DEMO_BODY" && pass "the demo shows what a parent would get" || bad "demo stats missing"
+
+THEME_LOC=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/theme?set=oled&back=/demo")
+[ "${THEME_LOC%% *}" = "303" ] && pass "theme switching redirects back" || bad "theme switch returned ${THEME_LOC%% *}"
+curl -s -b "pd_theme=oled" "$BASE/demo" | grep -q 'class="theme-oled"' && pass "the chosen theme is painted" || bad "theme class missing"
+
+# An open redirect here would be handed to a parent in an email, so it must refuse.
+EVIL=$(curl -s -o /dev/null -D - "$BASE/theme?set=dark&back=//evil.example" | grep -i "^location:" | tr -d '\r' | awk '{print $2}')
+[ "$EVIL" = "/" ] && pass "the theme redirect refuses an off-site target" || bad "open redirect to $EVIL"
+
 echo "== reports =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/reports")
 grep -q "Usage reports" <<<"$BODY" && pass "reports page renders" || bad "reports page missing"

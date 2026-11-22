@@ -236,6 +236,38 @@ export async function searchEvents(client, deviceId, params) {
   };
 }
 
+/** The week as numbers: days, mix, top apps, capture health. */
+/** @param {any} client @param {string} deviceId @param {number} days */
+export async function deviceStats(client, deviceId, days = 7) {
+  const { data, error } = await client.rpc("rpc_device_stats_v1", { p_device: deviceId, p_days: days });
+  if (error) throw new Error(error.message);
+  return data ?? { daily: [], mix: {}, top_apps: [], health: {} };
+}
+
+/**
+ * Every event for a device, in pages. RLS decides what "every" means; this does
+ * not filter by family itself.
+ *
+ * @param {any} client @param {string} deviceId
+ * @param {{pageSize?: number, maxRows?: number}} [opts]
+ */
+export async function allEvents(client, deviceId, { pageSize = 1000, maxRows = 50_000 } = {}) {
+  const rows = [];
+  for (let offset = 0; offset < maxRows; offset += pageSize) {
+    const { data, error } = await client
+      .from("device_events")
+      .select("event_id, event_type, observed_at, recorded_at, status, consent_category, payload")
+      .eq("device_id", deviceId)
+      .order("observed_at", { ascending: true })
+      .range(offset, offset + pageSize - 1);
+    if (error) throw new Error(error.message);
+    if (!data || data.length === 0) break;
+    rows.push(...data);
+    if (data.length < pageSize) break;
+  }
+  return rows;
+}
+
 /** Everything a parent can read as a timeline. */
 /** @param {any} client @param {string} deviceId @param {number} limit */
 export async function activityFeed(client, deviceId, limit = 100) {

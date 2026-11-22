@@ -14,6 +14,17 @@ export const CSS = `
   :root { --bg: #16171a; --fg: #ecebee; --muted: #9a978f; --line: #2b2d31;
           --card: #1d1f23; --accent: #7fc3ac; --warn: #d8a75c; --bad: #e08585; }
 }
+/* An explicit choice wins over the system, in both directions. */
+html.theme-light { color-scheme: light;
+  --bg: #fbfaf8; --fg: #1c1b19; --muted: #6b6862; --line: #e2ded7;
+  --card: #ffffff; --accent: #2f6f5e; --warn: #8a5a1a; --bad: #8c2f2f; }
+html.theme-dark { color-scheme: dark;
+  --bg: #16171a; --fg: #ecebee; --muted: #9a978f; --line: #2b2d31;
+  --card: #1d1f23; --accent: #7fc3ac; --warn: #d8a75c; --bad: #e08585; }
+/* OLED: true black, for screens that are the only light in the room. */
+html.theme-oled { color-scheme: dark;
+  --bg: #000000; --fg: #f2f1ee; --muted: #9a978f; --line: #1a1a1a;
+  --card: #0b0b0c; --accent: #8fd4bb; --warn: #d8a75c; --bad: #e08585; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg);
   font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -64,6 +75,7 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
          <a href="/f/${familyId}" ${current === "overview" ? 'aria-current="page"' : ""}>Overview</a>
          <a href="/f/${familyId}/requests" ${current === "requests" ? 'aria-current="page"' : ""}>Requests</a>
          <a href="/f/${familyId}/reports" ${current === "reports" ? 'aria-current="page"' : ""}>Reports</a>
+
        </nav>`
     : "";
 
@@ -80,7 +92,13 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
 <header class="bar">
   <strong>Phone Diary</strong>
   ${nav}
-  <span class="who">${escapeHtml(email)}${email ? " · " : ""}<a href="/sign-out" style="color:inherit">Sign out</a></span>
+  <span class="who">
+    <a href="/theme?set=light" style="color:inherit" title="Light">☀</a>
+    <a href="/theme?set=dark" style="color:inherit" title="Dark">☾</a>
+    <a href="/theme?set=oled" style="color:inherit" title="Black">●</a>
+    <a href="/theme?set=system" style="color:inherit" title="Follow the system">A</a>
+    ${email ? ` · ${escapeHtml(email)} · <a href="/sign-out" style="color:inherit">Sign out</a>` : ""}
+  </span>
 </header>
 <main>${body}</main>
 <footer>Transparent, permission-scoped monitoring. The child can see what is recorded.</footer>
@@ -201,7 +219,7 @@ function deviceIdentitySection(device) {
 }
 
 /** How long things are kept, and which apps are never read. */
-function captureSection(device, family, csrf, capture, installedApps) {
+function captureSection(device, family, csrf, capture, installedApps, readOnly = false) {
   const days = capture?.retention_days ?? 7;
   const blocked = capture?.blocked ?? [];
   const choices = [1, 7, 14, 30, 90]
@@ -215,12 +233,14 @@ function captureSection(device, family, csrf, capture, installedApps) {
     ? blocked
         .map(
           (pkg) => `<tr><td class="meta">${escapeHtml(pkg)}</td>
-      <td><form method="post" action="/f/${family.id}/devices/${device.id}/capture">
+      <td>${readOnly
+        ? `<span class="meta">blocked</span>`
+        : `<form method="post" action="/f/${family.id}/devices/${device.id}/capture">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
         <input type="hidden" name="action" value="unblock">
         <input type="hidden" name="package" value="${escapeHtml(pkg)}">
         <button type="submit" class="plain">Stop blocking</button>
-      </form></td></tr>`,
+      </form>`}</td></tr>`,
         )
         .join("")
     : `<tr><td class="meta" colspan="2">Nothing is blocked.</td></tr>`;
@@ -234,14 +254,14 @@ function captureSection(device, family, csrf, capture, installedApps) {
     .join("");
 
   return `<h2>How long things are kept</h2>
-<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
+${readOnly ? "" : `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="action" value="retention">
   <label>Keep
     <select name="days">${choices}</select>
   </label>
   <button type="submit">Save</button>
-</form>
+</form>`}
 <p class="meta">Once an entry passes this window it moves out of the live set and stays readable —
 search and the diary still find it. The maximum is 90 days; shorter is safer.</p>
 
@@ -250,7 +270,7 @@ search and the diary still find it. The maximum is 90 days; shorter is safer.</p
 What was already recorded is kept — a block is about what happens next, not about rewriting
 the past. The phone shows this same list to whoever uses it.</p>
 <table><tbody>${blockedRows}</tbody></table>
-${options ? `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
+${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="action" value="block">
   <label>Block <select name="package">${options}</select></label>
@@ -343,6 +363,7 @@ export function devicePage({
   installedApps = [],
   flash = "",
   error = "",
+  readOnly = false,
 }) {
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
@@ -383,16 +404,19 @@ ${ackNotice(ack)}
 ${collectionSection(collectionGaps)}
 ${deviceIdentitySection(device)}
 ${locationSection(location)}
-${captureSection(device, family, csrf, capture, installedApps)}
+${captureSection(device, family, csrf, capture, installedApps, readOnly)}
 ${timeRequestSection(timeRequests, device, family, csrf)}
 
 <h2>Limits</h2>
 <p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
 <p><a href="/f/${family.id}/devices/${device.id}/policy">Edit policy</a> ·
-<a href="/f/${family.id}/devices/${device.id}/diary">Diary</a></p>
+<a href="/f/${family.id}/devices/${device.id}/diary">Diary</a> ·
+<a href="/f/${family.id}/devices/${device.id}/stats">Last 7 days</a></p>
 
 <h2>Pause and bonus time</h2>
-<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+${readOnly
+      ? `<p class="meta">In a real family this is where you would pause the phone, resume it, or grant bonus time.</p>`
+      : `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <label for="kind">Command</label>
   <select id="kind" name="kind">
@@ -403,7 +427,7 @@ ${timeRequestSection(timeRequests, device, family, csrf)}
   <label for="minutes">Minutes (bonus only)</label>
   <input id="minutes" name="minutes" type="number" min="5" max="240" step="5" value="15">
   <button type="submit">Send</button>
-</form>
+</form>`}
 <p class="meta">The device applies this on its next check-in. It is never assumed applied: the phone reports back.</p>
 
 <h2>Today's usage</h2>
@@ -690,6 +714,117 @@ ${degradedNote}
 ${modeNote}
 ${summary}
 ${rows ? `<ul class="timeline">${rows}</ul>` : ""}`;
+}
+
+/** Fictional data for /demo. Never read from the database, never written to it. */
+export const DEMO = {
+  device: {
+    id: "demo-device",
+    nickname: "Sam's phone",
+    model: "Pixel 7a",
+    timezone: "America/Los_Angeles",
+    info: {
+      manufacturer: "Google", model: "Pixel 7a", release: "14", sdk_int: "34",
+      locale: "en-US", timezone: "America/Los_Angeles", app_version: "0.1.0",
+    },
+  },
+  family: { id: "demo-family", name: "Demo household" },
+  days: [
+    { local_date: "2026-11-16", events: 41, app_opens: 18, notifications: 21, locations: 2, screen_texts: 0 },
+    { local_date: "2026-11-17", events: 57, app_opens: 25, notifications: 30, locations: 2, screen_texts: 0 },
+    { local_date: "2026-11-18", events: 33, app_opens: 14, notifications: 17, locations: 2, screen_texts: 0 },
+    { local_date: "2026-11-19", events: 62, app_opens: 28, notifications: 32, locations: 2, screen_texts: 0 },
+    { local_date: "2026-11-20", events: 48, app_opens: 22, notifications: 24, locations: 2, screen_texts: 0 },
+  ],
+  mix: { notifications: 124, app_opens: 107, app_changes: 3, locations: 10, screen_texts: 0 },
+  top_apps: [
+    { package: "com.example.chat", label: "Chat", seconds: 7200 },
+    { package: "com.example.video", label: "Video", seconds: 5400 },
+    { package: "com.example.school", label: "School portal", seconds: 1800 },
+  ],
+  health: {
+    last_event_at: new Date(Date.now() - 6 * 60 * 1000).toISOString(),
+    last_sync_at: new Date(Date.now() - 6 * 60 * 1000).toISOString(),
+    screen_texts: 0, blocked_apps: 1, unembedded: 0,
+  },
+  activity: [
+    { event_type: "NOTIFICATION_POSTED", label: "Chat", title: "Mum", observed_at: new Date(Date.now() - 40 * 60 * 1000).toISOString() },
+    { event_type: "APP_FOREGROUND_STARTED", label: "School portal", observed_at: new Date(Date.now() - 55 * 60 * 1000).toISOString() },
+    { event_type: "APP_INSTALLED", label: "Video", observed_at: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString() },
+    { event_type: "NOTIFICATION_POSTED", label: "Chat", title: "Mum", observed_at: new Date(Date.now() - 5 * 60 * 60 * 1000).toISOString() },
+  ],
+};
+
+function bar(value, max) {
+  const width = max > 0 ? Math.round((value / max) * 100) : 0;
+  return `<div class="bar" style="width:${width}%;height:.6rem;background:currentColor;opacity:.35;border-radius:2px"></div>`;
+}
+
+export function statsPage({ device, stats, family, email, days = 7 }) {
+  const daily = Array.isArray(stats?.daily) ? stats.daily : [];
+  const mix = stats?.mix ?? {};
+  const top = Array.isArray(stats?.top_apps) ? stats.top_apps : [];
+  const health = stats?.health ?? {};
+
+  const maxEvents = daily.reduce((m, d) => Math.max(m, Number(d.events ?? 0)), 0);
+
+  const dayRows = daily
+    .map(
+      (d) => `<tr>
+      <td>${escapeHtml(String(d.local_date))}</td>
+      <td>${escapeHtml(String(d.events))}</td>
+      <td style="width:40%">${bar(Number(d.events ?? 0), maxEvents)}</td>
+      <td class="meta">${escapeHtml(`${d.app_opens ?? 0} opens · ${d.notifications ?? 0} notices · ${d.locations ?? 0} locations${d.screen_texts ? ` · ${d.screen_texts} screen` : ""}`)}</td>
+    </tr>`,
+    )
+    .join("");
+
+  const topRows = top
+    .map(
+      (a) => `<tr><td>${escapeHtml(a.label || a.package)}</td>
+      <td>${Math.round(Number(a.seconds ?? 0) / 60)} min</td>
+      <td class="meta">${escapeHtml(a.package)}</td></tr>`,
+    )
+    .join("");
+
+  const lastEvent = health.last_event_at
+    ? `${escapeHtml(relativeTime(health.last_event_at))} (${escapeHtml(String(health.last_event_at).slice(0, 16).replace("T", " "))})`
+    : "never";
+
+  return `
+<h1>${escapeHtml(device.nickname)} · last ${days} days</h1>
+<p class="lede">Counts only. Nothing here is a new capture — it is the diary, added up.</p>
+
+<h2>Capture health</h2>
+<table><tbody>
+  <tr><th>Last event</th><td>${lastEvent}</td></tr>
+  <tr><th>Last sync</th><td>${health.last_sync_at ? escapeHtml(relativeTime(health.last_sync_at)) : "never"}</td></tr>
+  <tr><th>Screen text captured</th><td>${escapeHtml(String(health.screen_texts ?? 0))}</td></tr>
+  <tr><th>Apps excluded by you</th><td>${escapeHtml(String(health.blocked_apps ?? 0))}</td></tr>
+  <tr><th>Waiting to be embedded</th><td>${escapeHtml(String(health.unembedded ?? 0))}</td></tr>
+</tbody></table>
+<p class="meta">Time zone: ${escapeHtml(stats?.timezone ?? "unknown")} — days are the child's days.</p>
+
+<h2>By day</h2>
+${daily.length ? `<table><thead><tr><th>Day</th><th>Events</th><th></th><th></th></tr></thead><tbody>${dayRows}</tbody></table>` : `<p class="meta">Nothing recorded in this window.</p>`}
+
+<h2>What kind</h2>
+<table><tbody>
+  ${Object.entries({ notifications: "Notifications", app_opens: "App opens", app_changes: "Installs and removals", locations: "Locations", screen_texts: "Screen text", other: "Other" })
+    .map(([key, label]) => `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(String(mix[key] ?? 0))}</td></tr>`)
+    .join("")}
+</tbody></table>
+
+<h2>Most used</h2>
+${top.length ? `<table><thead><tr><th>App</th><th>Foreground</th><th>Package</th></tr></thead><tbody>${topRows}</tbody></table>` : `<p class="meta">No usage buckets in this window.</p>`}
+
+<h2>Take a copy</h2>
+<p class="meta">Every export includes a manifest: how many rows, which window, and a SHA-256 of the file,
+so you can prove what you received is what was recorded.</p>
+<p class="row">
+  <a href="/f/${family.id}/devices/${device.id}/export?format=json">Export JSON</a>
+  <a href="/f/${family.id}/devices/${device.id}/export?format=csv">Export CSV</a>
+</p>`;
 }
 
 const activityLabels = {

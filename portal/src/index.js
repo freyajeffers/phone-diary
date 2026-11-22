@@ -23,7 +23,9 @@ import {
   familyCommands,
   getDevice,
   activityFeed,
+  allEvents,
   appDigest,
+  deviceStats,
   searchEvents,
   capturePolicy,
   deviceApps,
@@ -41,11 +43,14 @@ import {
   usageTotalsByDate,
 } from "./lib/queries.js";
 import { describeQuery, parseQuery } from "./lib/search.js";
+import { buildManifest, exportFileName, toCsv, toJson } from "./lib/export.js";
+import { DEMO } from "./views.js";
 import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
 import { todayInLocalZone } from "./lib/format.js";
 import {
   CSS,
   devicePage,
+  statsPage,
   diaryPage,
   errorPage,
   layout,
@@ -80,8 +85,15 @@ app.use("*", async (c, next) => {
 
 /** @param {any} c */
 function html(c, body, status = 200) {
-  return c.html(body, status);
+  const theme = c.get("theme") ?? "system";
+  // Painted here rather than passed to every layout() call: there are two dozen of
+  // them, and one that forgot would be a page that ignores the setting.
+  const painted =
+    theme === "system" ? body : body.replace('<html lang="en">', `<html lang="en" class="theme-${theme}">`);
+  return c.html(painted, status);
 }
+
+const THEMES = new Set(["system", "light", "dark", "oled"]);
 
 /** Ensures a CSRF cookie exists and returns its value. */
 function ensureCsrf(c) {
@@ -167,6 +179,59 @@ app.get("/health", async (c) => {
 // ---------------------------------------------------------------------------
 // Authentication
 // ---------------------------------------------------------------------------
+app.use("*", async (c, next) => {
+  const chosen = getCookie(c, "pd_theme");
+  c.set("theme", THEMES.has(chosen) ? chosen : "system");
+  await next();
+});
+
+/**
+ * Theme switching is a link, not a form: it changes nothing but a cookie, and a
+ * POST would need CSRF protection for a cosmetic preference.
+ */
+app.get("/theme", (c) => {
+  const wanted = String(c.req.query("set") ?? "system");
+  const back = String(c.req.query("back") ?? "/");
+  // Only a same-site path may be redirected to, or this becomes an open redirect.
+  const target = back.startsWith("/") && !back.startsWith("//") ? back : "/";
+
+  if (THEMES.has(wanted)) {
+    setCookie(c, "pd_theme", wanted, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "Lax" });
+  }
+  return c.redirect(target, 303);
+});
+
+app.get("/demo", (c) => {
+  return html(
+    c,
+    layout({
+      title: "Demo",
+      body: `<div class="notice">This is a demo with invented data. Nothing here is recorded,
+nothing here is written anywhere, and no account is involved.</div>
+${devicePage({
+        device: DEMO.device,
+        policy: { current_revision: 3, state: "active" },
+        revision: { body: { rules: { apps: [{ package: "com.example.chat", daily_budget_seconds: 3600 }] } } },
+        usageRows: DEMO.top_apps.map((a) => ({ package_name: a.package, foreground_seconds: a.seconds })),
+        commands: [],
+        family: DEMO.family,
+        email: "",
+        csrf: "",
+        readOnly: true,
+        location: {
+          available: true, latitude: 39.53, longitude: -119.81, accuracy_m: 14,
+          provider: "gps", precision: "coarse", observed_at: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+        },
+        demo: true,
+      })}
+${statsPage({ device: DEMO.device, stats: {
+        daily: DEMO.days, mix: DEMO.mix, top_apps: DEMO.top_apps, health: DEMO.health,
+        timezone: DEMO.device.timezone,
+      }, family: DEMO.family, email: "", days: 5 })}`,
+    }),
+  );
+});
+
 app.get("/sign-in", (c) => {
   const csrf = ensureCsrf(c);
   return html(c, layout({ title: "Sign in", body: signInPage({ csrf }) }));
@@ -489,6 +554,82 @@ app.post("/f/:familyId/devices/:deviceId/capture", async (c) => {
   }
 
   return c.redirect(back, 303);
+});
+
+// ---------------------------------------------------------------------------
+// Statistics and export
+// ---------------------------------------------------------------------------
+app.get("/f/:familyId/devices/:deviceId/stats", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+
+  const device = await deviceInFamily(client, family, c.req.param("deviceId"));
+  if (!device) {
+    return html(
+      c,
+      layout({
+        title: "Not found",
+        email: session.email,
+        body: errorPage({ message: "That device is not part of this family." }),
+      }),
+      404,
+    );
+  }
+
+  const days = Math.min(Math.max(Number(c.req.query("days") ?? 7) || 7, 1), 90);
+  const stats = await deviceStats(client, device.id, days);
+
+  return html(
+    c,
+    layout({
+      title: `Stats · ${device.nickname}`,
+      email: session.email,
+      familyId: family.id,
+      current: "stats",
+      body: statsPage({ device, stats, family, email: session.email, days }),
+    }),
+  );
+});
+
+/**
+ * The whole diary as a file, with a manifest.
+ *
+ * Authorisation is the family check, which is the same rule the diary page uses:
+ * whoever may read the diary on screen may take a copy of it. The child's own copy
+ * comes from the device (it holds its own session); this route is the parent's.
+ */
+app.get("/f/:familyId/devices/:deviceId/export", async (c) => {
+  const client = c.get("client");
+  const family = c.get("family");
+
+  const device = await deviceInFamily(client, family, c.req.param("deviceId"));
+  if (!device) {
+    return c.json({ error: "NOT_FOUND" }, 404);
+  }
+
+  const format = c.req.query("format") === "csv" ? "csv" : "json";
+  const rows = await allEvents(client, device.id);
+  const body = format === "csv" ? toCsv(rows) : toJson(rows);
+  const manifest = buildManifest({ device, rows, format, body });
+
+  // A manifest-only request is how a parent checks a file they already have.
+  if (c.req.query("manifest") === "1") {
+    return c.json(manifest);
+  }
+
+  // The body is served byte-for-byte as hashed: no envelope, no comment header.
+  // A manifest that does not describe the file a parent actually holds is a
+  // decoration, and `sha256sum` would disagree with the header.
+  const payload = body;
+
+  c.header("content-type", format === "csv" ? "text/csv; charset=utf-8" : "application/json; charset=utf-8");
+  c.header("content-disposition", `attachment; filename="${exportFileName(device, format)}"`);
+  c.header("x-manifest-rows", String(manifest.rows));
+  c.header("x-manifest-sha256", manifest.sha256);
+  c.header("cache-control", "no-store");
+
+  return c.body(payload);
 });
 
 // ---------------------------------------------------------------------------

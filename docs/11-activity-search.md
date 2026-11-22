@@ -324,7 +324,7 @@ returned the "homework is due tomorrow" message first (cosine 0.577 vs 0.460).
 | **A** | Inventory visibility fix; label-based app picker (done, unverified for count) | ≥ 20 apps reported on the test device; portal checkboxes render |
 | **B** | Search: generated tsvector, filters, fuzzy, semantic/hybrid via local embeddings, parser, highlighted results | **done** — 10k rows: 30.7 ms, GIN index scan; 22 search assertions incl. the semantic regression |
 | **C** | Retention settings, per-app blocks, ingest-side enforcement and discard counts | **done** (earlier work) — blocked events are counted as `blocked`, not rejected, and offload keeps history instead of deleting it |
-| **D** | Statistics, export with manifest hash, demo mode, theme | Export verifies; demo writes nothing |
+| **D** | Statistics, export with manifest hash, demo mode, theme | **done** — export hash verified against the served bytes (JSON and CSV), demo renders with no session and no writing form, theme cookie incl. OLED |
 | **E** | Screen text | **done** (earlier work) — see §22.2 for the guarantees and the two open questions |
 
 Each phase ships as its own migration, its own tests, and its own commit; none of
@@ -340,7 +340,9 @@ them changes the request path of an existing feature.
    the floor, or should the default be lower and the maximum 90?
 3. **Blocked-app transparency.** Does the child see the block list? I would say yes —
    a blocked app is a rule about them, not a secret.
-4. ~~**Export custody.**~~ **Decided: both.** A parent can export the family's
-   diary and a child can export their own. The child's copy is the stronger privacy
-   position and it is the same query with a different authorisation check.
+4. ~~**Export custody.**~~ **Decided: both.** The parent's copy is implemented
+   (`/f/:family/devices/:device/export`). The child's copy is **not yet built**: it
+   needs a device-session export in the Android app writing to a file the child
+   chooses, which is the same query under a different authorisation check. Tracked
+   as the remaining half of this decision.
 5. ~~**Where embeddings run.**~~ **Decided: locally on the portal host** (§22.13).
