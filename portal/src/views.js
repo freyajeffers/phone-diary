@@ -688,8 +688,15 @@ function activityTimeline(activity) {
     .map((e) => {
       const what = activityLabels[e.event_type] ?? e.event_type;
       const app = e.label || e.package || e.title || "—";
+      // Screen text is captured only with the child's consent, capped at 2 KB,
+      // and never includes a password field. Showing it verbatim is the point:
+      // the parent sees exactly what was recorded, not a summary of it.
+      const quote =
+        e.event_type === "SCREEN_TEXT" && e.text
+          ? `<blockquote>${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
+          : "";
       return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
-        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span></li>`;
+        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${quote}</li>`;
     })
     .join("");
 

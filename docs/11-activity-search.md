@@ -10,8 +10,10 @@ notifications, screen text, and indexed files. Phone Diary is a different shape 
 product — two parties, a server, and a parent who is not the person being
 recorded. Copying a feature across that boundary is a design decision, not a port.
 
-> **Status:** planned, not decided. Nothing here is implemented. The two items that
-> need a deliberate answer are §22.2 (screen text) and §22.9 (file indexing).
+> **Status:** partly implemented. Search (§22.3), retention and blocks (§22.4) and
+> screen text (§22.2) already exist in the codebase; statistics, export, demo mode
+> and theme do not. This document was first written as a proposal and has been
+> corrected where the repository already disagreed with it.
 
 ---
 
@@ -30,7 +32,7 @@ recorded. Copying a feature across that boundary is a design decision, not a por
 | Theme (light/dark/OLED) | **Adopt** §22.7 | CSS and `prefers-color-scheme`. No new capture. |
 | Demo mode | **Adapt** §22.8 | Portal demo family, read-only, rather than an on-device demo DB. |
 | Encrypted backup/restore | **Adapt** §22.6 | Server is the system of record; what needs protecting is the export. |
-| **Screen content capture** | **Defer — needs a decision** §22.2 | See below. This is the line. |
+| Screen content capture | **Already implemented** §22.2 | Shipped consent-gated with a password guard; the plan originally claimed otherwise. |
 | **File indexing (documents, PDFs, images)** | **Reject** §22.9 | Reads a child's documents. Out of scope by our own boundary. |
 | No network permission | **Reject as an option** | Our architecture is the network. The equivalent promise is "no third party", not "no server". |
 
@@ -53,43 +55,33 @@ it's an architecture*. Three things carry over unchanged:
 
 ---
 
-## 22.2 Screen content — the decision
+## 22.2 Screen content — what actually ships
 
-ActivityTrace can index what is on screen, because the person whose screen it is
-turned it on. On a child's device the same capability means the diary records the
-text of their messages, their browsing, their arguments, and their mistakes, and
-sends it to a server their parent reads.
+This section was written as a proposal and was wrong: screen text capture is
+already implemented. Recording what exists is more useful than arguing about
+whether it should, so here is the implementation as code, including the limits it
+enforces rather than promises.
 
-Our README says: *"transparent, permission-scoped monitoring only. No covert
-capture, no hidden recording."* Screen text is not covert in the technical sense —
-it needs an Accessibility service, which Android shows to the user — but in
-practice a child does not audit their accessibility settings. So the honest
-question is not "can we", it is "should a product for 8–12 year olds do this".
-
-**If it ships, then all of the following are preconditions, not options:**
-
-| Requirement | Implementation |
+| Guarantee | Where it is enforced |
 |---|---|
-| Off by default, opt-in per family | `rules.collection.required` may include `screen_text`, but a device only captures when consent exists |
-| Child's own consent, renewing | `permission_consents` row with `category='screen_text'`, expiring; the app shows a prompt, not a checkbox buried in setup |
-| Visible while active | A persistent notification ("Phone Diary is recording screen text") — non-dismissible while capture is on |
-| Never password fields | `isPassword` check before any read; unit-tested against a fixture |
-| Never in blocked apps | Per-app block list checked before traversal |
-| Bounded | Text capped per capture (e.g. 2 KB), one capture per screen change with a debounce, never continuous OCR or screenshots |
-| Deletable | Per-event and per-day deletion in the portal; the retention job already expires them |
-| Shown back to the child | A local screen in the app listing what was captured — the same view the parent sees |
+| Off unless the policy requires `screen_text` | `captureScreenText` returns unless `policy.requiredCategories()` contains it |
+| The child's consent, not the parent's | `consentCategory = "screen_text"` on the event; the server strips text without a consent row |
+| Password fields are never read | `gatherText` returns at any node where `node.isPassword` is true — before its text is copied, so it cannot leak downstream |
+| A blocked app is never traversed | `ScreenText.isBlocked` is checked before the tree walk, from the family's block list |
+| At most 2 KB per capture | `ScreenText.DEFAULT_LIMIT`, re-applied on read by the server |
+| At most one capture per 20 s per app | `SCREEN_TEXT_INTERVAL_MILLIS` |
+| Depth bounded | Traversal stops at depth 25 |
+| Nothing sparse is stored | A capture that normalises to empty is dropped rather than stored as an empty row |
+| Shown back verbatim | The portal renders the captured text in the timeline, untruncated by summarising |
 
-**Recommendation:** do not ship screen text in the first release. Ship §22.3–§22.7
-first; they are uncontroversial and immediately useful. Revisit screen text only
-with a lawyer's read on COPPA §312.5 (what counts as consent for a 9-year-old) and
-a design that shows the child what was captured.
+The one deliberate divergence from a notification: the payload key is
+`screen_text`, not `text`, because ingest strips a key named `text` when
+notification-text consent is absent — which had silently deleted every capture.
 
-The cheapest version of the same value — and the one I would build — is
-**notification text, already implemented and consent-gated**: most of what a parent
-wants ("who is messaging my kid, how late") is in notification content, and it is
-already enforceable server-side.
-
----
+**What remains open** is not whether to build it but whether to keep it: the
+retention floor for screen text (it is the most sensitive category, and 7 days is
+the product floor), and whether the child should see, in their own app, a log of
+what was captured. I would say yes to the second.
 
 ## 22.3 Search
 
@@ -331,9 +323,9 @@ returned the "homework is due tomorrow" message first (cosine 0.577 vs 0.460).
 |---|---|---|
 | **A** | Inventory visibility fix; label-based app picker (done, unverified for count) | ≥ 20 apps reported on the test device; portal checkboxes render |
 | **B** | Search: generated tsvector, filters, fuzzy, semantic/hybrid via local embeddings, parser, highlighted results | **done** — 10k rows: 30.7 ms, GIN index scan; 22 search assertions incl. the semantic regression |
-| **C** | Retention settings, per-app blocks, ingest-side enforcement and discard counts | Blocked app's content is absent from `device_events`, not just hidden |
+| **C** | Retention settings, per-app blocks, ingest-side enforcement and discard counts | **done** (earlier work) — blocked events are counted as `blocked`, not rejected, and offload keeps history instead of deleting it |
 | **D** | Statistics, export with manifest hash, demo mode, theme | Export verifies; demo writes nothing |
-| **E** | Screen text — **only after** §22.2 is decided | Not scheduled |
+| **E** | Screen text | **done** (earlier work) — see §22.2 for the guarantees and the two open questions |
 
 Each phase ships as its own migration, its own tests, and its own commit; none of
 them changes the request path of an existing feature.
@@ -342,7 +334,8 @@ them changes the request path of an existing feature.
 
 ## 22.12 Open questions
 
-1. **Screen text: yes or no?** §22.2. Everything else here is reversible; this is not.
+1. **Screen text**: already shipped. The open questions are its retention floor and
+   whether the child gets a visible capture log.
 2. **Retention floor.** The docs promise 7 days; COPPA favours the shortest. Is 7
    the floor, or should the default be lower and the maximum 90?
 3. **Blocked-app transparency.** Does the child see the block list? I would say yes —

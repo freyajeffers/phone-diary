@@ -1,0 +1,13 @@
+[Unit]
+Description=Phone Diary — embed new diary events with the local model
+Documentation=file:///home/freya/Projects/phone-diary/docs/11-activity-search.md
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/freya/Projects/phone-diary
+EnvironmentFile=%h/.config/phone-diary/embed.env
+ExecStart=/usr/bin/node tools/embed-events.mjs --limit 200
+# The model is on 127.0.0.1; nothing here may reach the internet.
+IPAddressAllow=localhost
+IPAddressDeny=any
+TimeoutStartSec=300
