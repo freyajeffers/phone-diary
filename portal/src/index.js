@@ -710,10 +710,19 @@ app.notFound((c) =>
 );
 
 app.onError((err, c) => {
-  console.error("portal error:", err);
+  // A reference id makes a user-visible failure traceable to one log line,
+  // which is the difference between a report someone can act on and "it broke".
+  const requestId = crypto.randomUUID().slice(0, 8);
+  console.error(`portal error [${requestId}]:`, err);
   return html(
     c,
-    layout({ title: "Error", body: errorPage({ message: "The portal hit an unexpected error." }) }),
+    layout({
+      title: "Error",
+      body: errorPage({
+        heading: "Something went wrong",
+        message: `The portal hit an unexpected error. Reference ${requestId}.`,
+      }),
+    }),
     500,
   );
 });

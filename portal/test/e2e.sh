@@ -5,6 +5,7 @@
 set -uo pipefail
 
 BASE=${BASE:-http://127.0.0.1:8090}
+FUNCTIONS=${FUNCTIONS:-http://127.0.0.1:54321/functions/v1}
 EMAIL=${EMAIL:-portal@local.test}
 PASSWORD=${PASSWORD:-portal-dev-password-1}
 FAMILY=d0d0d0d0-0000-0000-0000-000000000001
@@ -16,6 +17,15 @@ fail=0
 pass() { printf '  PASS  %s\n' "$1"; }
 bad()  { printf '  FAIL  %s\n' "$1"; fail=1; }
 check() { if [ "$2" = "$3" ]; then pass "$1 ($2)"; else bad "$1 (got '$2', want '$3')"; fi; }
+
+# Preflight: without the signing function the publish checks fail as six
+# unrelated 400s, which reads like a portal bug. Fail once, with the fix.
+signing_status=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$FUNCTIONS/sign-policy" 2>/dev/null || echo 000)
+if [ "$signing_status" != "401" ]; then
+  echo "error: sign-policy is not serving (HTTP $signing_status); the publish checks need it." >&2
+  echo "  start it with: npx supabase functions serve sign-policy --env-file supabase/functions/.env.local" >&2
+  exit 1
+fi
 
 echo "== sign-in =="
 PAGE=$(curl -s -c "$JAR" "$BASE/sign-in")

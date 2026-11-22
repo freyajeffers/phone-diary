@@ -462,6 +462,11 @@ phone has been granted notification access.</div>`;
 }
 
 /** @param {{message?: string}} opts */
-export function errorPage({ message = "Something went wrong." }) {
-  return `<h1>Not found</h1><div class="notice bad">${escapeHtml(message)}</div>`;
+/**
+ * The heading is a parameter because a 500 that says "Not found" sends whoever
+ * is debugging it looking at routing. A fault and a missing thing are different
+ * answers and should not share a page.
+ */
+export function errorPage({ message = "Something went wrong.", heading = "Not found" }) {
+  return `<h1>${escapeHtml(heading)}</h1><div class="notice bad">${escapeHtml(message)}</div>`;
 }
