@@ -44,6 +44,9 @@ export const config = {
   functionsUrl:
     process.env.FUNCTIONS_URL ??
     `${process.env.SUPABASE_URL ?? "http://127.0.0.1:54321"}/functions/v1`,
+  // Set when the portal is served through a tunnel: the request's own origin is
+  // then the proxy's, and auth callbacks must come back to the public name.
+  publicUrl: (process.env.PORTAL_PUBLIC_URL ?? "").replace(/\/$/, ""),
   cookieName: "pd_session",
   csrfCookie: "pd_csrf",
   // Secure cookies require https; the local stack is http, so this follows the

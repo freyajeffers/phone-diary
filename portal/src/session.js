@@ -82,32 +82,6 @@ export async function refreshSession(refreshToken) {
   };
 }
 
-/**
- * Signs in with email and password.
- * @param {string} email
- * @param {string} password
- */
-export async function signInWithPassword(email, password) {
-  const res = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=password`, {
-    method: "POST",
-    headers: { apikey: config.anonKey, "Content-Type": "application/json" },
-    body: JSON.stringify({ email, password }),
-  });
-  const json = await res.json().catch(() => ({}));
-  if (!res.ok || !json.access_token) {
-    return { error: json.error_description ?? json.msg ?? "Sign-in failed" };
-  }
-  return {
-    session: {
-      access_token: json.access_token,
-      refresh_token: json.refresh_token,
-      expires_at: json.expires_at ?? Math.floor(Date.now() / 1000) + 3600,
-      email: json.user?.email ?? email,
-      user_id: json.user?.id ?? "",
-    },
-  };
-}
-
 /** A client bound to the caller's JWT. RLS does the authorization. */
 export function clientFor(session) {
   return createClient(config.supabaseUrl, config.anonKey, {

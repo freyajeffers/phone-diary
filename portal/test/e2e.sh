@@ -30,24 +30,38 @@ if [ "$signing_status" != "401" ]; then
   exit 1
 fi
 
-echo "== sign-in =="
+echo "== sign-in offers three methods, and no password =="
 PAGE=$(curl -s -c "$JAR" "$BASE/sign-in")
-grep -q 'name="csrf"' <<<"$PAGE" && pass "sign-in form renders with a CSRF field" || bad "no CSRF field"
+grep -q 'name="csrf"' <<<"$PAGE" && pass "sign-in page renders with a CSRF field" || bad "no CSRF field"
+grep -qi 'name="password"' <<<"$PAGE" && bad "a password field is still offered" || pass "no password field"
+grep -q 'Email me a link' <<<"$PAGE" && pass "magic link is offered" || bad "no magic link option"
+grep -q 'Continue with Google' <<<"$PAGE" && pass "Google is offered" || bad "no Google option"
+grep -q 'passkey' <<<"$PAGE" && pass "passkeys are offered" || bad "no passkey option"
 CSRF=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$PAGE" | head -1)
 [ -n "$CSRF" ] && pass "CSRF token present" || bad "empty CSRF token"
 
+echo "== the password endpoint is gone =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
-  -d "csrf=$CSRF" --data-urlencode "email=$EMAIL" --data-urlencode "password=$PASSWORD" \
+  -d "csrf=$CSRF" --data-urlencode "email=$EMAIL" --data-urlencode "password=anything" \
   "$BASE/sign-in")
-check "sign-in redirects" "$CODE" "303"
+check "POST /sign-in is not a route any more" "$CODE" "404"
 
-echo "== wrong password is rejected =="
-BADJAR=$(mktemp)
-BADS=$(curl -s -c "$BADJAR" "$BASE/sign-in" | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -1)
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$BADJAR" -c "$BADJAR" \
-  -d "csrf=$BADS" --data-urlencode "email=$EMAIL" --data-urlencode "password=wrong-password" \
-  "$BASE/sign-in")
-check "wrong password refused" "$CODE" "401"
+echo "== magic link =="
+# The link a parent receives is minted by the auth admin, because the mail goes to
+# the local inbox rather than to this script.
+SRK=$(npx supabase status -o env 2>/dev/null | sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p')
+API=$(npx supabase status -o env 2>/dev/null | sed -n 's/^API_URL="\(.*\)"$/\1/p')
+LINK=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
+  -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
+  -d "{\"type\":\"magiclink\",\"email\":\"$EMAIL\"}")
+HASH=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("hashed_token") or "")' "$LINK")
+[ -n "$HASH" ] && pass "a magic link token was minted" || bad "no token (is the parent seeded?)"
+
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  "$BASE/auth/callback?token_hash=$HASH&type=magiclink")
+check "the callback accepts the link" "$CODE" "303"
+grep -q "pd_session" "$JAR" && pass "a session cookie was set" || bad "no session cookie"
+
 
 echo "== overview =="
 LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" "$BASE/")
@@ -316,5 +330,4 @@ check "protected page redirects after sign-out" "$CODE" "303"
 
 echo
 if [ "$fail" -eq 0 ]; then echo "PORTAL E2E: PASS"; else echo "PORTAL E2E: FAIL"; fi
-rm -f "$JAR" "$BADJAR"
 exit "$fail"

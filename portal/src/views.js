@@ -3,6 +3,7 @@
 // inline style or script, so the CSP can stay `default-src 'self'`.
 
 import { escapeHtml, relativeTime, absoluteTime, duration } from "./lib/format.js";
+import { passkeyConfig } from "./auth.js";
 
 export const CSS = `
 :root {
@@ -107,19 +108,113 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
 }
 
 /** @param {{csrf: string, error?: string}} opts */
-export function signInPage({ csrf, error = "" }) {
+export function signInPage({ csrf, error = "", notice = "", passkeysAvailable = true }) {
   return `
 <h1>Sign in</h1>
 <p class="lede">The parent portal shows what is recorded, and lets you set limits.</p>
+<p class="meta">There is no password. Use a link, your Google account, or a passkey.</p>
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
-<form class="stack" method="post" action="/sign-in">
+${notice ? `<div class="notice">${escapeHtml(notice)}</div>` : ""}
+
+<h2>Email me a link</h2>
+<form class="stack" method="post" action="/auth/magic-link">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <label for="email">Email</label>
-  <input id="email" name="email" type="email" autocomplete="username" required>
-  <label for="password">Password</label>
-  <input id="password" name="password" type="password" autocomplete="current-password" required>
-  <button type="submit">Sign in</button>
-</form>`;
+  <input id="email" name="email" type="email" autocomplete="email" required>
+  <button type="submit">Send the link</button>
+</form>
+
+<h2>Continue with Google</h2>
+<p class="meta">You will be taken to Google and brought straight back.</p>
+<a class="button" href="/auth/google">Continue with Google</a>
+
+<h2>Use a passkey</h2>
+<p class="meta">A passkey lives on your device and cannot be phished or reused elsewhere.</p>
+${passkeysAvailable
+    ? `<button type="button" id="passkey-signin">Sign in with a passkey</button>
+<div class="notice bad" id="passkey-error" hidden></div>
+<script src="/assets/supabase.js"></script>
+<script>
+  document.getElementById("passkey-signin").addEventListener("click", async () => {
+    const fail = (message) => {
+      const box = document.getElementById("passkey-error");
+      box.textContent = message;
+      box.hidden = false;
+    };
+    try {
+      const client = window.supabase.createClient(
+        ${JSON.stringify(passkeyConfig.supabaseUrl)},
+        ${JSON.stringify(passkeyConfig.anonKey)},
+        { auth: { persistSession: false, detectSessionInUrl: false } },
+      );
+      const { data, error } = await client.auth.signInWithPasskey();
+      if (error || !data?.session) return fail(error?.message ?? "No passkey was used.");
+
+      // The tokens are exchanged for a server-side cookie; the page never keeps them.
+      const response = await fetch("/auth/passkey/session", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-csrf": ${JSON.stringify(csrf)} },
+        body: JSON.stringify({
+          access_token: data.session.access_token,
+          refresh_token: data.session.refresh_token,
+        }),
+      });
+      if (!response.ok) return fail("That passkey was not accepted.");
+      window.location.href = "/";
+    } catch (err) {
+      fail(String(err && err.message ? err.message : err));
+    }
+  });
+</script>`
+    : `<p class="meta">Passkeys need HTTPS. Use a link or Google on this address.</p>`}
+<p class="meta">Adding a passkey happens after your first sign-in, from <a href="/account/passkeys">your account</a>.</p>`;
+}
+
+/** Manage passkeys for the signed-in account. */
+export function passkeysPage({ csrf, email, passkeys = [] }) {
+  const rows = passkeys
+    .map(
+      (k) => `<tr><td>${escapeHtml(k.friendly_name || "Passkey")}</td>
+      <td class="meta">${escapeHtml(k.created_at || "")}</td></tr>`,
+    )
+    .join("");
+
+  return `
+<h1>Your account</h1>
+<p class="lede">${escapeHtml(email)}</p>
+<h2>Passkeys</h2>
+${rows ? `<table><thead><tr><th>Name</th><th>Added</th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="meta">No passkeys yet.</p>`}
+<p class="meta">A passkey lets you sign in without email, and cannot be reused on another site.</p>
+<button type="button" id="passkey-register">Add a passkey</button>
+<div class="notice bad" id="passkey-error" hidden></div>
+<script src="/assets/supabase.js"></script>
+<script>
+  document.getElementById("passkey-register").addEventListener("click", async () => {
+    const fail = (message) => {
+      const box = document.getElementById("passkey-error");
+      box.textContent = message;
+      box.hidden = false;
+    };
+    try {
+      // Registration needs a signed-in session, which the server holds in a cookie.
+      const bootstrap = await fetch("/auth/passkey/token", { headers: { "x-csrf": ${JSON.stringify(csrf)} } });
+      if (!bootstrap.ok) return fail("Sign in again before adding a passkey.");
+      const { access_token, refresh_token } = await bootstrap.json();
+
+      const client = window.supabase.createClient(
+        ${JSON.stringify(passkeyConfig.supabaseUrl)},
+        ${JSON.stringify(passkeyConfig.anonKey)},
+        { auth: { persistSession: false, detectSessionInUrl: false } },
+      );
+      await client.auth.setSession({ access_token, refresh_token });
+      const { error } = await client.auth.registerPasskey({ friendlyName: navigator.platform || "This device" });
+      if (error) return fail(error.message);
+      window.location.reload();
+    } catch (err) {
+      fail(String(err && err.message ? err.message : err));
+    }
+  });
+</script>`;
 }
 
 /** @param {{families: any[], email: string}} opts */
@@ -550,6 +645,27 @@ export function policyPage({
     )
     .join("");
 
+  const captureBlock = body?.rules?.capture ?? {};
+  const locationMinutes = Math.round(Number(captureBlock.location_seconds ?? 900) / 60);
+  const chosenProviders = new Set(
+    Array.isArray(captureBlock.location_providers)
+      ? captureBlock.location_providers
+      : ["gps", "network"],
+  );
+  const providerBoxes = [
+    ["gps", "GPS — accurate, costs battery"],
+    ["network", "Network — coarse, cheap"],
+    ["passive", "Passive — only when something else asks"],
+    ["fused", "Fused — only on devices with Play services"],
+  ]
+    .map(
+      ([value, label]) => `<label style="display:flex;gap:.5rem;align-items:center">
+        <input type="checkbox" name="location_provider" value="${value}" ${chosenProviders.has(value) ? "checked" : ""}>
+        <span>${escapeHtml(label)}</span>
+      </label>`,
+    )
+    .join("");
+
   const json = JSON.stringify(body, null, 2);
 
   return `
@@ -583,6 +699,15 @@ ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
   <p class="meta">A limit is only enforced if the data behind it exists. Required categories the device has not
   granted consent for are shown as gaps — the requirement never overrides what the child agreed to.</p>
   <div class="stack">${collectionBoxes}</div>
+
+  <h2>Location</h2>
+  <p class="meta">How often a position is attempted, and from which sources. A position is only
+  taken when this policy requires location and the child has agreed to it.</p>
+  <label style="display:block;margin-bottom:.5rem">
+    <span class="meta">Every how many minutes (1–1440)</span>
+    <input name="capture_location_minutes" type="number" min="1" max="1440" step="1" value="${locationMinutes}">
+  </label>
+  <div class="stack">${providerBoxes}</div>
 
   <div class="row" style="margin-top:1rem">
     <button type="submit">Publish</button>

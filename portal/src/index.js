@@ -4,6 +4,7 @@
 // the portal is a second client of one API rather than a privileged back door.
 
 import { Hono } from "hono";
+import { readFileSync } from "node:fs";
 import { serve } from "@hono/node-server";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 
@@ -17,7 +18,6 @@ import {
   readSessionCookie,
   refreshSession,
   sessionExpired,
-  signInWithPassword,
 } from "./session.js";
 import {
   familyCommands,
@@ -43,6 +43,14 @@ import {
   usageTotalsByDate,
 } from "./lib/queries.js";
 import { describeQuery, parseQuery } from "./lib/search.js";
+import {
+  exchangeCode,
+  googleAuthorizeUrl,
+  publicBaseUrl,
+  startMagicLink,
+  userFromAccessToken,
+  verifyTokenHash,
+} from "./auth.js";
 import { buildManifest, exportFileName, toCsv, toJson } from "./lib/export.js";
 import { DEMO } from "./views.js";
 import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
@@ -59,6 +67,7 @@ import {
   policyPage,
   requestsPage,
   reportsPage,
+  passkeysPage,
   signInPage,
 } from "./views.js";
 
@@ -92,6 +101,13 @@ function html(c, body, status = 200) {
     theme === "system" ? body : body.replace('<html lang="en">', `<html lang="en" class="theme-${theme}">`);
   return c.html(painted, status);
 }
+
+// Read once: the browser needs a client to run WebAuthn, and serving it from our
+// own origin keeps a page about a child's activity free of third-party scripts.
+const SUPABASE_UMD = readFileSync(
+  new URL("../node_modules/@supabase/supabase-js/dist/umd/supabase.js", import.meta.url),
+  "utf8",
+);
 
 const THEMES = new Set(["system", "light", "dark", "oled"]);
 
@@ -234,25 +250,143 @@ ${statsPage({ device: DEMO.device, stats: {
 
 app.get("/sign-in", (c) => {
   const csrf = ensureCsrf(c);
-  return html(c, layout({ title: "Sign in", body: signInPage({ csrf }) }));
+  const error = String(c.req.query("error") ?? "");
+  const notice = String(c.req.query("notice") ?? "");
+  return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error, notice }) }));
 });
 
-app.post("/sign-in", async (c) => {
+/**
+ * Magic link. The response is deliberately identical whether or not the address
+ * has an account: telling an anonymous visitor "no such user" turns this page into
+ * a way to enumerate a family's parents.
+ */
+app.post("/auth/magic-link", async (c) => {
   const csrf = ensureCsrf(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
     return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error: "Session expired. Try again." }) }), 400);
   }
 
   const email = String(formValue(c, "email")).trim();
-  const password = String(formValue(c, "password"));
-  const result = await signInWithPassword(email, password);
+  if (!email.includes("@")) {
+    return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error: "That does not look like an email address." }) }), 400);
+  }
+
+  const redirectTo = `${publicBaseUrl(c.req.raw)}/auth/callback`;
+  const result = await startMagicLink(email, redirectTo);
+
+  // A provider failure is worth surfacing (SMTP down is the common one); whether
+  // the account exists is not.
+  return html(
+    c,
+    layout({
+      title: "Sign in",
+      body: signInPage({
+        csrf,
+        error: result.error ? `Could not send the link: ${result.error}` : "",
+        notice: result.error ? "" : "Check your email. The link signs you in on this device.",
+      }),
+    }),
+    result.error ? 502 : 200,
+  );
+});
+
+app.get("/auth/google", async (c) => {
+  const redirectTo = `${publicBaseUrl(c.req.raw)}/auth/callback`;
+  const result = await googleAuthorizeUrl(redirectTo);
+  if (!result.url) {
+    return html(
+      c,
+      layout({ title: "Sign in", body: signInPage({ csrf: ensureCsrf(c), error: `Google sign-in is not configured: ${result.error}` }) }),
+      502,
+    );
+  }
+  return c.redirect(result.url, 303);
+});
+
+/**
+ * Both magic links and OAuth land here. A magic link carries a token hash (it is
+ * opened in whatever browser read the mail); OAuth carries a PKCE code.
+ */
+app.get("/auth/callback", async (c) => {
+  const code = String(c.req.query("code") ?? "");
+  const tokenHash = String(c.req.query("token_hash") ?? "");
+  const type = String(c.req.query("type") ?? "magiclink");
+  const errorDescription = String(c.req.query("error_description") ?? c.req.query("error") ?? "");
+
+  if (errorDescription) return c.redirect(`/sign-in?error=${encodeURIComponent(errorDescription)}`, 303);
+
+  const result = code ? await exchangeCode(code) : tokenHash ? await verifyTokenHash(tokenHash, type) : { error: "Nothing to verify", session: null };
 
   if (!result.session) {
-    return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error: result.error ?? "Sign-in failed" }) }), 401);
+    return c.redirect(`/sign-in?error=${encodeURIComponent(result.error ?? "Sign-in failed")}`, 303);
   }
 
   setCookie(c, config.cookieName, encodeSession(result.session), cookieAttributes(result.session));
   return c.redirect("/", 303);
+});
+
+/** Passkey sign-in happens in the browser; this turns its tokens into our cookie. */
+app.post("/auth/passkey/session", async (c) => {
+  if (String(c.req.header("x-csrf") ?? "") !== getCookie(c, config.csrfCookie)) {
+    return c.json({ error: "csrf" }, 400);
+  }
+
+  let body;
+  try {
+    body = await c.req.json();
+  } catch {
+    return c.json({ error: "invalid body" }, 400);
+  }
+
+  const accessToken = String(body?.access_token ?? "");
+  const refreshToken = String(body?.refresh_token ?? "");
+  if (!accessToken || !refreshToken) return c.json({ error: "tokens required" }, 400);
+
+  const verified = await userFromAccessToken(accessToken);
+  if (!verified.user) return c.json({ error: verified.error }, 401);
+
+  const session = {
+    access_token: accessToken,
+    refresh_token: refreshToken,
+    expires_at: Math.floor(Date.now() / 1000) + 3600,
+    user: { id: verified.user.id, email: verified.user.email },
+  };
+  setCookie(c, config.cookieName, encodeSession(session), cookieAttributes(session));
+  return c.json({ ok: true });
+});
+
+/** The signed-in session, handed to the browser only to register a new passkey. */
+app.get("/auth/passkey/token", (c) => {
+  const session = readSessionCookie(c.req.raw);
+  if (!session?.access_token) return c.json({ error: "unauthenticated" }, 401);
+  if (String(c.req.header("x-csrf") ?? "") !== getCookie(c, config.csrfCookie)) {
+    return c.json({ error: "csrf" }, 400);
+  }
+  return c.json({ access_token: session.access_token, refresh_token: session.refresh_token });
+});
+
+app.get("/account/passkeys", async (c) => {
+  const session = readSessionCookie(c.req.raw);
+  if (!session) return c.redirect("/sign-in", 303);
+
+  const client = clientFor(session);
+  const { data } = await client.auth.listPasskeys();
+  return html(
+    c,
+    layout({
+      title: "Your account",
+      email: session.user?.email,
+      body: passkeysPage({ csrf: ensureCsrf(c), email: session.email ?? session.user?.email ?? "", passkeys: data ?? [] }),
+    }),
+  );
+});
+
+// Vendored from our own dependencies: a page that shows a child's activity must
+// not load a script from someone else's server.
+app.get("/assets/supabase.js", (c) => {
+  c.header("content-type", "text/javascript; charset=utf-8");
+  c.header("cache-control", "public, max-age=3600");
+  return c.body(SUPABASE_UMD);
 });
 
 app.get("/sign-out", async (c) => {
@@ -890,6 +1024,23 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
         continue;
       }
       capture[key] = Math.round(value);
+    }
+
+    // Location is entered in minutes because that is how a parent thinks about it,
+    // and stored in seconds because that is what the device reads.
+    const locationMinutes = form?.get("capture_location_minutes");
+    if (locationMinutes !== null && locationMinutes !== undefined && String(locationMinutes).trim() !== "") {
+      const value = Number(locationMinutes);
+      if (!Number.isFinite(value) || value < 1 || value > 1440) {
+        problems.push("location_seconds must be between 1 and 1440 minutes");
+      } else {
+        capture.location_seconds = Math.round(value * 60);
+      }
+    }
+
+    const providers = (form?.getAll("location_provider") ?? []).map((v) => String(v).trim()).filter(Boolean);
+    if (providers.length > 0) {
+      capture.location_providers = providers;
     }
 
     parsed = {

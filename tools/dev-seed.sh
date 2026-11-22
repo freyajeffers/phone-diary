@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Creates (idempotently) everything a development session needs:
-#   - a parent account with a known password
+#   - a parent account with a development password (the portal itself offers
+#     magic link, Google, and passkeys; the password exists for local tooling)
 #   - a family owned by that parent
 #   - the active policy signing key, so publishing works
 #
