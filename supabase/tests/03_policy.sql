@@ -27,6 +27,11 @@ values ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaa
         '33333333-3333-3333-3333-333333333333', 'Device A', 'key-a', 'fp-a', 'active');
 
 -- publish refuses keys it has never registered (see 06_signing_keys)
+-- Take the single-active-key slot first: a local development session may have
+-- left an active key behind, and a test must not depend on ambient state.
+-- This runs inside the test transaction, so it is rolled back.
+update public.signing_keys set status = 'retired' where status = 'active';
+
 insert into public.signing_keys (key_id, public_key_pem, status)
 values ('server-key-1', '-----BEGIN PUBLIC KEY-----placeholder-----END PUBLIC KEY-----', 'active');
 

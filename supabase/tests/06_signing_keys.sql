@@ -26,6 +26,10 @@ insert into public.devices (id, family_id, user_id, nickname, public_key_pem, ke
 values ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
         '33333333-3333-3333-3333-333333333333', 'Device A', 'key-a', 'fp-a', 'active');
 
+-- Take the single-active-key slot first: a local development session may have
+-- left an active key behind. Runs inside the test transaction, so it rolls back.
+update public.signing_keys set status = 'retired' where status = 'active';
+
 insert into public.signing_keys (key_id, public_key_pem, status)
 values ('test-key-1', '-----BEGIN PUBLIC KEY-----placeholder-----END PUBLIC KEY-----', 'active');
 
