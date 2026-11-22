@@ -26,6 +26,10 @@ insert into public.devices (id, family_id, user_id, nickname, public_key_pem, ke
 values ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
         '33333333-3333-3333-3333-333333333333', 'Device A', 'key-a', 'fp-a', 'active');
 
+-- publish refuses keys it has never registered (see 06_signing_keys)
+insert into public.signing_keys (key_id, public_key_pem, status)
+values ('server-key-1', '-----BEGIN PUBLIC KEY-----placeholder-----END PUBLIC KEY-----', 'active');
+
 -- pgTAP reachable by the caller (rolled back with the transaction)
 grant usage on schema extensions to authenticated;
 grant execute on all functions in schema extensions to authenticated;

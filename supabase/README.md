@@ -132,7 +132,23 @@ npx supabase gen types typescript --linked > supabase/types/database.ts
 
 New migrations go through the CLI (`supabase migration new` → `supabase db push`). The initial four were applied through the MCP tool before linking; their files were renamed to the versions it recorded, so the histories now match exactly and `db push --dry-run --remote` reports `upToDate`.
 
+## Policy signing keys
+
+Policy envelopes are signed with Ed25519 in the `sign-policy` Edge Function. Postgres has no Ed25519 primitive, which is why this is one of only two functions in the design (the other is `notify-fcm`, which needs OAuth2).
+
+1. Generate a keypair: `tools/signing/generate-key.sh <key-id> [env-file]`. The private half (base64 PKCS#8) is written to `supabase/functions/.env.local` at mode 600 — gitignored — and the public half is printed as an INSERT.
+2. Register the public half in `signing_keys`. At most one row may be `active`, so "the active key" is never ambiguous.
+3. Deploy the private half with `supabase secrets set POLICY_SIGNING_KEY_ID=… POLICY_SIGNING_KEY_PKCS8=…`.
+4. Call the function, then publish: it returns `{signature, key_id, sha256, canonical}`, and `signature` + `key_id` go to `rpc_publish_policy_v1`.
+
+The server cannot verify Ed25519, so it enforces only what it can: the key id must be registered and `active`. The device verifies the signature against the pinned public key — that is the real enforcement point, and the reason the function is never in the device's trust path.
+
+The canonical bytes come from Postgres (`rpc_policy_canonical_v1`), not from the function, so what gets signed is byte-identical to what gets hashed. Verified end to end locally: `sha256sum` agreed with `extensions.digest()`, `openssl pkeyutl -verify` accepted the signature, and one appended space made it fail.
+
+Rotation: register the new key as active, publish with it, then retire the old row. `guard_signing_key_transition` keeps key material immutable and makes retirement one-way.
+
 ## Known gaps
 
-- No Edge Function deployed yet. `sign-policy` is the only required one (§19.2).
-- Migrations 0005+ (policy, commands, ingest) are not written.
+- `notify-fcm` is not written. Push is optional; the design defaults to polling.
+- The parent portal and the Android client are not started. This directory is the backend only.
+- Family creation still happens through fixtures in tests; there is no `rpc_create_family_v1` yet, so onboarding has no server entry point.
