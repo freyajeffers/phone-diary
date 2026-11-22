@@ -1,0 +1,142 @@
+-- 04 — ingest: events, usage, heartbeat, sync envelope, per-device chain
+-- pgTAP: run with `npx supabase test db`
+begin;
+
+create extension if not exists pgtap with schema extensions;
+select extensions.plan(12);
+
+-- ---------------------------------------------------------------------------
+-- fixtures: two families, each with a parent and an enrolled device
+-- ---------------------------------------------------------------------------
+insert into auth.users (id) values
+  ('11111111-1111-1111-1111-111111111111'),
+  ('22222222-2222-2222-2222-222222222222'),
+  ('33333333-3333-3333-3333-333333333333'),
+  ('44444444-4444-4444-4444-444444444444');
+
+insert into public.users (id, display_name) values
+  ('11111111-1111-1111-1111-111111111111', 'Parent A'),
+  ('22222222-2222-2222-2222-222222222222', 'Parent B'),
+  ('33333333-3333-3333-3333-333333333333', 'Device user A'),
+  ('44444444-4444-4444-4444-444444444444', 'Device user B');
+
+insert into public.families (id, name, created_by) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'Family A', '11111111-1111-1111-1111-111111111111'),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'Family B', '22222222-2222-2222-2222-222222222222');
+
+insert into public.family_memberships (family_id, user_id, role, status) values
+  ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', '11111111-1111-1111-1111-111111111111', 'owner', 'active'),
+  ('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', '22222222-2222-2222-2222-222222222222', 'owner', 'active');
+
+insert into public.devices (id, family_id, user_id, nickname, public_key_pem, key_fingerprint, enrollment_state) values
+  ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+   '33333333-3333-3333-3333-333333333333', 'Device A', 'key-a', 'fp-a', 'active'),
+  ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+   '44444444-4444-4444-4444-444444444444', 'Device B', 'key-b', 'fp-b', 'active');
+
+grant usage on schema extensions to authenticated;
+grant execute on all functions in schema extensions to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- as device A
+-- ---------------------------------------------------------------------------
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
+
+select extensions.is(
+  (public.rpc_ingest_events_v1('[
+     {"event_id":"00000000-0000-0000-0000-000000000001","event_type":"APP_FOREGROUND_STARTED","observed_at":"2026-11-21T10:00:00Z","payload":{"package_name":"com.example.one"}},
+     {"event_id":"00000000-0000-0000-0000-000000000002","event_type":"APP_FOREGROUND_ENDED","observed_at":"2026-11-21T10:05:00Z","payload":{"package_name":"com.example.one"}},
+     {"event_id":"00000000-0000-0000-0000-000000000003","event_type":"SCREEN_OFF","observed_at":"2026-11-21T10:06:00Z","payload":{}}
+   ]'::jsonb)) ->> 'accepted',
+  '3',
+  'three events accepted');
+
+select extensions.is(
+  (public.rpc_ingest_events_v1('[
+     {"event_id":"00000000-0000-0000-0000-000000000001","event_type":"APP_FOREGROUND_STARTED","observed_at":"2026-11-21T10:00:00Z","payload":{"package_name":"com.example.one"}}
+   ]'::jsonb)) ->> 'accepted',
+  '0',
+  'replaying an event id is a silent no-op');
+
+select extensions.throws_ok(
+  $$select public.rpc_ingest_events_v1((
+      select jsonb_agg(jsonb_build_object(
+        'event_id', gen_random_uuid(), 'event_type', 'BULK',
+        'observed_at', now(), 'payload', '{}'::jsonb))
+      from generate_series(1, 501)))$$,
+  'PT413',
+  null,
+  'a batch over 500 events is rejected');
+
+select extensions.is(
+  (public.rpc_ingest_usage_v1('[
+     {"local_date":"2026-11-21","package_name":"com.example.one","foreground_seconds":100,"completeness":"partial"}
+   ]'::jsonb)) ->> 'accepted',
+  '1',
+  'usage bucket accepted');
+
+select extensions.is(
+  (public.rpc_ingest_usage_v1('[
+     {"local_date":"2026-11-21","package_name":"com.example.one","foreground_seconds":250,"completeness":"complete"}
+   ]'::jsonb)) ->> 'accepted',
+  '1',
+  're-reporting a bucket updates rather than duplicates');
+
+select extensions.is(
+  (public.rpc_sync_v1('{
+     "cycle_id": "00000000-0000-0000-0000-0000000000aa",
+     "events": [{"event_id":"00000000-0000-0000-0000-000000000004","event_type":"HEARTBEAT_COMPLETED","observed_at":"2026-11-21T10:30:00Z","payload":{}}],
+     "usage": [{"local_date":"2026-11-21","package_name":"com.example.two","foreground_seconds":60}],
+     "heartbeat": {"app_version": "0.1.1"}
+   }'::jsonb)) #>> '{events,accepted}',
+  '1',
+  'sync envelope ingests its event collection');
+
+select extensions.is(
+  (public.rpc_sync_v1('{
+     "cycle_id": "00000000-0000-0000-0000-0000000000bb",
+     "usage": [{"local_date":"2026-11-21","package_name":"com.example.three","foreground_seconds":30}]
+   }'::jsonb)) #>> '{usage,accepted}',
+  '1',
+  'sync envelope ingests its usage collection');
+
+select extensions.is(
+  (public.rpc_sync_v1('{"cycle_id":"00000000-0000-0000-0000-0000000000cc"}'::jsonb))
+    #>> '{policy,revision}',
+  '0',
+  'sync returns the current policy revision even when none is published');
+
+-- ---------------------------------------------------------------------------
+-- isolation and chain
+-- ---------------------------------------------------------------------------
+set local request.jwt.claims = '{"sub":"44444444-4444-4444-4444-444444444444","role":"authenticated","is_anonymous":true}';
+
+select extensions.is(
+  (select count(*)::int from public.device_events),
+  0,
+  'device B sees no events from device A');
+
+set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
+
+select extensions.is(
+  (select count(*)::int from public.device_events
+    where device_id = 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
+  4,
+  'the parent sees all four events for the device');
+
+reset role;
+
+select extensions.is(
+  (select (public.verify_device_chain('dddddddd-dddd-dddd-dddd-dddddddddddd')) ->> 'broken'),
+  '0',
+  'the per-device chain verifies with no breaks');
+
+select extensions.is(
+  (select (public.verify_device_chain('dddddddd-dddd-dddd-dddd-dddddddddddd')) ->> 'entries'),
+  '4',
+  'the chain covers every stored event');
+
+select * from extensions.finish();
+
+rollback;
