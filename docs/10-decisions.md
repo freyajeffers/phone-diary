@@ -193,7 +193,6 @@ Consequences to plan for rather than discover:
 Planning is complete when every decision is either made or named as an external dependency, and every technical claim is traced to a source or a test. This section is that record.
 
 ### 21.1 Decisions closed at planning
-
 | Decision | Value | Rationale |
 |---|---|---|
 | Licence | **GPL-3.0-or-later** | F-Droid compatible; copyleft matches a privacy claim that depends on verifiable source |
@@ -208,6 +207,23 @@ Planning is complete when every decision is either made or named as an external 
 | Blocking | Accessibility + visible block screen | decided, §19 |
 
 `targetSdk` is the one value revised during finalization: §19.7 said 37, but no project on this host has exercised it, so the plan now pins 36 and records 37 as a later, tested step.
+
+### 21.1b Decisions taken during implementation
+
+These were made after planning, mostly in response to what building and running the
+thing revealed. They are recorded here so the code and this document do not drift.
+
+| Decision | Value | Why |
+|---|---|---|
+| Notification text | **Collected only with explicit consent, off by default**, enforced server-side | Other people's words on a child's phone are the most invasive thing this product can hold; a device claiming consent does not decide it — `rpc_ingest_events_v1` strips `text` when the consent row is absent |
+| Deletion | **Deferred to legal review** | Deletion of a child's history raises questions (whose data, which copy, what survives) that should not be answered by an engineer late at night |
+| F-Droid signing | **The existing `fdroid-repo-public` keystore** | One repository, one trust anchor, already serving two other apps |
+| Portal diary visibility | **Everything collected, including location** once consented | A parent allowed to see "3h of Chrome" but not "was at school" is being given a partial truth |
+| Next milestone | **Location collector** | The remaining category with no collector; everything else has one or is a UI gap |
+| Pause scope | **Determined by the policy**, not fixed in code | The device currently pauses managed apps only; families differ, and a pause is a rule the policy should state rather than a behaviour hard-coded here |
+| Versioning and flavours | **Semantic version, `foss` only** | UnifiedPush removed the reason for a `gms` flavour; one build, one behaviour |
+| Portal sessions | **Build §13.11 session records before deploying** | Tokens ride in an HttpOnly cookie today; server-side sessions, idle timeout, and sign-out-everywhere are the difference between "self-hosted" and "safe to expose" |
+| Portal hosting | **This OCI host, behind the existing cloudflared tunnel** | The portal is small and already fits the host's operational model (systemd unit, tunnel route, Access policy) |
 
 ### 21.2 Verification record
 
