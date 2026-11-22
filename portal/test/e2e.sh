@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Drives the portal over HTTP as a parent: sign in, browse, issue a command,
+# publish a policy. Every step asserts, and the assertions that matter are
+# checked against the database afterwards, not against the HTML alone.
+set -uo pipefail
+
+BASE=${BASE:-http://127.0.0.1:8090}
+EMAIL=${EMAIL:-portal@local.test}
+PASSWORD=${PASSWORD:-portal-dev-password-1}
+FAMILY=d0d0d0d0-0000-0000-0000-000000000001
+DEVICE=d0d0d0d0-0000-0000-0000-0000000000d1
+JAR=$(mktemp)
+PSQL=(docker exec -i supabase_db_phone-diary psql -U postgres -tAc)
+fail=0
+
+pass() { printf '  PASS  %s\n' "$1"; }
+bad()  { printf '  FAIL  %s\n' "$1"; fail=1; }
+check() { if [ "$2" = "$3" ]; then pass "$1 ($2)"; else bad "$1 (got '$2', want '$3')"; fi; }
+
+echo "== sign-in =="
+PAGE=$(curl -s -c "$JAR" "$BASE/sign-in")
+grep -q 'name="csrf"' <<<"$PAGE" && pass "sign-in form renders with a CSRF field" || bad "no CSRF field"
+CSRF=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$PAGE" | head -1)
+[ -n "$CSRF" ] && pass "CSRF token present" || bad "empty CSRF token"
+
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$CSRF" --data-urlencode "email=$EMAIL" --data-urlencode "password=$PASSWORD" \
+  "$BASE/sign-in")
+check "sign-in redirects" "$CODE" "303"
+
+echo "== wrong password is rejected =="
+BADJAR=$(mktemp)
+BADS=$(curl -s -c "$BADJAR" "$BASE/sign-in" | sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' | head -1)
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$BADJAR" -c "$BADJAR" \
+  -d "csrf=$BADS" --data-urlencode "email=$EMAIL" --data-urlencode "password=wrong-password" \
+  "$BASE/sign-in")
+check "wrong password refused" "$CODE" "401"
+
+echo "== overview =="
+LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" "$BASE/")
+check "root redirects to the family" "$LOC" "$BASE/f/$FAMILY"
+
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY")
+grep -q "Freya phone" <<<"$BODY" && pass "device card renders the nickname" || bad "device nickname missing"
+grep -q "policy active" <<<"$BODY" && pass "policy state rendered" || bad "policy state missing"
+grep -q "2h 15m" <<<"$BODY" && pass "today's usage summed (2h 15m)" || bad "usage total missing"
+
+echo "== device detail =="
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q "com.android.chrome" <<<"$BODY" && pass "usage table lists the package" || bad "package row missing"
+grep -q "Revision 1" <<<"$BODY" && pass "current revision shown" || bad "revision missing"
+
+echo "== issue a pause command =="
+CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$CSRF" -d "kind=pause" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/commands")
+check "command POST redirects" "$CODE" "303"
+QUEUED=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='pause' and state='queued';")
+check "a queued pause exists in the database" "$QUEUED" "1"
+
+echo "== publish a policy =="
+NEW_BODY='{"rules":{"apps":[{"package":"com.instagram.android","daily_budget_seconds":1800}],"exceptions":[{"kind":"emergency_calling"}]}}'
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "body=$NEW_BODY" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+check "publish redirects" "$CODE" "303"
+
+REV=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';")
+check "revision advanced" "$REV" "2"
+
+SIG=$("${PSQL[@]}" "select length(signature) from public.policy_revisions where device_id='$DEVICE' and revision=2;")
+[ "${SIG:-0}" -gt 40 ] && pass "revision 2 carries a real Ed25519 signature ($SIG chars)" || bad "signature missing or short (${SIG:-none})"
+
+HASH=$("${PSQL[@]}" "select body_sha256 from public.policy_revisions where device_id='$DEVICE' and revision=2;")
+[ -n "$HASH" ] && pass "body_sha256 recorded" || bad "no hash recorded"
+
+echo "== invalid policy is rejected =="
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "body={broken json" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+check "malformed JSON returns 400" "$CODE" "400"
+
+echo "== a policy without an emergency exception is rejected =="
+UNSAFE='{"rules":{"apps":[],"exceptions":[]}}'
+BODY=$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "csrf=$CSRF" --data-urlencode "body=$UNSAFE" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+grep -q "rejected this policy" <<<"$BODY" && pass "server-side validation surfaced to the parent" || bad "no validation message"
+
+echo "== reports =="
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/reports")
+grep -q "Usage reports" <<<"$BODY" && pass "reports page renders" || bad "reports page missing"
+grep -q "Freya phone" <<<"$BODY" && pass "report row present" || bad "report row missing"
+
+echo "== sign out =="
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" "$BASE/sign-out")
+check "sign-out redirects" "$CODE" "303"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
+check "protected page redirects after sign-out" "$CODE" "303"
+
+echo
+if [ "$fail" -eq 0 ]; then echo "PORTAL E2E: PASS"; else echo "PORTAL E2E: FAIL"; fi
+rm -f "$JAR" "$BADJAR"
+exit "$fail"

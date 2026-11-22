@@ -1,0 +1,135 @@
+// @ts-check
+// Session handling: cookie in, Supabase session out.
+//
+// Tokens live only in an HttpOnly cookie — never in localStorage, never in the
+// page. The portal reads and writes through the caller's own JWT so RLS decides
+// everything; it holds no service-role key at all.
+//
+// Known gap against §13.11: the spec calls for a server-side session record
+// with reuse detection and revocation. This version keeps the tokens in the
+// cookie and relies on GoTrue's refresh-token rotation, which is correct but
+// does not yet give the portal its own "sign out everywhere" list.
+
+import { createClient } from "@supabase/supabase-js";
+import { config } from "./env.js";
+
+const enc = new TextEncoder();
+
+/** @param {object} session */
+export function encodeSession(session) {
+  return Buffer.from(JSON.stringify(session), "utf8").toString("base64url");
+}
+
+/** @param {string} value */
+export function decodeSession(value) {
+  try {
+    const json = Buffer.from(value, "base64url").toString("utf8");
+    const parsed = JSON.parse(json);
+    if (typeof parsed?.access_token !== "string") return null;
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+/** @param {Request} req */
+export function readSessionCookie(req) {
+  const header = req.headers.get("cookie") ?? "";
+  for (const part of header.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name === config.cookieName) return decodeSession(rest.join("="));
+  }
+  return null;
+}
+
+/** @param {object} session */
+export function cookieAttributes(session) {
+  return {
+    httpOnly: true,
+    sameSite: "Lax",
+    path: "/",
+    secure: config.secureCookies,
+    maxAge: 60 * 60 * 12,
+  };
+}
+
+/** @param {object} session */
+export function sessionExpired(session) {
+  const expiresAt = Number(session.expires_at ?? 0);
+  // Refresh a minute early so a page render never races the expiry.
+  return !expiresAt || expiresAt * 1000 < Date.now() + 60_000;
+}
+
+/**
+ * Exchanges a refresh token for a new session.
+ * @param {string} refreshToken
+ */
+export async function refreshSession(refreshToken) {
+  const res = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+    method: "POST",
+    headers: { apikey: config.anonKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ refresh_token: refreshToken }),
+  });
+  if (!res.ok) return null;
+  const json = await res.json();
+  if (!json.access_token) return null;
+  return {
+    access_token: json.access_token,
+    refresh_token: json.refresh_token,
+    expires_at: json.expires_at ?? Math.floor(Date.now() / 1000) + 3600,
+    email: json.user?.email ?? "",
+    user_id: json.user?.id ?? "",
+  };
+}
+
+/**
+ * Signs in with email and password.
+ * @param {string} email
+ * @param {string} password
+ */
+export async function signInWithPassword(email, password) {
+  const res = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=password`, {
+    method: "POST",
+    headers: { apikey: config.anonKey, "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password }),
+  });
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok || !json.access_token) {
+    return { error: json.error_description ?? json.msg ?? "Sign-in failed" };
+  }
+  return {
+    session: {
+      access_token: json.access_token,
+      refresh_token: json.refresh_token,
+      expires_at: json.expires_at ?? Math.floor(Date.now() / 1000) + 3600,
+      email: json.user?.email ?? email,
+      user_id: json.user?.id ?? "",
+    },
+  };
+}
+
+/** A client bound to the caller's JWT. RLS does the authorization. */
+export function clientFor(session) {
+  return createClient(config.supabaseUrl, config.anonKey, {
+    global: { headers: { Authorization: `Bearer ${session.access_token}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+/** CSRF tokens: double-submit cookie, no server state. */
+export function newCsrfToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(24));
+  return Buffer.from(bytes).toString("base64url");
+}
+
+/** @param {Request} req @param {string} name */
+export function readCookie(req, name) {
+  const header = req.headers.get("cookie") ?? "";
+  for (const part of header.split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return rest.join("=");
+  }
+  return null;
+}
+
+export { enc };

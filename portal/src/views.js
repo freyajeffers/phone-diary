@@ -1,0 +1,284 @@
+// @ts-check
+// Server-rendered HTML. No client framework, no third-party scripts, and no
+// inline style or script, so the CSP can stay `default-src 'self'`.
+
+import { escapeHtml, relativeTime, absoluteTime, duration } from "./lib/format.js";
+
+export const CSS = `
+:root {
+  color-scheme: light dark;
+  --bg: #fbfaf8; --fg: #1c1b19; --muted: #6b6862; --line: #e2ded7;
+  --card: #ffffff; --accent: #2f6f5e; --warn: #8a5a1a; --bad: #8c2f2f;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #16171a; --fg: #ecebee; --muted: #9a978f; --line: #2b2d31;
+          --card: #1d1f23; --accent: #7fc3ac; --warn: #d8a75c; --bad: #e08585; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--fg);
+  font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+header.bar { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap;
+  padding: .85rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--card); }
+header.bar strong { font-size: 1rem; letter-spacing: .01em; }
+header.bar nav { display: flex; gap: .9rem; font-size: .92rem; }
+header.bar nav a { color: var(--muted); text-decoration: none; }
+header.bar nav a:hover, header.bar nav a[aria-current="page"] { color: var(--fg); }
+header.bar .who { margin-left: auto; color: var(--muted); font-size: .85rem; }
+main { max-width: 62rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+h1 { font-size: 1.4rem; margin: 0 0 1rem; font-weight: 600; }
+h2 { font-size: 1.05rem; margin: 1.75rem 0 .6rem; font-weight: 600; }
+p.lede { color: var(--muted); margin: -.4rem 0 1.2rem; }
+.cards { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: 1rem; }
+.card h3 { margin: 0 0 .35rem; font-size: 1rem; }
+.card h3 a { color: inherit; text-decoration: none; }
+.card h3 a:hover { text-decoration: underline; }
+.meta { color: var(--muted); font-size: .87rem; }
+.pill { display: inline-block; font-size: .78rem; padding: .1rem .45rem; border-radius: 999px;
+  border: 1px solid var(--line); color: var(--muted); }
+.pill.active { color: var(--accent); border-color: currentColor; }
+.pill.stale, .pill.warn { color: var(--warn); border-color: currentColor; }
+.pill.bad { color: var(--bad); border-color: currentColor; }
+table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+th, td { text-align: left; padding: .45rem .3rem; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-weight: 500; }
+form.stack { display: grid; gap: .6rem; max-width: 34rem; }
+label { font-size: .9rem; color: var(--muted); }
+input, textarea, select, button { font: inherit; padding: .5rem .6rem; border-radius: .4rem;
+  border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+textarea { min-height: 14rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }
+button { background: var(--accent); color: #fff; border: none; cursor: pointer; }
+button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+.row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+.notice { border-left: 3px solid var(--accent); padding: .6rem .8rem; background: var(--card);
+  border-radius: 0 .4rem .4rem 0; margin: 0 0 1rem; }
+.notice.warn { border-color: var(--warn); }
+.notice.bad { border-color: var(--bad); }
+footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text-align: center; }
+`;
+
+/** @param {{title: string, body: string, email?: string, familyId?: string, current?: string}} opts */
+export function layout({ title, body, email = "", familyId = "", current = "" }) {
+  const nav = familyId
+    ? `<nav aria-label="Family">
+         <a href="/f/${familyId}" ${current === "overview" ? 'aria-current="page"' : ""}>Overview</a>
+         <a href="/f/${familyId}/requests" ${current === "requests" ? 'aria-current="page"' : ""}>Requests</a>
+         <a href="/f/${familyId}/reports" ${current === "reports" ? 'aria-current="page"' : ""}>Reports</a>
+       </nav>`
+    : "";
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="same-origin">
+<title>${escapeHtml(title)} · Phone Diary</title>
+<link rel="stylesheet" href="/assets/portal.css">
+</head>
+<body>
+<header class="bar">
+  <strong>Phone Diary</strong>
+  ${nav}
+  <span class="who">${escapeHtml(email)}${email ? " · " : ""}<a href="/sign-out" style="color:inherit">Sign out</a></span>
+</header>
+<main>${body}</main>
+<footer>Transparent, permission-scoped monitoring. The child can see what is recorded.</footer>
+</body>
+</html>`;
+}
+
+/** @param {{csrf: string, error?: string}} opts */
+export function signInPage({ csrf, error = "" }) {
+  return `
+<h1>Sign in</h1>
+<p class="lede">The parent portal shows what is recorded, and lets you set limits.</p>
+${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
+<form class="stack" method="post" action="/sign-in">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <label for="email">Email</label>
+  <input id="email" name="email" type="email" autocomplete="username" required>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="current-password" required>
+  <button type="submit">Sign in</button>
+</form>`;
+}
+
+/** @param {{families: any[], email: string}} opts */
+export function noFamilyPage({ families, email }) {
+  if (families.length > 0) {
+    return `<h1>Choose a family</h1>
+<ul>${families.map((f) => `<li><a href="/f/${f.id}">${escapeHtml(f.name)}</a></li>`).join("")}</ul>`;
+  }
+  return `<h1>No family yet</h1>
+<p class="lede">This account is signed in but is not a member of a family.</p>
+<div class="notice">Create one from the app, or accept an invite, then reload this page.</div>`;
+}
+
+const policyLabel = {
+  none: ["never synced", "warn"],
+  active: ["policy active", "active"],
+  stale: ["policy stale", "stale"],
+  rejected: ["policy rejected", "bad"],
+};
+
+/** @param {{devices: any[], usage: Record<string, number>, family: any, email: string, csrf: string}} opts */
+export function overviewPage({ devices, usage, family, email, csrf }) {
+  const cards = devices
+    .map((d) => {
+      const [label, tone] = policyLabel[d.policy_state] ?? ["unknown", ""];
+      const used = usage[d.id] ?? 0;
+      return `<article class="card">
+  <h3><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a></h3>
+  <p class="meta">${escapeHtml(d.model ?? "Android device")} · <span class="pill ${tone}">${label}</span></p>
+  <p class="meta">Last check-in: <time datetime="${escapeHtml(d.last_seen_at ?? "")}">${escapeHtml(relativeTime(d.last_seen_at))}</time>
+  ${d.last_seen_at ? `<span title="${escapeHtml(absoluteTime(d.last_seen_at))}">·</span>` : ""}</p>
+  <p class="meta">Today: ${used > 0 ? escapeHtml(duration(used)) : "no usage reported"}</p>
+</article>`;
+    })
+    .join("");
+
+  return `
+<h1>${escapeHtml(family.name)}</h1>
+<p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>
+${devices.length === 0 ? `<div class="notice warn">No devices yet. Open the app on the child's phone and enter a pairing code.</div>` : `<div class="cards">${cards}</div>`}`;
+}
+
+/** @param {{device: any, policy: any, revision: any, usageRows: any[], commands: any[], family: any, email: string, csrf: string, flash?: string, error?: string}} opts */
+export function devicePage({ device, policy, revision, usageRows, commands, family, email, csrf, flash = "", error = "" }) {
+  const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
+  const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
+
+  const usageTable = usageRows.length
+    ? `<table>
+  <thead><tr><th>App</th><th>Category</th><th>Foreground</th><th>Reported</th></tr></thead>
+  <tbody>${usageRows
+    .sort((a, b) => Number(b.foreground_seconds) - Number(a.foreground_seconds))
+    .map(
+      (r) => `<tr><td>${escapeHtml(r.package_name)}</td><td class="meta">${escapeHtml(r.category ?? "—")}</td>
+      <td>${escapeHtml(duration(r.foreground_seconds))}</td><td class="meta">${escapeHtml(r.completeness)}</td></tr>`,
+    )
+    .join("")}</tbody>
+</table>
+<p class="meta">Total ${escapeHtml(duration(total))} today.</p>`
+    : `<p class="meta">No usage reported for today yet.</p>`;
+
+  const commandRows = commands.length
+    ? `<table>
+  <thead><tr><th>Command</th><th>State</th><th>Issued</th><th>Result</th></tr></thead>
+  <tbody>${commands
+    .map(
+      (c) => `<tr><td>${escapeHtml(c.kind)}</td><td><span class="pill ${c.state === "applied" ? "active" : ""}">${escapeHtml(c.state)}</span></td>
+      <td class="meta">${escapeHtml(relativeTime(c.issued_at))}</td>
+      <td class="meta">${escapeHtml(c.applied_at ? `applied ${relativeTime(c.applied_at)}` : c.rejection_code ?? "—")}</td></tr>`,
+    )
+    .join("")}</tbody>
+</table>`
+    : `<p class="meta">No commands issued yet.</p>`;
+
+  return `
+<h1>${escapeHtml(device.nickname)}</h1>
+<p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span> · last check-in ${escapeHtml(relativeTime(device.last_seen_at))}</p>
+${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
+${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
+
+<h2>Limits</h2>
+<p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
+<p><a href="/f/${family.id}/devices/${device.id}/policy">Edit policy</a></p>
+
+<h2>Pause and bonus time</h2>
+<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <label for="kind">Command</label>
+  <select id="kind" name="kind">
+    <option value="pause">Pause the device</option>
+    <option value="resume">Resume</option>
+    <option value="bonus_time">Grant bonus time</option>
+  </select>
+  <label for="minutes">Minutes (bonus only)</label>
+  <input id="minutes" name="minutes" type="number" min="5" max="240" step="5" value="15">
+  <button type="submit">Send</button>
+</form>
+<p class="meta">The device applies this on its next check-in. It is never assumed applied: the phone reports back.</p>
+
+<h2>Today's usage</h2>
+${usageTable}
+
+<h2>Recent commands</h2>
+${commandRows}`;
+}
+
+/** @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, error?: string, flash?: string}} opts */
+export function policyPage({ device, policy, revision, family, email, csrf, error = "", flash = "" }) {
+  const body =
+    revision?.body ??
+    {
+      rules: { apps: [], exceptions: [{ kind: "emergency_calling" }] },
+      bedtime: { start: "21:00", end: "07:00" },
+    };
+  const json = JSON.stringify(body, null, 2);
+
+  return `
+<h1>Policy · ${escapeHtml(device.nickname)}</h1>
+<p class="lede">Publishing signs the policy on the server and sends it to the device on its next check-in.
+Current revision: ${policy?.current_revision ?? 0}.</p>
+${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
+${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
+<form class="stack" method="post" action="/f/${family.id}/devices/${device.id}/policy">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <label for="body">Policy JSON</label>
+  <textarea id="body" name="body" spellcheck="false">${escapeHtml(json)}</textarea>
+  <div class="row">
+    <button type="submit">Publish</button>
+    <a href="/f/${family.id}/devices/${device.id}">Cancel</a>
+  </div>
+</form>
+<h2>What is enforced today</h2>
+<p class="meta">An emergency-calling exception is mandatory: a policy without it is rejected at validation, because a pause must never block a call to emergency services.</p>`;
+}
+
+/** @param {{family: any, commands: any[], devices: any[], email: string, csrf: string}} opts */
+export function requestsPage({ family, commands, devices, email, csrf }) {
+  const name = new Map(devices.map((d) => [d.id, d.nickname]));
+  const rows = commands.length
+    ? `<table>
+  <thead><tr><th>Device</th><th>Command</th><th>State</th><th>Issued</th></tr></thead>
+  <tbody>${commands
+    .map(
+      (c) => `<tr><td>${escapeHtml(name.get(c.device_id) ?? c.device_id)}</td><td>${escapeHtml(c.kind)}</td>
+      <td><span class="pill">${escapeHtml(c.state)}</span></td><td class="meta">${escapeHtml(relativeTime(c.issued_at))}</td></tr>`,
+    )
+    .join("")}</tbody></table>`
+    : `<p class="meta">Nothing waiting.</p>`;
+
+  return `
+<h1>Pending requests</h1>
+<p class="lede">Commands the family has sent that the device has not yet acknowledged.</p>
+${rows}`;
+}
+
+/** @param {{family: any, devices: any[], totals: Map<string, Record<string, number>>, dates: string[], email: string, csrf: string}} opts */
+export function reportsPage({ family, devices, totals, dates, email, csrf }) {
+  const rows = devices
+    .map((d) => {
+      const per = totals.get(d.id) ?? {};
+      const cells = dates
+        .map((date) => `<td>${per[date] ? escapeHtml(duration(per[date])) : "—"}</td>`)
+        .join("");
+      return `<tr><td>${escapeHtml(d.nickname)}</td>${cells}</tr>`;
+    })
+    .join("");
+
+  return `
+<h1>Usage reports</h1>
+<p class="lede">Foreground time per device, as reported by the phone. Missing days mean no report, not zero use.</p>
+<table>
+  <thead><tr><th>Device</th>${dates.map((d) => `<th>${escapeHtml(d.slice(5))}</th>`).join("")}</tr></thead>
+  <tbody>${rows || `<tr><td colspan="${dates.length + 1}" class="meta">No devices yet.</td></tr>`}</tbody>
+</table>`;
+}
+
+/** @param {{message?: string}} opts */
+export function errorPage({ message = "Something went wrong." }) {
+  return `<h1>Not found</h1><div class="notice bad">${escapeHtml(message)}</div>`;
+}

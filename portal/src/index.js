@@ -1,0 +1,536 @@
+// @ts-check
+// Parent portal (§13.10). Hono with server-rendered HTML, one process, no
+// client framework. Every mutation goes through the same RPC the app uses, so
+// the portal is a second client of one API rather than a privileged back door.
+
+import { Hono } from "hono";
+import { serve } from "@hono/node-server";
+import { getCookie, setCookie, deleteCookie } from "hono/cookie";
+
+import { config, assertConfigured } from "./env.js";
+import {
+  clientFor,
+  cookieAttributes,
+  encodeSession,
+  newCsrfToken,
+  readCookie,
+  readSessionCookie,
+  refreshSession,
+  sessionExpired,
+  signInWithPassword,
+} from "./session.js";
+import {
+  familyCommands,
+  getDevice,
+  getFamily,
+  getPolicy,
+  latestRevision,
+  listDevices,
+  listFamilies,
+  recentCommands,
+  usageForDate,
+  usageTotalsByDate,
+} from "./lib/queries.js";
+import { todayInLocalZone } from "./lib/format.js";
+import {
+  CSS,
+  devicePage,
+  errorPage,
+  layout,
+  noFamilyPage,
+  overviewPage,
+  policyPage,
+  requestsPage,
+  reportsPage,
+  signInPage,
+} from "./views.js";
+
+assertConfigured();
+
+const app = new Hono();
+
+// ---------------------------------------------------------------------------
+// Security headers (§13.10): no third-party scripts, no framing, no caching of
+// documents. Assets keep their own long cache header.
+// ---------------------------------------------------------------------------
+app.use("*", async (c, next) => {
+  await next();
+  c.header(
+    "Content-Security-Policy",
+    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; " +
+      "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+  );
+  c.header("X-Content-Type-Options", "nosniff");
+  c.header("Referrer-Policy", "same-origin");
+  c.header("X-Frame-Options", "DENY");
+  if (!c.req.path.startsWith("/assets/")) c.header("Cache-Control", "no-store");
+});
+
+/** @param {any} c */
+function html(c, body, status = 200) {
+  return c.html(body, status);
+}
+
+/** Ensures a CSRF cookie exists and returns its value. */
+function ensureCsrf(c) {
+  let token = getCookie(c, config.csrfCookie);
+  if (!token) {
+    token = newCsrfToken();
+    setCookie(c, config.csrfCookie, token, {
+      httpOnly: false, // double-submit: the form must echo it, so the page needs it
+      sameSite: "Lax",
+      path: "/",
+      secure: config.secureCookies,
+      maxAge: 60 * 60 * 12,
+    });
+  }
+  return token;
+}
+
+/** @param {any} c @param {string} name */
+function formValue(c, name) {
+  const body = c.get("formBody");
+  return body?.get(name) ?? "";
+}
+
+// Parse urlencoded bodies for POSTs, without pulling in a body parser dependency.
+app.use("*", async (c, next) => {
+  if (c.req.method === "POST") {
+    const type = c.req.header("content-type") ?? "";
+    if (type.includes("application/x-www-form-urlencoded")) {
+      const text = await c.req.text();
+      c.set("formBody", new URLSearchParams(text));
+    }
+  }
+  await next();
+});
+
+/** Loads and refreshes the session, or returns null. */
+async function loadSession(c) {
+  let session = readSessionCookie(c.req.raw);
+  if (!session) return null;
+  if (sessionExpired(session)) {
+    const refreshed = await refreshSession(session.refresh_token);
+    if (!refreshed) {
+      deleteCookie(c, config.cookieName, { path: "/" });
+      return null;
+    }
+    session = refreshed;
+    setCookie(c, config.cookieName, encodeSession(session), cookieAttributes(session));
+  }
+  return session;
+}
+
+// ---------------------------------------------------------------------------
+// Static asset and health
+// ---------------------------------------------------------------------------
+app.get("/assets/portal.css", (c) => {
+  c.header("Content-Type", "text/css; charset=utf-8");
+  c.header("Cache-Control", "public, max-age=31536000, immutable");
+  return c.body(CSS);
+});
+
+app.get("/health", async (c) => {
+  const res = await fetch(`${config.supabaseUrl}/auth/v1/health`, {
+    headers: { apikey: config.anonKey },
+  }).catch(() => null);
+  const ok = res?.ok ?? false;
+  return c.json({ status: ok ? "ok" : "degraded", supabase: res?.status ?? 0 }, ok ? 200 : 503);
+});
+
+// ---------------------------------------------------------------------------
+// Authentication
+// ---------------------------------------------------------------------------
+app.get("/sign-in", (c) => {
+  const csrf = ensureCsrf(c);
+  return html(c, layout({ title: "Sign in", body: signInPage({ csrf }) }));
+});
+
+app.post("/sign-in", async (c) => {
+  const csrf = ensureCsrf(c);
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error: "Session expired. Try again." }) }), 400);
+  }
+
+  const email = String(formValue(c, "email")).trim();
+  const password = String(formValue(c, "password"));
+  const result = await signInWithPassword(email, password);
+
+  if (!result.session) {
+    return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error: result.error ?? "Sign-in failed" }) }), 401);
+  }
+
+  setCookie(c, config.cookieName, encodeSession(result.session), cookieAttributes(result.session));
+  return c.redirect("/", 303);
+});
+
+app.get("/sign-out", async (c) => {
+  const session = readSessionCookie(c.req.raw);
+  // Revoke server-side when we can, then drop the cookie regardless.
+  if (session?.access_token) {
+    await fetch(`${config.supabaseUrl}/auth/v1/logout`, {
+      method: "POST",
+      headers: { apikey: config.anonKey, Authorization: `Bearer ${session.access_token}` },
+    }).catch(() => {});
+  }
+  deleteCookie(c, config.cookieName, { path: "/" });
+  return c.redirect("/sign-in", 303);
+});
+
+// ---------------------------------------------------------------------------
+// Root: pick a family
+// ---------------------------------------------------------------------------
+app.get("/", async (c) => {
+  const session = await loadSession(c);
+  if (!session) return c.redirect("/sign-in", 303);
+
+  const client = clientFor(session);
+  const families = await listFamilies(client);
+
+  if (families.length === 1) return c.redirect(`/f/${families[0].id}`, 303);
+
+  return html(
+    c,
+    layout({
+      title: "Families",
+      email: session.email,
+      body: families.length > 1
+        ? `<h1>Families</h1><ul>${families
+            .map((f) => `<li><a href="/f/${f.id}">${f.name}</a></li>`)
+            .join("")}</ul>`
+        : noFamilyPage({ families, email: session.email }),
+    }),
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Shared guard for /f/... routes
+// ---------------------------------------------------------------------------
+app.use("/f/*", async (c, next) => {
+  const session = await loadSession(c);
+  if (!session) return c.redirect("/sign-in", 303);
+
+  const client = clientFor(session);
+
+  // RLS makes an unauthorized family indistinguishable from a missing one, so
+  // the portal can render a plain not-found without confirming existence.
+  const familyId = c.req.path.split("/")[2];
+  const family = familyId ? await getFamily(client, familyId) : null;
+  if (!family) {
+    return html(
+      c,
+      layout({
+        title: "Not found",
+        email: session.email,
+        body: errorPage({ message: "That family is not available to this account." }),
+      }),
+      404,
+    );
+  }
+
+  c.set("session", session);
+  c.set("client", client);
+  c.set("family", family);
+  await next();
+});
+
+// ---------------------------------------------------------------------------
+// Overview
+// ---------------------------------------------------------------------------
+app.get("/f/:familyId", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const csrf = ensureCsrf(c);
+
+  const devices = await listDevices(client, family.id);
+  const today = todayInLocalZone();
+
+  /** @type {Record<string, number>} */
+  const usage = {};
+  for (const device of devices) {
+    const rows = await usageForDate(client, device.id, today);
+    usage[device.id] = rows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
+  }
+
+  return html(
+    c,
+    layout({
+      title: family.name,
+      email: session.email,
+      familyId: family.id,
+      current: "overview",
+      body: overviewPage({ devices, usage, family, email: session.email, csrf }),
+    }),
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Device
+// ---------------------------------------------------------------------------
+app.get("/f/:familyId/devices/:deviceId", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const csrf = ensureCsrf(c);
+
+  const device = await getDevice(client, c.req.param("deviceId"));
+  if (!device || device.family_id !== family.id) {
+    return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
+  }
+
+  const [policy, revision, usageRows, commands] = await Promise.all([
+    getPolicy(client, device.id),
+    latestRevision(client, device.id),
+    usageForDate(client, device.id, todayInLocalZone()),
+    recentCommands(client, device.id),
+  ]);
+
+  return html(
+    c,
+    layout({
+      title: device.nickname,
+      email: session.email,
+      familyId: family.id,
+      body: devicePage({
+        device,
+        policy,
+        revision,
+        usageRows,
+        commands,
+        family,
+        email: session.email,
+        csrf,
+        flash: c.req.query("ok") === "command" ? "Command queued. The device applies it on its next check-in." : "",
+      }),
+    }),
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Commands
+// ---------------------------------------------------------------------------
+app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect(`/f/${family.id}/devices/${deviceId}`, 303);
+  }
+
+  const kind = String(formValue(c, "kind"));
+  const minutes = Number(formValue(c, "minutes") || 15);
+  const payload = kind === "bonus_time" ? { minutes } : {};
+
+  const { error } = await client.rpc("rpc_issue_command_v1", {
+    p_device: deviceId,
+    p_kind: kind,
+    p_payload: payload,
+    p_ttl_seconds: 3600,
+  });
+
+  if (error) {
+    return html(
+      c,
+      layout({
+        title: "Command failed",
+        email: session.email,
+        familyId: family.id,
+        body: errorPage({ message: error.message }),
+      }),
+      400,
+    );
+  }
+
+  return c.redirect(`/f/${family.id}/devices/${deviceId}?ok=command`, 303);
+});
+
+// ---------------------------------------------------------------------------
+// Policy
+// ---------------------------------------------------------------------------
+app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const csrf = ensureCsrf(c);
+  const device = await getDevice(client, c.req.param("deviceId"));
+
+  if (!device || device.family_id !== family.id) {
+    return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
+  }
+
+  const [policy, revision] = await Promise.all([
+    getPolicy(client, device.id),
+    latestRevision(client, device.id),
+  ]);
+
+  return html(
+    c,
+    layout({
+      title: `Policy · ${device.nickname}`,
+      email: session.email,
+      familyId: family.id,
+      body: policyPage({ device, policy, revision, family, email: session.email, csrf }),
+    }),
+  );
+});
+
+app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+
+  const render = async (opts) => {
+    const [device, policy, revision] = await Promise.all([
+      getDevice(client, deviceId),
+      getPolicy(client, deviceId),
+      latestRevision(client, deviceId),
+    ]);
+    return html(
+      c,
+      layout({
+        title: "Policy",
+        email: session.email,
+        familyId: family.id,
+        body: policyPage({ device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), ...opts }),
+      }),
+      400,
+    );
+  };
+
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return render({ error: "Session expired. Reload and try again." });
+  }
+
+  /** @type {unknown} */
+  let parsed;
+  try {
+    parsed = JSON.parse(String(formValue(c, "body")));
+  } catch (err) {
+    return render({ error: `That is not valid JSON: ${String(err).slice(0, 120)}` });
+  }
+
+  // 1. Sign the canonical bytes. The function reads the canonical form from
+  //    Postgres, so what is signed is exactly what will be hashed.
+  const signRes = await fetch(`${config.functionsUrl}/sign-policy`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      apikey: config.anonKey,
+      Authorization: `Bearer ${session.access_token}`,
+    },
+    body: JSON.stringify({ device_id: deviceId, body: parsed }),
+  });
+
+  const signed = await signRes.json().catch(() => ({}));
+  if (!signRes.ok || !signed.signature) {
+    return render({
+      error: `Signing failed (${signRes.status}): ${signed.error ?? signed.message ?? "unknown error"}`,
+    });
+  }
+
+  // 2. Publish the signed revision. The RPC revalidates and refuses a stale
+  //    expected_revision, so a concurrent edit cannot be silently overwritten.
+  const policy = await getPolicy(client, deviceId);
+  const expected = policy?.current_revision ?? 0;
+
+  const { data, error } = await client.rpc("rpc_publish_policy_v1", {
+    p_device: deviceId,
+    p_expected_revision: expected,
+    p_body: parsed,
+    p_signature: signed.signature,
+    p_signing_key_id: signed.key_id,
+  });
+
+  if (error) {
+    const friendly =
+      error.code === "PT412"
+        ? "Someone else published a policy while you were editing. Reload and try again."
+        : error.code === "PT422"
+          ? `The server rejected this policy: ${error.details ?? error.message}`
+          : error.message;
+    return render({ error: friendly });
+  }
+
+  return c.redirect(`/f/${family.id}/devices/${deviceId}/policy?ok=published`, 303);
+});
+
+// ---------------------------------------------------------------------------
+// Requests and reports
+// ---------------------------------------------------------------------------
+app.get("/f/:familyId/requests", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const csrf = ensureCsrf(c);
+
+  const [commands, devices] = await Promise.all([
+    familyCommands(client, family.id),
+    listDevices(client, family.id),
+  ]);
+
+  return html(
+    c,
+    layout({
+      title: "Requests",
+      email: session.email,
+      familyId: family.id,
+      current: "requests",
+      body: requestsPage({ family, commands, devices, email: session.email, csrf }),
+    }),
+  );
+});
+
+app.get("/f/:familyId/reports", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const csrf = ensureCsrf(c);
+
+  const devices = await listDevices(client, family.id);
+  const dates = Array.from({ length: 7 }, (_, i) => {
+    const d = new Date();
+    d.setDate(d.getDate() - i);
+    return d.toISOString().slice(0, 10);
+  });
+
+  /** @type {Map<string, Record<string, number>>} */
+  const totals = new Map();
+  for (const device of devices) {
+    totals.set(device.id, await usageTotalsByDate(client, device.id, dates));
+  }
+
+  return html(
+    c,
+    layout({
+      title: "Reports",
+      email: session.email,
+      familyId: family.id,
+      current: "reports",
+      body: reportsPage({ family, devices, totals, dates, email: session.email, csrf }),
+    }),
+  );
+});
+
+// ---------------------------------------------------------------------------
+app.notFound((c) =>
+  html(c, layout({ title: "Not found", body: errorPage({ message: "No such page." }) }), 404),
+);
+
+app.onError((err, c) => {
+  console.error("portal error:", err);
+  return html(
+    c,
+    layout({ title: "Error", body: errorPage({ message: "The portal hit an unexpected error." }) }),
+    500,
+  );
+});
+
+serve({ fetch: app.fetch, port: config.port, hostname: "127.0.0.1" }, (info) => {
+  console.log(`phone-diary portal listening on http://127.0.0.1:${info.port}`);
+  console.log(`  supabase:  ${config.supabaseUrl}`);
+  console.log(`  functions: ${config.functionsUrl}`);
+});

@@ -1,0 +1,139 @@
+// @ts-check
+// Family-scoped reads. Every one of these runs as the signed-in user, so RLS is
+// the only thing deciding what comes back; the portal never filters for
+// security, only for presentation.
+
+/** @param {any} client */
+export async function listFamilies(client) {
+  const { data, error } = await client
+    .from("families")
+    .select("id, name, created_at")
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+/** @param {any} client @param {string} familyId */
+export async function getFamily(client, familyId) {
+  const { data, error } = await client
+    .from("families")
+    .select("id, name")
+    .eq("id", familyId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+/** @param {any} client @param {string} familyId */
+export async function listDevices(client, familyId) {
+  const { data, error } = await client
+    .from("devices")
+    .select(
+      "id, nickname, model, platform, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, created_at",
+    )
+    .eq("family_id", familyId)
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+/** @param {any} client @param {string} deviceId */
+export async function getDevice(client, deviceId) {
+  const { data, error } = await client
+    .from("devices")
+    .select(
+      "id, family_id, nickname, model, platform, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, os_version, key_fingerprint, created_at",
+    )
+    .eq("id", deviceId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+/** @param {any} client @param {string} deviceId */
+export async function getPolicy(client, deviceId) {
+  const { data, error } = await client
+    .from("policies")
+    .select("id, current_revision, status, updated_at")
+    .eq("device_id", deviceId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+/** @param {any} client @param {string} deviceId */
+export async function latestRevision(client, deviceId) {
+  const { data, error } = await client
+    .from("policy_revisions")
+    .select("revision, body, body_sha256, signing_key_id, published_at")
+    .eq("device_id", deviceId)
+    .order("revision", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+/** @param {any} client @param {string} deviceId @param {string} date */
+export async function usageForDate(client, deviceId, date) {
+  const { data, error } = await client
+    .from("usage_buckets")
+    .select("package_name, category, foreground_seconds, completeness")
+    .eq("device_id", deviceId)
+    .eq("local_date", date);
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+/** @param {any} client @param {string} deviceId */
+export async function recentCommands(client, deviceId) {
+  const { data, error } = await client
+    .from("commands")
+    .select("id, kind, state, issued_at, expires_at, applied_at, rejection_code")
+    .eq("device_id", deviceId)
+    .order("issued_at", { ascending: false })
+    .limit(15);
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+/** @param {any} client @param {string} familyId */
+export async function familyCommands(client, familyId) {
+  const { data, error } = await client
+    .from("commands")
+    .select("id, device_id, kind, state, issued_at, expires_at, applied_at")
+    .eq("family_id", familyId)
+    .in("state", ["queued", "delivered"])
+    .order("issued_at", { ascending: false })
+    .limit(50);
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
+/** @param {any} client @param {string} deviceId @param {string[]} dates */
+export async function usageTotalsByDate(client, deviceId, dates) {
+  const { data, error } = await client
+    .from("usage_buckets")
+    .select("local_date, foreground_seconds")
+    .eq("device_id", deviceId)
+    .in("local_date", dates);
+  if (error) throw new Error(error.message);
+
+  /** @type {Record<string, number>} */
+  const totals = {};
+  for (const row of data ?? []) {
+    totals[row.local_date] = (totals[row.local_date] ?? 0) + Number(row.foreground_seconds);
+  }
+  return totals;
+}
+
+/** @param {any} client @param {string} familyId */
+export async function memberCount(client, familyId) {
+  const { count, error } = await client
+    .from("family_memberships")
+    .select("user_id", { count: "exact", head: true })
+    .eq("family_id", familyId)
+    .eq("status", "active");
+  if (error) return null;
+  return count ?? 0;
+}
