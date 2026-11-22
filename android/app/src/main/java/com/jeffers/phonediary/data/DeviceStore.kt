@@ -10,12 +10,11 @@ import java.io.File
  * What this device knows about itself after pairing: which family it belongs
  * to, its Ed25519 identity, and the session it signs requests with.
  *
- * Storage caveat, stated plainly because it is a real weakness: this lives in
- * the app's private no-backup directory, protected by the app sandbox and by
- * full-disk encryption. The private key is **not yet wrapped by the Android
- * Keystore**. Keystore wrapping (plus StrongBox where available) is required
- * before release; the storage location is the only thing keeping the key out of
- * backups today.
+ * The file lives in the app's private no-backup directory, and the private key
+ * inside it is wrapped by a non-exportable Android Keystore key (see
+ * [com.jeffers.phonediary.security.DeviceKeyVault]) — so copying this file off
+ * the device yields ciphertext, not a usable signing identity. An older
+ * enrollment written before that change is migrated in place on first read.
  */
 @Serializable
 data class Enrollment(
