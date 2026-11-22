@@ -23,6 +23,7 @@ import {
   familyCommands,
   getDevice,
   latestAcknowledgement,
+  pendingTimeRequests,
   getFamily,
   getPolicy,
   latestRevision,
@@ -280,12 +281,13 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
-  const [policy, revision, usageRows, commands, ack] = await Promise.all([
+  const [policy, revision, usageRows, commands, ack, timeRequests] = await Promise.all([
     getPolicy(client, device.id),
     latestRevision(client, device.id),
     usageForDate(client, device.id, todayInLocalZone()),
     recentCommands(client, device.id),
     latestAcknowledgement(client, device.id),
+    pendingTimeRequests(client, device.id),
   ]);
 
   return html(
@@ -301,6 +303,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         usageRows,
         commands,
         ack,
+        timeRequests,
         family,
         email: session.email,
         csrf,
@@ -370,6 +373,44 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
   }
 
   return c.redirect(`/f/${family.id}/devices/${deviceId}?ok=command`, 303);
+});
+
+// ---------------------------------------------------------------------------
+// Answering a child's request for more time
+// ---------------------------------------------------------------------------
+app.post("/f/:familyId/time-requests/:requestId", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const requestId = c.req.param("requestId");
+
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect(`/f/${family.id}`, 303);
+  }
+
+  const approve = String(formValue(c, "decision")) === "approve";
+  const minutes = Number(formValue(c, "minutes"));
+
+  const { error } = await client.rpc("rpc_resolve_time_request_v1", {
+    p_request: requestId,
+    p_approve: approve,
+    p_minutes: approve && Number.isFinite(minutes) ? minutes : null,
+  });
+
+  if (error) {
+    return html(
+      c,
+      layout({
+        title: "Could not answer",
+        email: session.email,
+        familyId: family.id,
+        body: errorPage({ message: error.message }),
+      }),
+      400,
+    );
+  }
+
+  return c.redirect(`/f/${family.id}`, 303);
 });
 
 // ---------------------------------------------------------------------------

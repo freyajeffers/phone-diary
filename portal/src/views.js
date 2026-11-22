@@ -166,8 +166,38 @@ function ackNotice(ack) {
   </div>`;
 }
 
-/** @param {{device: any, policy: any, revision: any, usageRows: any[], commands: any[], family: any, email: string, csrf: string, ack?: any, flash?: string, error?: string}} opts */
-export function devicePage({ device, policy, revision, usageRows, commands, family, email, csrf, ack = null, flash = "", error = "" }) {
+function timeRequestSection(requests, device, family, csrf) {
+  if (!requests || requests.length === 0) return "";
+  const rows = requests
+    .map(
+      (r) => `<tr>
+      <td>${escapeHtml(r.package_name)}</td>
+      <td>${escapeHtml(String(r.minutes_requested))} min</td>
+      <td class="meta">${escapeHtml(r.note ?? "")}</td>
+      <td>
+        <form method="post" action="/f/${family.id}/time-requests/${r.id}" class="row">
+          <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+          <input name="minutes" type="number" min="5" max="120" step="5"
+                 value="${escapeHtml(String(r.minutes_requested))}" aria-label="Minutes to grant">
+          <button type="submit" name="decision" value="approve">Give time</button>
+          <button type="submit" name="decision" value="deny" class="secondary">No</button>
+        </form>
+      </td>
+    </tr>`,
+    )
+    .join("");
+
+  return `
+<h2>Asks waiting for an answer</h2>
+<p class="meta">A yes adds the minutes on top of today's limit for that app.</p>
+<table>
+  <thead><tr><th>App</th><th>Asked for</th><th>They said</th><th>Answer</th></tr></thead>
+  <tbody>${rows}</tbody>
+</table>`;
+}
+
+/** @param {{device: any, policy: any, revision: any, usageRows: any[], commands: any[], family: any, email: string, csrf: string, ack?: any, timeRequests?: any[], flash?: string, error?: string}} opts */
+export function devicePage({ device, policy, revision, usageRows, commands, family, email, csrf, ack = null, timeRequests = [], flash = "", error = "" }) {
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
 
@@ -204,6 +234,7 @@ export function devicePage({ device, policy, revision, usageRows, commands, fami
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
 ${ackNotice(ack)}
+${timeRequestSection(timeRequests, device, family, csrf)}
 
 <h2>Limits</h2>
 <p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>

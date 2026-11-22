@@ -104,6 +104,23 @@ export async function latestAcknowledgement(client, deviceId) {
   return data;
 }
 
+/**
+ * Asks waiting for an answer. This is a child's voice in the product: the block
+ * screen told them to ask, so the parent has to be able to see the ask.
+ *
+ * @param {any} client @param {string} deviceId
+ */
+export async function pendingTimeRequests(client, deviceId) {
+  const { data, error } = await client
+    .from("time_requests")
+    .select("id, package_name, minutes_requested, note, created_at")
+    .eq("device_id", deviceId)
+    .eq("state", "pending")
+    .order("created_at", { ascending: true });
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
 /** @param {any} client @param {string} deviceId */
 export async function recentCommands(client, deviceId) {
   const { data, error } = await client

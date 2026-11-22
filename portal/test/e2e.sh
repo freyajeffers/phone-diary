@@ -139,6 +139,29 @@ grep -q "did not verify against the key" <<<"$BODY" && pass "the reason is expla
 grep -q "not in force" <<<"$BODY" && pass "the consequence is stated" || bad "consequence not stated"
 "${PSQL[@]}" "delete from public.policy_acknowledgements where device_id='$DEVICE' and revision=999;" >/dev/null
 
+echo "== a child's request can be answered =="
+# The block screen tells a child to ask a parent. This is that ask, end to end.
+"${PSQL[@]}" "delete from public.time_requests where device_id='$DEVICE';" >/dev/null
+REQ=$("${PSQL[@]}" "insert into public.time_requests (family_id, device_id, package_name, minutes_requested, note) values ('$FAMILY','$DEVICE','com.android.chrome',15,'one more video') returning id;" | head -1 | tr -d '[:space:]')
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q "Asks waiting for an answer" <<<"$BODY" && pass "the request appears on the device page" || bad "request not shown"
+grep -q "one more video" <<<"$BODY" && pass "the child's note is shown" || bad "note missing"
+
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "decision=approve" --data-urlencode "minutes=20" \
+  "$BASE/f/$FAMILY/time-requests/$REQ")
+check "approving redirects" "$CODE" "303"
+
+STATE=$("${PSQL[@]}" "select state from public.time_requests where id='$REQ';")
+check "the request is approved" "$STATE" "approved"
+
+GRANTED=$("${PSQL[@]}" "select payload->>'minutes' from public.commands where device_id='$DEVICE' and kind='bonus_time' order by issued_at desc limit 1;")
+check "approval issued a bonus the device can act on" "$GRANTED" "20"
+
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q "Asks waiting for an answer" <<<"$BODY" && bad "answered request still listed" || pass "the answered request leaves the queue"
+"${PSQL[@]}" "delete from public.time_requests where device_id='$DEVICE';" >/dev/null
+
 echo "== reports =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/reports")
 grep -q "Usage reports" <<<"$BODY" && pass "reports page renders" || bad "reports page missing"
