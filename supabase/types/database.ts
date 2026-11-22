@@ -840,6 +840,33 @@ export type Database = {
           },
         ]
       }
+      signing_keys: {
+        Row: {
+          algorithm: string
+          created_at: string
+          key_id: string
+          public_key_pem: string
+          retired_at: string | null
+          status: string
+        }
+        Insert: {
+          algorithm?: string
+          created_at?: string
+          key_id: string
+          public_key_pem: string
+          retired_at?: string | null
+          status?: string
+        }
+        Update: {
+          algorithm?: string
+          created_at?: string
+          key_id?: string
+          public_key_pem?: string
+          retired_at?: string | null
+          status?: string
+        }
+        Relationships: []
+      }
       usage_buckets: {
         Row: {
           category: string | null
@@ -990,6 +1017,7 @@ export type Database = {
         }
         Returns: Json
       }
+      rpc_signing_key_v1: { Args: never; Returns: Json }
       rpc_sync_v1: { Args: { p_envelope: Json }; Returns: Json }
       rpc_validate_policy_v1: {
         Args: { p_body: Json; p_device: string }

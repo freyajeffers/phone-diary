@@ -32,6 +32,7 @@ The project was created after pausing `freyajeffers's Project` (`qtdxygdyvixedwc
 | 20261122015557 | `20261122015557_policy.sql` |
 | 20261122020130 | `20261122020130_ingest.sql` |
 | 20261122021442 | `20261122021442_commands.sql` |
+| 20261122021850 | `20261122021850_signing_keys.sql` |
 
 Files carry the version the hosted project already recorded, so `supabase migration list` pairs local and remote one-to-one and `db push --dry-run` reports `upToDate`. New migrations are created with `supabase migration new`, which produces the same convention.
 
@@ -42,14 +43,14 @@ Source of truth is `supabase/migrations/`. The hosted history was originally app
 | Check | Result |
 |---|---|
 | Client write grants (`INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER` for `anon`, `authenticated`) | **0** |
-| Tables without RLS | **0** of 16 |
+| Tables without RLS | **0** of 17 |
 | Non-SELECT policies | **0** |
 | Table privileges held by `anon` | **0** |
 | Cross-family read isolation (user A sees family A, not B) | 1 family, 1 device visible; 0 leaks |
 | Write attempt as `authenticated` | rejected `42501: permission denied for table devices` |
 | Newly created table grants to API roles | `NONE` after 0004 |
-| RPC functions exposed | 13 — policy (validate, canonical, publish, fetch, ack), ingest (events, usage, heartbeat, sync), commands (issue, cancel, fetch, ack) |
-| Local vs hosted schema | catalog fingerprint identical (`98c226fb…`) |
+| RPC functions exposed | 14 — policy (validate, canonical, publish, fetch, ack), ingest (events, usage, heartbeat, sync), commands (issue, cancel, fetch, ack), signing key |
+| Local vs hosted schema | catalog fingerprint identical (`589554c9…`) |
 
 ## Platform finding worth remembering
 
