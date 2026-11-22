@@ -47,6 +47,9 @@ export const config = {
   // Set when the portal is served through a tunnel: the request's own origin is
   // then the proxy's, and auth callbacks must come back to the public name.
   publicUrl: (process.env.PORTAL_PUBLIC_URL ?? "").replace(/\/$/, ""),
+  // Password sign-in exists only for local testing, and only when asked for:
+  // production must not offer a credential that can be phished or reused.
+  devPasswordLogin: process.env.PORTAL_DEV_PASSWORD_LOGIN === "1",
   cookieName: "pd_session",
   csrfCookie: "pd_csrf",
   // Secure cookies require https; the local stack is http, so this follows the

@@ -11,6 +11,7 @@ import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 import { config, assertConfigured } from "./env.js";
 import {
   clientFor,
+  signInWithPasswordDev,
   cookieAttributes,
   encodeSession,
   newCsrfToken,
@@ -250,9 +251,10 @@ ${statsPage({ device: DEMO.device, stats: {
 
 app.get("/sign-in", (c) => {
   const csrf = ensureCsrf(c);
+  const passwordLogin = config.devPasswordLogin;
   const error = String(c.req.query("error") ?? "");
   const notice = String(c.req.query("notice") ?? "");
-  return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error, notice }) }));
+  return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error, notice, passwordLogin }) }));
 });
 
 /**
@@ -288,6 +290,30 @@ app.post("/auth/magic-link", async (c) => {
     }),
     result.error ? 502 : 200,
   );
+});
+
+/**
+ * Development-only password sign-in. Absent by default: the route does not exist
+ * unless PORTAL_DEV_PASSWORD_LOGIN=1, so production has no password endpoint to
+ * defend rather than one that is merely hidden.
+ */
+app.post("/sign-in", async (c) => {
+  if (!config.devPasswordLogin) return c.notFound();
+
+  const csrf = ensureCsrf(c);
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return html(c, layout({ title: "Sign in", body: signInPage({ csrf, passwordLogin: true, error: "Session expired. Try again." }) }), 400);
+  }
+
+  const email = String(formValue(c, "email")).trim();
+  const password = String(formValue(c, "password"));
+  const result = await signInWithPasswordDev(email, password);
+  if (!result.session) {
+    return html(c, layout({ title: "Sign in", body: signInPage({ csrf, passwordLogin: true, error: result.error ?? "Sign-in failed" }) }), 401);
+  }
+
+  setCookie(c, config.cookieName, encodeSession(result.session), cookieAttributes(result.session));
+  return c.redirect("/", 303);
 });
 
 app.get("/auth/google", async (c) => {

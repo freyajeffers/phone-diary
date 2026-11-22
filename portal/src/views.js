@@ -108,11 +108,11 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
 }
 
 /** @param {{csrf: string, error?: string}} opts */
-export function signInPage({ csrf, error = "", notice = "", passkeysAvailable = true }) {
+export function signInPage({ csrf, error = "", notice = "", passkeysAvailable = true, passwordLogin = false }) {
   return `
 <h1>Sign in</h1>
 <p class="lede">The parent portal shows what is recorded, and lets you set limits.</p>
-<p class="meta">There is no password. Use a link, your Google account, or a passkey.</p>
+<p class="meta">${passwordLogin ? "Development mode: password sign-in is enabled as well." : "There is no password. Use a link, your Google account, or a passkey."}</p>
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
 ${notice ? `<div class="notice">${escapeHtml(notice)}</div>` : ""}
 
@@ -167,7 +167,16 @@ ${passkeysAvailable
   });
 </script>`
     : `<p class="meta">Passkeys need HTTPS. Use a link or Google on this address.</p>`}
-<p class="meta">Adding a passkey happens after your first sign-in, from <a href="/account/passkeys">your account</a>.</p>`;
+<p class="meta">Adding a passkey happens after your first sign-in, from <a href="/account/passkeys">your account</a>.</p>
+${passwordLogin ? `<h2>Development: password</h2>
+<form class="stack" method="post" action="/sign-in">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <label for="dev-email">Email</label>
+  <input id="dev-email" name="email" type="email" autocomplete="email" required>
+  <label for="dev-password">Password</label>
+  <input id="dev-password" name="password" type="password" autocomplete="current-password" required>
+  <button type="submit">Sign in with a password</button>
+</form>` : ""}`;
 }
 
 /** Manage passkeys for the signed-in account. */

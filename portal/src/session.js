@@ -82,6 +82,22 @@ export async function refreshSession(refreshToken) {
   };
 }
 
+/**
+ * Development only. The portal's sign-in page offers magic links, Google, and
+ * passkeys; this exists so local test runs do not need a mailbox, and is mounted
+ * only when PORTAL_DEV_PASSWORD_LOGIN=1.
+ * @param {string} email
+ * @param {string} password
+ */
+export async function signInWithPasswordDev(email, password) {
+  const client = createClient(config.supabaseUrl, config.anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+  const { data, error } = await client.auth.signInWithPassword({ email, password });
+  if (error) return { error: error.message, session: null };
+  return { error: null, session: data?.session ?? null };
+}
+
 /** A client bound to the caller's JWT. RLS does the authorization. */
 export function clientFor(session) {
   return createClient(config.supabaseUrl, config.anonKey, {

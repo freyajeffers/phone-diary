@@ -203,3 +203,27 @@ Every data screen renders one of: `loading`, `ready`, `empty`, `partial`, `stale
 - Recovery uses verified email plus MFA reset policy; recovery events are audited and shown in the session list.
 - CSP with no `unsafe-inline` in production, `frame-ancestors 'none'`, HSTS, and `Referrer-Policy: no-referrer`.
 - Sign-in and step-up are rate limited per account and per IP hash.
+
+## Deployment on this host (§12.7)
+
+The portal runs on `127.0.0.1:8090` and is published through the existing
+`cloudflared` tunnel (`91a56e61-…`) as **portal.freyajeffers.rocks**.
+
+- Ingress: `/etc/cloudflared/config.yml` → `portal.freyajeffers.rocks: http://127.0.0.1:8090`.
+- DNS: a CNAME to the tunnel (`cloudflared tunnel route dns`).
+- Access: application `phone-diary portal` (`6fc95a98-…`) bound to the reusable
+  policy `webui-home-email-allow`, which covers the three parent addresses **and** a
+  service token — so both humans and automation get in without a second policy.
+
+Notes worth keeping:
+
+- `curl` gets **403** on every hostname in this zone (`webui`, `hermes`, `portal`):
+  that is bot protection, not Access. A browser sees the Access login. Do not read a
+  403 as a broken app.
+- Pass `PORTAL_PUBLIC_URL=https://portal.freyajeffers.rocks` when running behind the
+  tunnel, or auth callbacks are computed from the proxy's own origin and magic links
+  come back to the wrong host.
+- Supabase Auth's Site URL and redirect allowlist must include
+  `https://portal.freyajeffers.rocks/auth/callback` for magic links to return.
+- `PORTAL_DEV_PASSWORD_LOGIN=1` mounts a password form for local testing. Without it
+  the `POST /sign-in` route does not exist (404), which is what production gets.
