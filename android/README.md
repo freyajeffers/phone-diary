@@ -39,7 +39,8 @@ pairing fails with duplicate Kotlin extension registration without them.
 | Time requests | done — the block screen asks, the parent answers, the grant raises today's limit |
 | Usage collection | done — `UsageStatsManager`, gated on the `PACKAGE_USAGE_STATS` appop |
 | Accessibility-service blocking | done — foreground detection, local ledger, block screen |
-| Notification listener | **not built** |
+| Notification listener | done — app and time always; text only with consent, which the server enforces |
+| Policy collection requirements | done — a policy declares required categories; the portal shows unmet ones as gaps |
 | Local state | done — `device.json` in `noBackupFilesDir`, private key Keystore-wrapped (TEE, StrongBox where present) |
 
 The Pair button performs a real enrollment: it creates this device's anonymous

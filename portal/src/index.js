@@ -281,13 +281,14 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
-  const [policy, revision, usageRows, commands, ack, timeRequests] = await Promise.all([
+  const [policy, revision, usageRows, commands, ack, timeRequests, collectionGaps] = await Promise.all([
     getPolicy(client, device.id),
     latestRevision(client, device.id),
     usageForDate(client, device.id, todayInLocalZone()),
     recentCommands(client, device.id),
     latestAcknowledgement(client, device.id),
     pendingTimeRequests(client, device.id),
+    client.rpc("device_collection_gaps", { p_device: device.id }).then((r) => r.data ?? null),
   ]);
 
   return html(
@@ -304,6 +305,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         commands,
         ack,
         timeRequests,
+        collectionGaps,
         family,
         email: session.email,
         csrf,
@@ -513,6 +515,10 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       exceptions.push({ kind: "emergency_calling" });
     }
 
+    const required = (form?.getAll("require_category") ?? [])
+      .map((c) => String(c).trim())
+      .filter((c) => c.length > 0);
+
     const packages = (form?.getAll("app_package") ?? []).map((p) => String(p).trim());
     const minutes = form?.getAll("app_minutes") ?? [];
     const apps = [];
@@ -538,7 +544,14 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
 
     parsed = {
       ...current,
-      rules: { ...(current?.rules ?? {}), apps, exceptions },
+      rules: {
+        ...(current?.rules ?? {}),
+        apps,
+        exceptions,
+        // An empty selection means "this policy requires nothing", which is
+        // different from omitting the key: the portal can then say so plainly.
+        collection: { required },
+      },
     };
   }
 

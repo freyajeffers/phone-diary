@@ -166,6 +166,21 @@ function ackNotice(ack) {
   </div>`;
 }
 
+function collectionSection(gaps) {
+  if (!gaps) return "";
+  const required = Array.isArray(gaps.required) ? gaps.required : [];
+  if (required.length === 0) return "";
+  const missing = Array.isArray(gaps.unsatisfied) ? gaps.unsatisfied : [];
+
+  return `
+<h2>Collection the policy requires</h2>
+<p class="meta">${required.map((c) => escapeHtml(c)).join(", ")}</p>
+${missing.length > 0
+    ? `<div class="notice warn">Not yet collected, because this phone has not agreed to it:
+       <strong>${missing.map((c) => escapeHtml(c)).join(", ")}</strong>. The limit stays unenforced until it does.</div>`
+    : `<p class="meta">Everything required is being collected.</p>`}`;
+}
+
 function timeRequestSection(requests, device, family, csrf) {
   if (!requests || requests.length === 0) return "";
   const rows = requests
@@ -196,8 +211,8 @@ function timeRequestSection(requests, device, family, csrf) {
 </table>`;
 }
 
-/** @param {{device: any, policy: any, revision: any, usageRows: any[], commands: any[], family: any, email: string, csrf: string, ack?: any, timeRequests?: any[], flash?: string, error?: string}} opts */
-export function devicePage({ device, policy, revision, usageRows, commands, family, email, csrf, ack = null, timeRequests = [], flash = "", error = "" }) {
+/** @param {{device: any, policy: any, revision: any, usageRows: any[], commands: any[], family: any, email: string, csrf: string, ack?: any, timeRequests?: any[], collectionGaps?: any, flash?: string, error?: string}} opts */
+export function devicePage({ device, policy, revision, usageRows, commands, family, email, csrf, ack = null, timeRequests = [], collectionGaps = null, flash = "", error = "" }) {
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
 
@@ -234,6 +249,7 @@ export function devicePage({ device, policy, revision, usageRows, commands, fami
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
 ${ackNotice(ack)}
+${collectionSection(collectionGaps)}
 ${timeRequestSection(timeRequests, device, family, csrf)}
 
 <h2>Limits</h2>
@@ -291,6 +307,24 @@ export function policyPage({ device, policy, revision, family, email, csrf, erro
     )
     .join("");
 
+  const required = new Set(
+    Array.isArray(body?.rules?.collection?.required) ? body.rules.collection.required : [],
+  );
+  const collectionBoxes = [
+    ["usage", "App usage (needed for daily limits)"],
+    ["screen", "Screen on and off"],
+    ["notifications", "Which apps posted notifications"],
+    ["notification_text", "Notification text (needs the child's consent)"],
+    ["location", "Approximate location"],
+  ]
+    .map(
+      ([value, label]) => `<label style="display:flex;gap:.5rem;align-items:center">
+          <input type="checkbox" name="require_category" value="${value}" ${required.has(value) ? "checked" : ""}>
+          <span>${escapeHtml(label)}</span>
+        </label>`,
+    )
+    .join("");
+
   const json = JSON.stringify(body, null, 2);
 
   return `
@@ -311,6 +345,11 @@ ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
     <thead><tr><th>App package</th><th>Minutes</th></tr></thead>
     <tbody>${rowHtml}</tbody>
   </table>
+
+  <h2>What this policy requires collected</h2>
+  <p class="meta">A limit is only enforced if the data behind it exists. Required categories the device has not
+  granted consent for are shown as gaps — the requirement never overrides what the child agreed to.</p>
+  <div class="stack">${collectionBoxes}</div>
 
   <div class="row" style="margin-top:1rem">
     <button type="submit">Publish</button>

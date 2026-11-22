@@ -69,6 +69,22 @@ class PolicyStore(context: Context) {
     }.getOrDefault(emptyMap())
 
     /**
+     * Categories the current policy requires collected.
+     *
+     * A requirement is not consent: the device still needs the child's agreement
+     * and the platform's permission. What this does is decide whether a collector
+     * runs at all, so a family that wants no notification history gets none
+     * rather than a silent backlog.
+     */
+    fun requiredCategories(): Set<String> = runCatching {
+        val stored = load() ?: return emptySet()
+        val required = Json.parseToJsonElement(stored.body).jsonObject["rules"]
+            ?.jsonObject?.get("collection")?.jsonObject?.get("required")?.jsonArray
+            ?: return emptySet()
+        required.mapNotNull { it.jsonPrimitive.contentOrNull }.toSet()
+    }.getOrDefault(emptySet())
+
+    /**
      * Packages with a rule, parsed rather than substring-matched: a package name
      * appearing anywhere in the document (a comment, an exception) must not
      * count as managed.

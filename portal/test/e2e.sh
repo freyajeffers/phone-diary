@@ -115,6 +115,21 @@ BODY=$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "csrf=$CSRF" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 grep -q "is not a valid package name" <<<"$BODY" && pass "invalid package rejected locally" || bad "invalid package accepted"
 
+echo "== a policy can require collection categories =="
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" \
+  --data-urlencode "app_package=com.android.chrome" --data-urlencode "app_minutes=45" \
+  --data-urlencode "require_category=usage" --data-urlencode "require_category=notifications" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+check "publish with requirements redirects" "$CODE" "303"
+
+REQUIRED=$("${PSQL[@]}" "select body #> '{rules,collection,required}' from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1;")
+check "the requirements are stored" "$REQUIRED" '["usage", "notifications"]'
+
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q "Collection the policy requires" <<<"$BODY" && pass "the device page names the requirement" || bad "requirement not shown"
+grep -q "has not agreed to it" <<<"$BODY" && pass "an unmet requirement is a visible gap" || bad "gap not surfaced"
+
 echo "== an unknown device is a 404, not a crash =="
 # Previously the POST handlers dereferenced a null device and returned 500 with a
 # stack trace; a missing device must look exactly like a family you cannot see.
