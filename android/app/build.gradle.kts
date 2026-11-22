@@ -14,7 +14,9 @@ android {
         applicationId = "com.jeffers.phonediary"
         minSdk = 31
         targetSdk = 36
-        versionCode = 1
+        // §20.5: YYYYMMDDNN, strictly increasing, never reused. A rollback is a
+        // higher versionCode built from an older tag, never a lower one.
+        versionCode = 2026112201
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -43,9 +45,38 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    /**
+     * The release key is supplied from outside the repository
+     * (~/.config/phone-diary/release.env, mode 0600). Without it the release build is
+     * unsigned rather than signed with a debug key — a debug-signed APK that reaches
+     * a user can never be updated, because Android will not accept a different
+     * signature later.
+     */
+    signingConfigs {
+        create("release") {
+            val storePath = System.getenv("PD_RELEASE_KEYSTORE")
+            if (!storePath.isNullOrBlank()) {
+                storeFile = file(storePath)
+                storePassword = System.getenv("PD_RELEASE_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("PD_RELEASE_KEY_ALIAS") ?: "phonediary"
+                keyPassword = System.getenv("PD_RELEASE_KEYSTORE_PASSWORD")
+                // §20.4: v2, never v1-only. This AGP emits either v2 or v3 when
+                // asked for both, and the rest of the repository's APKs are v2, so
+                // v2 it is — every device this app supports (minSdk 31) verifies it.
+                enableV1Signing = false
+                enableV2Signing = true
+                enableV3Signing = false
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
+            val storePath = System.getenv("PD_RELEASE_KEYSTORE")
+            if (!storePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 
