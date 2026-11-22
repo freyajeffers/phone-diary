@@ -1,0 +1,37 @@
+[Unit]
+Description=Phone Diary — keep the local Supabase stack off the network
+Documentation=https://github.com/freyajeffers/phone-diary/blob/master/docs/03-backend-operations.md
+# The dev stack publishes Postgres, Studio, pgMeta, and Mailpit on 0.0.0.0 via
+# docker-proxy, and Studio/pgMeta have no authentication. On a host with a real
+# network address that is an open door, so these ports are blocked on every
+# interface but loopback.
+DefaultDependencies=no
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+
+# Loopback stays open: the portal, the CLI, and the Waydroid test device all reach
+# the stack that way. Verified by packet counters — the phone's traffic arrives on
+# lo, not on waydroid0, because the destination is a local address.
+#
+# Each line is "add the rule unless an identical one is already present", so
+# restarting the unit does not stack duplicates.
+ExecStart=/bin/sh -c '/usr/sbin/iptables -C INPUT -i lo -j ACCEPT || /usr/sbin/iptables -I INPUT 1 -i lo -j ACCEPT'
+ExecStart=/bin/sh -c '/usr/sbin/iptables -C INPUT -p tcp --dport 54321 -j DROP || /usr/sbin/iptables -I INPUT 2 -p tcp --dport 54321 -j DROP'
+ExecStart=/bin/sh -c '/usr/sbin/iptables -C INPUT -p tcp -m multiport --dports 54322:54329 -j DROP || /usr/sbin/iptables -I INPUT 3 -p tcp -m multiport --dports 54322:54329 -j DROP'
+
+# The same rules in the legacy table: docker's backend is nft here, but a rule that
+# exists in only one backend is a trap for whoever debugs this later.
+ExecStart=/bin/sh -c '/usr/sbin/iptables-legacy -C INPUT -i lo -j ACCEPT || /usr/sbin/iptables-legacy -I INPUT 1 -i lo -j ACCEPT'
+ExecStart=/bin/sh -c '/usr/sbin/iptables-legacy -C INPUT -p tcp --dport 54321 -j DROP || /usr/sbin/iptables-legacy -I INPUT 2 -p tcp --dport 54321 -j DROP'
+ExecStart=/bin/sh -c '/usr/sbin/iptables-legacy -C INPUT -p tcp -m multiport --dports 54322:54329 -j DROP || /usr/sbin/iptables-legacy -I INPUT 3 -p tcp -m multiport --dports 54322:54329 -j DROP'
+
+# IPv6 matters: docker-proxy also listens on [::], which accepts IPv4-mapped
+# connections, so blocking only the v4 chain leaves a bypass.
+ExecStart=/bin/sh -c '/usr/sbin/ip6tables -C INPUT -i lo -j ACCEPT || /usr/sbin/ip6tables -I INPUT 1 -i lo -j ACCEPT'
+ExecStart=/bin/sh -c '/usr/sbin/ip6tables -C INPUT -p tcp -m multiport --dports 54321:54329 -j DROP || /usr/sbin/ip6tables -I INPUT 2 -p tcp -m multiport --dports 54321:54329 -j DROP'
+
+[Install]
+WantedBy=multi-user.target

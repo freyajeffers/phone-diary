@@ -151,3 +151,32 @@ docs/
 ```
 
 Each document names its verified facts, assumptions, and blocking decisions. The API guide is generated from the committed OpenAPI artifact; the data model document is generated from migrations and reviewed by hand, so drift is visible in a diff.
+
+## The local stack is not a network service (§13.18)
+
+`supabase start` publishes Kong (54321), Postgres (54322), Studio (54323), Mailpit
+(54324) and pgMeta on **0.0.0.0** through docker-proxy, and Studio/pgMeta have no
+authentication. On a laptop that is untidy; on a host with a routable address it is
+an open door to every family's data.
+
+`deploy/systemd/pd-stack-firewall.service` installs the rules that keep it local:
+
+```
+INPUT -i lo                                   ACCEPT
+INPUT -p tcp --dport 54321                    DROP
+INPUT -p tcp -m multiport --dports 54322:54329 DROP    (also ip6tables)
+```
+
+Two things learnt by measuring rather than assuming:
+
+- **Loopback is the phone's path too.** The Waydroid test device reaches
+  `192.168.240.1:54321`, but its packets arrive on `lo`, not `waydroid0` — the
+  destination is a local address. Packet counters proved it: the interface rule
+  matched 0 packets while `lo` matched thousands. An interface-scoped rule looked
+  prudent and did nothing.
+- **IPv6 must be blocked separately.** docker-proxy also binds `[::]`, which accepts
+  IPv4-mapped connections, so a v4-only rule leaves a bypass.
+
+Verifying from the host proves nothing: traffic to a local address traverses `lo`,
+which is deliberately allowed. The check that counts runs from another machine —
+`curl -m 3 http://<host>:54321/auth/v1/health` should time out.
