@@ -38,7 +38,7 @@ pairing fails with duplicate Kotlin extension registration without them.
 | Usage collection | done — `UsageStatsManager`, gated on the `PACKAGE_USAGE_STATS` appop |
 | Accessibility-service blocking | done — foreground detection, local ledger, block screen |
 | Notification listener | **not built** |
-| Local state | done — `device.json` in `noBackupFilesDir`; **Keystore wrapping still pending** |
+| Local state | done — `device.json` in `noBackupFilesDir`, private key Keystore-wrapped (TEE, StrongBox where present) |
 
 The Pair button performs a real enrollment: it creates this device's anonymous
 Supabase user, generates an Ed25519 keypair locally, and calls

@@ -3,6 +3,7 @@ package com.jeffers.phonediary.data
 import android.content.Context
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.security.DeviceKeys
+import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.Ed25519
 import kotlinx.serialization.json.jsonPrimitive
 import java.security.spec.PKCS8EncodedKeySpec
@@ -43,7 +44,9 @@ object EnrollmentService {
             familyId = result["family_id"]?.jsonPrimitive?.content ?: "",
             keyFingerprint = fingerprint,
             publicKeyPem = publicPem,
-            privateKeyPkcs8Base64 = Base64.getEncoder().encodeToString(keys.private.encoded),
+            // The private key never touches storage in the clear: it is wrapped
+            // by a non-exportable Keystore key before the file is written.
+            wrappedPrivateKey = DeviceKeyVault.wrap(keys.private.encoded),
             accessToken = session.accessToken,
             refreshToken = session.refreshToken,
             expiresAtEpochSeconds = session.expiresAtEpochSeconds,
@@ -53,8 +56,17 @@ object EnrollmentService {
         enrollment
     }
 
-    /** Rebuilds the signing key for later use (event-batch signatures). */
-    fun privateKeyOf(enrollment: Enrollment): java.security.PrivateKey =
-        Ed25519.keyFactory()
-            .generatePrivate(PKCS8EncodedKeySpec(Base64.getDecoder().decode(enrollment.privateKeyPkcs8Base64)))
+    /**
+     * Rebuilds the signing key for later use (event-batch signatures), unwrapping
+     * it from the Keystore-protected blob.
+     */
+    fun privateKeyOf(enrollment: Enrollment): java.security.PrivateKey {
+        val encoded = when {
+            enrollment.wrappedPrivateKey.isNotBlank() -> DeviceKeyVault.unwrap(enrollment.wrappedPrivateKey)
+            enrollment.privateKeyPkcs8Base64 != null ->
+                Base64.getDecoder().decode(enrollment.privateKeyPkcs8Base64)
+            else -> error("enrollment carries no private key")
+        }
+        return Ed25519.keyFactory().generatePrivate(PKCS8EncodedKeySpec(encoded))
+    }
 }

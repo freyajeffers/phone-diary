@@ -3,6 +3,7 @@ package com.jeffers.phonediary.data
 import android.content.Context
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import com.jeffers.phonediary.security.DeviceKeyVault
 import java.io.File
 
 /**
@@ -22,7 +23,10 @@ data class Enrollment(
     val familyId: String,
     val keyFingerprint: String,
     val publicKeyPem: String,
-    val privateKeyPkcs8Base64: String,
+    /** base64(iv||ciphertext) wrapped by the Keystore key; see DeviceKeyVault. */
+    val wrappedPrivateKey: String = "",
+    /** Legacy field from before wrapping existed; migrated on first load. */
+    val privateKeyPkcs8Base64: String? = null,
     val accessToken: String,
     val refreshToken: String? = null,
     val expiresAtEpochSeconds: Long = 0,
@@ -42,7 +46,26 @@ class DeviceStore(context: Context) {
     private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
 
     fun load(): Enrollment? = runCatching {
-        if (!file.exists()) null else json.decodeFromString(Enrollment.serializer(), file.readText())
+        if (!file.exists()) return null
+
+        val stored = json.decodeFromString(Enrollment.serializer(), file.readText())
+
+        // Migrate a pre-KeyStore enrollment the first time it is read: wrap the
+        // private key and drop the plaintext, so no new build leaves it on disk.
+        if (stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null &&
+            DeviceKeyVault.isAvailable()
+        ) {
+            val migrated = stored.copy(
+                wrappedPrivateKey = DeviceKeyVault.wrap(
+                    java.util.Base64.getDecoder().decode(stored.privateKeyPkcs8Base64),
+                ),
+                privateKeyPkcs8Base64 = null,
+            )
+            save(migrated)
+            return migrated
+        }
+
+        stored
     }.getOrNull()
 
     fun save(enrollment: Enrollment) {
