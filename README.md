@@ -15,10 +15,10 @@ A privacy-first Android family-safety product: preventive parental controls comp
 | 3 | Supabase free tier indefinitely (500 MB budget, no automatic backups). | §19.4 |
 | 4 | US–California, children under 13 (COPPA + CCPA/CPRA). | §19.5 |
 | 5 | Child has their own device; enrollment binds the device, not a Google identity. | §19 |
-| 6 | Android: `minSdk 31`, `compileSdk 37`, `targetSdk 36`, JDK 17. | §19.7, §21.1 |
+| 6 | Android: `minSdk 31`, `compileSdk 37.2`, `targetSdk 36`, JDK 17. | §19.7, §21.1 |
 | 7 | Attestation verified on the portal host (`POST /attest`), not in SQL. | §19.8 |
 | 8 | Licence GPL-3.0-or-later; `applicationId` `com.jeffers.phonediary`. | §21.1 |
-| 9 | Toolchain: AGP 9.5.1, Kotlin 2.4.21, Gradle 9.8.2. | §21.1 |
+| 9 | Toolchain: AGP 9.5.2, Kotlin 2.4.21, Gradle 9.9.2. | §21.1 |
 
 ## Document map
 

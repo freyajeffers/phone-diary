@@ -15,7 +15,7 @@
 // The function does not publish. It returns a signature, and the caller then
 // calls rpc_publish_policy_v1 with it, so publication stays auditable in SQL.
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",

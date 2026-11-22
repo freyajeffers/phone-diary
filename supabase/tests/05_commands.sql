@@ -97,8 +97,12 @@ select extensions.throws_ok(
 
 reset role;
 
--- The fetch above already expired it, so the sweep has nothing left to claim:
--- that is the idempotent case, and asserting it documents the ordering.
+-- The fetch above already expired this suite's command. The sweep is global,
+-- and a long-lived development database will always have some other expired
+-- row, so drain first and then assert the property that actually matters:
+-- running it again claims nothing.
+select public.job_expire_commands();
+
 select extensions.is(
   public.job_expire_commands(),
   0,

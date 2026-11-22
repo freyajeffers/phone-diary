@@ -15,8 +15,9 @@ export ANDROID_HOME=/home/freya/Android/Sdk
 
 `local.properties` must point at the SDK (`sdk.dir=...`); it is gitignored.
 
-Toolchain: AGP 9.5.0, Kotlin 2.4.21, Gradle 9.8.2, JDK 17, compileSdk 37,
-targetSdk 36, **minSdk 31**. `android.builtInKotlin=false` and
+Toolchain: AGP 9.5.2, Kotlin 2.4.21, Gradle 9.9.2, JDK 17, compileSdk 37 with
+`compileSdkMinor = 2` (android-37.2, required by Compose 1.13), targetSdk 36,
+**minSdk 31**. `android.builtInKotlin=false` and
 `android.newDsl=false` must stay in `gradle.properties` — this AGP/Kotlin
 pairing fails with duplicate Kotlin extension registration without them.
 

@@ -15,7 +15,7 @@
 //     deliberately not exempted from the grant floor in migration 0004, so the
 //     function works through that narrow door rather than around it.
 
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 import { deliverWake } from "../_shared/deliver.js";
 
 const CORS = {

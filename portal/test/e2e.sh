@@ -46,18 +46,22 @@ grep -q "policy active" <<<"$BODY" && pass "policy state rendered" || bad "polic
 grep -q "2h 15m" <<<"$BODY" && pass "today's usage summed (2h 15m)" || bad "usage total missing"
 
 echo "== device detail =="
+# Read the expected values first: a development database accumulates state, and
+# an assertion should describe the change, not a once-true constant.
+REV_BEFORE=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';")
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "com.android.chrome" <<<"$BODY" && pass "usage table lists the package" || bad "package row missing"
-grep -q "Revision 1" <<<"$BODY" && pass "current revision shown" || bad "revision missing"
+grep -q "Revision $REV_BEFORE" <<<"$BODY" && pass "current revision shown ($REV_BEFORE)" || bad "revision missing"
 
 echo "== issue a pause command =="
 CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
+QUEUED_BEFORE=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='pause' and state='queued';")
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
   -d "csrf=$CSRF" -d "kind=pause" \
   "$BASE/f/$FAMILY/devices/$DEVICE/commands")
 check "command POST redirects" "$CODE" "303"
 QUEUED=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='pause' and state='queued';")
-check "a queued pause exists in the database" "$QUEUED" "1"
+check "the queued pause count increased by one" "$QUEUED" "$((QUEUED_BEFORE + 1))"
 
 echo "== publish a policy =="
 NEW_BODY='{"rules":{"apps":[{"package":"com.instagram.android","daily_budget_seconds":1800}],"exceptions":[{"kind":"emergency_calling"}]}}'
@@ -67,12 +71,12 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
 check "publish redirects" "$CODE" "303"
 
 REV=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';")
-check "revision advanced" "$REV" "2"
+check "revision advanced by one" "$REV" "$((REV_BEFORE + 1))"
 
-SIG=$("${PSQL[@]}" "select length(signature) from public.policy_revisions where device_id='$DEVICE' and revision=2;")
-[ "${SIG:-0}" -gt 40 ] && pass "revision 2 carries a real Ed25519 signature ($SIG chars)" || bad "signature missing or short (${SIG:-none})"
+SIG=$("${PSQL[@]}" "select length(signature) from public.policy_revisions where device_id='$DEVICE' and revision=$REV;")
+[ "${SIG:-0}" -gt 40 ] && pass "revision $REV carries a real Ed25519 signature ($SIG chars)" || bad "signature missing or short (${SIG:-none})"
 
-HASH=$("${PSQL[@]}" "select body_sha256 from public.policy_revisions where device_id='$DEVICE' and revision=2;")
+HASH=$("${PSQL[@]}" "select body_sha256 from public.policy_revisions where device_id='$DEVICE' and revision=$REV;")
 [ -n "$HASH" ] && pass "body_sha256 recorded" || bad "no hash recorded"
 
 echo "== invalid policy is rejected =="

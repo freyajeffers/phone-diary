@@ -181,7 +181,7 @@ Consequences to plan for rather than discover:
 
 - `POST_NOTIFICATIONS` (33+) and foreground-service types (34+) need runtime guards on API 31–32, not just a manifest entry.
 - `dataExtractionRules` is the only backup exclusion mechanism used; `fullBackupContent` is not relied on.
-- `compileSdk 37` requires an AGP version that supports it — pin the toolchain set in Phase 2 and do not float it.
+- `compileSdk 37` requires an AGP version that supports it — pin the toolchain set in Phase 2 and do not float it. Minor SDK revisions are targeted with `compileSdkMinor` (AGP 9): `compileSdk = 37` plus `compileSdkMinor = 2` selects `android-37.2`, which is what Compose 1.13 requires.
 - Device matrix: the Flip6 on API 37, one API 33 device, and an API 31 emulator. A 31 device is where the conditional code is actually exercised.
 
 ### 19.8 Attestation verification placement (decided)
@@ -199,7 +199,7 @@ Planning is complete when every decision is either made or named as an external 
 | Licence | **GPL-3.0-or-later** | F-Droid compatible; copyleft matches a privacy claim that depends on verifiable source |
 | Product name | **Phone Diary** | matches the source macro package; no rename churn |
 | `applicationId` / `namespace` | **`com.jeffers.phonediary`** | consistent with `com.jeffers.notimindlite` and `com.jeffers.pantrycraft`; collision check clean |
-| Toolchain pin | **AGP 9.5.1, Kotlin 2.4.21, Gradle 9.8.2, JDK 17** | the set already compiling `compileSdk 37` in two projects on this host |
+| Toolchain pin | **AGP 9.5.2, Kotlin 2.4.21, Gradle 9.9.2, JDK 17, compileSdk 37.2** | the set already compiling `compileSdk 37` on this host, updated to the newest stable releases |
 | `compileSdk` | **37** | `android-37.0` installed locally |
 | `targetSdk` | **36** | both existing projects target 36; 37 behavior changes are unexercised, and no Play deadline applies |
 | `minSdk` | **31** | `dataExtractionRules`, Keystore attestation, scoped storage |
@@ -225,7 +225,7 @@ Planning is complete when every decision is either made or named as an external 
 | 10 | PostgREST pagination is `limit`/`offset`/`Range`, not a cursor parameter | PostgREST pagination doc | verified |
 | 11 | SQLCipher: AES-256-CBC, 4096-byte pages, per-page HMAC-SHA512, PBKDF2-HMAC-SHA512 256k | Zetetic SQLCipher design doc | verified |
 | 12 | Android platform 37 present on this host | `$ANDROID_HOME/platforms` → `android-37.0` | verified |
-| 13 | AGP 9.5.1 + Gradle 9.8.2 + Kotlin 2.4.21 + JDK 17 builds `compileSdk 37` | NotiMind-Lite and PantryCraft build configs | verified (indirect) |
+| 13 | AGP 9.5.2 + Gradle 9.9.2 + Kotlin 2.4.21 + JDK 17 builds `compileSdk 37.2` | this repo's own `:app:assembleDebug` and unit tests | **verified directly** |
 | 14 | `com.jeffers.phonediary` is unused | grep across projects; F-Droid metadata holds only notimindlite and pantrycraft | verified |
 | 15 | Internal cross-references resolve | scripted §-scan over all docs: 76 references, 0 dangling | verified |
 | 16 | Device ceiling on a 500 MB database | PostgreSQL 17.11 loaded with the §13.2 schema at 100 and 200 devices; `pg_total_relation_size` measured | **measured**: 2.97 MB/device → ~168 devices; alarm at ~118 |
