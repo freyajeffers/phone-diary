@@ -1,0 +1,6 @@
+-- Seed data for local development only. Never run against the hosted project.
+--
+-- Deliberately empty: fixtures belong in tests, which roll back, rather than in
+-- a seed that silently pollutes a developer's local database. Add rows here
+-- only for data you want every local reset to produce (e.g. a demo family),
+-- and keep it synthetic.

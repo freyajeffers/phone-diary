@@ -1,11 +1,14 @@
 -- 02 — cross-family isolation (§13.3, §17.10)
--- Two families, two users, one device each. User A must see only family A.
-
-\set ON_ERROR_STOP on
-
+-- pgTAP: run with `npx supabase test db`
+--
+-- Fixtures are created as the owner, then the session switches to
+-- `authenticated` with a JWT claim so the policies see a real caller.
 begin;
 
--- fixtures as the migration owner (RLS bypassed for setup)
+create extension if not exists pgtap with schema extensions;
+
+select extensions.plan(6);
+
 insert into auth.users (id, email) values
   ('11111111-1111-1111-1111-111111111111', 'a@example.test'),
   ('22222222-2222-2222-2222-222222222222', 'b@example.test');
@@ -28,41 +31,45 @@ insert into public.devices (id, family_id, nickname, public_key_pem, key_fingerp
   ('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
    'Device B', 'key-b', 'fp-b');
 
--- act as parent A
+-- let the caller reach pgTAP itself (rolled back with the transaction)
+grant usage on schema extensions to authenticated;
+grant execute on all functions in schema extensions to authenticated;
+
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
 
-do $$
-declare
-  n int;
-begin
-  select count(*) into n from public.families;
-  if n <> 1 then raise exception 'families: expected 1 visible, saw %', n; end if;
+select extensions.is(
+  (select count(*)::int from public.families),
+  1,
+  'member sees exactly one family');
 
-  select count(*) into n from public.families where id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-  if n <> 0 then raise exception 'family B leaked'; end if;
+select extensions.is(
+  (select count(*)::int from public.families where id = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb'),
+  0,
+  'family B is invisible');
 
-  select count(*) into n from public.devices;
-  if n <> 1 then raise exception 'devices: expected 1 visible, saw %', n; end if;
+select extensions.is(
+  (select count(*)::int from public.devices),
+  1,
+  'member sees exactly one device');
 
-  select count(*) into n from public.devices where id = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
-  if n <> 0 then raise exception 'device B leaked'; end if;
+select extensions.is(
+  (select count(*)::int from public.devices where id = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee'),
+  0,
+  'device B is invisible');
 
-  -- a write must be denied by the grant floor, not merely by RLS
-  begin
-    insert into public.devices (family_id, nickname, public_key_pem, key_fingerprint)
-    values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'intruder', 'k', 'f');
-    raise exception 'WRITE SUCCEEDED — grant floor is broken';
-  exception when insufficient_privilege then
-    null;
-  end;
+select extensions.throws_ok(
+  $$insert into public.devices (family_id, nickname, public_key_pem, key_fingerprint)
+    values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'intruder', 'k', 'f')$$,
+  '42501',
+  null,
+  'client write is denied by the grant floor');
 
-  -- ensure_user must be callable and idempotent
-  if public.ensure_user('Parent A') is null then
-    raise exception 'ensure_user returned null';
-  end if;
+select extensions.is(
+  public.ensure_user('Parent A'),
+  '11111111-1111-1111-1111-111111111111'::uuid,
+  'ensure_user returns the caller and is idempotent');
 
-  raise notice 'PASS 02: family isolation holds, writes denied, ensure_user idempotent';
-end $$;
+select * from extensions.finish();
 
 rollback;

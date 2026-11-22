@@ -45,25 +45,55 @@ Source of truth is `supabase/migrations/` in this repository. The hosted history
 
 ## Platform finding worth remembering
 
-Supabase's default ACL for role `postgres` granted `anon` and `authenticated` the full `arwdDxtm` privilege set on every table, sequence, and function created by that role:
+Supabase's bootstrap installs **schema-scoped** default ACLs for role `postgres`, granting `anon` and `authenticated` the full `arwdDxtm` set:
 
 ```text
-{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}
+public |r| {postgres=arwdDxtm,anon=arwdDxtm,authenticated=arwdDxtm,service_role=arwdDxtm}
+storage|r| {postgres=arwdDxtm,anon=arwdDxtm,authenticated=arwdDxtm,service_role=arwdDxtm}
 ```
 
-Every new table was therefore world-writable until an explicit `REVOKE`. Migrations 0002–0003 revoke per object, which is why the suite passed; `0004` closes the default so future tables start closed. Defaults for `supabase_admin` (objects created from the dashboard) cannot be altered this way, so per-object revokes and the test suite remain the control.
+So every new table in `public` was writable by API roles until an explicit `REVOKE`. Migrations 0002–0003 revoke per object, which is why the suite passed; `0004` closes the `public` default so future tables start closed, and a probe table now reports `NONE`.
 
-## Local verification
+Two things this taught us: the `storage` entry is Supabase's own for the Storage API and must be left alone, and there is no *global* default ACL for `postgres` — a global `REVOKE` was written, tested as a no-op, and deleted rather than left in history. Defaults for `supabase_admin` (dashboard-created objects) cannot be changed from a migration, so per-object revokes and the pgTAP gate remain the control.
+
+## Local development (Supabase CLI)
+
+The CLI runs the real stack — Postgres, Auth, REST, Studio — not a bare database, so `auth.users`, the API roles, and the default ACLs all match production.
 
 ```bash
-./tools/migrate/run.sh                                  # uses postgres:17
-IMG=firecrawl-nuq-postgres:latest ./tools/migrate/run.sh  # offline-friendly image
+npx supabase start                 # boots the stack, applies migrations
+npx supabase db reset              # drop + re-apply migrations (+ seed.sql)
+npx supabase test db               # pgTAP suite via pg_prove
+npx supabase migration new <name>  # scaffold the next migration
+npx supabase gen types typescript --local > /tmp/db.ts
 ```
 
-Applies every migration to a throwaway container, then runs `supabase/tests/*.sql`. Current state: all green.
+Current state, `2026-11-22`:
+
+```text
+db reset  → applying 0001..0004 → Finished
+test db   → 01_grants_and_rls.sql .. ok
+            02_rls_isolation.sql ... ok
+            Files=2, Tests=12, Result: PASS
+```
+
+Local stack ports: API `54321`, DB `54322`, Studio `54323`, Mailpit `54324`. Services excluded to keep the image footprint down: `studio,imgproxy,realtime,logflare,vector,storage-api`.
+
+`config.toml` sets `auto_expose_new_tables = false` so the local stack matches this project's "no client writes" posture rather than Supabase's cloud default.
+
+### Docker fallback
+
+`tools/migrate/run.sh` applies the same migrations to a throwaway `postgres` container and runs the suite through `psql`. It needs no network and no CLI, which makes it the option for CI sandboxes or an offline host:
+
+```bash
+./tools/migrate/run.sh
+IMG=firecrawl-nuq-postgres:latest ./tools/migrate/run.sh
+```
+
+The pgTAP files are written to work under `supabase test db`; the fallback runner exercises the same SQL through `psql`, so a failure surfaces either way.
 
 ## Known gaps
 
-- `supabase/config.toml` is not present; the CLI is not installed on this host, so the local stack is driven by `tools/migrate/run.sh` rather than `supabase start`.
+- The hosted project is **not linked** to this CLI: linking needs the database password, which was not exposed when the project was created through the MCP tool. Hosted migrations are applied through that tool; if linking is wanted, reset the DB password in the dashboard and run `supabase link --project-ref raqtetzymzzqskhukgzp`.
 - No Edge Function deployed yet. `sign-policy` is the only required one (§19.2).
 - Migrations 0005+ (policy, commands, ingest) are not written.

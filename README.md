@@ -82,6 +82,16 @@ phone-diary/
 
 `android-app/`, `server/`, `portal/`, `contracts/`, and `ops/` are planned (§4) and not yet created.
 
+## Local development
+
+```bash
+npx supabase start      # full stack: Postgres, Auth, REST, Studio
+npx supabase db reset   # apply migrations + seed
+npx supabase test db    # pgTAP: grant floor and cross-family isolation
+```
+
+Current: 4 migrations apply cleanly, 12 pgTAP assertions pass. `tools/migrate/run.sh` is the offline fallback that runs the same SQL against a throwaway container.
+
 ## Conventions
 
 - `MUST`/`MUST NOT` are requirements; tables of decisions state the choice and the reason.
