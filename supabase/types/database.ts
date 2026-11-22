@@ -95,6 +95,73 @@ export type Database = {
           },
         ]
       }
+      commands: {
+        Row: {
+          applied_at: string | null
+          device_id: string
+          expires_at: string
+          family_id: string
+          id: string
+          issued_at: string
+          issued_by: string | null
+          kind: string
+          nonce: string
+          payload: Json
+          rejection_code: string | null
+          state: string
+        }
+        Insert: {
+          applied_at?: string | null
+          device_id: string
+          expires_at: string
+          family_id: string
+          id?: string
+          issued_at?: string
+          issued_by?: string | null
+          kind: string
+          nonce?: string
+          payload?: Json
+          rejection_code?: string | null
+          state?: string
+        }
+        Update: {
+          applied_at?: string | null
+          device_id?: string
+          expires_at?: string
+          family_id?: string
+          id?: string
+          issued_at?: string
+          issued_by?: string | null
+          kind?: string
+          nonce?: string
+          payload?: Json
+          rejection_code?: string | null
+          state?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "commands_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "commands_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "commands_issued_by_fkey"
+            columns: ["issued_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       device_capabilities: {
         Row: {
           capability: string
@@ -881,18 +948,34 @@ export type Database = {
         Returns: boolean
       }
       is_family_member: { Args: { target_family: string }; Returns: boolean }
+      job_expire_commands: { Args: never; Returns: number }
       require_family_role: {
         Args: { allowed: string[]; target_family: string }
         Returns: string
+      }
+      rpc_ack_command_v1: {
+        Args: { p_command: string; p_rejection_code?: string; p_state: string }
+        Returns: Json
       }
       rpc_ack_policy_v1: {
         Args: { p_reason_code?: string; p_result: string; p_revision: number }
         Returns: Json
       }
+      rpc_cancel_command_v1: { Args: { p_command: string }; Returns: Json }
+      rpc_fetch_commands_v1: { Args: never; Returns: Json }
       rpc_fetch_policy_v1: { Args: never; Returns: Json }
       rpc_heartbeat_v1: { Args: { p_state?: Json }; Returns: Json }
       rpc_ingest_events_v1: { Args: { p_batch: Json }; Returns: Json }
       rpc_ingest_usage_v1: { Args: { p_batch: Json }; Returns: Json }
+      rpc_issue_command_v1: {
+        Args: {
+          p_device: string
+          p_kind: string
+          p_payload?: Json
+          p_ttl_seconds?: number
+        }
+        Returns: Json
+      }
       rpc_policy_canonical_v1: {
         Args: { p_body: Json; p_device: string }
         Returns: Json
