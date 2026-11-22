@@ -1,10 +1,6 @@
 package com.jeffers.phonediary.security
 
-import org.bouncycastle.jce.provider.BouncyCastleProvider
-import java.security.KeyFactory
 import java.security.PublicKey
-import java.security.Security
-import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
@@ -22,14 +18,6 @@ import java.util.Base64
  */
 object PolicyVerifier {
 
-    private const val PROVIDER = "BC"
-
-    init {
-        if (Security.getProvider(PROVIDER) == null) {
-            Security.addProvider(BouncyCastleProvider())
-        }
-    }
-
     /** Parses a PEM `SubjectPublicKeyInfo` block into a public key. */
     fun publicKeyFromPem(pem: String): PublicKey {
         val base64 = pem
@@ -38,8 +26,7 @@ object PolicyVerifier {
             .filterNot { it.isWhitespace() }
 
         val der = Base64.getDecoder().decode(base64)
-        return KeyFactory.getInstance("Ed25519", PROVIDER)
-            .generatePublic(X509EncodedKeySpec(der))
+        return Ed25519.keyFactory().generatePublic(X509EncodedKeySpec(der))
     }
 
     /**
@@ -52,7 +39,7 @@ object PolicyVerifier {
     fun verify(publicKeyPem: String, canonical: ByteArray, signature: ByteArray): Boolean {
         if (signature.size != 64) return false
         return runCatching {
-            val verifier = Signature.getInstance("Ed25519", PROVIDER)
+            val verifier = Ed25519.signature()
             verifier.initVerify(publicKeyFromPem(publicKeyPem))
             verifier.update(canonical)
             verifier.verify(signature)

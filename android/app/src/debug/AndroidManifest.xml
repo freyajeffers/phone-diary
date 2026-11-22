@@ -1,9 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  Debug builds talk to the local Supabase stack over http://10.0.2.2:54321, so
-  cleartext is allowed here and only here. Release builds keep the platform
-  default (cleartext refused), which is why this lives in the debug source set.
+  Debug-only additions. None of this exists in a release build.
+
+  cleartext: the local Supabase stack is http://10.0.2.2:54321 (emulator) or
+  10.0.2.2-equivalent on Waydroid; release keeps the platform default of
+  refusing cleartext.
+
+  DebugPairReceiver: lets device tests enrol and sync by broadcast instead of
+  driving tap coordinates, and calls the same EnrollmentService the UI does.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:usesCleartextTraffic="true" />
+    <application android:usesCleartextTraffic="true">
+        <receiver
+            android:name=".debug.DebugPairReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.jeffers.phonediary.DEBUG_PAIR" />
+                <action android:name="com.jeffers.phonediary.DEBUG_SYNC" />
+            </intent-filter>
+        </receiver>
+    </application>
 </manifest>

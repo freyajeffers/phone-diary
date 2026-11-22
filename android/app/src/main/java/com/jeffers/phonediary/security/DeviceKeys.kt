@@ -1,10 +1,7 @@
 package com.jeffers.phonediary.security
 
-import org.bouncycastle.jce.provider.BouncyCastleProvider
 import java.security.KeyPair
-import java.security.KeyPairGenerator
 import java.security.MessageDigest
-import java.security.Security
 import java.util.Base64
 
 /**
@@ -18,17 +15,8 @@ import java.util.Base64
  */
 object DeviceKeys {
 
-    private const val PROVIDER = "BC"
-
-    init {
-        if (Security.getProvider(PROVIDER) == null) {
-            Security.addProvider(BouncyCastleProvider())
-        }
-    }
-
     /** Generates a fresh Ed25519 keypair. Called once, at enrollment. */
-    fun generate(): KeyPair =
-        KeyPairGenerator.getInstance("Ed25519", PROVIDER).generateKeyPair()
+    fun generate(): KeyPair = Ed25519.keyPairGenerator().generateKeyPair()
 
     /** The PEM `SubjectPublicKeyInfo` the server stores for this device. */
     fun publicKeyPem(keyPair: KeyPair): String {
@@ -42,7 +30,7 @@ object DeviceKeys {
 
     /** Raw signature over an arbitrary message, for batch signing later. */
     fun sign(keyPair: KeyPair, message: ByteArray): ByteArray =
-        java.security.Signature.getInstance("Ed25519", PROVIDER).run {
+        Ed25519.signature().run {
             initSign(keyPair.private)
             update(message)
             sign()

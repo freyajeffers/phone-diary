@@ -1,14 +1,13 @@
 package com.jeffers.phonediary.security
 
-import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.security.KeyPairGenerator
+import java.security.KeyPair
 import java.security.MessageDigest
-import java.security.Security
-import java.security.Signature
+import java.security.PrivateKey
+import java.security.PublicKey
 import java.util.Base64
 
 /**
@@ -18,20 +17,15 @@ import java.util.Base64
  */
 class PolicyVerifierTest {
 
-    init {
-        if (Security.getProvider("BC") == null) Security.addProvider(BouncyCastleProvider())
-    }
+    private fun newKeyPair(): KeyPair = Ed25519.keyPairGenerator().generateKeyPair()
 
-    private fun newKeyPair() =
-        KeyPairGenerator.getInstance("Ed25519", "BC").apply { initialize(256) }.generateKeyPair()
-
-    private fun pem(publicKey: java.security.PublicKey): String {
+    private fun pem(publicKey: PublicKey): String {
         val body = Base64.getEncoder().encodeToString(publicKey.encoded)
         return "-----BEGIN PUBLIC KEY-----\n$body\n-----END PUBLIC KEY-----\n"
     }
 
-    private fun sign(privateKey: java.security.PrivateKey, message: ByteArray): ByteArray =
-        Signature.getInstance("Ed25519", "BC").run {
+    private fun sign(privateKey: PrivateKey, message: ByteArray): ByteArray =
+        Ed25519.signature().run {
             initSign(privateKey)
             update(message)
             sign()

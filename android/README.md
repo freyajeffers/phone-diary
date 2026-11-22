@@ -32,11 +32,11 @@ pairing fails with duplicate Kotlin extension registration without them.
 | API client | done — anonymous sign-in, enrollment, sync, policy fetch, `PTxxx` mapping |
 | Device keys | done — Ed25519 keypair, PEM export, SHA-256 fingerprint |
 | Pairing | done — the button really enrolls and reports the family it joined |
-| Sync worker | **not built** |
-| Usage collection | **not built** |
+| Sync worker | done — WorkManager periodic (15 min) plus immediate on pairing |
+| Usage collection | done — `UsageStatsManager`, gated on the `PACKAGE_USAGE_STATS` appop |
 | Accessibility-service blocking | **not built** |
 | Notification listener | **not built** |
-| Local database | **not built** |
+| Local state | done — `device.json` in `noBackupFilesDir`; **Keystore wrapping still pending** |
 
 The Pair button performs a real enrollment: it creates this device's anonymous
 Supabase user, generates an Ed25519 keypair locally, and calls
@@ -54,6 +54,44 @@ Device credentials are supplied at build time and never committed:
 The default points at `http://10.0.2.2:54321` (the emulator's route to the local
 stack). Cleartext HTTP is allowed **only** in the debug manifest, so a release
 build keeps the platform default of refusing it.
+
+## Verified on a device (Waydroid, API 33)
+
+No emulator is available on this host (no KVM, aarch64), so the app is tested on
+Waydroid. Real run, not a compile:
+
+```
+adb install --no-streaming -r app-debug.apk      → Success
+adb shell cmd appops set com.jeffers.phonediary GET_USAGE_STATS allow
+adb shell am broadcast -p com.jeffers.phonediary \
+  -a com.jeffers.phonediary.DEBUG_PAIR --es code <code>
+
+I PD_DEBUG: pair: ok device=434dc1d8-... family=d0d0d0d0-...
+```
+
+The database then held that device with `app_version 0.1.0`, `os_version 13`,
+`last_seen_at` set by the heartbeat, and **4 usage buckets of real data** —
+launcher 75,175 s, notiMind Lite 702 s, Phone Diary itself 117 s, permission
+controller 16 s. WorkManager registered its job and the crash buffer stayed
+empty.
+
+`DEBUG_PAIR` / `DEBUG_SYNC` live in `src/debug` and call the same
+`EnrollmentService` the onboarding screen uses, so the device run exercises the
+production path. They are absent from release builds.
+
+### Two bugs only the device found
+
+1. **Android already owns the `BC` provider.** `Security.getProvider("BC")` is
+   non-null on Android (a stripped BouncyCastle with no Ed25519), so an
+   `addProvider` guard silently skipped ours and pairing died with
+   `NoSuchAlgorithmException: no such algorithm: Ed25519 for provider BC`. The
+   JVM has no such provider, so every unit test passed. Fixed by passing the
+   provider *instance* (`security/Ed25519.kt`) instead of resolving it by name;
+   `Ed25519ProviderTest` now recreates the Android condition by squatting the
+   name.
+2. **A freshly installed app is in the stopped state**, so broadcasts are
+   withheld until it has been launched once. `am broadcast` returned
+   `result=0` and did nothing; `am start` first made it work.
 
 ## Why BouncyCastle
 

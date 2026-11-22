@@ -1,0 +1,132 @@
+package com.jeffers.phonediary.sync
+
+import android.content.Context
+import androidx.work.Constraints
+import androidx.work.CoroutineWorker
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
+import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import androidx.work.WorkerParameters
+import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.data.ApiError
+import com.jeffers.phonediary.data.ApiException
+import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.Heartbeat
+import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.SyncEnvelope
+import com.jeffers.phonediary.data.UsageCollector
+import com.jeffers.phonediary.data.syncAction
+import com.jeffers.phonediary.data.SyncAction
+import java.util.UUID
+import java.util.concurrent.TimeUnit
+
+/**
+ * The sync cycle: collect, upload, record what happened.
+ *
+ * It does nothing at all when the device is not enrolled, which is what makes
+ * it safe to schedule unconditionally at first launch. A failed upload is
+ * classified by [syncAction] rather than retried blindly — retrying a stale
+ * revision or a consumed token forever would drain the battery for no reason.
+ */
+class SyncWorker(
+    appContext: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(appContext, params) {
+
+    override suspend fun doWork(): Result {
+        val store = DeviceStore(applicationContext)
+        val enrollment = store.load() ?: return Result.success() // not paired: nothing to send
+
+        val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+        api.restoreSession(enrollment.toSession())
+
+        val collector = UsageCollector(applicationContext)
+        val usage = collector.todayBuckets()
+
+        val envelope = SyncEnvelope(
+            cycleId = UUID.randomUUID().toString(),
+            // Events (foreground transitions, screen on/off) arrive with the
+            // notification/accessibility collectors; usage is what exists now.
+            events = emptyList(),
+            usage = usage,
+            heartbeat = Heartbeat(
+                appVersion = BuildConfig.VERSION_NAME,
+                osVersion = android.os.Build.VERSION.RELEASE,
+            ),
+        )
+
+        return try {
+            val result = api.sync(envelope)
+            store.markSynced(System.currentTimeMillis())
+            lastResult = result.toString()
+            Result.success()
+        } catch (e: ApiException) {
+            val action = e.error.syncAction()
+            lastResult = "${e.error}: ${e.message}"
+            when (action) {
+                SyncAction.RETRY_LATER -> Result.retry()
+                // Re-authentication needs the UI; a worker cannot prompt.
+                SyncAction.RE_AUTHENTICATE -> Result.failure()
+                SyncAction.DROP_AND_REPORT, SyncAction.SURFACE_TO_USER -> Result.success()
+                SyncAction.RETRY_NOW -> Result.retry()
+            }
+        } catch (e: Exception) {
+            lastResult = "unexpected: ${e.message}"
+            Result.retry()
+        }
+    }
+
+    companion object {
+        const val UNIQUE_PERIODIC = "pd_sync_periodic"
+        const val UNIQUE_NOW = "pd_sync_now"
+
+        /** Last outcome, for the UI and for on-device debugging. */
+        @Volatile
+        var lastResult: String? = null
+            private set
+    }
+}
+
+object SyncScheduler {
+
+    /** WorkManager's floor for periodic work. */
+    private const val INTERVAL_MINUTES = 15L
+
+    private val constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .build()
+
+    /** 15 minutes is the floor WorkManager allows for periodic work. */
+    fun ensurePeriodic(context: Context) {
+        val request = PeriodicWorkRequestBuilder<SyncWorker>(INTERVAL_MINUTES, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            SyncWorker.UNIQUE_PERIODIC,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request,
+        )
+    }
+
+    /** Runs once soon, for the case where the parent is watching the portal. */
+    fun syncNow(context: Context) {
+        val request = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setConstraints(constraints)
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            SyncWorker.UNIQUE_NOW,
+            ExistingWorkPolicy.REPLACE,
+            request,
+        )
+    }
+
+    fun cancelAll(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.UNIQUE_PERIODIC)
+        WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.UNIQUE_NOW)
+    }
+}

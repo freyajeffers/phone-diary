@@ -28,16 +28,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.data.EnrollmentService
 import com.jeffers.phonediary.data.PairingCode
-import com.jeffers.phonediary.data.PhoneDiaryApi
-import com.jeffers.phonediary.security.DeviceKeys
+import com.jeffers.phonediary.sync.SyncScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.json.jsonPrimitive
+import android.content.Context
 
 /**
  * Onboarding. Deliberately a single consent screen rather than a permission
@@ -74,6 +75,7 @@ fun OnboardingScreen() {
     var state by remember { mutableStateOf<PairState>(PairState.Idle) }
     val scope = rememberCoroutineScope()
 
+    val context = LocalContext.current
     val sendable = PairingCode.toSendable(code)
     val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
@@ -137,7 +139,7 @@ fun OnboardingScreen() {
                 onClick = {
                     val toSend = sendable ?: return@Button
                     state = PairState.Working
-                    scope.launch { state = withContext(Dispatchers.IO) { pairDevice(toSend) } }
+                    scope.launch { state = withContext(Dispatchers.IO) { pairDevice(context, toSend) } }
                 },
                 enabled = consented && sendable != null && state !is PairState.Working && configured,
             ) { Text("Pair this phone") }
@@ -147,7 +149,8 @@ fun OnboardingScreen() {
 
         when (val current = state) {
             is PairState.Done -> Text(
-                "Paired. This phone is part of the family now, and the parent can see what it records.",
+                "Paired. This phone is part of the family now, and the parent can see what it records. " +
+                    "Recording starts on the next sync.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             is PairState.Failed -> Text(current.message, style = MaterialTheme.typography.bodySmall)
@@ -172,21 +175,15 @@ fun OnboardingScreen() {
 /**
  * Enrollment: a fresh anonymous user for this device, a keypair generated on
  * this phone, and one call that binds both to the family whose code was typed.
+ * Scheduling starts here rather than at first launch so an unpaired phone never
+ * has a worker waking up to do nothing.
  */
-private fun pairDevice(code: String): PairState = runCatching {
-    val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
-    api.signInAnonymously()
-
-    val keys = DeviceKeys.generate()
-    val result = api.enrollDevice(
-        pairingCode = code,
-        nickname = "Android phone",
-        publicKeyPem = DeviceKeys.publicKeyPem(keys),
-        keyFingerprint = DeviceKeys.fingerprint(keys),
+private fun pairDevice(context: Context, code: String): PairState =
+    EnrollmentService.pair(context, code, "Android phone").fold(
+        onSuccess = { enrollment ->
+            SyncScheduler.ensurePeriodic(context)
+            SyncScheduler.syncNow(context)
+            PairState.Done(enrollment.familyId, enrollment.deviceId)
+        },
+        onFailure = { error -> PairState.Failed(error.message ?: "Pairing failed.") },
     )
-
-    PairState.Done(
-        familyId = result["family_id"]?.jsonPrimitive?.content ?: "",
-        deviceId = result["device_id"]?.jsonPrimitive?.content ?: "",
-    )
-}.getOrElse { error -> PairState.Failed(error.message ?: "Pairing failed.") }

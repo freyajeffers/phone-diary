@@ -41,6 +41,11 @@ class PhoneDiaryApi(
     var session: Session? = null
         private set
 
+    /** Reattaches a previously persisted session, e.g. after a process restart. */
+    fun restoreSession(session: Session) {
+        this.session = session
+    }
+
     private val json = Json {
         ignoreUnknownKeys = true
         explicitNulls = false
