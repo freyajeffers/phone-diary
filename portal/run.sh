@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Starts the portal, replacing a previous instance that still holds the port.
+#
+# Why: a portal left running from an earlier step keeps serving old code while
+# answering /health with 200, and a new instance dies with EADDRINUSE. That
+# combination has twice looked like "the change did not work" when the change was
+# fine and the process was stale.
+#
+# It only ever kills a process it can identify as this portal. Anything else on
+# the port is reported, not removed.
+
+set -euo pipefail
+cd "$(dirname "$0")"
+
+PORT="${PORT:-8090}"
+
+pids=""
+if command -v ss >/dev/null 2>&1; then
+  pids=$(ss -ltnp 2>/dev/null | grep ":${PORT} " | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u || true)
+fi
+
+for pid in $pids; do
+  cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || echo "")
+  if [[ "$cmd" == *"node src/index.js"* ]]; then
+    echo "stopping previous portal on port $PORT (pid $pid)"
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      [[ -d "/proc/$pid" ]] || break
+      sleep 0.2
+    done
+  else
+    echo "error: port $PORT is held by pid $pid (${cmd:0:60}); refusing to kill it" >&2
+    exit 1
+  fi
+done
+
+export SUPABASE_URL="${SUPABASE_URL:-http://127.0.0.1:54321}"
+export FUNCTIONS_URL="${FUNCTIONS_URL:-http://127.0.0.1:54321/functions/v1}"
+if [[ -z "${SUPABASE_ANON_KEY:-}" ]]; then
+  SUPABASE_ANON_KEY=$(cd .. && npx supabase status -o env 2>/dev/null | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p')
+  export SUPABASE_ANON_KEY
+fi
+
+if [[ -z "${SUPABASE_ANON_KEY:-}" ]]; then
+  echo "error: no SUPABASE_ANON_KEY and the local stack is not running" >&2
+  exit 1
+fi
+
+exec node src/index.js

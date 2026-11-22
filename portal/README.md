@@ -17,11 +17,17 @@ all.
 # local stack must be up: npx supabase start
 cd portal
 npm install
-export SUPABASE_ANON_KEY=$(cd .. && npx supabase status -o env | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p')
-export SUPABASE_URL=http://127.0.0.1:54321
-export FUNCTIONS_URL=http://127.0.0.1:54321/functions/v1
-npm start        # http://127.0.0.1:8090
+./run.sh         # http://127.0.0.1:8090
 ```
+
+`run.sh` replaces a previous portal that still holds the port, and refuses to
+touch anything else on it. That exists because a stale instance keeps serving old
+code while answering `/health` with 200 — twice that looked like "the change did
+not work" when the change was fine and the process was old.
+
+`/health` reports `version`, `commit`, `started_at`, and `uptime_seconds`
+alongside the upstream status, so "which build is live?" is answerable without
+guessing.
 
 `/health` reports readiness and the upstream Supabase status.
 
