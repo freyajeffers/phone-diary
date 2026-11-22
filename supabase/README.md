@@ -92,8 +92,33 @@ IMG=firecrawl-nuq-postgres:latest ./tools/migrate/run.sh
 
 The pgTAP files are written to work under `supabase test db`; the fallback runner exercises the same SQL through `psql`, so a failure surfaces either way.
 
+## Linking the hosted project
+
+**Status: blocked on credentials, not on configuration.** `supabase link` needs two secrets that were never exposed to this session and should not pass through chat:
+
+| Secret | Where to get it |
+|---|---|
+| `SUPABASE_ACCESS_TOKEN` | `npx supabase login`, or Dashboard → Account → Access Tokens |
+| `SUPABASE_DB_PASSWORD` | Dashboard → Settings → Database (reset it if it was never recorded) |
+
+Once both are exported in your shell, linking is one command:
+
+```bash
+read -rs SUPABASE_ACCESS_TOKEN && export SUPABASE_ACCESS_TOKEN
+read -rs SUPABASE_DB_PASSWORD  && export SUPABASE_DB_PASSWORD
+./tools/link-project.sh
+```
+
+The helper passes the password through the environment and a quoted variable — it never echoes it, logs it, or writes it to disk. Afterwards:
+
+```bash
+npx supabase migration list      # local history vs remote
+npx supabase db push --dry-run   # show what would change
+```
+
+Until then, hosted migrations continue to be applied through the Supabase MCP tool, which is why the remote history and `supabase/migrations/` agree today.
+
 ## Known gaps
 
-- The hosted project is **not linked** to this CLI: linking needs the database password, which was not exposed when the project was created through the MCP tool. Hosted migrations are applied through that tool; if linking is wanted, reset the DB password in the dashboard and run `supabase link --project-ref raqtetzymzzqskhukgzp`.
 - No Edge Function deployed yet. `sign-policy` is the only required one (§19.2).
 - Migrations 0005+ (policy, commands, ingest) are not written.

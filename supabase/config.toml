@@ -180,7 +180,11 @@ refresh_token_reuse_interval = 10
 # Allow/disallow new user signups to your project.
 enable_signup = true
 # Allow/disallow anonymous sign-ins to your project.
-enable_anonymous_sign_ins = false
+#
+# Enabled deliberately: a child device enrolls as an anonymous Supabase user and
+# is then bound to a devices row (§19). The device never needs an email address,
+# and the parent is the only identified party — which is also the COPPA posture.
+enable_anonymous_sign_ins = true
 # Allow/disallow testing manual linking of accounts
 enable_manual_linking = false
 # Passwords shorter than this value will be rejected as weak. Minimum 6, recommended 8 or more.
@@ -274,11 +278,15 @@ max_frequency = "5s"
 # 4152127777 = "123456"
 
 # Configure logged in session timeouts.
-# [auth.sessions]
+#
+# Explicit rather than defaulted so the portal's session policy (§13.11) is
+# visible in one place: 12-hour absolute lifetime for the portal is enforced by
+# the portal itself; these values govern Supabase-issued sessions.
+[auth.sessions]
 # Force log out after the specified duration.
-# timebox = "24h"
+timebox = "24h"
 # Force log out if the user has been inactive longer than the specified duration.
-# inactivity_timeout = "8h"
+inactivity_timeout = "8h"
 
 # This hook runs before a new user is created and allows developers to reject the request based on the incoming user object.
 # [auth.hook.before_user_created]
@@ -417,3 +425,36 @@ enabled = true
 # formatted with uppercase keywords, indent 2, max width 180, trailing commas,
 # and column/key alignment. Set to "null" to emit raw, unformatted SQL.
 # format_options = "{\"keywordCase\":\"upper\",\"indent\":2,\"maxWidth\":180,\"commaStyle\":\"trailing\"}"
+
+# ---------------------------------------------------------------------------
+# Deliberately not activated
+#
+# The template ships ~38 further keys inside commented-out blocks. Each one is
+# an *example* or needs a real credential/external service, so activating them
+# would either break the local stack or silently configure something false
+# (a fake Firebase tenant, a signing key that does not exist). They stay
+# commented, with the reason:
+#
+#   [db.vault]                     needs SECRET_VALUE
+#   [db.ssl_enforcement]           TLS terminates at Kong locally
+#   [storage.buckets.images]       would create a bucket nobody asked for
+#   [storage.image_transformation] needs imgproxy (excluded from this stack)
+#   [storage.analytics.buckets.*]  needs the analytics pipeline (excluded)
+#   [storage.vector.buckets.*]     needs an OpenAI key
+#   [auth.captcha]                 enabled=true with no secret breaks sign-in
+#   [auth.email.smtp]              enabled=true with no relay breaks email
+#   [auth.email.template.*]        only meaningful with SMTP
+#   [auth.email.notification.*]    only meaningful with SMTP
+#   [auth.sms.test_otp]            fixture for a single phone number
+#   [auth.passkey] / [auth.webauthn]   no device-bound credential flow yet
+#   [auth.hook.before_user_created]    points at a function that does not exist
+#   [auth.hook.custom_access_token]    same, and would alter every JWT
+#   [auth.mfa.web_authn]           depends on passkeys
+#   [auth.third_party.*]           example tenants; needs a real IdP
+#   [auth.external.apple]          needs Apple credentials
+#   [auth.web3.solana]             needs a Solana RPC endpoint
+#   [edge_runtime.secrets]         reads a secrets file that is not committed
+#   [experimental.pgdelta]         needs a live Postgres with the extension
+#
+# Activating one of these means: uncomment it, supply the value through
+# `env(...)` rather than a literal, and record the change in supabase/README.md.
