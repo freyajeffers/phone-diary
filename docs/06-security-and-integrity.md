@@ -100,6 +100,21 @@ grant execute on function public.rpc_enroll_device_v1(text, text, text, text, te
 
 `TRUNCATE`, `TRIGGER`, `REFERENCES`, and `MAINTAIN` (Postgres 17) are included in `all` and are therefore revoked too. A grant of `SELECT` alone cannot be escalated into a write through a view: a view is only auto-updatable when it is a simple projection **and** the caller holds the underlying `INSERT`/`UPDATE` privilege, which it no longer does.
 
+#### Platform default privileges (verified on the hosted project)
+
+Supabase ships a default ACL for role `postgres` that grants `anon` and `authenticated` the full `arwdDxtm` set on every table, sequence, and function it creates:
+
+```text
+{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdDxtm/postgres,service_role=arwdDxtm/postgres}
+```
+
+Consequence: a table added without its own `REVOKE` is world-writable the moment it is created, and the RLS policies alone will not save it. Two controls are required:
+
+1. **Every migration revokes** on the objects it creates — the per-object revoke is the primary control, not a formality.
+2. **`0004_default_privileges` closes the default** for objects created by `postgres`, so the next table starts with no API-role grants. Verified: a probe table created after that migration shows `NONE` for `anon`/`authenticated`.
+
+Defaults for `supabase_admin` — objects created from the dashboard — cannot be altered this way, which is why the pgTAP/SQL gate in §17.10 enumerates grants rather than trusting the default.
+
 ### 17.3 RLS posture
 
 RLS is enabled on every tenant table and **no permissive write policy exists anywhere**. Reads are served by `security_invoker` views; writes are served by `security definer` functions.

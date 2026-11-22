@@ -2,7 +2,7 @@
 
 A privacy-first Android family-safety product: preventive parental controls comparable to Aura, plus the transparent activity diary modelled on the attached MacroDroid package. Supabase is the data plane; a small self-hosted host serves the portal, backups, and attestation.
 
-**Status:** specification only. No application code exists yet. Every statement here is a requirement, a decision, or a task — not a claim that something works.
+**Status:** specification plus the first four migrations. The hosted Supabase project exists and its grant floor is verified; no application code yet.
 
 **Safety boundary:** transparent, permission-scoped monitoring only. No covert capture, no hidden recording, no Android-consent bypass. The app cannot and must not silently record audio/video, read passwords or arbitrary app databases, or defeat device security.
 
@@ -62,6 +62,7 @@ Planning is closed out in §21. No decision blocks implementation.
 | Attestation verification | **prototyped** on the host; real device chain in Phase 0 (§19.3, `tools/attest`) |
 | COPPA/CCPA legal review | external dependency; blocks public release, not development (§21.3) |
 | UsageStats gaps, Accessibility blocking, real KeyDescription | Phase 0 spikes (§21.4) |
+| Hosted Supabase project | `raqtetzymzzqskhukgzp`, us-west-1, free; 4 migrations applied, isolation verified (`supabase/README.md`) |
 
 ## Repository layout
 
@@ -69,12 +70,17 @@ Planning is closed out in §21. No decision blocks implementation.
 phone-diary/
 ├── README.md
 ├── docs/            # the specification set
+├── supabase/
+│   ├── migrations/  # 0001 roles, 0002 identity, 0003 devices, 0004 default privileges
+│   ├── tests/       # grant floor and cross-family isolation, plain SQL
+│   └── README.md    # hosted project record and verification results
 └── tools/
     ├── capacity/    # reproducible storage measurement
-    └── attest/      # attestation verification prototype
+    ├── attest/      # attestation verification prototype
+    └── migrate/     # applies migrations + tests to a throwaway Postgres
 ```
 
-`android-app/`, `server/`, `portal/`, `supabase/`, `contracts/`, and `ops/` are planned (§4) and not yet created.
+`android-app/`, `server/`, `portal/`, `contracts/`, and `ops/` are planned (§4) and not yet created.
 
 ## Conventions
 
