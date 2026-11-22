@@ -231,7 +231,8 @@ Planning is complete when every decision is either made or named as an external 
 | 16 | Device ceiling on a 500 MB database | PostgreSQL 17.11 loaded with the §13.2 schema at 100 and 200 devices; `pg_total_relation_size` measured | **measured**: 2.97 MB/device → ~168 devices; alarm at ~118 |
 | 17 | Attestation verification is implementable on the host | prototype against an OpenSSL chain carrying the Android attestation OID: trusted root accepted, rogue root rejected, extension walked | **prototyped** (synthetic chain; real KeyDescription pending) |
 | 18 | Migrations 0001–0004 apply and the grant floor holds on the hosted project | applied to `raqtetzymzzqskhukgzp`; grant/RLS queries and a cross-family isolation test run against it | **verified on Supabase** (see `supabase/README.md`) |
-| 19 | Supabase grants API roles full rights on new `postgres`-owned tables | `pg_default_acl` inspection of the hosted project | **confirmed**; closed by `0004_default_privileges`, probe table now shows `NONE` |
+| 19 | Supabase grants API roles full rights on new `postgres`-owned tables | `pg_default_acl` inspection of the hosted project | **confirmed**; closed by `20261122001514_default_privileges.sql`, probe table now shows `NONE` |
+| 20 | Local and hosted migration histories agree | `supabase migration list --remote` pairs 4↔4; `db push --dry-run --remote` reports `upToDate`; catalog fingerprint `5ef048fc…` identical on both | **verified after linking** |
 
 Also verified and repaired during this pass: the backend split had dropped the `## 13.` heading and its intro paragraph from every file; the §-scan caught it, and the text was restored from git history.
 

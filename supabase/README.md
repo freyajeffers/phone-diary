@@ -22,14 +22,16 @@ The project was created after pausing `freyajeffers's Project` (`qtdxygdyvixedwc
 
 ## Migrations applied
 
-| Version | Name |
+| Version | File |
 |---|---|
-| 20261122001346 | `0001_extensions_and_roles` |
-| 20261122001357 | `0002_identity` |
-| 20261122001405 | `0003_devices` |
-| 20261122002051 | `0004_default_privileges` |
+| 20261122001346 | `20261122001346_extensions_and_roles.sql` |
+| 20261122001357 | `20261122001357_identity.sql` |
+| 20261122001405 | `20261122001405_devices.sql` |
+| 20261122001514 | `20261122001514_default_privileges.sql` |
 
-Source of truth is `supabase/migrations/` in this repository. The hosted history was applied through the Supabase MCP tool; if the CLI is adopted later, run `supabase db pull` once and reconcile the diff so the two agree.
+Files carry the version the hosted project already recorded, so `supabase migration list` pairs local and remote one-to-one and `db push --dry-run` reports `upToDate`. New migrations are created with `supabase migration new`, which produces the same convention.
+
+Source of truth is `supabase/migrations/`. The hosted history was originally applied through the MCP tool under its own timestamps; the files were then renamed to those versions, so the two histories now agree and the CLI is the normal path for new migrations.
 
 ## Verification performed on the hosted database
 
@@ -116,7 +118,13 @@ npx supabase migration list      # local history vs remote
 npx supabase db push --dry-run   # show what would change
 ```
 
-Until then, hosted migrations continue to be applied through the Supabase MCP tool, which is why the remote history and `supabase/migrations/` agree today.
+`supabase/types/database.ts` is generated from the linked project and committed, so the portal and Android client code against the real schema rather than a hand-written guess. Regenerate after any migration:
+
+```bash
+npx supabase gen types typescript --linked > supabase/types/database.ts
+```
+
+New migrations go through the CLI (`supabase migration new` → `supabase db push`). The initial four were applied through the MCP tool before linking; their files were renamed to the versions it recorded, so the histories now match exactly and `db push --dry-run --remote` reports `upToDate`.
 
 ## Known gaps
 

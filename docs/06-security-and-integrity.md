@@ -112,7 +112,7 @@ storage|r|{postgres=arwdDxtm/postgres,anon=arwdDxtm/postgres,authenticated=arwdD
 So a table added to `public` without its own `REVOKE` is writable by API roles the moment it is created, and RLS policies alone will not save it. Controls:
 
 1. **Every migration revokes** on the objects it creates — the per-object revoke is the primary control, not a formality.
-2. **`0004_default_privileges`** revokes on the `public`-scoped default, so the next table starts closed. Verified behaviourally: a probe table created afterwards reports `NONE` for `anon`/`authenticated`.
+2. **`20261122001514_default_privileges.sql`** revokes on the `public`-scoped default, so the next table starts closed. Verified behaviourally: a probe table created afterwards reports `NONE` for `anon`/`authenticated`.
 3. **`config.toml` sets `auto_expose_new_tables = false`**, which makes the local stack match and documents the intent for the hosted project.
 
 Two corrections found while testing, both worth keeping:

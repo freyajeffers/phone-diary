@@ -35,6 +35,8 @@ supabase/migrations/
 ├── 0021_immutability.sql          # guards, append-only triggers, hash chains (§17)
 ```
 
+Real filenames carry the CLI version prefix (`supabase migration new` produces `<timestamp>_<name>.sql`), so the hosted history pairs one-to-one with the repository. The `NNNN_` prefixes above are the reading order, not the on-disk names.
+
 Rules:
 
 - `0019_grants.sql` is its own file so a failed grant cannot hide inside a schema migration.
