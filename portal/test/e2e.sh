@@ -91,6 +91,19 @@ BODY=$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "csrf=$CSRF" --data-urlencod
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 grep -q "rejected this policy" <<<"$BODY" && pass "server-side validation surfaced to the parent" || bad "no validation message"
 
+echo "== an unknown device is a 404, not a crash =="
+# Previously the POST handlers dereferenced a null device and returned 500 with a
+# stack trace; a missing device must look exactly like a family you cannot see.
+UNKNOWN=00000000-0000-0000-0000-00000000dead
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" -d "kind=pause" \
+  "$BASE/f/$FAMILY/devices/$UNKNOWN/commands")
+check "command POST to an unknown device" "$CODE" "404"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode 'body={"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]}}' \
+  "$BASE/f/$FAMILY/devices/$UNKNOWN/policy")
+check "policy POST to an unknown device" "$CODE" "404"
+
 echo "== a device rejection is explained =="
 # A rejected policy means the limits are not in force, so the portal must say so
 # in words a parent can act on rather than showing a status code.

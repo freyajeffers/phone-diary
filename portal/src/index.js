@@ -311,6 +311,16 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
+// Device routes act only on a device that belongs to the family in the path.
+// RLS would reject a foreign device anyway; this makes the answer a plain 404
+// instead of an error page with a stack trace.
+// ---------------------------------------------------------------------------
+async function deviceInFamily(client, family, deviceId) {
+  const device = await getDevice(client, deviceId);
+  return device && device.family_id === family.id ? device : null;
+}
+
+// ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
 app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
@@ -318,6 +328,18 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
   const session = c.get("session");
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
+
+  if (!(await deviceInFamily(client, family, deviceId))) {
+    return html(
+      c,
+      layout({
+        title: "Not found",
+        email: session.email,
+        body: errorPage({ message: "That device is not part of this family." }),
+      }),
+      404,
+    );
+  }
 
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
     return c.redirect(`/f/${family.id}/devices/${deviceId}`, 303);
@@ -385,6 +407,18 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
   const session = c.get("session");
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
+
+  if (!(await deviceInFamily(client, family, deviceId))) {
+    return html(
+      c,
+      layout({
+        title: "Not found",
+        email: session.email,
+        body: errorPage({ message: "That device is not part of this family." }),
+      }),
+      404,
+    );
+  }
 
   const render = async (opts) => {
     const [device, policy, revision] = await Promise.all([
