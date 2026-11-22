@@ -1,0 +1,151 @@
+# Changelog
+
+Phone Diary is a self-hosted parental-controls and activity diary: an Android app on
+the child's phone, a Supabase backend, and a parent portal you run yourself. This file
+records what changed, in plain language first and with the technical detail after, so
+a parent can see what they are getting and a developer can see what moved.
+
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions
+follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+---
+
+## [0.1.0] — 2026-11-22
+
+The first complete slice: a child's phone reports what happened, a parent sees it and
+sets limits, and the phone enforces them — with the child able to ask for more time,
+and a visible block screen rather than a silent one.
+
+### In plain language
+
+- **Pairing.** You install the app, get a code from the portal, type it in. The phone
+  and the portal now trust each other, and the phone holds its own key.
+- **Limits.** Tick which apps matter and how many minutes a day each may have. The
+  phone enforces it, including across reboots, and shows a block screen when time is
+  up rather than pretending the app crashed.
+- **Asking.** The child can request more time from the block screen; the parent
+  approves or refuses in the portal. A parent can also pause an app outright for a
+  set period.
+- **The diary.** Notifications, app opens, installs and removals, screen on/off,
+  unlocks, restarts, and — if you turn it on — screen text and location. Searchable:
+  type `homework yesterday` or `in:chat tracking number`.
+- **Policies are signed.** The server hands the phone a policy with a signature; the
+  phone refuses anything it cannot verify, so a compromised backend cannot quietly
+  change a child's limits.
+- **Not a spy app.** Notification text and screen text each need the child's consent,
+  enforced on the server (text is stripped before storage if consent is absent), and
+  paused apps say so on screen.
+
+### Added
+
+**Android client**
+
+- Device pairing with per-device keys; the policy is verified with Ed25519 on the
+  device (`security/PolicyVerifier`), so the server cannot forge limits.
+- Enforcement through an Accessibility service with a visible block screen; usage is
+  seeded from the platform's own counters so a limit set at noon still counts the
+  morning.
+- Pause, resume, bonus time, time requests, and an immediate `policy_refresh`
+  command; a pause is time-boxed by the command's own expiry so a lost resume cannot
+  leave a phone paused forever.
+- Notification capture: identity, channel, category, actions, and a content hash for
+  de-duplication; text only with consent.
+- App inventory (package, label, version, system flag) plus install, update, and
+  removal events; app-open events throttled by a policy interval (10 s default).
+- Screen text with `isPassword` exclusion, per-app blocks, and a policy interval.
+- Screen on/off, unlock, boot, and `APP_FOREGROUND_ENDED` with duration, so the diary
+  explains its own silences.
+- Location samples, coarsened on the device unless exact coordinates are consented
+  to; sampling interval and usable providers come from the policy.
+- Device identity metadata (model, OS, SDK, locale, timezone, screen, ABI, app
+  version) and a Keystore-wrapped device key (StrongBox when available, TEE else).
+
+**Backend (Supabase)**
+
+- 32 migrations; RLS on every table; clients hold no write grants and never write a
+  table directly — everything goes through RPCs.
+- Append-only event chain with per-row hashes, plus offload-at-expiry so a diary is
+  not silently truncated.
+- Policy publishing: canonical bytes come from Postgres, the signature from an Edge
+  Function, and a published revision is immutable.
+- Ingest with consent enforcement, location coarsening, retention, and a validated
+  event vocabulary that every write path inherits.
+- UnifiedPush delivery with RFC 8291 encrypted payloads (no FCM, so de-Googled
+  devices work), plus `pg_cron` jobs for push flush and retention.
+- Search: full-text with prefix matching, filters (`in:`, `type:`, `channel:`,
+  `has:text`, negation, date words), trigram fuzzy matching, and semantic/hybrid
+  ranking using local embeddings (pgvector).
+- App inventory, per-app digest, activity timeline, device statistics, and a rhythm
+  summary (unlocks, screen-on, boots, longest sessions).
+- Capture intervals and pause scope are policy settings with server-side clamps.
+- Per-app capture blocks: ingestion refuses the content and retention keeps what was
+  already recorded rather than deleting it.
+
+**Parent portal (self-hosted, Hono)**
+
+- Sign-in with **magic link, Google, or a passkey — no password**; a development
+  password exists only behind `PORTAL_DEV_PASSWORD_LOGIN=1`.
+- Dashboard, device page (identity, last location, limits, pause and bonus time),
+  searchable diary, policy editor with the phone's own app list as checkboxes,
+  statistics, export with SHA-256 manifests (JSON and CSV), demo mode, and themes.
+
+### Changed
+
+- Push moved from FCM to UnifiedPush, because the target devices have no Google
+  services.
+- The policy editor's raw JSON textarea became a per-app budget editor fed by the
+  phone's inventory — no parent knows that Instagram is `com.instagram.android`.
+- Pause scope moved from a hard-coded "managed apps only" into the policy
+  (`rules.pause.scope`), with emergency calling and the launcher never pausable.
+- Every capture interval (screen text, app opens, usage reseed, sync, location) moved
+  from a constant into `rules.capture`.
+
+### Fixed
+
+- Limits were measured from when the guard first saw an app, so a child could spend
+  the morning's allowance afterwards; it now seeds from the platform's counters.
+- Re-pairing a new phone inherited the previous device's policy, bonus time, and
+  ledger, so it enforced a stranger's limits.
+- The "ask for more time" button stayed disabled after one use (`singleInstance`
+  reused the activity).
+- Blocking exempted `com.android.settings` (its `FallbackHome` declares a HOME filter)
+  while leaving the real launcher blockable, so a pause stranded the user.
+- Pause scope `all` silently degraded to `managed` because package visibility hid the
+  launcher.
+- Semantic search also required the query's literal words, so "school assignment"
+  found nothing.
+- Screen and unlock events never arrived: they are implicit broadcasts, refused to
+  manifest receivers, then refused to non-exported ones.
+
+### Security
+
+- The local development stack publishes Postgres, Studio, pgMeta, and Mailpit on
+  `0.0.0.0` with no auth on Studio; a systemd unit now keeps 54321–54329 on loopback,
+  in both `iptables` backends and in `ip6tables`.
+- The portal holds no service-role key: it acts as the signed-in user, and RLS decides.
+- Consent is enforced server-side, not by the device's claim.
+- Secrets live outside the repository (`~/.config/phone-diary/*.env`, mode 0600).
+- Key Attestation is verified on the portal host rather than in SQL; the chain
+  validation is prototyped against a synthetic chain, not a real device.
+
+### Known limitations
+
+- **Location has never been sampled end to end on the test device.** Waydroid exposes
+  no GPS and refuses mock locations, so the collector's gating and coarsening are
+  proven by unit tests, and the server's rules by pgTAP, but no real fix has made the
+  round trip.
+- Key Attestation is a prototype against a synthetic chain.
+- Capacity (~168 devices on the free tier's 500 MB) is extrapolated from a 100-device
+  load measurement.
+- Google sign-in is in Testing mode: 2 of 3 intended test users are registered, and an
+  unorganised Google Cloud project caps it at 100 users for the app's lifetime.
+- Semantic search needs the local embedding model; without it the portal falls back to
+  keywords and says so.
+
+### Verifying a release
+
+```bash
+npx supabase test db                 # 28 files, 239 assertions
+cd android && ./gradlew :app:assembleDebug :app:testDebugUnitTest
+./portal/test/e2e.sh                 # needs the stack, portal, and sign-policy running
+```

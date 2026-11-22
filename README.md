@@ -98,3 +98,8 @@ Current: 4 migrations apply cleanly, 12 pgTAP assertions pass. `tools/migrate/ru
 - `MUST`/`MUST NOT` are requirements; tables of decisions state the choice and the reason.
 - A claim is verified, assumed, or blocked — assume verified only when a section cites a source or a test.
 - Destructive actions (data wipe, key rotation, deletion) name their consequence before the command.
+
+
+## Changelog
+
+[CHANGELOG.md](CHANGELOG.md) — what changed, plain language first, technical detail after.
