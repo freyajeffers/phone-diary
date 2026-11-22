@@ -75,6 +75,84 @@ export type Database = {
           },
         ]
       }
+      archived_device_events: {
+        Row: {
+          archived_at: string
+          consent_category: string | null
+          consent_version: number | null
+          device_id: string
+          embedding: string | null
+          entry_hash: string
+          event_id: string
+          event_type: string
+          family_id: string
+          id: string
+          observed_at: string
+          payload: Json
+          policy_revision: number | null
+          prev_hash: string
+          received_at: string
+          recorded_at: string
+          retention_expires_at: string
+          schema_version: number
+          search_text: string | null
+          search_vector: unknown
+          source: string
+          status: string
+          timezone: string | null
+        }
+        Insert: {
+          archived_at?: string
+          consent_category?: string | null
+          consent_version?: number | null
+          device_id: string
+          embedding?: string | null
+          entry_hash: string
+          event_id: string
+          event_type: string
+          family_id: string
+          id?: string
+          observed_at: string
+          payload?: Json
+          policy_revision?: number | null
+          prev_hash: string
+          received_at?: string
+          recorded_at: string
+          retention_expires_at: string
+          schema_version?: number
+          search_text?: string | null
+          search_vector?: unknown
+          source?: string
+          status?: string
+          timezone?: string | null
+        }
+        Update: {
+          archived_at?: string
+          consent_category?: string | null
+          consent_version?: number | null
+          device_id?: string
+          embedding?: string | null
+          entry_hash?: string
+          event_id?: string
+          event_type?: string
+          family_id?: string
+          id?: string
+          observed_at?: string
+          payload?: Json
+          policy_revision?: number | null
+          prev_hash?: string
+          received_at?: string
+          recorded_at?: string
+          retention_expires_at?: string
+          schema_version?: number
+          search_text?: string | null
+          search_vector?: unknown
+          source?: string
+          status?: string
+          timezone?: string | null
+        }
+        Relationships: []
+      }
       audit_log: {
         Row: {
           action: string
@@ -1238,7 +1316,34 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      all_device_events: {
+        Row: {
+          archived: boolean | null
+          consent_category: string | null
+          consent_version: number | null
+          device_id: string | null
+          embedding: string | null
+          entry_hash: string | null
+          event_id: string | null
+          event_type: string | null
+          family_id: string | null
+          id: string | null
+          observed_at: string | null
+          payload: Json | null
+          policy_revision: number | null
+          prev_hash: string | null
+          received_at: string | null
+          recorded_at: string | null
+          retention_expires_at: string | null
+          schema_version: number | null
+          search_text: string | null
+          search_vector: unknown
+          source: string | null
+          status: string | null
+          timezone: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       append_audit: {
@@ -1265,6 +1370,7 @@ export type Database = {
       is_family_member: { Args: { target_family: string }; Returns: boolean }
       job_expire_commands: { Args: never; Returns: number }
       job_flush_push_v1: { Args: never; Returns: Json }
+      job_offload_expired_v1: { Args: { p_limit?: number }; Returns: Json }
       job_push_due_v1: { Args: never; Returns: Json }
       job_push_outcome_v1: {
         Args: { p_detail?: string; p_device: string; p_ok: boolean }
