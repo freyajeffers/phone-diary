@@ -85,6 +85,25 @@ export async function usageForDate(client, deviceId, date) {
   return data ?? [];
 }
 
+/**
+ * The device's latest verdict on a policy. The portal shows this because
+ * "published" and "applied" are different facts, and a rejection is the only
+ * signal a parent gets that the limit is not actually in force.
+ *
+ * @param {any} client @param {string} deviceId
+ */
+export async function latestAcknowledgement(client, deviceId) {
+  const { data, error } = await client
+    .from("policy_acknowledgements")
+    .select("revision, result, reason_code, acknowledged_at")
+    .eq("device_id", deviceId)
+    .order("acknowledged_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
 /** @param {any} client @param {string} deviceId */
 export async function recentCommands(client, deviceId) {
   const { data, error } = await client

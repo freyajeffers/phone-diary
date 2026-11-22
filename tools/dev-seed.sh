@@ -72,6 +72,46 @@ else
   echo "warning: no public key at $PEM_PATH; publishing will fail until one is registered" >&2
 fi
 
+# A demo device with usage, so the portal has something to render and
+# portal/test/e2e.sh has stable fixtures to assert against.
+docker exec -i supabase_db_phone-diary psql -U postgres -q -v ON_ERROR_STOP=1 \
+  -v family_id="$FAMILY_ID" -v user_id="$USER_ID" <<'SQL'
+insert into public.devices (id, family_id, user_id, nickname, model, platform,
+                            public_key_pem, key_fingerprint, enrollment_state,
+                            policy_state, last_seen_at, last_policy_revision)
+values ('d0d0d0d0-0000-0000-0000-0000000000d1', :'family_id', null,
+        'Freya phone', 'Pixel 7a', 'android', 'seed-key', 'fp-seed-demo',
+        'active', 'active', now() - interval '4 minutes', 1)
+on conflict (id) do nothing;
+
+insert into public.usage_buckets (family_id, device_id, local_date, package_name,
+                                  category, foreground_seconds, source, completeness)
+values
+  (:'family_id', 'd0d0d0d0-0000-0000-0000-0000000000d1', current_date,
+   'com.android.chrome', 'browser', 5400, 'usage_stats', 'complete'),
+  (:'family_id', 'd0d0d0d0-0000-0000-0000-0000000000d1', current_date,
+   'com.instagram.android', 'social', 2700, 'usage_stats', 'complete'),
+  (:'family_id', 'd0d0d0d0-0000-0000-0000-0000000000d1', current_date - 1,
+   'com.android.chrome', 'browser', 4200, 'usage_stats', 'complete')
+on conflict do nothing;
+
+insert into public.policies (family_id, device_id, current_revision, status, created_by)
+values (:'family_id', 'd0d0d0d0-0000-0000-0000-0000000000d1', 1, 'published', :'user_id')
+on conflict do nothing;
+
+insert into public.policy_revisions (policy_id, family_id, device_id, revision, body,
+                                     envelope, body_sha256, signature, signing_key_id, published_by)
+select p.id, p.family_id, p.device_id, 1,
+       '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]}}'::jsonb,
+       jsonb_build_object('policy_id', p.id, 'device_id', p.device_id, 'revision', 1,
+                          'signature', 'seed-signature-aaaaaaaaaaaaaaaa',
+                          'key_id', 'seed', 'issued_at', now()),
+       'seed', 'seed-signature-aaaaaaaaaaaaaaaa', 'seed', :'user_id'
+from public.policies p
+where p.device_id = 'd0d0d0d0-0000-0000-0000-0000000000d1'
+on conflict do nothing;
+SQL
+
 cat <<EOF
 
 seeded:

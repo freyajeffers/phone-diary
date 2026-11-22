@@ -91,6 +91,17 @@ BODY=$(curl -s -b "$JAR" -c "$JAR" --data-urlencode "csrf=$CSRF" --data-urlencod
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 grep -q "rejected this policy" <<<"$BODY" && pass "server-side validation surfaced to the parent" || bad "no validation message"
 
+echo "== a device rejection is explained =="
+# A rejected policy means the limits are not in force, so the portal must say so
+# in words a parent can act on rather than showing a status code.
+"${PSQL[@]}" "delete from public.policy_acknowledgements where device_id='$DEVICE' and revision=999;" >/dev/null
+"${PSQL[@]}" "insert into public.policy_acknowledgements (family_id, device_id, revision, result, reason_code) values ('$FAMILY','$DEVICE',999,'rejected','signature_invalid');" >/dev/null
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q "refused revision 999" <<<"$BODY" && pass "the rejection is surfaced on the device page" || bad "rejection not shown"
+grep -q "did not verify against the key" <<<"$BODY" && pass "the reason is explained in plain language" || bad "reason not explained"
+grep -q "not in force" <<<"$BODY" && pass "the consequence is stated" || bad "consequence not stated"
+"${PSQL[@]}" "delete from public.policy_acknowledgements where device_id='$DEVICE' and revision=999;" >/dev/null
+
 echo "== reports =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/reports")
 grep -q "Usage reports" <<<"$BODY" && pass "reports page renders" || bad "reports page missing"

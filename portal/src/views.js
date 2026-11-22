@@ -115,6 +115,15 @@ export function noFamilyPage({ families, email }) {
 <div class="notice">Create one from the app, or accept an invite, then reload this page.</div>`;
 }
 
+// Reason codes the device can report. The parent should never see a bare
+// identifier: "signature_invalid" tells them nothing about what to do.
+const rejectionReason = {
+  hash_mismatch: "the policy that arrived did not match its own hash",
+  signature_invalid: "the signature did not verify against the key this phone pinned",
+  key_changed: "it was signed with a different key than this phone trusts",
+  incomplete_envelope: "it arrived without a signature to check",
+};
+
 const policyLabel = {
   none: ["never synced", "warn"],
   active: ["policy active", "active"],
@@ -134,6 +143,7 @@ export function overviewPage({ devices, usage, family, email, csrf }) {
   <p class="meta">Last check-in: <time datetime="${escapeHtml(d.last_seen_at ?? "")}">${escapeHtml(relativeTime(d.last_seen_at))}</time>
   ${d.last_seen_at ? `<span title="${escapeHtml(absoluteTime(d.last_seen_at))}">·</span>` : ""}</p>
   <p class="meta">Today: ${used > 0 ? escapeHtml(duration(used)) : "no usage reported"}</p>
+  ${d.policy_state === "rejected" ? `<p class="meta"><span class="pill bad">limits not in force</span> this phone refused the last policy</p>` : ""}
 </article>`;
     })
     .join("");
@@ -144,8 +154,20 @@ export function overviewPage({ devices, usage, family, email, csrf }) {
 ${devices.length === 0 ? `<div class="notice warn">No devices yet. Open the app on the child's phone and enter a pairing code.</div>` : `<div class="cards">${cards}</div>`}`;
 }
 
-/** @param {{device: any, policy: any, revision: any, usageRows: any[], commands: any[], family: any, email: string, csrf: string, flash?: string, error?: string}} opts */
-export function devicePage({ device, policy, revision, usageRows, commands, family, email, csrf, flash = "", error = "" }) {
+function ackNotice(ack) {
+  if (!ack) return "";
+  if (ack.result === "applied") {
+    return `<p class="meta">This phone accepted revision ${ack.revision} ${escapeHtml(relativeTime(ack.acknowledged_at))}.</p>`;
+  }
+  const why = rejectionReason[ack.reason_code] ?? ack.reason_code ?? "no reason given";
+  return `<div class="notice bad">
+    <strong>This phone refused revision ${ack.revision}</strong> ${escapeHtml(relativeTime(ack.acknowledged_at))}:
+    ${escapeHtml(why)}. The limits below are not in force until that is fixed.
+  </div>`;
+}
+
+/** @param {{device: any, policy: any, revision: any, usageRows: any[], commands: any[], family: any, email: string, csrf: string, ack?: any, flash?: string, error?: string}} opts */
+export function devicePage({ device, policy, revision, usageRows, commands, family, email, csrf, ack = null, flash = "", error = "" }) {
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
 
@@ -181,6 +203,7 @@ export function devicePage({ device, policy, revision, usageRows, commands, fami
 <p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span> · last check-in ${escapeHtml(relativeTime(device.last_seen_at))}</p>
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
+${ackNotice(ack)}
 
 <h2>Limits</h2>
 <p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>

@@ -22,6 +22,7 @@ import {
 import {
   familyCommands,
   getDevice,
+  latestAcknowledgement,
   getFamily,
   getPolicy,
   latestRevision,
@@ -279,11 +280,12 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
-  const [policy, revision, usageRows, commands] = await Promise.all([
+  const [policy, revision, usageRows, commands, ack] = await Promise.all([
     getPolicy(client, device.id),
     latestRevision(client, device.id),
     usageForDate(client, device.id, todayInLocalZone()),
     recentCommands(client, device.id),
+    latestAcknowledgement(client, device.id),
   ]);
 
   return html(
@@ -298,6 +300,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         revision,
         usageRows,
         commands,
+        ack,
         family,
         email: session.email,
         csrf,
