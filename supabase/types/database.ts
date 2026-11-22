@@ -286,6 +286,8 @@ export type Database = {
           recorded_at: string
           retention_expires_at: string
           schema_version: number
+          search_text: string | null
+          search_vector: unknown
           source: string
           status: string
           timezone: string | null
@@ -307,6 +309,8 @@ export type Database = {
           recorded_at: string
           retention_expires_at: string
           schema_version?: number
+          search_text?: string | null
+          search_vector?: unknown
           source?: string
           status?: string
           timezone?: string | null
@@ -328,6 +332,8 @@ export type Database = {
           recorded_at?: string
           retention_expires_at?: string
           schema_version?: number
+          search_text?: string | null
+          search_vector?: unknown
           source?: string
           status?: string
           timezone?: string | null
@@ -497,6 +503,35 @@ export type Database = {
             columns: ["family_id"]
             isOneToOne: false
             referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      event_embeddings: {
+        Row: {
+          created_at: string
+          embedding: string
+          event_row_id: string
+          model: string
+        }
+        Insert: {
+          created_at?: string
+          embedding: string
+          event_row_id: string
+          model?: string
+        }
+        Update: {
+          created_at?: string
+          embedding?: string
+          event_row_id?: string
+          model?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "event_embeddings_event_row_id_fkey"
+            columns: ["event_row_id"]
+            isOneToOne: true
+            referencedRelation: "device_events"
             referencedColumns: ["id"]
           },
         ]
@@ -1221,6 +1256,7 @@ export type Database = {
       current_device_id: { Args: never; Returns: string }
       device_collection_gaps: { Args: { p_device: string }; Returns: Json }
       ensure_user: { Args: { p_display_name?: string }; Returns: string }
+      event_search_text: { Args: { p_payload: Json }; Returns: string }
       event_type_allowed: { Args: { p_type: string }; Returns: boolean }
       has_family_role: {
         Args: { allowed: string[]; target_family: string }
@@ -1235,6 +1271,11 @@ export type Database = {
         Returns: Json
       }
       job_retention_v1: { Args: never; Returns: Json }
+      job_set_event_embedding_v1: {
+        Args: { p_embedding: string; p_event_row_id: string }
+        Returns: boolean
+      }
+      job_unembedded_events_v1: { Args: { p_limit?: number }; Returns: Json }
       policy_category_allowed: {
         Args: { p_category: string }
         Returns: boolean
@@ -1358,6 +1399,37 @@ export type Database = {
         Args: { p_approve: boolean; p_minutes?: number; p_request: string }
         Returns: Json
       }
+      rpc_search_events_v1: {
+        Args: {
+          p_device: string
+          p_from?: string
+          p_limit?: number
+          p_offset?: number
+          p_package?: string
+          p_query?: string
+          p_to?: string
+          p_type?: string
+        }
+        Returns: Json
+      }
+      rpc_search_events_v2: {
+        Args: {
+          p_channel?: string
+          p_device: string
+          p_embedding?: string
+          p_from?: string
+          p_has_text?: boolean
+          p_limit?: number
+          p_mode?: string
+          p_negate?: string[]
+          p_offset?: number
+          p_package?: string
+          p_query?: string
+          p_to?: string
+          p_type?: string
+        }
+        Returns: Json
+      }
       rpc_set_retention_v1: {
         Args: { p_days: number; p_device: string }
         Returns: Json
@@ -1374,6 +1446,8 @@ export type Database = {
         Args: { p_body: Json; p_device: string }
         Returns: Json
       }
+      show_limit: { Args: never; Returns: number }
+      show_trgm: { Args: { "": string }; Returns: string[] }
       verify_audit_chain: { Args: { p_family: string }; Returns: Json }
       verify_device_chain: { Args: { p_device: string }; Returns: Json }
     }
