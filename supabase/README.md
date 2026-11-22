@@ -34,6 +34,8 @@ The project was created after pausing `freyajeffers's Project` (`qtdxygdyvixedwc
 | 20261122021442 | `20261122021442_commands.sql` |
 | 20261122021850 | `20261122021850_signing_keys.sql` |
 | 20261122025014 | `20261122025014_onboarding.sql` |
+| 20261122031108 | `20261122031108_push_endpoints.sql` |
+| 20261122031519 | `20261122031519_push_dispatch.sql` |
 
 Files carry the version the hosted project already recorded, so `supabase migration list` pairs local and remote one-to-one and `db push --dry-run` reports `upToDate`. New migrations are created with `supabase migration new`, which produces the same convention.
 
@@ -44,14 +46,15 @@ Source of truth is `supabase/migrations/`. The hosted history was originally app
 | Check | Result |
 |---|---|
 | Client write grants (`INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER` for `anon`, `authenticated`) | **0** |
-| Tables without RLS | **0** of 17 |
+| Tables without RLS | **0** of 18 |
 | Non-SELECT policies | **0** |
 | Table privileges held by `anon` | **0** |
 | Cross-family read isolation (user A sees family A, not B) | 1 family, 1 device visible; 0 leaks |
 | Write attempt as `authenticated` | rejected `42501: permission denied for table devices` |
 | Newly created table grants to API roles | `NONE` after 0004 |
-| RPC functions exposed | 19 — policy (validate, canonical, publish, fetch, ack), ingest (events, usage, heartbeat, sync), commands (issue, cancel, fetch, ack), signing key, onboarding (create family, create/accept invite, pairing code, enroll device) |
-| Local vs hosted schema | catalog fingerprint identical (`e03ae5d9…`) |
+| RPC functions exposed | 21 — policy (validate, canonical, publish, fetch, ack), ingest (events, usage, heartbeat, sync), commands (issue, cancel, fetch, ack), signing key, onboarding (create family, create/accept invite, pairing code, enroll device), push (register, unregister) |
+| Service-role-only functions | 2 — `job_push_due_v1`, `job_push_outcome_v1` |
+| Local vs hosted schema | catalog fingerprint identical (`97539895…`) |
 
 ## Platform finding worth remembering
 
@@ -155,7 +158,19 @@ Rotation: register the new key as active, publish with it, then retire the old r
 
 Pairing codes are 8 characters from a 32-symbol alphabet with no `I`, `O`, `0` or `1`, so they can be read aloud. `rpc_enroll_device_v1` refuses any public key that is not PEM `SubjectPublicKeyInfo` — a placeholder key would silently break policy verification later.
 
+## Push (UnifiedPush)
+
+FCM is not used. Under this project's own distribution decision there is no Google Play, so a de-Googled device has no Play Services and no push. UnifiedPush inverts the dependency: the device registers with whichever **distributor** its user installed (ntfy, NextPush, …), and the server POSTs to the endpoint that distributor issues.
+
+- `rpc_register_push_v1` / `rpc_unregister_push_v1` — the device reports where it can be reached. The endpoint may carry a distributor bearer token and WebPush keys; if it carries a token, RLS still limits the row to the owning device, so not even the parent can read it.
+- `notify-push` Edge Function — service-role only. It calls `job_push_due_v1` (endpoints whose device has a collectable command) and `job_push_outcome_v1` (record the result), so the function needs no table privileges at all.
+- Payload is content-free: `{"v":1,"t":"sync"}`. The distributor sees traffic metadata and nothing else; the device fetches commands and policy from Postgres and verifies the policy signature itself.
+- Five consecutive failures disable an endpoint. That is SQL, in `job_push_outcome_v1`, covered by pgTAP.
+
+Encryption follows RFC 8291 (`aes128gcm`) when the distributor issued WebPush keys, and is verified against the RFC's published Appendix A intermediate values — CEK, nonce, 86-octet header, and ciphertext all match. Run both function tests with `tools/test-functions.sh`; no Deno needed, since the shared modules are plain ESM that Node executes directly.
+
+Push remains an accelerator, never load-bearing: every command stays fetchable through `rpc_sync_v1`, so a missing distributor degrades latency only.
+
 ## Known gaps
 
-- `notify-fcm` is not written. Push is optional; the design defaults to polling.
 - The parent portal and the Android client are not started. This directory is the backend only.

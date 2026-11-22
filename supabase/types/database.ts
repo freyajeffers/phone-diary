@@ -840,6 +840,69 @@ export type Database = {
           },
         ]
       }
+      push_endpoints: {
+        Row: {
+          auth: string | null
+          auth_secret: string | null
+          created_at: string
+          device_id: string
+          distributor: string
+          endpoint: string
+          failure_count: number
+          family_id: string
+          last_failure_at: string | null
+          last_success_at: string | null
+          p256dh: string | null
+          status: string
+          updated_at: string
+        }
+        Insert: {
+          auth?: string | null
+          auth_secret?: string | null
+          created_at?: string
+          device_id: string
+          distributor: string
+          endpoint: string
+          failure_count?: number
+          family_id: string
+          last_failure_at?: string | null
+          last_success_at?: string | null
+          p256dh?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Update: {
+          auth?: string | null
+          auth_secret?: string | null
+          created_at?: string
+          device_id?: string
+          distributor?: string
+          endpoint?: string
+          failure_count?: number
+          family_id?: string
+          last_failure_at?: string | null
+          last_success_at?: string | null
+          p256dh?: string | null
+          status?: string
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "push_endpoints_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: true
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "push_endpoints_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       signing_keys: {
         Row: {
           algorithm: string
@@ -976,6 +1039,11 @@ export type Database = {
       }
       is_family_member: { Args: { target_family: string }; Returns: boolean }
       job_expire_commands: { Args: never; Returns: number }
+      job_push_due_v1: { Args: never; Returns: Json }
+      job_push_outcome_v1: {
+        Args: { p_detail?: string; p_device: string; p_ok: boolean }
+        Returns: Json
+      }
       require_family_role: {
         Args: { allowed: string[]; target_family: string }
         Returns: string
@@ -1041,8 +1109,19 @@ export type Database = {
         }
         Returns: Json
       }
+      rpc_register_push_v1: {
+        Args: {
+          p_auth?: string
+          p_auth_secret?: string
+          p_distributor: string
+          p_endpoint: string
+          p_p256dh?: string
+        }
+        Returns: Json
+      }
       rpc_signing_key_v1: { Args: never; Returns: Json }
       rpc_sync_v1: { Args: { p_envelope: Json }; Returns: Json }
+      rpc_unregister_push_v1: { Args: never; Returns: Json }
       rpc_validate_policy_v1: {
         Args: { p_body: Json; p_device: string }
         Returns: Json
