@@ -20,6 +20,7 @@ import com.jeffers.phonediary.data.CommandApplier
 import com.jeffers.phonediary.data.PolicyApplier
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.BonusStore
+import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.data.SyncEnvelope
 import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.data.syncAction
@@ -74,7 +75,7 @@ class SyncWorker(
 
             // Commands are collected after the policy so a grant issued in the
             // same cycle is stored before the guard next consults it.
-            val commandOutcome = runCatching { CommandApplier.apply(api, BonusStore(applicationContext)) }
+            val commandOutcome = runCatching { CommandApplier.apply(api, BonusStore(applicationContext), PauseStore(applicationContext)) }
                 .getOrDefault(null)
 
             lastResult = "${result} policy=$policyOutcome commands=$commandOutcome"

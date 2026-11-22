@@ -33,6 +33,7 @@ class AppGuardService : AccessibilityService() {
     private lateinit var ledger: UsageLedger
     private lateinit var collector: UsageCollector
     private lateinit var bonuses: BonusStore
+    private lateinit var pauses: PauseStore
 
     private var currentPackage: String? = null
     private var enteredAtMillis: Long = 0
@@ -45,6 +46,7 @@ class AppGuardService : AccessibilityService() {
         ledger = UsageLedger(applicationContext)
         collector = UsageCollector(applicationContext)
         bonuses = BonusStore(applicationContext)
+        pauses = PauseStore(applicationContext)
         Log.i(TAG, "guard connected; managed=${policy.rules().keys}")
         seedFromPlatformStats(force = true)
     }
@@ -108,6 +110,14 @@ class AppGuardService : AccessibilityService() {
     private fun enforce(pkg: String, allowWhileShowing: Boolean) {
         seedFromPlatformStats()
         val limit = policy.rules()[pkg] ?: return
+
+        // A pause outranks the budget: the app is a managed one, and a parent
+        // has said "not now" regardless of how much time is left.
+        if (pauses.isPaused()) {
+            block(pkg, budgetSeconds = 0, usedSeconds = ledger.secondsToday(pkg), paused = true)
+            return
+        }
+
         // A parent's yes adds to today's allowance; it does not subtract usage.
         val budget = limit + bonuses.bonusToday(pkg) * 60
         val used = ledger.secondsToday(pkg)
@@ -125,13 +135,14 @@ class AppGuardService : AccessibilityService() {
         block(pkg, budget, used)
     }
 
-    private fun block(pkg: String, budgetSeconds: Int, usedSeconds: Int) {
+    private fun block(pkg: String, budgetSeconds: Int, usedSeconds: Int, paused: Boolean = false) {
         Log.i(TAG, "blocking $pkg (used=${usedSeconds}s budget=${budgetSeconds}s)")
         val intent = Intent(this, BlockActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra(BlockActivity.EXTRA_PACKAGE, pkg)
             putExtra(BlockActivity.EXTRA_BUDGET_SECONDS, budgetSeconds)
             putExtra(BlockActivity.EXTRA_USED_SECONDS, usedSeconds)
+            putExtra(BlockActivity.EXTRA_PAUSED, paused)
         }
         startActivity(intent)
     }

@@ -1,6 +1,8 @@
 package com.jeffers.phonediary.data
 
 import com.jeffers.phonediary.guard.BonusStore
+import com.jeffers.phonediary.guard.PauseStore
+import java.time.Instant
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -26,7 +28,7 @@ object CommandApplier {
         data object Nothing : Outcome
     }
 
-    fun apply(api: PhoneDiaryApi, bonuses: BonusStore): Outcome {
+    fun apply(api: PhoneDiaryApi, bonuses: BonusStore, pauses: PauseStore): Outcome {
         val commands = api.fetchCommands()
         if (commands.isEmpty()) return Outcome.Nothing
 
@@ -59,6 +61,24 @@ object CommandApplier {
                     applied++
                 }
 
+                "pause" -> {
+                    // Time-boxed by the command's own expiry, so a lost resume
+                    // cannot leave a phone paused forever.
+                    val until = command["expires_at"]?.jsonPrimitive?.contentOrNull
+                        ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+                        ?: (System.currentTimeMillis() + DEFAULT_PAUSE_MILLIS)
+
+                    pauses.pauseUntil(until)
+                    api.ackCommand(id, "applied", null)
+                    applied++
+                }
+
+                "resume" -> {
+                    pauses.resume()
+                    api.ackCommand(id, "applied", null)
+                    applied++
+                }
+
                 // Not implemented yet. Reporting it is better than pretending.
                 else -> {
                     api.ackCommand(id, "rejected", "unsupported")
@@ -69,4 +89,7 @@ object CommandApplier {
 
         return if (applied > 0) Outcome.Applied(applied) else Outcome.Failed(lastError ?: "no commands applied")
     }
+
+    /** One hour, matching the default TTL used when a parent issues a pause. */
+    private const val DEFAULT_PAUSE_MILLIS = 60 * 60 * 1000L
 }

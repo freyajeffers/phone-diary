@@ -56,6 +56,7 @@ class BlockActivity : ComponentActivity() {
         val packageName = intent.getStringExtra(EXTRA_PACKAGE) ?: ""
         val budget = intent.getIntExtra(EXTRA_BUDGET_SECONDS, 0)
         val used = intent.getIntExtra(EXTRA_USED_SECONDS, 0)
+        val paused = intent.getBooleanExtra(EXTRA_PAUSED, false)
         val appLabel = labelFor(packageName)
         val enrolled = DeviceStore(this).load() != null
 
@@ -94,7 +95,11 @@ class BlockActivity : ComponentActivity() {
                         appLabel = appLabel,
                         budgetMinutes = budget / 60,
                         usedMinutes = used / 60,
-                        canAsk = enrolled,
+                        paused = paused,
+                        // Asking for more time is the wrong question during a
+                        // pause: a parent has already decided, so the screen
+                        // offers no button that cannot help.
+                        canAsk = enrolled && !paused,
                         askState = askState,
                         onAsk = {
                             if (askState == null) {
@@ -154,6 +159,7 @@ class BlockActivity : ComponentActivity() {
         const val EXTRA_PACKAGE = "package"
         const val EXTRA_BUDGET_SECONDS = "budget_seconds"
         const val EXTRA_USED_SECONDS = "used_seconds"
+        const val EXTRA_PAUSED = "paused"
     }
 }
 
@@ -162,6 +168,7 @@ private fun BlockScreen(
     appLabel: String,
     budgetMinutes: Int,
     usedMinutes: Int,
+    paused: Boolean,
     canAsk: Boolean,
     askState: String?,
     onAsk: () -> Unit,
@@ -181,10 +188,11 @@ private fun BlockScreen(
         )
 
         Text(
-            text = if (budgetMinutes > 0) {
-                "The limit for today was $budgetMinutes minutes, and you have used $usedMinutes."
-            } else {
-                "This app is not available today."
+            text = when {
+                paused -> "A parent has paused this app for now."
+                budgetMinutes > 0 ->
+                    "The limit for today was $budgetMinutes minutes, and you have used $usedMinutes."
+                else -> "This app is not available today."
             },
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
@@ -192,7 +200,11 @@ private fun BlockScreen(
         )
 
         Text(
-            text = "A parent can change this in the family portal. Emergency calls always work.",
+            text = if (paused) {
+                "It will come back when they unpause it. Emergency calls always work."
+            } else {
+                "A parent can change this in the family portal. Emergency calls always work."
+            },
             style = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 24.dp),
