@@ -24,6 +24,7 @@ import {
   getDevice,
   activityFeed,
   appDigest,
+  searchEvents,
   capturePolicy,
   deviceApps,
   latestAcknowledgement,
@@ -39,6 +40,8 @@ import {
   usageForDate,
   usageTotalsByDate,
 } from "./lib/queries.js";
+import { describeQuery, parseQuery } from "./lib/search.js";
+import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
 import { todayInLocalZone } from "./lib/format.js";
 import {
   CSS,
@@ -371,10 +374,57 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
     );
   }
 
-  const [entries, activity] = await Promise.all([
+  const [entries, activity, installed] = await Promise.all([
     notificationDigest(client, device.id),
     activityFeed(client, device.id, 100),
+    deviceApps(client, device.id),
   ]);
+
+  // The query is parsed here, not in SQL: "in:signal" needs the app list to become
+  // a package name, and "yesterday" needs the device's timezone.
+  const rawQuery = String(c.req.query("q") ?? "").trim();
+  const parsed = parseQuery(rawQuery, installed.filter((a) => !a.removed), device.timezone || "America/Los_Angeles");
+
+  let search = null;
+  if (rawQuery.length > 0) {
+    // Semantic search needs the query embedded, locally. If the model is not
+    // answering, fall back to keywords and say so — a dead embedder must not look
+    // like "nothing matched".
+    const wantsSemantic = parsed.mode === "semantic" || parsed.mode === "hybrid";
+    let embedding = null;
+    let degraded = false;
+
+    if (wantsSemantic) {
+      const vector = await embedOne(parsed.terms.join(" ") || rawQuery);
+      if (vector) embedding = toVectorLiteral(vector);
+      else degraded = true;
+    }
+
+    const mode = wantsSemantic && embedding ? parsed.mode : parsed.mode === "semantic" ? "all" : parsed.mode;
+
+    const found = await searchEvents(client, device.id, {
+      query: parsed.terms.join(" ").trim() || null,
+      package: parsed.package,
+      type: parsed.type,
+      channel: parsed.channel,
+      hasText: parsed.hasText,
+      negate: parsed.negate,
+      mode,
+      embedding,
+      from: parsed.from,
+      to: parsed.to,
+      limit: 50,
+    });
+    search = {
+      q: rawQuery,
+      results: found.results,
+      total: found.total,
+      described: describeQuery(parsed),
+      unknown: parsed.unknown,
+      mode: found.mode,
+      degraded,
+    };
+  }
 
   return html(
     c,
@@ -382,7 +432,7 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
       title: `Diary · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
-      body: diaryPage({ device, entries, activity, family, email: session.email, csrf }),
+      body: diaryPage({ device, entries, activity, search, family, email: session.email, csrf }),
     }),
   );
 });

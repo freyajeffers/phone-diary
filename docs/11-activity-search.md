@@ -263,12 +263,51 @@ the feature needs.
 
 ---
 
+## 22.13 Where embeddings run — decided
+
+Vector search was requested, and the obvious implementation is wrong for this
+product: every hosted embedding API is a third party receiving a child's
+notification text. That is a disclosure the parent did not agree to and the child
+cannot see.
+
+**Decision: embeddings run on our own host, or not at all.**
+
+| Option | Verdict |
+|---|---|
+| Cloud embedding API (OpenAI, Gemini, Voyage…) | **Rejected.** Sends diary text to a third party. |
+| Portal-hosted model (Ollama, `nomic-embed-text`, 768-dim) | **Chosen.** Text stays on the server that already holds it. |
+| On-device model (TFLite/ONNX in the APK) | **Viable later.** Strongest privacy — text never leaves the phone — but a 20 MB model, a native dependency, and re-embedding on every model change. Revisit if the server becomes untrusted. |
+
+Implementation as built:
+
+- `event_embeddings` is a separate table keyed by `device_events.id`, because the
+  diary is append-only (`APPEND_ONLY` trigger) and an embedding is derived data a
+  new model should be able to replace. Writing vectors into `device_events` would
+  have meant weakening that trigger.
+- `job_unembedded_events_v1` / `job_set_event_embedding_v1` are **service_role
+  only**. A client that could write a vector could forge ranking.
+- `tools/embed-events.mjs` runs the pass: read unembedded text, embed locally,
+  store. Safe to run on a timer; it is idempotent.
+- The portal embeds the *query* at search time and calls
+  `rpc_search_events_v2(..., p_mode => 'semantic' | 'hybrid', p_embedding => …)`.
+- If the model is down, the portal falls back to keyword search and **says so** —
+  a dead embedder must not look like "nothing matched".
+
+Semantic and hybrid are deliberately different: `semantic` ignores whether the
+query's words appear (that is the entire point), while `hybrid` requires a word
+match and uses similarity to rank. Conflating them was a real bug here — semantic
+search returned nothing whenever the words were absent — now pinned by a test.
+
+**Verified**: three seeded events embedded with the local model; keyword
+`assignment` returned nothing, and `mode:semantic` for "school assignment"
+returned the "homework is due tomorrow" message first (cosine 0.577 vs 0.460).
+
 ## 22.11 Phasing
 
 | Phase | Work | Gate |
 |---|---|---|
 | **A** | Inventory visibility fix; label-based app picker (done, unverified for count) | ≥ 20 apps reported on the test device; portal checkboxes render |
-| **B** | Search: generated tsvector, `rpc_search_events_v1`, query parser, highlighted results | pgTAP: prefix, `in:`, `type:`, `yesterday`; 10k-row query under 100 ms |
+| **B** | Search: generated tsvector, filters, fuzzy, semantic/hybrid via local embeddings, parser, highlighted results | **done** — 10k rows: 30.7 ms, GIN index scan; 22 search assertions incl. the semantic regression |
 | **C** | Retention settings, per-app blocks, ingest-side enforcement and discard counts | Blocked app's content is absent from `device_events`, not just hidden |
 | **D** | Statistics, export with manifest hash, demo mode, theme | Export verifies; demo writes nothing |
 | **E** | Screen text — **only after** §22.2 is decided | Not scheduled |
@@ -285,5 +324,7 @@ them changes the request path of an existing feature.
    the floor, or should the default be lower and the maximum 90?
 3. **Blocked-app transparency.** Does the child see the block list? I would say yes —
    a blocked app is a rule about them, not a secret.
-4. **Export custody.** Parent-only, or should the child be able to export their own
-   diary? The latter is a stronger privacy position and cheap to build.
+4. ~~**Export custody.**~~ **Decided: both.** A parent can export the family's
+   diary and a child can export their own. The child's copy is the stronger privacy
+   position and it is the same query with a different authorisation check.
+5. ~~**Where embeddings run.**~~ **Decided: locally on the portal host** (§22.13).

@@ -210,6 +210,32 @@ export async function capturePolicy(client, deviceId) {
   return { retention_days: data?.retention_days ?? 7, blocked: data?.blocked ?? [] };
 }
 
+/** Full-text search over one device's diary. */
+/** @param {any} client @param {string} deviceId @param {Record<string, any>} params */
+export async function searchEvents(client, deviceId, params) {
+  const { data, error } = await client.rpc("rpc_search_events_v2", {
+    p_device: deviceId,
+    p_query: params.query ?? null,
+    p_package: params.package ?? null,
+    p_type: params.type ?? null,
+    p_from: params.from ? params.from.toISOString() : null,
+    p_to: params.to ? params.to.toISOString() : null,
+    p_limit: params.limit ?? 50,
+    p_offset: params.offset ?? 0,
+    p_negate: params.negate ?? [],
+    p_channel: params.channel ?? null,
+    p_has_text: params.hasText ?? null,
+    p_mode: params.mode ?? "all",
+    p_embedding: params.embedding ?? null,
+  });
+  if (error) throw new Error(error.message);
+  return {
+    results: Array.isArray(data?.results) ? data.results : [],
+    total: Number(data?.total ?? 0),
+    mode: data?.mode ?? params.mode ?? "all",
+  };
+}
+
 /** Everything a parent can read as a timeline. */
 /** @param {any} client @param {string} deviceId @param {number} limit */
 export async function activityFeed(client, deviceId, limit = 100) {

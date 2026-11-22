@@ -221,6 +221,38 @@ grep -q "channel_id" <<<"$BODY" && pass "channel is listed" || bad "channel miss
 grep -q "content_hash" <<<"$BODY" && pass "the dedupe hash is visible" || bad "hash missing"
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type in ('NOTIFICATION_POSTED','LOCATION_SAMPLE');" >/dev/null
 
+echo "== search finds what the diary recorded =="
+"${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type in ('NOTIFICATION_POSTED','APP_FOREGROUND_STARTED');" >/dev/null
+"${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '2 hours', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"package_name\":\"com.example.chat\",\"label\":\"Chat\",\"title\":\"Mum\",\"text\":\"homework is due tomorrow\"}', now() + interval '72 hours');" >/dev/null
+"${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values ('$FAMILY','$DEVICE',gen_random_uuid(),'APP_FOREGROUND_STARTED', now() - interval '1 hour', now(), 'usage', '{\"package_name\":\"com.example.chat\",\"label\":\"Chat\"}', now() + interval '72 hours');" >/dev/null
+
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary")
+grep -q "What happened" <<<"$BODY" && pass "the diary shows a timeline" || bad "timeline missing"
+grep -q ">opened<" <<<"$BODY" && pass "an app open appears in the timeline" || bad "app open missing from timeline"
+
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=homework")
+grep -q "<mark>homework</mark>" <<<"$BODY" && pass "search highlights the hit" || bad "search highlight missing"
+grep -q "1 match" <<<"$BODY" && pass "search reports how many matched" || bad "match count missing"
+
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=homew")
+grep -q "<mark>homework</mark>" <<<"$BODY" && pass "a prefix finds the word" || bad "prefix search failed"
+
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=type%3Anotification")
+grep -q "1 match" <<<"$BODY" && pass "type: narrows to notifications" || bad "type filter failed"
+
+# in: resolves against the device's inventory, so the test needs the app to be in it.
+"${PSQL[@]}" "insert into public.device_apps (device_id, package_name, label, version_name, is_system) values ('$DEVICE','com.example.chat','Chat','1.0',false) on conflict (device_id, package_name) do update set removed_at = null, label = excluded.label;" >/dev/null
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=in%3Achat")
+# A filter on its own carries no search terms, so there is nothing to highlight;
+# what matters is that it resolved the label and narrowed the result set.
+grep -q "2 matches" <<<"$BODY" && pass "in: resolves an app label to its package" || bad "in: filter failed"
+
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=homework+notfoundword")
+grep -q "No matches" <<<"$BODY" && pass "two words are both required" || bad "AND semantics wrong"
+"${PSQL[@]}" "delete from public.device_apps where device_id='$DEVICE' and package_name='com.example.chat';" >/dev/null
+
+"${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type in ('NOTIFICATION_POSTED','APP_FOREGROUND_STARTED');" >/dev/null
+
 echo "== reports =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/reports")
 grep -q "Usage reports" <<<"$BODY" && pass "reports page renders" || bad "reports page missing"

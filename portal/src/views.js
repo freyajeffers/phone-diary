@@ -605,6 +605,69 @@ export function reportsPage({ family, devices, totals, dates, email, csrf }) {
  * fact from "Mum said: dinner at 7".
  */
 /** @param {{device: any, entries: any[], family: any, email: string, csrf: string}} opts */
+/**
+ * The snippet comes back from Postgres with <mark> around the hit. Everything else
+ * in it is device-supplied text, so it is escaped first and only the marks are
+ * put back — a notification title is not allowed to inject markup into a page
+ * that shows a child's messages.
+ */
+function highlight(snippet) {
+  if (!snippet) return "";
+  return escapeHtml(snippet).replaceAll("&lt;mark&gt;", "<mark>").replaceAll("&lt;/mark&gt;", "</mark>");
+}
+
+function searchSection({
+  q = "",
+  results = [],
+  total = 0,
+  described = "",
+  unknown = [],
+  mode = "all",
+  degraded = false,
+}) {
+  const rows = results
+    .map((r) => {
+      const when = `<time datetime="${escapeHtml(r.observed_at ?? "")}">${escapeHtml(relativeTime(r.observed_at))}</time>`;
+      const who = escapeHtml(r.label || r.package || r.event_type || "");
+      const body = r.snippet ? highlight(r.snippet) : escapeHtml(r.title || "");
+      return `<li>${when} · <strong>${who}</strong><div class="meta">${body}</div></li>`;
+    })
+    .join("");
+
+  const degradedNote = degraded
+    ? `<div class="notice warn">Semantic search is unavailable right now — the local embedding model did not answer, so these are keyword results.</div>`
+    : "";
+  const modeNote = mode === "semantic"
+    ? `<p class="meta">Ranked by meaning, using the local model on this server. Text never leaves the host.</p>`
+    : mode === "hybrid"
+      ? `<p class="meta">Ranked by meaning and words together.</p>`
+      : "";
+
+  const summary = q
+    ? `<p class="meta">${total === 0
+        ? "No matches."
+        : `${total} match${total === 1 ? "" : "es"}${total > results.length ? `, showing the first ${results.length}` : ""}${described ? ` · ${escapeHtml(described)}` : ""}`}</p>`
+    : "";
+
+  const unknownNote = unknown.length
+    ? `<div class="notice warn">Not an app on this phone: ${escapeHtml(unknown.join(", "))}. Try a label from the policy page.</div>`
+    : "";
+
+  return `<h2>Search</h2>
+<form method="get" action="/f/${"__FAMILY__"}/devices/${"__DEVICE__"}/diary" class="row" style="gap:.5rem;align-items:flex-end">
+  <label style="flex:1">
+    <span class="meta">Words, or <code>in:signal</code>, <code>type:notification</code>, <code>yesterday</code>, <code>-word</code>, <code>channel:messages</code>, <code>mode:semantic</code></span>
+    <input name="q" value="${escapeHtml(q)}" placeholder="tracking number yesterday" style="width:100%">
+  </label>
+  <button type="submit">Search</button>
+</form>
+${unknownNote}
+${degradedNote}
+${modeNote}
+${summary}
+${rows ? `<ul class="timeline">${rows}</ul>` : ""}`;
+}
+
 const activityLabels = {
   SCREEN_TEXT: "screen text",
   APP_FOREGROUND_STARTED: "opened",
@@ -623,30 +686,38 @@ function activityTimeline(activity) {
     .map((e) => {
       const what = activityLabels[e.event_type] ?? e.event_type;
       const app = e.label || e.package || e.title || "—";
-      const quote =
-        e.event_type === "SCREEN_TEXT" && e.text
-          ? `<blockquote>${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
-          : "";
       return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
-        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${quote}</li>`;
+        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span></li>`;
     })
     .join("");
 
   return `<ul class="timeline">${rows}</ul>`;
 }
 
-export function diaryPage({ device, entries, family, email, csrf, activity = [] }) {
+export function diaryPage({
+  device,
+  entries,
+  family,
+  email,
+  csrf,
+  activity = [],
+  search = null,
+}) {
   if (!entries || entries.length === 0) {
     return `
 <h1>Diary · ${escapeHtml(device.nickname)}</h1>
 <h2>What happened</h2>
 ${activityTimeline(activity)}
+${search ? searchSection({ ...search }).replace("__FAMILY__", family.id).replace("__DEVICE__", device.id) : ""}
 <p class="lede">Nothing recorded yet.</p>
 <div class="notice">Notifications appear here once the policy requires them and this
 phone has been granted notification access.</div>`;
   }
 
   const timeline = `<h2>What happened</h2>${activityTimeline(activity)}`;
+  const searchHtml = search
+    ? searchSection({ ...search }).replace("__FAMILY__", family.id).replace("__DEVICE__", device.id)
+    : "";
 
   const rows = entries
     .map((entry) => {
@@ -685,6 +756,8 @@ phone has been granted notification access.</div>`;
 
   return `
 <h1>Diary · ${escapeHtml(device.nickname)}</h1>
+${timeline}
+${searchHtml}
 <p class="lede">One entry per notification, showing the latest content and how many times it changed.</p>
 <div class="cards">${rows}</div>`;
 }

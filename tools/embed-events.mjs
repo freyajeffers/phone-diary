@@ -1,0 +1,76 @@
+#!/usr/bin/env node
+/**
+ * Embed diary events with the local model.
+ *
+ * Usage:
+ *   SUPABASE_SERVICE_ROLE_KEY=... node tools/embed-events.mjs [--limit 200]
+ *
+ * Why service_role: writing a vector is back-office work. Letting a client write
+ * one would make ranking forgeable, so the RPCs are granted to service_role only.
+ *
+ * Text never leaves this host: the model is Ollama on 127.0.0.1.
+ */
+
+const SUPABASE_URL = process.env.PD_SUPABASE_URL ?? "http://127.0.0.1:54321";
+const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+const EMBED_URL = (process.env.PD_EMBED_URL ?? "http://127.0.0.1:11434").replace(/\/$/, "");
+const EMBED_MODEL = process.env.PD_EMBED_MODEL ?? "nomic-embed-text";
+const BATCH = Number(process.argv.includes("--limit") ? process.argv[process.argv.indexOf("--limit") + 1] : 200);
+
+if (!SERVICE_KEY) {
+  console.error("SUPABASE_SERVICE_ROLE_KEY is required");
+  process.exit(2);
+}
+
+async function rpc(name, args) {
+  const response = await fetch(`${SUPABASE_URL}/rest/v1/rpc/${name}`, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      apikey: SERVICE_KEY,
+      authorization: `Bearer ${SERVICE_KEY}`,
+    },
+    body: JSON.stringify(args),
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(`${name}: ${response.status} ${text.slice(0, 200)}`);
+  return text.length ? JSON.parse(text) : null;
+}
+
+async function embed(input) {
+  const response = await fetch(`${EMBED_URL}/api/embed`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ model: EMBED_MODEL, input }),
+  });
+  if (!response.ok) throw new Error(`embed: ${response.status}`);
+  const payload = await response.json();
+  return payload.embeddings;
+}
+
+const pending = await rpc("job_unembedded_events_v1", { p_limit: BATCH });
+if (!Array.isArray(pending) || pending.length === 0) {
+  console.log("nothing to embed");
+  process.exit(0);
+}
+
+console.log(`embedding ${pending.length} event(s) with ${EMBED_MODEL}`);
+
+const vectors = await embed(pending.map((row) => row.search_text));
+if (!vectors || vectors.length !== pending.length) {
+  console.error("the model returned a different number of vectors than inputs");
+  process.exit(1);
+}
+
+let written = 0;
+for (let i = 0; i < pending.length; i += 1) {
+  const row = pending[i];
+  const literal = `[${vectors[i].map((v) => Number(v).toFixed(8)).join(",")}]`;
+  const ok = await rpc("job_set_event_embedding_v1", {
+    p_event_row_id: row.event_row_id,
+    p_embedding: literal,
+  });
+  if (ok) written += 1;
+}
+
+console.log(`embedded ${written}/${pending.length}`);
