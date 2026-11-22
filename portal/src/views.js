@@ -844,7 +844,10 @@ function activityTimeline(activity) {
   const rows = activity
     .map((e) => {
       const what = activityLabels[e.event_type] ?? e.event_type;
-      const app = e.label || e.package || e.title || "—";
+      const app = e.label || e.package || e.title || (e.event_type?.startsWith("SCREEN") || e.event_type === "UNLOCK" || e.event_type === "LOCK" || e.event_type === "BOOT" ? "Phone" : "—");
+      const length = Number(e.duration_seconds) > 0
+        ? ` · ${Math.round(Number(e.duration_seconds) / 60)} min`
+        : "";
       // Screen text is captured only with the child's consent, capped at 2 KB,
       // and never includes a password field. Showing it verbatim is the point:
       // the parent sees exactly what was recorded, not a summary of it.

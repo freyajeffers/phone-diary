@@ -51,6 +51,7 @@ create policy event_embeddings_parent_read on public.event_embeddings
     where e.id = event_embeddings.event_row_id
       and public.is_family_member(d.family_id)));
 
+grant select on public.event_embeddings to authenticated;
 revoke insert, update, delete on public.event_embeddings from public, anon, authenticated;
 
 -- ---------------------------------------------------------------------------

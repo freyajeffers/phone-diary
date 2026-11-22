@@ -145,9 +145,14 @@ select extensions.throws_ok(
 
 reset role;
 
+-- Scoped to this fixture: the job is global, so a lived-in database legitimately
+-- has other rows waiting. Counting them all would make this test depend on
+-- whatever else ran on the machine.
 select extensions.is(
-  jsonb_array_length(public.job_unembedded_events_v1(50)),
-  1,
+  (select count(*)
+   from jsonb_array_elements(public.job_unembedded_events_v1(200)) e
+   where e ->> 'device_id' = 'dddddddd-0000-0000-0000-0000000000c1'),
+  1::bigint,
   'the embedding pass is told exactly which events still need a vector');
 
 select * from extensions.finish();

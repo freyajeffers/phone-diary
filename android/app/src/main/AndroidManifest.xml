@@ -4,6 +4,8 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- For the BOOT event only: it is what explains a diary's gap after a restart. -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- AppOps-gated: the user grants this in Settings, which is the consent
          boundary for reading app usage. Declaring it does not grant it. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -94,6 +96,20 @@
                 <action android:name="android.intent.action.PACKAGE_REMOVED" />
                 <action android:name="android.intent.action.PACKAGE_REPLACED" />
                 <data android:scheme="package" />
+            </intent-filter>
+        </receiver>
+
+        <!-- BOOT_COMPLETED only. Screen and unlock are implicit broadcasts, and a
+             manifest receiver does not get them while the app is in the background
+             — logcat says "Background execution not allowed" and the events simply
+             never arrive. They are registered at runtime by the guard service
+             instead, which is running whenever capture is possible at all. -->
+        <receiver
+            android:name=".apps.ScreenStateReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
 

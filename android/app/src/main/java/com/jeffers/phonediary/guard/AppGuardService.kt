@@ -52,10 +52,15 @@ class AppGuardService : AccessibilityService() {
 
     private val events by lazy { com.jeffers.phonediary.notifications.EventStore(applicationContext) }
 
+
     private val capturePolicy by lazy { com.jeffers.phonediary.apps.CapturePolicy(applicationContext) }
 
     /** Launcher, system UI, keyboards, and this app: never paused, never budgeted. */
     private var exemptPackages: Set<String> = emptySet()
+
+    private val screenReceiver = com.jeffers.phonediary.apps.ScreenStateReceiver()
+
+    private var screenReceiverRegistered = false
 
     /**
      * Whether a home app could be identified at all. If it could not, `scope: all`
@@ -72,6 +77,7 @@ class AppGuardService : AccessibilityService() {
         bonuses = BonusStore(applicationContext)
         pauses = PauseStore(applicationContext)
         exemptPackages = resolveExemptPackages()
+        registerScreenReceiver()
         Log.i(
             TAG,
             "guard connected; managed=${policy.rules().keys} homeResolved=$homeResolved exempt=$exemptPackages",
@@ -113,6 +119,9 @@ class AppGuardService : AccessibilityService() {
      * counts opens, not window changes.
      */
     private fun recordForeground(packageName: String) {
+        // An app open is a usage event: without a usage requirement there is
+        // nothing to record. Not recorded-and-counted — simply not collected.
+        if ("usage" !in policy.requiredCategories()) return
         if (capturePolicy.isBlocked(packageName)) return
 
         val now = System.currentTimeMillis()
@@ -333,6 +342,28 @@ class AppGuardService : AccessibilityService() {
         val pkg = currentPackage ?: return
         val elapsed = ((SystemClock.elapsedRealtime() - enteredAtMillis) / 1000).toInt()
         ledger.addSeconds(pkg, elapsed)
+
+        // Two seconds is the floor: shorter than that is a window transition, not
+        // a session, and a parent reading "3 seconds" learns nothing.
+        if (elapsed >= 2 && "usage" in policy.requiredCategories()) {
+            runCatching {
+                val now = System.currentTimeMillis()
+                val stamp = java.time.Instant.ofEpochMilli(now).toString()
+                events.append(
+                    com.jeffers.phonediary.data.DeviceEvent(
+                        eventId = java.util.UUID.randomUUID().toString(),
+                        eventType = "APP_FOREGROUND_ENDED",
+                        observedAt = stamp,
+                        recordedAt = stamp,
+                        payload = buildJsonObject {
+                            put("package_name", pkg)
+                            put("label", labelFor(pkg))
+                            put("duration_seconds", elapsed)
+                        },
+                    ),
+                )
+            }
+        }
         currentPackage = pkg
         enteredAtMillis = SystemClock.elapsedRealtime()
     }
@@ -389,6 +420,32 @@ class AppGuardService : AccessibilityService() {
     }
 
     override fun onInterrupt() = Unit
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(screenReceiver) }
+        super.onDestroy()
+    }
+
+    /**
+     * Screen, lock, and unlock are implicit broadcasts: Android blocks them for
+     * manifest receivers while the app is in the background ("Background execution
+     * not allowed"), so they are registered here, while the service is alive.
+     * BOOT_COMPLETED stays in the manifest because it is exempt and arrives when
+     * nothing of ours is running.
+     */
+    private fun registerScreenReceiver() {
+        if (screenReceiverRegistered) return
+        val filter = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        val result = runCatching {
+            registerReceiver(screenReceiver, filter)
+            screenReceiverRegistered = true
+        }
+        Log.i(TAG, "screen receiver registered=${result.isSuccess} ${result.exceptionOrNull() ?: ""}")
+    }
 
     companion object {
         private const val TAG = "PD_GUARD"
