@@ -124,6 +124,87 @@ export type Database = {
           },
         ]
       }
+      device_events: {
+        Row: {
+          consent_category: string | null
+          consent_version: number | null
+          device_id: string
+          entry_hash: string
+          event_id: string
+          event_type: string
+          family_id: string
+          id: string
+          observed_at: string
+          payload: Json
+          policy_revision: number | null
+          prev_hash: string
+          received_at: string
+          recorded_at: string
+          retention_expires_at: string
+          schema_version: number
+          source: string
+          status: string
+          timezone: string | null
+        }
+        Insert: {
+          consent_category?: string | null
+          consent_version?: number | null
+          device_id: string
+          entry_hash: string
+          event_id: string
+          event_type: string
+          family_id: string
+          id?: string
+          observed_at: string
+          payload?: Json
+          policy_revision?: number | null
+          prev_hash: string
+          received_at?: string
+          recorded_at: string
+          retention_expires_at: string
+          schema_version?: number
+          source?: string
+          status?: string
+          timezone?: string | null
+        }
+        Update: {
+          consent_category?: string | null
+          consent_version?: number | null
+          device_id?: string
+          entry_hash?: string
+          event_id?: string
+          event_type?: string
+          family_id?: string
+          id?: string
+          observed_at?: string
+          payload?: Json
+          policy_revision?: number | null
+          prev_hash?: string
+          received_at?: string
+          recorded_at?: string
+          retention_expires_at?: string
+          schema_version?: number
+          source?: string
+          status?: string
+          timezone?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "device_events_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "device_events_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       devices: {
         Row: {
           app_version: string | null
@@ -692,6 +773,63 @@ export type Database = {
           },
         ]
       }
+      usage_buckets: {
+        Row: {
+          category: string | null
+          completeness: string
+          device_id: string
+          family_id: string
+          foreground_seconds: number
+          id: string
+          last_sync_at: string
+          local_date: string
+          package_name: string
+          source: string
+          timezone: string
+        }
+        Insert: {
+          category?: string | null
+          completeness?: string
+          device_id: string
+          family_id: string
+          foreground_seconds: number
+          id?: string
+          last_sync_at?: string
+          local_date: string
+          package_name: string
+          source?: string
+          timezone?: string
+        }
+        Update: {
+          category?: string | null
+          completeness?: string
+          device_id?: string
+          family_id?: string
+          foreground_seconds?: number
+          id?: string
+          last_sync_at?: string
+          local_date?: string
+          package_name?: string
+          source?: string
+          timezone?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "usage_buckets_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "usage_buckets_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       users: {
         Row: {
           created_at: string
@@ -752,6 +890,9 @@ export type Database = {
         Returns: Json
       }
       rpc_fetch_policy_v1: { Args: never; Returns: Json }
+      rpc_heartbeat_v1: { Args: { p_state?: Json }; Returns: Json }
+      rpc_ingest_events_v1: { Args: { p_batch: Json }; Returns: Json }
+      rpc_ingest_usage_v1: { Args: { p_batch: Json }; Returns: Json }
       rpc_policy_canonical_v1: {
         Args: { p_body: Json; p_device: string }
         Returns: Json
@@ -766,11 +907,13 @@ export type Database = {
         }
         Returns: Json
       }
+      rpc_sync_v1: { Args: { p_envelope: Json }; Returns: Json }
       rpc_validate_policy_v1: {
         Args: { p_body: Json; p_device: string }
         Returns: Json
       }
       verify_audit_chain: { Args: { p_family: string }; Returns: Json }
+      verify_device_chain: { Args: { p_device: string }; Returns: Json }
     }
     Enums: {
       [_ in never]: never
