@@ -4,6 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.jeffers.phonediary.data.DeviceEvent
+import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.notifications.EventStore
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -35,6 +36,12 @@ class AppEventReceiver : BroadcastReceiver() {
         }
 
         val packageName = intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: return
+
+        // Nothing is generated that the policy does not ask for. An install event
+        // is usage: if the policy does not require usage, this is not collected at
+        // all — not collected-then-discarded, which would leave a count behind for
+        // data nobody asked for.
+        if ("usage" !in PolicyStore(context).requiredCategories()) return
 
         // A blocked app's installs and removals are not recorded either. The block
         // is about that app, not only about its messages.

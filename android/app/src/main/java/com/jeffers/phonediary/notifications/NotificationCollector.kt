@@ -51,13 +51,17 @@ class NotificationCollector : NotificationListenerService() {
 
         // Before anything is read, including the title: a family that blocked this
         // app does not get its text leaving the phone to be dropped on the server.
+        // Nothing is generated that the policy does not ask for: the requirement
+        // check below decides whether this notification is collected at all.
+        val requiredCategoriesNow = PolicyStore(applicationContext).requiredCategories()
+        if ("notifications" !in requiredCategoriesNow && "notification_text" !in requiredCategoriesNow) return
+
         if (capturePolicy.isBlocked(pkg)) return
 
         // The policy decides whether notifications are collected at all; the
         // consent record decides whether the text is. Two separate yeses, in the
         // order that keeps a family's silence meaningful.
-        val required = PolicyStore(applicationContext).requiredCategories()
-        if ("notifications" !in required && "notification_text" !in required) return
+        val required = requiredCategoriesNow
 
         val includeText = ConsentStore(applicationContext).notificationTextEnabled() &&
             ("notification_text" in required)
