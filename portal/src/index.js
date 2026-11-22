@@ -23,6 +23,7 @@ import {
   familyCommands,
   getDevice,
   latestAcknowledgement,
+  notificationDigest,
   pendingTimeRequests,
   getFamily,
   getPolicy,
@@ -37,6 +38,7 @@ import { todayInLocalZone } from "./lib/format.js";
 import {
   CSS,
   devicePage,
+  diaryPage,
   errorPage,
   layout,
   noFamilyPage,
@@ -137,7 +139,21 @@ app.get("/health", async (c) => {
     headers: { apikey: config.anonKey },
   }).catch(() => null);
   const ok = res?.ok ?? false;
-  return c.json({ status: ok ? "ok" : "degraded", supabase: res?.status ?? 0 }, ok ? 200 : 503);
+
+  // Version, commit, and uptime are here because "healthy" is not the only
+  // question anyone asks of a deployed portal — the next one is always "which
+  // build, and how long has it been up?".
+  return c.json(
+    {
+      status: ok ? "ok" : "degraded",
+      version: config.version,
+      commit: config.commit,
+      started_at: config.startedAt.toISOString(),
+      uptime_seconds: Math.round(process.uptime()),
+      supabase: res?.status ?? 0,
+    },
+    ok ? 200 : 503,
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -324,6 +340,37 @@ async function deviceInFamily(client, family, deviceId) {
   const device = await getDevice(client, deviceId);
   return device && device.family_id === family.id ? device : null;
 }
+
+// ---------------------------------------------------------------------------
+// Diary: what was recorded
+// ---------------------------------------------------------------------------
+app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const csrf = ensureCsrf(c);
+
+  const device = await deviceInFamily(client, family, c.req.param("deviceId"));
+  if (!device) {
+    return html(
+      c,
+      layout({ title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
+      404,
+    );
+  }
+
+  const entries = await notificationDigest(client, device.id);
+
+  return html(
+    c,
+    layout({
+      title: `Diary · ${device.nickname}`,
+      email: session.email,
+      familyId: family.id,
+      body: diaryPage({ device, entries, family, email: session.email, csrf }),
+    }),
+  );
+});
 
 // ---------------------------------------------------------------------------
 // Commands

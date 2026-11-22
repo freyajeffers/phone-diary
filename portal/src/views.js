@@ -254,7 +254,8 @@ ${timeRequestSection(timeRequests, device, family, csrf)}
 
 <h2>Limits</h2>
 <p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
-<p><a href="/f/${family.id}/devices/${device.id}/policy">Edit policy</a></p>
+<p><a href="/f/${family.id}/devices/${device.id}/policy">Edit policy</a> ·
+<a href="/f/${family.id}/devices/${device.id}/diary">Diary</a></p>
 
 <h2>Pause and bonus time</h2>
 <form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
@@ -409,6 +410,55 @@ export function reportsPage({ family, devices, totals, dates, email, csrf }) {
   <thead><tr><th>Device</th>${dates.map((d) => `<th>${escapeHtml(d.slice(5))}</th>`).join("")}</tr></thead>
   <tbody>${rows || `<tr><td colspan="${dates.length + 1}" class="meta">No devices yet.</td></tr>`}</tbody>
 </table>`;
+}
+
+/**
+ * The diary: what was recorded, grouped so a conversation reads as one entry
+ * rather than one row per message.
+ *
+ * The metadata shown is the metadata captured — channel, category, group, and
+ * update count — because "Nintendo sent 3 notifications at 20:14" is a different
+ * fact from "Mum said: dinner at 7".
+ */
+/** @param {{device: any, entries: any[], family: any, email: string, csrf: string}} opts */
+export function diaryPage({ device, entries, family, email, csrf }) {
+  if (!entries || entries.length === 0) {
+    return `
+<h1>Diary · ${escapeHtml(device.nickname)}</h1>
+<p class="lede">Nothing recorded yet.</p>
+<div class="notice">Notifications appear here once the policy requires them and this
+phone has been granted notification access.</div>`;
+  }
+
+  const rows = entries
+    .map((entry) => {
+      const latest = entry.latest ?? {};
+      const title = latest.title ? escapeHtml(latest.title) : escapeHtml(entry.package ?? "");
+      const body = latest.text ?? latest.big_text ?? null;
+      const meta = [
+        entry.package,
+        entry.group_key ? `group ${entry.group_key}` : null,
+        entry.category,
+        latest.channel_id,
+        entry.updates > 1 ? `${entry.updates} updates` : null,
+      ]
+        .filter(Boolean)
+        .map((part) => escapeHtml(String(part)))
+        .join(" · ");
+
+      return `<article class="card">
+  <h3>${title}</h3>
+  ${body ? `<p>${escapeHtml(body)}</p>` : `<p class="meta">No text recorded (consent not granted).</p>`}
+  <p class="meta">${meta}</p>
+  <p class="meta"><time datetime="${escapeHtml(entry.latest_at ?? "")}">${escapeHtml(relativeTime(entry.latest_at))}</time></p>
+</article>`;
+    })
+    .join("");
+
+  return `
+<h1>Diary · ${escapeHtml(device.nickname)}</h1>
+<p class="lede">One entry per notification, showing the latest content and how many times it changed.</p>
+<div class="cards">${rows}</div>`;
 }
 
 /** @param {{message?: string}} opts */

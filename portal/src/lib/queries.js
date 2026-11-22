@@ -163,6 +163,21 @@ export async function usageTotalsByDate(client, deviceId, dates) {
   return totals;
 }
 
+/**
+ * Notifications grouped by conversation: one entry per notification with its
+ * latest content and how many times it changed.
+ *
+ * @param {any} client @param {string} deviceId @param {number} limit
+ */
+export async function notificationDigest(client, deviceId, limit = 100) {
+  const { data, error } = await client.rpc("rpc_notification_digest_v1", {
+    p_device: deviceId,
+    p_limit: limit,
+  });
+  if (error) throw new Error(error.message);
+  return Array.isArray(data) ? data : [];
+}
+
 /** @param {any} client @param {string} familyId */
 export async function memberCount(client, familyId) {
   const { count, error } = await client

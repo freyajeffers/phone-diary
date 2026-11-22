@@ -5,6 +5,9 @@ import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.SyncJson
 import com.jeffers.phonediary.data.SyncLimits
 import kotlinx.serialization.builtins.ListSerializer
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 
 /**
@@ -36,6 +39,35 @@ class EventStore(context: Context) {
         write(existing)
     }
 
+    /**
+     * Appends, or replaces a queued event carrying the same notification key.
+     *
+     * Without this, one chat conversation produces an event per message and the
+     * upload becomes a flood of near-identical rows. Identification is the
+     * platform's notification key; [contentHash] decides whether the update is
+     * actually different, so an app re-posting an unchanged notification is not
+     * recorded twice.
+     */
+    fun appendOrReplace(notificationKey: String, event: DeviceEvent) {
+        val existing = peekAll().toMutableList()
+        val index = existing.indexOfFirst { it.notificationKey() == notificationKey }
+
+        if (index >= 0) {
+            val previousHash = existing[index].contentHash()
+            val newHash = event.contentHash()
+            if (previousHash != null && previousHash == newHash) return // nothing changed
+            existing[index] = event
+            write(existing)
+            return
+        }
+
+        existing.add(event)
+        while (existing.size > SyncLimits.MAX_EVENTS) {
+            existing.removeAt(0)
+        }
+        write(existing)
+    }
+
     fun peek(max: Int = SyncLimits.MAX_EVENTS): List<DeviceEvent> = peekAll().take(max)
 
     /**
@@ -54,6 +86,14 @@ class EventStore(context: Context) {
     fun clear() {
         file.delete()
     }
+
+    private fun DeviceEvent.payloadObject(): JsonObject? = payload as? JsonObject
+
+    private fun DeviceEvent.notificationKey(): String? =
+        payloadObject()?.get("notification_key")?.jsonPrimitive?.contentOrNull
+
+    private fun DeviceEvent.contentHash(): String? =
+        payloadObject()?.get("content_hash")?.jsonPrimitive?.contentOrNull
 
     private fun peekAll(): List<DeviceEvent> = runCatching {
         if (!file.exists()) emptyList()

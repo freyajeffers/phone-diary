@@ -177,6 +177,20 @@ BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "Asks waiting for an answer" <<<"$BODY" && bad "answered request still listed" || pass "the answered request leaves the queue"
 "${PSQL[@]}" "delete from public.time_requests where device_id='$DEVICE';" >/dev/null
 
+echo "== the diary groups a conversation =="
+"${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='NOTIFICATION_POSTED';" >/dev/null
+"${PSQL[@]}" "insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, consent_category, payload, retention_expires_at) values
+ ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '30 minutes', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"notification_key\":\"e2e-k1\",\"group_key\":\"chat\",\"category\":\"msg\",\"title\":\"Mum\",\"text\":\"first\"}', now() + interval '72 hours'),
+ ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '20 minutes', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"notification_key\":\"e2e-k1\",\"group_key\":\"chat\",\"category\":\"msg\",\"title\":\"Mum\",\"text\":\"second\"}', now() + interval '72 hours'),
+ ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '10 minutes', now(), 'notification_text', '{\"package\":\"com.example.chat\",\"notification_key\":\"e2e-k1\",\"group_key\":\"chat\",\"category\":\"msg\",\"title\":\"Mum\",\"text\":\"third\"}', now() + interval '72 hours'),
+ ('$FAMILY','$DEVICE',gen_random_uuid(),'NOTIFICATION_POSTED', now() - interval '5 minutes', now(), 'notifications', '{\"package\":\"com.example.mail\",\"notification_key\":\"e2e-k2\",\"category\":\"email\"}', now() + interval '72 hours');" >/dev/null
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary")
+grep -q "third" <<<"$BODY" && pass "the diary shows the newest content" || bad "newest content missing"
+grep -q "3 updates" <<<"$BODY" && pass "the update count is shown" || bad "update count missing"
+grep -q "first" <<<"$BODY" && bad "an older update leaked into the digest" || pass "older updates are collapsed away"
+grep -q "No text recorded" <<<"$BODY" && pass "an event without consent says so plainly" || bad "missing consent note"
+"${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='NOTIFICATION_POSTED';" >/dev/null
+
 echo "== reports =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/reports")
 grep -q "Usage reports" <<<"$BODY" && pass "reports page renders" || bad "reports page missing"

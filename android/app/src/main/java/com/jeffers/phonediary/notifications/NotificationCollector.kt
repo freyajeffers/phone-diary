@@ -8,23 +8,30 @@ import android.util.Log
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.SyncJson
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import java.security.MessageDigest
 import java.time.Instant
 import java.util.UUID
 
 /**
- * Records that an app posted a notification, and — only with explicit consent —
- * what it said.
+ * Records notifications with their identifying metadata, and the text only when
+ * the child has consented.
  *
- * Notification text is the most invasive thing this product can collect: it is
- * other people's words landing on a child's phone. So the default is app and
- * timestamp, and the text is opt-in per device, recorded as a consent row the
- * server enforces independently.
+ * De-duplication is by `notification_key`, the platform's own identity for a
+ * notification: a messaging app updates one notification many times as messages
+ * arrive, and recording each update as a separate event would turn a
+ * conversation into a flood. An update replaces the queued copy of the same
+ * notification if it has not been uploaded yet; after upload it becomes a new
+ * event carrying the same key, so the portal can group and show the latest.
  *
- * What is deliberately never captured: our own notifications, ongoing/foreground
- * service notifications (they are state, not messages), and anything from the
- * system UI.
+ * Group summaries are skipped because they carry no content of their own — the
+ * notifications they summarise are recorded individually.
+ *
+ * Never captured: our own notifications, ongoing/foreground-service
+ * notifications (state, not messages), group summaries, and system UI.
  */
 class NotificationCollector : NotificationListenerService() {
 
@@ -34,8 +41,6 @@ class NotificationCollector : NotificationListenerService() {
 
         if (pkg == applicationContext.packageName) return
         if (pkg == SYSTEM_UI) return
-        // Ongoing notifications are things like "music playing" or "charging":
-        // persistent state rather than something a person was told.
         if (sbn.isOngoing) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
@@ -47,22 +52,50 @@ class NotificationCollector : NotificationListenerService() {
 
         val includeText = ConsentStore(applicationContext).notificationTextEnabled() &&
             ("notification_text" in required)
+
         val extras = notification.extras
+        fun text(key: String): String? =
+            extras.getCharSequence(key)?.toString()?.takeIf { it.isNotBlank() }
+
+        val notificationKey = sbn.key ?: "${pkg}:${sbn.id}"
 
         val payload = buildJsonObject {
+            // Identity and shape — captured regardless of text consent, because
+            // these are what let the portal group and order without reading
+            // anything the child said.
             put("package", pkg)
+            put("notification_key", notificationKey)
+            put("group_key", sbn.groupKey ?: notification.group)
+            put("id", sbn.id)
+            put("tag", sbn.tag)
             put("posted_at_ms", sbn.postTime)
+            put("when_ms", notification.`when`)
+            put("category", notification.category)
+            put("channel_id", notification.channelId)
+            put("priority", notification.priority)
+            put("visibility", notification.visibility)
+            put("number", notification.number)
+            put("is_ongoing", sbn.isOngoing)
+            put("is_clearable", sbn.isClearable)
+            put("actions", notification.actions?.size ?: 0)
+
             if (includeText) {
-                (extras.getCharSequence(Notification.EXTRA_TITLE))?.let { put("title", it.toString()) }
-                (extras.getCharSequence(Notification.EXTRA_TEXT))?.let { put("text", it.toString()) }
-                // The category is what the server checks against the consent
-                // record; without consent the same event is filed as
-                // "notifications" and carries no text at all.
+                text(Notification.EXTRA_TITLE)?.let { put("title", it) }
+                text(Notification.EXTRA_TEXT)?.let { put("text", it) }
+                text(Notification.EXTRA_BIG_TEXT)?.let { put("big_text", it) }
+                text(Notification.EXTRA_SUB_TEXT)?.let { put("sub_text", it) }
                 put("consent_category", "notification_text")
             } else {
                 put("consent_category", "notifications")
             }
         }
+
+        // A short content hash makes "did this actually change?" answerable, so
+        // an unchanged re-post does not churn the record.
+        val hash = MessageDigest.getInstance("SHA-256")
+            .digest(payload.toString().toByteArray())
+            .joinToString("") { "%02x".format(it) }
+            .take(16)
 
         val event = DeviceEvent(
             eventId = UUID.randomUUID().toString(),
@@ -70,13 +103,16 @@ class NotificationCollector : NotificationListenerService() {
             observedAt = Instant.ofEpochMilli(sbn.postTime).toString(),
             source = "notification_listener",
             consentCategory = if (includeText) "notification_text" else "notifications",
-            payload = SyncJson.parseToJsonElement(payload.toString()).let {
-                it as kotlinx.serialization.json.JsonObject
-            },
+            payload = SyncJson.parseToJsonElement(
+                buildJsonObject {
+                    payload.forEach { (k, v) -> put(k, v) }
+                    put("content_hash", hash)
+                }.toString(),
+            ) as JsonObject,
         )
 
-        EventStore(applicationContext).append(event)
-        Log.i(TAG, "recorded notification from $pkg (text=$includeText)")
+        EventStore(applicationContext).appendOrReplace(notificationKey, event)
+        Log.i(TAG, "recorded $pkg key=$notificationKey text=$includeText hash=$hash")
     }
 
     companion object {
