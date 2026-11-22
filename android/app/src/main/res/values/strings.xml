@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Phone Diary</string>
+    <string name="accessibility_service_label">Phone Diary time limits</string>
+    <string name="accessibility_service_description">Lets Phone Diary close an app when its daily time limit is reached. It can see which app is open, but cannot read what is on the screen.</string>
+</resources>

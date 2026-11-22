@@ -50,6 +50,25 @@ class PolicyStore(context: Context) {
     }
 
     /**
+     * Package -> daily budget in seconds. Parsed, never substring-matched: a
+     * package name appearing elsewhere in the document must not look like a rule.
+     * A rule without a budget is treated as unlimited rather than as zero, so a
+     * malformed policy cannot silently lock a child out of everything.
+     */
+    fun rules(): Map<String, Int> = runCatching {
+        val stored = load() ?: return emptyMap()
+        val apps = Json.parseToJsonElement(stored.body).jsonObject["rules"]
+            ?.jsonObject?.get("apps")?.jsonArray ?: return emptyMap()
+        apps.mapNotNull { entry ->
+            val obj = entry as? JsonObject ?: return@mapNotNull null
+            val pkg = obj["package"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val budget = obj["daily_budget_seconds"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                ?: Int.MAX_VALUE
+            pkg to budget
+        }.toMap()
+    }.getOrDefault(emptyMap())
+
+    /**
      * Packages with a rule, parsed rather than substring-matched: a package name
      * appearing anywhere in the document (a comment, an exception) must not
      * count as managed.

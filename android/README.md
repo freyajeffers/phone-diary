@@ -36,7 +36,7 @@ pairing fails with duplicate Kotlin extension registration without them.
 | Sync worker | done — WorkManager periodic (15 min) plus immediate on pairing |
 | Policy application | done — verifies Ed25519 on-device, pins the key, acknowledges applied/rejected |
 | Usage collection | done — `UsageStatsManager`, gated on the `PACKAGE_USAGE_STATS` appop |
-| Accessibility-service blocking | **not built** |
+| Accessibility-service blocking | done — foreground detection, local ledger, block screen |
 | Notification listener | **not built** |
 | Local state | done — `device.json` in `noBackupFilesDir`; **Keystore wrapping still pending** |
 
