@@ -23,6 +23,13 @@ data class CapturePolicy(
     val appOpenSeconds: Long,
     val usageReseedSeconds: Long,
     val syncMinutes: Long,
+    val locationSeconds: Long,
+    /**
+     * Only providers the platform may be asked for. Empty never happens: the parser
+     * substitutes the two every phone has, because a policy with a typo should not
+     * turn location off silently.
+     */
+    val locationProviders: List<String>,
 ) {
     companion object {
 
@@ -30,12 +37,19 @@ data class CapturePolicy(
         const val DEFAULT_APP_OPEN_SECONDS = 10L
         const val DEFAULT_USAGE_RESEED_SECONDS = 600L
         const val DEFAULT_SYNC_MINUTES = 15L
+        const val DEFAULT_LOCATION_SECONDS = 900L
+
+        val DEFAULT_LOCATION_PROVIDERS = listOf("gps", "network")
+
+        /** What the platform can actually expose; `fused` is Play-Services-only. */
+        val KNOWN_PROVIDERS = setOf("gps", "network", "passive", "fused")
 
         private val ranges = mapOf(
             "screen_text_seconds" to (5L to 600L),
             "app_open_seconds" to (1L to 3600L),
             "usage_reseed_seconds" to (60L to 3600L),
             "sync_minutes" to (15L to 240L),
+            "location_seconds" to (60L to 86400L),
         )
 
         val DEFAULT = CapturePolicy(
@@ -43,6 +57,8 @@ data class CapturePolicy(
             appOpenSeconds = DEFAULT_APP_OPEN_SECONDS,
             usageReseedSeconds = DEFAULT_USAGE_RESEED_SECONDS,
             syncMinutes = DEFAULT_SYNC_MINUTES,
+            locationSeconds = DEFAULT_LOCATION_SECONDS,
+            locationProviders = DEFAULT_LOCATION_PROVIDERS,
         )
 
         /**
@@ -59,6 +75,30 @@ data class CapturePolicy(
                     ?.jsonObject
             }.getOrNull() ?: return DEFAULT
 
+            /**
+             * Order is preserved so "gps first" is a real preference; unknown names
+             * are dropped rather than trusted, and an empty result falls back to
+             * the defaults instead of recording nothing.
+             */
+            fun readProviders(node: kotlinx.serialization.json.JsonObject): List<String> {
+                val raw = runCatching {
+                    node["location_providers"]?.let { element ->
+                        if (element is kotlinx.serialization.json.JsonArray) {
+                            element.mapNotNull { it.jsonPrimitive.contentOrNull }
+                        } else {
+                            listOfNotNull(element.jsonPrimitive.contentOrNull)
+                        }
+                    }
+                }.getOrNull().orEmpty()
+
+                val cleaned = raw
+                    .map { it.trim().lowercase() }
+                    .filter { it.isNotEmpty() && it in KNOWN_PROVIDERS }
+                    .distinct()
+
+                return cleaned.ifEmpty { DEFAULT_LOCATION_PROVIDERS }
+            }
+
             fun read(key: String, fallback: Long): Long {
                 val value = runCatching {
                     capture[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
@@ -72,6 +112,8 @@ data class CapturePolicy(
                 appOpenSeconds = read("app_open_seconds", DEFAULT_APP_OPEN_SECONDS),
                 usageReseedSeconds = read("usage_reseed_seconds", DEFAULT_USAGE_RESEED_SECONDS),
                 syncMinutes = read("sync_minutes", DEFAULT_SYNC_MINUTES),
+                locationSeconds = read("location_seconds", DEFAULT_LOCATION_SECONDS),
+                locationProviders = readProviders(capture),
             )
         }
     }

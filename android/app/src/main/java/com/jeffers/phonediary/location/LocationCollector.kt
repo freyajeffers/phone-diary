@@ -91,7 +91,10 @@ class LocationCollector(private val context: Context) {
      * The freshest last-known fix across the available providers, or null when
      * nothing has a position (a phone with location off, or a bare emulator).
      */
-    fun currentSample(precise: Boolean): LocationSample? {
+    fun currentSample(
+        precise: Boolean,
+        providers: List<String> = listOf("gps", "network"),
+    ): LocationSample? {
         if (!hasPermission()) {
             Log.i(TAG, "location required but not permitted; skipping")
             return null
@@ -99,7 +102,15 @@ class LocationCollector(private val context: Context) {
 
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
 
-        val best = manager.allProviders
+        // Only the requested providers, and only those this phone actually has: a
+        // policy that says "fused" on a de-Googled device must still record, not
+        // fail. The intersection is logged so a parent can see what was used.
+        val usable = providers.filter { it in manager.allProviders }
+        val candidateProviders = usable.ifEmpty { manager.allProviders }
+
+        Log.i(TAG, "sampling providers=${candidateProviders} policy=$providers")
+
+        val best = candidateProviders
             .mapNotNull { provider ->
                 runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
             }
@@ -125,5 +136,21 @@ class LocationCollector(private val context: Context) {
 
     companion object {
         private const val TAG = "PD_LOCATION"
+
+        /**
+         * Whether a sample is due, against wall clock rather than the number of
+         * syncs. Pure, so the arithmetic that decides how often a child is located
+         * is testable without a device: an off-by-one here is the difference
+         * between 96 points a day and 96,000.
+         */
+        fun isDue(lastSampleMillis: Long, nowMillis: Long, intervalSeconds: Long): Boolean {
+            if (intervalSeconds <= 0) return true
+            if (lastSampleMillis <= 0) return true
+            // A stamp in the future means the clock moved backwards. Treat it as due:
+            // otherwise a time-zone or NTP jump would silently stop collection until
+            // the clock caught up, and the diary would show a gap nobody could explain.
+            if (lastSampleMillis > nowMillis) return true
+            return nowMillis - lastSampleMillis >= intervalSeconds * 1000L
+        }
     }
 }

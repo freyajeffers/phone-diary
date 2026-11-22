@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.sync
 
 import android.content.Context
+import android.util.Log
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -131,13 +132,37 @@ class SyncWorker(
         // One position sample per cycle, and only when the policy requires it.
         // A sample rather than a track: enough to answer "did they get there",
         // without building a movement history nobody asked for.
-        val required = PolicyStore(applicationContext).requiredCategories()
+        val policyStore = PolicyStore(applicationContext)
+        val required = policyStore.requiredCategories()
         if ("location" in required || "location_precise" in required) {
+            val capture = policyStore.capture()
             val precise = "location_precise" in required &&
                 ConsentStore(applicationContext).locationPreciseEnabled()
 
-            val sample = LocationCollector(applicationContext).currentSample(precise)
+            // The interval is the policy's, not the sync cadence: a parent who wants
+            // a fix every five minutes should not have to quintuple every other
+            // upload to get it. Checked against wall clock rather than the cycle
+            // count, so a sync that runs early does not take an extra sample.
+            val samplePrefs = applicationContext.getSharedPreferences("location", 0)
+            val lastSampleAt = samplePrefs.getLong("last_sample_ms", 0L)
+            val nowMillis = System.currentTimeMillis()
+            val due = LocationCollector.isDue(lastSampleAt, nowMillis, capture.locationSeconds)
+
+            if (!due) {
+                Log.i(
+                    "PD_LOCATION",
+                    "not due: ${(nowMillis - lastSampleAt) / 1000}s of ${capture.locationSeconds}s",
+                )
+            }
+
+            val sample = if (due) {
+                LocationCollector(applicationContext).currentSample(precise, capture.locationProviders)
+            } else {
+                null
+            }
+
             if (sample != null) {
+                samplePrefs.edit().putLong("last_sample_ms", nowMillis).apply()
                 pendingEvents.add(
                     DeviceEvent(
                         eventId = UUID.randomUUID().toString(),

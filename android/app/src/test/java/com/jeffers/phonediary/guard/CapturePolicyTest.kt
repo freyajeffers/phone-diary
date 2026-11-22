@@ -14,6 +14,8 @@ class CapturePolicyTest {
         assertEquals(10L, defaults.appOpenSeconds)
         assertEquals(600L, defaults.usageReseedSeconds)
         assertEquals(15L, defaults.syncMinutes)
+        assertEquals(900L, defaults.locationSeconds)
+        assertEquals(listOf("gps", "network"), defaults.locationProviders)
     }
 
     @Test
@@ -50,5 +52,33 @@ class CapturePolicyTest {
         val policy = CapturePolicy.fromPolicyBody(body("""{"screen_text_seconds":"often","app_open_seconds":3}"""))
         assertEquals(10L, policy.screenTextSeconds)
         assertEquals(3L, policy.appOpenSeconds)
+    }
+
+    @Test
+    fun `location interval and providers come from the policy`() {
+        val policy = CapturePolicy.fromPolicyBody(
+            body("""{"location_seconds":300,"location_providers":["network","gps"]}"""),
+        )
+        assertEquals(300L, policy.locationSeconds)
+        // Order is kept: "network first" is a real preference on a phone with weak GPS.
+        assertEquals(listOf("network", "gps"), policy.locationProviders)
+    }
+
+    @Test
+    fun `the location interval is clamped like every other interval`() {
+        assertEquals(60L, CapturePolicy.fromPolicyBody(body("""{"location_seconds":1}""")).locationSeconds)
+        assertEquals(86400L, CapturePolicy.fromPolicyBody(body("""{"location_seconds":999999}""")).locationSeconds)
+    }
+
+    @Test
+    fun `an unknown provider is dropped, and none left means the defaults`() {
+        val mixed = CapturePolicy.fromPolicyBody(
+            body("""{"location_providers":["gps","teleport"]}"""),
+        )
+        assertEquals(listOf("gps"), mixed.locationProviders)
+
+        // A policy naming only nonsense must not switch location off by accident.
+        val nonsense = CapturePolicy.fromPolicyBody(body("""{"location_providers":["teleport"]}"""))
+        assertEquals(CapturePolicy.DEFAULT_LOCATION_PROVIDERS, nonsense.locationProviders)
     }
 }
