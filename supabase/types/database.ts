@@ -39,6 +39,42 @@ export type Database = {
   }
   public: {
     Tables: {
+      app_capture_blocks: {
+        Row: {
+          blocked_by: string | null
+          created_at: string
+          device_id: string
+          package_name: string
+        }
+        Insert: {
+          blocked_by?: string | null
+          created_at?: string
+          device_id: string
+          package_name: string
+        }
+        Update: {
+          blocked_by?: string | null
+          created_at?: string
+          device_id?: string
+          package_name?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "app_capture_blocks_blocked_by_fkey"
+            columns: ["blocked_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "app_capture_blocks_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       audit_log: {
         Row: {
           action: string
@@ -947,6 +983,42 @@ export type Database = {
           },
         ]
       }
+      retention_settings: {
+        Row: {
+          default_days: number
+          device_id: string
+          updated_at: string
+          updated_by: string | null
+        }
+        Insert: {
+          default_days?: number
+          device_id: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Update: {
+          default_days?: number
+          device_id?: string
+          updated_at?: string
+          updated_by?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "retention_settings_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: true
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "retention_settings_updated_by_fkey"
+            columns: ["updated_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       signing_keys: {
         Row: {
           algorithm: string
@@ -1193,7 +1265,12 @@ export type Database = {
         Args: { p_days?: number; p_device: string }
         Returns: Json
       }
+      rpc_block_app_v1: {
+        Args: { p_device: string; p_package: string }
+        Returns: Json
+      }
       rpc_cancel_command_v1: { Args: { p_command: string }; Returns: Json }
+      rpc_capture_policy_v1: { Args: { p_device: string }; Returns: Json }
       rpc_create_family_v1: { Args: { p_name: string }; Returns: Json }
       rpc_create_invite_v1: {
         Args: {
@@ -1233,6 +1310,7 @@ export type Database = {
         Returns: Json
       }
       rpc_latest_location_v1: { Args: { p_device: string }; Returns: Json }
+      rpc_my_capture_policy_v1: { Args: never; Returns: Json }
       rpc_notification_digest_v1: {
         Args: { p_device: string; p_limit?: number }
         Returns: Json
@@ -1280,8 +1358,16 @@ export type Database = {
         Args: { p_approve: boolean; p_minutes?: number; p_request: string }
         Returns: Json
       }
+      rpc_set_retention_v1: {
+        Args: { p_days: number; p_device: string }
+        Returns: Json
+      }
       rpc_signing_key_v1: { Args: never; Returns: Json }
       rpc_sync_v1: { Args: { p_envelope: Json }; Returns: Json }
+      rpc_unblock_app_v1: {
+        Args: { p_device: string; p_package: string }
+        Returns: Json
+      }
       rpc_unregister_push_v1: { Args: never; Returns: Json }
       rpc_update_device_info_v1: { Args: { p_info: Json }; Returns: Json }
       rpc_validate_policy_v1: {
