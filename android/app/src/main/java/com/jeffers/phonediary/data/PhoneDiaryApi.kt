@@ -3,6 +3,7 @@ package com.jeffers.phonediary.data
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -129,6 +130,41 @@ class PhoneDiaryApi(
     }
 
     fun fetchPolicy(): JsonObject = rpc("rpc_fetch_policy_v1", buildJsonObject { })
+
+    /** Commands queued for this device: pauses, resumes, granted bonus time. */
+    fun fetchCommands(): List<JsonObject> {
+        val response = request(
+            "POST",
+            "/rest/v1/rpc/rpc_fetch_commands_v1",
+            "{}",
+            requireSessionToken(),
+        )
+        return runCatching {
+            Json.parseToJsonElement(response).jsonArray.mapNotNull { it as? JsonObject }
+        }.getOrDefault(emptyList())
+    }
+
+    fun ackCommand(commandId: String, state: String, rejectionCode: String? = null): JsonObject = rpc(
+        "rpc_ack_command_v1",
+        buildJsonObject {
+            put("p_command", commandId)
+            put("p_state", state)
+            if (rejectionCode != null) put("p_rejection_code", rejectionCode)
+        },
+    )
+
+    /**
+     * Asks the family for more time on one app. The block screen is the only
+     * caller: a child who is told to ask a parent needs something to press.
+     */
+    fun requestTime(packageName: String, minutes: Int, note: String? = null): JsonObject = rpc(
+        "rpc_request_time_v1",
+        buildJsonObject {
+            put("p_package", packageName)
+            put("p_minutes", minutes)
+            if (note != null) put("p_note", note)
+        },
+    )
 
     /**
      * Reports the device's verdict on a revision: `applied` or `rejected`.

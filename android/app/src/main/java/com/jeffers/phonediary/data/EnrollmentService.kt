@@ -2,6 +2,8 @@ package com.jeffers.phonediary.data
 
 import android.content.Context
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.guard.BonusStore
+import com.jeffers.phonediary.guard.UsageLedger
 import com.jeffers.phonediary.security.DeviceKeys
 import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.Ed25519
@@ -53,6 +55,16 @@ object EnrollmentService {
         )
 
         DeviceStore(context).save(enrollment)
+
+        // Pairing binds this phone to a (possibly different) account, so any
+        // policy, granted bonus, or usage ledger left from a previous
+        // enrollment belongs to someone else. Leaving them would make the new
+        // device trust an old policy — and refuse its own revision 1 as "not
+        // newer than revision 6".
+        PolicyStore(context).clear()
+        BonusStore(context).clear()
+        UsageLedger(context).clear()
+
         enrollment
     }
 

@@ -14,10 +14,21 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.PhoneDiaryApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The block screen.
@@ -30,7 +41,14 @@ import androidx.compose.ui.unit.dp
  * The limits shown come from the verified policy on this device, so what the
  * screen claims is what the device actually enforced.
  */
+/** Small enough that a parent says yes without thinking twice. */
+private const val REQUEST_MINUTES = 15
+
 class BlockActivity : ComponentActivity() {
+
+    // Activity-scoped so the request coroutine can update it from outside the
+    // composable that renders it.
+    private var askState by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -39,6 +57,35 @@ class BlockActivity : ComponentActivity() {
         val budget = intent.getIntExtra(EXTRA_BUDGET_SECONDS, 0)
         val used = intent.getIntExtra(EXTRA_USED_SECONDS, 0)
         val appLabel = labelFor(packageName)
+        val enrolled = DeviceStore(this).load() != null
+
+        // The child's side of the bargain: the screen says to ask a parent, so it
+        // has to offer a way to ask. Deliberately not a free-time button — the
+        // request is a question, and a person answers it.
+        fun askForMore() {
+            lifecycleScope.launch {
+                val result = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val store = DeviceStore(applicationContext)
+                        val enrollment = store.load() ?: error("not paired")
+                        val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                        api.restoreSession(enrollment.toSession())
+                        api.requestTime(packageName, REQUEST_MINUTES, note = null)
+                    }
+                }
+                askState = result.fold(
+                    onSuccess = { "Asked. A parent will see it on their phone." },
+                    onFailure = { error ->
+                        val message = error.message ?: "Could not send the request."
+                        if (message.contains("CONFLICT_STATE") || message.contains("already")) {
+                            "Already asked. A parent will see it."
+                        } else {
+                            "Could not ask: $message"
+                        }
+                    },
+                )
+            }
+        }
 
         setContent {
             MaterialTheme {
@@ -47,11 +94,31 @@ class BlockActivity : ComponentActivity() {
                         appLabel = appLabel,
                         budgetMinutes = budget / 60,
                         usedMinutes = used / 60,
+                        canAsk = enrolled,
+                        askState = askState,
+                        onAsk = {
+                            if (askState == null) {
+                                askState = "Asking…"
+                                askForMore()
+                            }
+                        },
                         onClose = ::goHome,
                     )
                 }
             }
         }
+    }
+
+    /**
+     * The activity is singleInstance with CLEAR_TOP, so a second block reuses
+     * this instance instead of creating one. Without resetting the ask state the
+     * button would stay disabled forever after the first ask, and the child
+     * could never ask again even if the parent had said no.
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        askState = null
     }
 
     override fun onResume() {
@@ -95,6 +162,9 @@ private fun BlockScreen(
     appLabel: String,
     budgetMinutes: Int,
     usedMinutes: Int,
+    canAsk: Boolean,
+    askState: String?,
+    onAsk: () -> Unit,
     onClose: () -> Unit,
 ) {
     Column(
@@ -128,9 +198,27 @@ private fun BlockScreen(
             modifier = Modifier.padding(top = 24.dp),
         )
 
+        if (canAsk) {
+            Button(
+                onClick = onAsk,
+                enabled = askState == null,
+                modifier = Modifier.padding(top = 32.dp),
+            ) {
+                Text("Ask for $REQUEST_MINUTES more minutes")
+            }
+            if (askState != null) {
+                Text(
+                    text = askState,
+                    style = MaterialTheme.typography.bodySmall,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
+        }
+
         Button(
             onClick = onClose,
-            modifier = Modifier.padding(top = 32.dp),
+            modifier = Modifier.padding(top = if (canAsk) 16.dp else 32.dp),
         ) {
             Text("Close")
         }

@@ -16,8 +16,10 @@ import com.jeffers.phonediary.data.ApiException
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Heartbeat
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.CommandApplier
 import com.jeffers.phonediary.data.PolicyApplier
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.data.SyncEnvelope
 import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.data.syncAction
@@ -70,7 +72,12 @@ class SyncWorker(
             val policyOutcome = runCatching { PolicyApplier.apply(api, PolicyStore(applicationContext)) }
                 .getOrDefault(null)
 
-            lastResult = "${result} policy=$policyOutcome"
+            // Commands are collected after the policy so a grant issued in the
+            // same cycle is stored before the guard next consults it.
+            val commandOutcome = runCatching { CommandApplier.apply(api, BonusStore(applicationContext)) }
+                .getOrDefault(null)
+
+            lastResult = "${result} policy=$policyOutcome commands=$commandOutcome"
             Result.success()
         } catch (e: ApiException) {
             val action = e.error.syncAction()

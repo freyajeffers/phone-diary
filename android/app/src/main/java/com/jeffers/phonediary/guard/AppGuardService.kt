@@ -32,6 +32,7 @@ class AppGuardService : AccessibilityService() {
     private lateinit var policy: PolicyStore
     private lateinit var ledger: UsageLedger
     private lateinit var collector: UsageCollector
+    private lateinit var bonuses: BonusStore
 
     private var currentPackage: String? = null
     private var enteredAtMillis: Long = 0
@@ -43,6 +44,7 @@ class AppGuardService : AccessibilityService() {
         policy = PolicyStore(applicationContext)
         ledger = UsageLedger(applicationContext)
         collector = UsageCollector(applicationContext)
+        bonuses = BonusStore(applicationContext)
         Log.i(TAG, "guard connected; managed=${policy.rules().keys}")
         seedFromPlatformStats(force = true)
     }
@@ -105,7 +107,9 @@ class AppGuardService : AccessibilityService() {
 
     private fun enforce(pkg: String, allowWhileShowing: Boolean) {
         seedFromPlatformStats()
-        val budget = policy.rules()[pkg] ?: return
+        val limit = policy.rules()[pkg] ?: return
+        // A parent's yes adds to today's allowance; it does not subtract usage.
+        val budget = limit + bonuses.bonusToday(pkg) * 60
         val used = ledger.secondsToday(pkg)
         if (used < budget) return
 

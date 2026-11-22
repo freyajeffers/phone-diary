@@ -1,0 +1,72 @@
+package com.jeffers.phonediary.data
+
+import com.jeffers.phonediary.guard.BonusStore
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+/**
+ * Collects and applies the commands the family has queued for this device.
+ *
+ * Every command is acknowledged explicitly — applied or rejected — because the
+ * server treats "delivered" as "seen", not "done". A parent who grants bonus
+ * time should be able to see that the phone acted on it, rather than guessing
+ * from a usage chart.
+ *
+ * The only command kind handled here is `bonus_time`; anything else is rejected
+ * with `unsupported` rather than silently dropped, so an unimplemented command
+ * shows up as a refusal instead of a mystery.
+ */
+object CommandApplier {
+
+    sealed interface Outcome {
+        data class Applied(val commands: Int) : Outcome
+        data class Failed(val reason: String) : Outcome
+        data object Nothing : Outcome
+    }
+
+    fun apply(api: PhoneDiaryApi, bonuses: BonusStore): Outcome {
+        val commands = api.fetchCommands()
+        if (commands.isEmpty()) return Outcome.Nothing
+
+        var applied = 0
+        var lastError: String? = null
+
+        for (command in commands) {
+            val id = command["command_id"]?.jsonPrimitive?.contentOrNull
+            val kind = command["kind"]?.jsonPrimitive?.contentOrNull
+
+            if (id == null || kind == null) {
+                lastError = "malformed command"
+                continue
+            }
+
+            when (kind) {
+                "bonus_time" -> {
+                    val payload = command["payload"] as? JsonObject
+                    val packageName = payload?.get("package")?.jsonPrimitive?.contentOrNull
+                    val minutes = payload?.get("minutes")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+
+                    if (packageName == null || minutes == null || minutes <= 0) {
+                        api.ackCommand(id, "rejected", "malformed_payload")
+                        lastError = "bonus_time without package or minutes"
+                        continue
+                    }
+
+                    bonuses.addGrant(packageName, minutes)
+                    api.ackCommand(id, "applied", null)
+                    applied++
+                }
+
+                // Not implemented yet. Reporting it is better than pretending.
+                else -> {
+                    api.ackCommand(id, "rejected", "unsupported")
+                    lastError = "unsupported command: $kind"
+                }
+            }
+        }
+
+        return if (applied > 0) Outcome.Applied(applied) else Outcome.Failed(lastError ?: "no commands applied")
+    }
+}
