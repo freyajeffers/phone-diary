@@ -85,6 +85,18 @@ class PolicyStore(context: Context) {
     }.getOrDefault(emptySet())
 
     /**
+     * What a pause covers, as the policy states it: "managed" (only apps with a
+     * rule) or "all" (everything except the emergency allowlist).
+     */
+    fun pauseScope(): String = runCatching {
+        val stored = load() ?: return com.jeffers.phonediary.guard.PauseScope.MANAGED
+        Json.parseToJsonElement(stored.body).jsonObject["rules"]
+            ?.jsonObject?.get("pause")?.jsonObject?.get("scope")
+            ?.jsonPrimitive?.contentOrNull
+            ?: com.jeffers.phonediary.guard.PauseScope.MANAGED
+    }.getOrDefault(com.jeffers.phonediary.guard.PauseScope.MANAGED)
+
+    /**
      * Packages with a rule, parsed rather than substring-matched: a package name
      * appearing anywhere in the document (a comment, an exception) must not
      * count as managed.

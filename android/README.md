@@ -36,6 +36,7 @@ pairing fails with duplicate Kotlin extension registration without them.
 | Sync worker | done — WorkManager periodic (15 min) plus immediate on pairing |
 | Policy application | done — verifies Ed25519 on-device, pins the key, acknowledges applied/rejected |
 | Commands | done — fetched each sync; `bonus_time`, `pause`, `resume`, and `policy_refresh` are applied and acknowledged, anything else rejected as `unsupported` |
+| Pause scope | done — `rules.pause.scope` of `managed` or `all`; emergency packages and the launcher are never paused |
 | Time requests | done — the block screen asks, the parent answers, the grant raises today's limit |
 | Usage collection | done — `UsageStatsManager`, gated on the `PACKAGE_USAGE_STATS` appop |
 | Accessibility-service blocking | done — foreground detection, local ledger, block screen |

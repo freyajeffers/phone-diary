@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.jeffers.phonediary.data.PolicyStore
+import android.content.Intent as AndroidIntent
 import com.jeffers.phonediary.data.UsageCollector
 
 /**
@@ -40,6 +41,16 @@ class AppGuardService : AccessibilityService() {
     private var lastBlockAtMillis: Long = 0
     private var lastSeedAtMillis: Long = 0
 
+    /** Launcher, system UI, keyboards, and this app: never paused, never budgeted. */
+    private var exemptPackages: Set<String> = emptySet()
+
+    /**
+     * Whether a home app could be identified at all. If it could not, `scope: all`
+     * degrades to `managed` — a pause must never be able to leave someone with
+     * nothing to go back to.
+     */
+    private var homeResolved: Boolean = false
+
     override fun onServiceConnected() {
         super.onServiceConnected()
         policy = PolicyStore(applicationContext)
@@ -47,7 +58,11 @@ class AppGuardService : AccessibilityService() {
         collector = UsageCollector(applicationContext)
         bonuses = BonusStore(applicationContext)
         pauses = PauseStore(applicationContext)
-        Log.i(TAG, "guard connected; managed=${policy.rules().keys}")
+        exemptPackages = resolveExemptPackages()
+        Log.i(
+            TAG,
+            "guard connected; managed=${policy.rules().keys} homeResolved=$homeResolved exempt=$exemptPackages",
+        )
         seedFromPlatformStats(force = true)
     }
 
@@ -99,6 +114,60 @@ class AppGuardService : AccessibilityService() {
             buckets.joinToString { "${it.packageName}=${it.foregroundSeconds}s" })
     }
 
+    /**
+     * Resolves the home app at connect time. Asking the package manager on every
+     * window change would be wasteful, and the launcher does not change while the
+     * service is running.
+     */
+    private fun resolveExemptPackages(): Set<String> {
+        val packages = mutableSetOf(applicationContext.packageName, SYSTEM_UI)
+
+        // The *actual* home app, via getHomeActivities. A previous version
+        // exempted every activity with a HOME intent filter, and on this image
+        // that returned Settings — which made the most useful app to block
+        // permanently exempt, while the real launcher stayed blockable.
+        // MATCH_DEFAULT_ONLY is the filter that matters: without it, an image can
+        // report an app that merely has a HOME intent filter (this one returned
+        // Settings), which would make the most useful app to block exempt while
+        // the real launcher stayed blockable.
+        // The home intent carries CATEGORY_HOME without CATEGORY_DEFAULT, so
+        // MATCH_DEFAULT_ONLY matches nothing — an earlier attempt at that failed
+        // silently and left `scope: all` permanently degraded. Flag 0 is right.
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+
+        // com.android.settings must never be exempt: it is a HOME activity on
+        // some images (FallbackHome), and exempting it would make the most useful
+        // app to block unblockable.
+        fun acceptable(pkg: String?): String? =
+            pkg?.takeIf { it.isNotBlank() && it != "com.android.settings" }
+
+        acceptable(packageManager.resolveActivity(home, 0)?.activityInfo?.packageName)?.let {
+            packages.add(it)
+            homeResolved = true
+        }
+
+        if (!homeResolved) {
+            runCatching {
+                packageManager.queryIntentActivities(home, 0)
+                    .mapNotNull { acceptable(it.activityInfo?.packageName) }
+                    .firstOrNull()
+                    ?.let {
+                        packages.add(it)
+                        homeResolved = true
+                    }
+            }
+        }
+
+        // Keyboards too: blocking the IME would make every remaining app
+        // unusable, which is not what a pause means.
+        runCatching {
+            val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            imm.enabledInputMethodList.forEach { packages.add(it.packageName) }
+        }
+
+        return packages.filter { it.isNotBlank() }.toSet()
+    }
+
     private fun flushCurrent() {
         val pkg = currentPackage ?: return
         val elapsed = ((SystemClock.elapsedRealtime() - enteredAtMillis) / 1000).toInt()
@@ -109,14 +178,25 @@ class AppGuardService : AccessibilityService() {
 
     private fun enforce(pkg: String, allowWhileShowing: Boolean) {
         seedFromPlatformStats()
-        val limit = policy.rules()[pkg] ?: return
+        val rules = policy.rules()
 
-        // A pause outranks the budget: the app is a managed one, and a parent
-        // has said "not now" regardless of how much time is left.
-        if (pauses.isPaused()) {
+        // A pause is checked before the managed-app lookup, because "all" means
+        // apps with no rule are paused too. The scope and the emergency allowlist
+        // live in PauseScope so the rule can be tested without a device.
+        // With no home app identified, `all` degrades to `managed`: a pause must
+        // not be able to strand someone with no way back to a usable phone.
+        var scope = policy.pauseScope()
+        if (scope == PauseScope.ALL && !homeResolved) {
+            Log.w(TAG, "no home app resolved; treating pause scope 'all' as 'managed'")
+            scope = PauseScope.MANAGED
+        }
+
+        if (pauses.isPaused() && PauseScope.shouldBlock(pkg, scope, rules.keys, exemptPackages)) {
             block(pkg, budgetSeconds = 0, usedSeconds = ledger.secondsToday(pkg), paused = true)
             return
         }
+
+        val limit = rules[pkg] ?: return
 
         // A parent's yes adds to today's allowance; it does not subtract usage.
         val budget = limit + bonuses.bonusToday(pkg) * 60
