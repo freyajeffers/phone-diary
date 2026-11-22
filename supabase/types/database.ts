@@ -162,6 +162,47 @@ export type Database = {
           },
         ]
       }
+      device_apps: {
+        Row: {
+          device_id: string
+          first_seen_at: string
+          is_system: boolean
+          label: string | null
+          last_seen_at: string
+          package_name: string
+          removed_at: string | null
+          version_name: string | null
+        }
+        Insert: {
+          device_id: string
+          first_seen_at?: string
+          is_system?: boolean
+          label?: string | null
+          last_seen_at?: string
+          package_name: string
+          removed_at?: string | null
+          version_name?: string | null
+        }
+        Update: {
+          device_id?: string
+          first_seen_at?: string
+          is_system?: boolean
+          label?: string | null
+          last_seen_at?: string
+          package_name?: string
+          removed_at?: string | null
+          version_name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "device_apps_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       device_capabilities: {
         Row: {
           capability: string
@@ -280,6 +321,7 @@ export type Database = {
           enrollment_state: string
           family_id: string
           id: string
+          info: Json
           key_fingerprint: string
           last_policy_revision: number | null
           last_seen_at: string | null
@@ -302,6 +344,7 @@ export type Database = {
           enrollment_state?: string
           family_id: string
           id?: string
+          info?: Json
           key_fingerprint: string
           last_policy_revision?: number | null
           last_seen_at?: string | null
@@ -324,6 +367,7 @@ export type Database = {
           enrollment_state?: string
           family_id?: string
           id?: string
+          info?: Json
           key_fingerprint?: string
           last_policy_revision?: number | null
           last_seen_at?: string | null
@@ -930,6 +974,77 @@ export type Database = {
         }
         Relationships: []
       }
+      time_requests: {
+        Row: {
+          created_at: string
+          device_id: string
+          family_id: string
+          granted_command_id: string | null
+          id: string
+          minutes_requested: number
+          note: string | null
+          package_name: string
+          resolved_at: string | null
+          resolved_by: string | null
+          state: string
+        }
+        Insert: {
+          created_at?: string
+          device_id: string
+          family_id: string
+          granted_command_id?: string | null
+          id?: string
+          minutes_requested: number
+          note?: string | null
+          package_name: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          state?: string
+        }
+        Update: {
+          created_at?: string
+          device_id?: string
+          family_id?: string
+          granted_command_id?: string | null
+          id?: string
+          minutes_requested?: number
+          note?: string | null
+          package_name?: string
+          resolved_at?: string | null
+          resolved_by?: string | null
+          state?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "time_requests_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "time_requests_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "time_requests_granted_command_id_fkey"
+            columns: ["granted_command_id"]
+            isOneToOne: false
+            referencedRelation: "commands"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "time_requests_resolved_by_fkey"
+            columns: ["resolved_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       usage_buckets: {
         Row: {
           category: string | null
@@ -1032,7 +1147,9 @@ export type Database = {
         Returns: string
       }
       current_device_id: { Args: never; Returns: string }
+      device_collection_gaps: { Args: { p_device: string }; Returns: Json }
       ensure_user: { Args: { p_display_name?: string }; Returns: string }
+      event_type_allowed: { Args: { p_type: string }; Returns: boolean }
       has_family_role: {
         Args: { allowed: string[]; target_family: string }
         Returns: boolean
@@ -1046,6 +1163,15 @@ export type Database = {
         Returns: Json
       }
       job_retention_v1: { Args: never; Returns: Json }
+      policy_category_allowed: {
+        Args: { p_category: string }
+        Returns: boolean
+      }
+      policy_pause_scope: { Args: { p_body: Json }; Returns: string }
+      policy_pause_scope_allowed: {
+        Args: { p_scope: string }
+        Returns: boolean
+      }
       require_family_role: {
         Args: { allowed: string[]; target_family: string }
         Returns: string
@@ -1057,6 +1183,14 @@ export type Database = {
       }
       rpc_ack_policy_v1: {
         Args: { p_reason_code?: string; p_result: string; p_revision: number }
+        Returns: Json
+      }
+      rpc_activity_v1: {
+        Args: { p_device: string; p_limit?: number }
+        Returns: Json
+      }
+      rpc_app_digest_v1: {
+        Args: { p_days?: number; p_device: string }
         Returns: Json
       }
       rpc_cancel_command_v1: { Args: { p_command: string }; Returns: Json }
@@ -1074,6 +1208,7 @@ export type Database = {
         Args: { p_family: string; p_ttl_seconds?: number }
         Returns: Json
       }
+      rpc_device_apps_v1: { Args: { p_device: string }; Returns: Json }
       rpc_enroll_device_v1: {
         Args: {
           p_code: string
@@ -1097,6 +1232,11 @@ export type Database = {
         }
         Returns: Json
       }
+      rpc_latest_location_v1: { Args: { p_device: string }; Returns: Json }
+      rpc_notification_digest_v1: {
+        Args: { p_device: string; p_limit?: number }
+        Returns: Json
+      }
       rpc_policy_canonical_v1: {
         Args: { p_body: Json; p_device: string }
         Returns: Json
@@ -1111,6 +1251,16 @@ export type Database = {
         }
         Returns: Json
       }
+      rpc_record_consent_v1: {
+        Args: {
+          p_category: string
+          p_disclosure_version?: number
+          p_enabled: boolean
+          p_native_state?: string
+          p_source?: string
+        }
+        Returns: Json
+      }
       rpc_register_push_v1: {
         Args: {
           p_auth?: string
@@ -1121,9 +1271,19 @@ export type Database = {
         }
         Returns: Json
       }
+      rpc_report_apps_v1: { Args: { p_apps: Json }; Returns: Json }
+      rpc_request_time_v1: {
+        Args: { p_minutes?: number; p_note?: string; p_package: string }
+        Returns: Json
+      }
+      rpc_resolve_time_request_v1: {
+        Args: { p_approve: boolean; p_minutes?: number; p_request: string }
+        Returns: Json
+      }
       rpc_signing_key_v1: { Args: never; Returns: Json }
       rpc_sync_v1: { Args: { p_envelope: Json }; Returns: Json }
       rpc_unregister_push_v1: { Args: never; Returns: Json }
+      rpc_update_device_info_v1: { Args: { p_info: Json }; Returns: Json }
       rpc_validate_policy_v1: {
         Args: { p_body: Json; p_device: string }
         Returns: Json
