@@ -75,8 +75,17 @@ class SyncWorker(
 
             // Commands are collected after the policy so a grant issued in the
             // same cycle is stored before the guard next consults it.
-            val commandOutcome = runCatching { CommandApplier.apply(api, BonusStore(applicationContext), PauseStore(applicationContext)) }
-                .getOrDefault(null)
+            var commandOutcome = runCatching {
+                CommandApplier.apply(api, BonusStore(applicationContext), PauseStore(applicationContext))
+            }.getOrDefault(null)
+
+            // A policy_refresh means "send it now": fetch again rather than
+            // waiting for the next fifteen-minute window.
+            if (commandOutcome is CommandApplier.Outcome.Applied && commandOutcome.refreshPolicy) {
+                val refreshed = runCatching { PolicyApplier.apply(api, PolicyStore(applicationContext)) }
+                    .getOrDefault(null)
+                lastResult = "policy_refresh -> $refreshed"
+            }
 
             lastResult = "${result} policy=$policyOutcome commands=$commandOutcome"
             Result.success()

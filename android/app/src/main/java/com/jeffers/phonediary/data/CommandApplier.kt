@@ -23,7 +23,12 @@ import kotlinx.serialization.json.jsonPrimitive
 object CommandApplier {
 
     sealed interface Outcome {
-        data class Applied(val commands: Int) : Outcome
+        /**
+         * @param refreshPolicy set when a `policy_refresh` arrived: the worker
+         *   should re-fetch the policy so a parent's "send it now" takes effect
+         *   this cycle rather than the next.
+         */
+        data class Applied(val commands: Int, val refreshPolicy: Boolean = false) : Outcome
         data class Failed(val reason: String) : Outcome
         data object Nothing : Outcome
     }
@@ -34,6 +39,7 @@ object CommandApplier {
 
         var applied = 0
         var lastError: String? = null
+        var refreshPolicy = false
 
         for (command in commands) {
             val id = command["command_id"]?.jsonPrimitive?.contentOrNull
@@ -79,6 +85,15 @@ object CommandApplier {
                     applied++
                 }
 
+                "policy_refresh" -> {
+                    // The device already fetches the policy every cycle; this
+                    // asks for it now, so an impatient parent does not wait for
+                    // the next window.
+                    refreshPolicy = true
+                    api.ackCommand(id, "applied", null)
+                    applied++
+                }
+
                 // Not implemented yet. Reporting it is better than pretending.
                 else -> {
                     api.ackCommand(id, "rejected", "unsupported")
@@ -87,7 +102,11 @@ object CommandApplier {
             }
         }
 
-        return if (applied > 0) Outcome.Applied(applied) else Outcome.Failed(lastError ?: "no commands applied")
+        return if (applied > 0) {
+            Outcome.Applied(applied, refreshPolicy)
+        } else {
+            Outcome.Failed(lastError ?: "no commands applied")
+        }
     }
 
     /** One hour, matching the default TTL used when a parent issues a pause. */
