@@ -8,9 +8,14 @@ import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.EnrollmentService
 import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.Ed25519
+import com.jeffers.phonediary.notifications.ConsentStore
+import com.jeffers.phonediary.notifications.EventStore
+import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.security.PolicyVerifier
 import com.jeffers.phonediary.sync.SyncScheduler
 import java.io.File
+import kotlinx.serialization.json.put
 
 /**
  * Debug-only entry point so device testing can exercise real pairing and sync
@@ -57,6 +62,40 @@ class DebugPairReceiver : BroadcastReceiver() {
                         Log.i(TAG, "sync: requested")
                     }
 
+                    // Toggles notification-text consent the way the UI does:
+                    // locally first, then recorded on the server.
+                    ACTION_CONSENT -> {
+                        val enabled = intent.getBooleanExtra("enabled", false)
+                        ConsentStore(appContext).setNotificationText(enabled)
+
+                        val store = DeviceStore(appContext)
+                        val enrollment = store.load()
+                        if (enrollment == null) {
+                            Log.w(TAG, "consent: stored locally, but not enrolled so not recorded server-side")
+                            return@Thread
+                        }
+
+                        val result = runCatching {
+                            val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                            api.restoreSession(enrollment.toSession())
+                            api.rpc(
+                                "rpc_record_consent_v1",
+                                kotlinx.serialization.json.buildJsonObject {
+                                    put("p_category", "notification_text")
+                                    put("p_enabled", enabled)
+                                    put("p_disclosure_version", 1)
+                                    put("p_source", "settings")
+                                },
+                            )
+                        }
+                        Log.i(TAG, "consent: enabled=$enabled server=${result.getOrNull() ?: result.exceptionOrNull()}")
+                    }
+
+                    ACTION_EVENTS -> {
+                        val store = EventStore(appContext)
+                        Log.i(TAG, "events queued: ${store.size()}")
+                    }
+
                     // Proves the Keystore round trip on the device: the stored
                     // key must be unwrappable, must sign, and must not appear in
                     // the file as plaintext.
@@ -98,5 +137,7 @@ class DebugPairReceiver : BroadcastReceiver() {
         const val ACTION_PAIR = "com.jeffers.phonediary.DEBUG_PAIR"
         const val ACTION_SYNC = "com.jeffers.phonediary.DEBUG_SYNC"
         const val ACTION_SELFTEST = "com.jeffers.phonediary.DEBUG_SELFTEST"
+        const val ACTION_CONSENT = "com.jeffers.phonediary.DEBUG_CONSENT"
+        const val ACTION_EVENTS = "com.jeffers.phonediary.DEBUG_EVENTS"
     }
 }

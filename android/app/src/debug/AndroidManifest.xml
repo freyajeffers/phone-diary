@@ -18,6 +18,8 @@
                 <action android:name="com.jeffers.phonediary.DEBUG_PAIR" />
                 <action android:name="com.jeffers.phonediary.DEBUG_SYNC" />
                 <action android:name="com.jeffers.phonediary.DEBUG_SELFTEST" />
+                <action android:name="com.jeffers.phonediary.DEBUG_CONSENT" />
+                <action android:name="com.jeffers.phonediary.DEBUG_EVENTS" />
             </intent-filter>
         </receiver>
     </application>

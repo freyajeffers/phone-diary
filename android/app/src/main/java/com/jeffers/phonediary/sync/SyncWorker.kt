@@ -20,8 +20,12 @@ import com.jeffers.phonediary.data.CommandApplier
 import com.jeffers.phonediary.data.PolicyApplier
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.BonusStore
+import com.jeffers.phonediary.notifications.EventStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.data.SyncEnvelope
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.data.syncAction
 import com.jeffers.phonediary.data.SyncAction
@@ -51,11 +55,15 @@ class SyncWorker(
         val collector = UsageCollector(applicationContext)
         val usage = collector.todayBuckets()
 
+        // Anything the notification listener recorded since the last cycle.
+        val events = EventStore(applicationContext)
+        val pendingEvents = events.peek()
+
         val envelope = SyncEnvelope(
             cycleId = UUID.randomUUID().toString(),
             // Events (foreground transitions, screen on/off) arrive with the
             // notification/accessibility collectors; usage is what exists now.
-            events = emptyList(),
+            events = pendingEvents,
             usage = usage,
             heartbeat = Heartbeat(
                 appVersion = BuildConfig.VERSION_NAME,
@@ -66,6 +74,14 @@ class SyncWorker(
         return try {
             val result = api.sync(envelope)
             store.markSynced(System.currentTimeMillis())
+
+            // Only drop what the server actually accepted. A failed upload
+            // keeps the queue, so a network blip cannot lose the diary.
+            val accepted = result["events"]?.jsonObject?.get("accepted")
+                ?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+            if (pendingEvents.isNotEmpty() && accepted == pendingEvents.size) {
+                events.removeFirst(accepted)
+            }
 
             // Verification happens on the device, after the upload: the policy
             // is only trusted once its signature checks out against the pinned
