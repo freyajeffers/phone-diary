@@ -36,6 +36,7 @@ The project was created after pausing `freyajeffers's Project` (`qtdxygdyvixedwc
 | 20261122025014 | `20261122025014_onboarding.sql` |
 | 20261122031108 | `20261122031108_push_endpoints.sql` |
 | 20261122031519 | `20261122031519_push_dispatch.sql` |
+| 20261122032217 | `20261122032217_scheduling.sql` |
 
 Files carry the version the hosted project already recorded, so `supabase migration list` pairs local and remote one-to-one and `db push --dry-run` reports `upToDate`. New migrations are created with `supabase migration new`, which produces the same convention.
 
@@ -53,8 +54,9 @@ Source of truth is `supabase/migrations/`. The hosted history was originally app
 | Write attempt as `authenticated` | rejected `42501: permission denied for table devices` |
 | Newly created table grants to API roles | `NONE` after 0004 |
 | RPC functions exposed | 21 — policy (validate, canonical, publish, fetch, ack), ingest (events, usage, heartbeat, sync), commands (issue, cancel, fetch, ack), signing key, onboarding (create family, create/accept invite, pairing code, enroll device), push (register, unregister) |
-| Service-role-only functions | 2 — `job_push_due_v1`, `job_push_outcome_v1` |
-| Local vs hosted schema | catalog fingerprint identical (`97539895…`) |
+| Service-role-only functions | 4 — `job_push_due_v1`, `job_push_outcome_v1`, `job_flush_push_v1`, `job_retention_v1` |
+| Scheduled jobs | 2 — `pd_flush_push` (every minute), `pd_retention` (7,37 past the hour) |
+| Local vs hosted schema | catalog fingerprint identical (`ef5d8ec3…`) |
 
 ## Platform finding worth remembering
 
@@ -136,6 +138,30 @@ npx supabase gen types typescript --linked > supabase/types/database.ts
 ```
 
 New migrations go through the CLI (`supabase migration new` → `supabase db push`). The initial four were applied through the MCP tool before linking; their files were renamed to the versions it recorded, so the histories now match exactly and `db push --dry-run --remote` reports `upToDate`.
+
+## Scheduling
+
+Two `pg_cron` jobs make this a running system rather than a set of callable pieces:
+
+| Job | Schedule | What it does |
+|---|---|---|
+| `pd_flush_push` | every minute | `job_flush_push_v1()` — posts to `notify-push` through `pg_net` when any device has a collectable command |
+| `pd_retention` | `7,37 * * * *` | `job_retention_v1()` — applies the retention windows |
+
+Retention works on four tables: `device_events` past their own 72 h expiry, terminal commands after 7 days, pairing codes a day past expiry, and invites a week past expiry. A queued command is never removed, and the flush skips its HTTP call entirely when nothing is pending, so an idle environment costs nothing.
+
+**Production setup (not done yet).** The flush needs two Vault secrets, and the function must be deployed:
+
+```sql
+select vault.create_secret('https://<project-ref>.supabase.co/functions/v1', 'pd_functions_url');
+select vault.create_secret('<service-role-key>', 'pd_service_role_key');
+```
+
+```bash
+npx supabase functions deploy notify-push
+```
+
+Until those exist the job is a no-op that reports `not_configured` (with the pending count) rather than failing, so the schedule can be in place before the credentials are. Verified locally end to end: `job_flush_push_v1()` → `pg_net` → `notify-push` → delivery attempt → `job_push_outcome_v1`, with `cron.job_run_details` showing `succeeded`; on the hosted project the schedule is registered and firing every minute.
 
 ## Policy signing keys
 

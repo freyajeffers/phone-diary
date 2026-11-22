@@ -1039,11 +1039,13 @@ export type Database = {
       }
       is_family_member: { Args: { target_family: string }; Returns: boolean }
       job_expire_commands: { Args: never; Returns: number }
+      job_flush_push_v1: { Args: never; Returns: Json }
       job_push_due_v1: { Args: never; Returns: Json }
       job_push_outcome_v1: {
         Args: { p_detail?: string; p_device: string; p_ok: boolean }
         Returns: Json
       }
+      job_retention_v1: { Args: never; Returns: Json }
       require_family_role: {
         Args: { allowed: string[]; target_family: string }
         Returns: string
