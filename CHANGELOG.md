@@ -142,6 +142,22 @@ and a visible block screen rather than a silent one.
 - Semantic search needs the local embedding model; without it the portal falls back to
   keywords and says so.
 
+### Released
+
+| | |
+|---|---|
+| versionCode | `2026112201` (§20.5: date + daily counter) |
+| versionName | `0.1.0` |
+| APK | `com.jeffers.phonediary_2026112201.apk`, 32,133,345 bytes, APK Signature Scheme v2 |
+| Signer | SHA-256 `4F:7B:DC:20:…:8D:77:23` (self-hosted repo, not F-Droid's build) |
+| Repo | <https://fdroid.freyajeffers.rocks/repo> (index-v2, licence GPL-3.0-or-later) |
+| Build | `tools/build-release.sh`, which reads the key and the Supabase URL from `~/.config/phone-diary/release.env` |
+
+Not verified: installing this APK over an existing debug build. Android refuses a
+different signature, and removing the installed app would wipe the test device's
+diary - so the update path is unproven until it runs on a phone that was never
+debug-installed.
+
 ### Verifying a release
 
 ```bash

@@ -59,6 +59,21 @@ Requirements:
 - Losing the key means every user must uninstall — which destroys local enforcement history and forces re-enrollment. Key custody is therefore a release gate, not an ops detail.
 - The repo key (`keystore.p12`) signs the index and is separate from the app key. Losing the repo key forces every user to remove and re-add the repository.
 
+### 20.4a The key as it exists (recorded, not planned)
+
+| | |
+|---|---|
+| App signing key | RSA 4096, alias `phonediary`, validity 10,000 days |
+| SHA-256 | `4F:7B:DC:20:92:C4:85:6F:EC:46:5F:97:C3:6A:FE:70:3F:BE:A2:47:3D:63:28:E0:88:7E:50:A4:0B:8D:77:23` |
+| Location | `~/.config/phone-diary/release.p12`, mode 0600 |
+| Password | `~/.config/phone-diary/release.env`, mode 0600 - never in the repository |
+| Signature scheme | v2 (v1 disabled). This AGP emits either v2 or v3 when asked for both, and the repository's other APKs are v2; every supported device (minSdk 31) verifies v2 |
+| Repo index key | `fdroid-repo-public/keystore.p12` - **separate**, as §20.4 requires |
+
+Losing the app key means every user must uninstall: that destroys local enforcement
+history and forces re-enrolment. Two offline copies are a release gate, not an
+afterthought.
+
 ### 20.5 Versioning
 
 `versionCode` = `YYYYMMDDNN` (date + daily counter), strictly increasing, never reused. `versionName` = semantic `major.minor.patch`. A rollback is a *higher* versionCode built from a previous tag, never a lower one.
