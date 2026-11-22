@@ -151,7 +151,7 @@ ${passkeysAvailable
       if (error || !data?.session) return fail(error?.message ?? "No passkey was used.");
 
       // The tokens are exchanged for a server-side cookie; the page never keeps them.
-      const response = await fetch("/auth/passkey/session", {
+      const response = await fetch("/auth/session", {
         method: "POST",
         headers: { "content-type": "application/json", "x-csrf": ${JSON.stringify(csrf)} },
         body: JSON.stringify({
@@ -177,6 +177,26 @@ ${passwordLogin ? `<h2>Development: password</h2>
   <input id="dev-password" name="password" type="password" autocomplete="current-password" required>
   <button type="submit">Sign in with a password</button>
 </form>` : ""}`;
+}
+
+/**
+ * OAuth lands here with the tokens in the URL *fragment* (Supabase's implicit
+ * flow), which the server never sees. The browser posts them to /auth/session,
+ * which verifies them with getUser before issuing a cookie — the same rule as
+ * passkeys: tokens are not trusted because a page sent them.
+ */
+export function fragmentCallbackPage({ csrf }) {
+  // CSP is script-src 'self', so the handler is an external file and its
+  // configuration is a JSON block (data, never executed).
+  // Escaped for "<" only: HTML-escaping quotes here would make the JSON
+  // unparseable, and JSON.parse failing is a silent dead page.
+  const config = JSON.stringify({ action: "fragment", csrf }).replace(/</g, "\\u003c");
+  return `
+<h1>Signing you in…</h1>
+<p class="meta">Finishing sign-in with Google.</p>
+<div class="notice bad" id="pd-auth-error" hidden></div>
+<script type="application/json" id="pd-auth-config">${config}</script>
+<script src="/assets/portal-auth.js"></script>`;
 }
 
 /** Manage passkeys for the signed-in account. */

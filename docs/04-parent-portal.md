@@ -227,3 +227,32 @@ Notes worth keeping:
   `https://portal.freyajeffers.rocks/auth/callback` for magic links to return.
 - `PORTAL_DEV_PASSWORD_LOGIN=1` mounts a password form for local testing. Without it
   the `POST /sign-in` route does not exist (404), which is what production gets.
+
+## Google sign-in (§12.7)
+
+- Google Cloud project **phone-diary-oauth-3619** (unorganised, so the consent screen
+  stays in *Testing*: 100 users over the app's lifetime, and publishing to production
+  needs verification an unorganised project cannot complete).
+- OAuth client: *Phone Diary portal*, type Web, redirect
+  `https://raqtetzymzzqskhukgzp.supabase.co/auth/v1/callback`.
+- Supabase → Auth → Providers → Google holds the client ID/secret; the callback URL is
+  shown on that page and must match the client exactly.
+- Supabase → Auth → URL Configuration: Site URL `https://portal.freyajeffers.rocks`,
+  redirect allowlist contains both the tunnel callback and `http://127.0.0.1:8090/auth/callback`.
+- Credentials are kept out of the repo at `~/.config/phone-diary/google-oauth.env` (0600),
+  and the hosted portal environment at `~/.config/phone-diary/hosted.env` (0600).
+
+**Two things that will look like bugs and are not:**
+
+1. Supabase returns OAuth tokens in the URL **fragment** (`#access_token=…`), which the
+   server never sees. `/auth/callback` therefore renders a page that posts them to
+   `/auth/session`, which verifies with `getUser` before issuing a cookie — the same
+   rule as passkeys. A server-only callback sees "nothing to verify".
+2. The portal sends `Content-Security-Policy: script-src 'self'`, so **inline scripts
+   never run**. Browser-side auth logic lives in `/assets/portal-auth.js` and takes its
+   configuration from a `<script type="application/json">` block. Any new page that
+   adds an inline script will silently do nothing.
+
+**Known gap:** the passkey sign-in and registration buttons still use inline scripts and
+are therefore blocked by that CSP. Move them onto `/assets/portal-auth.js` (`action:
+passkey-signin` / `passkey-register` are already implemented there).

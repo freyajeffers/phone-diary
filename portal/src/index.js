@@ -44,6 +44,7 @@ import {
   usageTotalsByDate,
 } from "./lib/queries.js";
 import { describeQuery, parseQuery } from "./lib/search.js";
+import { PORTAL_AUTH_JS } from "./assets.js";
 import {
   exchangeCode,
   googleAuthorizeUrl,
@@ -68,6 +69,7 @@ import {
   policyPage,
   requestsPage,
   reportsPage,
+  fragmentCallbackPage,
   passkeysPage,
   signInPage,
 } from "./views.js";
@@ -341,7 +343,16 @@ app.get("/auth/callback", async (c) => {
 
   if (errorDescription) return c.redirect(`/sign-in?error=${encodeURIComponent(errorDescription)}`, 303);
 
-  const result = code ? await exchangeCode(code) : tokenHash ? await verifyTokenHash(tokenHash, type) : { error: "Nothing to verify", session: null };
+  if (!code && !tokenHash) {
+    // Implicit flow: the tokens are in the fragment, so hand the page to the
+    // browser to post them back for verification.
+    return html(
+      c,
+      layout({ title: "Signing in", body: fragmentCallbackPage({ csrf: ensureCsrf(c) }) }),
+    );
+  }
+
+  const result = code ? await exchangeCode(code) : await verifyTokenHash(tokenHash, type);
 
   if (!result.session) {
     return c.redirect(`/sign-in?error=${encodeURIComponent(result.error ?? "Sign-in failed")}`, 303);
@@ -351,8 +362,11 @@ app.get("/auth/callback", async (c) => {
   return c.redirect("/", 303);
 });
 
-/** Passkey sign-in happens in the browser; this turns its tokens into our cookie. */
-app.post("/auth/passkey/session", async (c) => {
+/**
+ * Turns browser-held tokens into our cookie. Used by passkey sign-in and by the
+ * implicit-flow callback; both verify with getUser before anything is trusted.
+ */
+app.post("/auth/session", async (c) => {
   if (String(c.req.header("x-csrf") ?? "") !== getCookie(c, config.csrfCookie)) {
     return c.json({ error: "csrf" }, 400);
   }
@@ -382,7 +396,7 @@ app.post("/auth/passkey/session", async (c) => {
 });
 
 /** The signed-in session, handed to the browser only to register a new passkey. */
-app.get("/auth/passkey/token", (c) => {
+app.get("/auth/session/token", (c) => {
   const session = readSessionCookie(c.req.raw);
   if (!session?.access_token) return c.json({ error: "unauthenticated" }, 401);
   if (String(c.req.header("x-csrf") ?? "") !== getCookie(c, config.csrfCookie)) {
@@ -409,6 +423,13 @@ app.get("/account/passkeys", async (c) => {
 
 // Vendored from our own dependencies: a page that shows a child's activity must
 // not load a script from someone else's server.
+// Same-origin auth glue for CSP-restricted pages (no inline scripts allowed).
+app.get("/assets/portal-auth.js", (c) => {
+  c.header("content-type", "text/javascript; charset=utf-8");
+  c.header("cache-control", "no-store");
+  return c.body(PORTAL_AUTH_JS);
+});
+
 app.get("/assets/supabase.js", (c) => {
   c.header("content-type", "text/javascript; charset=utf-8");
   c.header("cache-control", "public, max-age=3600");
