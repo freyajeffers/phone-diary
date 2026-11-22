@@ -33,6 +33,7 @@ The project was created after pausing `freyajeffers's Project` (`qtdxygdyvixedwc
 | 20261122020130 | `20261122020130_ingest.sql` |
 | 20261122021442 | `20261122021442_commands.sql` |
 | 20261122021850 | `20261122021850_signing_keys.sql` |
+| 20261122025014 | `20261122025014_onboarding.sql` |
 
 Files carry the version the hosted project already recorded, so `supabase migration list` pairs local and remote one-to-one and `db push --dry-run` reports `upToDate`. New migrations are created with `supabase migration new`, which produces the same convention.
 
@@ -49,8 +50,8 @@ Source of truth is `supabase/migrations/`. The hosted history was originally app
 | Cross-family read isolation (user A sees family A, not B) | 1 family, 1 device visible; 0 leaks |
 | Write attempt as `authenticated` | rejected `42501: permission denied for table devices` |
 | Newly created table grants to API roles | `NONE` after 0004 |
-| RPC functions exposed | 14 — policy (validate, canonical, publish, fetch, ack), ingest (events, usage, heartbeat, sync), commands (issue, cancel, fetch, ack), signing key |
-| Local vs hosted schema | catalog fingerprint identical (`589554c9…`) |
+| RPC functions exposed | 19 — policy (validate, canonical, publish, fetch, ack), ingest (events, usage, heartbeat, sync), commands (issue, cancel, fetch, ack), signing key, onboarding (create family, create/accept invite, pairing code, enroll device) |
+| Local vs hosted schema | catalog fingerprint identical (`e03ae5d9…`) |
 
 ## Platform finding worth remembering
 
@@ -148,8 +149,13 @@ The canonical bytes come from Postgres (`rpc_policy_canonical_v1`), not from the
 
 Rotation: register the new key as active, publish with it, then retire the old row. `guard_signing_key_transition` keeps key material immutable and makes retirement one-way.
 
+## Onboarding
+
+`rpc_create_family_v1` → `rpc_create_pairing_code_v1` (parent) / `rpc_create_invite_v1` (co-parent), then `rpc_enroll_device_v1` or `rpc_accept_invite_v1` on the joining side. Invite and pairing tokens are bearer credentials: only their SHA-256 is stored, and the plaintext is returned exactly once.
+
+Pairing codes are 8 characters from a 32-symbol alphabet with no `I`, `O`, `0` or `1`, so they can be read aloud. `rpc_enroll_device_v1` refuses any public key that is not PEM `SubjectPublicKeyInfo` — a placeholder key would silently break policy verification later.
+
 ## Known gaps
 
 - `notify-fcm` is not written. Push is optional; the design defaults to polling.
 - The parent portal and the Android client are not started. This directory is the backend only.
-- Family creation still happens through fixtures in tests; there is no `rpc_create_family_v1` yet, so onboarding has no server entry point.

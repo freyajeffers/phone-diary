@@ -496,7 +496,7 @@ export type Database = {
           accepted_at: string | null
           created_at: string
           created_by: string
-          email: string
+          email: string | null
           expires_at: string
           family_id: string
           id: string
@@ -508,7 +508,7 @@ export type Database = {
           accepted_at?: string | null
           created_at?: string
           created_by: string
-          email: string
+          email?: string | null
           expires_at: string
           family_id: string
           id?: string
@@ -520,7 +520,7 @@ export type Database = {
           accepted_at?: string | null
           created_at?: string
           created_by?: string
-          email?: string
+          email?: string | null
           expires_at?: string
           family_id?: string
           id?: string
@@ -980,6 +980,7 @@ export type Database = {
         Args: { allowed: string[]; target_family: string }
         Returns: string
       }
+      rpc_accept_invite_v1: { Args: { p_token: string }; Returns: Json }
       rpc_ack_command_v1: {
         Args: { p_command: string; p_rejection_code?: string; p_state: string }
         Returns: Json
@@ -989,6 +990,29 @@ export type Database = {
         Returns: Json
       }
       rpc_cancel_command_v1: { Args: { p_command: string }; Returns: Json }
+      rpc_create_family_v1: { Args: { p_name: string }; Returns: Json }
+      rpc_create_invite_v1: {
+        Args: {
+          p_email?: string
+          p_family: string
+          p_role?: string
+          p_ttl_seconds?: number
+        }
+        Returns: Json
+      }
+      rpc_create_pairing_code_v1: {
+        Args: { p_family: string; p_ttl_seconds?: number }
+        Returns: Json
+      }
+      rpc_enroll_device_v1: {
+        Args: {
+          p_code: string
+          p_key_fingerprint: string
+          p_nickname: string
+          p_public_key_pem: string
+        }
+        Returns: Json
+      }
       rpc_fetch_commands_v1: { Args: never; Returns: Json }
       rpc_fetch_policy_v1: { Args: never; Returns: Json }
       rpc_heartbeat_v1: { Args: { p_state?: Json }; Returns: Json }
