@@ -712,9 +712,13 @@ ${code
 }
 
 /** Where it last was, and how precisely anyone is entitled to know. */
-function locationSection(location) {
+function locationSection(location, { locationRequired = false } = {}) {
   if (!location || !location.available) {
-    return `<h2>Last location</h2><p class="meta">No position recorded. Location is only collected when the policy requires it and the phone agrees.</p>`;
+    // Two different silences, and the parent cannot tell them apart from one sentence.
+    // "Off" is a decision they can change; "on, waiting for a fix" is weather.
+    return locationRequired
+      ? `<h2>Last location</h2><p class="meta">Location is switched on for this phone, but no position has arrived yet. A phone reports when it gets a fix — indoors, that can take a while.</p>`
+      : `<h2>Last location</h2><p class="meta">Location is switched off for this phone. Turn it on in the phone's limits if you want to know where it is.</p>`;
   }
 
   const coords = `${location.latitude}, ${location.longitude}`;
@@ -866,6 +870,8 @@ export function devicePage({
   error = "",
   readOnly = false,
 }) {
+  // What the parent asked to collect, so a silence can say which kind of silence it is.
+  const locationRequired = required.includes("location") || required.includes("location_precise");
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
 
@@ -906,7 +912,7 @@ ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
 ${ackNotice(ack)}
 ${capabilityWarnings(required, capabilities)}
-${collectionSection(collectionGaps)}
+${(() => "")()}${collectionSection(collectionGaps)}
 
 <h2>Today</h2>
 ${usageTable}
@@ -934,7 +940,7 @@ ${readOnly
 </form>`}
 <p class="meta">The device applies this on its next check-in. It is never assumed applied: the phone reports back.</p>
 
-${locationSection(location)}
+${locationSection(location, { locationRequired })}
 ${timeRequestSection(timeRequests, device, family, csrf)}
 
 <details class="panel">
