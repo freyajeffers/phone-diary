@@ -209,6 +209,67 @@ export type Database = {
           },
         ]
       }
+      backup_keys: {
+        Row: {
+          created_at: string
+          device_id: string
+          key_material: string
+          rotated_at: string | null
+        }
+        Insert: {
+          created_at?: string
+          device_id: string
+          key_material: string
+          rotated_at?: string | null
+        }
+        Update: {
+          created_at?: string
+          device_id?: string
+          key_material?: string
+          rotated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "backup_keys_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: true
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      backups: {
+        Row: {
+          created_at: string
+          device_id: string
+          id: string
+          sha256: string
+          size_bytes: number
+        }
+        Insert: {
+          created_at?: string
+          device_id: string
+          id?: string
+          sha256: string
+          size_bytes?: number
+        }
+        Update: {
+          created_at?: string
+          device_id?: string
+          id?: string
+          sha256?: string
+          size_bytes?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "backups_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       commands: {
         Row: {
           applied_at: string | null
@@ -1096,6 +1157,64 @@ export type Database = {
           },
         ]
       }
+      restore_authorizations: {
+        Row: {
+          code_hash: string
+          consumed_at: string | null
+          consumed_by: string | null
+          created_at: string
+          created_by: string
+          device_id: string
+          expires_at: string
+          family_id: string
+          id: string
+        }
+        Insert: {
+          code_hash: string
+          consumed_at?: string | null
+          consumed_by?: string | null
+          created_at?: string
+          created_by: string
+          device_id: string
+          expires_at: string
+          family_id: string
+          id?: string
+        }
+        Update: {
+          code_hash?: string
+          consumed_at?: string | null
+          consumed_by?: string | null
+          created_at?: string
+          created_by?: string
+          device_id?: string
+          expires_at?: string
+          family_id?: string
+          id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "restore_authorizations_created_by_fkey"
+            columns: ["created_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "restore_authorizations_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "restore_authorizations_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       retention_settings: {
         Row: {
           default_days: number
@@ -1398,6 +1517,10 @@ export type Database = {
         Args: { p_category: string }
         Returns: boolean
       }
+      policy_location_providers_v1: {
+        Args: { p_body: Json }
+        Returns: string[]
+      }
       policy_pause_scope: { Args: { p_body: Json }; Returns: string }
       policy_pause_scope_allowed: {
         Args: { p_scope: string }
@@ -1424,12 +1547,17 @@ export type Database = {
         Args: { p_days?: number; p_device: string }
         Returns: Json
       }
+      rpc_backup_key_v1: { Args: never; Returns: Json }
       rpc_block_app_v1: {
         Args: { p_device: string; p_package: string }
         Returns: Json
       }
       rpc_cancel_command_v1: { Args: { p_command: string }; Returns: Json }
       rpc_capture_policy_v1: { Args: { p_device: string }; Returns: Json }
+      rpc_consume_restore_code_v1: {
+        Args: { p_code: string; p_sha256?: string }
+        Returns: Json
+      }
       rpc_create_family_v1: { Args: { p_name: string }; Returns: Json }
       rpc_create_invite_v1: {
         Args: {
@@ -1442,6 +1570,10 @@ export type Database = {
       }
       rpc_create_pairing_code_v1: {
         Args: { p_family: string; p_ttl_seconds?: number }
+        Returns: Json
+      }
+      rpc_create_restore_code_v1: {
+        Args: { p_device: string; p_family: string; p_minutes?: number }
         Returns: Json
       }
       rpc_device_apps_v1: { Args: { p_device: string }; Returns: Json }
@@ -1504,6 +1636,10 @@ export type Database = {
           p_native_state?: string
           p_source?: string
         }
+        Returns: Json
+      }
+      rpc_register_backup_v1: {
+        Args: { p_sha256: string; p_size?: number }
         Returns: Json
       }
       rpc_register_push_v1: {
