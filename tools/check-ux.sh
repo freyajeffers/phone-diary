@@ -155,4 +155,8 @@ run_gate "home check" "HOME CHECK OK" portal/test/home.sh
 
 echo
 [ "$fail" = "0" ] && echo "UX GATES: PASS" || echo "UX GATES: FAIL"
+# Release explicitly. A run that reported its verdict and then failed to let go of the
+# lock is worse than one that never took it: the next gate waits two minutes and blames a
+# process that has already done its job.
+flock -u 9 2>/dev/null || true
 exit "$fail"
