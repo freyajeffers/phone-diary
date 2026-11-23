@@ -10,51 +10,26 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased]
+## [0.4.0] — 2026-11-23
 
-### Verified
+### In plain language
 
-- **Screen and unlock events do arrive, and the dependency is now stated.** A policy
-  requiring `usage` and `screen` was published, the handset went to sleep, woke, and
-  unlocked: `SCREEN_OFF`, `UNLOCK` and `SCREEN_ON` were queued from the guard service's
-  runtime receiver, synced (*"accepted 3 of 3 events"*) and stored. They are delivered by
-  the accessibility service — not by the manifest receiver, which Android blocks — so a
-  diary-only policy records nothing while that service is off. The device page already
-  says so (*"This phone cannot collect everything your policy asks for"*); three view
-  tests now pin that wording, including that a phone which has never reported is not
-  accused of anything.
-
-### Changed
-
-- **The capacity ceiling is ~27 devices, not ~168 — the old figure counted a table that
-  never existed.** Re-measuring against the schema that ships moved it by a factor of six.
-  Three omissions: `daily_summaries` (400 rows per device in the published model) has no
-  migration; `event_embeddings` did not exist at the first measurement; and
-  `device_events` gained `search_text`, a stored `tsvector` and two GIN indexes. At 100
-  devices the database is 1,825 MB, and **semantic search is 85% of it** — 1,545 MB of
-  768-dimension vectors plus their HNSW index. §19.4 now carries the measured table, and
-  `tools/capacity/run.sh` regenerates the schema on every run so the numbers cannot drift
-  from it again. 27 devices is 9–27 households: still "one family, free, forever", no
-  longer a small user base.
-
-### Fixed
-
-- **A published limit took up to fifteen minutes to reach the phone, even with the app
-  open.** `syncNow` was only called after pairing, so "publish, then pick up the phone,
-  then open the app" waited for the background window; a harness polling for the new
-  revision timed out at seven minutes while the phone sat on the previous one. Opening
-  the app now requests a sync, which is the moment a parent is actually watching.
-- **The block screen explains a limit that is larger than the one that was set.** A "more
-  time" grant raises the effective budget and leaves a floor behind, so a phone with a
-  sixty-second limit blocked at 59 minutes and said so — accurate, and a flat contradiction
-  of the portal. It now reads "The limit for today was 59 minutes, including 58 minutes a
-  parent added, and you have used 68 minutes."
-- **The limit-enforcement test claimed a budget it had not tested.** `tools/check-limit.sh`
-  published a 60-second budget, the guard enforced 3580 seconds because of a grant from an
-  earlier run, and the script passed while printing "publishing 60s budget" — it would also
-  have passed if the budget had been ignored entirely. It now reads the budget the guard
-  reports and fails with an explanation, naming `ALLOW_GRANT_DOMINATED=1` for the case
-  where a stale grant is the expected cause.
+- **A limit now reaches the phone when you open the app**, instead of up to fifteen
+  minutes later. "Publish, then pick up the phone" is the moment a parent is watching,
+  and it was the moment nothing happened.
+- **Your child can see their own limits** — "Instagram, 20 of 30 minutes left today" —
+  read from the same rules the phone enforces. Before this, the only way to learn a rule
+  was to hit it.
+- **Signing out ends the session, not just the browser's copy of it.** A session taken
+  from a shared laptop used to keep working for the rest of the day; `/account/sessions`
+  lists them and one button ends all of them.
+- **The phone's own page no longer says "Today"** over numbers from a phone set up
+  minutes ago. It says since when, and why Android's counters include use from before
+  the app was installed.
+- **The home card says "Can't tell"** when the position is too coarse to know, instead
+  of the most reassuring answer from the least reliable data.
+- **A "yes" to more time now actually gives the child more time.** It used to add minutes
+  to an allowance already spent, so the next launch was blocked again.
 
 ### Added
 
@@ -76,8 +51,6 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   because "no app has a limit" and "this phone has not been set up" are different
   sentences. Verified on the handset and covered by eight unit tests and two
   instrumented ones.
-
-### Fixed
 
 - **The device page said "Today" over numbers from a phone paired minutes ago.** The
   family card had learned to say "since set-up"; the page behind it had not, so a phone
@@ -103,7 +76,6 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `singleInstance`, so a later block arrives through `onNewIntent` and only the ask
   button was reset — the figures were `onCreate` locals. The child read "you have used
   1 minute" while the guard was blocking at 44.
-- **The phone told the child nothing was recorded while their totals were visible.**
 - **A refused sync left no trace in logcat**, so a phone that silently stopped
   uploading looked identical to one with nothing to say.
 - **The UX gate could pass while testing a phone that would never sync, and never
@@ -113,6 +85,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   addresses and base URLs were inherited from the shell rather than set by the script.
 
 ### Changed
+
+- **The capacity ceiling is ~27 devices, not ~168 — the old figure counted a table that
+  never existed.** Re-measuring against the schema that ships moved it by a factor of six.
+  Three omissions: `daily_summaries` (400 rows per device in the published model) has no
+  migration; `event_embeddings` did not exist at the first measurement; and
+  `device_events` gained `search_text`, a stored `tsvector` and two GIN indexes. At 100
+  devices the database is 1,825 MB, and **semantic search is 85% of it** — 1,545 MB of
+  768-dimension vectors plus their HNSW index. §19.4 now carries the measured table, and
+  `tools/capacity/run.sh` regenerates the schema on every run so the numbers cannot drift
+  from it again. 27 devices is 9–27 households: still "one family, free, forever", no
+  longer a small user base.
+
 
 - **The app list a parent limits apps from now unions two package queries.**
   `getInstalledPackages` and `queryIntentActivities(MAIN/LAUNCHER)` are filtered
@@ -142,6 +126,36 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   so a policy that requires none looks exactly like a collector that is broken, and the
   difference has cost a test run before.
 
+### Fixed
+
+- **A published limit took up to fifteen minutes to reach the phone, even with the app
+  open.** `syncNow` was only called after pairing, so "publish, then pick up the phone,
+  then open the app" waited for the background window; a harness polling for the new
+  revision timed out at seven minutes while the phone sat on the previous one. Opening
+  the app now requests a sync, which is the moment a parent is actually watching.
+- **The block screen explains a limit that is larger than the one that was set.** A "more
+  time" grant raises the effective budget and leaves a floor behind, so a phone with a
+  sixty-second limit blocked at 59 minutes and said so — accurate, and a flat contradiction
+  of the portal. It now reads "The limit for today was 59 minutes, including 58 minutes a
+  parent added, and you have used 68 minutes."
+- **The limit-enforcement test claimed a budget it had not tested.** `tools/check-limit.sh`
+  published a 60-second budget, the guard enforced 3580 seconds because of a grant from an
+  earlier run, and the script passed while printing "publishing 60s budget" — it would also
+  have passed if the budget had been ignored entirely. It now reads the budget the guard
+  reports and fails with an explanation, naming `ALLOW_GRANT_DOMINATED=1` for the case
+  where a stale grant is the expected cause.
+
+### Verified
+
+- **Screen and unlock events do arrive, and the dependency is now stated.** A policy
+  requiring `usage` and `screen` was published, the handset went to sleep, woke, and
+  unlocked: `SCREEN_OFF`, `UNLOCK` and `SCREEN_ON` were queued from the guard service's
+  runtime receiver, synced (*"accepted 3 of 3 events"*) and stored. They are delivered by
+  the accessibility service — not by the manifest receiver, which Android blocks — so a
+  diary-only policy records nothing while that service is off. The device page already
+  says so (*"This phone cannot collect everything your policy asks for"*); three view
+  tests now pin that wording, including that a phone which has never reported is not
+  accused of anything.
 
 ## [0.3.0] — 2026-11-23
 
