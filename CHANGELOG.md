@@ -542,6 +542,12 @@ and a visible block screen rather than a silent one.
   ignore ports, so a local portal's session cookie was sent to the hosted one and every
   query failed `PGRST301`. The cookie is now scoped to the backend, and an unverifiable
   token signs the browser out with a sentence instead of an error page.
+- **The app never said that limits were not being enforced.** App blocking runs in an
+  accessibility service, which the parent has to switch on in Android's settings — and
+  nothing in the app mentioned it. With the service off, a published budget did nothing
+  at all while the phone still said "This phone is set up". The paired screen now says
+  "Limits cannot stop apps yet", explains it in one sentence, and opens the setting; the
+  card disappears by itself once the service is on.
 - **A paired phone stopped recording about an hour after pairing.** Supabase access
   tokens last an hour; pairing stored a refresh token and nothing ever used it, so every
   sync call turned 401 and the worker classified it as "re-authentication required" — a

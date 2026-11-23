@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.backup.RestoreGate
+import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.DeviceStore
 import java.util.Locale
@@ -62,7 +63,12 @@ import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.sync.SyncScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
+import android.provider.Settings
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.content.Context
@@ -660,6 +666,57 @@ private fun ChildReceipt(active: Boolean) {
     }
 }
 
+/**
+ * "Limits cannot stop anything yet."
+ *
+ * Enforcement runs in the accessibility service, which the parent has to switch on in
+ * Android's settings — a toggle the app never mentioned. A published budget therefore did
+ * nothing, silently, while this screen said the phone was set up. The card disappears by
+ * itself once the service is on, because it re-reads the setting on resume.
+ */
+@Composable
+private fun GuardSection() {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var on by remember { mutableStateOf(readGuardEnabled(context)) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) on = readGuardEnabled(context)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    if (on) return
+
+    androidx.compose.material3.Surface(
+        color = androidx.compose.ui.graphics.Color(0xFFFFF4E5),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Limits cannot stop apps yet", style = MaterialTheme.typography.titleMedium)
+            Text(
+                "App limits only work while the guard is switched on. Turn it on in " +
+                    "Settings, then come back — this message disappears when it is on.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Button(onClick = {
+                context.startActivity(android.content.Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }) { Text("Turn on app blocking") }
+        }
+    }
+}
+
+/** Reads both halves of the accessibility setting; off unless both agree. */
+private fun readGuardEnabled(context: android.content.Context): Boolean {
+    val resolver = context.contentResolver
+    val services = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+    val master = Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+    return AccessibilityState.isOn(services, master)
+}
+
 @Composable
 fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
     val context = LocalContext.current
@@ -703,6 +760,7 @@ fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
         // rules exactly when the phone is detached would hide what is still happening
         // to the child. The section renders nothing at all if no policy is stored.
         LimitsSection()
+        GuardSection()
         if (blocking) {
             Button(onClick = onPairAgain) { Text("Pair this phone again") }
         }
