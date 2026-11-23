@@ -152,6 +152,16 @@ say "waiting for the phone to adopt revision ${REV}"
 SYNC_AT=$(Praw "select coalesce(last_seen_at::text,'-') from public.devices where id='${DEV}'")
 CUR=""
 for i in $(seq 1 20); do
+  # The target row can vanish underneath a long run: `supabase db reset` (or dev-seed)
+  # deletes every device, and the phone re-enrolls under a new id. Without this check
+  # the loop keeps reading an empty row and reports "the phone synced but never adopted
+  # revision N", which blames the app for a test-environment event. It cost an hour once.
+  if [ "$(P "select count(*) from public.devices where id='${DEV}'")" = "0" ]; then
+    NOW_ENROLLED=$(Praw "select left(id::text,8)||' ('||coalesce(model,'unknown model')||')' from public.devices where enrollment_state='active' order by last_seen_at desc nulls last limit 1")
+    say "the device row ${DEV:0:8}… no longer exists: a db reset or dev-seed ran during this test."
+    [ -n "$NOW_ENROLLED" ] && say "the phone is enrolled as ${NOW_ENROLLED} now; re-run to target it."
+    exit 4
+  fi
   CUR=$(P "select coalesce(last_policy_revision::text,'-') from public.devices where id='${DEV}'")
   say "device revision=${CUR} (want ${REV})"
   [ "$CUR" = "$REV" ] && break
