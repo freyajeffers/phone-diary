@@ -740,3 +740,29 @@ POST shows the code whether or not devices already exist.
 | one live code per parent after two requests; a spent/retired code refuses with `PT410` | `supabase/tests/40_pairing_code_supersession.sql` (6 assertions) |
 | two requests return different codes; exactly one remains live; the page says it replaces | `portal/test/first-run.sh` |
 | a family with a device offers "Add another phone" and renders the code | verified by hand over HTTP, 2026-11-23 |
+
+## 23.21 End-to-end acceptance on a real phone
+
+After all eight phases, the parent's whole journey was walked once, by hand, against the
+local stack and the Waydroid device (`192.168.240.112:5555`) — not against page copy:
+
+| Step | Observed |
+|---|---|
+| New account, no family | `/start` with both paths; a family named "Acceptance Household" created |
+| Pairing code | rendered grouped, `7-HMG8QPP`, single use |
+| Phone, before pairing | reset through the product's own `reset_device` command (typed `RESET`), applied on the next check-in in **4 s**, phone returned to setup |
+| Phone, after the code | *"This phone is set up — Waiting for the first sync. Recording to Acceptance Household starts on the next one"* — the family is named on the phone, immediately, which is the whole of `R2` |
+| Portal | one device, `WayDroid arm64 Device`, *"0m since this phone was set up just now"* and *"Most used since set-up: Browser 7m"* (`R3`'s basis label), **no duplicate row** |
+| Publish a 45-minute limit | *"Saved here as revision 1 … her phone picks it up when it next connects"* with a **not on the phone yet** pill |
+| Phone checks in | acknowledgement `applied|1` within 4 s |
+| Portal again | *"in force — Her phone confirmed these limits just now."* |
+
+Two operating notes this run produced:
+
+- **8080 is not the dev portal.** `phone-diary-portal.service` (systemd, active) serves the
+  **hosted** project on 8090; the local dev portal runs on 8091 and `tools/check-ux.sh`
+  defaults to it. A test pointed at 8090 signs in against hosted and reports "email link
+  is invalid or has expired" — the token was minted locally. This is the same shape of
+  failure as the inherited-`SUPABASE_URL` defect in §23.14, reached from the other side.
+- **Pairing code display is grouped** (`ABCD-EFGH`) since the accessibility pass, so any
+  script that scrapes the code must strip the hyphen; the server normalises it.
