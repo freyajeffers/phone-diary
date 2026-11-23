@@ -133,6 +133,14 @@ class MainActivity : ComponentActivity() {
                     if (paired == null) {
                         OnboardingScreen(onPaired = { enrollment = it })
                     } else {
+                        // Opening the app is the one moment a parent is watching the
+                        // portal, so it is the one moment a pending policy should land.
+                        // Without this, "publish then check the phone" waits for the
+                        // background window (up to 15 minutes), and a limit that takes
+                        // that long reads as a limit that did not work — a test harness
+                        // timed out at seven minutes while the phone sat on the previous
+                        // revision. Unique work with REPLACE, so repeated opens coalesce.
+                        LaunchedEffect(paired.deviceId) { SyncScheduler.syncNow(context) }
                         PairedScreen(
                             enrollment = paired,
                             onPairAgain = {

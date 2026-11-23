@@ -37,6 +37,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   from it again. 27 devices is 9–27 households: still "one family, free, forever", no
   longer a small user base.
 
+### Fixed
+
+- **A published limit took up to fifteen minutes to reach the phone, even with the app
+  open.** `syncNow` was only called after pairing, so "publish, then pick up the phone,
+  then open the app" waited for the background window; a harness polling for the new
+  revision timed out at seven minutes while the phone sat on the previous one. Opening
+  the app now requests a sync, which is the moment a parent is actually watching.
+
 ### Added
 
 - **Sessions you can end.** Signing out used to delete only the browser's copy of the
