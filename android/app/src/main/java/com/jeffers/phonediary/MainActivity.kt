@@ -120,9 +120,14 @@ fun OnboardingScreen() {
 
         // The block list is shown here because it is a rule about this phone's
         // owner, not a secret held over them.
-        val capturePrefs = context.getSharedPreferences("capture", 0)
-        val blocked = capturePrefs.getString("blocked", "").orEmpty()
-        val retention = capturePrefs.getString("retention_days", "7").orEmpty()
+        // Read through CapturePolicy, which tolerates retention being stored as either
+        // an Int (what the sync worker writes) or a String. Calling getString directly
+        // crashed the app on launch with a ClassCastException on any phone that had
+        // already synced a policy — the worst possible place for it, since this is the
+        // screen a parent sees while setting the phone up.
+        val capture = com.jeffers.phonediary.apps.CapturePolicy(context)
+        val blocked = capture.blocked().joinToString(", ")
+        val retention = capture.retentionDays()
         Text("What is kept", style = MaterialTheme.typography.titleMedium)
         Text(
             "The diary keeps $retention days of activity.",
