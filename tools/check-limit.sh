@@ -71,17 +71,33 @@ OUT=$(bash tools/publish-policy.sh "$DEV" "$BUDGET" "$PKG" 2>&1); echo "$OUT" | 
 REV=$(echo "$OUT" | sed -n 's/.*revision[^0-9]*\([0-9]\+\).*/\1/p' | head -1)
 [ -n "$REV" ] || { say "ERROR: no revision in publish output"; exit 1; }
 
-say "waiting for the phone to adopt revision ${REV} (opening the app so it syncs in the foreground)"
-adb -s "$D" shell am start -n com.jeffers.phonediary/.MainActivity >/dev/null 2>&1
+say "waiting for the phone to adopt revision ${REV}"
+# `am start` on an activity that is already foreground is a no-op, so it never
+# resumes and the app's on-resume sync never fires. That is exactly what happened
+# here: the phone synced at 15:33, the policy was published at 15:35, and twenty
+# `am start` calls later the phone still had no revision — the harness was polling a
+# phone it had never asked to do anything. Background it first, then start it.
+SYNC_AT=$(Praw "select coalesce(last_seen_at::text,'-') from public.devices where id='${DEV}'")
 CUR=""
-for _ in $(seq 1 20); do
+for i in $(seq 1 20); do
   CUR=$(P "select coalesce(last_policy_revision::text,'-') from public.devices where id='${DEV}'")
   say "device revision=${CUR} (want ${REV})"
   [ "$CUR" = "$REV" ] && break
+
+  adb -s "$D" shell input keyevent KEYCODE_HOME >/dev/null 2>&1
+  sleep 2
   adb -s "$D" shell am start -n com.jeffers.phonediary/.MainActivity >/dev/null 2>&1
-  sleep 20
+  sleep 12
+
+  SEEN=$(Praw "select coalesce(last_seen_at::text,'-') from public.devices where id='${DEV}'")
+  if [ "$i" -ge 2 ] && [ "$SEEN" = "$SYNC_AT" ]; then
+    say "the phone has not reached the server since ${SYNC_AT}: this is a sync failure, not a policy one"
+    say "check: is the app paired, is the stack up, does the APK point at this host?"
+    exit 3
+  fi
+  SYNC_AT="$SEEN"
 done
-[ "$CUR" = "$REV" ] || { say "TIMEOUT: phone never adopted revision ${REV}"; exit 2; }
+[ "$CUR" = "$REV" ] || { say "TIMEOUT: the phone synced but never adopted revision ${REV}"; exit 2; }
 pass "policy revision ${REV} adopted"
 
 say "spending more than the budget: browser in the foreground for $((BUDGET + 30))s"
@@ -133,8 +149,12 @@ for _ in $(seq 1 24); do
   COUNT=$(P "select count(*) from public.device_events where device_id='${DEV}' and event_type='LIMIT_REACHED'")
   say "LIMIT_REACHED rows: ${COUNT}"
   [ "${COUNT:-0}" -gt "${BASELINE:-0}" ] && break
+  # Same trap as above: `am start` while the block screen is already foreground never
+  # resumes anything, so the queued event is never sent. Leave, then come back.
+  adb -s "$D" shell input keyevent KEYCODE_HOME >/dev/null 2>&1
+  sleep 2
   adb -s "$D" shell am start -n com.jeffers.phonediary/.MainActivity >/dev/null 2>&1
-  sleep 20
+  sleep 18
 done
 if [ "${COUNT:-0}" -gt "${BASELINE:-0}" ]; then
   pass "the block was written into the diary"

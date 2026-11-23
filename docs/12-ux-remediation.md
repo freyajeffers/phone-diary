@@ -540,6 +540,23 @@ baselines the event count, polls for `BlockActivity`, reads the block screen, an
 a *new* row. Re-run: revision 4 adopted in 21 s, blocked at 616 s against a 60 s budget,
 screen text verified, `LIMIT_REACHED` rows 1 → 3 — `LIMIT ENFORCEMENT: PASS`.
 
+**A second harness defect, same family as the first.** `check-limit.sh` said "opening
+the app so it syncs in the foreground" and then called `am start` in a loop. On an
+activity that is *already* foreground, `am start` is a no-op: no resume, no on-resume
+sync. Twenty polls proved only that the phone had been left alone — the phone had synced
+at 15:33, the policy was published at 15:35, and the revision never arrived, which read
+as a broken policy path for twenty minutes. The loop now backgrounds the app before
+starting it, and distinguishes the two failures a timeout can mean: exit 3 with "the
+phone has not reached the server since <time>" when `last_seen_at` never moves (a sync
+failure), exit 2 when it syncs but does not adopt (a policy failure).
+
+Re-run after the fix: revision adopted, guard blocked at 2325 s against a 60 s budget,
+`LIMIT_REACHED` 0 → 2, `PD_SYNC: accepted 8 of 8 events` — `LIMIT ENFORCEMENT: PASS`.
+The same run also caught the environment: the accessibility service had been switched
+off between runs (`enabled_accessibility_services=null`), so nothing was enforcing and
+the browser was simply usable. That is the state the portal now names on the device page
+instead of showing "policy active".
+
 ## 23.11b Verified after the plan closed: screen and unlock events
 
 The changelog claimed these were fixed when the receiver was exported; they had never
