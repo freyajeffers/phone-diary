@@ -260,6 +260,13 @@ to, and with no evidence in the last 24 hours (`SCREEN_*`/`UNLOCK`/`LOCK` for sc
 have different fixes: one is a permission the family has not granted, the other is a
 phone that has stopped reporting.
 
+**Status follow-up (0.3.0).** The device walk that closed this phase's manual half found
+the basis was applied on the family card and not on the device page, which still said
+"Today" over totals seeded from a phone paired minutes ago — the finding this phase exists
+for, surviving one click deeper. The device page now states the basis and its age. The same
+walk found the app's `NO_POLICY` sentence claiming "nothing is being recorded yet" while
+the parent could read that phone's usage totals; it now says what is actually flowing.
+
 ## 23.6 Phase 4 — confirmation at the moment of action (R2)
 
 Closes: review #6; supports #11.

@@ -39,6 +39,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The device page said "Today" over numbers from a phone paired minutes ago.** The
+  family card had learned to say "since set-up"; the page behind it had not, so a phone
+  set up four minutes earlier read "Today: 14h 34m". It now names its basis and explains
+  that Android's counters include use from before the app was installed.
+- **The phone told the child that nothing was being recorded, while their app usage was
+  on the parent's page.** Pairing reports usage totals immediately, so the sentence was
+  false in the one place the product promises transparency. It now says what is actually
+  being reported and what has not been chosen yet.
 - **The home card claimed "At home" from a position too coarse to know.** A coarsened fix
   is a ~1 km grid; the card added its accuracy to the radius, so the slack swallowed the
   circle and every approximate position read "At home" — the most reassuring answer from

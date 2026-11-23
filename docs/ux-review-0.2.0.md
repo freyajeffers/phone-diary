@@ -243,11 +243,26 @@ parent would ask about — *"Emergency calls are always allowed, whatever you se
 - **The phone was not re-paired for #5.** Re-pairing clears the device's local store and
   this host cannot take a verified backup of it first. The "since set-up" basis was
   verified with a fresh device row instead, which exercises the same rendering path.
-- **#3's device half is a manual check.** Robolectric's native runtime does not work on
-  aarch64 and the screen is Compose, so it needs a handset: pair with a code from the
-  portal, force-stop, reopen, confirm the phone names its family; then reset the database
-  and confirm it *says* it is no longer registered rather than going quiet. Repeat for any
+- **#3's device half was a manual check — done on 0.3.0.** With Robolectric's native
+  runtime unavailable on aarch64, the Compose screen needs a handset. Walked on the
+  Waydroid phone against the local stack: after a database reset it said *"This phone is
+  no longer registered with Jeffers Household. Nothing is being recorded. Pair it
+  again"*; pairing with a code taken from the portal (a parent would ask the page for it)
+  produced *"This phone is set up for Jeffers Household"*; force-stop and relaunch kept
+  it enrolled, with no setup screen; the server row carried an install id. Repeat for any
   release that touches enrollment.
+
+  The walk found two things the plan had not:
+
+  1. **The device page still said "Today".** The family card gained its basis in §23.5,
+     but the page a parent lands on after clicking it kept a hardcoded heading, so a
+     phone paired four minutes earlier read *"Today: 14h 34m"* — complaint #5, in the one
+     place it survived. It now says *"Since this phone was set up · Set up 4m ago"* with
+     the reason the figure exceeds the phone's age.
+  2. **The phone told the child nothing was being recorded**, while the parent's page
+     showed that phone's usage totals — seeded from Android's counters at pairing. The
+     transparency screen was the one lying. It now says only app usage totals have been
+     reported, and that nothing else is recorded until the family chooses.
 - **The deployed host was not driven by the persona.** `portal.freyajeffers.rocks` sits
   behind Cloudflare Access; the walkthrough ran against the local portal on `:8091`.
 
