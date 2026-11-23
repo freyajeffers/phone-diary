@@ -16,8 +16,8 @@ android {
         targetSdk = 36
         // §20.5: YYYYMMDDNN, strictly increasing, never reused. A rollback is a
         // higher versionCode built from an older tag, never a lower one.
-        versionCode = 2026112302
-        versionName = "0.2.0"
+        versionCode = 2026112303
+        versionName = "0.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Supplied at build time, never committed:
@@ -104,6 +104,28 @@ android {
 kotlin {
     compilerOptions {
         jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
+}
+
+/*
+ * A release build must never fall back to the debug key. `signingConfig` above is set
+ * only when PD_RELEASE_KEYSTORE is present, and with it absent AGP produces an APK that
+ * is *debug signed and debuggable* while carrying the release package name — which is
+ * how 0.2.0 shipped: users could install it, and no later release-signed build could
+ * ever update it. Failing at configuration time is the only place this cannot be missed.
+ */
+gradle.taskGraph.whenReady {
+    val buildingRelease = allTasks.any {
+        it.name == "assembleRelease" || it.name == "bundleRelease" ||
+            it.name == "packageRelease" || it.name == "packageReleaseBundle"
+    }
+    if (buildingRelease && System.getenv("PD_RELEASE_KEYSTORE").isNullOrBlank()) {
+        throw GradleException(
+            "Refusing to build a release APK without PD_RELEASE_KEYSTORE. A release " +
+                "built without it is signed with the debug key and is debuggable, and " +
+                "no correctly signed update can replace it. Use tools/build-release.sh, " +
+                "which loads ~/.config/phone-diary/release.env."
+        )
     }
 }
 

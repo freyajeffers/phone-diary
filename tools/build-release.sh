@@ -42,7 +42,37 @@ export ANDROID_HOME=${ANDROID_HOME:-$HOME/Android/Sdk}
 export ANDROID_SDK_ROOT=$ANDROID_HOME
 
 cd android
-exec ./gradlew :app:assembleRelease \
+./gradlew :app:assembleRelease \
   -PpdSupabaseUrl="$PD_SUPABASE_URL" \
   -PpdAnonKey="$PD_SUPABASE_ANON_KEY" \
   --console=plain "$@"
+
+# Prove the artifact before the watcher can publish it. The gradle guard above stops a
+# keystore-less build, but a guard that only exists in one place is how 0.2.0 shipped
+# debug-signed and debuggable: check the bytes, and delete them if they are wrong.
+APK=$(ls -t app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
+[[ -n "$APK" ]] || { echo "error: no release APK was produced" >&2; exit 1; }
+
+APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | tail -1)
+AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | tail -1)
+WANT=$(keytool -list -v -keystore "$PD_RELEASE_KEYSTORE" \
+        -storepass "$PD_RELEASE_KEYSTORE_PASSWORD" 2>/dev/null |
+       sed -n 's/.*SHA256: //p' | head -1 | tr -d ':\n' | tr 'A-F' 'a-f')
+GOT=$("$APKSIGNER" verify --print-certs "$APK" 2>/dev/null |
+      sed -n 's/.*SHA-256 digest: //p' | head -1 | tr -d ':\n' | tr 'A-F' 'a-f')
+
+if [[ -z "$WANT" || "$WANT" != "$GOT" ]]; then
+  echo "error: $APK is not signed by $PD_RELEASE_KEYSTORE" >&2
+  echo "  expected ${WANT:-<keystore unreadable>}, got ${GOT:-<unsigned>}" >&2
+  rm -f "$APK"
+  echo "  deleted it so the repository cannot pick it up" >&2
+  exit 1
+fi
+
+if "$AAPT2" dump badging "$APK" 2>/dev/null | grep -q application-debuggable; then
+  echo "error: $APK is debuggable; a release build must not be" >&2
+  rm -f "$APK"
+  exit 1
+fi
+
+echo "verified: $(basename "$APK") signed by the release key and not debuggable"

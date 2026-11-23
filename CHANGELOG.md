@@ -10,6 +10,43 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.2.1] — 2026-11-23
+
+A patch release. `versionCode` 2026112303.
+
+**The 0.2.0 APK in the repository is signed with the debug key and is debuggable.** It
+was built without `PD_RELEASE_KEYSTORE` in the environment, and the release build type
+silently skipped its signing config instead of failing — so the artifact carried the
+release package name, installed normally, and cannot be replaced by any correctly signed
+build: Android refuses an update with a different signature. If you installed 0.2.0,
+**uninstall it once** and install this build; that is the only transition.
+
+0.2.0 was also built at 04:08:13, seventeen seconds before the last app fix landed, so it
+shipped without that too.
+
+The release path now fails in two places rather than one. Gradle refuses to assemble a
+release without a keystore, and `tools/build-release.sh` re-checks the finished APK —
+signer matches the configured keystore, `application-debuggable` absent — and deletes it
+if either check fails, before the F-Droid watcher can publish it.
+
+### Fixed
+
+- **A working phone now says whose family it reports to.** The sentences for problems all
+  named the family ("… no longer registered with Jeffers Household"); the four sentences
+  for a *healthy* phone said "Recording is running. Last synced 8 minutes ago." — true,
+  and silent about the only thing the person holding the phone needs to know. This is the
+  child's device, where "who is this reporting to" is the whole question.
+
+### Security
+
+- A release build can no longer be produced from a checkout without the signing key.
+  The failure is at configuration time, which is the only point that cannot be missed.
+
+### Documentation
+
+- The persona re-run and the two defects it caught are recorded in
+  `docs/ux-review-0.2.0.md`.
+
 ## [0.2.0] — 2026-11-23
 
 The first published build since 0.1.0. `versionCode` 2026112302. `0.1.1` was
