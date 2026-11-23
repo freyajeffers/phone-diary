@@ -6,7 +6,10 @@ set -uo pipefail
 
 BASE=${BASE:-http://127.0.0.1:8090}
 FUNCTIONS=${FUNCTIONS:-http://127.0.0.1:54321/functions/v1}
-EMAIL=${EMAIL:-portal@local.test}
+# Namespaced on purpose: a plain EMAIL exported in the shell silently retargets this
+# whole script at someone else's account, and then every assertion past sign-in fails
+# for a reason that has nothing to do with the code.
+EMAIL=${PD_TEST_EMAIL:-portal@local.test}
 PASSWORD=${PASSWORD:-portal-dev-password-1}
 FAMILY=d0d0d0d0-0000-0000-0000-000000000001
 DEVICE=d0d0d0d0-0000-0000-0000-0000000000d1

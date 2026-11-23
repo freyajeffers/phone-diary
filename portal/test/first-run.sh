@@ -24,8 +24,25 @@ API=$(cd /home/freya/Projects/phone-diary && npx supabase status -o env 2>/dev/n
 CREATED=$(curl -s -o /tmp/firstrun-user.json -w '%{http_code}' -X POST "$API/auth/v1/admin/users" \
   -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
   -d "{\"email\":\"$EMAIL\",\"email_confirm\":true}")
-[ "$CREATED" = "200" ] || { bad "could not create $EMAIL (HTTP $CREATED): $(head -c 120 /tmp/firstrun-user.json)"; exit 1; }
-pass "a confirmed account exists for $EMAIL"
+
+# A re-run against a fixed address is legitimate, so an existing account is not an
+# error — but it must be confirmed, or generate_link returns a signup token that
+# /verify refuses and the failure looks like a broken sign-in.
+if [ "$CREATED" = "422" ]; then
+  EXISTING=$(curl -s "$API/auth/v1/admin/users?page=1&per_page=200&filter=$EMAIL" \
+    -H "apikey: $SRK" -H "Authorization: Bearer $SRK" |
+    python3 -c 'import json,sys;d=json.load(sys.stdin);u=(d.get("users") or [{}]);print(u[0].get("id","") if u else "")')
+  if [ -n "$EXISTING" ]; then
+    curl -s -o /dev/null -X PUT "$API/auth/v1/admin/users/$EXISTING" \
+      -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
+      -d '{"email_confirm":true}'
+    CREATED="200 (existing account, confirmed)"
+  fi
+fi
+case "$CREATED" in
+  200*) pass "a confirmed account exists for $EMAIL" ;;
+  *)    bad "could not prepare $EMAIL (HTTP $CREATED): $(head -c 120 /tmp/firstrun-user.json)"; exit 1 ;;
+esac
 
 HASH=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
   -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
