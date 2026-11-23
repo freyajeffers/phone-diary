@@ -347,10 +347,19 @@ them changes the request path of an existing feature.
 
 ## 22.12 Open questions
 
-1. **Screen text**: already shipped. The open questions are its retention floor and
-   whether the child gets a visible capture log.
-2. **Retention floor.** The docs promise 7 days; COPPA favours the shortest. Is 7
-   the floor, or should the default be lower and the maximum 90?
+1. ~~**Screen text.**~~ **Decided and built: the child has a capture log.** The paired
+   screen's *"See the list"* reads `CaptureLog` and names each record in the app's own
+   words ("Messages", not `com.example.chat`), because a receipt written in package
+   names is a receipt written for a developer. Screen text follows the same retention as
+   every other category — it has no separate floor.
+2. ~~**Retention floor.**~~ **Decided: default 7 days, allowed 1–90.** The default stays
+   at a week so the diary is useful on the day it is opened; the minimum is a single day,
+   because COPPA favours the shortest retention the purpose allows and a parent choosing
+   it should not be overruled; 90 is the ceiling the free tier can carry. Enforced in two
+   places, so a bad value cannot persist: `retention_settings.default_days` defaults to 7
+   and carries a `CHECK (default_days BETWEEN 1 AND 90)`, and `CapturePolicy.retentionFrom`
+   clamps to the same window whatever it is handed — including
+   the Int the sync worker writes and the String an older build wrote.
 3. ~~**Blocked-app transparency.**~~ **Decided: yes, and built.** The child sees the
    budgets, not only the block list. "Your limits" on the paired phone lists every app
    with a daily budget as *"Instagram — 20 of 30 min left today"*, read from the policy
