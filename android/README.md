@@ -138,3 +138,27 @@ one event, one usage bucket.
 
 The verifier tests matter most: if verification passes when it should fail, the
 signature buys nothing and the device is trusting the server to be honest.
+
+### Instrumented tests (a real device, not Robolectric)
+
+Robolectric's native runtime does not work on this host's aarch64, so anything that
+needs a real Android runtime runs on the handset:
+
+```bash
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+adb -s <device> install --no-streaming -r app/build/outputs/apk/debug/app-debug.apk
+adb -s <device> install --no-streaming -r app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb -s <device> shell am instrument -w -r \
+  -e class com.jeffers.phonediary.OnboardingRendersTest \
+  com.jeffers.phonediary.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+- `OnboardingRendersTest` — deletes the enrollment file, writes `retention_days` as an
+  Int and again as a String, launches `MainActivity`, and requires the setup screen and
+  its consent control to appear. This is the regression test for the launch crash: the
+  preference was written as an Int and read with `getString`, so the app died on the
+  first screen a parent sees. A parser unit test cannot catch that — the crash was in the
+  screen's read.
+
+Use `adb install --no-streaming`: streamed installs of the ~41 MB APK hang on this
+device.
