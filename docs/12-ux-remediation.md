@@ -427,9 +427,20 @@ step on the device rather than a unit test.
   pairing code displayed → (mocked) device pairs → limit set → confirmation visible.
 - A "persona checklist" in `docs/ux-review-0.2.0.md` marked pass/fail per release,
   with the seven verdict lines as assertions where possible.
-- On the device: an instrumented test that launches `MainActivity` with prefs written
-  as Int **and** as String (the crash in `14741c0` is already covered by a unit test,
-  but the *screen* rendering is not).
+- On the device: **done** — `app/src/androidTest/.../OnboardingRendersTest.kt` deletes
+  the enrollment file, writes `retention_days` as an Int (and again as a String), launches
+  the real activity and requires the setup screen to appear. A unit test on the parser
+  could not have caught the original crash, because the crash was in the screen's read.
+
+  ```
+  adb -s <device> shell am instrument -w -r \
+    -e class com.jeffers.phonediary.OnboardingRendersTest \
+    com.jeffers.phonediary.test/androidx.test.runner.AndroidJUnitRunner
+  ```
+
+  Verified both ways: `OK (2 tests)` normally, and a deliberate wrong-string assertion
+  failed with "The setup screen did not appear", so the wait is live rather than vacuous.
+  Not wired into `tools/check-ux.sh`, which must run without a device.
 
 **Device check performed 2026-11-23** on the Waydroid handset, which is the closest
 thing to a child's phone this host has:
@@ -485,6 +496,68 @@ product nobody can start is not improved by search filters.
   at every step the screen tells her something true about what just happened.
 - The seven RED findings each have a test that fails if the behaviour returns.
 - `docs/ux-review-0.2.0.md` re-run in character produces no RED findings.
+
+## 23.14 What Phase 1 changed (record)
+
+| Decision | What shipped |
+|---|---|
+| D1 — family creation lives in the portal | `/start`, reached from `/` whenever the account has no family. The app is untouched. |
+| D2 — code invites | **Changed:** token links. The table, the hashing, and both RPCs already existed; a link is also the thing a parent can actually send. |
+| D3 — codes stay family-wide | Unchanged, as recommended. |
+| D4 — label the usage basis | Phase 3, untouched here. |
+
+The create form is idempotent at the database (`rpc_create_family_v1` returns the
+existing family with `created: false` under a per-user advisory lock), so an impatient
+double tap cannot make two households. The portal shows a sentence for each outcome,
+because "nothing happened" was the original complaint.
+
+**Environment note (cost an hour, worth recording):** `phone-diary-portal.service` is a
+systemd user unit on `PORT=8090` with the deployed environment, and `Restart=always` means
+it reclaims that port whenever a dev instance exits. Local runs therefore go on `:8091`
+and the harnesses take `BASE`:
+
+```bash
+PORT=8091 PORTAL_PUBLIC_URL=http://127.0.0.1:8091 ./portal/run.sh
+BASE=http://127.0.0.1:8091 bash portal/test/e2e.sh
+```
+
+A dev instance that appears to serve old code is usually this: the new process lost the
+port to the unit and died with `EADDRINUSE`, while the unit keeps answering.
+
+A second defect surfaced while testing this phase, unrelated to UX: a `SUPABASE_URL`
+exported in the shell made `portal/run.sh` serve pages from the local code against the
+**hosted** project. Everything rendered; only sign-in failed, with "Email link is
+invalid or has expired" — the token was minted locally and verified remotely. `run.sh`
+now reads only `PORTAL_SUPABASE_URL`, so an inherited variable cannot point it anywhere.
+
+## 23.15 What Phase 2 changed (record)
+
+| Review finding | What shipped |
+|---|---|
+| #2 setup screen crashed | Fixed earlier (`14741c0`); the gate below is what made the crash *reachable*. |
+| #3 pairing succeeds silently | The screen is chosen from stored state, and pairing switches to it before the next launch: "This phone is set up. It reports to Jeffers Household." |
+| #4 `NOT_FOUND` | `data/ErrorText.kt`: one sentence per `ApiError`, with a test that fails if any output contains a `PT…` code or a screaming-snake constant, or if two errors share a sentence. |
+| #10 "already set up" beside a code field | Unreachable: the setup screen is only rendered when no enrollment is stored. |
+| #16 naming the phone | Default is `Build.MODEL` ("WayDroid arm64 Device"), not "Android phone"; the confirmation screen renames it through `rpc_rename_device_v1`, and the portal sees the new name. |
+
+Also added, because testing surfaced it: a phone whose family was deleted or reset held a
+session that failed every call, and the only way out the app offered was uninstalling —
+which erases a diary that may not have been exported. The paired screen now offers
+**"Pair this phone again"**, with a confirmation that says what is forgotten.
+
+Idempotency is keyed on `devices.install_id` (partial unique per family, nullable so an
+older client still pairs). A second enrollment for the same installation adopts the row,
+re-binds it to the new account, and returns `reused: true`.
+
+## 23.16 Operating note found in Phase 3 (not a UX defect)
+
+The portal on this host is also run by a **systemd user unit**
+(`phone-diary-portal.service`) from `EnvironmentFile=~/.config/phone-diary/hosted.env`,
+with `Restart=always`. It reclaims port 8090 within three seconds of any dev instance
+exiting, so a local run against `:8090` intermittently served the *hosted* project and
+produced "email link is invalid or has expired" — the local token verified against a
+remote stack. Local verification now runs on `:8091` (`PORT=8091 ./run.sh`), and
+`run.sh` explains the collision instead of silently losing the port.
 
 ## 23.17 Defect found while verifying Phase 2 on the phone
 
@@ -653,69 +726,7 @@ the device page names the setting to change — but until that report lands, the
 only clue is that a limit stopped working. Any future "the limit doesn't work" report
 should start by checking that capability row, not the policy.
 
-## 23.14 What Phase 1 changed (record)
-
-| Decision | What shipped |
-|---|---|
-| D1 — family creation lives in the portal | `/start`, reached from `/` whenever the account has no family. The app is untouched. |
-| D2 — code invites | **Changed:** token links. The table, the hashing, and both RPCs already existed; a link is also the thing a parent can actually send. |
-| D3 — codes stay family-wide | Unchanged, as recommended. |
-| D4 — label the usage basis | Phase 3, untouched here. |
-
-The create form is idempotent at the database (`rpc_create_family_v1` returns the
-existing family with `created: false` under a per-user advisory lock), so an impatient
-double tap cannot make two households. The portal shows a sentence for each outcome,
-because "nothing happened" was the original complaint.
-
-**Environment note (cost an hour, worth recording):** `phone-diary-portal.service` is a
-systemd user unit on `PORT=8090` with the deployed environment, and `Restart=always` means
-it reclaims that port whenever a dev instance exits. Local runs therefore go on `:8091`
-and the harnesses take `BASE`:
-
-```bash
-PORT=8091 PORTAL_PUBLIC_URL=http://127.0.0.1:8091 ./portal/run.sh
-BASE=http://127.0.0.1:8091 bash portal/test/e2e.sh
-```
-
-A dev instance that appears to serve old code is usually this: the new process lost the
-port to the unit and died with `EADDRINUSE`, while the unit keeps answering.
-
-A second defect surfaced while testing this phase, unrelated to UX: a `SUPABASE_URL`
-exported in the shell made `portal/run.sh` serve pages from the local code against the
-**hosted** project. Everything rendered; only sign-in failed, with "Email link is
-invalid or has expired" — the token was minted locally and verified remotely. `run.sh`
-now reads only `PORTAL_SUPABASE_URL`, so an inherited variable cannot point it anywhere.
-
-## 23.15 What Phase 2 changed (record)
-
-| Review finding | What shipped |
-|---|---|
-| #2 setup screen crashed | Fixed earlier (`14741c0`); the gate below is what made the crash *reachable*. |
-| #3 pairing succeeds silently | The screen is chosen from stored state, and pairing switches to it before the next launch: "This phone is set up. It reports to Jeffers Household." |
-| #4 `NOT_FOUND` | `data/ErrorText.kt`: one sentence per `ApiError`, with a test that fails if any output contains a `PT…` code or a screaming-snake constant, or if two errors share a sentence. |
-| #10 "already set up" beside a code field | Unreachable: the setup screen is only rendered when no enrollment is stored. |
-| #16 naming the phone | Default is `Build.MODEL` ("WayDroid arm64 Device"), not "Android phone"; the confirmation screen renames it through `rpc_rename_device_v1`, and the portal sees the new name. |
-
-Also added, because testing surfaced it: a phone whose family was deleted or reset held a
-session that failed every call, and the only way out the app offered was uninstalling —
-which erases a diary that may not have been exported. The paired screen now offers
-**"Pair this phone again"**, with a confirmation that says what is forgotten.
-
-Idempotency is keyed on `devices.install_id` (partial unique per family, nullable so an
-older client still pairs). A second enrollment for the same installation adopts the row,
-re-binds it to the new account, and returns `reused: true`.
-
-## 23.16 Operating note found in Phase 3 (not a UX defect)
-
-The portal on this host is also run by a **systemd user unit**
-(`phone-diary-portal.service`) from `EnvironmentFile=~/.config/phone-diary/hosted.env`,
-with `Restart=always`. It reclaims port 8090 within three seconds of any dev instance
-exiting, so a local run against `:8090` intermittently served the *hosted* project and
-produced "email link is invalid or has expired" — the local token verified against a
-remote stack. Local verification now runs on `:8091` (`PORT=8091 ./run.sh`), and
-`run.sh` explains the collision instead of silently losing the port.
-
-## 23.20 Two pairing defects found while closing this plan — **resolved**
+## 23.21 Two pairing defects found while closing this plan — **resolved**
 
 Both were found by probing the deployed form rather than by reading it, which is the
 recurring lesson of this document.
@@ -741,7 +752,7 @@ POST shows the code whether or not devices already exist.
 | two requests return different codes; exactly one remains live; the page says it replaces | `portal/test/first-run.sh` |
 | a family with a device offers "Add another phone" and renders the code | verified by hand over HTTP, 2026-11-23 |
 
-## 23.21 End-to-end acceptance on a real phone
+## 23.22 End-to-end acceptance on a real phone
 
 After all eight phases, the parent's whole journey was walked once, by hand, against the
 local stack and the Waydroid device (`192.168.240.112:5555`) — not against page copy:
