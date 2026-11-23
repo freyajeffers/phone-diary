@@ -56,6 +56,11 @@ if either check fails, before the F-Droid watcher can publish it.
   kept a device in its list and a key the server would still accept. A phone now moves:
   one row, one household, and the history stays with the family that recorded it.
 
+### Fixed
+
+- The block screen said "the limit for today was 1 minutes, and you have used 1" — plural
+  for one, and a number with no unit, on the screen a child quotes back to a parent.
+
 ### Documentation
 
 - The persona re-run and the two defects it caught are recorded in
@@ -288,6 +293,13 @@ and a visible block screen rather than a silent one.
   mock-location warning. Precise coordinates remain unreachable, which is the safe
   direction: no consent screen on the phone can grant them yet (see `docs/10-decisions.md`
   §21.1b row 40).
+
+### Added
+
+- **The diary records when a limit stops an app.** The child saw "Time's up for Browser"
+  and the parent saw nothing at all — no event, so a family page could not tell a working
+  limit from a phone that had stopped syncing. A block now writes `LIMIT_REACHED` with the
+  app's name, the budget and the usage, and appears in the activity timeline.
 
 ### Changed
 

@@ -5,7 +5,11 @@ import android.content.Intent
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.notifications.EventStore
+import java.time.Instant
+import java.util.UUID
 import com.jeffers.phonediary.screen.ScreenText
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -35,6 +39,9 @@ class AppGuardService : AccessibilityService() {
 
     private lateinit var policy: PolicyStore
     private lateinit var ledger: UsageLedger
+
+    /** Last time each package's block was written to the diary. */
+    private val lastLimitEventAt = mutableMapOf<String, Long>()
     private lateinit var collector: UsageCollector
     private lateinit var bonuses: BonusStore
     private lateinit var pauses: PauseStore
@@ -409,6 +416,7 @@ class AppGuardService : AccessibilityService() {
 
     private fun block(pkg: String, budgetSeconds: Int, usedSeconds: Int, paused: Boolean = false) {
         Log.i(TAG, "blocking $pkg (used=${usedSeconds}s budget=${budgetSeconds}s)")
+        recordLimitReached(pkg, budgetSeconds, usedSeconds, paused)
         val intent = Intent(this, BlockActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             putExtra(BlockActivity.EXTRA_PACKAGE, pkg)
@@ -417,6 +425,45 @@ class AppGuardService : AccessibilityService() {
             putExtra(BlockActivity.EXTRA_PAUSED, paused)
         }
         startActivity(intent)
+    }
+
+    /**
+     * Writes the block into the diary. The child sees the block screen; without this the
+     * parent sees a gap, cannot tell a working limit from a phone that stopped syncing,
+     * and the child is left explaining a screen nothing corroborates.
+     *
+     * Throttled per package: the guard sees the same app repeatedly while the block
+     * screen is showing, and one entry per minute is a record, not a stream.
+     */
+    private fun recordLimitReached(pkg: String, budgetSeconds: Int, usedSeconds: Int, paused: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        val previous = lastLimitEventAt[pkg]
+        if (previous != null && now - previous < LIMIT_EVENT_INTERVAL_MILLIS) return
+        lastLimitEventAt[pkg] = now
+
+        val appLabel = runCatching {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+        }.getOrDefault(pkg)
+
+        runCatching {
+            val stamp = Instant.now().toString()
+            EventStore(applicationContext).append(
+                DeviceEvent(
+                    eventId = UUID.randomUUID().toString(),
+                    eventType = "LIMIT_REACHED",
+                    observedAt = stamp,
+                    recordedAt = stamp,
+                    payload = buildJsonObject {
+                        put("package", pkg)
+                        // The parent reads an app name, not org.lineageos.jelly.
+                        put("label", appLabel)
+                        put("budget_seconds", budgetSeconds)
+                        put("used_seconds", usedSeconds)
+                        put("paused", paused)
+                    },
+                ),
+            )
+        }.onFailure { Log.w(TAG, "could not record limit event for $pkg: ${it.message}") }
     }
 
     override fun onInterrupt() = Unit
@@ -452,7 +499,8 @@ class AppGuardService : AccessibilityService() {
         private const val SYSTEM_UI = "com.android.systemui"
 
         /** Brief enough to win a launch race, long enough not to spin. */
-        private const val RELAUNCH_GUARD_MILLIS = 1_200L
+        private const val LIMIT_EVENT_INTERVAL_MILLIS = 60_000L
+private const val RELAUNCH_GUARD_MILLIS = 1_200L
 
 
         /** One screen capture per package per twenty seconds. */

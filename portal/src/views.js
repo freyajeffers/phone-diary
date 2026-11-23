@@ -1329,6 +1329,8 @@ so you can prove what you received is what was recorded.</p>
 const activityLabels = {
   SCREEN_TEXT: "screen text",
   APP_FOREGROUND_STARTED: "opened",
+  // Enforcement is part of the diary: the child was stopped, and the parent should see it.
+  LIMIT_REACHED: "hit today's limit",
   APP_INSTALLED: "installed",
   APP_UNINSTALLED: "removed",
   APP_UPDATED: "updated",

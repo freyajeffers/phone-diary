@@ -578,6 +578,44 @@ challenge at the edge. Hosted migration parity holds — 40 local files, 40 matc
 versions through `20261123062000`. The UX gate passes on 8091: 37 files / 315 pgTAP
 assertions, portal e2e, first run.
 
+## 23.20 A limit that fires, and the sentence it fires with
+
+Verifying §23.13's first bullet on the phone — "…to a live limit" — took the last link
+that no test had ever exercised: **publish → sync → block**. It works, and verifying it
+found two defects that only exist at the moment of enforcement.
+
+**What is now proven on the device.** Revision published for `org.lineageos.jelly` with a
+60-second budget; the phone synced and picked it up (`last_policy_revision` matched);
+110 seconds of real browser use later the guard logged
+
+    PD_GUARD: blocking org.lineageos.jelly (used=110s budget=60s)
+
+and `BlockActivity` became the resumed screen. Before that, the accessibility service
+reported `denied`, so every limit in the product was decorative on this phone: the portal
+said "limits in force", the phone could not enforce anything, and nothing said so. The
+device page now shows that denial as a sentence about the setting to change (§23.18), and
+the capability report is what makes the difference visible.
+
+**Defect 1 — the block screen said "1 minutes", and "you have used 1".** The sentence was
+`"The limit for today was $budgetMinutes minutes, and you have used $usedMinutes."` A
+child reads that back to a parent verbatim, and a bare "1" after "used" is not a
+quantity. `minutesText` and `wholeMinutes` are pure and tested; a partial minute shows as
+one, because "you have used 0 minutes" while the app is blocked is a contradiction the
+child can see.
+
+**Defect 2 — the parent never learned the limit fired.** The child got a screen and the
+diary got nothing: no event was written on a block, so the family page showed a gap and
+could not distinguish a working limit from a phone that stopped syncing. `LIMIT_REACHED`
+is now part of the closed event vocabulary, written once per minute per package (the guard
+sees the same app repeatedly while the block screen is up), carrying the package, the app
+label the parent recognises, the budget and the usage. `rpc_activity_v1` includes it in
+the timeline and the portal renders it as "Browser · hit today's limit". Both functions
+were rebuilt from their live definitions, not retyped — a hand-copied body had already
+dropped a normalisation once (§23.17).
+
+Covered by `38_limit_event.sql` (5 assertions: vocabulary, ingest, refusal at the
+boundary, timeline inclusion, app label).
+
 ## 23.14 What Phase 1 changed (record)
 
 | Decision | What shipped |

@@ -94,7 +94,7 @@ class BlockActivity : ComponentActivity() {
                     BlockScreen(
                         appLabel = appLabel,
                         budgetMinutes = budget / 60,
-                        usedMinutes = used / 60,
+                        usedMinutes = wholeMinutes(used),
                         paused = paused,
                         // Asking for more time is the wrong question during a
                         // pause: a parent has already decided, so the screen
@@ -191,7 +191,7 @@ private fun BlockScreen(
             text = when {
                 paused -> "A parent has paused this app for now."
                 budgetMinutes > 0 ->
-                    "The limit for today was $budgetMinutes minutes, and you have used $usedMinutes."
+                    "The limit for today was ${minutesText(budgetMinutes)}, and you have used ${minutesText(usedMinutes)}."
                 else -> "This app is not available today."
             },
             style = MaterialTheme.typography.bodyMedium,
@@ -236,3 +236,18 @@ private fun BlockScreen(
         }
     }
 }
+
+/**
+ * "1 minute" reads as English; "$n minutes" for one reads as a bug — and this screen is
+ * the one the child quotes back to the parent ("it said the limit was 1 minutes").
+ */
+internal fun minutesText(minutes: Int): String =
+    if (minutes == 1) "1 minute" else "$minutes minutes"
+
+/**
+ * Whole minutes from the seconds the guard reports. A partial minute is shown as one
+ * rather than zero: "you have used 0 minutes" while the app is blocked is a
+ * contradiction the child can see.
+ */
+internal fun wholeMinutes(seconds: Int): Int =
+    if (seconds <= 0) 0 else maxOf(1, seconds / 60)
