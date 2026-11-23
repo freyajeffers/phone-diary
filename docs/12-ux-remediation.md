@@ -896,6 +896,22 @@ once: `2h 15m since set-up (6h 2m ago)`. The e2e assertion moved with the copy �
 matches `set[- ]up` rather than one spelling, so the next edit to that sentence does not
 break the gate for the wrong reason.
 
-The review's own §6 records the evidence for each closed finding; #3 (silent
-enrollment) is closed in code and by `40_pairing_code_supersession.sql`, but the handset
-walk was not part of that pass and should be repeated when a device is next attached.
+The review's own §6 records the evidence for each closed finding. #3 (silent
+enrollment) is closed in code and by `40_pairing_code_supersession.sql`, and the handset
+walk that was outstanding has now been done on the Waydroid device at `0.3.0`:
+
+- A wrong code reads *"That code isn't one we know. Check the letters, and ask for a new
+  code if it still fails."* — the sentence, not `NOT_FOUND`.
+- A correct code replaces the setup screen with *"This phone is set up · Synced just
+  now. Recording to Jeffers Household"*, plus the child-facing summary (*"5 time limits ·
+  4 notifications today … Your parent sees the same things"*) and the current limits
+  (*"Browser — 1 of 1 min left today · Set by your parent, and applied by this phone"*).
+- The state survives a force-stop and relaunch.
+- Naming the phone on the handset changes what the portal shows: *"Maya phone"* appears
+  on the family page and "Android phone" does not.
+- The superseded pairing revoked the previous row (`Throwaway phone`, `revoked`) rather
+  than leaving two active devices.
+
+One harness note: `adb shell input text` escapes a space as `%s`, not `%20`; an earlier
+attempt wrote the literal `s%20` into the name, which is a test artefact, not a product
+fault.
