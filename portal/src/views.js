@@ -68,9 +68,12 @@ th { color: var(--muted); font-weight: 500; }
 form.stack { display: grid; gap: .6rem; max-width: 34rem; }
 label { font-size: .9rem; color: var(--muted); }
 /* 44px is the smallest target a thumb reliably hits; the theme glyphs were 12x16. */
-.theme { display: inline-flex; align-items: center; justify-content: center;
-  min-width: 44px; min-height: 44px; color: inherit; text-decoration: none; font-size: 1rem; }
-.theme-group { display: inline-flex; gap: .1rem; }
+
+.theme { display: inline-flex; align-items: center; gap: .3rem;
+  padding: .2rem .45rem; border-radius: .4rem; font-size: .9rem;
+  color: var(--muted); text-decoration: none; }
+.theme:hover { color: var(--fg); background: var(--line); }
+.theme-group { display: inline-flex; flex-wrap: wrap; gap: .15rem; }
 .who { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
 .who-text { color: var(--muted); font-size: .9rem; }
 /* A keyboard user must be able to see where they are. */
@@ -148,11 +151,14 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
   <strong>Phone Diary</strong>
   ${nav}
   <span class="who">
+    <!-- Words, not glyphs. The labels used to be ☀ ☾ ● A with title tooltips, which
+         are invisible on a touch screen and unreadable at 12 px for the parent this is
+         built for; the glyphs survive as decoration only. -->
     <span class="theme-group" role="group" aria-label="Colour theme">
-      <a href="/theme?set=light" class="theme" aria-label="Light" title="Light">☀</a>
-      <a href="/theme?set=dark" class="theme" aria-label="Dark" title="Dark">☾</a>
-      <a href="/theme?set=oled" class="theme" aria-label="Black background" title="Black background">●</a>
-      <a href="/theme?set=system" class="theme" aria-label="Match my device" title="Match my device">A</a>
+      <a href="/theme?set=light" class="theme"><span aria-hidden="true">☀</span> Light</a>
+      <a href="/theme?set=dark" class="theme"><span aria-hidden="true">☾</span> Dark</a>
+      <a href="/theme?set=oled" class="theme"><span aria-hidden="true">●</span> Black</a>
+      <a href="/theme?set=system" class="theme"><span aria-hidden="true">A</span> Auto</a>
     </span>
     ${email ? `<span class="who-text">${escapeHtml(email)}</span> <a href="/sign-out" class="plain">Sign out</a>` : ""}
   </span>

@@ -29,6 +29,13 @@ release without a keystore, and `tools/build-release.sh` re-checks the finished 
 signer matches the configured keystore, `application-debuggable` absent — and deletes it
 if either check fails, before the F-Droid watcher can publish it.
 
+### Changed
+
+- **The theme controls say what they do.** They were four 12 px glyphs — ☀ ☾ ● A — whose
+  meaning lived only in a `title` tooltip, which a touch screen never shows and a
+  61-year-old does not hover to find. They now read Light, Dark, Black, Auto, with the
+  glyph kept as decoration and the group still announced as "Colour theme".
+
 ### Fixed
 
 - **The public portal was served by a development process.** The deployment unit carried

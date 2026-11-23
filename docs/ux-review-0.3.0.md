@@ -48,10 +48,10 @@ lesson of this re-run: fixing a lie about *provenance* left a lie about *arithme
 
 ## Remaining, and deliberately not fixed here
 
-- The header still renders four tiny unlabelled glyphs (`☀ ☾ ● A`). Lighthouse reports 100
-  on all four pages, so this is not a violation — it is a 61-year-old squinting at 12 px
-  symbols with only `title` tooltips. Tracked as YELLOW in `docs/12-ux-remediation.md`
-  §23.11, not a blocker.
+- ~~The header still renders four tiny unlabelled glyphs (`☀ ☾ ● A`).~~ **Resolved:** the
+  controls now read Light, Dark, Black, Auto, with the glyphs kept as decoration and the
+  group still announced as "Colour theme"; `portal/test/e2e.sh` fails if a bare glyph
+  returns.
 - **Not tested in this pass:** the two-parent join over a real second adult (covered by
   `portal/test/first-run.sh`), the hosted deployment (behind Cloudflare Access), and a
   physical phone rather than Waydroid.

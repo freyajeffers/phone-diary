@@ -59,6 +59,12 @@ grep -q 'passkey' <<<"$PAGE" && pass "passkeys are offered" || bad "no passkey o
 CSRF=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$PAGE" | head -1)
 [ -n "$CSRF" ] && pass "CSRF token present" || bad "empty CSRF token"
 
+echo "== the theme controls say what they are =="
+grep -q '> Light</a>' <<<"$PAGE" && pass "theme control is labelled Light" || bad "theme control has no visible label"
+grep -q '> Auto</a>' <<<"$PAGE" && pass "theme control is labelled Auto" || bad "no visible Auto label"
+grep -q '>☀</a>' <<<"$PAGE" && bad "a bare glyph is back" || pass "no glyph-only control"
+grep -q 'aria-label="Colour theme"' <<<"$PAGE" && pass "the group is still announced to screen readers" || bad "theme group unlabelled for assistive tech"
+
 echo "== the password endpoint is gone =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
   -d "csrf=$CSRF" --data-urlencode "email=$EMAIL" --data-urlencode "password=anything" \
