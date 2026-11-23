@@ -52,9 +52,13 @@ import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.sync.SyncScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.content.Context
+
+/** Long enough to swallow an app switch, short enough to feel immediate. */
+private const val FOREGROUND_SYNC_INTERVAL_MS = 20_000L
 
 /**
  * Onboarding. Deliberately a single consent screen rather than a permission
@@ -65,8 +69,28 @@ import android.content.Context
  * recorded rather than what is "protected".
  */
 class MainActivity : ComponentActivity() {
+    /** Wall clock of the last foreground sync, so resuming twice does not sync twice. */
+    private var lastForegroundSyncAt = 0L
+
+    override fun onResume() {
+        super.onResume()
+        val now = System.currentTimeMillis()
+        if (now - lastForegroundSyncAt < FOREGROUND_SYNC_INTERVAL_MS) return
+        if (DeviceStore(applicationContext).load() == null) return
+        lastForegroundSyncAt = now
+        android.util.Log.i("PD_SYNC", "foreground sync on resume")
+        lifecycleScope.launch {
+            runCatching { com.jeffers.phonediary.sync.SyncWorker.runNow(applicationContext) }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Sync on resume rather than only on create: coming back to the app is exactly
+        // when a parent expects the diary to be current, and on an image whose job
+        // scheduler accepts work and never dispatches it, this is the only path that
+        // runs at all. Throttled, so flipping between apps does not hammer the server.
         setContent {
             MaterialTheme {
                 Surface {
@@ -693,11 +717,17 @@ internal fun defaultDeviceName(model: String? = Build.MODEL): String {
     } else {
         trimmed
     }
+
 }
 
 private fun pairDevice(context: Context, code: String): PairState =
     EnrollmentService.pair(context, code, defaultDeviceName()).fold(
         onSuccess = { enrollment ->
+            // A new pairing means a new device row on the server, which has none of the
+            // app list the phone sent to the *old* one. The "already sent" fingerprint
+            // lives in shared prefs and would otherwise survive re-pairing, so the
+            // parent's app list stayed empty with no symptom on the phone.
+            context.getSharedPreferences("inventory", 0).edit().clear().apply()
             SyncScheduler.ensurePeriodic(context)
             SyncScheduler.syncNow(context)
             PairState.Done(enrollment)

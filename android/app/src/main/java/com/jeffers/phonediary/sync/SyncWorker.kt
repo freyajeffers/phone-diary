@@ -57,9 +57,88 @@ class SyncWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = performSync(applicationContext)
+
+    companion object {
+        const val UNIQUE_PERIODIC = "pd_sync_periodic"
+        const val UNIQUE_NOW = "pd_sync_now"
+
+        /**
+         * Runs a sync inline, on whatever thread the caller supplies.
+         *
+         * WorkManager is the right scheduler on a phone, but it is a request, not a
+         * promise: on some images the job is scheduled and never dispatched — the
+         * diary then looks healthy in the app while the portal shows nothing for a
+         * day. A foreground trigger makes "sync now" mean now.
+         */
+        suspend fun runNow(context: Context): Result =
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                performSync(context)
+            }
+
+        /** Records the outcome for the UI; the setter stays private to this object. */
+        internal fun recordResult(outcome: String) {
+            lastResult = outcome
+        }
+
+        /** Last outcome, for the UI and for on-device debugging. */
+        @Volatile
+        var lastResult: String? = null
+            private set
+    }
+}
+
+object SyncScheduler {
+
+    /** WorkManager's floor for periodic work. */
+    private val constraints = Constraints.Builder()
+        .setRequiredNetworkType(NetworkType.CONNECTED)
+        .build()
+
+    /**
+     * The interval is the policy's, floored at 15 minutes because that is the
+     * shortest period WorkManager will run at all. Asking for less would not
+     * schedule more often; it would silently be rounded, which is worse than a
+     * documented floor.
+     */
+    fun ensurePeriodic(context: Context) {
+        val minutes = com.jeffers.phonediary.data.PolicyStore(context).capture().syncMinutes
+        val request = PeriodicWorkRequestBuilder<SyncWorker>(minutes, TimeUnit.MINUTES)
+            .setConstraints(constraints)
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            SyncWorker.UNIQUE_PERIODIC,
+            ExistingPeriodicWorkPolicy.UPDATE,
+            request,
+        )
+    }
+
+    /** Runs once soon, for the case where the parent is watching the portal. */
+    fun syncNow(context: Context) {
+        val request = OneTimeWorkRequestBuilder<SyncWorker>()
+            .setConstraints(constraints)
+            .build()
+
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            SyncWorker.UNIQUE_NOW,
+            ExistingWorkPolicy.REPLACE,
+            request,
+        )
+    }
+
+    fun cancelAll(context: Context) {
+        WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.UNIQUE_PERIODIC)
+        WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.UNIQUE_NOW)
+    }
+}
+
+internal suspend fun performSync(context: android.content.Context): androidx.work.ListenableWorker.Result {
+    // Named so the body below is unchanged: it was written against the worker's
+    // applicationContext, and this is that value under a different caller.
+    val applicationContext = context
         val store = DeviceStore(applicationContext)
-        val enrollment = store.load() ?: return Result.success() // not paired: nothing to send
+        val enrollment = store.load() ?: return androidx.work.ListenableWorker.Result.success() // not paired: nothing to send
 
         val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
         api.restoreSession(enrollment.toSession())
@@ -74,6 +153,11 @@ class SyncWorker(
         runCatching {
             val apps = AppInventory.collect(applicationContext)
             val fingerprint = AppInventory.fingerprint(apps)
+            // Silent by design until now: a device whose package visibility returned
+            // nothing simply never called the RPC, and the parent's app list stayed
+            // empty with no error anywhere. One line per sync answers "did it collect,
+            // did it send, and if not why" without a debug build.
+            android.util.Log.i("PD_INVENTORY", "collected ${apps.size} apps (fingerprint ${fingerprint.take(8)})")
             val prefs = applicationContext.getSharedPreferences("inventory", 0)
             // Two reasons to send, not one. The fingerprint catches "the apps changed".
             // A daily refresh catches "the server no longer has what we sent" — after a
@@ -105,9 +189,20 @@ class SyncWorker(
                         .putString("fingerprint", fingerprint)
                         .putLong("sent_at", System.currentTimeMillis())
                         .apply()
+                    android.util.Log.i(
+                        "PD_INVENTORY",
+                        "reported ${reported["installed"]} installed, ${reported["removed"]} removed",
+                    )
+                } else {
+                    android.util.Log.w("PD_INVENTORY", "report returned no counts: $reported")
                 }
+            } else {
+                android.util.Log.i(
+                    "PD_INVENTORY",
+                    "skipped: unchanged=${prefs.getString("fingerprint", null) == fingerprint}, stale=$stale",
+                )
             }
-        }
+        }.onFailure { android.util.Log.w("PD_INVENTORY", "inventory failed: ${it.message}", it) }
 
         // The child's own view of what is blocked and how long things are kept is
         // the same policy the parent set, fetched by the device itself.
@@ -243,93 +338,37 @@ class SyncWorker(
             if (commandOutcome is CommandApplier.Outcome.Applied && commandOutcome.refreshPolicy) {
                 val refreshed = runCatching { PolicyApplier.apply(api, PolicyStore(applicationContext)) }
                     .getOrDefault(null)
-                lastResult = "policy_refresh -> $refreshed"
+                SyncWorker.recordResult("policy_refresh -> $refreshed")
             }
 
-            lastResult = "${result} policy=$policyOutcome commands=$commandOutcome"
-            Result.success()
+            SyncWorker.recordResult("${result} policy=$policyOutcome commands=$commandOutcome")
+            androidx.work.ListenableWorker.Result.success()
         } catch (e: ApiException) {
             val action = e.error.syncAction()
-            lastResult = "${e.error}: ${e.message}"
+            SyncWorker.recordResult("${e.error}: ${e.message}")
             when (action) {
-                SyncAction.RETRY_LATER -> Result.retry()
+                SyncAction.RETRY_LATER -> androidx.work.ListenableWorker.Result.retry()
                 // Re-authentication needs the UI; a worker cannot prompt.
                 SyncAction.RE_AUTHENTICATE -> {
                     DeviceStore(applicationContext).markSyncProblem(SyncProblem.REAUTH_REQUIRED)
-                    Result.failure()
+                    androidx.work.ListenableWorker.Result.failure()
                 }
                 // 403/404 is the server saying it does not know this device. Dropping it
                 // as "success" left the phone repeating "This phone is set up" forever
                 // while nothing was recorded, so the refusal has to be remembered.
                 SyncAction.SURFACE_TO_USER -> {
                     DeviceStore(applicationContext).markSyncProblem(SyncProblem.DEVICE_UNKNOWN)
-                    Result.success()
+                    androidx.work.ListenableWorker.Result.success()
                 }
-                SyncAction.DROP_AND_REPORT -> Result.success()
-                SyncAction.RETRY_NOW -> Result.retry()
+                SyncAction.DROP_AND_REPORT -> androidx.work.ListenableWorker.Result.success()
+                SyncAction.RETRY_NOW -> androidx.work.ListenableWorker.Result.retry()
             }
         } catch (e: Exception) {
-            lastResult = "unexpected: ${e.message}"
+            SyncWorker.recordResult("unexpected: ${e.message}")
             // A silent retry is indistinguishable from a healthy phone: the queue stays
             // full, nothing is uploaded, and the only symptom is a diary with gaps. Log
             // the reason so "it stopped working" has an answer.
             android.util.Log.w("PD_SYNC", "sync failed: ${e.message}", e)
-            Result.retry()
+            androidx.work.ListenableWorker.Result.retry()
         }
     }
-
-    companion object {
-        const val UNIQUE_PERIODIC = "pd_sync_periodic"
-        const val UNIQUE_NOW = "pd_sync_now"
-
-        /** Last outcome, for the UI and for on-device debugging. */
-        @Volatile
-        var lastResult: String? = null
-            private set
-    }
-}
-
-object SyncScheduler {
-
-    /** WorkManager's floor for periodic work. */
-    private val constraints = Constraints.Builder()
-        .setRequiredNetworkType(NetworkType.CONNECTED)
-        .build()
-
-    /**
-     * The interval is the policy's, floored at 15 minutes because that is the
-     * shortest period WorkManager will run at all. Asking for less would not
-     * schedule more often; it would silently be rounded, which is worse than a
-     * documented floor.
-     */
-    fun ensurePeriodic(context: Context) {
-        val minutes = com.jeffers.phonediary.data.PolicyStore(context).capture().syncMinutes
-        val request = PeriodicWorkRequestBuilder<SyncWorker>(minutes, TimeUnit.MINUTES)
-            .setConstraints(constraints)
-            .build()
-
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            SyncWorker.UNIQUE_PERIODIC,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            request,
-        )
-    }
-
-    /** Runs once soon, for the case where the parent is watching the portal. */
-    fun syncNow(context: Context) {
-        val request = OneTimeWorkRequestBuilder<SyncWorker>()
-            .setConstraints(constraints)
-            .build()
-
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            SyncWorker.UNIQUE_NOW,
-            ExistingWorkPolicy.REPLACE,
-            request,
-        )
-    }
-
-    fun cancelAll(context: Context) {
-        WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.UNIQUE_PERIODIC)
-        WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.UNIQUE_NOW)
-    }
-}
