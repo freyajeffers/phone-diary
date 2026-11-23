@@ -641,6 +641,12 @@ function collectionSection(gaps) {
   const required = Array.isArray(gaps.required) ? gaps.required : [];
   if (required.length === 0) return "";
   const missing = Array.isArray(gaps.unsatisfied) ? gaps.unsatisfied : [];
+  // Consented and still silent. Reported separately because the sentence that used to
+  // stand here — "Everything required is being collected" — was true of the permission
+  // and false of the delivery, so an empty timeline read as a quiet evening.
+  const waiting = (Array.isArray(gaps.awaiting) ? gaps.awaiting : []).filter(
+    (c) => !missing.includes(c),
+  );
 
   return `
 <h2>Collection the policy requires</h2>
@@ -648,7 +654,16 @@ function collectionSection(gaps) {
 ${missing.length > 0
     ? `<div class="notice warn">Not yet collected, because this phone has not agreed to it:
        <strong>${missing.map((c) => escapeHtml(c)).join(", ")}</strong>. The limit stays unenforced until it does.</div>`
-    : `<p class="meta">Everything required is being collected.</p>`}`;
+    : ""}
+${waiting.length > 0
+    ? `<div class="notice warn">Agreed to, but nothing has arrived in the last day:
+       <strong>${waiting.map((c) => escapeHtml(c)).join(", ")}</strong>. That is usually a
+       permission or battery setting on the phone, not a quiet day — the diary below stays
+       empty until it reports.</div>`
+    : ""}
+${missing.length === 0 && waiting.length === 0
+    ? `<p class="meta">Everything required is being collected.</p>`
+    : ""}`;
 }
 
 function timeRequestSection(requests, device, family, csrf) {

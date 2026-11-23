@@ -238,6 +238,21 @@ policy label that read "never synced" beside a fresh check-in is now "no limits 
 
 ---
 
+### 23.5b The same rule, one level down: consent is not delivery
+
+Found by testing Phase 2 on a phone rather than reading it: the device page said
+"Everything required is being collected" while `device_events` held nothing for that
+device. The sentence was computed from consent flags alone, so a phone whose screen
+receiver never fires was described as fully collected with an empty timeline — to a
+parent, indistinguishable from a quiet evening.
+
+`device_collection_gaps` now returns `awaiting` beside `unsatisfied`: required, agreed
+to, and with no evidence in the last 24 hours (`SCREEN_*`/`UNLOCK`/`LOCK` for screen,
+`LOCATION_SAMPLE` for location, `NOTIFICATION_POSTED` for notifications,
+`usage_buckets` for usage). The portal prints them as different sentences, because they
+have different fixes: one is a permission the family has not granted, the other is a
+phone that has stopped reporting.
+
 ## 23.6 Phase 4 — confirmation at the moment of action (R2)
 
 Closes: review #6; supports #11.

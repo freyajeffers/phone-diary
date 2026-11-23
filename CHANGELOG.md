@@ -29,6 +29,18 @@ release without a keystore, and `tools/build-release.sh` re-checks the finished 
 signer matches the configured keystore, `application-debuggable` absent — and deletes it
 if either check fails, before the F-Droid watcher can publish it.
 
+### Fixed
+
+- **The parent's page no longer calls consent "collected".** "Everything required is
+  being collected" was computed from permission flags, so a phone that had agreed to
+  screen capture and never sent an event looked fully collected with an empty timeline.
+  Required-but-silent categories are now reported separately, with the difference
+  spelled out: not permitted, or permitted and not arriving.
+- **A newly paired phone no longer claims to be recording.** The setup screen said
+  "Recording to …" as soon as one sync succeeded, but policies are per device, so a
+  fresh phone has none and captures nothing. It now says it is set up and waiting for
+  the parent to choose what to record, and switches to "Recording" once a policy lands.
+
 ### Changed
 
 - **The theme controls say what they do.** They were four 12 px glyphs — ☀ ☾ ● A — whose
