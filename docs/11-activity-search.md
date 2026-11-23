@@ -351,8 +351,16 @@ them changes the request path of an existing feature.
    whether the child gets a visible capture log.
 2. **Retention floor.** The docs promise 7 days; COPPA favours the shortest. Is 7
    the floor, or should the default be lower and the maximum 90?
-3. **Blocked-app transparency.** Does the child see the block list? I would say yes —
-   a blocked app is a rule about them, not a secret.
+3. ~~**Blocked-app transparency.**~~ **Decided: yes, and built.** The child sees the
+   budgets, not only the block list. "Your limits" on the paired phone lists every app
+   with a daily budget as *"Instagram — 20 of 30 min left today"*, read from the policy
+   the guard enforces and the usage ledger it measures against, refreshed every thirty
+   seconds. Three cases are deliberate: a spent budget says *"No time left today"*
+   rather than a negative number; a rule for an uninstalled app says *"This limit no
+   longer applies — the app was removed"* instead of showing a quota for something that
+   is not there; and a phone with no policy shows no section at all, because an empty
+   list would read as permission. A rule that first appears as a wall is a trap, and
+   the same reasoning that makes recording visible applies to limits.
 4. ~~**Export custody.**~~ **Decided: both, and both are built.** The parent's copy
    is `/f/:family/devices/:device/export`. The child's copy is
    `rpc_export_device_events_v1` plus "Save my copy of this diary" in the app: the same

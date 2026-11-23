@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
+import com.jeffers.phonediary.ui.LimitsSection
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -695,6 +696,13 @@ fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
             ),
             style = MaterialTheme.typography.bodyMedium,
         )
+        // The child's own view of the rules, directly under the status sentence:
+        // "what am I allowed?" is the first question this screen should answer, and a
+        // budget that only appears as a wall is a trap. Shown even when sync is failing,
+        // because the guard keeps enforcing the stored policy either way — hiding the
+        // rules exactly when the phone is detached would hide what is still happening
+        // to the child. The section renders nothing at all if no policy is stored.
+        LimitsSection()
         if (blocking) {
             Button(onClick = onPairAgain) { Text("Pair this phone again") }
         }

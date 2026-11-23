@@ -12,6 +12,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **The child can see their limits.** The paired phone now shows a "Your limits" section
+  — *"Instagram — 20 of 30 min left today"* — read from the same policy the guard
+  enforces and the same usage counter it measures. Previously a budget first appeared as
+  a wall: an app closed, and the child learned the rule by hitting it.
+  A spent budget reads *"No time left today"*; a rule for an app that was uninstalled
+  reads *"This limit no longer applies — the app was removed"* rather than showing a
+  quota for something that is not there; a phone with no policy shows no section at all,
+  because "no app has a limit" and "this phone has not been set up" are different
+  sentences. Verified on the handset and covered by eight unit tests and two
+  instrumented ones.
+
 ### Changed
 
 - `tools/publish-policy.sh` now requires `usage` in `rules.collection.required` and
