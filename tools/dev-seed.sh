@@ -13,6 +13,16 @@
 # Prints the family id and credentials on success.
 
 set -euo pipefail
+
+# Location-independent: the checkout's path and the database container's name are both
+# environment details. Hardcoding them meant these tests only ran on one machine — CI
+# failed on the very first run with "No such file or directory" from a `cd`.
+ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+DB_CONTAINER=${DB_CONTAINER:-$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -1)}
+if [ -z "${DB_CONTAINER:-}" ]; then
+  echo "error: no supabase_db_* container is running; start the stack with: supabase start" >&2
+  exit 1
+fi
 cd "$(dirname "$0")/.."
 
 EMAIL=${PD_PARENT_EMAIL:-portal@local.test}
@@ -63,7 +73,7 @@ USER_ID=$(curl -s "$API_URL/auth/v1/user" -H "apikey: $ANON_KEY" -H "Authorizati
   | python3 -c "import sys,json;print(json.load(sys.stdin)['id'])")
 
 # Direct inserts: the point is to have fixtures before any RPC that needs them.
-docker exec -i supabase_db_phone-diary psql -U postgres -q -v ON_ERROR_STOP=1 \
+docker exec -i "$DB_CONTAINER" psql -U postgres -q -v ON_ERROR_STOP=1 \
   -v user_id="$USER_ID" -v family_id="$FAMILY_ID" -v family_name="$FAMILY_NAME" <<'SQL'
 insert into public.users (id, display_name)
 values (:'user_id', 'Parent') on conflict (id) do nothing;
@@ -78,7 +88,7 @@ SQL
 
 if [[ -f "$PEM_PATH" ]]; then
   PEM=$(cat "$PEM_PATH")
-  docker exec -i supabase_db_phone-diary psql -U postgres -q -v ON_ERROR_STOP=1 <<SQL
+  docker exec -i "$DB_CONTAINER" psql -U postgres -q -v ON_ERROR_STOP=1 <<SQL
 update public.signing_keys set status = 'retired' where status = 'active' and key_id <> '$KEY_ID';
 insert into public.signing_keys (key_id, public_key_pem, status)
 values ('$KEY_ID', '$PEM', 'active')
@@ -91,7 +101,7 @@ fi
 
 # A demo device with usage, so the portal has something to render and
 # portal/test/e2e.sh has stable fixtures to assert against.
-docker exec -i supabase_db_phone-diary psql -U postgres -q -v ON_ERROR_STOP=1 \
+docker exec -i "$DB_CONTAINER" psql -U postgres -q -v ON_ERROR_STOP=1 \
   -v family_id="$FAMILY_ID" -v user_id="$USER_ID" <<'SQL'
 -- Six hours old, not brand new: the fixture reports 2h 15m of use today, and a phone
 -- created a moment ago cannot have been used for 2h 15m. The server caps a day at the

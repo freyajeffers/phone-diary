@@ -1,3 +1,13 @@
+
+# Location-independent: the checkout's path and the database container's name are both
+# environment details. Hardcoding them meant these tests only ran on one machine — CI
+# failed on the very first run with "No such file or directory" from a `cd`.
+ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+DB_CONTAINER=${DB_CONTAINER:-$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -1)}
+if [ -z "${DB_CONTAINER:-}" ]; then
+  echo "error: no supabase_db_* container is running; start the stack with: supabase start" >&2
+  exit 1
+fi
 #!/usr/bin/env bash
 # Publishes a policy for a device through the real signing path, the same way
 # the portal does: ask sign-policy for a signature over the canonical bytes,
@@ -85,7 +95,7 @@ if ! grep -q '"signature"' <<<"$SIGNED"; then
   exit 1
 fi
 
-EXPECTED=$(docker exec supabase_db_phone-diary psql -U postgres -tAc \
+EXPECTED=$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
   "select coalesce(max(current_revision), 0) from public.policies where device_id = '$DEVICE';")
 
 python3 - "$SIGNED" "$EXPECTED" "$DEVICE" "$BODY" <<'PY' > /tmp/pd-publish.json

@@ -2,6 +2,16 @@
 # "Is she home?" end to end, through the portal as a parent would use it.
 # Assumes the seeded family/device (tools/dev-seed.sh) and a local stack.
 set -uo pipefail
+
+# Location-independent: the checkout's path and the database container's name are both
+# environment details. Hardcoding them meant these tests only ran on one machine — CI
+# failed on the very first run with "No such file or directory" from a `cd`.
+ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+DB_CONTAINER=${DB_CONTAINER:-$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -1)}
+if [ -z "${DB_CONTAINER:-}" ]; then
+  echo "error: no supabase_db_* container is running; start the stack with: supabase start" >&2
+  exit 1
+fi
 # 8091 is the dev portal against the local stack. 8090 is the *deployment* (systemd,
 # hosted backend), and pointing here by default made this check sign in with a locally
 # minted token against the hosted project: one "no page" failure with no hint why.
@@ -14,18 +24,18 @@ if [ "$target" != "127.0.0.1" ] && [ "$target" != "localhost" ]; then
   exit 1
 fi
 FAMILY=d0d0d0d0-0000-0000-0000-000000000001
-DEVICE=${DEVICE:-$(docker exec supabase_db_phone-diary psql -U postgres -tAc \
+DEVICE=${DEVICE:-$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
   "select id from public.devices where family_id='$FAMILY' order by created_at limit 1" | tr -d '[:space:]')}
 JAR=$(mktemp)
 fail=0
 pass() { printf '  PASS  %s\n' "$1"; }
 bad()  { printf '  FAIL  %s\n' "$1"; fail=1; }
 g() { grep -qi -- "$2" <<<"$1"; }
-PSQL=(docker exec -i supabase_db_phone-diary psql -U postgres -tAc)
+PSQL=(docker exec -i "$DB_CONTAINER" psql -U postgres -tAc)
 
 echo "== a parent signs in =="
-SRK=$(cd /home/freya/Projects/phone-diary && npx supabase status -o env 2>/dev/null | sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p')
-API=$(cd /home/freya/Projects/phone-diary && npx supabase status -o env 2>/dev/null | sed -n 's/^API_URL="\(.*\)"$/\1/p')
+SRK=$(cd "$ROOT" && npx supabase status -o env 2>/dev/null | sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p')
+API=$(cd "$ROOT" && npx supabase status -o env 2>/dev/null | sed -n 's/^API_URL="\(.*\)"$/\1/p')
 HASH=$(curl -s -X POST "$API/auth/v1/admin/generate_link" -H "apikey: $SRK" \
   -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
   -d '{"type":"magiclink","email":"portal@local.test"}' |

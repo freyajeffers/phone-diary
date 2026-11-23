@@ -17,16 +17,26 @@
 # reported as broken while the phone was in fact showing the block screen.
 set -uo pipefail
 
+# Location-independent: the checkout's path and the database container's name are both
+# environment details. Hardcoding them meant these tests only ran on one machine — CI
+# failed on the very first run with "No such file or directory" from a `cd`.
+ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+DB_CONTAINER=${DB_CONTAINER:-$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -1)}
+if [ -z "${DB_CONTAINER:-}" ]; then
+  echo "error: no supabase_db_* container is running; start the stack with: supabase start" >&2
+  exit 1
+fi
+
 # Whatever serial is named is the phone this script drives. ANDROID_SERIAL is honoured
 # so `adb` conventions work, and the Waydroid image is only the fallback.
 D=${D:-${ANDROID_SERIAL:-192.168.240.112:5555}}
 export PATH=$HOME/Android/Sdk/platform-tools:$PATH
-cd /home/freya/Projects/phone-diary
+cd "$ROOT"
 
-P() { docker exec supabase_db_phone-diary psql -U postgres -tAc "$1" | tr -d '[:space:]'; }
+P() { docker exec "$DB_CONTAINER" psql -U postgres -tAc "$1" | tr -d '[:space:]'; }
 # Same query without the whitespace squeeze: ids and counts want stripping, a model
 # name does not — "Pixel7a" in a refusal message reads like a different phone.
-Praw() { docker exec supabase_db_phone-diary psql -U postgres -tAc "$1" | tr -d '\r' | sed 's/[[:space:]]*$//'; }
+Praw() { docker exec "$DB_CONTAINER" psql -U postgres -tAc "$1" | tr -d '\r' | sed 's/[[:space:]]*$//'; }
 say() { printf '%s %s\n' "$(date +%H:%M:%S)" "$1"; }
 pass() { printf '  PASS  %s\n' "$1"; }
 bad() { printf '  FAIL  %s\n' "$1"; fail=1; }

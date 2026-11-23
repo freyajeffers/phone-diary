@@ -3,6 +3,16 @@
 # sign in → chooser → create a family → get a pairing code. Also checks that a
 # double-submitted form does not make two families.
 set -uo pipefail
+
+# Location-independent: the checkout's path and the database container's name are both
+# environment details. Hardcoding them meant these tests only ran on one machine — CI
+# failed on the very first run with "No such file or directory" from a `cd`.
+ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+DB_CONTAINER=${DB_CONTAINER:-$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -1)}
+if [ -z "${DB_CONTAINER:-}" ]; then
+  echo "error: no supabase_db_* container is running; start the stack with: supabase start" >&2
+  exit 1
+fi
 BASE=${BASE:-http://127.0.0.1:8091}
 JAR=$(mktemp)
 # A fresh address per run, and never an inherited one: a shell that exports EMAIL (as a
@@ -31,8 +41,8 @@ pass() { printf '  PASS  %s\n' "$1"; }
 bad()  { printf '  FAIL  %s\n' "$1"; fail=1; }
 g() { grep -qi -- "$2" <<<"$1"; }
 
-SRK=$(cd /home/freya/Projects/phone-diary && npx supabase status -o env 2>/dev/null | sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p')
-API=$(cd /home/freya/Projects/phone-diary && npx supabase status -o env 2>/dev/null | sed -n 's/^API_URL="\(.*\)"$/\1/p')
+SRK=$(cd "$ROOT" && npx supabase status -o env 2>/dev/null | sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p')
+API=$(cd "$ROOT" && npx supabase status -o env 2>/dev/null | sed -n 's/^API_URL="\(.*\)"$/\1/p')
 
 # A real new parent arrives through signInWithOtp, which creates the account. This
 # script mints the link directly, so it has to create the confirmed account first —
@@ -95,10 +105,10 @@ F1=${L1#*/f/}; F1=${F1%%\?*}
 F2=${L2#*/f/}; F2=${F2%%\?*}
 [ "$F1" = "$F2" ] && pass "both submits name the same family" || bad "two different families: $F1 vs $F2"
 
-COUNT=$(docker exec supabase_db_phone-diary psql -U postgres -tAc \
+COUNT=$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
   "select count(*) from public.families f join auth.users u on u.id=f.created_by where u.email='$EMAIL'" | tr -d ' ')
 [ "$COUNT" = "1" ] && pass "the database holds exactly one family ($COUNT)" || bad "families in database: $COUNT"
-MEMBERS=$(docker exec supabase_db_phone-diary psql -U postgres -tAc \
+MEMBERS=$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
   "select count(*) from public.family_memberships m join auth.users u on u.id=m.user_id where u.email='$EMAIL' and m.role='owner'" | tr -d ' ')
 [ "$MEMBERS" = "1" ] && pass "and exactly one owner membership" || bad "owner memberships: $MEMBERS"
 
@@ -121,7 +131,7 @@ CODE_B=$(grep -o 'class="code">[A-Z0-9-]*' <<<"$SECOND" | head -1 | sed 's/.*>//
 [ -n "$CODE_A" ] && [ -n "$CODE_B" ] && pass "both requests returned a code" || bad "a request returned no code"
 [ "$CODE_A" != "$CODE_B" ] && pass "the second request issues a different code" || bad "the same code came back twice"
 g "$SECOND" "replaces this one" && pass "the page says asking again replaces the code" || bad "no replacement notice"
-LIVE=$(docker exec supabase_db_phone-diary psql -U postgres -tAc \
+LIVE=$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
   "select count(*) from public.enrollment_sessions where family_id='$F1' and consumed_at is null and expires_at > now()" | tr -d ' ')
 [ "$LIVE" = "1" ] && pass "exactly one live code remains ($LIVE)" || bad "live codes: $LIVE"
 
@@ -154,7 +164,7 @@ JOINED=$(curl -s -b "$JAR2" -c "$JAR2" -o /dev/null -w '%{redirect_url}' \
   -d "csrf=$CSRF2" --data-urlencode "token=$TOKEN" "$BASE/start/join")
 [[ "$JOINED" == *"/f/${F1}"* ]] && pass "the second parent lands in the same family" || bad "join redirected to $JOINED"
 
-PARENTS=$(docker exec supabase_db_phone-diary psql -U postgres -tAc \
+PARENTS=$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
   "select count(*) from public.family_memberships where family_id='$F1' and role in ('owner','parent') and status='active'" | tr -d ' ')
 [ "$PARENTS" = "2" ] && pass "the family now has two active parents" || bad "active parents: $PARENTS"
 

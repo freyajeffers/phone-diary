@@ -4,6 +4,16 @@
 # checked against the database afterwards, not against the HTML alone.
 set -uo pipefail
 
+# Location-independent: the checkout's path and the database container's name are both
+# environment details. Hardcoding them meant these tests only ran on one machine — CI
+# failed on the very first run with "No such file or directory" from a `cd`.
+ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+DB_CONTAINER=${DB_CONTAINER:-$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -1)}
+if [ -z "${DB_CONTAINER:-}" ]; then
+  echo "error: no supabase_db_* container is running; start the stack with: supabase start" >&2
+  exit 1
+fi
+
 BASE=${BASE:-http://127.0.0.1:8091}
 FUNCTIONS=${FUNCTIONS:-http://127.0.0.1:54321/functions/v1}
 # Namespaced on purpose: a plain EMAIL exported in the shell silently retargets this
@@ -14,7 +24,7 @@ PASSWORD=${PASSWORD:-portal-dev-password-1}
 FAMILY=d0d0d0d0-0000-0000-0000-000000000001
 DEVICE=d0d0d0d0-0000-0000-0000-0000000000d1
 JAR=$(mktemp)
-PSQL=(docker exec -i supabase_db_phone-diary psql -U postgres -tAc)
+PSQL=(docker exec -i "$DB_CONTAINER" psql -U postgres -tAc)
 # Notification and screen text are consent-gated at the table, so the harness
 # grants it for its own device — the same thing a real phone does on setup.
 "${PSQL[@]}" "insert into public.permission_consents (family_id, device_id, category, disclosure_version, enabled, source, granted_at) select family_id, id, 'notification_text', 1, true, 'settings', now() from public.devices where id='$DEVICE' and not exists (select 1 from public.permission_consents c where c.device_id='$DEVICE' and c.category='notification_text');" >/dev/null
