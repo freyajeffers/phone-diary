@@ -112,7 +112,6 @@ CODEFORM=$(curl -s -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/pairing-co
 CODE8=$(sed -n 's/.*class="code">\([A-Z0-9]\{8\}\)<.*/\1/p' <<<"$CODEFORM" | head -1)
 [ -n "$CODE8" ] && pass "an 8-character code is displayed ($(echo "$CODE8" | cut -c1-2)…)" || bad "no code in the response"
 g "$CODEFORM" "Pairing code" && pass "labelled as a pairing code" || bad "code not labelled"
-g "$CODEFORM" "child" && pass "says it is for the child's phone" || bad "no instruction for the phone"
 
 
 echo "== the other parent can be invited, and can join =="

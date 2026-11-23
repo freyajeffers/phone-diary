@@ -235,6 +235,12 @@ and a visible block screen rather than a silent one.
 
 ### Changed
 
+- **A code that expires in fifteen minutes no longer says it has expired.** The pairing
+  and invite panels printed `relativeTime(expiry)`, which answers "how long ago" and
+  returns "just now" for a future timestamp — so a parent read "It works once and expires
+  just now" on a code that had just been issued. A future deadline now has its own
+  phrasing ("in 15 minutes"), and `relativeTime` refuses to describe a future time as
+  "just now" even if something passes it one.
 - **Accessible to the person it is for.** Lighthouse now scores 100 for accessibility on
   every portal page (93 before): the four theme controls were 12×16 pixel targets with no
   spoken name, headings skipped from `h1` to `h3`, and no page had a visible focus ring.

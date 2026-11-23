@@ -1,11 +1,31 @@
 // @ts-check
 
 /** @param {string|Date|null|undefined} value */
+/**
+ * "in 15 minutes" — for a deadline that has not arrived. Deliberately not
+ * relativeTime(): that answers "how long ago", and a code that expires in a quarter of
+ * an hour is not a thing that happened.
+ */
+export function timeUntil(value) {
+  if (!value) return "unknown";
+  const seconds = Math.round((new Date(value).getTime() - Date.now()) / 1000);
+  if (seconds <= 0) return "already expired";
+  if (seconds < 60) return `in ${seconds} seconds`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return minutes === 1 ? "in a minute" : `in ${minutes} minutes`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return hours === 1 ? "in an hour" : `in ${hours} hours`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "in a day" : `in ${days} days`;
+}
+
 export function relativeTime(value) {
   if (!value) return "never";
   const then = new Date(value).getTime();
   const seconds = Math.round((Date.now() - then) / 1000);
-  if (seconds < 0) return "just now";
+  // A future timestamp is not "just now": pairing and invite codes expire in the
+  // future, and telling a parent a fresh code has expired is worse than saying nothing.
+  if (seconds < 0) return timeUntil(value);
   if (seconds < 45) return "just now";
   if (seconds < 90) return "a minute ago";
   const minutes = Math.round(seconds / 60);

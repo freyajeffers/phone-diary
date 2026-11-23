@@ -395,6 +395,7 @@ step on the device rather than a unit test.
 | "Works like a paper notebook" expectations | WHITE | Not a product defect. |
 | Per-app graphs on the family page | GREEN-adjacent | The basis problem (Phase 3) must be solved first; a chart of a wrong number is worse than the number. |
 | Email invites | Deferred | Code invites (D2) deliver the same outcome with far less machinery. |
+| Reloading a POST result re-runs it (a refresh issues a second pairing code) | Deferred | The POST renders its page rather than redirecting, which is what makes a reload re-submit. Fixing it honestly needs a short-lived server-side store for one-time render data — putting the code in the redirect URL would leak it into history and logs. The harm today is a second valid code, not a wrong one. |
 | Rewriting the disclosure text shorter | Deferred | It is long because transparency is the product's promise. Phase 7 makes it *readable* (size, contrast, spacing, collapsible sections) rather than shorter. |
 
 ---

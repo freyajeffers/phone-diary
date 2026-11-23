@@ -2,7 +2,7 @@
 // Server-rendered HTML. No client framework, no third-party scripts, and no
 // inline style or script, so the CSP can stay `default-src 'self'`.
 
-import { escapeHtml, relativeTime, absoluteTime, duration } from "./lib/format.js";
+import { absoluteTime, duration, escapeHtml, relativeTime, timeUntil } from "./lib/format.js";
 import { passkeyConfig } from "./auth.js";
 
 /**
@@ -149,10 +149,10 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
   ${nav}
   <span class="who">
     <span class="theme-group" role="group" aria-label="Colour theme">
-      <a href="/theme?set=light" class="theme" aria-label="Light">☀</a>
-      <a href="/theme?set=dark" class="theme" aria-label="Dark">☾</a>
-      <a href="/theme?set=oled" class="theme" aria-label="Black background">●</a>
-      <a href="/theme?set=system" class="theme" aria-label="Match my device">A</a>
+      <a href="/theme?set=light" class="theme" aria-label="Light" title="Light">☀</a>
+      <a href="/theme?set=dark" class="theme" aria-label="Dark" title="Dark">☾</a>
+      <a href="/theme?set=oled" class="theme" aria-label="Black background" title="Black background">●</a>
+      <a href="/theme?set=system" class="theme" aria-label="Match my device" title="Match my device">A</a>
     </span>
     ${email ? `<span class="who-text">${escapeHtml(email)}</span> <a href="/sign-out" class="plain">Sign out</a>` : ""}
   </span>
@@ -317,7 +317,7 @@ export function pairingPanel({ csrf, familyId, code = "", expiresAt = "", error 
     return `<div class="notice ok" role="status">
   <p><strong>Pairing code: <span class="code">${escapeHtml(code)}</span></strong></p>
   <p class="meta">Type it on your child's phone, in the Phone Diary app, where it says
-  "Pairing code from the parent". It works once and expires ${escapeHtml(relativeTime(expiresAt))}.</p>
+  "Pairing code from the parent". It works once and expires ${escapeHtml(timeUntil(expiresAt))}.</p>
 </div>`;
   }
   return `<div class="panel">
@@ -355,7 +355,7 @@ export function invitePanel({ csrf, familyId, link = "", expiresAt = "", error =
   <p><strong>Invite link — send this to the other parent:</strong></p>
   <p><code class="invite">${escapeHtml(link)}</code></p>
   <p class="meta">They sign in (or create an account) and the link fills in the form for
-  them. It works once and expires ${escapeHtml(relativeTime(expiresAt))}.</p>
+  them. It works once and expires ${escapeHtml(timeUntil(expiresAt))}.</p>
 </div>`;
   }
   return `<details class="panel">
