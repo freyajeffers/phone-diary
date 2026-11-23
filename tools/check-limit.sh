@@ -17,6 +17,15 @@
 # reported as broken while the phone was in fact showing the block screen.
 set -uo pipefail
 
+# These scripts publish to the one seeded device. Two of them at once (a gate run and a
+# limit run, say) each read current_revision, publish, and then assert their own
+# expectation about a counter the other one just moved — which fails as though publishing
+# were broken. Serialise instead of guessing.
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"${TMPDIR:-/tmp}/phone-diary-device-tests.lock"
+  flock 9
+fi
+
 # Location-independent: the checkout's path and the database container's name are both
 # environment details. Hardcoding them meant these tests only ran on one machine — CI
 # failed on the very first run with "No such file or directory" from a `cd`.

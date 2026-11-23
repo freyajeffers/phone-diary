@@ -476,6 +476,20 @@ assertion that fails if it returns, and the two that cannot be automated marked 
 with the reason — the enrollment screen needs a real Android runtime, so it is a release
 step on the device rather than a unit test.
 
+Two properties of the gate that took a failure to learn:
+
+- **It serialises itself.** `check-ux.sh` and `check-limit.sh` both publish to the one
+  seeded device, and each used to read `current_revision`, publish, then assert an exact
+  number. Run together — a gate invoked while a limit run was still going — the second
+  publisher moved the counter the first was asserting on, and the failure printed as
+  though publishing were broken. Both scripts now take the same `flock`; running two
+  gates concurrently queues the second one.
+- **A test asserts what it controls.** Even serialised, "revision advanced by exactly
+  one" claims that no other publisher exists anywhere, which is not the behaviour under
+  test. The e2e now asserts that the counter moved and that the head revision carries the
+  body it published; an unchanged publish is proven by the head body's hash and the
+  `ok=unchanged` redirect, not by the counter standing still.
+
 - `portal/test/ux.sh`: scripted first-run — new account → `/start` → create family →
   pairing code displayed → (mocked) device pairs → limit set → confirmation visible.
 - A "persona checklist" in `docs/ux-review-0.2.0.md` marked pass/fail per release,

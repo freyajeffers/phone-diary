@@ -9,6 +9,15 @@
 # Refuses to run against an instance pointed at a non-local database, because these
 # tests create accounts and families.
 set -uo pipefail
+
+# These scripts publish to the one seeded device. Two of them at once (a gate run and a
+# limit run, say) each read current_revision, publish, and then assert their own
+# expectation about a counter the other one just moved — which fails as though publishing
+# were broken. Serialise instead of guessing.
+if command -v flock >/dev/null 2>&1; then
+  exec 9>"${TMPDIR:-/tmp}/phone-diary-device-tests.lock"
+  flock 9
+fi
 cd "$(dirname "$0")/.."
 
 # The local dev portal, not the systemd unit: the unit serves the hosted project from
