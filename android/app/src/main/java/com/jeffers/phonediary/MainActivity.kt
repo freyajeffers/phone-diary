@@ -47,6 +47,10 @@ import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.backup.RestoreGate
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.DeviceStore
+import java.util.Locale
+import java.util.Date
+import java.text.SimpleDateFormat
+import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceExport
 import com.jeffers.phonediary.data.ExportRow
 import com.jeffers.phonediary.data.SyncProblem
@@ -582,6 +586,79 @@ private fun BackupSection() {
  * never been set up. Here it says who it reports to, what it is called, and when
  * recording starts — the three questions a parent has after typing a code.
  */
+/**
+ * "What this phone has recorded" — the child's side of the transparency promise.
+ *
+ * Deliberately a receipt, not a copy of the diary: the categories, the times, and the
+ * app, never the words. A second copy of every notification body on the child's own
+ * phone would be the opposite of a privacy feature.
+ */
+@Composable
+private fun ChildReceipt(active: Boolean) {
+    val context = LocalContext.current
+    val log = remember { CaptureLog.forContext(context) }
+    var expanded by remember { mutableStateOf(false) }
+    // The list is a file that changes underneath us, and a receipt that only refreshes
+    // when tapped shows the state from before the last thing was recorded — a quiet lie.
+    // A slow tick costs one small file read every five seconds.
+    var tick by remember { mutableStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000)
+            tick++
+        }
+    }
+    val records = remember(tick, expanded) { log.all() }
+    val today = remember(records) { log.today() }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("What this phone has recorded", style = MaterialTheme.typography.titleMedium)
+        if (today.isEmpty()) {
+            // "Recording starts when this phone next connects" used to sit here under a
+            // header that had just said "Synced just now" — two true sentences that read
+            // as a contradiction, and the empty list is the ordinary case, not an error.
+            Text(
+                if (active) "Nothing recorded today yet — this fills in as the phone is used."
+                else "Recording has not started yet.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        } else {
+            Text(
+                today.entries.joinToString(" · ") { (word, count) ->
+                    "$count ${if (count == 1) word.dropLastWhile { it == 's' } else word}"
+                } + " today",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            Text(
+                "Your parent sees the same things. None of it is hidden from you.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Hide the list" else "See the list")
+            }
+            if (expanded) {
+                val stamp = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    records.take(30).forEach { record ->
+                        // The label already says what happened ("Browser", "Approximate
+                        // location"), so repeating the category on every row adds noise
+                        // without information — the counts above are where categories live.
+                        val what = record.label.ifBlank { CaptureLog.word(record.type) }
+                        Text(
+                            "${stamp.format(Date(record.at))}  $what",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                Text(
+                    "Words from notifications and screens are kept only if you agreed to them.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
     val context = LocalContext.current
@@ -621,6 +698,12 @@ fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
         if (blocking) {
             Button(onClick = onPairAgain) { Text("Pair this phone again") }
         }
+
+        // The README promises the child can see what is recorded, and until now that
+        // promise lived only in the parent's portal — the one place a child cannot look.
+        // This is their own receipt: what kind of thing, when, for which app, and never
+        // the content.
+        ChildReceipt(active = !blocking)
 
         Text("What this phone is called", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(

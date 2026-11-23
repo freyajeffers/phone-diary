@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.notifications
 
 import android.content.Context
+import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.SyncJson
 import com.jeffers.phonediary.data.SyncLimits
@@ -25,6 +26,7 @@ import java.io.File
  */
 class EventStore(context: Context) {
 
+    private val appContext = context.applicationContext
     private val file = File(context.noBackupFilesDir, "events.json")
     private val serializer = ListSerializer(DeviceEvent.serializer())
 
@@ -37,6 +39,21 @@ class EventStore(context: Context) {
         }
 
         write(existing)
+        recordReceipt(event)
+    }
+
+    /**
+     * The phone's own receipt of what it recorded, kept for the child.
+     *
+     * Every capture path funnels through this class, so one line here covers all of
+     * them — and a capture must never fail because its receipt could not be written,
+     * hence the swallow.
+     */
+    private fun recordReceipt(event: DeviceEvent) {
+        runCatching {
+            CaptureLog.forContext(appContext)
+                .record(event.eventType, CaptureLog.labelFor(event, appContext))
+        }
     }
 
     /**
@@ -58,6 +75,7 @@ class EventStore(context: Context) {
             if (previousHash != null && previousHash == newHash) return // nothing changed
             existing[index] = event
             write(existing)
+            recordReceipt(event)
             return
         }
 
@@ -66,6 +84,7 @@ class EventStore(context: Context) {
             existing.removeAt(0)
         }
         write(existing)
+        recordReceipt(event)
     }
 
     fun peek(max: Int = SyncLimits.MAX_EVENTS): List<DeviceEvent> = peekAll().take(max)

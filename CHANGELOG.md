@@ -10,6 +10,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **The child can see what the phone records.** The paired screen now carries a receipt:
+  today's counts in plain words, and a list of recent items with a time and an app name.
+  It holds no content — not notification text, not captured screen words, not
+  coordinates — because the diary already holds those and a second copy on the child's
+  own phone would be the opposite of a transparency feature. Kept for 14 days or 300
+  entries, written from the single funnel every capture path already uses.
+
 ## [0.2.1] — 2026-11-23
 
 A patch release. `versionCode` 2026112303.

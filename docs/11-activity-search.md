@@ -80,8 +80,21 @@ notification-text consent is absent — which had silently deleted every capture
 
 **What remains open** is not whether to build it but whether to keep it: the
 retention floor for screen text (it is the most sensitive category, and 7 days is
-the product floor), and whether the child should see, in their own app, a log of
-what was captured. I would say yes to the second.
+the product floor). The second question — whether the child should see, in their
+own app, a log of what was captured — is now answered yes, and built:
+
+| Question | Answer as implemented |
+|---|---|
+| What does the child see? | A receipt on the paired screen: today's counts in plain words ("4 notifications today"), and a list of the last 30 with a time and the app |
+| Does it duplicate the diary on the device? | No. `CaptureLog` stores `{at, type, label}` only — never notification text, never captured screen words, never coordinates |
+| How does it stay current? | The screen re-reads every five seconds; a receipt that refreshes only when tapped shows the state before the last thing recorded |
+| How long is it kept? | 14 days or 300 entries, whichever comes first, on the child's own storage |
+| Where is it written? | Inside `EventStore.append`, the single funnel every capture path already goes through, so a new collector cannot forget it |
+| What if writing fails? | The capture still succeeds, and the failure is logged (`PD_RECEIPT`) rather than leaving a silently empty log |
+
+A receipt is the honest shape for this: the diary already holds the content, and a
+second copy of every message on the child's phone — the device a friend borrows — would
+be the opposite of the feature it claims to be.
 
 ## 22.3 Search
 

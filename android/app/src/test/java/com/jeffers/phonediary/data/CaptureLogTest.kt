@@ -1,0 +1,101 @@
+package com.jeffers.phonediary.data
+
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+import java.nio.file.Files
+
+/**
+ * The child's receipt. Two properties matter and are easy to break later: it must never
+ * hold content, and it must not grow without bound on the child's own storage.
+ */
+class CaptureLogTest {
+
+    private fun tempFile(): File = File(Files.createTempDirectory("captures").toFile(), "captures.json")
+
+    @Test
+    fun `records come back newest first`() {
+        val log = CaptureLog(tempFile())
+        val now = 1_700_000_000_000L
+        log.record("NOTIFICATION_POSTED", "messages", now - 5_000)
+        log.record("APP_FOREGROUND_STARTED", "browser", now)
+
+        val all = log.all()
+        assertEquals(listOf("browser", "messages"), all.map { it.label })
+    }
+
+    @Test
+    fun `the log is capped, and drops the oldest`() {
+        val file = tempFile()
+        val log = CaptureLog(file)
+        repeat(CaptureLog.MAX_ENTRIES + 40) { i -> log.record("APP_FOREGROUND_STARTED", "app$i", 1_700_000_000_000L + i) }
+
+        val all = log.all()
+        assertEquals(CaptureLog.MAX_ENTRIES, all.size)
+        assertTrue(all.first().label.endsWith("+39") || all.first().label == "app${CaptureLog.MAX_ENTRIES + 39}")
+    }
+
+    @Test
+    fun `entries older than the window are dropped when writing`() {
+        val file = tempFile()
+        val now = 2_000_000_000_000L
+        CaptureLog(file).record("NOTIFICATION_POSTED", "old", now - CaptureLog.MAX_AGE_MILLIS - 1)
+        CaptureLog(file).record("NOTIFICATION_POSTED", "fresh", now)
+
+        val labels = CaptureLog(file).all().map { it.label }
+        assertTrue("fresh" in labels)
+        assertFalse("a fortnight-old record should have gone", "old" in labels)
+    }
+
+    @Test
+    fun `today counts by plain word, not by enum`() {
+        val log = CaptureLog(tempFile())
+        val now = 1_700_000_000_000L
+        val startOfToday = now - (now % 86_400_000L)
+        log.record("NOTIFICATION_POSTED", "messages", startOfToday + 1_000)
+        log.record("NOTIFICATION_POSTED", "messages", startOfToday + 2_000)
+        log.record("LOCATION_SAMPLE", "", startOfToday + 3_000)
+        log.record("NOTIFICATION_POSTED", "yesterday", startOfToday - 1)
+
+        val today = log.today(now)
+        assertEquals(2, today["notifications"])
+        assertEquals(1, today["where the phone was"])
+        assertFalse("yesterday must not be counted", today.containsKey("other activity"))
+    }
+
+    @Test
+    fun `a notification label is the app, never the message text`() {
+        val event = DeviceEvent(
+            eventId = "e1",
+            eventType = "NOTIFICATION_POSTED",
+            observedAt = "2026-11-23T10:00:00Z",
+            payload = JsonObject(
+                mapOf(
+                    "package" to JsonPrimitive("com.example.chat"),
+                    "title" to JsonPrimitive("Mum: where are you?"),
+                    "text" to JsonPrimitive("come home now"),
+                ),
+            ),
+        )
+
+        val label = CaptureLog.labelFor(event)
+        assertEquals("chat", label)
+        assertFalse(label.contains("come home"))
+        assertFalse(label.contains("Mum"))
+    }
+
+    @Test
+    fun `a location record has no label to leak`() {
+        val event = DeviceEvent(
+            eventId = "e2",
+            eventType = "LOCATION_SAMPLE",
+            observedAt = "2026-11-23T10:00:00Z",
+            payload = JsonObject(mapOf("lat" to JsonPrimitive(39.5), "lon" to JsonPrimitive(-119.8))),
+        )
+        assertEquals("Approximate location", CaptureLog.labelFor(event))
+    }
+}
