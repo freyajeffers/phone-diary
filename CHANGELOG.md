@@ -115,7 +115,9 @@ it contained everything below.
 ### Known limitations
 
 - Location has never been sampled end to end on a device: the test image has no GPS
-  and refuses mock locations.
+  and refuses mock locations. The wire contract is now pinned by a test (the keys the
+  server reads, the coarsening flag, and the omission of unset optional fields), so a
+  renamed field fails a unit test instead of arriving as a malformed sample.
 - Key Attestation is a prototype against a synthetic chain.
 - Capacity (~168 devices on the free tier) is extrapolated from a 100-device load.
 - Google sign-in is in Testing mode: 2 of the 3 intended test users are registered.

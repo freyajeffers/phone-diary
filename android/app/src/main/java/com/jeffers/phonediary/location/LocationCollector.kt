@@ -7,6 +7,9 @@ import android.location.Location
 import android.location.LocationManager
 import android.util.Log
 import kotlin.math.round
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import androidx.core.content.ContextCompat
 
 /**
@@ -136,6 +139,27 @@ class LocationCollector(private val context: Context) {
 
     companion object {
         private const val TAG = "PD_LOCATION"
+
+        /**
+         * The exact payload the server receives for a sample.
+         *
+         * It lives here, not inline in the sync worker, so the wire contract can be
+         * tested: the server reads `latitude`/`longitude` and the portal renders
+         * `accuracy_m`, and a renamed key would not fail anything — the sample would
+         * simply arrive with no position and be dropped as malformed. That is how a
+         * feature can be "implemented" and never once produce a row.
+         */
+        fun payloadOf(sample: LocationSample): JsonObject = buildJsonObject {
+            put("latitude", sample.latitude)
+            put("longitude", sample.longitude)
+            put("accuracy_m", sample.accuracyMetres)
+            put("provider", sample.provider)
+            put("precision", sample.precision)
+            sample.altitudeMetres?.let { put("altitude_m", it) }
+            sample.speedMetresPerSecond?.let { put("speed_mps", it) }
+            sample.bearingDegrees?.let { put("bearing_deg", it) }
+            put("is_mocked", sample.isMocked)
+        }
 
         /**
          * Whether a sample is due, against wall clock rather than the number of

@@ -183,17 +183,7 @@ class SyncWorker(
                         observedAt = java.time.Instant.now().toString(),
                         source = "location_manager",
                         consentCategory = if (precise) "location_precise" else "location",
-                        payload = buildJsonObject {
-                            put("latitude", sample.latitude)
-                            put("longitude", sample.longitude)
-                            put("accuracy_m", sample.accuracyMetres)
-                            put("provider", sample.provider)
-                            put("precision", sample.precision)
-                            sample.altitudeMetres?.let { put("altitude_m", it) }
-                            sample.speedMetresPerSecond?.let { put("speed_mps", it) }
-                            sample.bearingDegrees?.let { put("bearing_deg", it) }
-                            put("is_mocked", sample.isMocked)
-                        },
+                        payload = LocationCollector.payloadOf(sample),
                     ),
                 )
             }
