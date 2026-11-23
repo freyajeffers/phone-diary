@@ -350,6 +350,7 @@ function noticeSentence(notice) {
     "family-created": "Your family is set up. The next step is your child's phone.",
     "family-exists": "You already had a family, so here it is — nothing was duplicated.",
     joined: "You joined this family. You can see what it records, and so can the child.",
+    "device-removed": "That phone is removed from your list. Its history stays in the diary.",
     "home-set": "Home is set. Each phone now says whether it is there.",
     "home-cleared": "Home is forgotten. Nothing is inferred in its place.",
     "home-no-location": "No phone has reported a location yet, so there is no place to use.",
@@ -690,6 +691,32 @@ deleted, so the history already synced stays here.</p>
 }
 
 /**
+ * Removing a phone from the family.
+ *
+ * Deliberately milder than "Start over" and placed below it: this stops a phone
+ * reporting without touching what is on it, which is the right answer when a handset
+ * was replaced or an app was reinstalled and left a stale row behind. Mirrors the
+ * typed-confirmation pattern, because a parent with two identically named phones can
+ * click the wrong one.
+ *
+ * @param {{csrf: string, familyId: string, device: any}} opts
+ */
+function removeSection({ csrf, familyId, device }) {
+  return `<details class="panel">
+  <summary>Remove this phone from the family</summary>
+  <p class="meta">Removing stops this phone reporting and takes it out of your list. Its
+  history stays in the diary. The phone is not wiped — your child's other apps are
+  untouched — but the app on it will say it needs setting up again.</p>
+  <form method="post" action="/f/${familyId}/devices/${device.id}/remove" class="stack">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <label for="remove-confirm">Type <strong>REMOVE</strong> to confirm</label>
+    <input id="remove-confirm" name="confirm" autocomplete="off" required>
+    <button type="submit">Remove this phone</button>
+  </form>
+</details>`;
+}
+
+/**
  * A restore code, shown once.
  *
  * This is the only thing that lets a phone take its history back after the app is
@@ -959,6 +986,7 @@ ${timeRequestSection(timeRequests, device, family, csrf)}
   <p class="meta">This clears the diary and the pairing on the phone itself. The history
   already synced stays here. It is not undone by pairing again.</p>
   ${readOnly ? `<p class="meta">In a real family this control would be here, behind a typed confirmation.</p>` : resetSection(device)}
+  ${readOnly ? "" : removeSection({ csrf, familyId: device.family_id, device })}
 </details>
 
 <h2>Recent commands</h2>

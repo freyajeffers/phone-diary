@@ -331,6 +331,24 @@ function inviteErrorSentence(error) {
   return "That invite could not be accepted. Ask for a new link.";
 }
 
+/** A removal that did not happen has to say why, on the page it was attempted from. */
+function deviceErrorSentence(code) {
+  switch (String(code ?? "")) {
+    case "csrf":
+      return "That form expired. Try again.";
+    case "confirm":
+      return "Type REMOVE to confirm — the phone was not removed.";
+    case "already":
+      return "That phone is already removed.";
+    case "missing":
+      return "That phone is not in this family any more.";
+    case "failed":
+      return "That phone could not be removed just now. Try again.";
+    default:
+      return "";
+  }
+}
+
 app.get("/start", async (c) => {
   const session = await loadSession(c);
   if (!session) return c.redirect("/sign-in", 303);
@@ -873,6 +891,32 @@ app.post("/f/:familyId/invite", async (c) => {
   );
 });
 
+// Removing a phone, as opposed to resetting it: see views.removeSection for why both
+// exist. The typed word is checked here, not only in the form, because a disabled button
+// is not a validation.
+app.post("/f/:familyId/devices/:deviceId/remove", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=csrf`, 303);
+  }
+  if (formValue(c, "confirm").trim().toUpperCase() !== "REMOVE") {
+    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=confirm`, 303);
+  }
+
+  const { error } = await client.rpc("rpc_revoke_device_v1", { p_device: deviceId });
+  if (error) {
+    const code = String(error.code ?? "");
+    const message = code === "PT409" ? "already" : code === "PT404" ? "missing" : "failed";
+    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=${message}`, 303);
+  }
+
+  return c.redirect(`/f/${family.id}?notice=device-removed`, 303);
+});
+
 app.post("/f/:familyId/pairing-code", async (c) => {
   const client = c.get("client");
   const session = c.get("session");
@@ -958,6 +1002,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         device,
         policy,
         revision,
+        error: deviceErrorSentence(c.req.query("error")),
         usageRows,
         commands,
         ack,

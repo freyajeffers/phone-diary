@@ -38,6 +38,18 @@ if [[ -n "${PORTAL_PUBLIC_URL:-}" ]]; then
 fi
 export PORTAL_PUBLIC_URL="${PORTAL_PUBLIC_URL:-http://127.0.0.1:$PORT}"
 
+# Port 8090 belongs to the deployed portal (phone-diary-portal.service, which serves the
+# hosted project from ~/.config/phone-diary/hosted.env). That unit restarts on exit, so a
+# dev portal started here would be killed and re-bound within seconds — the dev process
+# then exits with EADDRINUSE while the unit answers /health, and every test runs against
+# the deployment. Refuse instead of fighting systemd.
+if [[ "$PORT" == "8090" ]] && systemctl --user is-active --quiet phone-diary-portal.service; then
+  echo "error: port 8090 is held by phone-diary-portal.service (the deployed portal)." >&2
+  echo "  run the development portal on another port:  PORT=8091 ./run.sh" >&2
+  echo "  or stop the unit first:                      systemctl --user stop phone-diary-portal" >&2
+  exit 1
+fi
+
 pids=""
 if command -v ss >/dev/null 2>&1; then
   pids=$(ss -ltnp 2>/dev/null | grep ":${PORT} " | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -u || true)

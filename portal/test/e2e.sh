@@ -256,6 +256,19 @@ echo "== a child's request can be answered =="
 REQ=$("${PSQL[@]}" "insert into public.time_requests (family_id, device_id, package_name, minutes_requested, note) values ('$FAMILY','$DEVICE','com.android.chrome',15,'one more video') returning id;" | head -1 | tr -d '[:space:]')
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "Asks waiting for an answer" <<<"$BODY" && pass "the request appears on the device page" || bad "request not shown"
+
+echo "== a phone can be removed from the family, and only deliberately =="
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q "Remove this phone" <<<"$BODY" && pass "the device page offers removal" || bad "no removal control"
+grep -q "Type <strong>REMOVE</strong>" <<<"$BODY" && pass "removal asks for a typed confirmation" || bad "no typed confirmation"
+CSRF_REMOVE=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$BODY" | head -1)
+# The word is checked on the server, not by disabling the button: a wrong word must
+# change nothing, and the phone must still be reporting afterwards.
+WRONG=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$CSRF_REMOVE" -d "confirm=nope" "$BASE/f/$FAMILY/devices/$DEVICE/remove")
+[[ "$WRONG" == *"error=confirm"* ]] && pass "an untyped removal is refused" || bad "wrong confirmation went to $WRONG"
+STATE=$("${PSQL[@]}" "select enrollment_state from public.devices where id='$DEVICE'" | tr -d ' ')
+[ "$STATE" = "active" ] && pass "the phone is untouched after a refused removal" || bad "state became $STATE"
 grep -q "one more video" <<<"$BODY" && pass "the child's note is shown" || bad "note missing"
 
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \

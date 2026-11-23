@@ -335,6 +335,25 @@ Notes worth keeping:
 are therefore blocked by that CSP. Move them onto `/assets/portal-auth.js` (`action:
 passkey-signin` / `passkey-register` are already implemented there).
 
+### Removing a phone from the family
+
+A phone that was replaced, or whose app was reinstalled (a reinstall is correctly a *new*
+installation with a new install id), leaves a row behind — and two phones with the same
+default name are indistinguishable in the list. The device page therefore offers **Remove
+this phone** (`rpc_revoke_device_v1`), behind a typed `REMOVE` confirmation and a
+consequence sentence:
+
+- the device's `enrollment_state` becomes `revoked`, with `revoked_at` and `revoked_by`;
+- every queued or delivered command for it is cancelled, so a handset that comes back
+  online cannot pick up a policy or a pause it should no longer receive;
+- the row and its events stay, so the diary still resolves history — removal is not
+  deletion, because a diary a parent can quietly rewrite is not evidence;
+- the list stops showing it, and the phone itself reports that its sign-in expired.
+
+The state was filtered by the portal from the first device list, with a comment saying a
+revoked phone must not sit beside a live one, but nothing ever set it: there was no way to
+clear a stale handset.
+
 ### Restoring a phone, and starting over
 
 The device page carries two destructive-shaped controls, both deliberately

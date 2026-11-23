@@ -531,6 +531,21 @@ product nobody can start is not improved by search filters.
 - The seven RED findings each have a test that fails if the behaviour returns.
 - `docs/ux-review-0.2.0.md` re-run in character produces no RED findings.
 
+## 23.13a A gap the duplicates exposed: removing a phone
+
+Testing the re-pairing path on the device showed two rows called "WayDroid arm64 Device"
+in one family. Both were legitimate — a reinstall is a new installation and correctly gets
+a new install id — but a parent had no way to clear the stale one. The portal had filtered
+`enrollment_state = 'revoked'` since the first device list, with a comment explaining that
+a revoked phone must not sit beside a live one; nothing ever set that state.
+
+Now `rpc_revoke_device_v1` does: revoked state with who and when, queued and delivered
+commands cancelled so a returning handset picks up nothing, row and history retained, and
+a typed `REMOVE` confirmation on the device page. Gated by `43_device_revocation.sql`
+(twelve assertions, including that a removed phone can no longer ingest events, because
+`current_device_id()` only resolves `active` devices) and by four portal e2e assertions,
+one of which proves a wrong confirmation changes nothing.
+
 ## 23.14 What Phase 1 changed (record)
 
 | Decision | What shipped |

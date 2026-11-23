@@ -183,6 +183,10 @@ it contained everything below.
   names the apps used most in the period it is already describing, with the collector
   and the platform's own packages left out — a line the parent had to open a second page
   to find.
+- **Remove a phone from the family.** A replaced handset, or one whose app was
+  reinstalled, leaves a row that used to be permanently in the list. Removing it stops
+  the phone reporting, cancels anything queued for it, and keeps its history in the
+  diary — behind a typed confirmation, because two phones can share a name.
 - **A first run that exists.** A parent can now start a family or join one from the
   portal, get a pairing code for the child's phone, and send an invite link to the other
   parent. Before this the portal told a new account to "create one from the app" — the
