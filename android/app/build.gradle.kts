@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.kotlin.plugin.serialization")
+    id("org.jlleitschuh.gradle.ktlint")
+    id("io.gitlab.arturbosch.detekt")
 }
 
 android {
@@ -16,6 +18,10 @@ android {
         targetSdk = 36
         // §20.5: YYYYMMDDNN, strictly increasing, never reused. A rollback is a
         // higher versionCode built from an older tag, never a lower one.
+        // §20.5's YYYYMMDDNN scheme is monotonic and auditable, at the cost of nearing
+        // the 2.1e9 ceiling around the year 2100. A smaller scheme now would go
+        // backwards against published builds, which F-Droid treats as no update at all.
+        //noinspection HighAppVersionCode
         versionCode = 2026112304
         versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -115,16 +121,19 @@ kotlin {
  * ever update it. Failing at configuration time is the only place this cannot be missed.
  */
 gradle.taskGraph.whenReady {
-    val buildingRelease = allTasks.any {
-        it.name == "assembleRelease" || it.name == "bundleRelease" ||
-            it.name == "packageRelease" || it.name == "packageReleaseBundle"
-    }
+    val buildingRelease =
+        allTasks.any {
+            it.name == "assembleRelease" ||
+                it.name == "bundleRelease" ||
+                it.name == "packageRelease" ||
+                it.name == "packageReleaseBundle"
+        }
     if (buildingRelease && System.getenv("PD_RELEASE_KEYSTORE").isNullOrBlank()) {
         throw GradleException(
             "Refusing to build a release APK without PD_RELEASE_KEYSTORE. A release " +
                 "built without it is signed with the debug key and is debuggable, and " +
                 "no correctly signed update can replace it. Use tools/build-release.sh, " +
-                "which loads ~/.config/phone-diary/release.env."
+                "which loads ~/.config/phone-diary/release.env.",
         )
     }
 }
@@ -154,4 +163,21 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+}
+
+// Detekt judges the code that ships. Test sources carry fixture literals and long
+// arrange blocks that the rules would flag forever without telling anyone anything.
+detekt {
+    buildUponDefaultConfig = true
+    config.setFrom(files("$rootDir/config/detekt/detekt.yml"))
+    source.setFrom(files("src/main/java"))
+    parallel = true
+}
+
+tasks.withType<io.gitlab.arturbosch.detekt.Detekt>().configureEach {
+    jvmTarget = "17"
+    reports {
+        html.required.set(true)
+        txt.required.set(true)
+    }
 }

@@ -1,0 +1,13 @@
+# ktlint reads this file. Compose's API convention is that a @Composable function
+# starts with a capital letter — `PairedScreen`, not `pairedScreen` — because it is
+# declared like a component, not called like a function. Without this, the naming rule
+# flags every screen in the app and the only way to pass is to rename them against the
+# framework's own convention.
+root = true
+
+[*.{kt,kts}]
+ktlint_function_naming_ignore_when_annotated_with = Composable
+ktlint_standard_function-naming = enabled
+
+[{*.kts,gradle/**}]
+ktlint_standard_function-naming = disabled

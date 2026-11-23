@@ -132,7 +132,17 @@ If the `gms` flavor ever ships publicly it must declare `NonFreeDep` and `NonFre
 ### 20.7 Release gate
 
 1. clean-checkout build of the `foss` flavor;
-2. ktlint, lint, detekt, unit tests, migration tests;
+2. ktlint, lint, detekt, unit tests, migration tests — one command for the Android half:
+
+   ```
+   ./gradlew :app:ktlintCheck :app:detekt :app:lintDebug \
+             :app:testDebugUnitTest :app:assembleDebug
+   ```
+
+   ktlint needs `.editorconfig` (Compose names its screen functions PascalCase) and
+   detekt needs `config/detekt/detekt.yml`, where every deviation from the defaults
+   carries its reason. Both are enforced, not advisory: the release candidate is the
+   build that passes them.
 3. byte-identical rebuild check (hash comparison);
 4. APK scan for GMS classes, analytics SDKs, and secrets;
 5. versionCode monotonicity check against the published index;

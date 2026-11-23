@@ -55,6 +55,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- **The release gate now exists.** `docs/08` §20.7 has always listed ktlint, lint,
+  and detekt as required, and none of the three was configured — the command failed
+  before it ran a single check. ktlint and detekt are wired in, the source is formatted,
+  and the gate is one command. `lintDebug` earns its place immediately: it found two
+  API-33 calls in an app that ships to Android 12, where they would have crashed.
+
 - `tools/publish-policy.sh` now requires `usage` in `rules.collection.required` and
   prints what the policy collects. An empty list is refused (`exit 1`) unless
   `PD_ALLOW_NO_COLLECTION=1`, because the device generates only required categories —
