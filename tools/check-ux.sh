@@ -42,21 +42,31 @@ echo
 echo "== pgTAP =="
 if ! npx supabase test db 2>&1 | tail -3; then fail=1; fi
 
+# Same trap as the unit step, and it was still here: piping a suite into `grep -q`
+# makes grep exit on the first match, the upstream writer takes SIGPIPE, and `pipefail`
+# turns a green run into a failure — intermittently, which reads as flakiness in the
+# thing under test. Capture, then match the file, and trust the exit status first.
+run_gate() {
+  local name="$1" marker="$2" script="$3" log rc
+  log=$(mktemp)
+  if BASE="$BASE" bash "$script" >"$log" 2>&1; then rc=0; else rc=$?; fi
+  if [ "$rc" -eq 0 ] && grep -q "$marker" "$log"; then
+    echo "  PASS  $name"
+  else
+    echo "  FAIL  $name (exit $rc)"
+    tail -12 "$log" | sed 's/^/        /'
+    fail=1
+  fi
+  rm -f "$log"
+}
+
 echo
 echo "== portal e2e =="
-if BASE="$BASE" bash portal/test/e2e.sh 2>&1 | tail -2 | grep -q PASS; then
-  echo "  PASS  portal e2e"
-else
-  echo "  FAIL  portal e2e"; fail=1
-fi
+run_gate "portal e2e" "PORTAL E2E: PASS" portal/test/e2e.sh
 
 echo
 echo "== first run =="
-if BASE="$BASE" bash portal/test/first-run.sh 2>&1 | tail -2 | grep -q "FIRST RUN OK"; then
-  echo "  PASS  first run"
-else
-  echo "  FAIL  first run"; fail=1
-fi
+run_gate "first run" "FIRST RUN OK" portal/test/first-run.sh
 
 echo
 [ "$fail" = "0" ] && echo "UX GATES: PASS" || echo "UX GATES: FAIL"
