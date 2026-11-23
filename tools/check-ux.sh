@@ -39,7 +39,10 @@ health_commit=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("comm
 
 if [ "$health_commit" != "$head_commit" ]; then
   echo "note: $BASE serves ${health_commit:-an unknown build}; HEAD is $head_commit — restarting it"
-  ( cd portal && PORT="$port" ./run.sh >/tmp/check-ux-portal.log 2>&1 & )
+  # Detached from every standard stream: a backgrounded server that inherits the
+  # caller's stdout keeps a pipe open, so `check-ux.sh | tail` never returns even
+  # though every gate inside has long finished.
+  ( cd portal && PORT="$port" setsid ./run.sh </dev/null >/tmp/check-ux-portal.log 2>&1 & )
   for _ in $(seq 1 40); do
     sleep 0.5
     health_commit=$(curl -s "$BASE/health" 2>/dev/null |
