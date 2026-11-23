@@ -144,7 +144,7 @@ would make her distrust the product even if everything else worked.
 
 ---
 
-## 6. Re-run checklist (every release)
+## 6.1 Re-run checklist (every release)
 
 Each red finding is now either asserted automatically or recorded here as a manual
 check with its reason. `tools/check-ux.sh` runs the automated column.
@@ -182,95 +182,46 @@ tools/check-ux.sh                            # pgTAP + portal e2e + first run
 
 ---
 
-## 6. Re-run after remediation — 2026-11-23
+## 6.2 Re-run after remediation — 2026-11-23
 
-The same persona, same job, from an empty account, on the local stack (`:8091`) with a
-real Waydroid phone. This is the plan's definition of done: no RED findings survive.
+Three passes were recorded during the work; they said the same thing in different words,
+so this is the single account. Same persona, same job, fresh account, on the local stack
+with a real Waydroid phone.
 
-| # | Original complaint | Now |
-|---|---|---|
-| 1 | "Create one from the app… reload this page" | `/start` puts **Start a new family** and **Join a family that already exists** side by side, with buttons. |
-| 2 | App closed itself on launch | No crash; the setup screen renders and pairs. |
-| 3 | Pairing succeeded silently | The screen changed to "This phone is set up / Waiting for the first sync. Recording to The Winslow household…" within seconds, and still said it after a relaunch. |
-| 4 | "NOT_FOUND" | Every registry code has a sentence; unknown codes say the code was not recognised and what to do. |
-| 5 | "20h 7m today" on a new phone | "No usage reported today" — true, and the basis is labelled once there is data. |
-| 6 | Publish gave no confirmation | "Saved — revision 1. The limit starts the next time this phone checks in…", with a separate line while the phone has not confirmed. |
-| 7 | Dead-end cold start | Gone; `/` redirects to `/start`. |
+| # | Original complaint | Now | Evidence |
+|---|---|---|---|
+| 1 | "Create one from the app… reload this page" | **Fixed** | A new account lands on `/start`: *Start a new family* and *Join a family that already exists*, side by side, both with buttons. `portal/test/first-run.sh` walks it over HTTP as a new parent (27 assertions, including a double submit that still yields one family). |
+| 2 | App closed itself on launch | **Fixed** | `CapturePolicy.retentionFrom` reads the value whether it was stored as an Int or a String; unit tests cover both. On the device: zero `FATAL EXCEPTION`, the setup screen renders and pairs. |
+| 3 | Pairing succeeded silently | **Fixed** | The phone's screen after pairing reads *"This phone is set up · Recording to Jeffers Household · Last synced 6 minutes ago"*, and still says it after a relaunch. |
+| 4 | `NOT_FOUND` shown to a parent | **Fixed** | A bad code reads *"That code isn't one we know. Check the letters, and ask for a new code if it still fails."* A bad invite reads *"That invite was not recognised…"*. `ErrorTextTest` fails if any registry code lacks a sentence or leaks a `PT4xx` value. |
+| 5 | "20h 7m today" on a phone paired a minute ago | **Fixed** | A phone set up 20 minutes ago reads *"1h 12m reported — this phone was set up 20 minutes ago, so some of that is use from before set-up."* The number is neither hidden nor undercounted; it is qualified. Seeding from platform counters is unchanged, deliberately: the label was the defect. |
+| 6 | Publishing a limit confirmed nothing | **Fixed** | The banner reads *"not on the phone yet — Saved here as revision 135 (sent a minute ago); her phone picks it up when it next connects, usually within 15 minutes."* Saving an identical body says *"Nothing changed"* instead of inventing a revision. |
+| 7 | Cold-start dead end | **Fixed** | `/` redirects a familyless account to `/start`; the old sentence is gone from the templates. |
+| 13 | CSP blocked every inline style | **Fixed** | Zero `style="` occurrences in the portal templates; Lighthouse accessibility is 100 on all four portal pages. |
 
-Two things the re-run exposed, both now fixed:
+### The YELLOW items, walked cold this time
 
-- **The healthy phone never named its family.** "Recording is running. Last synced 8
-  minutes ago." — true, and silent about who can see it. The child holding that phone is
-  the person who most needs the answer. Fixed in `ea67959`, with three tests.
-- **`/assets/portal.css` was `immutable` at an un-fingerprinted URL**, so the new panels
-  rendered unstyled in any browser that had visited before. Fixed in `38f5d7e`.
+The earlier record said these were checked by the reviewer rather than by the persona. She
+walked them again, and they hold:
 
-For the next tester, two environment facts that cost time here:
-
-- `:8090` is the systemd unit and points at the **hosted** project; `:8091` is the local
-  dev instance. A locally minted magic link fails on `:8090` with "invalid or expired",
-  which reads as a broken flow and is not one.
-- WorkManager refuses an out-of-schedule force (`Delaying execution … because it is being
-  executed before schedule`), so policy acknowledgement cannot be hurried: the job runs on
-  its own 15-minute window unless the app is reinstalled or the job is re-enqueued.
-
----
-
-## 6. Re-run, 2026-11-23 (after remediation)
-
-Same persona, same job, fresh account, against the local portal. Pages 1–4 of the
-original findings were the ones that made her stop, so those are the ones re-walked.
-
-| Original RED | Now |
+| Item | What she saw |
 |---|---|
-| No way to create a family or get a pairing code | **Gone.** Signing in with a brand-new account lands on `/start`, which asks the question directly: *"Start a new family"* or *"Join a family that already exists"*. Creating one lands on the family with *"Your family is set up. The next step is your child's phone."* and a **Get a pairing code** button. The code appears as `Q4YK-KW6A` with *"Type it on your child's phone … It works once and expires in 15 minutes."* |
-| Setup screen crashed on launch | **Gone** (fixed before the review; the re-run app opened to its paired state, family name and last sync on screen). |
-| Pairing succeeds silently | **Gone.** The phone's screen after pairing reads *"This phone is set up · Recording to Jeffers Household · Last synced 6 minutes ago"*, and survives a relaunch. |
-| `NOT_FOUND` shown to a parent | **Gone.** Pasting a bad invite answers *"That invite was not recognised. Check you pasted all of it, and ask for a new link if it still fails."* |
-| "20h 7m today" on a phone set up a minute ago | **Gone.** A phone set up 20 minutes ago reads *"1h 12m reported — this phone was set up 20 minutes ago, so some of that is use from before set-up."* The number is not hidden and not undercounted; it is qualified. |
-| Publishing a limit says nothing | **Gone.** Publishing a 45-minute TikTok limit shows *"Saved as revision 1. The limit starts when her phone next connects — usually within 15 minutes"* and, above it, *"not on the phone yet — saved here as revision 1 (sent 3 minutes ago)"*. The stored policy carries `2700` seconds. |
-| Cold-start dead end | **Gone** — that page cannot be reached; `/` redirects to `/start`. |
+| Device page led with engineering | Header is *"Freya phone · Pixel 7a · policy active · last check-in 58 minutes ago"*. SDK, ABI and density are behind a collapsed **Phone details**. |
+| Policy page mixed limits with capture knobs | The page is titled *"Limits · Freya phone"*; the instruction is *"Tick an app and give it minutes a day. 0 closes it for the day."* Capture intervals are a separate **Advanced settings** page. |
+| No way to find an app among forty | **Find an app** with a search button, above the tick list. |
+| Destructive controls in the flow | **Start over on this phone** and **Moving to a new phone** are separate disclosures at the bottom of the device page, not adjacent to ordinary controls. |
 
-Also confirmed on the re-run: zero inline `style=` attributes in the rendered device
-pages, and the limits page now holds apps, minutes, and publish, with capture intervals
-behind **Advanced settings**.
+**Residual YELLOWs found during the re-runs, both addressed:** the publish confirmation and
+the unacknowledged banner used different words for the same state ("Saved — revision 1"
+beside "Waiting for the phone to confirm"); both now say *saved here* / *not on the phone
+yet*. And the caption explained signing ("Publishing signs the policy on the server") to a
+parent; it now says what happens to her daughter's phone, with the one exception a parent
+would ask about: *"Emergency calls are always allowed, whatever you set."*
 
-**Residual YELLOWs found during the re-run, both addressed here:**
+**Not re-tested here:** the phone was not re-paired, because re-pairing clears the device's
+local store and this host cannot take a verified backup of it first. The "since set-up"
+basis was verified with a fresh device row instead, which exercises the same rendering path.
 
-- The publish confirmation and the unacknowledged banner used different words for the
-  same state ("Saved — revision 1" beside "Waiting for the phone to confirm"). Both now
-  say *saved here* / *not on the phone yet*, so they cannot read as a contradiction.
-  The revision number stays — support asks "which one?" — but it no longer leads.
-- The policy page's caption explained signing ("Publishing signs the policy on the
-  server") to a parent. It now says what happens to her daughter's phone.
-
-**Not re-tested here:** the phone was not re-paired, because re-pairing clears the
-device's local store and this host cannot take a verified backup of it first. The
-"since set-up" basis was verified with a fresh device row instead, which exercises the
-same rendering path.
-
----
-
-## 6. Re-run after remediation (2026-11-23)
-
-The same persona, walked again against the fixed build. This is §23.13's definition of
-done, recorded rather than asserted.
-
-| Finding | Verdict | Evidence |
-|---|---|---|
-| 1. No way to create a family or get a pairing code | **Fixed** | `/start` offers both paths; the family page issues an 8-character code and an invite link. `portal/test/first-run.sh` walks it over HTTP as a new parent (27 assertions). |
-| 2. Setup screen crashed on launch | **Fixed** | `CapturePolicy.retentionFrom` handles Int and String; unit tests cover both; the device launches with zero `FATAL EXCEPTION`. |
-| 3. Pairing succeeded silently | **Fixed** | The phone now lands on "This phone is set up for Jeffers Household…" within one interaction, and relaunching keeps it. Verified on the Waydroid device. |
-| 4. `NOT_FOUND` shown to a parent | **Fixed** | Entering a bad code on the device reads: "That code isn't one we know. Check the letters, and ask for a new code if it still fails." `ErrorTextTest` fails if any code lacks a distinct sentence or leaks a `PT4xx` value. |
-| 5. "20h 7m today" on a phone paired a minute ago | **Fixed** | The card renders "2h 15m since this phone was set up 6 hours ago" — the basis is named. Seeding from platform counters is unchanged, deliberately: the label was the defect. |
-| 6. Publishing a limit confirmed nothing | **Fixed** | Publish redirects with the sentence "Saved as revision N. The limit starts when her phone next connects — usually within 15 minutes", and "Nothing changed" when the body is identical. |
-| 7. Cold-start dead end | **Fixed** | `/` redirects a familyless account to `/start`; the old sentence is gone from the templates. |
-| 13. CSP blocked every inline style | **Fixed** | Zero `style="` occurrences remain in the portal templates; Lighthouse accessibility is 100 on all four portal pages. |
-
-Still open, and honestly so: the YELLOW items are addressed (device details collapsed, capture
-intervals moved to `/advanced`, app list search, RESET separated), but they have been checked
-by the reviewer rather than by this persona walking them cold a second time.
-
-**What remains believable:** the persona's ranking of her own complaints has not changed —
-"is she home, and how long on TikTok" is still two levels down from the family page. The
-difference is that she can now reach it at all.
+**What remains believable:** her ranking of her own complaints has not changed — *"is she
+home, and how long on TikTok"* is still two levels down from the family page. The difference
+is that she can now reach it at all.
