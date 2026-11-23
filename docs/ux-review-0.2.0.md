@@ -179,3 +179,37 @@ Run everything:
 (cd portal && PORT=8091 ./run.sh &)          # a local instance, not the deployed one
 tools/check-ux.sh                            # pgTAP + portal e2e + first run
 ```
+
+---
+
+## 6. Re-run after remediation — 2026-11-23
+
+The same persona, same job, from an empty account, on the local stack (`:8091`) with a
+real Waydroid phone. This is the plan's definition of done: no RED findings survive.
+
+| # | Original complaint | Now |
+|---|---|---|
+| 1 | "Create one from the app… reload this page" | `/start` puts **Start a new family** and **Join a family that already exists** side by side, with buttons. |
+| 2 | App closed itself on launch | No crash; the setup screen renders and pairs. |
+| 3 | Pairing succeeded silently | The screen changed to "This phone is set up / Waiting for the first sync. Recording to The Winslow household…" within seconds, and still said it after a relaunch. |
+| 4 | "NOT_FOUND" | Every registry code has a sentence; unknown codes say the code was not recognised and what to do. |
+| 5 | "20h 7m today" on a new phone | "No usage reported today" — true, and the basis is labelled once there is data. |
+| 6 | Publish gave no confirmation | "Saved — revision 1. The limit starts the next time this phone checks in…", with a separate line while the phone has not confirmed. |
+| 7 | Dead-end cold start | Gone; `/` redirects to `/start`. |
+
+Two things the re-run exposed, both now fixed:
+
+- **The healthy phone never named its family.** "Recording is running. Last synced 8
+  minutes ago." — true, and silent about who can see it. The child holding that phone is
+  the person who most needs the answer. Fixed in `ea67959`, with three tests.
+- **`/assets/portal.css` was `immutable` at an un-fingerprinted URL**, so the new panels
+  rendered unstyled in any browser that had visited before. Fixed in `38f5d7e`.
+
+For the next tester, two environment facts that cost time here:
+
+- `:8090` is the systemd unit and points at the **hosted** project; `:8091` is the local
+  dev instance. A locally minted magic link fails on `:8090` with "invalid or expired",
+  which reads as a broken flow and is not one.
+- WorkManager refuses an out-of-schedule force (`Delaying execution … because it is being
+  executed before schedule`), so policy acknowledgement cannot be hurried: the job runs on
+  its own 15-minute window unless the app is reinstalled or the job is re-enqueued.

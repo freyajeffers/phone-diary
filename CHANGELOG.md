@@ -247,6 +247,9 @@ and a visible block screen rather than a silent one.
   the server said and tells the truth: "Waiting for the first sync", "Last synced 10
   minutes ago", or "This phone is no longer registered with <family>. Nothing is being
   recorded", with a button to pair it again.
+- A working phone said "Recording is running" without naming the family it reports to, so
+  the child holding it could not tell who sees the diary. Every healthy sentence now
+  names the family.
 - The setup screen crashed on launch on any phone that had already synced a policy:
   `retention_days` is written as an integer and was read as a string. A fresh install
   worked, so the crash only hit the phone a parent was actually enrolling.
