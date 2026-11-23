@@ -12,6 +12,15 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- `tools/publish-policy.sh` now requires `usage` in `rules.collection.required` and
+  prints what the policy collects. An empty list is refused (`exit 1`) unless
+  `PD_ALLOW_NO_COLLECTION=1`, because the device generates only required categories —
+  so a policy that requires none looks exactly like a collector that is broken, and the
+  difference has cost a test run before.
+
+
 ## [0.3.0] — 2026-11-23
 
 A feature release. `versionCode` 2026112304.
@@ -263,10 +272,12 @@ it contained everything below.
   scheduled and never dispatched, and `force-stop` silently disables the accessibility
   service, which is what registers the screen receiver. Both look like "the diary is
   broken" and are only visible in the phone's own capability report.
-- **A policy published with `tools/publish-policy.sh` defaults collects no location.**
-  The generated body has no `collection.required`, so the phone correctly skips
-  location — silently, because the category is simply not required. Pass
-  `PD_BODY_FILE` with a `collection` block when the test is about location.
+- **`tools/publish-policy.sh` refuses a policy that collects nothing.** A body without
+  `rules.collection.required` means the phone generates no categories at all, which is
+  indistinguishable from a broken collector — so the script now requires `usage` by
+  default, names what it will collect, and exits 1 on an empty list unless
+  `PD_ALLOW_NO_COLLECTION=1`. Location is still opt-in: pass `PD_BODY_FILE` with
+  `"required": ["usage","location"]`.
 - Key Attestation is a prototype against a synthetic chain.
 - Capacity (~168 devices on the free tier) is extrapolated from a 100-device load.
 - **Google sign-in is verified end to end, with two test users.** The flow was walked

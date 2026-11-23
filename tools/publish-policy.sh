@@ -9,14 +9,16 @@
 # Prints the revision and sha256 on success. Requires the local stack and
 # `supabase functions serve sign-policy` to be running.
 #
-# The generated body has rules.apps and rules.exceptions only. It has no
-# rules.collection.required, so a phone published through the defaults collects no
-# location however capable it is, and nothing says why: the collector runs, finds the
-# category is not required, and skips silently. Pass PD_BODY_FILE for a policy that
-# exercises capture:
+# The generated body requires `usage` (the diary's own subject) and says so on the
+# terminal. A policy whose rules.collection.required is empty collects nothing on
+# purpose — the device generates only categories that are required — so it is refused
+# unless PD_ALLOW_NO_COLLECTION=1 is set, because the alternative is a test that looks
+# like it is checking capture and is silently checking nothing.
+#
+# Pass PD_BODY_FILE for a policy that exercises something else:
 #
 #   {"rules":{"apps":[],"capture":{"location_seconds":600},
-#             "collection":{"required":["location"]},
+#             "collection":{"required":["usage","location"]},
 #             "exceptions":[{"kind":"emergency_calling"}]}}
 
 set -euo pipefail
@@ -42,8 +44,37 @@ TOKEN=$(curl -s -X POST "$API_URL/auth/v1/token?grant_type=password" \
 if [[ -n "${PD_BODY_FILE:-}" ]]; then
   BODY=$(cat "$PD_BODY_FILE")
 else
-  BODY="{\"rules\":{\"apps\":[{\"package\":\"$PACKAGE\",\"daily_budget_seconds\":$BUDGET}],\"exceptions\":[{\"kind\":\"emergency_calling\"}]}}"
+  BODY="{\"rules\":{\"apps\":[{\"package\":\"$PACKAGE\",\"daily_budget_seconds\":$BUDGET}],\"collection\":{\"required\":[\"usage\"]},\"exceptions\":[{\"kind\":\"emergency_calling\"}]}}"
 fi
+
+# Say what this policy actually collects, and refuse a policy that collects nothing
+# unless that is the intent. `rules.collection.required` is the whole vocabulary the
+# device understands: a category absent from it is never generated, not generated and
+# filtered, so an empty list is a policy that records nothing at all.
+PD_BODY="$BODY" python3 - <<'PY_CHECK'
+import json, os, sys
+
+body = json.loads(os.environ["PD_BODY"])
+required = ((body.get("rules") or {}).get("collection") or {}).get("required") or []
+known = {"usage", "screen", "notification_text", "screen_text", "location"}
+
+unknown = [c for c in required if c not in known]
+if unknown:
+    sys.exit(f"error: unknown collection categories {unknown}; the device knows {sorted(known)}")
+
+if not required:
+    if os.environ.get("PD_ALLOW_NO_COLLECTION") == "1":
+        print("collecting: nothing (allowed by PD_ALLOW_NO_COLLECTION=1)", file=sys.stderr)
+        sys.exit(0)
+    sys.exit(
+        "error: this policy requires no collection, so the phone will record nothing.\n"
+        "       add rules.collection.required (usage, screen, notification_text, "
+        "screen_text, location),\n"
+        "       or set PD_ALLOW_NO_COLLECTION=1 if that is really the test."
+    )
+
+print("collecting: " + ", ".join(required), file=sys.stderr)
+PY_CHECK
 
 SIGNED=$(curl -s -X POST "$API_URL/functions/v1/sign-policy" \
   -H "Authorization: Bearer $TOKEN" -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
