@@ -45,12 +45,21 @@ export function absoluteTime(value) {
 }
 
 /** @param {number} seconds */
+/**
+ * Minutes rendered so they never read as nonsense. Rounding the *remainder* separately
+ * produced "24h 60m" for 86 370 seconds: 59.5 minutes rounded to 60 while the hour
+ * stayed put. Convert once — and floor, never round up, because this number is a claim
+ * about a child's usage and overstating it is worse than understating it. Past a day,
+ * say days: "25h 0m" is a number nobody converts in their head.
+ */
 export function duration(seconds) {
-  const total = Math.max(0, Math.round(seconds));
-  const h = Math.floor(total / 3600);
-  const m = Math.round((total % 3600) / 60);
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
+  const minutes = Math.max(0, Math.floor(Number(seconds) / 60));
+  const days = Math.floor(minutes / (60 * 24));
+  const hours = Math.floor((minutes % (60 * 24)) / 60);
+  const mins = minutes % 60;
+  if (days > 0) return `${days}d ${hours}h`;
+  if (hours > 0) return `${hours}h ${mins}m`;
+  return `${mins}m`;
 }
 
 /** @param {string} text */

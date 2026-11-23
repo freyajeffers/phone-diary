@@ -411,14 +411,22 @@ export function overviewPage({
         : null;
       const includesBeforeSetUp = ageSeconds !== null && seconds > ageSeconds + 120;
 
+      // The server caps the total at the time the window has contained and says when it
+      // did (overlapping device counters can sum to more than a day). Printing "1d 0h"
+      // for a phone set up 39 minutes ago is a number a parent can disprove with a
+      // clock, so the sentence has to carry the cap rather than the arithmetic.
+      const clampedNote = u.clamped
+        ? " — the phone's own counts overlap, so this is the most the period could hold"
+        : "";
+
       const usageLine = u.basis === "since_pairing"
         ? (seconds === 0
             ? `Nothing reported yet — set up ${escapeHtml(relativeTime(u.paired_at))}`
             : includesBeforeSetUp
               ? `${escapeHtml(duration(seconds))} reported — this phone was set up ${escapeHtml(relativeTime(u.paired_at))}, so some of that is use from before set-up`
-              : `${escapeHtml(duration(seconds))} since this phone was set up ${escapeHtml(relativeTime(u.paired_at))}`)
+              : `${escapeHtml(duration(seconds))} since this phone was set up ${escapeHtml(relativeTime(u.paired_at))}`) + clampedNote
         : (seconds > 0
-            ? `Today: ${escapeHtml(duration(seconds))}`
+            ? `Today: ${escapeHtml(duration(seconds))}${clampedNote}`
             : "No usage reported today");
 
       // Never both "never synced" and "checked in 2 minutes ago": one column, one line.
@@ -428,7 +436,7 @@ export function overviewPage({
 
       return `<article class="card">
   <h2><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a></h2>
-  <p class="meta">${escapeHtml(d.model ?? "Android device")} · <span class="pill ${tone}">${label}</span></p>
+  <p class="meta">${d.model && d.model !== d.nickname ? `${escapeHtml(d.model)} · ` : ""}<span class="pill ${tone}">${label}</span></p>
   <p class="meta">${checkIn}</p>
   <p class="meta">${usageLine}</p>
   ${d.policy_state === "rejected" ? `<p class="meta"><span class="pill bad">limits not in force</span> this phone refused the last policy</p>` : ""}

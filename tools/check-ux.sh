@@ -3,6 +3,7 @@
 #   - pgTAP      the data guarantees behind the sentences the portal shows
 #   - portal e2e the portal's own behaviours (sign-in, limits, publish, styles)
 #   - first run  the path a parent who has never used it actually walks
+#   - units      the small renderers whose output is a claim ("24h 60m" was real)
 #
 # Refuses to run against an instance pointed at a non-local database, because these
 # tests create accounts and families.
@@ -23,6 +24,18 @@ if [ "$target" != "127.0.0.1" ] && [ "$target" != "localhost" ]; then
   exit 1
 fi
 
+echo "== portal units =="
+# No pipe into `grep -q`: with `set -o pipefail`, grep exits on its first match, node
+# takes SIGPIPE, and the pipeline returns 141 — a passing suite reported as failing.
+UNITS_LOG=$(mktemp)
+if node --test portal/test/format.test.mjs >"$UNITS_LOG" 2>&1 && grep -qE "^# fail 0" "$UNITS_LOG"; then
+  echo "  PASS  duration and other formatting units"
+else
+  echo "  FAIL  formatting units"; fail=1
+fi
+rm -f "$UNITS_LOG"
+
+echo
 echo "== pgTAP =="
 if ! npx supabase test db 2>&1 | tail -3; then fail=1; fi
 
