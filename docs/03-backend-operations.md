@@ -180,3 +180,33 @@ Two things learnt by measuring rather than assuming:
 Verifying from the host proves nothing: traffic to a local address traverses `lo`,
 which is deliberately allowed. The check that counts runs from another machine —
 `curl -m 3 http://<host>:54321/auth/v1/health` should time out.
+
+## Journald written only to volatile storage (§13.14)
+
+On this host, after the root filesystem filled on 2026-11-23, `systemd-journald` stopped
+writing to `/var/log/journal/<machine-id>/` and fell back to `/run/log/journal` without a
+visible error. `journalctl` reads `/var/log` by default, so **every unit looked silent**:
+the F-Droid watcher's 15-second heartbeat, the portal's restarts, and a probe written
+seconds earlier all appeared absent. The watcher itself was healthy the whole time — its
+poll thread was cycling normally, and a unit restarted "active" while producing no log
+lines.
+
+Consequences and how not to be fooled:
+
+- **A silent unit is not necessarily a broken unit.** Check the process before the log:
+  `systemctl show -p MainPID --value <unit>`, then `/proc/<pid>/task/*/wchan` — a `poll`
+  thread in `hrtimer_nanosleep` is running its loop.
+- **Read the runtime journal explicitly** until the next reboot:
+  `journalctl -D /run/log/journal -u <unit>`, or `-D /run/log/journal -t <tag>`.
+- **The fix that will take effect at boot** is already in place:
+  `/etc/systemd/journald.conf.d/50-persistent.conf` sets `Storage=persistent`. Restarts,
+  a fresh machine-id directory, and `SIGUSR2` rotation did **not** move the daemon back
+  to `/var/log` in the running boot; the durable check is after a reboot —
+  `ls -l /var/log/journal/$(cat /etc/machine-id)/` should show fresh `.journal` files and
+  `journalctl -n 1` should show the current minute.
+- **Anything monitoring logs is blind until then.** Prefer file-based evidence (repository
+  index mtimes, `/proc` state, HTTP assertions) for verification rather than "the journal
+  shows nothing", which is exactly the sentence that hid a five-day stall before.
+
+Old journal files were preserved as
+`/var/log/journal/edc4f15e2c3847719acf39830e6c22b4.bak-20261123-0116`, not deleted.
