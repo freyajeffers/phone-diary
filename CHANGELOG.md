@@ -31,6 +31,14 @@ if either check fails, before the F-Droid watcher can publish it.
 
 ### Fixed
 
+- **The public portal was served by a development process.** The deployment unit carried
+  a drop-in setting `PORT=8091`, so it listened where the Cloudflare tunnel does not
+  route, while a hand-started dev instance held `8090` — the tunnel's target — against
+  the *local* database. `portal.freyajeffers.rocks` was therefore showing local test data
+  from an older commit, and nothing alerted because both answered `/health` 200. The unit
+  now owns `8090` with the hosted environment, dev runs take `8091`, and the dev script
+  refuses the deployment's port rather than taking (or killing) it.
+
 - **A working phone now says whose family it reports to.** The sentences for problems all
   named the family ("… no longer registered with Jeffers Household"); the four sentences
   for a *healthy* phone said "Recording is running. Last synced 8 minutes ago." — true,

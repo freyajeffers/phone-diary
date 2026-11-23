@@ -3,7 +3,7 @@
 # sign in → chooser → create a family → get a pairing code. Also checks that a
 # double-submitted form does not make two families.
 set -uo pipefail
-BASE=${BASE:-http://127.0.0.1:8090}
+BASE=${BASE:-http://127.0.0.1:8091}
 JAR=$(mktemp)
 # A fresh address per run, and never an inherited one: a shell that exports EMAIL (as a
 # developer's might) otherwise makes the harness test an existing account and fail on

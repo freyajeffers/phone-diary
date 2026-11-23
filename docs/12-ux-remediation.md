@@ -519,7 +519,7 @@ Also found, in the harness rather than the product: the usage assertion summed *
 checked only ever shows today. As seed rows accumulated the comparison drifted and the
 check failed intermittently, for a page that was correct. It is scoped to today now.
 
-## 23.19 Configuration defect found while re-running the review
+## 23.19 Configuration defect found while re-running the review — **resolved**
 
 The systemd user unit `phone-diary-portal.service` carries **two** `PORT=` lines
 (`8090`, then `8091`) and loads `~/.config/phone-diary/hosted.env`, whose `SUPABASE_URL`
@@ -529,16 +529,35 @@ or has expired", because a token minted by the local stack is verified elsewhere
 the same trap `run.sh` was fixed against, in systemd form, and it cost time twice in one
 session.
 
-Recommended fix, deliberately not applied here because it changes a running service:
+**Fixed, and it was worse than the note said.** The duplicate `PORT=8091` came from a
+drop-in (`10-port.conf`), not the unit file, so the *unit* listened on 8091 where nothing
+routed — while the Cloudflare tunnel points at **8090**, which a stray dev process held.
+`portal.freyajeffers.rocks` was therefore being served from the **local development
+database** by a hand-started process, on a commit two revisions behind, and the real
+deployment was unreachable. Nothing alerted, because both report `/health` 200.
 
-- one `PORT` for the unit, taken from its `EnvironmentFile` rather than duplicated;
-- **either** the unit is the hosted deployment (remote URL, remote port) **or** it is the
-  local one (`PORTAL_SUPABASE_URL` unset), never a mixture;
-- local portals for testing started with `portal/run.sh` only, which now refuses an
-  inherited `SUPABASE_URL`.
+What the fix settles:
 
-Until that is settled, a `:8090` listener and a `:8091` service can both be alive, and
-which one a test hits decides whether auth works.
+| | Port | Backend | Started by |
+|---|---|---|---|
+| Deployment | 8090 | hosted (`hosted.env`) | `phone-diary-portal.service` |
+| Local testing | 8091 | local stack | `PORT=8091 ./portal/run.sh` |
+
+- The drop-in is gone and the unit carries one `[Service]` with `PORT=8090` and a header
+  comment stating which of the two it is.
+- `run.sh` **refuses** `PORT=8090` (overridable only with `PORTAL_ALLOW_DEPLOY_PORT=1`),
+  will not kill a PID that is the unit's `MainPID`, and drops an inherited
+  `PORTAL_PUBLIC_URL` that does not name its own port — the third member of the family
+  that produced "email link is invalid or has expired".
+- The harnesses (`e2e.sh`, `first-run.sh`, `check-ux.sh`) default to **8091**, so the
+  safe target is the default one and a test cannot write to production by omission.
+
+Verified after the change: the unit is active on 8090 against
+`raqtetzymzzqskhukgzp.supabase.co` at the current commit, renders `/sign-in` (200, CSRF
+present), survives a restart, and the public hostname returns the Cloudflare Access
+challenge at the edge. Hosted migration parity holds — 40 local files, 40 matching remote
+versions through `20261123062000`. The UX gate passes on 8091: 37 files / 315 pgTAP
+assertions, portal e2e, first run.
 
 ## 23.14 What Phase 1 changed (record)
 

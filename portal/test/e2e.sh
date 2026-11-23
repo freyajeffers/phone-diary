@@ -4,7 +4,7 @@
 # checked against the database afterwards, not against the HTML alone.
 set -uo pipefail
 
-BASE=${BASE:-http://127.0.0.1:8090}
+BASE=${BASE:-http://127.0.0.1:8091}
 FUNCTIONS=${FUNCTIONS:-http://127.0.0.1:54321/functions/v1}
 # Namespaced on purpose: a plain EMAIL exported in the shell silently retargets this
 # whole script at someone else's account, and then every assertion past sign-in fails

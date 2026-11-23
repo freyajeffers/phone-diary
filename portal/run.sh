@@ -12,7 +12,31 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-PORT="${PORT:-8090}"
+# 8090 belongs to the deployment unit (phone-diary-portal.service). A dev run that
+# defaults to the same port either loses the race and dies with EADDRINUSE, or wins it
+# and serves the public hostname from localhost data. Dev defaults to 8091, and an
+# inherited PORT=8090 is refused rather than honoured — this script used to kill
+# whatever held its port, which included the deployment.
+PORT="${PORT:-8091}"
+DEPLOY_PORT=8090
+if [[ "$PORT" == "$DEPLOY_PORT" && "${PORTAL_ALLOW_DEPLOY_PORT:-0}" != "1" ]]; then
+  echo "refusing to start on $DEPLOY_PORT: that is the deployment's port." >&2
+  echo "  use PORT=8091 (the default) for a local instance." >&2
+  exit 1
+fi
+
+# The callback URL must name this instance. An inherited PORTAL_PUBLIC_URL that points
+# at the deployment sends a magic link to :8090, so the browser lands on a different
+# process with a different cookie jar and a different database, and the result reads as
+# "Email link is invalid or has expired" — the same symptom as a stale SUPABASE_URL.
+if [[ -n "${PORTAL_PUBLIC_URL:-}" ]]; then
+  pub_port=$(sed -n 's|.*:\([0-9]\{2,5\}\)/*$|\1|p' <<<"$PORTAL_PUBLIC_URL")
+  if [[ -n "$pub_port" && "$pub_port" != "$PORT" ]]; then
+    echo "note: PORTAL_PUBLIC_URL=$PORTAL_PUBLIC_URL is not this instance (port $PORT); using http://127.0.0.1:$PORT" >&2
+    unset PORTAL_PUBLIC_URL
+  fi
+fi
+export PORTAL_PUBLIC_URL="${PORTAL_PUBLIC_URL:-http://127.0.0.1:$PORT}"
 
 pids=""
 if command -v ss >/dev/null 2>&1; then
@@ -21,6 +45,11 @@ fi
 
 for pid in $pids; do
   cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || echo "")
+  unit_pid=$(systemctl --user show -p MainPID --value phone-diary-portal.service 2>/dev/null || echo "")
+  if [[ -n "$unit_pid" && "$pid" == "$unit_pid" ]]; then
+    echo "error: port $PORT is held by the deployment unit (pid $pid); choose another port." >&2
+    exit 1
+  fi
   if [[ "$cmd" == *"node src/index.js"* ]]; then
     echo "stopping previous portal on port $PORT (pid $pid)"
     kill "$pid" 2>/dev/null || true
@@ -33,7 +62,7 @@ for pid in $pids; do
     if systemctl --user is-enabled phone-diary-portal.service >/dev/null 2>&1; then
       echo "note: a systemd user unit runs this portal from the deployed environment" >&2
       echo "      (Restart=always, so it reclaims the port). For local work, use" >&2
-      echo "      another port: PORT=8091 ./run.sh" >&2
+      echo "      another port: PORT=8092 ./run.sh" >&2
     fi
     exit 1
   fi
