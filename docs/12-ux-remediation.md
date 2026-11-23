@@ -328,6 +328,23 @@ fingerprinting the filename.
 
 Not in the review as a ticket because it is not one finding; it is the audience.
 
+**Status: implemented, and measured.** Lighthouse accessibility is 100 on all four portal
+pages (sign-in, family, device, policy), from 93 with three failures. What it found, and
+what it took:
+
+| Finding | Fix |
+|---|---|
+| Theme glyphs were **12×16 px** touch targets — the "tiny unlabelled glyphs" the persona complained about | 44×44 links in a named `role="group"`, each with an `aria-label` ("Light", "Match my device") |
+| `h1 → h3` on the device cards | `h2`, with the size kept in CSS rather than in the tag |
+| A console error on every page load | `/favicon.svg`, served from an inline SVG — no external request |
+| No visible focus ring | `:focus-visible` outline on links, buttons, inputs, summaries |
+| No meta description | one line, written for a parent rather than a crawler |
+
+Also: inputs and buttons carry `min-height: 44px`, which doubles as the fix for iOS
+zooming a form whose font is under 16px. And the app's pairing button now says *why* it
+is disabled ("Tick the box above first…") instead of sitting inert; its field already had
+a persistent label and a partial-code hint from Phase 2.
+
 - Minimum 16 px body text, 18 px for the disclosure paragraphs; contrast ≥ 4.5:1
   measured, not eyeballed.
 - Touch targets ≥ 48 dp; the consent checkbox gets a label that is itself tappable.
@@ -350,6 +367,13 @@ serious violations, and TalkBack reads the setup screen in a sensible order.
 ## 23.10 Phase 8 — regression suite for the persona's path
 
 The review would pass again next week without this.
+
+**Status: implemented.** `tools/check-ux.sh` runs pgTAP, the portal e2e, and the
+first-run walk in one command, and refuses to run against a non-local target.
+`docs/ux-review-0.2.0.md` §6 carries the checklist: each red finding mapped to the
+assertion that fails if it returns, and the two that cannot be automated marked manual
+with the reason — the enrollment screen needs a real Android runtime, so it is a release
+step on the device rather than a unit test.
 
 - `portal/test/ux.sh`: scripted first-run — new account → `/start` → create family →
   pairing code displayed → (mocked) device pairs → limit set → confirmation visible.

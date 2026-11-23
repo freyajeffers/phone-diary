@@ -141,3 +141,33 @@ takes 5 clicks after sign-in, and **could not be completed as designed**: the ap
 wanted to limit was not in the list, and nothing told her what to do about that. Two of
 the six RED findings are on the path to her first limit, and one of them (`20h 7m`)
 would make her distrust the product even if everything else worked.
+
+---
+
+## 6. Re-run checklist (every release)
+
+Each red finding is now either asserted automatically or recorded here as a manual
+check with its reason. `tools/check-ux.sh` runs the automated column.
+
+| # | Finding | Check | Automated |
+|---|---|---|---|
+| 1 | A parent cannot create a family or obtain a pairing code | `first-run.sh`: new account → `/start` → both paths → family → code displayed | yes |
+| 2 | The setup screen crashed on launch | unit test on `CapturePolicy.retentionFrom` (Int, String, clamp, junk); screen render needs a device | partly |
+| 3 | Pairing succeeds without telling the phone | manual on the device: pair, then relaunch and confirm the setup screen does not return; and pair twice for one device | no |
+| 4 | Invalid code surfaces `NOT_FOUND` | pgTAP asserts each error code; the app's mapper is unit-tested against the registry | yes (data) |
+| 5 | "20h 7m today" on a fresh phone | `e2e.sh`: "usage has no basis", "no false 'Today' on a fresh phone", and a phone older than its reported time must say so | yes |
+| 6 | Publishing a limit gives no confirmation | `e2e.sh`: confirmation sentence, in-force state, revision advanced by exactly one | yes |
+| 7 | CSP drops every inline style | `e2e.sh`: no `style=` in templates or four served pages; Lighthouse reports zero console errors | yes |
+| 8 | Tiny unlabelled controls | Lighthouse accessibility = 100 on sign-in, family, device and policy pages (target-size, heading-order, names) | yes |
+
+**Still manual, and why:** #3 needs a real Android runtime — Robolectric's native runtime
+does not work on aarch64, and the screen is Compose. Do it on the Waydroid device as part
+of any release that touches enrollment: pair with a code from the portal, force-stop,
+reopen, and confirm the phone shows its family rather than the setup screen.
+
+Run everything:
+
+```bash
+(cd portal && PORT=8091 ./run.sh &)          # a local instance, not the deployed one
+tools/check-ux.sh                            # pgTAP + portal e2e + first run
+```

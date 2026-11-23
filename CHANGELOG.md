@@ -235,6 +235,12 @@ and a visible block screen rather than a silent one.
 
 ### Changed
 
+- **Accessible to the person it is for.** Lighthouse now scores 100 for accessibility on
+  every portal page (93 before): the four theme controls were 12×16 pixel targets with no
+  spoken name, headings skipped from `h1` to `h3`, and no page had a visible focus ring.
+  Touch targets are 44px, the glyphs are labelled, and forms no longer zoom on iOS.
+- **One command for the UX gates.** `tools/check-ux.sh` runs pgTAP, the portal e2e and the
+  first-run walk, and refuses to point them at a deployed instance by accident.
 - **No styling depends on attributes the browser discards.** The content policy forbids
   inline `style=`, so eleven of them were silently doing nothing — including the header's
   theme links, which only looked right because the colour was inherited anyway. They are
