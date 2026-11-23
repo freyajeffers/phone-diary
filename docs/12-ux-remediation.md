@@ -489,6 +489,36 @@ Covered by `36_repair_revokes_previous.sql` (9 assertions). The portal also hide
 revoked rows from the device list, because a device the family no longer has must not sit
 beside a live one.
 
+## 23.18 The silence a parent cannot diagnose (found while verifying location)
+
+Verifying location on the device found no defect in the collector and one in the product.
+
+The chain that produced nothing: the parent set `location` in the policy; the phone had
+consent recorded; **the operating system permission was off**. The collector returned
+null, correctly and quietly, and no screen anywhere said why. `device_collection_gaps`
+already explains the *consent* half ("the family has not agreed to this"), but consent
+granted + permission refused is a different silence, and it is the one a real phone hits
+after an update, a reset, or a user toggling location off in Settings.
+
+`device_capabilities` has existed since the first migration and had never held a row.
+It now does:
+
+- `rpc_report_capabilities_v1` accepts a closed vocabulary
+  (`location`, `location_precise`, `usage_access`, `notification_access`,
+  `accessibility`) and a closed set of states, upserting one row per capability. An
+  invented name is refused rather than stored, because a row nothing can render is the
+  same silence in a new place.
+- The phone reports on every sync (`CapabilityReporter`), best-effort: a phone that
+  cannot report capabilities must still deliver its events.
+- The device page turns a denial into a sentence about the setting to change:
+  *"This phone cannot collect everything your policy asks for: location — the location
+  permission is switched off for this app."* It clears when the phone reports `granted`.
+
+Also found, in the harness rather than the product: the usage assertion summed **every**
+`usage_buckets` row and compared that total with the phone's age, while the page it
+checked only ever shows today. As seed rows accumulated the comparison drifted and the
+check failed intermittently, for a page that was correct. It is scoped to today now.
+
 ## 23.14 What Phase 1 changed (record)
 
 | Decision | What shipped |

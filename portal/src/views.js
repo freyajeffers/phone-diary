@@ -662,6 +662,47 @@ function timeRequestSection(requests, device, family, csrf) {
 }
 
 /** @param {{device: any, policy: any, revision: any, usageRows: any[], commands: any[], family: any, email: string, csrf: string, ack?: any, timeRequests?: any[], collectionGaps?: any, flash?: string, error?: string}} opts */
+/**
+ * A capability the policy needs and the phone does not have.
+ *
+ * The collection-gaps mechanism already covers "the family has not consented"; this is
+ * the other half — consent given, operating system refusing — which produced exactly
+ * this silence on the test device: location required, nothing ever arriving, and no
+ * sentence anywhere to explain it.
+ */
+const capabilitySentence = {
+  location: "location — the location permission is switched off for this app",
+  usage_access: "app use — “Usage access” is switched off in Android settings",
+  notification_access: "notifications — notification access is switched off",
+  accessibility: "which apps are open, and any blocking — the accessibility service is switched off",
+};
+
+const requiredCapability = {
+  location: "location",
+  location_precise: "location",
+  usage: "usage_access",
+  notification_text: "notification_access",
+  screen: "accessibility",
+};
+
+function capabilityWarnings(required = [], capabilities = []) {
+  const denied = new Map(
+    capabilities.filter((c) => c.state !== "granted").map((c) => [c.capability, c.state]),
+  );
+  const missing = [...new Set(required)]
+    .map((category) => requiredCapability[category])
+    .filter((capability) => capability && denied.has(capability))
+    .map((capability) => capabilitySentence[capability]);
+
+  if (missing.length === 0) return "";
+  return `<div class="notice warn" role="status">
+  <p><strong>This phone cannot collect everything your policy asks for.</strong></p>
+  <ul>${missing.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>
+  <p class="meta">Turn it on in the phone's settings, then reload this page — the phone
+  reports this on its next check-in.</p>
+</div>`;
+}
+
 export function devicePage({
   device,
   policy,
@@ -678,6 +719,8 @@ export function devicePage({
   restoreCode = null,
   capture = null,
   installedApps = [],
+  capabilities = [],
+  required = [],
   flash = "",
   error = "",
   readOnly = false,
@@ -721,6 +764,7 @@ export function devicePage({
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
 ${ackNotice(ack)}
+${capabilityWarnings(required, capabilities)}
 ${collectionSection(collectionGaps)}
 
 <h2>Today</h2>

@@ -31,6 +31,7 @@ import {
   searchEvents,
   capturePolicy,
   deviceApps,
+  deviceCapabilities,
   latestAcknowledgement,
   latestLocation,
   notificationDigest,
@@ -837,7 +838,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
-  const [policy, revision, usageRows, commands, ack, timeRequests, collectionGaps, location, capture, installedApps] =
+  const [policy, revision, usageRows, commands, ack, timeRequests, collectionGaps, location, capture, installedApps, capabilities] =
     await Promise.all([
     getPolicy(client, device.id),
     latestRevision(client, device.id),
@@ -849,6 +850,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     latestLocation(client, device.id),
     capturePolicy(client, device.id),
     deviceApps(client, device.id),
+    deviceCapabilities(client, device.id),
   ]);
 
   return html(
@@ -870,6 +872,8 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         restoreCode: c.req.query("restore") ? { code: c.req.query("restore"), expiresAt: c.req.query("expires") ?? "" } : null,
         capture,
         installedApps,
+        capabilities,
+        required: collectionGaps?.required ?? [],
         family,
         email: session.email,
         csrf,

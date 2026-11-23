@@ -73,6 +73,11 @@ it contained everything below.
   set up less than a day ago reports "since this phone was set up" instead — with an
   explicit note when the reported time is longer than the phone has existed, which is
   what the platform's counters return on the first day.
+- **A phone that cannot collect something says so.** Permissions are now reported on
+  every sync, and the device page names the setting to change — "location — the location
+  permission is switched off for this app" — instead of leaving a parent to guess whether
+  the app is broken or the phone is refusing. The capability table existed and had never
+  been used.
 - **A first run that exists.** A parent can now start a family or join one from the
   portal, get a pairing code for the child's phone, and send an invite link to the other
   parent. Before this the portal told a new account to "create one from the app" — the

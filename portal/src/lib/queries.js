@@ -193,6 +193,20 @@ export async function notificationDigest(client, deviceId, limit = 100) {
 
 /** The most recent position sample, or {available:false}. */
 /** @param {any} client @param {string} deviceId */
+/**
+ * What the phone says it can actually collect. Distinct from the consent record: a
+ * family can consent to location and the operating system can still be refusing it,
+ * and that combination is the one that reads as a broken app.
+ */
+export async function deviceCapabilities(client, deviceId) {
+  const { data, error } = await client
+    .from("device_capabilities")
+    .select("capability, state, checked_at")
+    .eq("device_id", deviceId);
+  if (error) throw new Error(error.message);
+  return data ?? [];
+}
+
 export async function latestLocation(client, deviceId) {
   const { data, error } = await client.rpc("rpc_latest_location_v1", { p_device: deviceId });
   if (error) return { available: false };

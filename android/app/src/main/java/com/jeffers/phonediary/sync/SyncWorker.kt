@@ -64,6 +64,11 @@ class SyncWorker(
         val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
         api.restoreSession(enrollment.toSession())
 
+        // What this phone can actually read, every cycle: permissions change without
+        // the app being opened, and a parent staring at a silent location card needs the
+        // phone to say "I am not allowed" rather than nothing at all.
+        com.jeffers.phonediary.device.CapabilityReporter.report(api, applicationContext)
+
         // The app list changes rarely; upload it only when it has, so a
         // 15-minute cycle does not resend 200 rows every time.
         runCatching {
