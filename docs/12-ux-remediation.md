@@ -247,6 +247,13 @@ CSP blocks inline `style=` on every page (4 violations). The layout survives bec
 `portal.css` carries the important parts, but every new inline style is dead and
 invisible.
 
+**Found while shipping Phase 1, same phase:** `/assets/portal.css` was served
+`max-age=31536000, immutable` from a URL with no content hash. A returning parent keeps
+the stylesheet they first downloaded, so every CSS change is invisible to them — the new
+first-run panels rendered as plain stacked text in a browser that had already visited.
+Now `no-cache` and revalidated (a 304), which is the only correct header without
+fingerprinting the filename.
+
 - Move the remaining inline styles into `portal.css` classes.
 - Add an E2E assertion: no CSP violation on any page (listen to `console` via CDP or
   assert `document.styleSheets.length` and a computed style on a known element).

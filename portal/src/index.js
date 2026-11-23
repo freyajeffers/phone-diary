@@ -173,7 +173,11 @@ async function loadSession(c) {
 // ---------------------------------------------------------------------------
 app.get("/assets/portal.css", (c) => {
   c.header("Content-Type", "text/css; charset=utf-8");
-  c.header("Cache-Control", "public, max-age=31536000, immutable");
+  // Not `immutable`: this URL has no content hash, so a year-long immutable cache means
+  // a returning parent keeps the old stylesheet forever and every CSS change is dead on
+  // arrival. Revalidating costs one 304 and is the only correct answer without
+  // fingerprinting the filename.
+  c.header("Cache-Control", "no-cache");
   return c.body(CSS);
 });
 

@@ -252,7 +252,7 @@ ${notice ? `<div class="notice" role="status">${escapeHtml(notice)}</div>` : ""}
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <label for="family-name">What should we call your household?</label>
     <input id="family-name" name="name" required maxlength="80" autocomplete="off"
-           placeholder="e.g. The Winslow household">
+           placeholder="e.g. Winslow household">
     <button type="submit">Create our family</button>
   </form>
 </section>
