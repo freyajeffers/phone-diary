@@ -34,6 +34,13 @@ data class Enrollment(
     val refreshToken: String? = null,
     val expiresAtEpochSeconds: Long = 0,
     val lastSyncAtEpochMillis: Long = 0,
+    /**
+     * Empty when the last sync was fine, otherwise one of [SyncProblem]'s values. Stored
+     * so the setup screen can correct itself on a later launch: a phone whose family was
+     * deleted still has its local file, and used to keep claiming it was recording.
+     */
+    val syncProblem: String = "",
+    val syncProblemAtEpochMillis: Long = 0,
 ) {
     fun toSession(): Session = Session(
         accessToken = accessToken,
@@ -79,7 +86,18 @@ class DeviceStore(context: Context) {
 
     fun markSynced(epochMillis: Long) {
         val current = load() ?: return
-        save(current.copy(lastSyncAtEpochMillis = epochMillis))
+        // A successful sync is the only proof that a previous problem is over.
+        save(current.copy(lastSyncAtEpochMillis = epochMillis, syncProblem = "", syncProblemAtEpochMillis = 0))
+    }
+
+    /**
+     * Records that the server refused this device, so the next launch can say so instead
+     * of repeating "This phone is set up". Returns nothing: failing to write the note
+     * must not turn a sync into a crash.
+     */
+    fun markSyncProblem(problem: String, epochMillis: Long = System.currentTimeMillis()) {
+        val current = load() ?: return
+        save(current.copy(syncProblem = problem, syncProblemAtEpochMillis = epochMillis))
     }
 
     fun updateSession(accessToken: String, refreshToken: String?, expiresAt: Long) {

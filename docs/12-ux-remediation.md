@@ -112,6 +112,22 @@ Closes: review #2 (done), #3, #4, #10, and the pairing half of #16.
 3. The nickname was the literal string `"Android phone"` in `pairDevice`, so two
    children's phones were indistinguishable in the portal.
 
+**Found during the manual device check (the last item Phase 8 left open), and fixed:**
+the announcement was still ungrounded. `PairedScreen` rendered from the local
+`device.json` alone, so a phone whose family was deleted — or after `db reset`, which
+removes every enrolled client — went on saying "This phone is set up … Recording starts
+on the next sync" indefinitely while the server refused every packet. Worse, the refusal
+was swallowed: `FORBIDDEN`/`NOT_FOUND` mapped to `SURFACE_TO_USER` and then to
+`Result.success()`, and `UNAUTHENTICATED` failed the work with nothing durable. The phone
+therefore had no mechanism to learn it had been forgotten.
+
+Now: `Enrollment.syncProblem` records what the server said (`DEVICE_UNKNOWN`,
+`REAUTH_REQUIRED`), `markSynced` clears it on the next success, and `PairedScreen` states
+the truth — "Waiting for the first sync", "Last synced 10 minutes ago", or "This phone is
+no longer registered with <family>. Nothing is being recorded", with a *Pair this phone
+again* button. The wording is a pure function with seven unit tests, including a clock
+that jumped backwards.
+
 **Device (app)**
 
 - Persist enrollment before the UI transitions; if the write fails, say so instead of

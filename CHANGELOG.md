@@ -229,6 +229,12 @@ and a visible block screen rather than a silent one.
   found nothing.
 - Screen and unlock events never arrived: they are implicit broadcasts, refused to
   manifest receivers, then refused to non-exported ones.
+- A phone whose family had been deleted kept saying "This phone is set up … Recording
+  starts on the next sync" while the server refused every packet. The refusal was
+  dropped as success, so nothing could correct the screen. The phone now records what
+  the server said and tells the truth: "Waiting for the first sync", "Last synced 10
+  minutes ago", or "This phone is no longer registered with <family>. Nothing is being
+  recorded", with a button to pair it again.
 - The setup screen crashed on launch on any phone that had already synced a policy:
   `retention_days` is written as an integer and was read as a string. A fresh install
   worked, so the crash only hit the phone a parent was actually enrolling.

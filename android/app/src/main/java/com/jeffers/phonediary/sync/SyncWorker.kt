@@ -16,6 +16,7 @@ import com.jeffers.phonediary.data.ApiError
 import com.jeffers.phonediary.data.ApiException
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.data.Heartbeat
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.CommandApplier
@@ -243,8 +244,18 @@ class SyncWorker(
             when (action) {
                 SyncAction.RETRY_LATER -> Result.retry()
                 // Re-authentication needs the UI; a worker cannot prompt.
-                SyncAction.RE_AUTHENTICATE -> Result.failure()
-                SyncAction.DROP_AND_REPORT, SyncAction.SURFACE_TO_USER -> Result.success()
+                SyncAction.RE_AUTHENTICATE -> {
+                    DeviceStore(applicationContext).markSyncProblem(SyncProblem.REAUTH_REQUIRED)
+                    Result.failure()
+                }
+                // 403/404 is the server saying it does not know this device. Dropping it
+                // as "success" left the phone repeating "This phone is set up" forever
+                // while nothing was recorded, so the refusal has to be remembered.
+                SyncAction.SURFACE_TO_USER -> {
+                    DeviceStore(applicationContext).markSyncProblem(SyncProblem.DEVICE_UNKNOWN)
+                    Result.success()
+                }
+                SyncAction.DROP_AND_REPORT -> Result.success()
                 SyncAction.RETRY_NOW -> Result.retry()
             }
         } catch (e: Exception) {

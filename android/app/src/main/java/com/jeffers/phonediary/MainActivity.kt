@@ -26,6 +26,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,12 +42,14 @@ import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.backup.RestoreGate
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.EnrollmentService
 import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.sync.SyncScheduler
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.content.Context
@@ -71,6 +74,16 @@ class MainActivity : ComponentActivity() {
                     // parent entered a code, the server created the device, and the app
                     // looked unchanged — so she did it again and made a second phone.
                     var enrollment by remember { mutableStateOf(DeviceStore(context).load()) }
+                    // A sync runs in the background, so the screen has to notice when it
+                    // fails: otherwise a phone the server no longer knows keeps showing
+                    // "This phone is set up" until the parent happens to reopen it.
+                    LaunchedEffect(enrollment?.deviceId) {
+                        while (true) {
+                            delay(5_000)
+                            val fresh = DeviceStore(context).load() ?: break
+                            if (fresh != enrollment) enrollment = fresh
+                        }
+                    }
                     val paired = enrollment
                     if (paired == null) {
                         OnboardingScreen(onPaired = { enrollment = it })
@@ -480,12 +493,26 @@ fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
             .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("This phone is set up", style = MaterialTheme.typography.headlineSmall)
+        // What the phone says has to match what the server does. It used to be a static
+        // promise made from a local file, so a phone whose family was deleted went on
+        // claiming it was recording.
+        val blocking = SyncProblem.isBlocking(enrollment.syncProblem)
         Text(
-            "It reports to " + (enrollment.familyName.ifBlank { "your family" }) +
-                ". Recording starts on the next sync, within about fifteen minutes.",
+            if (blocking) "This phone needs setting up again" else "This phone is set up",
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        Text(
+            SyncProblem.sentence(
+                enrollment.syncProblem,
+                enrollment.familyName,
+                enrollment.lastSyncAtEpochMillis,
+                System.currentTimeMillis(),
+            ),
             style = MaterialTheme.typography.bodyMedium,
         )
+        if (blocking) {
+            Button(onClick = onPairAgain) { Text("Pair this phone again") }
+        }
 
         Text("What this phone is called", style = MaterialTheme.typography.titleMedium)
         OutlinedTextField(

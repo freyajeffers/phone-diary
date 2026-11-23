@@ -153,7 +153,7 @@ check with its reason. `tools/check-ux.sh` runs the automated column.
 |---|---|---|---|
 | 1 | A parent cannot create a family or obtain a pairing code | `first-run.sh`: new account → `/start` → both paths → family → code displayed | yes |
 | 2 | The setup screen crashed on launch | unit test on `CapturePolicy.retentionFrom` (Int, String, clamp, junk); screen render needs a device | partly |
-| 3 | Pairing succeeds without telling the phone | manual on the device: pair, then relaunch and confirm the setup screen does not return; and pair twice for one device | no |
+| 3 | Pairing succeeds without telling the phone | device: the setup screen must not return after pairing, and a phone the server no longer knows must say so. Unit tests pin the sentences; the transition needs a device | partly |
 | 4 | Invalid code surfaces `NOT_FOUND` | pgTAP asserts each error code; the app's mapper is unit-tested against the registry | yes (data) |
 | 5 | "20h 7m today" on a fresh phone | `e2e.sh`: "usage has no basis", "no false 'Today' on a fresh phone", and a phone older than its reported time must say so | yes |
 | 6 | Publishing a limit gives no confirmation | `e2e.sh`: confirmation sentence, in-force state, revision advanced by exactly one | yes |

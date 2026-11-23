@@ -1,0 +1,64 @@
+package com.jeffers.phonediary.data
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The setup screen's sentence. It used to be a static line — "Recording starts on the
+ * next sync, within about fifteen minutes" — rendered from a local file, so a phone whose
+ * family had been deleted kept promising to record. These cases pin the promise to what
+ * the last sync actually did.
+ */
+class SyncProblemTest {
+
+    private val now = 1_700_000_000_000L
+
+    @Test
+    fun `a device the server does not know says nothing is being recorded`() {
+        val text = SyncProblem.sentence(SyncProblem.DEVICE_UNKNOWN, "Winslow House", 0, now)
+        assertTrue(text.contains("no longer registered with Winslow House"))
+        assertTrue("the parent must be told the silence is not normal", text.contains("Nothing is being recorded"))
+        assertTrue(SyncProblem.isBlocking(SyncProblem.DEVICE_UNKNOWN))
+    }
+
+    @Test
+    fun `an expired sign-in is also blocking, and says so`() {
+        val text = SyncProblem.sentence(SyncProblem.REAUTH_REQUIRED, "Winslow House", 0, now)
+        assertTrue(text.contains("sign-in has expired"))
+        assertTrue(SyncProblem.isBlocking(SyncProblem.REAUTH_REQUIRED))
+    }
+
+    @Test
+    fun `a phone that has never synced gets a waiting sentence, not a promise of recording`() {
+        val text = SyncProblem.sentence("", "Winslow House", 0, now)
+        assertTrue(text.contains("Waiting for the first sync"))
+        assertFalse("it must not claim recording already started", text.contains("Recording is running"))
+    }
+
+    @Test
+    fun `a recent sync is reported in minutes`() {
+        val text = SyncProblem.sentence("", "Winslow House", now - 10 * 60_000, now)
+        assertTrue(text, text.contains("Last synced 10 minutes ago"))
+        assertFalse(SyncProblem.isBlocking(""))
+    }
+
+    @Test
+    fun `a stale sync is reported in hours, and named as a likely cause`() {
+        val text = SyncProblem.sentence("", "Winslow House", now - 5 * 3_600_000, now)
+        assertTrue(text, text.contains("has not synced for 5 hours"))
+        assertTrue(text, text.contains("off or offline"))
+    }
+
+    @Test
+    fun `a nameless family does not render an empty sentence`() {
+        val text = SyncProblem.sentence(SyncProblem.DEVICE_UNKNOWN, "", 0, now)
+        assertTrue(text, text.contains("your family"))
+    }
+
+    @Test
+    fun `a clock that went backwards does not produce negative minutes`() {
+        val text = SyncProblem.sentence("", "Winslow House", now + 60_000, now)
+        assertTrue(text, text.contains("Synced just now"))
+    }
+}
