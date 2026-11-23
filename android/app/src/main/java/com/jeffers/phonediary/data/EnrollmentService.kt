@@ -38,12 +38,17 @@ object EnrollmentService {
             nickname = nickname,
             publicKeyPem = publicPem,
             keyFingerprint = fingerprint,
+            // Makes pairing idempotent for this installation: a second tap adopts the
+            // existing device row instead of adding another phone to the family.
+            installId = InstallId.of(context),
         )
 
         val enrollment = Enrollment(
             deviceId = result["device_id"]?.jsonPrimitive?.content
                 ?: error("server returned no device_id"),
             familyId = result["family_id"]?.jsonPrimitive?.content ?: "",
+            familyName = result["family_name"]?.jsonPrimitive?.content ?: "",
+            deviceName = nickname,
             keyFingerprint = fingerprint,
             publicKeyPem = publicPem,
             // The private key never touches storage in the clear: it is wrapped

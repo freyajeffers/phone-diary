@@ -119,9 +119,17 @@ Device enrollment sequence:
 4. Function validates the code hash, expiry, and single use; inserts the device with `user_id = auth.uid()`.
 5. Device stores the refresh token in encrypted storage; the session is the device identity.
 
+Idempotency: the device sends `p_install_id`, a random per-installation value. Pairing
+is keyed on it, not on the account, because every pairing attempt signs in a *fresh*
+anonymous user — so an account-keyed guard can never catch a second tap, and the result
+was a second device row for one phone. A repeat call adopts the existing row, re-binds it
+to the new account, and returns `reused: true`. The response also carries
+`family_name`, so the phone can name the family it joined instead of showing an
+unchanged screen.
+
 Consequences to design for:
 
-- Clearing app data or reinstalling loses the session; the device must re-enroll and the old row is revoked.
+- Clearing app data or reinstalling loses the session *and* the install id; the device must re-enroll and the old row is left behind until a parent removes it.
 - Anonymous sign-ins are rate limited per IP (default 30/hour); a household enrolling several devices at once is fine, a classroom is not.
 - A revoked device keeps a valid JWT until expiry; `current_device_id()` returns null after revocation, so every RPC fails closed.
 
@@ -175,6 +183,11 @@ The client calls nothing else. Parent-only functions are never shipped in the de
 | `PT422` | keep local, mark policy rejected, report to portal |
 | `PT429` | backoff; keep queue |
 | network/5xx | retry with capped exponential backoff |
+
+A code is a diagnosis for the developer, never the text a person sees. `data/ErrorText.kt`
+maps every `ApiError` to a sentence with an action ("That code has expired. Codes last 15
+minutes — ask the parent for a fresh one."), and a unit test fails if any mapping leaks
+`PT…`, a `SCREAMING_CONSTANT`, or duplicates another error's sentence.
 
 ### 15.6 Verification matrix
 

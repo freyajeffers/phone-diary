@@ -100,6 +100,18 @@ D2 assumed. A short code would have been a second, weaker secret for the same jo
 
 Closes: review #2 (done), #3, #4, #10, and the pairing half of #16.
 
+**Status: implemented.** Three causes, all found in code rather than inferred:
+
+1. `MainActivity.setContent` always rendered `OnboardingScreen`; nothing read
+   `DeviceStore`. A paired phone therefore showed setup forever, and pairing "worked"
+   with no visible effect.
+2. The duplicate-device bug this plan attributed to "a second tap" is narrower: every
+   tap signs in a **new anonymous account**, so the server's "already bound" guard could
+   never fire. Idempotency had to be keyed on something that survives a new account —
+   a per-install id.
+3. The nickname was the literal string `"Android phone"` in `pairDevice`, so two
+   children's phones were indistinguishable in the portal.
+
 **Device (app)**
 
 - Persist enrollment before the UI transitions; if the write fails, say so instead of
@@ -314,6 +326,25 @@ The review would pass again next week without this.
 | Rewriting the disclosure text shorter | Deferred | It is long because transparency is the product's promise. Phase 7 makes it *readable* (size, contrast, spacing, collapsible sections) rather than shorter. |
 
 ---
+
+## 23.15 What Phase 2 changed (record)
+
+| Review finding | What shipped |
+|---|---|
+| #2 setup screen crashed | Fixed earlier (`14741c0`); the gate below is what made the crash *reachable*. |
+| #3 pairing succeeds silently | The screen is chosen from stored state, and pairing switches to it before the next launch: "This phone is set up. It reports to Jeffers Household." |
+| #4 `NOT_FOUND` | `data/ErrorText.kt`: one sentence per `ApiError`, with a test that fails if any output contains a `PT…` code or a screaming-snake constant, or if two errors share a sentence. |
+| #10 "already set up" beside a code field | Unreachable: the setup screen is only rendered when no enrollment is stored. |
+| #16 naming the phone | Default is `Build.MODEL` ("WayDroid arm64 Device"), not "Android phone"; the confirmation screen renames it through `rpc_rename_device_v1`, and the portal sees the new name. |
+
+Also added, because testing surfaced it: a phone whose family was deleted or reset held a
+session that failed every call, and the only way out the app offered was uninstalling —
+which erases a diary that may not have been exported. The paired screen now offers
+**"Pair this phone again"**, with a confirmation that says what is forgotten.
+
+Idempotency is keyed on `devices.install_id` (partial unique per family, nullable so an
+older client still pairs). A second enrollment for the same installation adopts the row,
+re-binds it to the new account, and returns `reused: true`.
 
 ## 23.14 What Phase 1 changed (record)
 

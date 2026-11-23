@@ -5,9 +5,11 @@
 set -uo pipefail
 BASE=http://127.0.0.1:8090
 JAR=$(mktemp)
-# A fresh address per run: a leftover unconfirmed account would make the
-# minted link look expired, which is a harness artefact, not a product state.
-EMAIL=${EMAIL:-doreen.firstrun.$(date +%s)@example.com}
+# A fresh address per run, and never an inherited one: a shell that exports EMAIL (as a
+# developer's might) otherwise makes the harness test an existing account and fail on
+# "email exists", and a leftover unconfirmed account makes the minted link look
+# expired — both harness artefacts, not product states.
+EMAIL="doreen.firstrun.$(date +%s%N)@example.com"
 fail=0
 pass() { printf '  PASS  %s\n' "$1"; }
 bad()  { printf '  FAIL  %s\n' "$1"; fail=1; }

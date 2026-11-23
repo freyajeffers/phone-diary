@@ -1,5 +1,6 @@
 package com.jeffers.phonediary
 
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -40,7 +41,9 @@ import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.backup.RestoreGate
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.EnrollmentService
+import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.sync.SyncScheduler
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +62,37 @@ import android.content.Context
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { Surface { OnboardingScreen() } } }
+        setContent {
+            MaterialTheme {
+                Surface {
+                    val context = applicationContext
+                    // The screen follows what is stored, not what this launch happened to
+                    // show. Before this, a paired phone rendered onboarding forever: the
+                    // parent entered a code, the server created the device, and the app
+                    // looked unchanged — so she did it again and made a second phone.
+                    var enrollment by remember { mutableStateOf(DeviceStore(context).load()) }
+                    val paired = enrollment
+                    if (paired == null) {
+                        OnboardingScreen(onPaired = { enrollment = it })
+                    } else {
+                        PairedScreen(
+                            enrollment = paired,
+                            onPairAgain = {
+                                // Everything keyed to this device belongs to a family
+                                // that may no longer exist; pairing already clears the
+                                // same state, and leaving it would make a new family
+                                // inherit a stranger's policy and ledger.
+                                DeviceStore(context).clear()
+                                com.jeffers.phonediary.data.PolicyStore(context).clear()
+                                com.jeffers.phonediary.guard.BonusStore(context).clear()
+                                com.jeffers.phonediary.guard.UsageLedger(context).clear()
+                                enrollment = null
+                            },
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -76,12 +109,12 @@ private val DISCLOSURE = listOf(
 private sealed interface PairState {
     data object Idle : PairState
     data object Working : PairState
-    data class Done(val familyId: String, val deviceId: String) : PairState
+    data class Done(val enrollment: Enrollment) : PairState
     data class Failed(val message: String) : PairState
 }
 
 @Composable
-fun OnboardingScreen() {
+fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
     var consented by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var state by remember { mutableStateOf<PairState>(PairState.Idle) }
@@ -175,7 +208,13 @@ fun OnboardingScreen() {
                 onClick = {
                     val toSend = sendable ?: return@Button
                     state = PairState.Working
-                    scope.launch { state = withContext(Dispatchers.IO) { pairDevice(context, toSend) } }
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) { pairDevice(context, toSend) }
+                        state = result
+                        // Switch screens immediately; waiting for the next launch is what
+                        // made a successful pairing look like a failure.
+                        (result as? PairState.Done)?.let { onPaired(it.enrollment) }
+                    }
                 },
                 enabled = consented && sendable != null && state !is PairState.Working && configured,
             ) { Text("Pair this phone") }
@@ -409,12 +448,140 @@ private fun BackupSection() {
  * Scheduling starts here rather than at first launch so an unpaired phone never
  * has a worker waking up to do nothing.
  */
+/**
+ * The screen a paired phone returns to.
+ *
+ * It exists because the alternative was a lie: the app used to render onboarding
+ * forever, so a phone that was reporting to a family looked exactly like one that had
+ * never been set up. Here it says who it reports to, what it is called, and when
+ * recording starts — the three questions a parent has after typing a code.
+ */
+@Composable
+fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(enrollment.deviceName.ifBlank { defaultDeviceName() }) }
+    var saveState by remember { mutableStateOf("") }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        Text("This phone is set up", style = MaterialTheme.typography.headlineSmall)
+        Text(
+            "It reports to " + (enrollment.familyName.ifBlank { "your family" }) +
+                ". Recording starts on the next sync, within about fifteen minutes.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+
+        Text("What this phone is called", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = name,
+            onValueChange = { name = it.take(60) },
+            label = { Text("Name your family will see") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Button(
+            onClick = {
+                saveState = "Saving…"
+                scope.launch {
+                    saveState = withContext(Dispatchers.IO) {
+                        val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                        api.restoreSession(enrollment.toSession())
+                        runCatching { api.renameDevice(enrollment.deviceId, name.trim()) }
+                            .fold(
+                                onSuccess = {
+                                    DeviceStore(context).save(enrollment.copy(deviceName = name.trim()))
+                                    "Saved."
+                                },
+                                onFailure = { ErrorText.forRename(it) },
+                            )
+                    }
+                }
+            },
+            enabled = name.trim().isNotEmpty() && saveState != "Saving…",
+        ) { Text("Save name") }
+        if (saveState.isNotBlank()) {
+            Text(saveState, style = MaterialTheme.typography.bodySmall)
+        }
+
+        Text("What is recorded", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Which apps are open and for how long, screen on and off, unlocks, what is " +
+                "installed, and notifications — and location or screen text only when your " +
+                "family asks for it. Nothing is hidden from you: this phone can show " +
+                "everything it has sent.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            "Your family can see this too. Nothing here is recorded secretly.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        // Without this, a phone whose family was removed or reset keeps a session that
+        // fails every call, and the only way out the app offered was uninstalling it —
+        // which erases a diary that may not have been exported.
+        var confirming by remember { mutableStateOf(false) }
+        if (confirming) {
+            AlertDialog(
+                onDismissRequest = { confirming = false },
+                title = { Text("Pair this phone again?") },
+                text = {
+                    Text(
+                        "This forgets what is stored on this phone and takes you back to " +
+                            "setup, where you enter a new code. Anything not exported is lost.",
+                    )
+                },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = {
+                        confirming = false
+                        onPairAgain()
+                    }) { Text("Pair again") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { confirming = false }) {
+                        Text("Keep this phone")
+                    }
+                },
+            )
+        }
+        androidx.compose.material3.TextButton(onClick = { confirming = true }) {
+            Text("Pair this phone again")
+        }
+
+        Spacer(Modifier.height(4.dp))
+        BackupSection()
+    }
+}
+
+/**
+ * What this phone calls itself before anyone renames it. `Build.MODEL` is the name the
+ * parent already uses ("Pixel 7a"); the old hardcoded "Android phone" meant a family
+ * with two children could not tell the two phones apart in the portal.
+ */
+internal fun defaultDeviceName(model: String? = Build.MODEL): String {
+    val trimmed = model?.trim().orEmpty()
+    return if (trimmed.isEmpty() || trimmed.equals("unknown", ignoreCase = true)) {
+        "Android phone"
+    } else {
+        trimmed
+    }
+}
+
 private fun pairDevice(context: Context, code: String): PairState =
-    EnrollmentService.pair(context, code, "Android phone").fold(
+    EnrollmentService.pair(context, code, defaultDeviceName()).fold(
         onSuccess = { enrollment ->
             SyncScheduler.ensurePeriodic(context)
             SyncScheduler.syncNow(context)
-            PairState.Done(enrollment.familyId, enrollment.deviceId)
+            PairState.Done(enrollment)
         },
-        onFailure = { error -> PairState.Failed(error.message ?: "Pairing failed.") },
+        // Not `error.message`: that is the server's word ("NOT_FOUND"), shown to a
+        // parent holding a phone at the kitchen table.
+        onFailure = { error -> PairState.Failed(ErrorText.forPairing(error)) },
     )

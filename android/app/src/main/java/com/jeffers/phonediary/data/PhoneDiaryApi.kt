@@ -107,6 +107,7 @@ class PhoneDiaryApi(
         nickname: String,
         publicKeyPem: String,
         keyFingerprint: String,
+        installId: String? = null,
     ): JsonObject = rpc(
         "rpc_enroll_device_v1",
         buildJsonObject {
@@ -114,6 +115,18 @@ class PhoneDiaryApi(
             put("p_nickname", nickname)
             put("p_public_key_pem", publicKeyPem)
             put("p_key_fingerprint", keyFingerprint)
+            // Optional so an older build still pairs; new builds send it so a second
+            // tap adopts this phone's row rather than creating another device.
+            if (!installId.isNullOrBlank()) put("p_install_id", installId)
+        },
+    )
+
+    /** Renames this phone. Allowed for the phone itself and for a parent. */
+    fun renameDevice(deviceId: String, nickname: String): JsonObject = rpc(
+        "rpc_rename_device_v1",
+        buildJsonObject {
+            put("p_device", deviceId)
+            put("p_nickname", nickname)
         },
     )
 

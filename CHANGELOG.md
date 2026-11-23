@@ -27,6 +27,11 @@ it contained everything below.
   parent. Before this the portal told a new account to "create one from the app" — the
   app is on the child's phone — and offered no control at all; the backend RPCs had
   never been called by anything.
+- **A phone that says it is set up.** Pairing used to succeed with no visible change:
+  the app always showed the setup screen, so a parent typed the code, saw nothing, and
+  typed it again — making a second entry in the family. The phone now switches to
+  "This phone is set up. It reports to <family>", names itself after its model rather
+  than "Android phone", and can be renamed from that screen.
 - **Sign-in without a password** — magic link, Google, and passkeys. A development
   password exists only behind `PORTAL_DEV_PASSWORD_LOGIN=1`; without it the route
   does not exist at all.
@@ -190,6 +195,14 @@ and a visible block screen rather than a silent one.
   the morning's allowance afterwards; it now seeds from the platform's counters.
 - Re-pairing a new phone inherited the previous device's policy, bonus time, and
   ledger, so it enforced a stranger's limits.
+- Pairing the same installation twice created two devices: each attempt signs in a new
+  anonymous account, so the server's "already bound" check never matched. Pairing is now
+  keyed on an install id and adopts the existing row.
+- Pairing errors were shown as the server's word — `NOT_FOUND` — on the setup screen.
+  Every failure now has a sentence with an action, and a test fails if a code leaks.
+- A phone whose family was deleted kept a session that failed every call, with no way
+  out but uninstalling (which erases an unexported diary). The paired screen now offers
+  "Pair this phone again" and says what is forgotten.
 - The "ask for more time" button stayed disabled after one use (`singleInstance`
   reused the activity).
 - Blocking exempted `com.android.settings` (its `FallbackHome` declares a HOME filter)

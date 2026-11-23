@@ -20,6 +20,10 @@ import java.io.File
 data class Enrollment(
     val deviceId: String,
     val familyId: String,
+    /** The family's name, so the phone can say who it joined instead of "paired". */
+    val familyName: String = "",
+    /** What this phone is called in the family. Renamable, and remembered. */
+    val deviceName: String = "",
     val keyFingerprint: String,
     val publicKeyPem: String,
     /** base64(iv||ciphertext) wrapped by the Keystore key; see DeviceKeyVault. */
