@@ -77,6 +77,22 @@ button.secondary { background: transparent; color: var(--fg); border: 1px solid 
   border-radius: 0 .4rem .4rem 0; margin: 0 0 1rem; }
 .notice.warn { border-color: var(--warn); }
 .notice.bad { border-color: var(--bad); }
+.notice.ok { border-color: var(--ok, #3f9a5a); }
+/* Two equal paths on the first screen: neither is the "advanced" one. */
+.panel { border: 1px solid var(--rule, #ddd); border-radius: 10px; padding: 1rem 1.1rem;
+         margin: 1rem 0; background: var(--card); }
+.panel h2 { margin-top: 0; font-size: 1.1rem; }
+.panel form { display: grid; gap: .5rem; margin: .75rem 0 0; }
+.panel label { font-weight: 600; }
+.panel input { padding: .6rem .7rem; font-size: 1rem; border: 1px solid var(--rule, #ddd);
+               border-radius: 6px; }
+/* A link that has to look like the action it is. */
+.button { display: inline-block; padding: .6rem .9rem; border-radius: 6px;
+          background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
+/* A pairing code is read aloud and typed on another device: space it, keep it legible. */
+.invite { word-break: break-all; font-size: .9rem; }
+.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.35rem;
+        letter-spacing: .12em; }
 footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text-align: center; }
 `;
 
@@ -208,9 +224,120 @@ export function noFamilyPage({ families, email }) {
     return `<h1>Choose a family</h1>
 <ul>${families.map((f) => `<li><a href="/f/${f.id}">${escapeHtml(f.name)}</a></li>`).join("")}</ul>`;
   }
+  // Reachable only if a redirect is skipped; the chooser lives at /start.
   return `<h1>No family yet</h1>
 <p class="lede">This account is signed in but is not a member of a family.</p>
-<div class="notice">Create one from the app, or accept an invite, then reload this page.</div>`;
+<p><a class="button" href="/start">Set up a family, or join one</a></p>`;
+}
+
+/**
+ * The first screen a new parent sees, and the only one where the two paths are put
+ * side by side: start a household, or join the one they were invited to. The old page
+ * told them to "create one from the app" and offered neither.
+ *
+ * @param {{csrf: string, error?: string, notice?: string, pendingToken?: string}} opts
+ */
+export function startPage({ csrf, error = "", notice = "", pendingToken = "" }) {
+  return `<h1>Set up Phone Diary</h1>
+<p class="lede">Two ways in. One of them is yours — you can start a family or join the
+one another parent made.</p>
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+${notice ? `<div class="notice" role="status">${escapeHtml(notice)}</div>` : ""}
+
+<section class="panel">
+  <h2>Start a new family</h2>
+  <p>If you are the first parent setting this up, name your household. You will get a
+  pairing code to type on your child's phone.</p>
+  <form method="post" action="/start/family">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <label for="family-name">What should we call your household?</label>
+    <input id="family-name" name="name" required maxlength="80" autocomplete="off"
+           placeholder="e.g. The Winslow household">
+    <button type="submit">Create our family</button>
+  </form>
+</section>
+
+<section class="panel">
+  <h2>Join a family that already exists</h2>
+  <p>If another parent set this up — the other parent, or a grandparent — paste the
+  invite they sent you. The whole link or just the long code from it.</p>
+  <form method="post" action="/start/join">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <label for="invite-token">Invite link or code</label>
+    <input id="invite-token" name="token" required autocomplete="off"
+           value="${escapeHtml(pendingToken)}">
+    <button type="submit">Join the family</button>
+  </form>
+</section>
+
+<p class="meta">Whatever you choose, your child can see everything this account records.</p>`;
+}
+
+/**
+ * Shown on a family with no devices: the parent has a family but no phone reporting to
+ * it, which is the exact moment the product used to leave them with the sentence
+ * "Open the app on the child's phone and enter a pairing code" and no code.
+ *
+ * @param {{csrf: string, familyId: string, code?: string, expiresAt?: string, error?: string}} opts
+ */
+export function pairingPanel({ csrf, familyId, code = "", expiresAt = "", error = "" }) {
+  if (error) {
+    return `<div class="notice bad" role="alert">${escapeHtml(error)}</div>`;
+  }
+  if (code) {
+    return `<div class="notice ok" role="status">
+  <p><strong>Pairing code: <span class="code">${escapeHtml(code)}</span></strong></p>
+  <p class="meta">Type it on your child's phone, in the Phone Diary app, where it says
+  "Pairing code from the parent". It works once and expires ${escapeHtml(relativeTime(expiresAt))}.</p>
+</div>`;
+  }
+  return `<div class="panel">
+  <h2>Set up your child's phone</h2>
+  <p>No phone is reporting to this family yet. Get a code, then type it into the app on
+  your child's phone.</p>
+  <form method="post" action="/f/${escapeHtml(familyId)}/pairing-code">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <button type="submit">Get a pairing code</button>
+  </form>
+</div>`;
+}
+
+/** The sentence that answers "did that work?" after a redirect. */
+function noticeSentence(notice) {
+  const sentences = {
+    "family-created": "Your family is set up. The next step is your child's phone.",
+    "family-exists": "You already had a family, so here it is — nothing was duplicated.",
+    joined: "You joined this family. You can see what it records, and so can the child.",
+  };
+  const text = sentences[notice];
+  return text ? `<div class="notice ok" role="status">${escapeHtml(text)}</div>` : "";
+}
+
+/**
+ * "Add the other parent." The invite RPC has always existed; without this the join half
+ * of the first screen had nothing to join.
+ *
+ * @param {{csrf: string, familyId: string, link?: string, expiresAt?: string, error?: string}} opts
+ */
+export function invitePanel({ csrf, familyId, link = "", expiresAt = "", error = "" }) {
+  if (error) return `<div class="notice bad" role="alert">${escapeHtml(error)}</div>`;
+  if (link) {
+    return `<div class="notice ok" role="status">
+  <p><strong>Invite link — send this to the other parent:</strong></p>
+  <p><code class="invite">${escapeHtml(link)}</code></p>
+  <p class="meta">They sign in (or create an account) and the link fills in the form for
+  them. It works once and expires ${escapeHtml(relativeTime(expiresAt))}.</p>
+</div>`;
+  }
+  return `<details class="panel">
+  <summary>Add the other parent</summary>
+  <p>If another adult helps look after your child — the other parent, a grandparent —
+  send them a link. They will see the same screens you do.</p>
+  <form method="post" action="/f/${escapeHtml(familyId)}/invite">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <button type="submit">Create an invite link</button>
+  </form>
+</details>`;
 }
 
 // Reason codes the device can report. The parent should never see a bare
@@ -230,7 +357,11 @@ const policyLabel = {
 };
 
 /** @param {{devices: any[], usage: Record<string, number>, family: any, email: string, csrf: string}} opts */
-export function overviewPage({ devices, usage, family, email, csrf }) {
+export function overviewPage({
+  devices, usage, family, email, csrf,
+  pairingCode = "", pairingExpiresAt = "", pairingError = "", notice = "",
+  inviteLink = "", inviteExpiresAt = "", inviteError = "",
+}) {
   const cards = devices
     .map((d) => {
       const [label, tone] = policyLabel[d.policy_state] ?? ["unknown", ""];
@@ -248,8 +379,12 @@ export function overviewPage({ devices, usage, family, email, csrf }) {
 
   return `
 <h1>${escapeHtml(family.name)}</h1>
+${noticeSentence(notice)}
 <p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>
-${devices.length === 0 ? `<div class="notice warn">No devices yet. Open the app on the child's phone and enter a pairing code.</div>` : `<div class="cards">${cards}</div>`}`;
+${devices.length === 0
+    ? pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError })
+    : `<div class="cards">${cards}</div>`}
+${invitePanel({ csrf, familyId: family.id, link: inviteLink, expiresAt: inviteExpiresAt, error: inviteError })}`;
 }
 
 function ackNotice(ack) {

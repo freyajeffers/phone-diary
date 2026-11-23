@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# First-run walkthrough over HTTP, as a parent who has never used the product:
+# sign in → chooser → create a family → get a pairing code. Also checks that a
+# double-submitted form does not make two families.
+set -uo pipefail
+BASE=http://127.0.0.1:8090
+JAR=$(mktemp)
+# A fresh address per run: a leftover unconfirmed account would make the
+# minted link look expired, which is a harness artefact, not a product state.
+EMAIL=${EMAIL:-doreen.firstrun.$(date +%s)@example.com}
+fail=0
+pass() { printf '  PASS  %s\n' "$1"; }
+bad()  { printf '  FAIL  %s\n' "$1"; fail=1; }
+g() { grep -qi -- "$2" <<<"$1"; }
+
+SRK=$(cd /home/freya/Projects/phone-diary && npx supabase status -o env 2>/dev/null | sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p')
+API=$(cd /home/freya/Projects/phone-diary && npx supabase status -o env 2>/dev/null | sed -n 's/^API_URL="\(.*\)"$/\1/p')
+
+# A real new parent arrives through signInWithOtp, which creates the account. This
+# script mints the link directly, so it has to create the confirmed account first —
+# generate_link on an unknown address returns a signup token that /verify refuses.
+CREATED=$(curl -s -o /tmp/firstrun-user.json -w '%{http_code}' -X POST "$API/auth/v1/admin/users" \
+  -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
+  -d "{\"email\":\"$EMAIL\",\"email_confirm\":true}")
+[ "$CREATED" = "200" ] || { bad "could not create $EMAIL (HTTP $CREATED): $(head -c 120 /tmp/firstrun-user.json)"; exit 1; }
+pass "a confirmed account exists for $EMAIL"
+
+HASH=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
+  -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
+  -d "{\"type\":\"magiclink\",\"email\":\"$EMAIL\"}" |
+  python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token",""))')
+[ -n "$HASH" ] && pass "a brand-new address gets a magic link" || { bad "no token"; exit 1; }
+
+CB=$(curl -s -b "$JAR" -c "$JAR" -o /dev/null -w "%{http_code} %{redirect_url}" "$BASE/auth/callback?token_hash=$HASH&type=magiclink")
+[[ "$CB" == 303* && "$CB" != *sign-in* ]] && pass "the link signs the parent in ($CB)" || bad "callback: $CB"
+
+echo "== a new account cannot land on a dead end =="
+read -r CODE LOC <<<"$(curl -s -b "$JAR" -c "$JAR" -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/")"
+[ "$CODE" = "303" ] && pass "GET / redirects (303)" || bad "GET / returned $CODE"
+[[ "$LOC" == */start ]] && pass "…to /start, not to an instruction" || bad "redirected to $LOC"
+
+echo "== the chooser states both paths =="
+PAGE=$(curl -s -b "$JAR" -c "$JAR" "$BASE/start")
+g "$PAGE" "Start a new family" && pass "offers starting a family" || bad "no create panel"
+g "$PAGE" "Join a family that already exists" && pass "offers joining one" || bad "no join panel"
+g "$PAGE" "Create our family" && pass "create has a button" || bad "no create button"
+g "$PAGE" "Join the family" && pass "join has a button" || bad "no join button"
+g "$PAGE" "create one from the app" && bad "the old dead-end sentence is still there" || pass "the old instruction is gone"
+CSRF=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$PAGE" | head -1)
+[ -n "$CSRF" ] && pass "CSRF token present" || bad "no CSRF token"
+
+echo "== creating a family, twice, as an impatient parent =="
+L1=$(curl -s -b "$JAR" -c "$JAR" -o /dev/null -w '%{redirect_url}' \
+  -d "csrf=$CSRF" --data-urlencode "name=The Winslow household" "$BASE/start/family")
+L2=$(curl -s -b "$JAR" -c "$JAR" -o /dev/null -w '%{redirect_url}' \
+  -d "csrf=$CSRF" --data-urlencode "name=The Winslow household" "$BASE/start/family")
+[[ "$L1" == */f/* ]] && pass "first submit redirects to the family" || bad "first submit went to $L1"
+[[ "$L2" == */f/* ]] && pass "second submit is not an error page" || bad "second submit went to $L2"
+F1=${L1#*/f/}; F1=${F1%%\?*}
+F2=${L2#*/f/}; F2=${F2%%\?*}
+[ "$F1" = "$F2" ] && pass "both submits name the same family" || bad "two different families: $F1 vs $F2"
+
+COUNT=$(docker exec supabase_db_phone-diary psql -U postgres -tAc \
+  "select count(*) from public.families f join auth.users u on u.id=f.created_by where u.email='$EMAIL'" | tr -d ' ')
+[ "$COUNT" = "1" ] && pass "the database holds exactly one family ($COUNT)" || bad "families in database: $COUNT"
+MEMBERS=$(docker exec supabase_db_phone-diary psql -U postgres -tAc \
+  "select count(*) from public.family_memberships m join auth.users u on u.id=m.user_id where u.email='$EMAIL' and m.role='owner'" | tr -d ' ')
+[ "$MEMBERS" = "1" ] && pass "and exactly one owner membership" || bad "owner memberships: $MEMBERS"
+
+echo "== the family page says what just happened, and offers the code =="
+FAMPAGE=$(curl -s -b "$JAR" -c "$JAR" "$BASE/f/${F1}?notice=family-created")
+g "$FAMPAGE" "Your family is set up" && pass "confirms the family was created" || bad "no confirmation sentence"
+g "$FAMPAGE" "Get a pairing code" && pass "offers a pairing code" || bad "no way to obtain a code"
+
+echo "== the code exists and looks like a code =="
+CODEFORM=$(curl -s -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/pairing-code")
+CODE8=$(sed -n 's/.*class="code">\([A-Z0-9]\{8\}\)<.*/\1/p' <<<"$CODEFORM" | head -1)
+[ -n "$CODE8" ] && pass "an 8-character code is displayed ($(echo "$CODE8" | cut -c1-2)…)" || bad "no code in the response"
+g "$CODEFORM" "Pairing code" && pass "labelled as a pairing code" || bad "code not labelled"
+g "$CODEFORM" "child" && pass "says it is for the child's phone" || bad "no instruction for the phone"
+
+
+echo "== the other parent can be invited, and can join =="
+INVPAGE=$(curl -s -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/invite")
+LINKFOUND=$(sed -n 's/.*class="invite">\([^<]*\)<.*/\1/p' <<<"$INVPAGE" | head -1)
+[ -n "$LINKFOUND" ] && pass "an invite link is produced" || bad "no invite link in the page"
+g "$INVPAGE" "send this to the other parent" && pass "the link says what to do with it" || bad "no instruction"
+
+# A second adult: new account, clicks the link, lands on the chooser with it filled in.
+EMAIL2="doreen.coparent.$(date +%s)@example.com"
+curl -s -o /dev/null -X POST "$API/auth/v1/admin/users" \
+  -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
+  -d "{\"email\":\"$EMAIL2\",\"email_confirm\":true}"
+HASH2=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
+  -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
+  -d "{\"type\":\"magiclink\",\"email\":\"$EMAIL2\"}" |
+  python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token",""))')
+JAR2=$(mktemp)
+curl -s -b "$JAR2" -c "$JAR2" -o /dev/null "$BASE/auth/callback?token_hash=$HASH2&type=magiclink"
+
+TOKEN=${LINKFOUND##*/}
+curl -s -b "$JAR2" -c "$JAR2" -o /dev/null "$BASE/join/${TOKEN}"
+CHOSEN=$(curl -s -b "$JAR2" -c "$JAR2" "$BASE/start")
+[ -n "$TOKEN" ] || bad "no invite token to carry (an empty pattern would match anything)"
+g "$CHOSEN" "$TOKEN" && pass "clicking the link fills the join form for the second parent" || bad "the invite token was not carried through sign-in"
+
+CSRF2=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$CHOSEN" | head -1)
+JOINED=$(curl -s -b "$JAR2" -c "$JAR2" -o /dev/null -w '%{redirect_url}' \
+  -d "csrf=$CSRF2" --data-urlencode "token=$TOKEN" "$BASE/start/join")
+[[ "$JOINED" == *"/f/${F1}"* ]] && pass "the second parent lands in the same family" || bad "join redirected to $JOINED"
+
+PARENTS=$(docker exec supabase_db_phone-diary psql -U postgres -tAc \
+  "select count(*) from public.family_memberships where family_id='$F1' and role in ('owner','parent') and status='active'" | tr -d ' ')
+[ "$PARENTS" = "2" ] && pass "the family now has two active parents" || bad "active parents: $PARENTS"
+
+REUSE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR2" -c "$JAR2" \
+  -d "csrf=$CSRF2" --data-urlencode "token=$TOKEN" "$BASE/start/join")
+[ "$REUSE" = "400" ] && pass "a spent invite is refused with a page, not a stack trace" || bad "reused invite returned $REUSE"
+
+echo
+[ "$fail" = "0" ] && echo "FIRST RUN OK" || echo "FIRST RUN FAILED"
+exit "$fail"

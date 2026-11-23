@@ -67,6 +67,9 @@ import {
   layout,
   noFamilyPage,
   overviewPage,
+  pairingPanel,
+  invitePanel,
+  startPage,
   policyPage,
   requestsPage,
   reportsPage,
@@ -250,6 +253,145 @@ ${statsPage({ device: DEMO.device, stats: {
       }, family: DEMO.family, email: "", days: 5 })}`,
     }),
   );
+});
+
+// ---------------------------------------------------------------------------
+// First run: start a family, or join one
+//
+// The backend has always had rpc_create_family_v1 / rpc_accept_invite_v1; nothing
+// called them. A signed-in account with no family was told to "create one from the
+// app" — the app is on the child's phone — and offered no control at all. These two
+// routes are that missing door, with the choice stated plainly rather than inferred.
+// ---------------------------------------------------------------------------
+
+/** Turns an invite failure into a sentence a parent can act on. */
+function inviteErrorSentence(error) {
+  const code = String(error?.code ?? "");
+  const message = String(error?.message ?? "");
+  if (code === "PT410" || message === "EXPIRED") {
+    return "That invite has expired. Ask for a fresh one — they last seven days.";
+  }
+  if (code === "PT409" || message === "CONFLICT_STATE") {
+    return "That invite has already been used, or you are already in that family.";
+  }
+  if (code === "PT404" || message === "NOT_FOUND") {
+    return "That invite was not recognised. Check you pasted all of it, and ask for a new link if it still fails.";
+  }
+  return "That invite could not be accepted. Ask for a new link.";
+}
+
+app.get("/start", async (c) => {
+  const session = await loadSession(c);
+  if (!session) return c.redirect("/sign-in", 303);
+
+  const client = clientFor(session);
+  const families = await listFamilies(client);
+  if (families.length === 1) return c.redirect(`/f/${families[0].id}`, 303);
+  if (families.length > 1) return c.redirect("/", 303);
+
+  // A clicked invite link parks its token here until the new parent signs in.
+  const pendingToken = getCookie(c, "pd_invite") ?? "";
+
+  return html(
+    c,
+    layout({
+      title: "Set up Phone Diary",
+      email: session.email,
+      body: startPage({ csrf: ensureCsrf(c), pendingToken }),
+    }),
+  );
+});
+
+app.post("/start/family", async (c) => {
+  const session = await loadSession(c);
+  if (!session) return c.redirect("/sign-in", 303);
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return html(
+      c,
+      layout({
+        title: "Set up Phone Diary",
+        email: session.email,
+        body: startPage({ csrf: ensureCsrf(c), error: "That form expired. Try again." }),
+      }),
+      400,
+    );
+  }
+
+  const name = formValue(c, "name").trim();
+  const { data, error } = await clientFor(session).rpc("rpc_create_family_v1", { p_name: name });
+  if (error) {
+    return html(
+      c,
+      layout({
+        title: "Set up Phone Diary",
+        email: session.email,
+        body: startPage({
+          csrf: ensureCsrf(c),
+          error: "Give your household a name of 1 to 80 characters.",
+        }),
+      }),
+      400,
+    );
+  }
+
+  // created:false means this was a double submit; the redirect is the same either way,
+  // which is the point — a second tap must not look like an error.
+  return c.redirect(`/f/${data.family_id}?notice=${data.created ? "family-created" : "family-exists"}`, 303);
+});
+
+app.post("/start/join", async (c) => {
+  const session = await loadSession(c);
+  if (!session) return c.redirect("/sign-in", 303);
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return html(
+      c,
+      layout({
+        title: "Set up Phone Diary",
+        email: session.email,
+        body: startPage({ csrf: ensureCsrf(c), error: "That form expired. Try again." }),
+      }),
+      400,
+    );
+  }
+
+  // A pasted link is the common case; take the token off the end of it.
+  const raw = formValue(c, "token").trim();
+  const token = raw.includes("/") ? raw.split("/").filter(Boolean).pop() : raw;
+  const { data, error } = await clientFor(session).rpc("rpc_accept_invite_v1", { p_token: token });
+
+  if (error) {
+    return html(
+      c,
+      layout({
+        title: "Set up Phone Diary",
+        email: session.email,
+        body: startPage({
+          csrf: ensureCsrf(c),
+          error: inviteErrorSentence(error),
+          pendingToken: raw,
+        }),
+      }),
+      400,
+    );
+  }
+
+  deleteCookie(c, "pd_invite", { path: "/" });
+  return c.redirect(`/f/${data.family_id}?notice=joined`, 303);
+});
+
+// The invite arrives as a link. Park it, sign in, then /start offers it prefilled —
+// so a parent who has no account yet does not lose the token at the sign-in wall.
+app.get("/join/:token", async (c) => {
+  const token = c.req.param("token");
+  setCookie(c, "pd_invite", token, {
+    httpOnly: true,
+    sameSite: "Lax",
+    path: "/",
+    secure: config.secureCookies,
+    maxAge: 60 * 60 * 24,
+  });
+  const session = await loadSession(c);
+  return c.redirect(session ? "/start" : "/sign-in", 303);
 });
 
 app.get("/sign-in", (c) => {
@@ -460,6 +602,7 @@ app.get("/", async (c) => {
   const client = clientFor(session);
   const families = await listFamilies(client);
 
+  if (families.length === 0) return c.redirect("/start", 303);
   if (families.length === 1) return c.redirect(`/f/${families[0].id}`, 303);
 
   return html(
@@ -533,10 +676,106 @@ app.get("/f/:familyId", async (c) => {
       email: session.email,
       familyId: family.id,
       current: "overview",
-      body: overviewPage({ devices, usage, family, email: session.email, csrf }),
+      body: overviewPage({
+        devices, usage, family, email: session.email, csrf,
+        notice: c.req.query("notice") ?? "",
+      }),
     }),
   );
 });
+
+// Registered after the family route on purpose: the /f/:familyId middleware loads
+// the family into context, and Hono runs handlers in registration order, so a route
+// declared above it sees no family at all.
+// The family page had the sentence "enter a pairing code" and no way to get one.
+// The join half of the first screen needs someone able to send an invite; until now
+// nothing in the product could, so "join a family" pointed at nothing.
+app.post("/f/:familyId/invite", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return html(
+      c,
+      layout({
+        title: family.name, email: session.email, familyId: family.id, current: "overview",
+        body: overviewPage({
+          devices: [], usage: {}, family, email: session.email, csrf: ensureCsrf(c),
+          inviteError: "That form expired. Try again.",
+        }),
+      }),
+      400,
+    );
+  }
+
+  const { data, error } = await client.rpc("rpc_create_invite_v1", {
+    p_family: family.id,
+    p_role: "parent",
+  });
+
+  const [devices, usage] = await Promise.all([listDevices(client, family.id), Promise.resolve({})]);
+  const link = error ? "" : `${publicBaseUrl(c.req.raw)}/join/${data.token}`;
+
+  return html(
+    c,
+    layout({
+      title: family.name, email: session.email, familyId: family.id, current: "overview",
+      body: overviewPage({
+        devices, usage, family, email: session.email, csrf: ensureCsrf(c),
+        inviteLink: link,
+        inviteExpiresAt: error ? "" : data.expires_at,
+        inviteError: error ? "An invite could not be created just now. Try again." : "",
+      }),
+    }),
+  );
+});
+
+app.post("/f/:familyId/pairing-code", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return html(
+      c,
+      layout({
+        title: family.name,
+        email: session.email,
+        familyId: family.id,
+        current: "overview",
+        body: overviewPage({
+          devices: [], usage: {}, family, email: session.email, csrf: ensureCsrf(c),
+          pairingError: "That form expired. Try again.",
+        }),
+      }),
+      400,
+    );
+  }
+
+  const { data, error } = await client.rpc("rpc_create_pairing_code_v1", { p_family: family.id });
+  const devices = await listDevices(client, family.id);
+
+  return html(
+    c,
+    layout({
+      title: family.name,
+      email: session.email,
+      familyId: family.id,
+      current: "overview",
+      body: overviewPage({
+        devices,
+        usage: {},
+        family,
+        email: session.email,
+        csrf: ensureCsrf(c),
+        pairingCode: error ? "" : data.code,
+        pairingExpiresAt: error ? "" : data.expires_at,
+        pairingError: error ? "A code could not be issued just now. Try again." : "",
+      }),
+    }),
+  );
+});
+
 
 // ---------------------------------------------------------------------------
 // Device

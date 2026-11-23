@@ -190,6 +190,24 @@ Every data screen renders one of: `loading`, `ready`, `empty`, `partial`, `stale
 - Text zoom to 200% without clipped controls; no fixed-height rows containing text.
 - Localized dates, times, and numbers via `Intl` with the family timezone, never the browser's implicit zone for policy times.
 
+#### First run: create a family, or join one
+
+A signed-in account with no family lands on `/start`, which offers the two paths side by
+side:
+
+- **Start a new family** — a name, then a family with the caller as `owner`
+  (`rpc_create_family_v1`). Idempotent per caller: a second submit returns the family it
+  already made, so a double tap cannot create two households.
+- **Join a family that already exists** — an invite the other parent sent
+  (`rpc_accept_invite_v1`). The invite is a link; clicking it parks the token in a
+  `pd_invite` cookie so it survives the sign-in wall and arrives prefilled on `/start`.
+
+Neither path existed in the UI before, which is why a parent could not start: the
+backend RPCs had no callers. Once a family exists, the overview offers the two things
+that were also missing — **a pairing code** for the child's phone
+(`rpc_create_pairing_code_v1`, 8 characters, single use, 15 minutes) and an **invite
+link** for the other parent (`rpc_create_invite_v1`).
+
 ### 13.11 Portal authentication and session security
 
 - OIDC authorization code with PKCE; no implicit flow.

@@ -51,6 +51,14 @@ the ticket being closed.
 
 Closes: review #1, #7. Unblocks: everything.
 
+**Status: implemented.** Two of this phase's assumptions were wrong, and the code says
+so rather than the plan:
+`rpc_create_family_v1`, `rpc_create_invite_v1`, and `rpc_accept_invite_v1` already
+existed — nobody called them, so R1 was an interface gap, not a missing capability. And
+invites are 16+ character hashed **tokens** (the `family_invites` table and both RPCs
+predate this work), so joining uses a copyable link rather than the short typed code
+D2 assumed. A short code would have been a second, weaker secret for the same job.
+
 **Backend**
 
 - `rpc_create_family_v1(p_name text)` → family + owner membership + a first device
@@ -299,6 +307,26 @@ The review would pass again next week without this.
 | Rewriting the disclosure text shorter | Deferred | It is long because transparency is the product's promise. Phase 7 makes it *readable* (size, contrast, spacing, collapsible sections) rather than shorter. |
 
 ---
+
+## 23.14 What Phase 1 changed (record)
+
+| Decision | What shipped |
+|---|---|
+| D1 — family creation lives in the portal | `/start`, reached from `/` whenever the account has no family. The app is untouched. |
+| D2 — code invites | **Changed:** token links. The table, the hashing, and both RPCs already existed; a link is also the thing a parent can actually send. |
+| D3 — codes stay family-wide | Unchanged, as recommended. |
+| D4 — label the usage basis | Phase 3, untouched here. |
+
+The create form is idempotent at the database (`rpc_create_family_v1` returns the
+existing family with `created: false` under a per-user advisory lock), so an impatient
+double tap cannot make two households. The portal shows a sentence for each outcome,
+because "nothing happened" was the original complaint.
+
+A second defect surfaced while testing this phase, unrelated to UX: a `SUPABASE_URL`
+exported in the shell made `portal/run.sh` serve pages from the local code against the
+**hosted** project. Everything rendered; only sign-in failed, with "Email link is
+invalid or has expired" — the token was minted locally and verified remotely. `run.sh`
+now reads only `PORTAL_SUPABASE_URL`, so an inherited variable cannot point it anywhere.
 
 ## 23.12 Dependencies and order
 

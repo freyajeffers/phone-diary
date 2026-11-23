@@ -22,6 +22,11 @@ it contained everything below.
 - **Search across the diary** — prefix matching, filters (`in:`, `type:`, `channel:`,
   `has:text`, negation, `today`/`yesterday`/`last week`), trigram fuzzy matching, and
   semantic/hybrid ranking from local embeddings.
+- **A first run that exists.** A parent can now start a family or join one from the
+  portal, get a pairing code for the child's phone, and send an invite link to the other
+  parent. Before this the portal told a new account to "create one from the app" — the
+  app is on the child's phone — and offered no control at all; the backend RPCs had
+  never been called by anything.
 - **Sign-in without a password** — magic link, Google, and passkeys. A development
   password exists only behind `PORTAL_DEV_PASSWORD_LOGIN=1`; without it the route
   does not exist at all.
@@ -198,6 +203,12 @@ and a visible block screen rather than a silent one.
 - The setup screen crashed on launch on any phone that had already synced a policy:
   `retention_days` is written as an integer and was read as a string. A fresh install
   worked, so the crash only hit the phone a parent was actually enrolling.
+
+### Changed
+
+- **Starting a family twice is not a second family.** `rpc_create_family_v1` is now
+  idempotent per caller (advisory lock, `created: false` on a repeat), so the new
+  one-click form cannot produce two households.
 
 ### Documentation
 
