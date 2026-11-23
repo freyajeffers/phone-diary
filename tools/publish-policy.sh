@@ -8,6 +8,16 @@
 #
 # Prints the revision and sha256 on success. Requires the local stack and
 # `supabase functions serve sign-policy` to be running.
+#
+# The generated body has rules.apps and rules.exceptions only. It has no
+# rules.collection.required, so a phone published through the defaults collects no
+# location however capable it is, and nothing says why: the collector runs, finds the
+# category is not required, and skips silently. Pass PD_BODY_FILE for a policy that
+# exercises capture:
+#
+#   {"rules":{"apps":[],"capture":{"location_seconds":600},
+#             "collection":{"required":["location"]},
+#             "exceptions":[{"kind":"emergency_calling"}]}}
 
 set -euo pipefail
 cd "$(dirname "$0")/.."

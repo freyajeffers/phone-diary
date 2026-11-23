@@ -1,6 +1,10 @@
 package com.jeffers.phonediary.debug
 
 import android.content.BroadcastReceiver
+import android.location.Criteria
+import android.location.Location
+import android.location.LocationManager
+import android.os.SystemClock
 import android.content.Context
 import android.content.Intent
 import android.util.Log
@@ -10,6 +14,9 @@ import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.Ed25519
 import com.jeffers.phonediary.notifications.ConsentStore
 import com.jeffers.phonediary.notifications.EventStore
+import com.jeffers.phonediary.data.DeviceEvent
+import com.jeffers.phonediary.location.LocationCollector
+import com.jeffers.phonediary.location.LocationPrecision
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.security.PolicyVerifier
@@ -29,6 +36,9 @@ import kotlinx.serialization.json.put
  *   adb shell am broadcast -a com.jeffers.phonediary.DEBUG_PAIR \
  *     --es code ABCD2345 --es nickname "Waydroid test phone"
  *   adb shell am broadcast -a com.jeffers.phonediary.DEBUG_SYNC
+ *   adb shell am broadcast -a com.jeffers.phonediary.DEBUG_CONSENT --es category location_precise --ez enabled true
+ *   adb shell am broadcast -a com.jeffers.phonediary.DEBUG_LOCATION \
+ *     --es lat 39.5296 --es lon -119.8138 --es accuracy 8
  */
 class DebugPairReceiver : BroadcastReceiver() {
 
@@ -66,7 +76,19 @@ class DebugPairReceiver : BroadcastReceiver() {
                     // locally first, then recorded on the server.
                     ACTION_CONSENT -> {
                         val enabled = intent.getBooleanExtra("enabled", false)
-                        ConsentStore(appContext).setNotificationText(enabled)
+                        val category = intent.getStringExtra("category") ?: "notification_text"
+                        when (category) {
+                            "location_precise" -> ConsentStore(appContext).setLocationPrecise(enabled)
+                            "notification_text" -> ConsentStore(appContext).setNotificationText(enabled)
+                            // Coarse location has no local toggle: it is granted during
+                            // onboarding and enforced by the server, so only the record
+                            // matters here.
+                            "location" -> Unit
+                            else -> {
+                                Log.w(TAG, "consent: unknown category '$category'")
+                                return@Thread
+                            }
+                        }
 
                         val store = DeviceStore(appContext)
                         val enrollment = store.load()
@@ -81,7 +103,7 @@ class DebugPairReceiver : BroadcastReceiver() {
                             api.rpc(
                                 "rpc_record_consent_v1",
                                 kotlinx.serialization.json.buildJsonObject {
-                                    put("p_category", "notification_text")
+                                    put("p_category", category)
                                     put("p_enabled", enabled)
                                     put("p_disclosure_version", 1)
                                     put("p_source", "settings")
@@ -89,6 +111,123 @@ class DebugPairReceiver : BroadcastReceiver() {
                             )
                         }
                         Log.i(TAG, "consent: enabled=$enabled server=${result.getOrNull() ?: result.exceptionOrNull()}")
+                    }
+
+                    // Puts a fix where the production collector looks, instead of
+                    // building an event by hand: the sample still travels
+                    // LocationManager -> LocationCollector -> payload -> sync, so what
+                    // this proves is the real path, not a shortcut around it. The phone
+                    // reports is_mocked=true, which is the honest label for a synthetic
+                    // position. Requires the app to hold the mock-location app-op:
+                    //   adb shell appops set com.jeffers.phonediary android:mock_location allow
+                    ACTION_LOCATION -> {
+                        val latitude = intent.getStringExtra("lat")?.toDoubleOrNull()
+                        val longitude = intent.getStringExtra("lon")?.toDoubleOrNull()
+                        if (latitude == null || longitude == null) {
+                            Log.w(TAG, "location: need --es lat <deg> --es lon <deg>")
+                            return@Thread
+                        }
+                        val accuracy = intent.getStringExtra("accuracy")?.toFloatOrNull() ?: 8f
+                        val provider = "pd_debug"
+
+                        val manager = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
+                        if (manager == null) {
+                            Log.e(TAG, "location: no LocationManager")
+                            return@Thread
+                        }
+
+                        val outcome = runCatching {
+                            if (provider !in manager.allProviders) {
+                                manager.addTestProvider(
+                                    provider, false, false, false, false, true, true, true,
+                                    Criteria.POWER_LOW, Criteria.ACCURACY_FINE,
+                                )
+                            }
+                            manager.setTestProviderEnabled(provider, true)
+                            val fix = Location(provider).apply {
+                                this.latitude = latitude
+                                this.longitude = longitude
+                                this.accuracy = accuracy
+                                time = System.currentTimeMillis()
+                                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                            }
+                            manager.setTestProviderLocation(provider, fix)
+                        }
+
+                        if (outcome.isFailure) {
+                            Log.e(
+                                TAG,
+                                "location: could not place a fix (${outcome.exceptionOrNull()?.message}); " +
+                                    "grant the app-op with: adb shell appops set com.jeffers.phonediary " +
+                                    "android:mock_location allow",
+                            )
+                            return@Thread
+                        }
+
+                        // The platform does not always publish a test location to
+                        // readers in the same instant it is written, and the sync worker
+                        // reads immediately. Wait until the fix is actually readable, so
+                        // a null sample means "the phone has no position" rather than "the
+                        // test fired 60ms too early".
+                        var readable = false
+                        repeat(10) { attempt ->
+                            if (!readable) {
+                                readable = runCatching {
+                                    manager.getLastKnownLocation(provider)
+                                }.getOrNull() != null
+                                if (!readable) Thread.sleep(200L * (attempt + 1))
+                            }
+                        }
+                        if (!readable) {
+                            Log.w(TAG, "location: fix written but not yet readable; syncing anyway")
+                        }
+
+                        // The Waydroid image accepts a mock fix (dumpsys shows it) but
+                        // delivers nothing to the requesting app: getLastKnownLocation is
+                        // null and updates never arrive, so no code path on this image
+                        // can obtain a position. `--ez synthetic true` skips the platform
+                        // read and enqueues the sample the collector would have built,
+                        // through the real EventStore and the real sync, so the rest of
+                        // the pipeline can still be verified. Rows it produces are marked
+                        // source=debug_synthetic and is_mocked=true, so they can never be
+                        // mistaken for a real fix.
+                        val synthetic = intent.getBooleanExtra("synthetic", false)
+                        if (synthetic) {
+                            val sample = LocationPrecision.sample(
+                                latitude = latitude,
+                                longitude = longitude,
+                                accuracy = accuracy,
+                                provider = "debug_synthetic",
+                                precise = false,
+                                mocked = true,
+                            )
+                            EventStore(appContext).append(
+                                DeviceEvent(
+                                    eventId = java.util.UUID.randomUUID().toString(),
+                                    eventType = "LOCATION_SAMPLE",
+                                    observedAt = java.time.Instant.now().toString(),
+                                    source = "debug_synthetic",
+                                    consentCategory = "location",
+                                    payload = LocationCollector.payloadOf(sample),
+                                ),
+                            )
+                            Log.i(
+                                TAG,
+                                "location: synthetic sample queued (${sample.latitude},${sample.longitude} " +
+                                    "±${sample.accuracyMetres}m precision=${sample.precision}); syncing",
+                            )
+                            SyncScheduler.syncNow(appContext)
+                            return@Thread
+                        }
+
+                        // The sync worker samples on an interval; clearing the stamp makes
+                        // the next cycle due now, which is what a test wants and a real
+                        // phone never needs.
+                        appContext.getSharedPreferences("location", 0)
+                            .edit().putLong("last_sample_ms", 0L).apply()
+
+                        Log.i(TAG, "location: fix placed at $latitude,$longitude ±${accuracy}m; syncing")
+                        SyncScheduler.syncNow(appContext)
                     }
 
                     ACTION_EVENTS -> {
@@ -139,5 +278,6 @@ class DebugPairReceiver : BroadcastReceiver() {
         const val ACTION_SELFTEST = "com.jeffers.phonediary.DEBUG_SELFTEST"
         const val ACTION_CONSENT = "com.jeffers.phonediary.DEBUG_CONSENT"
         const val ACTION_EVENTS = "com.jeffers.phonediary.DEBUG_EVENTS"
+        const val ACTION_LOCATION = "com.jeffers.phonediary.DEBUG_LOCATION"
     }
 }

@@ -20,6 +20,7 @@
                 <action android:name="com.jeffers.phonediary.DEBUG_SELFTEST" />
                 <action android:name="com.jeffers.phonediary.DEBUG_CONSENT" />
                 <action android:name="com.jeffers.phonediary.DEBUG_EVENTS" />
+                <action android:name="com.jeffers.phonediary.DEBUG_LOCATION" />
             </intent-filter>
         </receiver>
     </application>

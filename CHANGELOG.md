@@ -131,10 +131,18 @@ it contained everything below.
 
 ### Known limitations
 
-- Location has never been sampled end to end on a device: the test image has no GPS
-  and refuses mock locations. The wire contract is now pinned by a test (the keys the
-  server reads, the coarsening flag, and the omission of unset optional fields), so a
-  renamed field fails a unit test instead of arriving as a malformed sample.
+- **Location is verified end to end on the device except for the platform read.**
+  The Waydroid image has no GPS and, although it accepts a mock fix (its `dumpsys
+  location` shows one), it delivers no position to the requesting app: `getLastKnownLocation`
+  returns null and location updates never arrive. The rest of the chain is now proven —
+  the collector runs against the policy, the sample travels the real payload into the
+  real queue and sync, is stored, and the portal renders it labelled "marked as a mock
+  location by the device, so it may not be real". A sample from a real fix on a phone
+  with GPS remains the one unverified link.
+- **A policy published with `tools/publish-policy.sh` defaults collects no location.**
+  The generated body has no `collection.required`, so the phone correctly skips
+  location — silently, because the category is simply not required. Pass
+  `PD_BODY_FILE` with a `collection` block when the test is about location.
 - Key Attestation is a prototype against a synthetic chain.
 - Capacity (~168 devices on the free tier) is extrapolated from a 100-device load.
 - Google sign-in is in Testing mode: 2 of the 3 intended test users are registered.
