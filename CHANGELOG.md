@@ -37,6 +37,12 @@ its owner what it recorded.
 
 ### Fixed
 
+- **Signing in now shows who you are signed in as.** The portal stored the session in
+  the shape Supabase returns (`user.email` nested) but read it in its own flat shape, so
+  a parent who had just signed in — Google or magic link — saw no address and no "Sign
+  out" in the header until the hourly refresh rewrote the cookie. Both shapes are now
+  normalised where the cookie is written and read, which also repairs cookies already
+  issued. Found by using the Google flow, not by a failing test: every page worked.
 - **A sleeping phone no longer reports where it was hours ago as where it is now.**
   Android replays its last position after a sleep, and the stale-fix rule was applied to
   the cached path only — so a 3.8-hour-old position could arrive stamped with the current
@@ -249,7 +255,11 @@ it contained everything below.
   `PD_BODY_FILE` with a `collection` block when the test is about location.
 - Key Attestation is a prototype against a synthetic chain.
 - Capacity (~168 devices on the free tier) is extrapolated from a 100-device load.
-- Google sign-in is in Testing mode: 2 of the 3 intended test users are registered.
+- **Google sign-in is verified end to end, with two test users.** The flow was walked
+  in a browser against the hosted project: chooser → consent → callback → a session the
+  portal can render. The third address, `bonifacefreya@gmail.com`, cannot be added — the
+  console rejects it as "not associated with a Google Account or not eligible" — so
+  Testing mode has two users, and any live testing must use one of them.
 
 ## [0.1.1] — 2026-11-23 *(withdrawn)*
 

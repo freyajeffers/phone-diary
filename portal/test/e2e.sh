@@ -87,6 +87,15 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
 check "the callback accepts the link" "$CODE" "303"
 grep -q "pd_session" "$JAR" && pass "a session cookie was set" || bad "no session cookie"
 
+# A sign-in that produces a session the pages cannot name is not a sign-in: the header
+# showed no address and no Sign out until an hourly refresh rewrote the cookie, which
+# is how a Google sign-in looked broken while the session was perfectly valid.
+# -L because a parent with one family is redirected from / to it; without following,
+# the body is empty and the assertion fails on a correct page.
+HOME_PAGE=$(curl -sL -b "$JAR" "$BASE/")
+grep -q "$EMAIL" <<<"$HOME_PAGE" && pass "the header names the signed-in parent" || bad "the header does not show the account"
+grep -q "Sign out" <<<"$HOME_PAGE" && pass "and offers Sign out" || bad "no Sign out while signed in"
+
 
 echo "== overview =="
 LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" "$BASE/")

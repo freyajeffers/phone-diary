@@ -16,8 +16,29 @@ import { config } from "./env.js";
 const enc = new TextEncoder();
 
 /** @param {object} session */
+/**
+ * One shape, whoever produced the session.
+ *
+ * Supabase hands back `{access_token, refresh_token, expires_at, user: {email, id}}`
+ * from `verifyOtp`, `exchangeCodeForSession`, and `signInWithPassword`, while a refresh
+ * (below) builds the portal's flat `{…, email, user_id}`. Storing both meant a parent
+ * who had just signed in — including with Google — saw no email and no "Sign out" in
+ * the header until the first hourly refresh quietly rewrote the cookie, and any code
+ * reading `session.user_id` read "" in the meantime.
+ */
+export function normaliseSession(session) {
+  if (!session) return session;
+  return {
+    access_token: session.access_token,
+    refresh_token: session.refresh_token,
+    expires_at: session.expires_at,
+    email: session.email ?? session.user?.email ?? "",
+    user_id: session.user_id ?? session.user?.id ?? "",
+  };
+}
+
 export function encodeSession(session) {
-  return Buffer.from(JSON.stringify(session), "utf8").toString("base64url");
+  return Buffer.from(JSON.stringify(normaliseSession(session)), "utf8").toString("base64url");
 }
 
 /** @param {string} value */
@@ -26,7 +47,9 @@ export function decodeSession(value) {
     const json = Buffer.from(value, "base64url").toString("utf8");
     const parsed = JSON.parse(json);
     if (typeof parsed?.access_token !== "string") return null;
-    return parsed;
+    // Normalised on read as well: cookies already issued in the old shape stay usable,
+    // and the blank identity they carry is repaired rather than propagated.
+    return normaliseSession(parsed);
   } catch {
     return null;
   }
