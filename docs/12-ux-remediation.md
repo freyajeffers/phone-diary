@@ -890,6 +890,12 @@ not regressions in it:
 | R1 | Usage can exceed the elapsed window ("1h 21m since this phone was set up an hour ago") | While the basis is `since_pairing`, render a ceiling ("up to …") when measured usage exceeds the window, rather than a figure that reads as a measurement of it. The platform counter and the seeding fix stay exactly as they are. |
 | R2 | "since this phone was set up 6 hours ago" doubles up | "2h 15m since set-up (6 hours ago)". |
 
+**Both closed.** The renderer now computes the device's age in minutes and states it at
+the same precision as the usage, which removes the doubling and the contradiction at
+once: `2h 15m since set-up (6h 2m ago)`. The e2e assertion moved with the copy — it
+matches `set[- ]up` rather than one spelling, so the next edit to that sentence does not
+break the gate for the wrong reason.
+
 The review's own §6 records the evidence for each closed finding; #3 (silent
 enrollment) is closed in code and by `40_pairing_code_supersession.sql`, but the handset
 walk was not part of that pass and should be repeated when a device is next attached.

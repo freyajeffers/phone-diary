@@ -507,12 +507,20 @@ export function overviewPage({
         ? " — the phone's own counts overlap, so this is the most the period could hold"
         : "";
 
+      // Minutes, not "an hour ago": relativeTime rounds to the nearest coarse unit, so a
+      // phone set up 1h25m ago read "set up an hour ago" beside "1h 21m" of use — true,
+      // and arithmetic a parent can disprove by looking at a clock. The age and the usage
+      // are compared directly, so they are stated at the same precision.
+      const ageText = ageSeconds !== null && ageSeconds < 172800
+        ? `${escapeHtml(duration(ageSeconds))} ago`
+        : escapeHtml(relativeTime(u.paired_at));
+
       const usageLine = u.basis === "since_pairing"
         ? (seconds === 0
-            ? `Nothing reported yet — set up ${escapeHtml(relativeTime(u.paired_at))}`
+            ? `Nothing reported yet — set up ${ageText}`
             : includesBeforeSetUp
-              ? `${escapeHtml(duration(seconds))} reported — this phone was set up ${escapeHtml(relativeTime(u.paired_at))}, so some of that is use from before set-up`
-              : `${escapeHtml(duration(seconds))} since this phone was set up ${escapeHtml(relativeTime(u.paired_at))}`) + clampedNote
+              ? `${escapeHtml(duration(seconds))} reported — set up ${ageText}, so some of that is use from before set-up`
+              : `${escapeHtml(duration(seconds))} since set-up (${ageText})`) + clampedNote
         : (seconds > 0
             ? `Today: ${escapeHtml(duration(seconds))}${clampedNote}`
             : "No usage reported today");

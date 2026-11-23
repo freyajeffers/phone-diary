@@ -115,10 +115,13 @@ grep -qE "Most used so far" <<<"$BODY" && bad "top-apps line still names no peri
 # runs, so it cannot say "Today" — that was the "20h 7m today" defect.
 DEVICE_AGE=$("${PSQL[@]}" "select (now() - created_at) < interval '24 hours' from public.devices where id='$DEVICE'" | tr -d ' ')
 if [ "$DEVICE_AGE" = "t" ]; then
-  grep -q "set up" <<<"$BODY" && pass "a fresh phone's usage says since set-up" || bad "usage has no basis"
+  # "set-up" or "set up": the copy moved to the hyphen so the age could be stated at the
+  # same precision as the usage ("2h 15m since set-up (6h 2m ago)"), which stops a
+  # rounded "an hour ago" contradicting the number beside it.
+  grep -qE "set[- ]up" <<<"$BODY" && pass "a fresh phone's usage says since set-up" || bad "usage has no basis"
   grep -qE "(^|>)Today:" <<<"$BODY" && bad "a phone under a day old still claims Today" || pass "no false 'Today' on a fresh phone"
 else
-  grep -qE "Today:|since this phone was set up" <<<"$BODY" && pass "usage carries a basis" || bad "usage has no basis"
+  grep -qE "Today:|since set[- ]up" <<<"$BODY" && pass "usage carries a basis" || bad "usage has no basis"
 fi
 # If more time is reported than the phone has existed, the page must say so rather
 # than quietly presenting pre-install use as its own.
