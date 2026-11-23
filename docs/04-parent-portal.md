@@ -190,6 +190,20 @@ Every data screen renders one of: `loading`, `ready`, `empty`, `partial`, `stale
 - Text zoom to 200% without clipped controls; no fixed-height rows containing text.
 - Localized dates, times, and numbers via `Intl` with the family timezone, never the browser's implicit zone for policy times.
 
+#### Which instance is which
+
+Two portals can run at once on this host, and they differ in what they write:
+
+| Port | What | Backend | Notes |
+|---|---|---|---|
+| 8090 | development instance (`./run.sh`, or the tunnel target) | local stack, `127.0.0.1:54321` | what the E2E scripts use by default |
+| 8091 | `phone-diary-portal.service` (user unit) |hosted project, `/home/freya/.config/phone-diary/hosted.env` | persists across logout |
+
+`portal/test/e2e.sh` and `first-run.sh` create accounts, families, and policies, so they
+ask `/health` for the backend `target` and refuse to run against anything that is not a
+local stack unless `PD_ALLOW_REMOTE=1` is set. That guard exists because a red run once
+turned out to be one environment rather than one bug.
+
 #### First run: create a family, or join one
 
 A signed-in account with no family lands on `/start`, which offers the two paths side by
