@@ -553,8 +553,12 @@ and a visible block screen rather than a silent one.
 - Key Attestation is a prototype against a synthetic chain.
 - Capacity (~168 devices on the free tier's 500 MB) is extrapolated from a 100-device
   load measurement.
-- Google sign-in is in Testing mode: 2 of 3 intended test users are registered, and an
-  unorganised Google Cloud project caps it at 100 users for the app's lifetime.
+- Google sign-in is in Testing mode with **two** test users, and that is not a pending
+  task: the third intended address (`bonifacefreya@gmail.com`) is rejected by Google
+  itself — "either not associated with a Google Account or the account is not eligible
+  for designation as a test user" — so two is the correct number until a real Google
+  account is provisioned for it. An unorganised Google Cloud project caps the app at 100
+  users for its lifetime.
 - Semantic search needs the local embedding model; without it the portal falls back to
   keywords and says so.
 
