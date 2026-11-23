@@ -507,31 +507,6 @@ Phase 1 (entry)  ──► Phase 2 (enrollment) ──► Phase 3 (numbers)
 Phases 1–4 are the review's RED findings and must land before any feature work: a
 product nobody can start is not improved by search filters.
 
-## 23.15 Re-run against the built product (verification, not narrative)
-
-Walked live on the dev portal (`127.0.0.1:8091`, target `127.0.0.1`) with a brand-new
-parent account whose only asset was the URL:
-
-| Original RED finding | Result |
-|---|---|
-| A parent cannot create a family or get a code | `/start` offered both paths; creating produced family `2ebcc99d…` with the sentence "Your family is set up. The next step is your child's phone." |
-| No way to obtain a pairing code | "Get a pairing code" issued `VBEN-7KMN`, told the parent where to type it, and noted that asking again replaces it |
-| Setup screen crashed on launch | Fixed earlier (`14741c0`); the enrolled screen renders instead |
-| Enrollment was silent | The phone shows "This phone is set up · Recording to <family>" and a child-facing list of what is recorded |
-| "20h 7m today" on a new phone | Usage is labelled with its basis (Phase 3) |
-| Publish gave no confirmation | The page states what is in force versus what was published, and when the phone last accepted a revision |
-
-Gate at this commit: `tools/check-ux.sh` → **PASS** — 357 pgTAP assertions across 43
-files, portal units, portal e2e, first run, home check.
-
-**One thing not exercised, deliberately:** entering a *fresh* code on a phone that is
-already enrolled. "Pair this phone again" warns "This forgets what is stored on this
-phone… Anything not exported is lost", and that is a data-wiping action on the test
-device. It needs the owner's approval, not a test-writer's convenience. Everything on
-either side of that single transition was verified: the code is issued by the portal, the
-enrolled state renders correctly afterwards, and `InstallId` makes a repeated pairing
-adopt the existing device row rather than add a second phone.
-
 ## 23.13 Definition of done for this plan
 
 - A new parent, with only a phone number from her sister and her daughter's handset in
@@ -573,7 +548,35 @@ exported in the shell made `portal/run.sh` serve pages from the local code again
 invalid or has expired" — the token was minted locally and verified remotely. `run.sh`
 now reads only `PORTAL_SUPABASE_URL`, so an inherited variable cannot point it anywhere.
 
-## 23.15 What Phase 2 changed (record)
+## 23.15 Re-run against the built product (verification, not narrative)
+
+Walked live on the dev portal (`127.0.0.1:8091`, target `127.0.0.1`) with a brand-new
+parent account whose only asset was the URL:
+
+| Original RED finding | Result |
+|---|---|
+| A parent cannot create a family or get a code | `/start` offered both paths; creating produced family `2ebcc99d…` with the sentence "Your family is set up. The next step is your child's phone." |
+| No way to obtain a pairing code | "Get a pairing code" issued `VBEN-7KMN`, told the parent where to type it, and noted that asking again replaces it |
+| Setup screen crashed on launch | Fixed earlier (`14741c0`); the enrolled screen renders instead |
+| Enrollment was silent | The phone shows "This phone is set up · Recording to <family>" and a child-facing list of what is recorded |
+| "20h 7m today" on a new phone | Usage is labelled with its basis (Phase 3) |
+| Publish gave no confirmation | The page states what is in force versus what was published, and when the phone last accepted a revision |
+
+Gate at this commit: `tools/check-ux.sh` → **PASS** — 357 pgTAP assertions across 43
+files, portal units, portal e2e, first run, home check.
+
+**One thing not exercised, deliberately:** entering a *fresh* code on a phone that is
+already enrolled. (It was later approached from the safe side instead: the phone was
+returned to setup with the product's own `reset_device` command and then enrolled with a
+fresh code — §23.23 — so enrollment is verified end to end without destroying unexported
+data.) "Pair this phone again" warns "This forgets what is stored on this
+phone… Anything not exported is lost", and that is a data-wiping action on the test
+device. It needs the owner's approval, not a test-writer's convenience. Everything on
+either side of that single transition was verified: the code is issued by the portal, the
+enrolled state renders correctly afterwards, and `InstallId` makes a repeated pairing
+adopt the existing device row rather than add a second phone.
+
+## 23.16 What Phase 2 changed (record)
 
 | Review finding | What shipped |
 |---|---|
@@ -592,7 +595,7 @@ Idempotency is keyed on `devices.install_id` (partial unique per family, nullabl
 older client still pairs). A second enrollment for the same installation adopts the row,
 re-binds it to the new account, and returns `reused: true`.
 
-## 23.16 Operating note found in Phase 3 (not a UX defect)
+## 23.17 Operating note found in Phase 3 (not a UX defect)
 
 The portal on this host is also run by a **systemd user unit**
 (`phone-diary-portal.service`) from `EnvironmentFile=~/.config/phone-diary/hosted.env`,
@@ -602,7 +605,7 @@ produced "email link is invalid or has expired" — the local token verified aga
 remote stack. Local verification now runs on `:8091` (`PORT=8091 ./run.sh`), and
 `run.sh` explains the collision instead of silently losing the port.
 
-## 23.17 Defect found while verifying Phase 2 on the phone
+## 23.18 Defect found while verifying Phase 2 on the phone
 
 Not a UX finding, and not in any test: **one phone, two households, both enrollments
 active.** Seen in the database on this host after re-pairing the Waydroid device:
@@ -639,7 +642,7 @@ Covered by `36_repair_revokes_previous.sql` (9 assertions). The portal also hide
 revoked rows from the device list, because a device the family no longer has must not sit
 beside a live one.
 
-## 23.18 The silence a parent cannot diagnose (found while verifying location)
+## 23.19 The silence a parent cannot diagnose (found while verifying location)
 
 Verifying location on the device found no defect in the collector and one in the product.
 
@@ -669,7 +672,7 @@ Also found, in the harness rather than the product: the usage assertion summed *
 checked only ever shows today. As seed rows accumulated the comparison drifted and the
 check failed intermittently, for a page that was correct. It is scoped to today now.
 
-## 23.19 Configuration defect found while re-running the review — **resolved**
+## 23.20 Configuration defect found while re-running the review — **resolved**
 
 The systemd user unit `phone-diary-portal.service` carries **two** `PORT=` lines
 (`8090`, then `8091`) and loads `~/.config/phone-diary/hosted.env`, whose `SUPABASE_URL`
@@ -709,7 +712,7 @@ challenge at the edge. Hosted migration parity holds — 40 local files, 40 matc
 versions through `20261123062000`. The UX gate passes on 8091: 37 files / 315 pgTAP
 assertions, portal e2e, first run.
 
-## 23.20 A limit that fires, and the sentence it fires with
+## 23.21 A limit that fires, and the sentence it fires with
 
 Verifying §23.13's first bullet on the phone — "…to a live limit" — took the last link
 that no test had ever exercised: **publish → sync → block**. It works, and verifying it
@@ -724,7 +727,7 @@ found two defects that only exist at the moment of enforcement.
 and `BlockActivity` became the resumed screen. Before that, the accessibility service
 reported `denied`, so every limit in the product was decorative on this phone: the portal
 said "limits in force", the phone could not enforce anything, and nothing said so. The
-device page now shows that denial as a sentence about the setting to change (§23.18), and
+device page now shows that denial as a sentence about the setting to change (§23.19), and
 the capability report is what makes the difference visible.
 
 **Defect 1 — the block screen said "1 minutes", and "you have used 1".** The sentence was
@@ -742,7 +745,7 @@ sees the same app repeatedly while the block screen is up), carrying the package
 label the parent recognises, the budget and the usage. `rpc_activity_v1` includes it in
 the timeline and the portal renders it as "Browser · hit today's limit". Both functions
 were rebuilt from their live definitions, not retyped — a hand-copied body had already
-dropped a normalisation once (§23.17).
+dropped a normalisation once (§23.18).
 
 Covered by `38_limit_event.sql` (5 assertions: vocabulary, ingest, refusal at the
 boundary, timeline inclusion, app label).
@@ -763,13 +766,13 @@ accessibility grant, which the capability report is the only thing to reveal.
 **Operational trap, recorded because it looks like a product bug.** Reinstalling the app
 clears the accessibility grant (`enabled_accessibility_services` becomes null) while the
 portal keeps saying "limits in force". On the phone, every limit silently stops
-enforcing; on the portal, nothing changes. This is exactly the state §23.18's capability
+enforcing; on the portal, nothing changes. This is exactly the state §23.19's capability
 sentence exists to expose — the phone reports `accessibility: denied` on its next sync and
 the device page names the setting to change — but until that report lands, the parent's
 only clue is that a limit stopped working. Any future "the limit doesn't work" report
 should start by checking that capability row, not the policy.
 
-## 23.21 Two pairing defects found while closing this plan — **resolved**
+## 23.22 Two pairing defects found while closing this plan — **resolved**
 
 Both were found by probing the deployed form rather than by reading it, which is the
 recurring lesson of this document.
@@ -795,7 +798,7 @@ POST shows the code whether or not devices already exist.
 | two requests return different codes; exactly one remains live; the page says it replaces | `portal/test/first-run.sh` |
 | a family with a device offers "Add another phone" and renders the code | verified by hand over HTTP, 2026-11-23 |
 
-## 23.22 End-to-end acceptance on a real phone
+## 23.23 End-to-end acceptance on a real phone
 
 After all eight phases, the parent's whole journey was walked once, by hand, against the
 local stack and the Waydroid device (`192.168.240.112:5555`) — not against page copy:
