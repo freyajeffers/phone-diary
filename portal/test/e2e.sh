@@ -103,7 +103,10 @@ fi
 # If more time is reported than the phone has existed, the page must say so rather
 # than quietly presenting pre-install use as its own.
 AGE_SEC=$("${PSQL[@]}" "select extract(epoch from now() - created_at)::int from public.devices where id='$DEVICE'" | tr -d ' ')
-USED_SEC=$("${PSQL[@]}" "select coalesce(sum(foreground_seconds),0) from public.usage_buckets where device_id='$DEVICE'" | tr -d ' ')
+# Scope to the day the page renders. Summing every bucket compared a week of history
+# against a phone's age and failed intermittently as rows accumulated, for a page that
+# only ever shows today.
+USED_SEC=$("${PSQL[@]}" "select coalesce(sum(foreground_seconds),0) from public.usage_buckets where device_id='$DEVICE' and local_date = (now() at time zone 'America/Los_Angeles')::date" | tr -d ' ')
 if [ "$USED_SEC" -gt $((AGE_SEC + 120)) ]; then
   grep -q "before set-up" <<<"$BODY" && pass "pre-install usage is disclosed" || bad "reported time exceeds the phone's age without saying so"
 fi
@@ -498,6 +501,26 @@ REV_AFTER_TICK=$("${PSQL[@]}" "select current_revision from public.policies wher
 check "the ticked app published a revision" "$REV_AFTER_TICK" "$((REV_BEFORE_TICK + 1))"
 TICKED=$("${PSQL[@]}" "select coalesce(body->'rules'->'apps'->0->>'daily_budget_seconds','none') from public.policy_revisions where device_id='$DEVICE' and revision=$REV_AFTER_TICK;" | tr -d ' ')
 check "the limit reached the signed body" "$TICKED" "$EXPECTED_SECONDS"
+
+echo "== a phone that cannot collect what the policy asks for says so =="
+# The collection-gaps mechanism already covers "the family has not consented". This is
+# the other half, and the one that produced silence on the test device: consent given,
+# operating system refusing. The phone reports its capabilities; the page must turn a
+# denial into a sentence, because an empty location card is otherwise unexplained.
+LOCBODY=$(mktemp)
+cat > "$LOCBODY" <<'JSON'
+{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}],"capture":{"location_seconds":600},"collection":{"required":["location"]}}}
+JSON
+PD_BODY_FILE="$LOCBODY" PD_PARENT_EMAIL="$EMAIL" PD_PARENT_PASSWORD="$PASSWORD" \
+  bash "$(dirname "$0")/../../tools/publish-policy.sh" "$DEVICE" 3600 >/dev/null 2>&1 || true
+rm -f "$LOCBODY"
+"${PSQL[@]}" "insert into public.device_capabilities (device_id, capability, state) values ('$DEVICE','location','denied') on conflict (device_id, capability) do update set state='denied', checked_at=now();" >/dev/null
+CAPBODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -qi "cannot collect everything" <<<"$CAPBODY" && pass "a denied capability is surfaced" || bad "no capability warning"
+grep -qi "location permission is switched off" <<<"$CAPBODY" && pass "…and names the setting to change" || bad "warning does not say what to fix"
+"${PSQL[@]}" "update public.device_capabilities set state='granted', checked_at=now() where device_id='$DEVICE' and capability='location';" >/dev/null
+CLEARBODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -qi "cannot collect everything" <<<"$CLEARBODY" && bad "the warning persists after the capability is granted" || pass "the warning clears when the phone can collect again"
 
 echo "== sign out =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" "$BASE/sign-out")
