@@ -30,6 +30,11 @@ for pid in $pids; do
     done
   else
     echo "error: port $PORT is held by pid $pid (${cmd:0:60}); refusing to kill it" >&2
+    if systemctl --user is-enabled phone-diary-portal.service >/dev/null 2>&1; then
+      echo "note: a systemd user unit runs this portal from the deployed environment" >&2
+      echo "      (Restart=always, so it reclaims the port). For local work, use" >&2
+      echo "      another port: PORT=8091 ./run.sh" >&2
+    fi
     exit 1
   fi
 done
@@ -42,6 +47,16 @@ done
 # deliberate and uses its own variable.
 LOCAL_URL="http://127.0.0.1:54321"
 export SUPABASE_URL="${PORTAL_SUPABASE_URL:-$LOCAL_URL}"
+
+# Redirects (magic links, the invite link, post-login) are built from PORTAL_PUBLIC_URL.
+# A dev instance on :8091 that still advertises :8090 sends the browser to whatever else
+# owns that port — in this project, the systemd unit running the hosted deployment — and
+# every link appears broken. Default to this instance; warn when told otherwise.
+if [[ -z "${PORTAL_PUBLIC_URL:-}" ]]; then
+  export PORTAL_PUBLIC_URL="http://127.0.0.1:${PORT}"
+elif [[ "${PORTAL_PUBLIC_URL}" == http://127.0.0.1:* && "${PORTAL_PUBLIC_URL}" != *":${PORT}" ]]; then
+  echo "note: PORTAL_PUBLIC_URL=${PORTAL_PUBLIC_URL} but serving on :${PORT} — links will leave this instance" >&2
+fi
 if [[ -n "${PORTAL_SUPABASE_URL:-}" && "${PORTAL_SUPABASE_URL}" != "$LOCAL_URL" ]]; then
   echo "note: operating against ${PORTAL_SUPABASE_URL}, not the local stack" >&2
 fi
