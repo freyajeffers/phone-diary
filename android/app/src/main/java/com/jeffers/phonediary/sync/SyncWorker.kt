@@ -49,6 +49,9 @@ import java.util.concurrent.TimeUnit
  * classified by [syncAction] rather than retried blindly — retrying a stale
  * revision or a consumed token forever would drain the battery for no reason.
  */
+/** How long an unchanged app list may go unreported before it is sent again. */
+private const val INVENTORY_REFRESH_MS = 24L * 60 * 60 * 1000
+
 class SyncWorker(
     appContext: Context,
     params: WorkerParameters,
@@ -67,7 +70,13 @@ class SyncWorker(
             val apps = AppInventory.collect(applicationContext)
             val fingerprint = AppInventory.fingerprint(apps)
             val prefs = applicationContext.getSharedPreferences("inventory", 0)
-            if (apps.isNotEmpty() && prefs.getString("fingerprint", null) != fingerprint) {
+            // Two reasons to send, not one. The fingerprint catches "the apps changed".
+            // A daily refresh catches "the server no longer has what we sent" — after a
+            // database reset the phone's prefs still say "sent", so the parent's app list
+            // stayed empty forever and a limit could not be written against anything.
+            val lastSent = prefs.getLong("sent_at", 0L)
+            val stale = System.currentTimeMillis() - lastSent > INVENTORY_REFRESH_MS
+            if (apps.isNotEmpty() && (prefs.getString("fingerprint", null) != fingerprint || stale)) {
                 val reported = api.rpc(
                     "rpc_report_apps_v1",
                     buildJsonObject {
@@ -87,7 +96,10 @@ class SyncWorker(
                     },
                 )
                 if ("installed" in reported) {
-                    prefs.edit().putString("fingerprint", fingerprint).apply()
+                    prefs.edit()
+                        .putString("fingerprint", fingerprint)
+                        .putLong("sent_at", System.currentTimeMillis())
+                        .apply()
                 }
             }
         }

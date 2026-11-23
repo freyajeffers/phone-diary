@@ -533,6 +533,10 @@ fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
                             .fold(
                                 onSuccess = {
                                     DeviceStore(context).save(enrollment.copy(deviceName = name.trim()))
+                                    // A freshly paired phone must introduce itself again:
+                                    // the server may be one this device has never spoken to.
+                                    context.getSharedPreferences("inventory", 0).edit()
+                                        .remove("fingerprint").remove("sent_at").apply()
                                     "Saved."
                                 },
                                 onFailure = { ErrorText.forRename(it) },
