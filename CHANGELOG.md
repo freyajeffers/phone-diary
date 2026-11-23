@@ -229,6 +229,10 @@ and a visible block screen rather than a silent one.
   found nothing.
 - Screen and unlock events never arrived: they are implicit broadcasts, refused to
   manifest receivers, then refused to non-exported ones.
+- A pairing code typed the way the app's own example shows it — `ABCD-EFGH` — could
+  never work. The server compared the hash of the code exactly as typed, so the dash the
+  hint suggests made every correct code wrong. Separators and case are now cosmetic
+  server-side, and the portal shows the code grouped in fours.
 - A phone whose family had been deleted kept saying "This phone is set up … Recording
   starts on the next sync" while the server refused every packet. The refusal was
   dropped as success, so nothing could correct the screen. The phone now records what

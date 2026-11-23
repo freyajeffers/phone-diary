@@ -314,8 +314,12 @@ export function pairingPanel({ csrf, familyId, code = "", expiresAt = "", error 
     return `<div class="notice bad" role="alert">${escapeHtml(error)}</div>`;
   }
   if (code) {
+    // Grouped the way it will be typed. The server ignores separators
+    // (normalise_pairing_code), so this is cosmetic — but "7NTA9PM2" in one run is a
+    // transcription error waiting to happen for someone reading it in drugstore glasses.
+    const shown = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
     return `<div class="notice ok" role="status">
-  <p><strong>Pairing code: <span class="code">${escapeHtml(code)}</span></strong></p>
+  <p><strong>Pairing code: <span class="code">${escapeHtml(shown)}</span></strong></p>
   <p class="meta">Type it on your child's phone, in the Phone Diary app, where it says
   "Pairing code from the parent". It works once and expires ${escapeHtml(timeUntil(expiresAt))}.</p>
 </div>`;

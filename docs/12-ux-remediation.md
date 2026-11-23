@@ -128,6 +128,13 @@ no longer registered with <family>. Nothing is being recorded", with a *Pair thi
 again* button. The wording is a pure function with seven unit tests, including a clock
 that jumped backwards.
 
+**Also found by looking at the page rather than the HTML:** the pairing code was
+displayed as one unbroken run (`7NTA9PM2`) while the app's hint read "like `ABCD-EFGH`" —
+and the server hashed the code exactly as typed, so anyone who copied the example could
+not pair. `normalise_pairing_code` now strips separators and case (tested in
+`35_pairing_code_normalisation.sql`), the portal displays the code grouped in fours, and
+the device was re-paired with a lower-case dashed code to prove the path end to end.
+
 Verified on the Waydroid device, in order: the false promise became "Waiting for the first
 sync"; after the next sync the screen read "This phone needs setting up again — no longer
 registered with Jeffers Household. Nothing is being recorded"; pairing with a fresh code

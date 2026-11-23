@@ -109,8 +109,8 @@ g "$FAMPAGE" "Get a pairing code" && pass "offers a pairing code" || bad "no way
 
 echo "== the code exists and looks like a code =="
 CODEFORM=$(curl -s -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/pairing-code")
-CODE8=$(sed -n 's/.*class="code">\([A-Z0-9]\{8\}\)<.*/\1/p' <<<"$CODEFORM" | head -1)
-[ -n "$CODE8" ] && pass "an 8-character code is displayed ($(echo "$CODE8" | cut -c1-2)…)" || bad "no code in the response"
+CODE8=$(sed -n 's/.*class="code">\([A-Z0-9]\{4\}-[A-Z0-9]\{4\}\)<.*/\1/p' <<<"$CODEFORM" | head -1)
+[ -n "$CODE8" ] && pass "an 8-character code is displayed, grouped for typing ($(echo "$CODE8" | cut -c1-2)…)" || bad "no code in the response"
 g "$CODEFORM" "Pairing code" && pass "labelled as a pairing code" || bad "code not labelled"
 
 
