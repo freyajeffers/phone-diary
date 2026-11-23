@@ -568,7 +568,7 @@ device before a release rather than in CI:
 
 | Command | Proves |
 |---|---|
-| `tools/check-limit.sh` | A published budget actually blocks: the guard is resumed as `BlockActivity`, the block screen says something a child can act on, and `LIMIT_REACHED` reaches the diary on the next sync. It discovers the live device id, baselines the event count, and polls rather than sleeping. |
+| `tools/check-limit.sh` | A published budget actually blocks: the guard is resumed as `BlockActivity`, the block screen says something a child can act on, and `LIMIT_REACHED` reaches the diary on the next sync. It discovers the live device id, baselines the event count, and polls rather than sleeping. It drives whatever serial `D` (or `ANDROID_SERIAL`) names and resolves the device row **by that phone's model**, then refuses to run if the row it found belongs to a different handset — "the newest active row" is the wrong phone as soon as a second one has ever been paired. |
 | `tools/check-ux.sh` | The portal gates (pgTAP, units, e2e, first run, home check) against a portal built from the current commit on a local database. |
 
 Neither belongs in CI: one needs an emulator that can host an accessibility service, the

@@ -67,6 +67,10 @@ lesson of this re-run: fixing a lie about *provenance* left a lie about *arithme
   `portal/test/first-run.sh`) and a physical phone rather than Waydroid — the configured
   endpoint `127.0.0.1:3000` was offline, and the Waydroid device is not a substitute for
   an explicitly requested serial.
+  Still open. The blocker is now one command rather than a code change:
+  `tools/check-limit.sh` takes `D` (or `ANDROID_SERIAL`), resolves the device row by that
+  phone's model, and refuses to run when the row belongs to a different handset — so
+  `D=127.0.0.1:3000 tools/check-limit.sh` is the whole procedure once the endpoint answers.
 - ~~The hosted deployment.~~ **Resolved on 2026-11-23:** schema parity is exact — 48
   migration files and 48 remote versions, no local-only or remote-only rows — and the
   unit was serving `0040fefb03c0` while HEAD was `93a0958f4722`, six commits stale. After

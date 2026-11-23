@@ -17,25 +17,51 @@
 # reported as broken while the phone was in fact showing the block screen.
 set -uo pipefail
 
-D=${D:-192.168.240.112:5555}
+# Whatever serial is named is the phone this script drives. ANDROID_SERIAL is honoured
+# so `adb` conventions work, and the Waydroid image is only the fallback.
+D=${D:-${ANDROID_SERIAL:-192.168.240.112:5555}}
 export PATH=$HOME/Android/Sdk/platform-tools:$PATH
 cd /home/freya/Projects/phone-diary
 
 P() { docker exec supabase_db_phone-diary psql -U postgres -tAc "$1" | tr -d '[:space:]'; }
+# Same query without the whitespace squeeze: ids and counts want stripping, a model
+# name does not — "Pixel7a" in a refusal message reads like a different phone.
+Praw() { docker exec supabase_db_phone-diary psql -U postgres -tAc "$1" | tr -d '\r' | sed 's/[[:space:]]*$//'; }
 say() { printf '%s %s\n' "$(date +%H:%M:%S)" "$1"; }
 pass() { printf '  PASS  %s\n' "$1"; }
 bad() { printf '  FAIL  %s\n' "$1"; fail=1; }
 fail=0
 
+adb -s "$D" get-state >/dev/null 2>&1 || { say "device $D not reachable via adb"; exit 1; }
+
 # The device id changes on every `db reset`, so a hard-coded one rots silently and the
-# script "passes" by measuring nothing. Ask the database which phone is live.
+# script "passes" by measuring nothing. Ask the database which phone is live — and match
+# it to the phone actually connected: "newest active row" is wrong as soon as a second
+# phone has ever been paired, and a budget published to the wrong row is a test that
+# reports PASS while nothing on this handset changed.
+MODEL=$(adb -s "$D" shell getprop ro.product.model 2>/dev/null | tr -d '\r')
+MODEL_SQL=${MODEL//\'/\'\'}
+if [ -z "${DEV:-}" ] && [ -n "$MODEL_SQL" ]; then
+  DEV=$(P "select id from public.devices where enrollment_state='active' and model = '${MODEL_SQL}' order by created_at desc limit 1")
+fi
 DEV=${DEV:-$(P "select id from public.devices where enrollment_state='active' order by created_at desc limit 1")}
 [ -n "$DEV" ] || { say "no active device: pair a phone first"; exit 1; }
+
+# A DEV that names a different phone than the one on the cable makes every later
+# assertion meaningless, so say so instead of measuring someone else's handset.
+DEV_MODEL=$(Praw "select coalesce(model,'') from public.devices where id='${DEV}'")
+# Compare without whitespace on both sides: the database read above runs through
+# `tr -d '[:space:]'`, so a model with a space ("WayDroid arm64 Device") compares
+# unequal to itself and a matching phone would be refused as the wrong one.
+same_model() { [ "$(printf '%s' "$1" | tr -d '[:space:]')" = "$(printf '%s' "$2" | tr -d '[:space:]')" ]; }
+if [ -n "$MODEL_SQL" ] && [ -n "$DEV_MODEL" ] && ! same_model "$DEV_MODEL" "$MODEL_SQL"; then
+  say "device ${DEV:0:8}… is a '$DEV_MODEL', but '$D' is a '$MODEL_SQL'"
+  say "refusing to publish a budget for one phone and test another (ALLOW_MODEL_MISMATCH=1 overrides)"
+  [ "${ALLOW_MODEL_MISMATCH:-0}" = "1" ] || exit 1
+fi
 PKG=${PKG:-org.lineageos.jelly}
 BUDGET=${BUDGET:-60}
 say "device ${DEV:0:8}… budget ${BUDGET}s for ${PKG}"
-
-adb -s "$D" get-state >/dev/null 2>&1 || { say "device $D not reachable via adb"; exit 1; }
 
 BASELINE=$(P "select count(*) from public.device_events where device_id='${DEV}' and event_type='LIMIT_REACHED'")
 say "LIMIT_REACHED baseline: ${BASELINE}"
