@@ -34,8 +34,23 @@ for pid in $pids; do
   fi
 done
 
-export SUPABASE_URL="${SUPABASE_URL:-http://127.0.0.1:54321}"
-export FUNCTIONS_URL="${FUNCTIONS_URL:-http://127.0.0.1:54321/functions/v1}"
+# A SUPABASE_URL exported in the shell silently points the portal at another project:
+# /health still answers 200, pages still render, and only sign-in fails — with "Email
+# link is invalid or has expired", because the token was minted by the local stack and
+# verified against a different one. `env -u` does not help when the profile re-exports
+# it, so inherited values are not read at all. Naming a remote target has to be
+# deliberate and uses its own variable.
+LOCAL_URL="http://127.0.0.1:54321"
+export SUPABASE_URL="${PORTAL_SUPABASE_URL:-$LOCAL_URL}"
+if [[ -n "${PORTAL_SUPABASE_URL:-}" && "${PORTAL_SUPABASE_URL}" != "$LOCAL_URL" ]]; then
+  echo "note: operating against ${PORTAL_SUPABASE_URL}, not the local stack" >&2
+fi
+
+# The key must belong to the same project as the URL; a remote URL with a local key
+# fails every auth call with an error the pages report as an expired link.
+if [[ -n "${PORTAL_SUPABASE_ANON_KEY:-}" ]]; then
+  export SUPABASE_ANON_KEY="$PORTAL_SUPABASE_ANON_KEY"
+fi
 if [[ -z "${SUPABASE_ANON_KEY:-}" ]]; then
   SUPABASE_ANON_KEY=$(cd .. && npx supabase status -o env 2>/dev/null | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p')
   export SUPABASE_ANON_KEY
