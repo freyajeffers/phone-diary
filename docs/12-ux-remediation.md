@@ -1,6 +1,6 @@
 # 12 — UX remediation plan (§23)
 
-Remediation for `docs/ux-review-0.2.0.md`. Written from the six RED findings outward,
+Remediation for `docs/ux-review-0.2.0.md`. Written from the eight RED findings outward,
 because five of them are the same failure wearing different clothes: **the product does
 not tell a parent what happened.**
 
@@ -508,7 +508,7 @@ phone, and stays open during onboarding, where restoring is how a phone moves.
 
 ---
 
-## 23.15 Found after the plan closed (verification of enforcement)
+## 23.11a Found after the plan closed (verification of enforcement)
 
 Enforcing a limit was re-tested end to end after the phases shipped, and the chain works:
 a 60-second budget applied on the phone (`applied`, acknowledged), the guard showed
@@ -553,7 +553,7 @@ product nobody can start is not improved by search filters.
 - A new parent, with only a phone number from her sister and her daughter's handset in
   front of her, can go from `/start` to a live limit without leaving the product, and
   at every step the screen tells her something true about what just happened.
-- The seven RED findings each have a test that fails if the behaviour returns.
+- The eight RED findings each have a test that fails if the behaviour returns.
 - `docs/ux-review-0.2.0.md` re-run in character produces no RED findings.
 
 ## 23.13a A gap the duplicates exposed: removing a phone
@@ -880,7 +880,7 @@ Two operating notes this run produced:
 - **Pairing code display is grouped** (`ABCD-EFGH`) since the accessibility pass, so any
   script that scrapes the code must strip the hyphen; the server normalises it.
 
-## 23.15 Residuals from the 0.3.0 re-run
+## 23.24 Residuals from the 0.3.0 re-run
 
 Two YELLOW items survived the review's re-run. Both are copy around the Phase 3 number,
 not regressions in it:
