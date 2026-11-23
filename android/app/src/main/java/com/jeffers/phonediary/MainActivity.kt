@@ -6,6 +6,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -34,6 +36,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -215,11 +220,35 @@ fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
             style = MaterialTheme.typography.bodySmall,
         )
 
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Checkbox(checked = consented, onCheckedChange = { consented = it })
+        // The label is a sibling Text, so an unmerged row is announced as an unnamed
+        // "unchecked" box: the one control that must be understood before anything is
+        // recorded is the one a screen reader could not describe. Toggling the whole row
+        // also makes the sentence itself tappable, which is the larger target.
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .toggleable(
+                    value = consented,
+                    role = Role.Checkbox,
+                    onValueChange = { consented = it },
+                )
+                .semantics(mergeDescendants = true) {
+                    // The field's own text semantics win over a modifier, so the name has
+                    // to sit on a merged node.
+                    contentDescription = "I understand what this phone shares."
+                },
+        ) {
+            Checkbox(checked = consented, onCheckedChange = null)
             Text("I understand what this phone shares.", style = MaterialTheme.typography.bodyMedium)
         }
 
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics(mergeDescendants = true) {
+                    contentDescription = "Pairing code from the parent"
+                },
+        ) {
         OutlinedTextField(
             value = code,
             onValueChange = { code = it.take(12) },
@@ -239,6 +268,7 @@ fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
             ),
             modifier = Modifier.fillMaxWidth(),
         )
+        }
 
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp),

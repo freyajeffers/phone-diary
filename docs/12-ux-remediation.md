@@ -407,6 +407,17 @@ a persistent label and a partial-code hint from Phase 2.
 **Acceptance:** an automated check (axe-core via CDP on the portal) reports zero
 serious violations, and TalkBack reads the setup screen in a sensible order.
 
+**Screen-reader status — partially verified, and the gap is named.** This Waydroid image
+carries no accessibility service at all (`pm list packages | grep -ci talkback` → 0,
+`enabled_accessibility_services` → null), so a real TalkBack pass cannot be performed
+here; claiming one would be dishonest. What *was* verified is the tree TalkBack reads:
+dumping the setup screen with `uiautomator` showed the consent box and the code field
+exposing no name — the label was a sibling `Text`, so both controls announced as an
+unnamed checkbox and an unnamed edit field. They now carry content descriptions
+("I understand what this phone shares.", "Pairing code from the parent") and the
+instrumented test fails if either disappears. The remaining step is a TalkBack run on a
+phone that has it, which is a release check, not something this host can do.
+
 **Size:** M · **Files:** `portal/public/portal.css`, `portal/src/views.js`,
 `android/.../MainActivity.kt`.
 

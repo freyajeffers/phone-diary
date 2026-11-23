@@ -70,9 +70,16 @@ class OnboardingRendersTest {
                 "The setup screen did not appear; the activity may have crashed on launch.",
                 appeared,
             )
+            // The consent box and the code field each drew their label as a separate
+            // Text, so both announced nothing: an unnamed "unchecked" box and an
+            // unnamed edit field. These two assertions are what stop that returning.
             assertTrue(
-                "The consent control is missing, so the screen is not complete.",
-                device.hasObject(By.textContains("I understand")),
+                "The consent box has no accessible name.",
+                device.hasObject(By.descContains("I understand what this phone shares")),
+            )
+            assertTrue(
+                "The pairing field has no accessible name.",
+                device.hasObject(By.descContains("Pairing code from the parent")),
             )
         }
     }
