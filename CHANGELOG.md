@@ -106,6 +106,16 @@ if either check fails, before the F-Droid watcher can publish it.
   fresh phone has none and captures nothing. It now says it is set up and waiting for
   the parent to choose what to record, and switches to "Recording" once a policy lands.
 
+### Fixed
+
+- **The portal now says when limits are not being enforced.** Blocking needs the
+  accessibility service, but the only sentence that mentioned it was attached to
+  *collection* requirements — so a family that set app limits and no collection saw
+  "policy active", published a one-minute budget, and watched the browser open normally
+  while the phone had been reporting `accessibility=denied` the whole time. The device
+  page now leads with "These limits are not being enforced" and says where to switch it
+  on.
+
 ### Changed
 
 - **Setting up a phone is one job again.** Restore codes, the export/import controls and

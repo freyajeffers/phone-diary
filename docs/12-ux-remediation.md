@@ -508,6 +508,21 @@ phone, and stays open during onboarding, where restoring is how a phone moves.
 
 ---
 
+## 23.15 Found after the plan closed (verification of enforcement)
+
+Enforcing a limit was re-tested end to end after the phases shipped, and the chain works:
+a 60-second budget applied on the phone (`applied`, acknowledged), the guard showed
+"Time's up for Browser — the limit was 1 minute, and you have used 9 minutes", and
+`LIMIT_REACHED` arrived on the next sync (`accepted 1 of 1 events`).
+
+The test also exposed a silence the review had missed. Nothing enforced anything while
+the accessibility service was off, and the portal said "policy active" — because the only
+warning that mentioned accessibility hung off `collection.required`, which a limits-only
+policy does not set. The device had reported `accessibility=denied` the entire time.
+The device page now says **"These limits are not being enforced"** whenever a policy
+carries app budgets and the phone reports the service as unavailable; five view tests pin
+it, including the case of a phone that has reported nothing (which is not an accusation).
+
 ## 23.12 Dependencies and order
 
 ```

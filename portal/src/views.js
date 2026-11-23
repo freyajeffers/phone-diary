@@ -899,6 +899,25 @@ export function devicePage({
 }) {
   // What the parent asked to collect, so a silence can say which kind of silence it is.
   const locationRequired = required.includes("location") || required.includes("location_precise");
+
+  // Limits are enforced by the accessibility service, and that dependency had no
+  // sentence of its own: the collection warning only mentions a11y when a *capture*
+  // category needs it, so a family that set app limits and no collection saw "policy
+  // active", set a one-minute budget, and watched the browser open normally. The
+  // device said accessibility=denied the whole time; nothing read it in this context.
+  const limitedApps = (policyBody(revision)?.rules?.apps ?? []).filter(
+    (a) => Number(a?.daily_budget_seconds) > 0,
+  ).length;
+  const enforcementWarning =
+    limitedApps > 0 &&
+    capabilities.some((c) => c.capability === "accessibility" && c.state !== "granted")
+      ? `<div class="notice bad" role="alert">
+  <p><strong>These limits are not being enforced.</strong></p>
+  <p>The accessibility service is switched off on this phone, so nothing stops a limited
+  app from opening. Turn it on in Settings → Accessibility → Phone Diary time limits.
+  ${limitedApps === 1 ? "One app is" : `${limitedApps} apps are`} waiting on it.</p>
+</div>`
+      : "";
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
 
@@ -938,6 +957,7 @@ export function devicePage({
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
 ${ackNotice(ack)}
+${enforcementWarning}
 ${capabilityWarnings(required, capabilities)}
 ${(() => "")()}${collectionSection(collectionGaps)}
 
