@@ -507,6 +507,31 @@ Phase 1 (entry)  ──► Phase 2 (enrollment) ──► Phase 3 (numbers)
 Phases 1–4 are the review's RED findings and must land before any feature work: a
 product nobody can start is not improved by search filters.
 
+## 23.15 Re-run against the built product (verification, not narrative)
+
+Walked live on the dev portal (`127.0.0.1:8091`, target `127.0.0.1`) with a brand-new
+parent account whose only asset was the URL:
+
+| Original RED finding | Result |
+|---|---|
+| A parent cannot create a family or get a code | `/start` offered both paths; creating produced family `2ebcc99d…` with the sentence "Your family is set up. The next step is your child's phone." |
+| No way to obtain a pairing code | "Get a pairing code" issued `VBEN-7KMN`, told the parent where to type it, and noted that asking again replaces it |
+| Setup screen crashed on launch | Fixed earlier (`14741c0`); the enrolled screen renders instead |
+| Enrollment was silent | The phone shows "This phone is set up · Recording to <family>" and a child-facing list of what is recorded |
+| "20h 7m today" on a new phone | Usage is labelled with its basis (Phase 3) |
+| Publish gave no confirmation | The page states what is in force versus what was published, and when the phone last accepted a revision |
+
+Gate at this commit: `tools/check-ux.sh` → **PASS** — 357 pgTAP assertions across 43
+files, portal units, portal e2e, first run, home check.
+
+**One thing not exercised, deliberately:** entering a *fresh* code on a phone that is
+already enrolled. "Pair this phone again" warns "This forgets what is stored on this
+phone… Anything not exported is lost", and that is a data-wiping action on the test
+device. It needs the owner's approval, not a test-writer's convenience. Everything on
+either side of that single transition was verified: the code is issued by the portal, the
+enrolled state renders correctly afterwards, and `InstallId` makes a repeated pairing
+adopt the existing device row rather than add a second phone.
+
 ## 23.13 Definition of done for this plan
 
 - A new parent, with only a phone number from her sister and her daughter's handset in
