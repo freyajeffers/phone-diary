@@ -97,6 +97,16 @@ signature from another app as a failure, which is how a gate gets ignored.
 
 `versionCode` = `YYYYMMDDNN` (date + daily counter), strictly increasing, never reused. `versionName` = semantic `major.minor.patch`. A rollback is a *higher* versionCode built from a previous tag, never a lower one.
 
+**Tag every release `v<versionName>`**, annotated, on the commit the published APK was
+built from — the rule above has nothing to build a rollback from otherwise, and 0.1.0
+through 0.2.1 shipped without one. The tag message records the versionCode, the signer
+fingerprint, and the gates that passed, so the artefact and the claim travel together:
+
+```bash
+git tag -a v0.3.0 -m "0.3.0 — versionCode 2026112304 …"
+git push origin v0.3.0
+```
+
 A release bumps **two** files, and they must agree: `versionName` in
 `android/app/build.gradle.kts` and `version` in `portal/package.json` (which `/health`
 reports, and which is how anyone asks a running portal what it is). They drifted for a
