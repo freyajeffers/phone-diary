@@ -10,6 +10,22 @@ JAR=$(mktemp)
 # "email exists", and a leftover unconfirmed account makes the minted link look
 # expired — both harness artefacts, not product states.
 EMAIL="doreen.firstrun.$(date +%s%N)@example.com"
+# Refuse to run against an instance talking to anything but a local stack. These
+# scripts create accounts, families and policies, so aiming them at a deployed portal
+# writes real data into a real database — and on this host the portal service on :8090
+# is exactly that. Found the hard way: a red run that was one environment, not one bug.
+health=$(curl -s "$BASE/health" 2>/dev/null || true)
+target=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("target","unknown"))' <<<"$health" 2>/dev/null || echo unknown)
+if [ "$target" != "127.0.0.1" ] && [ "$target" != "localhost" ]; then
+  if [ "${PD_ALLOW_REMOTE:-0}" != "1" ]; then
+    echo "error: $BASE reports target '$target', not a local stack; refusing to write test data." >&2
+    echo "  start a local instance: (cd portal && PORT=8091 ./run.sh)" >&2
+    echo "  then: BASE=http://127.0.0.1:8091 $0" >&2
+    echo "  override (writes real data): PD_ALLOW_REMOTE=1" >&2
+    exit 1
+  fi
+fi
+
 fail=0
 pass() { printf '  PASS  %s\n' "$1"; }
 bad()  { printf '  FAIL  %s\n' "$1"; fail=1; }

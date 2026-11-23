@@ -214,6 +214,17 @@ app.get("/health", async (c) => {
       started_at: config.startedAt.toISOString(),
       uptime_seconds: Math.round(process.uptime()),
       supabase: res?.status ?? 0,
+      // Which database this process is actually talking to. Without it, a portal
+      // serving local code against another project looks identical to a healthy local
+      // one — and the test harnesses create users and families, so "which target" is a
+      // question with consequences, not a diagnostic nicety.
+      target: (() => {
+        try {
+          return new URL(config.supabaseUrl).hostname;
+        } catch {
+          return "invalid";
+        }
+      })(),
     },
     ok ? 200 : 503,
   );
