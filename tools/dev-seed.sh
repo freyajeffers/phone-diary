@@ -93,13 +93,18 @@ fi
 # portal/test/e2e.sh has stable fixtures to assert against.
 docker exec -i supabase_db_phone-diary psql -U postgres -q -v ON_ERROR_STOP=1 \
   -v family_id="$FAMILY_ID" -v user_id="$USER_ID" <<'SQL'
+-- Six hours old, not brand new: the fixture reports 2h 15m of use today, and a phone
+-- created a moment ago cannot have been used for 2h 15m. The server caps a day at the
+-- time it contains, so a device seeded "now" with hours of usage renders as a clamp
+-- instead of the total this file is here to demonstrate (still under 24h, so the page
+-- keeps saying "since this phone was set up").
 insert into public.devices (id, family_id, user_id, nickname, model, platform,
                             public_key_pem, key_fingerprint, enrollment_state,
-                            policy_state, last_seen_at, last_policy_revision)
+                            policy_state, last_seen_at, last_policy_revision, created_at)
 values ('d0d0d0d0-0000-0000-0000-0000000000d1', :'family_id', null,
         'Freya phone', 'Pixel 7a', 'android', 'seed-key', 'fp-seed-demo',
-        'active', 'active', now() - interval '4 minutes', 1)
-on conflict (id) do nothing;
+        'active', 'active', now() - interval '4 minutes', 1, now() - interval '6 hours')
+on conflict (id) do update set created_at = excluded.created_at;
 
 insert into public.usage_buckets (family_id, device_id, local_date, package_name,
                                   category, foreground_seconds, source, completeness)

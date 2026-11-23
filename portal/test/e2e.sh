@@ -108,7 +108,12 @@ AGE_SEC=$("${PSQL[@]}" "select extract(epoch from now() - created_at)::int from 
 # only ever shows today.
 USED_SEC=$("${PSQL[@]}" "select coalesce(sum(foreground_seconds),0) from public.usage_buckets where device_id='$DEVICE' and local_date = (now() at time zone 'America/Los_Angeles')::date" | tr -d ' ')
 if [ "$USED_SEC" -gt $((AGE_SEC + 120)) ]; then
-  grep -q "before set-up" <<<"$BODY" && pass "pre-install usage is disclosed" || bad "reported time exceeds the phone's age without saying so"
+  # Either sentence discloses the same thing: that the figure is not a measurement of
+  # what this app saw. The server caps impossible totals and says so; a plausible total
+  # that still predates set-up gets the other sentence.
+  { grep -q "before set-up" <<<"$BODY" || grep -q "counts overlap" <<<"$BODY"; } \
+    && pass "usage that exceeds the phone's age is disclosed" \
+    || bad "reported time exceeds the phone's age without saying so"
 fi
 
 echo "== device detail =="
