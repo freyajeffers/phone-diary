@@ -44,6 +44,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   then open the app" waited for the background window; a harness polling for the new
   revision timed out at seven minutes while the phone sat on the previous one. Opening
   the app now requests a sync, which is the moment a parent is actually watching.
+- **The block screen explains a limit that is larger than the one that was set.** A "more
+  time" grant raises the effective budget and leaves a floor behind, so a phone with a
+  sixty-second limit blocked at 59 minutes and said so — accurate, and a flat contradiction
+  of the portal. It now reads "The limit for today was 59 minutes, including 58 minutes a
+  parent added, and you have used 68 minutes."
+- **The limit-enforcement test claimed a budget it had not tested.** `tools/check-limit.sh`
+  published a 60-second budget, the guard enforced 3580 seconds because of a grant from an
+  earlier run, and the script passed while printing "publishing 60s budget" — it would also
+  have passed if the budget had been ignored entirely. It now reads the budget the guard
+  reports and fails with an explanation, naming `ALLOW_GRANT_DOMINATED=1` for the case
+  where a stale grant is the expected cause.
 
 ### Added
 

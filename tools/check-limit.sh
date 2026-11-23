@@ -187,6 +187,26 @@ else
   bad "no block screen after $((BUDGET + 30))s of use against a ${BUDGET}s budget"
 fi
 
+# A block is not proof that the *published* budget was honoured. A "more time" grant from
+# an earlier run raises a floor, and the app takes the larger of limit and floor — so a
+# 60-second policy can block at 59 minutes, correctly. The earlier version of this script
+# printed "publishing 60s budget" and PASSed without noticing, which would also have
+# passed if the budget had been ignored entirely.
+EFFECTIVE=$(adb -s "$D" logcat -d 2>/dev/null |
+  sed -n "s/.*PD_GUARD: blocking ${PKG} (used=[0-9]*s budget=\([0-9]*\)s).*/\1/p" | tail -1)
+if [ -n "$EFFECTIVE" ] && [ "$EFFECTIVE" != "$BUDGET" ]; then
+  say "the guard blocked against ${EFFECTIVE}s, not the published ${BUDGET}s"
+  if [ "${ALLOW_GRANT_DOMINATED:-0}" = "1" ]; then
+    pass "blocked, with an earlier grant raising the budget (accepted: ALLOW_GRANT_DOMINATED=1)"
+  else
+    bad "an earlier 'more time' grant raised the budget past the published limit"
+    say "  this run proved blocking works, not that ${BUDGET}s is honoured"
+    say "  reset the phone from the portal to clear grants, or re-run with ALLOW_GRANT_DOMINATED=1"
+  fi
+elif [ -n "$EFFECTIVE" ]; then
+  pass "the guard enforced exactly the published ${BUDGET}s budget"
+fi
+
 echo "--- guard log ---"
 adb -s "$D" logcat -d 2>/dev/null | grep -E "PD_GUARD" | tail -3
 

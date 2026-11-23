@@ -466,7 +466,10 @@ class AppGuardService : AccessibilityService() {
         }
 
         lastBlockAtMillis = now
-        block(pkg, budget, used)
+        // Pass the *gap* between budget and limit, not the counted bonus: a grant leaves
+        // a floor behind even after its minutes stop counting today, and a parent who set
+        // one minute then reads "59 minutes" on the block screen with no explanation.
+        block(pkg, budget, used, grantedSeconds = (budget - limit).coerceAtLeast(0))
     }
 
     private fun block(
@@ -474,6 +477,7 @@ class AppGuardService : AccessibilityService() {
         budgetSeconds: Int,
         usedSeconds: Int,
         paused: Boolean = false,
+        grantedSeconds: Int = 0,
     ) {
         Log.i(TAG, "blocking $pkg (used=${usedSeconds}s budget=${budgetSeconds}s)")
         recordLimitReached(pkg, budgetSeconds, usedSeconds, paused)
@@ -484,6 +488,7 @@ class AppGuardService : AccessibilityService() {
                 putExtra(BlockActivity.EXTRA_BUDGET_SECONDS, budgetSeconds)
                 putExtra(BlockActivity.EXTRA_USED_SECONDS, usedSeconds)
                 putExtra(BlockActivity.EXTRA_PAUSED, paused)
+                putExtra(BlockActivity.EXTRA_GRANTED_SECONDS, grantedSeconds)
             }
         startActivity(intent)
     }

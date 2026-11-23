@@ -60,12 +60,14 @@ class BlockActivity : ComponentActivity() {
     private var budgetSeconds by mutableIntStateOf(0)
     private var usedSeconds by mutableIntStateOf(0)
     private var pausedNow by mutableStateOf(false)
+    private var grantedSeconds by mutableIntStateOf(0)
 
     private fun readBlock(intent: Intent) {
         intent.getStringExtra(EXTRA_PACKAGE)?.let { blockedPackage = it }
         budgetSeconds = intent.getIntExtra(EXTRA_BUDGET_SECONDS, budgetSeconds)
         usedSeconds = intent.getIntExtra(EXTRA_USED_SECONDS, usedSeconds)
         pausedNow = intent.getBooleanExtra(EXTRA_PAUSED, pausedNow)
+        grantedSeconds = intent.getIntExtra(EXTRA_GRANTED_SECONDS, grantedSeconds)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -112,6 +114,7 @@ class BlockActivity : ComponentActivity() {
                         appLabel = labelFor(blockedPackage),
                         budgetMinutes = budgetSeconds / 60,
                         usedMinutes = wholeMinutes(usedSeconds),
+                        grantedSeconds = grantedSeconds,
                         paused = pausedNow,
                         // Asking for more time is the wrong question during a
                         // pause: a parent has already decided, so the screen
@@ -190,6 +193,7 @@ class BlockActivity : ComponentActivity() {
         const val EXTRA_PACKAGE = "package"
         const val EXTRA_BUDGET_SECONDS = "budget_seconds"
         const val EXTRA_USED_SECONDS = "used_seconds"
+        const val EXTRA_GRANTED_SECONDS = "granted_seconds"
         const val EXTRA_PAUSED = "paused"
     }
 }
@@ -199,6 +203,7 @@ private fun BlockScreen(
     appLabel: String,
     budgetMinutes: Int,
     usedMinutes: Int,
+    grantedSeconds: Int = 0,
     paused: Boolean,
     canAsk: Boolean,
     askState: String?,
@@ -223,6 +228,13 @@ private fun BlockScreen(
             text =
                 when {
                     paused -> "A parent has paused this app for now."
+                    budgetMinutes > 0 && grantedSeconds > 0 ->
+                        // A grant raises the effective budget, so a parent who set one
+                        // minute can see "59 minutes" here. Say where the rest came from
+                        // instead of letting the number contradict the portal.
+                        "The limit for today was ${minutesText(budgetMinutes)}, " +
+                            "including ${minutesText(wholeMinutes(grantedSeconds))} a parent " +
+                            "added, and you have used ${minutesText(usedMinutes)}."
                     budgetMinutes > 0 ->
                         "The limit for today was ${minutesText(budgetMinutes)}, " +
                             "and you have used ${minutesText(usedMinutes)}."
