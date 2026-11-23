@@ -54,6 +54,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   accuracy wider than the circle, and timestamps every answer.
 
 ### Changed
+
+- **The app list a parent limits apps from now unions two package queries.**
+  `getInstalledPackages` and `queryIntentActivities(MAIN/LAUNCHER)` are filtered
+  differently, so a package could be visible to one and not the other; both are asked
+  now, and an instrumented test asserts that every launchable package the app can
+  resolve is reported. On the Waydroid image both resolve the same 13 — which is every
+  launchable app it has — so this is a guard, not a fix for a measured shortfall. The
+  Phase A gate of ≥ 20 apps still needs a real handset.
 - **The phone's sync pass is readable one step at a time.** `performSync` was a single
   216-line function that carried a suppression for two code-quality rules. It is now an
   orchestrator over named steps — report what the phone can read, upload the app list,

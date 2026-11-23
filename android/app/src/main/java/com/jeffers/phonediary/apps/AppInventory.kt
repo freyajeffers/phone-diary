@@ -33,26 +33,46 @@ object AppInventory {
     fun collect(context: Context): List<Entry> {
         val pm = context.packageManager
 
+        // Two sources, because they are filtered differently: `getInstalledPackages` is
+        // subject to package visibility and returns whatever the manifest's `<queries>` was
+        // granted, while `queryIntentActivities` asks the launcher question directly. A
+        // package can appear in one and not the other, so the union is what a parent should
+        // be choosing from. On the Waydroid image both resolve the same 13 packages — every
+        // launchable app it has — so this is a correctness guard, not a fix for a measured
+        // shortfall.
         return runCatching {
-            pm
-                .getInstalledPackages(0)
-                .asSequence()
-                .filter { it.packageName != context.packageName }
-                .filter { pkg ->
-                    !isSystem(pkg.applicationInfo) || pm.getLaunchIntentForPackage(pkg.packageName) != null
-                }.mapNotNull { pkg ->
-                    val info = pkg.applicationInfo ?: return@mapNotNull null
+            val names = LinkedHashSet<String>()
+
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            pm.queryIntentActivities(launcher, 0).forEach { resolved ->
+                resolved.activityInfo?.packageName?.let { names.add(it) }
+            }
+
+            pm.getInstalledPackages(0).forEach { pkg ->
+                if (!isSystem(pkg.applicationInfo) || pm.getLaunchIntentForPackage(pkg.packageName) != null) {
+                    names.add(pkg.packageName)
+                }
+            }
+
+            names.remove(context.packageName)
+
+            names
+                .mapNotNull { name ->
+                    val info = runCatching { pm.getApplicationInfo(name, 0) }.getOrNull()
+                        ?: return@mapNotNull null
                     Entry(
-                        packageName = pkg.packageName,
+                        packageName = name,
                         label =
                             runCatching {
                                 pm.getApplicationLabel(info).toString()
-                            }.getOrDefault(pkg.packageName),
-                        versionName = pkg.versionName.orEmpty(),
+                            }.getOrDefault(name),
+                        versionName =
+                            runCatching { pm.getPackageInfo(name, 0).versionName }
+                                .getOrNull()
+                                .orEmpty(),
                         isSystem = isSystem(info),
                     )
                 }.sortedBy { it.packageName }
-                .toList()
         }.getOrDefault(emptyList())
     }
 

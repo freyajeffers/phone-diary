@@ -289,6 +289,31 @@ only apps the device can actually launch. A limit on an app with no icon is not 
 thing a parent can understand, and a full package list is a bigger disclosure than
 the feature needs.
 
+### Resolution and the count (measured)
+
+The `<queries>` block was added and the report went from 2 apps to 13. **13 is the whole
+list on this image, not a remaining shortfall:** `cmd package query-activities --brief -a
+MAIN -c LAUNCHER` returns 13 activities, `pm list packages -3` returns 4 user apps, and
+the instrumentation run prints `reported=13 launchable=12` — the twelfth being the one
+launcher package that is this app itself.
+
+Two corrections worth keeping, because both cost time:
+
+- An earlier reading of "39 launchable apps" counted the *rows* in
+  `query-activities --brief` output (each activity prints four lines: index, flags,
+  package, priority). The header line states the truth: `13 activities found`.
+- The Phase A gate ("≥ 20 apps reported") therefore cannot be met on Waydroid, which has
+  four user-installed apps. It needs a real handset; the Samsung endpoint was offline for
+  this run, so the gate stays open with this measurement behind it rather than being
+  declared passed.
+
+`AppInventory.collect` now unions `queryIntentActivities(MAIN/LAUNCHER)` with
+`getInstalledPackages`, because the two are filtered differently and a package can appear
+in one and not the other. On this image they resolve the same set, so the union is a
+correctness guard rather than a measured fix — and
+`AppInventoryVisibilityTest` asserts the invariant (every package the app can resolve as
+launchable must be reported) rather than a number that belongs to a handset.
+
 ---
 
 ## 22.13 Where embeddings run — decided
@@ -334,7 +359,7 @@ returned the "homework is due tomorrow" message first (cosine 0.577 vs 0.460).
 
 | Phase | Work | Gate |
 |---|---|---|
-| **A** | Inventory visibility fix; label-based app picker (done, unverified for count) | ≥ 20 apps reported on the test device; portal checkboxes render |
+| **A** | Inventory visibility fix; label-based app picker | **code done, count environment-limited** — all 13 launchable packages on Waydroid are reported (`reported=13 launchable=12` by instrumentation); ≥ 20 needs a real handset, offline for this run |
 | **B** | Search: generated tsvector, filters, fuzzy, semantic/hybrid via local embeddings, parser, highlighted results | **done** — 10k rows: 30.7 ms, GIN index scan; 22 search assertions incl. the semantic regression |
 | **C** | Retention settings, per-app blocks, ingest-side enforcement and discard counts | **done** (earlier work) — blocked events are counted as `blocked`, not rejected, and offload keeps history instead of deleting it |
 | **D** | Statistics, export with manifest hash, demo mode, theme | **done** — export hash verified against the served bytes (JSON and CSV), demo renders with no session and no writing form, theme cookie incl. OLED |
