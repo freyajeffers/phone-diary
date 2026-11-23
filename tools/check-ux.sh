@@ -67,6 +67,20 @@ fi
 rm -f "$UNITS_LOG"
 
 echo
+echo "== versions =="
+# /health reports the portal's package version, and the release process bumps the
+# Android versionName by hand. They drifted for an entire release: the deployed portal
+# said 0.2.1 while the product was 0.3.0, so "which build is this?" had no reliable
+# answer. Cheap to check, so it is checked.
+portal_version=$(python3 -c 'import json;print(json.load(open("portal/package.json"))["version"])' 2>/dev/null || echo "?")
+app_version=$(sed -n 's/.*versionName = "\([^"]*\)".*/\1/p' android/app/build.gradle.kts | head -1)
+if [ -n "$app_version" ] && [ "$portal_version" = "$app_version" ]; then
+  echo "  PASS portal $portal_version matches the app"
+else
+  echo "  FAIL portal ${portal_version:-?} vs app ${app_version:-?} — bump both at release"
+  fail=1
+fi
+
 echo "== pgTAP =="
 if ! npx supabase test db 2>&1 | tail -3; then fail=1; fi
 

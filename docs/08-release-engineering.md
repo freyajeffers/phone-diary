@@ -97,6 +97,12 @@ signature from another app as a failure, which is how a gate gets ignored.
 
 `versionCode` = `YYYYMMDDNN` (date + daily counter), strictly increasing, never reused. `versionName` = semantic `major.minor.patch`. A rollback is a *higher* versionCode built from a previous tag, never a lower one.
 
+A release bumps **two** files, and they must agree: `versionName` in
+`android/app/build.gradle.kts` and `version` in `portal/package.json` (which `/health`
+reports, and which is how anyone asks a running portal what it is). They drifted for a
+whole release — the deployed portal answered 0.2.1 while the product was 0.3.0 — so
+`tools/check-ux.sh` now compares them and fails the gate when they disagree.
+
 ### 20.6 Metadata and anti-features
 
 ```yaml
