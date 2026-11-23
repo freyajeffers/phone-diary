@@ -195,6 +195,16 @@ and a visible block screen rather than a silent one.
   found nothing.
 - Screen and unlock events never arrived: they are implicit broadcasts, refused to
   manifest receivers, then refused to non-exported ones.
+- The setup screen crashed on launch on any phone that had already synced a policy:
+  `retention_days` is written as an integer and was read as a string. A fresh install
+  worked, so the crash only hit the phone a parent was actually enrolling.
+
+### Documentation
+
+- `docs/ux-review-0.2.0.md` — an adversarial UX test in character as a 61-year-old
+  parent, with the pragmatism filter, six red findings, and five screenshots.
+- `docs/12-ux-remediation.md` — the remediation plan: three root causes, eight phases,
+  the decisions needed first, and the tests that fail if the behaviour returns.
 
 ### Security
 

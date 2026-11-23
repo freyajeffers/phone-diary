@@ -1,0 +1,324 @@
+# 12 — UX remediation plan (§23)
+
+Remediation for `docs/ux-review-0.2.0.md`. Written from the six RED findings outward,
+because five of them are the same failure wearing different clothes: **the product does
+not tell a parent what happened.**
+
+> Nothing here is implemented. Ordering is dependency-driven, not severity-driven: the
+> entry path (Phase 1) blocks every later phase from being testable by a real person.
+
+---
+
+## 23.1 The three root causes
+
+Everything in the review reduces to one of these. Fixing findings without fixing these
+will produce a product that passes the review and still cannot be used.
+
+**R1 — No entry point.** A family can only be created by `tools/dev-seed.sh`, and a
+pairing code only by `rpc_create_pairing_code_v1`, whose callers are one test and that
+script. The portal's copy ("create one from the app") and the app's copy ("pairing code
+from the parent") each point at the other. The product is unreachable by design, not by
+oversight.
+
+**R2 — Actions are silent.** Pairing changes a database row and no pixel. Publishing a
+limit changes `current_revision` and no pixel. Both are the moments that matter most,
+and both look like nothing happened — so a parent repeats them, producing duplicate
+devices (observed: a second device row from one re-tap).
+
+**R3 — Numbers are stated without their basis.** "20h 7m today" on a phone paired a
+minute ago is technically the platform's counter and socially a lie. "never synced ·
+last check-in 2 minutes ago" is two true columns and one false sentence. A diary's only
+asset is that its numbers mean what they say.
+
+**Design rule for this plan:** every phase ends with the product *saying something
+true and visible* at the moment a parent acts. That is the acceptance criterion, not
+the ticket being closed.
+
+---
+
+## 23.2 Decisions needed before Phase 1
+
+| # | Question | Recommendation | If unanswered |
+|---|---|---|---|
+| D1 | Where does a parent create a family — portal, or the child app? | **Portal.** The app is installed on the child's phone; a parent creating a family there means using the child's device, which is the wrong hands. | Portal gets a `/start` route; app copy changes to point at the portal's URL. |
+| D2 | Invites: email-based (Supabase auth invite) or code-based? | **Code**, reusing the pairing-code machinery. Email invites need deliverability, bounce handling, and a resend story for one parent inviting another. | Second parent joins by code typed on the portal. |
+| D3 | Does the pairing code bind to a *device row* created by the parent, or is it family-wide as it is now? | **Keep family-wide** (`p_family`, `p_ttl_seconds`). It already works, and device rows are created at pairing. Renaming a device afterwards is the fix, not pre-creating rows. | No schema change; Phase 2 adds naming. |
+| D4 | Is "usage since pairing" acceptable for the first day, or must it reconcile with the platform counter? | **Label it.** Show "since this phone was set up (2h)" for the first 24 hours, then "today". Reconciling with pre-install usage invents data the app cannot have. | The figure stays misleading on day one. |
+
+---
+
+## 23.3 Phase 1 — an entry point (R1)
+
+Closes: review #1, #7. Unblocks: everything.
+
+**Backend**
+
+- `rpc_create_family_v1(p_name text)` → family + owner membership + a first device
+  placeholder is **not** created (per D3). Returns `{family_id, name}`.
+- `rpc_join_family_v1(p_code text)` → membership with role `parent`, single-use code
+  from a new `family_invites` table, reusing the pairing code's shape exactly: 8
+  characters from the same ambiguity-free alphabet, `sha256(upper(code))` as the stored
+  hash, 15-minute expiry, `consumed_at` for single use.
+- Both validate with the existing error registry (`PT400/403/404/422`), and both are
+  idempotent to a second tap (a repeated create returns the existing family rather
+  than a second one).
+- pgTAP: `32_family_creation.sql` — create, duplicate create, join with valid/expired/
+  reused code, non-member cannot join.
+
+**Portal**
+
+- `GET /start` — two panels: "Start a family" (name field) and "I have an invite code".
+  This is what the no-family page becomes instead of an instruction to leave.
+- Entering a code issues a pairing code for the new family and shows it in the same
+  place (see Phase 2), so the whole first run is one screen.
+- Copy rule: no "reload", no "the app", no raw identifiers. Every sentence names the
+  thing the parent is holding.
+
+**Acceptance**
+
+1. A signed-in account with no family lands on `/start`, not on a dead end.
+2. Creating a family produces exactly one family and one owner membership, twice
+   tapped.
+3. The page ends by showing a pairing code and the sentence "Type this on your child's
+   phone."
+4. `PORTAL E2E` includes: new account → `/start` → create → code displayed.
+
+**Size:** L · **Files:** 1 migration, 1 test file, `portal/src/index.js`,
+`portal/src/views.js`, `portal/src/lib/queries.js`.
+
+---
+
+## 23.4 Phase 2 — enrollment that announces itself (R2)
+
+Closes: review #2 (done), #3, #4, #10, and the pairing half of #16.
+
+**Device (app)**
+
+- Persist enrollment before the UI transitions; if the write fails, say so instead of
+  showing an unchanged screen. `PD_ENROLLED device=<id> family=<id>` log line.
+- On success, replace the setup screen with a confirmation: the family name, the
+  device name, and "This phone is now reporting to <family>."
+- Ask for the phone's name as part of that confirmation (default: `Build.MODEL`), so
+  the portal never shows "Android phone".
+- Make the setup screen a single required action: short summary → "What will be
+  recorded" collapsible → consent tick → code field → Pair. Move the debug/release
+  and export material to a "Moving to a new phone" screen reachable from settings.
+- Fix the contradictory state: if this phone is enrolled, the setup screen must not
+  render at all.
+- Prevent duplicate devices: pairing with an already-enrolled device re-uses its row
+  (idempotency key = the app's install id), never creates a second.
+
+**Error mapping (app + backend)**
+
+| Backend | Currently | Should say |
+|---|---|---|
+| `PT404 NOT_FOUND` | `NOT_FOUND` | "That code isn't one we know — check the letters, or ask for a new one." |
+| `PT410 EXPIRED` | raw `EXPIRED` | "That code has expired. Codes last 15 minutes; ask for a new one." |
+| `PT409 CONFLICT_STATE` | raw | "This phone is already set up for another family." |
+| `PT400 VALIDATION_FAILED` | raw | "That wasn't a pairing code — it's 8 characters, like `ABCD-EFGH`." |
+| `PT413` | raw | "That was too long to be a code." |
+
+A single `SyncAction`-style mapper, tested with a table of every code in the registry
+so no backend string can reach a screen unmapped.
+
+**Acceptance**
+
+1. Pairing shows a different screen within one second, naming the family.
+2. Killing and relaunching after pairing lands on the paired state.
+3. Pairing twice with the same code creates one device, not two.
+4. Every error in the registry has a human sentence; a test fails if one is missing.
+
+**Size:** M · **Files:** `MainActivity.kt`, `data/ApiError.kt`, `data/DeviceStore.kt`,
+`notifications/EventStore.kt` (no), `supabase/migrations/*_pairing_idempotency.sql`,
+`supabase/tests/33_pairing_idempotency.sql`.
+
+---
+
+## 23.5 Phase 3 — numbers that state their basis (R3)
+
+Closes: review #5, #10; tightens #8.
+
+**Backend**
+
+- Pairing time is `devices.created_at` (the row is created at pairing); no new column
+  is needed, but the RPC exposes it as `paired_at` so the portal never has to know that.
+- `usage_basis` = `since_pairing` while `now() - created_at < 24h`, else `today`.
+
+> **Conflict to respect:** usage is seeded from the platform's counters on purpose —
+> the 0.2.0 changelog records why: measuring from when the guard first saw an app let a
+> child spend the morning's allowance afterwards. That fix is correct and stays. The
+> defect is the *label*, not the seed: the number may include time before this app
+> existed, and the page must say so. Do not "fix" this by counting only from pairing;
+> that reintroduces the allowance bug.
+
+- The usage figure is returned with its basis and window:
+  `{"seconds": 75420, "basis": "since_pairing", "window_start": "...", "timezone": "..."}`.
+  The portal renders the sentence; the number is never shown bare.
+- Contradictory pairs become impossible by construction: "last check-in" is rendered
+  from `devices.last_seen_at`, and "never synced" only when `devices.last_sync_seq = 0`
+  — one column each, one label each, never both sentences at once.
+- Timezone: the device's reported zone (`devices.timezone`) is the family's zone, and
+  every timestamp is rendered in it with the zone named once per page.
+
+**Portal**
+
+- Family card: "Android phone — set up 20 minutes ago · used 1h 12m since setup".
+- After 24h: "today" with the local day named ("today, 23 Nov, America/Los_Angeles").
+- No percentage, no bar, until the basis is "today".
+
+**Acceptance**
+
+1. A phone paired a minute ago shows minutes, not hours, and says "since set up".
+2. A phone that has never synced shows exactly one of the two labels, and never both.
+3. pgTAP covers the boundary: 23h59m → `since_pairing`, 24h01m → `today`.
+
+**Size:** M · **Files:** `rpc_device_stats_v1` (new version),
+`portal/src/views.js`, `portal/src/lib/format.js`, `supabase/tests/34_usage_basis.sql`.
+
+---
+
+## 23.6 Phase 4 — confirmation at the moment of action (R2)
+
+Closes: review #6; supports #11.
+
+**Portal**
+
+- Publishing returns to the device page with a `notice ok`: "Saved. Her limit starts
+  the next time the phone checks in — usually within 15 minutes." Plus the server time
+  the revision was signed.
+- The device page shows the live state in one sentence: "Limits in force since 14:32
+  today · revision 3 · phone confirmed at 14:37."
+- A revision that the phone has *not* acknowledged is labelled: "Waiting for the phone
+  to confirm (sent 12 minutes ago)." Today that distinction exists in the data
+  (`policy_acknowledgements`) and is invisible in the UI.
+- Double-submit protection: Publish disables on submit and the form carries an
+  idempotency token, so an impatient second click does not create revision N+1.
+
+**Acceptance**
+
+1. Publishing changes the page to a sentence naming the pending confirmation.
+2. An unacknowledged revision is visibly different from an acknowledged one.
+3. Two rapid publishes produce one revision.
+
+**Size:** S/M · **Files:** `portal/src/index.js`, `portal/src/views.js`,
+`portal/src/lib/queries.js`, `portal/test/e2e.sh`.
+
+---
+
+## 23.7 Phase 5 — separate the parent's screen from the engineer's (YELLOW)
+
+Closes: review #8, #9, #11, #12.
+
+- **Device page** opens with: what happened today, the current limits, the last
+  location. Hardware (SDK, ABI, density, security patch) moves behind "Phone details".
+- **Policy page** keeps: app list with tick + minutes, publish. Moves to `/advanced`:
+  capture intervals, collection requirements, pause scope.
+- **App list**: search box, "system apps" collapsed by default, and — when the app a
+  parent wants is absent — an explicit line: "Not on this phone. Limits only apply to
+  apps the phone reports."
+- **One way to set a limit.** The manual `com.example.app` rows are removed from the
+  default path and kept only inside the advanced editor, because they are the only way
+  to pre-limit an app installed later.
+- **Destructive controls** ("Start over", "Export backup") move to a separate section
+  with a consequence sentence, a typed confirmation, and no adjacency to ordinary
+  controls. Export already clears the phone — that must be stated *before* the button,
+  not in a paragraph below it.
+
+**Acceptance:** a first-time parent can set one limit without scrolling past any
+interval field; RESET is not reachable in one click from the device page.
+
+**Size:** M · **Files:** `portal/src/views.js`, `portal/src/index.js`.
+
+---
+
+## 23.8 Phase 6 — the styling that is silently dropped (RED, latent)
+
+Closes: review #13.
+
+CSP blocks inline `style=` on every page (4 violations). The layout survives because
+`portal.css` carries the important parts, but every new inline style is dead and
+invisible.
+
+- Move the remaining inline styles into `portal.css` classes.
+- Add an E2E assertion: no CSP violation on any page (listen to `console` via CDP or
+  assert `document.styleSheets.length` and a computed style on a known element).
+- Lint guard: fail the build if `<[^>]+style="` appears in a template.
+
+**Size:** S · **Files:** `portal/src/views.js`, `portal/public/portal.css`,
+`portal/test/e2e.sh`.
+
+---
+
+## 23.9 Phase 7 — accessibility, the persona's actual constraint
+
+Not in the review as a ticket because it is not one finding; it is the audience.
+
+- Minimum 16 px body text, 18 px for the disclosure paragraphs; contrast ≥ 4.5:1
+  measured, not eyeballed.
+- Touch targets ≥ 48 dp; the consent checkbox gets a label that is itself tappable.
+- Focus order follows the visual order on both pages; visible focus ring.
+- Every input has a persistent label (the pairing field currently has only a
+  placeholder, which disappears the moment she types).
+- Screen-reader pass on the setup screen and the policy editor with TalkBack; the app
+  is the child's phone, and a child using a screen reader must be able to read what is
+  recorded.
+- Disabled "Pair this phone" explains why: "Tick the box above first."
+
+**Acceptance:** an automated check (axe-core via CDP on the portal) reports zero
+serious violations, and TalkBack reads the setup screen in a sensible order.
+
+**Size:** M · **Files:** `portal/public/portal.css`, `portal/src/views.js`,
+`android/.../MainActivity.kt`.
+
+---
+
+## 23.10 Phase 8 — regression suite for the persona's path
+
+The review would pass again next week without this.
+
+- `portal/test/ux.sh`: scripted first-run — new account → `/start` → create family →
+  pairing code displayed → (mocked) device pairs → limit set → confirmation visible.
+- A "persona checklist" in `docs/ux-review-0.2.0.md` marked pass/fail per release,
+  with the seven verdict lines as assertions where possible.
+- On the device: an instrumented test that launches `MainActivity` with prefs written
+  as Int **and** as String (the crash in `14741c0` is already covered by a unit test,
+  but the *screen* rendering is not).
+
+**Size:** S/M.
+
+---
+
+## 23.11 Not doing (and why)
+
+| Item | Class | Why not |
+|---|---|---|
+| Passkey explanation rewritten for laypeople | WHITE | Two other sign-in methods work; the jargon never blocks. One sentence of help is enough, and it belongs in Phase 7's accessibility pass, not its own work. |
+| "Works like a paper notebook" expectations | WHITE | Not a product defect. |
+| Per-app graphs on the family page | GREEN-adjacent | The basis problem (Phase 3) must be solved first; a chart of a wrong number is worse than the number. |
+| Email invites | Deferred | Code invites (D2) deliver the same outcome with far less machinery. |
+| Rewriting the disclosure text shorter | Deferred | It is long because transparency is the product's promise. Phase 7 makes it *readable* (size, contrast, spacing, collapsible sections) rather than shorter. |
+
+---
+
+## 23.12 Dependencies and order
+
+```
+Phase 1 (entry)  ──► Phase 2 (enrollment) ──► Phase 3 (numbers)
+        │                    │                      │
+        └──────────► Phase 4 (confirmations) ◄──────┘
+                             │
+                  Phase 5 (screen split) ──► Phase 7 (accessibility)
+                             │
+                  Phase 6 (CSP)  ──► Phase 8 (regression)
+```
+
+Phases 1–4 are the review's RED findings and must land before any feature work: a
+product nobody can start is not improved by search filters.
+
+## 23.13 Definition of done for this plan
+
+- A new parent, with only a phone number from her sister and her daughter's handset in
+  front of her, can go from `/start` to a live limit without leaving the product, and
+  at every step the screen tells her something true about what just happened.
+- The seven RED findings each have a test that fails if the behaviour returns.
+- `docs/ux-review-0.2.0.md` re-run in character produces no RED findings.
