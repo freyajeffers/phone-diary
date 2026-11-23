@@ -209,6 +209,15 @@ policy label that read "never synced" beside a fresh check-in is now "no limits 
 
 Closes: review #6; supports #11.
 
+**Status: implemented.** The redirect already carried `?ok=published`; the page ignored
+it, which is why publishing looked like nothing happening. Now:
+"Saved — revision 20. The limit starts the next time this phone checks in, usually
+within 15 minutes", plus a standing line of what is actually in force — "Waiting for the
+phone to confirm revision 20 (sent just now)" until an acknowledgement for that revision
+exists, then "In force: revision N, confirmed by the phone …". Publishing a body
+identical to the latest revision returns `?ok=unchanged` and creates no revision, so an
+impatient second click no longer manufactures one.
+
 **Portal**
 
 - Publishing returns to the device page with a `notice ok`: "Saved. Her limit starts

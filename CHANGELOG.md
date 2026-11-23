@@ -22,6 +22,10 @@ it contained everything below.
 - **Search across the diary** — prefix matching, filters (`in:`, `type:`, `channel:`,
   `has:text`, negation, `today`/`yesterday`/`last week`), trigram fuzzy matching, and
   semantic/hybrid ranking from local embeddings.
+- **Publishing tells you what happened.** Saving a policy now confirms the revision
+  number and says the phone will pick it up on its next check-in; the policy page also
+  shows whether the phone has confirmed that revision yet. Publishing an identical
+  policy no longer creates a new revision.
 - **Usage figures say what they measure.** "Today" now means the local day, and a phone
   set up less than a day ago reports "since this phone was set up" instead — with an
   explicit note when the reported time is longer than the phone has existed, which is

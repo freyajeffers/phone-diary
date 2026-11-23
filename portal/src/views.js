@@ -734,6 +734,7 @@ export function policyPage({
   installedApps = [],
   error = "",
   flash = "",
+  ack = null,
 }) {
   const body =
     revision?.body ?? {
@@ -859,11 +860,23 @@ export function policyPage({
 
   const json = JSON.stringify(body, null, 2);
 
+  // What is actually in force, as opposed to what was published. The two differ until
+  // the phone checks in, and that gap is invisible in the data unless the page says it.
+  const current = Number(policy?.current_revision ?? revision?.revision ?? 0);
+  let state;
+  if (current === 0) {
+    state = `<p class="meta">No limits have been set for this phone yet.</p>`;
+  } else if (ack && Number(ack.revision) >= current) {
+    state = `<p class="meta">In force: revision ${current}, confirmed by the phone ${escapeHtml(relativeTime(ack.acknowledged_at))}.</p>`;
+  } else {
+    const sent = revision?.published_at ? ` (sent ${escapeHtml(relativeTime(revision.published_at))})` : "";
+    state = `<p class="meta"><span class="pill warn">waiting</span> Waiting for the phone to confirm revision ${current}${sent}. It applies the limits on its next check-in.</p>`;
+  }
+
   return `
 <h1>Policy · ${escapeHtml(device.nickname)}</h1>
-<p class="lede">Publishing signs the policy on the server and sends it to the device on its next check-in.
-Current revision: ${policy?.current_revision ?? 0}.</p>
-${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
+${state}
+${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
 
 <form method="post" action="/f/${family.id}/devices/${device.id}/policy">

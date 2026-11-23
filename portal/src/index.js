@@ -153,6 +153,20 @@ app.use("*", async (c, next) => {
   await next();
 });
 
+/**
+ * JSON with object keys sorted, so two structurally equal policies compare equal
+ * regardless of the order the editor happened to build them in.
+ *
+ * @param {any} value
+ * @returns {string}
+ */
+function stableStringify(value) {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(stableStringify).join(",")}]`;
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(",")}}`;
+}
+
 /** Loads and refreshes the session, or returns null. */
 async function loadSession(c) {
   let session = readSessionCookie(c.req.raw);
@@ -1198,11 +1212,23 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
     return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
-  const [policy, revision, installedApps] = await Promise.all([
+  const [policy, revision, installedApps, ack] = await Promise.all([
     getPolicy(client, device.id),
     latestRevision(client, device.id),
     deviceApps(client, device.id),
+    latestAcknowledgement(client, device.id),
   ]);
+
+  // The redirect used to carry ?ok=published and the page ignored it, so a parent
+  // published a limit and saw exactly the screen they had been looking at.
+  const ok = c.req.query("ok");
+  const published = policy?.current_revision ?? revision?.revision ?? 0;
+  const flash =
+    ok === "published" && published > 0
+      ? `Saved — revision ${published}. The limit starts the next time this phone checks in, usually within 15 minutes.`
+      : ok === "unchanged"
+        ? "Nothing changed, so no new revision was published."
+        : "";
 
   return html(
     c,
@@ -1210,7 +1236,9 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
       title: `Policy · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
-      body: policyPage({ device, policy, revision, family, email: session.email, csrf, installedApps }),
+      body: policyPage({
+        device, policy, revision, family, email: session.email, csrf, installedApps, ack, flash,
+      }),
     }),
   );
 });
@@ -1404,7 +1432,15 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
     });
   }
 
-  // 2. Publish the signed revision. The RPC revalidates and refuses a stale
+  // 2. An unchanged body is not a new revision. Without this an impatient second click
+  //    publishes revision N+1 with identical content, and the phone re-applies limits it
+  //    already has — which reads to a parent as "it did something" when nothing changed.
+  const latest = await latestRevision(client, deviceId);
+  if (latest?.body && stableStringify(latest.body) === stableStringify(parsed)) {
+    return c.redirect(`/f/${family.id}/devices/${deviceId}/policy?ok=unchanged`, 303);
+  }
+
+  // 3. Publish the signed revision. The RPC revalidates and refuses a stale
   //    expected_revision, so a concurrent edit cannot be silently overwritten.
   const policy = await getPolicy(client, deviceId);
   const expected = policy?.current_revision ?? 0;

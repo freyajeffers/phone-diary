@@ -126,6 +126,20 @@ SIG=$("${PSQL[@]}" "select length(signature) from public.policy_revisions where 
 HASH=$("${PSQL[@]}" "select body_sha256 from public.policy_revisions where device_id='$DEVICE' and revision=$REV;")
 [ -n "$HASH" ] && pass "body_sha256 recorded" || bad "no hash recorded"
 
+echo "== an impatient second click is not a second revision =="
+CODE=$(curl -s -D /tmp/pd-hdr -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body=$NEW_BODY" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+check "repeat publish redirects" "$CODE" "303"
+grep -qi "ok=unchanged" /tmp/pd-hdr && pass "an identical policy is reported unchanged" || bad "identical publish created a revision"
+REV2=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+check "revision did not advance" "$REV2" "$REV"
+
+echo "== the page says what just happened, and what is in force =="
+PAGE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy?ok=published")
+grep -q "Saved — revision $REV" <<<"$PAGE" && pass "publishing confirms with the revision number" || bad "no confirmation sentence"
+grep -q "Waiting for the phone to confirm" <<<"$PAGE" && pass "an unconfirmed revision is labelled waiting" || bad "in-force state missing"
+
 echo "== invalid policy is rejected =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
   --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body={broken json" \
