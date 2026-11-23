@@ -16,7 +16,14 @@ set -uo pipefail
 # were broken. Serialise instead of guessing.
 if command -v flock >/dev/null 2>&1; then
   exec 9>"${TMPDIR:-/tmp}/phone-diary-device-tests.lock"
-  flock 9
+  # Bounded: a leaked holder (historically the portal itself, via an inherited fd) used to
+  # block every later gate with no output at all. Waiting is fine; waiting silently is not.
+  if ! flock -w 120 9; then
+    echo "error: another device test has held the lock for 2 minutes." >&2
+    echo "  holders: $(for f in /proc/[0-9]*/fd/*; do [ "$(readlink "$f" 2>/dev/null)" = "${TMPDIR:-/tmp}/phone-diary-device-tests.lock" ] && echo "${f#/proc/}"; done 2>/dev/null | cut -d/ -f1 | sort -u | tr '\n' ' ')" >&2
+    echo "  kill the stale holder, or wait for it to finish." >&2
+    exit 1
+  fi
 fi
 cd "$(dirname "$0")/.."
 
@@ -29,7 +36,24 @@ cd "$(dirname "$0")/.."
 BASE=${BASE:-http://127.0.0.1:8091}
 fail=0
 
+# Nothing listening is not a failure: this script can start the build in this tree, and
+# refusing here meant a clean checkout could not run its own gate — it printed the very
+# command it was able to run itself. A portal that *is* listening still gets its target
+# checked below, so one pointed at a hosted project is refused rather than replaced.
+port=$(sed -E 's|.*:([0-9]+).*|\1|' <<<"$BASE")
 health=$(curl -s "$BASE/health" 2>/dev/null || true)
+if [ -z "$health" ]; then
+  echo "note: nothing on $BASE — starting the portal from this tree"
+  # 9>&- matters: without it the long-lived server inherits the flock descriptor, so the
+  # lock stays held after this script exits and every later gate blocks with no output.
+  ( cd portal && PORT="$port" setsid ./run.sh </dev/null >/tmp/check-ux-portal.log 2>&1 9>&- & )
+  for _ in $(seq 1 60); do
+    sleep 0.5
+    health=$(curl -s "$BASE/health" 2>/dev/null || true)
+    [ -n "$health" ] && break
+  done
+fi
+
 target=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("target","unknown"))' <<<"$health" 2>/dev/null || echo unknown)
 if [ "$target" != "127.0.0.1" ] && [ "$target" != "localhost" ]; then
   echo "error: $BASE reports target '$target'; start a local portal and pass BASE." >&2
@@ -42,7 +66,6 @@ fi
 # that is how "portal e2e FAIL" was reported against fixes that were already committed,
 # and why a green run could mean nothing. /health reports the commit the process started
 # from, so compare it, restart onto HEAD, and refuse to test anything else.
-port=$(sed -E 's|.*:([0-9]+).*|\1|' <<<"$BASE")
 head_commit=$(git rev-parse --short=12 HEAD)
 health_commit=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("commit",""))' <<<"$health" 2>/dev/null || echo "")
 
@@ -51,7 +74,9 @@ if [ "$health_commit" != "$head_commit" ]; then
   # Detached from every standard stream: a backgrounded server that inherits the
   # caller's stdout keeps a pipe open, so `check-ux.sh | tail` never returns even
   # though every gate inside has long finished.
-  ( cd portal && PORT="$port" setsid ./run.sh </dev/null >/tmp/check-ux-portal.log 2>&1 & )
+  # 9>&- matters: without it the long-lived server inherits the flock descriptor, so the
+  # lock stays held after this script exits and every later gate blocks with no output.
+  ( cd portal && PORT="$port" setsid ./run.sh </dev/null >/tmp/check-ux-portal.log 2>&1 9>&- & )
   for _ in $(seq 1 40); do
     sleep 0.5
     health_commit=$(curl -s "$BASE/health" 2>/dev/null |
@@ -103,7 +128,10 @@ if ! npx supabase test db 2>&1 | tail -3; then fail=1; fi
 run_gate() {
   local name="$1" marker="$2" script="$3" log rc
   log=$(mktemp)
-  if BASE="$BASE" bash "$script" >"$log" 2>&1; then rc=0; else rc=$?; fi
+  # A wedged adb (a frozen Waydroid container) or a portal that never answers turns an
+  # unbounded gate into a hang: one run sat for eighteen minutes with no output, holding
+  # the flock, so the next gate waited too. Bounded, it fails with the log tail.
+  if BASE="$BASE" timeout "${GATE_TIMEOUT:-300}" bash "$script" >"$log" 2>&1; then rc=0; else rc=$?; fi
   if [ "$rc" -eq 0 ] && grep -q "$marker" "$log"; then
     echo "  PASS  $name"
   else
