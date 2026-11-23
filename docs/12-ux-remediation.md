@@ -412,6 +412,21 @@ step on the device rather than a unit test.
   as Int **and** as String (the crash in `14741c0` is already covered by a unit test,
   but the *screen* rendering is not).
 
+**Device check performed 2026-11-23** on the Waydroid handset, which is the closest
+thing to a child's phone this host has:
+
+1. A fresh family ("Winslow Household") was created the way the portal now does it, and a
+   pairing code issued; the code was typed into the setup screen.
+2. The phone replaced its setup screen with **"This phone is set up — Recording to Winslow
+   Household"**, and it survived a force-stop and relaunch. Nothing crashed.
+3. Renaming reached the portal (`devices.nickname`), and re-pairing left **one** device
+   row, not a ghost of the old household.
+
+Looking at the resulting screen produced one more finding: the debug/release section
+("debug and release build", "divergent device") was the bulk of a parent-facing page.
+It is now collapsed behind "Moving to another build, or exporting a backup" on a paired
+phone, and stays open during onboarding, where restoring is how a phone moves.
+
 **Size:** S/M.
 
 ---

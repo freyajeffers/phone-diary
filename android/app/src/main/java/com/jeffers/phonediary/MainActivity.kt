@@ -359,6 +359,19 @@ private fun BackupSection() {
         }
     }
 
+    // On a phone that is already reporting, this block is not a task — it is an
+    // engineer's note, and it was the bulk of the screen. A parent holding their
+    // child's phone read "debug and release build" and "divergent device" and had to
+    // decide whether they were meant to do something about it. Collapsed by default
+    // here; open during onboarding, where restoring is how a phone moves.
+    var showBuildTools by remember { mutableStateOf(!paired) }
+    if (!showBuildTools) {
+        TextButton(onClick = { showBuildTools = true }) {
+            Text("Moving to another build, or exporting a backup")
+        }
+        return
+    }
+
     Spacer(Modifier.height(8.dp))
     Text("Moving to another build", style = MaterialTheme.typography.titleMedium)
     Text(
