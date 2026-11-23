@@ -470,6 +470,35 @@ done
 CSP=$(curl -s -D - -o /dev/null -b "$JAR" "$BASE/f/$FAMILY" | tr -d '\r' | sed -n 's/^[Cc]ontent-[Ss]ecurity-[Pp]olicy: //p')
 [[ "$CSP" == *"style-src 'self'"* ]] && pass "the CSP still forbids inline styles" || bad "style-src is not 'self': $CSP"
 
+echo "== the tick-list is inside the publish form, and its fields work =="
+# A checkbox outside the form submits nothing, so ticking an app and publishing replied
+# "Nothing changed" however many times a parent tried. Every publish above used the
+# raw_body editor, so the form a real parent uses was never exercised.
+PAGE_HTML=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+FORM_HAS_PICKS=$(printf '%s' "$PAGE_HTML" | python3 -c '
+import re, sys
+html = sys.stdin.read()
+forms = re.findall(r"<form\b[^>]*method=\"post\"[^>]*>(.*?)</form>", html, re.S | re.I)
+print("yes" if any("name=\"pick_" in f for f in forms) else "no")
+')
+check "app checkboxes are inside the publish form" "$FORM_HAS_PICKS" "yes"
+
+REV_BEFORE_TICK=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+# The minutes vary with the revision, because publishing the same value twice is
+# correctly reported as unchanged — comparing against a fixed number makes this check
+# pass on a fresh database and fail on the second run.
+MINUTES=$((45 + (REV_BEFORE_TICK % 10) * 5))
+EXPECTED_SECONDS=$((MINUTES * 60))
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=editor" --data-urlencode "section=limits" \
+  --data-urlencode "pick_com_instagram_android=on" --data-urlencode "minutes_com_instagram_android=$MINUTES" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+check "publishing a ticked app redirects" "$CODE" "303"
+REV_AFTER_TICK=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+check "the ticked app published a revision" "$REV_AFTER_TICK" "$((REV_BEFORE_TICK + 1))"
+TICKED=$("${PSQL[@]}" "select coalesce(body->'rules'->'apps'->0->>'daily_budget_seconds','none') from public.policy_revisions where device_id='$DEVICE' and revision=$REV_AFTER_TICK;" | tr -d ' ')
+check "the limit reached the signed body" "$TICKED" "$EXPECTED_SECONDS"
+
 echo "== sign out =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" "$BASE/sign-out")
 check "sign-out redirects" "$CODE" "303"

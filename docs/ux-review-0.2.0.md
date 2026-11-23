@@ -160,6 +160,13 @@ check with its reason. `tools/check-ux.sh` runs the automated column.
 | 7 | CSP drops every inline style | `e2e.sh`: no `style=` in templates or four served pages; Lighthouse reports zero console errors | yes |
 | 8 | Tiny unlabelled controls | Lighthouse accessibility = 100 on sign-in, family, device and policy pages (target-size, heading-order, names) | yes |
 
+**#6a — found after the review, by re-running it in character:** the limits editor rendered
+its app rows *beside* the publish form rather than inside it, so every checkbox had
+`form === null`: ticking an app and pressing "Publish these limits" submitted no limits and
+the server answered "Nothing changed". Every automated publish used the `raw_body` editor,
+so the form a parent actually uses had never been exercised. Fixed, and `e2e.sh` now asserts
+both that the checkboxes are inside a POST form and that a tick reaches the signed body.
+
 **#3 is manual, and why:** Robolectric's native runtime does not work on aarch64 and the
 screen is Compose, so it needs a device. Done on Waydroid for this release; repeat as part
 of any release that touches enrollment: pair with a code from the portal, force-stop,

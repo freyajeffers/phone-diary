@@ -927,7 +927,9 @@ export function policyPage({
     <tbody>${rows}</tbody>
   </table>`;
 
-  const appSection = present.length
+  // The search form and the tables are separate: a GET form may not be nested inside
+  // the POST form below. Only the tables move into it.
+  const appSearch = present.length
     ? `<form method="get" action="/f/${family.id}/devices/${device.id}/policy" class="row">
   <label for="q">Find an app</label>
   <input id="q" name="q" value="${escapeHtml(q)}" placeholder="name or package" autocomplete="off">
@@ -935,14 +937,21 @@ export function policyPage({
   ${needle ? `<a href="/f/${family.id}/devices/${device.id}/policy">Clear</a>` : ""}
 </form>
 ${needle && found.length === 0 ? `<div class="notice warn">Nothing on this phone matches “${escapeHtml(q)}”.</div>` : ""}
-${ordinary.length ? table(ordinary.map(row).join("")) : ""}
-${system.length ? `<details><summary class="meta">System apps (${system.length})</summary>${table(system.map(row).join(""))}</details>` : ""}
 ${offPhone.length ? `<div class="notice warn">Already limited, but this phone has not reported them: ${offPhone
         .map((a) => `<strong>${escapeHtml(a.package)}</strong>`)
         .join(", ")}. Those limits are kept.</div>` : ""}`
     : `<h2>Apps on this phone</h2>
   <p class="meta">This phone has not reported its app list yet. It arrives with the next
   sync, and the list below fills in by itself.</p>`;
+
+  // These rows must be inside the publish form. They were rendered beside it, so their
+  // checkboxes had `form === null`: ticking an app and pressing "Publish these limits"
+  // submitted no limits at all, and the server answered "Nothing changed" no matter how
+  // many times a parent tried. An e2e that posts the fields directly cannot see this.
+  const appTables = present.length
+    ? `${ordinary.length ? table(ordinary.map(row).join("")) : ""}
+${system.length ? `<details><summary class="meta">System apps (${system.length})</summary>${table(system.map(row).join(""))}</details>` : ""}`
+    : "";
 
   return `
 <h1>Limits · ${escapeHtml(device.nickname)}</h1>
@@ -951,13 +960,14 @@ ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
 <p class="lede">Tick an app and give it minutes a day. 0 closes it for the day.</p>
 
-${appSection}
+${appSearch}
 
 <form method="post" action="/f/${family.id}/devices/${device.id}/policy" class="stack">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="mode" value="editor">
   <input type="hidden" name="section" value="limits">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
+  ${appTables}
   <div class="row">
     <button type="submit">Publish these limits</button>
     <a href="/f/${family.id}/devices/${device.id}/policy/advanced">Advanced settings</a>

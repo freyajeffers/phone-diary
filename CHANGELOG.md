@@ -186,6 +186,14 @@ and a visible block screen rather than a silent one.
   searchable diary, policy editor with the phone's own app list as checkboxes,
   statistics, export with SHA-256 manifests (JSON and CSV), demo mode, and themes.
 
+### Fixed (found by re-running the UX review)
+
+- **The limits editor published nothing.** The app rows were rendered beside the publish
+  form instead of inside it, so their checkboxes belonged to no form: ticking an app and
+  pressing "Publish these limits" submitted an empty limit set, and the portal answered
+  "Nothing changed" however many times a parent tried. Limits set through the tick list
+  had never been exercised because every automated publish used the JSON editor path.
+
 ### Changed
 
 - **Limits have their own page.** Apps, minutes, and publish are one screen; capture
