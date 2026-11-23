@@ -2,11 +2,17 @@ package com.jeffers.phonediary.location
 
 import android.Manifest
 import android.content.Context
+import android.location.LocationListener
+import android.os.Bundle
+import android.os.Looper
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
 import android.util.Log
 import kotlin.math.round
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -113,11 +119,35 @@ class LocationCollector(private val context: Context) {
 
         Log.i(TAG, "sampling providers=${candidateProviders} policy=$providers")
 
-        val best = candidateProviders
+        val lastKnown = candidateProviders
             .mapNotNull { provider ->
-                runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+                // Not `runCatching{}.getOrNull()`: swallowing the reason makes a refused
+                // read indistinguishable from a phone that genuinely has no position, and
+                // the parent sees the same hole either way. Log why, then keep going —
+                // one unreadable provider must not cost the sample.
+                try {
+                    manager.getLastKnownLocation(provider)
+                } catch (error: SecurityException) {
+                    Log.w(TAG, "reading $provider denied: ${error.message}")
+                    null
+                } catch (error: RuntimeException) {
+                    Log.w(TAG, "reading $provider failed: ${error.message}")
+                    null
+                }
             }
             .maxByOrNull { it.time }
+
+        // A last-known fix can be hours old, which for this product is worse than no
+        // fix: the parent is shown where the child *was* and reads it as where she is.
+        // Ask for one fresh position, bounded, and prefer it; fall back to the cached
+        // one rather than returning nothing. Blocking here is fine — this runs inside
+        // the sync worker, never on a UI thread.
+        val fresh = if (lastKnown == null || nowMillis() - lastKnown.time > STALE_AFTER_MS) {
+            requestOneFix(manager, candidateProviders)
+        } else {
+            null
+        }
+        val best = fresh ?: lastKnown
 
         if (best == null) {
             Log.i(TAG, "no last known location from any provider")
@@ -137,8 +167,67 @@ class LocationCollector(private val context: Context) {
         )
     }
 
+    /**
+     * One position from the first provider that answers, or null after the timeout.
+     *
+     * `getLastKnownLocation` also returns null for a test provider even when the
+     * platform holds a fix for it, so a device test could place one and see nothing.
+     * Requesting an update is the path that works for both a real and a mocked
+     * provider, and it is the fresher answer for a real phone too.
+     */
+    private fun requestOneFix(manager: LocationManager, providers: List<String>): Location? {
+        for (provider in providers) {
+            if (provider !in manager.allProviders) continue
+            val latch = CountDownLatch(1)
+            val received = AtomicReference<Location?>(null)
+            val listener = object : LocationListener {
+                override fun onLocationChanged(location: Location) {
+                    received.set(location)
+                    latch.countDown()
+                }
+
+                @Deprecated("Required by LocationListener")
+                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
+
+                override fun onProviderEnabled(provider: String) = Unit
+
+                override fun onProviderDisabled(provider: String) = Unit
+            }
+
+            val requested = runCatching {
+                manager.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper())
+            }
+            if (requested.isFailure) {
+                Log.w(TAG, "update from $provider refused: ${requested.exceptionOrNull()?.message}")
+                continue
+            }
+
+            try {
+                latch.await(FIX_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+            } finally {
+                runCatching { manager.removeUpdates(listener) }
+            }
+
+            received.get()?.let {
+                Log.i(TAG, "fresh fix from $provider age=${(nowMillis() - it.time) / 1000}s")
+                return it
+            }
+        }
+        return null
+    }
+
     companion object {
         private const val TAG = "PD_LOCATION"
+
+        /** Beyond this, a cached fix is a memory, not a position. */
+        private const val STALE_AFTER_MS = 120_000L
+
+        /** Long enough for a first fix indoors, short enough not to hold the sync open. */
+        private const val FIX_TIMEOUT_MS = 12_000L
+
+        private fun nowMillis(): Long = System.currentTimeMillis()
 
         /**
          * The exact payload the server receives for a sample.

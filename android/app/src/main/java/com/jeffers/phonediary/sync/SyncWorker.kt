@@ -214,6 +214,9 @@ class SyncWorker(
             // keeps the queue, so a network blip cannot lose the diary.
             val accepted = result["events"]?.jsonObject?.get("accepted")
                 ?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+            if (pendingEvents.isNotEmpty()) {
+                android.util.Log.i("PD_SYNC", "accepted $accepted of ${pendingEvents.size} events")
+            }
             if (pendingEvents.isNotEmpty() && accepted == pendingEvents.size) {
                 events.removeFirst(accepted)
             }
@@ -267,6 +270,10 @@ class SyncWorker(
             }
         } catch (e: Exception) {
             lastResult = "unexpected: ${e.message}"
+            // A silent retry is indistinguishable from a healthy phone: the queue stays
+            // full, nothing is uploaded, and the only symptom is a diary with gaps. Log
+            // the reason so "it stopped working" has an answer.
+            android.util.Log.w("PD_SYNC", "sync failed: ${e.message}", e)
             Result.retry()
         }
     }
