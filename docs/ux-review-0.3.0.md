@@ -52,6 +52,12 @@ lesson of this re-run: fixing a lie about *provenance* left a lie about *arithme
   controls now read Light, Dark, Black, Auto, with the glyphs kept as decoration and the
   group still announced as "Colour theme"; `portal/test/e2e.sh` fails if a bare glyph
   returns.
+- ~~"How long has she been on that TikTok thing" is still two levels down.~~ **Resolved:**
+  the family card now carries `Most used since set-up: Chrome 1h 30m · Instagram 45m`,
+  on the same day the figure above it is about, with the collector and platform plumbing
+  excluded (one phone's top three were the diary itself, Settings, and
+  PermissionController). **Not** resolved: "is she home" — there is no home point to be
+  away from, and inventing one is a decision, not a fix.
 - **Not tested in this pass:** the two-parent join over a real second adult (covered by
   `portal/test/first-run.sh`), the hosted deployment (behind Cloudflare Access), and a
   physical phone rather than Waydroid.

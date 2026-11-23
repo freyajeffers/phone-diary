@@ -60,6 +60,7 @@ import { buildManifest, exportFileName, toCsv, toJson } from "./lib/export.js";
 import { DEMO } from "./views.js";
 import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
 import { todayInLocalZone } from "./lib/format.js";
+import { topApps } from "./lib/usage.js";
 import {
   CSS,
   devicePage,
@@ -712,8 +713,26 @@ app.get("/f/:familyId", async (c) => {
   // page print a figure it cannot justify — the defect this replaced.
   /** @type {Record<string, any>} */
   const usage = {};
+  /** @type {Record<string, Array<{package: string, label: string, seconds: number}>>} */
+  const topByDevice = {};
   for (const device of devices) {
-    usage[device.id] = await deviceUsage(client, device.id);
+    const forDevice = await deviceUsage(client, device.id);
+    usage[device.id] = forDevice;
+
+    // Asked for the same day the headline figure is about, so the two lines cannot
+    // disagree; summed buckets here would be the defect that figure replaced.
+    let labels = {};
+    try {
+      labels = Object.fromEntries(
+        (await deviceApps(client, device.id)).map((a) => [a.package_name, a.label]),
+      );
+    } catch {
+      labels = {};
+    }
+    const rows = forDevice.local_day
+      ? await usageForDate(client, device.id, forDevice.local_day)
+      : [];
+    topByDevice[device.id] = topApps(rows, { labels });
   }
 
   return html(
@@ -724,7 +743,7 @@ app.get("/f/:familyId", async (c) => {
       familyId: family.id,
       current: "overview",
       body: overviewPage({
-        devices, usage, family, email: session.email, csrf,
+        devices, usage, topByDevice, family, email: session.email, csrf,
         notice: c.req.query("notice") ?? "",
       }),
     }),

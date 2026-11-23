@@ -399,7 +399,7 @@ const policyLabel = {
 
 /** @param {{devices: any[], usage: Record<string, number>, family: any, email: string, csrf: string}} opts */
 export function overviewPage({
-  devices, usage, family, email, csrf,
+  devices, usage, family, email, csrf, topByDevice = {},
   pairingCode = "", pairingExpiresAt = "", pairingError = "", notice = "",
   inviteLink = "", inviteExpiresAt = "", inviteError = "",
 }) {
@@ -438,6 +438,15 @@ export function overviewPage({
             : "No usage reported today");
 
       // Never both "never synced" and "checked in 2 minutes ago": one column, one line.
+      // The question behind "how long has she been on that TikTok thing", one line up
+      // from the device page instead of two.
+      const tops = topByDevice[d.id] ?? [];
+      const topsLine = tops.length
+        ? `<p class="meta">Most used ${u.basis === "since_pairing" ? "since set-up" : "today"}: ${tops
+            .map((t) => `${escapeHtml(t.label)} ${escapeHtml(duration(t.seconds))}`)
+            .join(" · ")}</p>`
+        : "";
+
       const checkIn = d.last_seen_at
         ? `Last check-in: <time datetime="${escapeHtml(d.last_seen_at)}">${escapeHtml(relativeTime(d.last_seen_at))}</time>`
         : "This phone has not checked in yet";
@@ -447,6 +456,7 @@ export function overviewPage({
   <p class="meta">${d.model && d.model !== d.nickname ? `${escapeHtml(d.model)} · ` : ""}<span class="pill ${tone}">${label}</span></p>
   <p class="meta">${checkIn}</p>
   <p class="meta">${usageLine}</p>
+  ${topsLine}
   ${d.policy_state === "rejected" ? `<p class="meta"><span class="pill bad">limits not in force</span> this phone refused the last policy</p>` : ""}
 </article>`;
     })

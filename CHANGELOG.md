@@ -120,6 +120,10 @@ it contained everything below.
   CSV a parent can download — same columns, same checksum line — to a file the child
   picks. The parent's copy existed; a diary kept on someone without giving them a copy
   is surveillance with a receipt.
+- **The answer to "how long on TikTok" is on the family page.** Each phone's card now
+  names the apps used most in the period it is already describing, with the collector
+  and the platform's own packages left out — a line the parent had to open a second page
+  to find.
 - **A first run that exists.** A parent can now start a family or join one from the
   portal, get a pairing code for the child's phone, and send an invite link to the other
   parent. Before this the portal told a new account to "create one from the app" — the

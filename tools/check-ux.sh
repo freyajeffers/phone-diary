@@ -31,7 +31,7 @@ echo "== portal units =="
 # No pipe into `grep -q`: with `set -o pipefail`, grep exits on its first match, node
 # takes SIGPIPE, and the pipeline returns 141 — a passing suite reported as failing.
 UNITS_LOG=$(mktemp)
-if node --test portal/test/format.test.mjs >"$UNITS_LOG" 2>&1 && grep -qE "^# fail 0" "$UNITS_LOG"; then
+if node --test portal/test/*.test.mjs >"$UNITS_LOG" 2>&1 && grep -qE "^# fail 0" "$UNITS_LOG"; then
   echo "  PASS  duration and other formatting units"
 else
   echo "  FAIL  formatting units"; fail=1
