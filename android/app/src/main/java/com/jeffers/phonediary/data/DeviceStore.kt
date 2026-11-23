@@ -35,6 +35,14 @@ data class Enrollment(
     val expiresAtEpochSeconds: Long = 0,
     val lastSyncAtEpochMillis: Long = 0,
     /**
+     * The policy revision this phone has actually received, 0 when none. A freshly
+     * paired phone has none: the parent's policy is per device, so a new phone starts
+     * unconfigured even when the family has published for another one. Without this the
+     * setup screen said "Recording to …" — true of the sync, false of the recording —
+     * and the parent's page showed nothing arriving.
+     */
+    val policyRevision: Int = 0,
+    /**
      * Empty when the last sync was fine, otherwise one of [SyncProblem]'s values. Stored
      * so the setup screen can correct itself on a later launch: a phone whose family was
      * deleted still has its local file, and used to keep claiming it was recording.
@@ -84,10 +92,19 @@ class DeviceStore(context: Context) {
         runCatching { file.setReadable(false, false); file.setReadable(true, true); file.setWritable(true, true) }
     }
 
-    fun markSynced(epochMillis: Long) {
+    fun markSynced(epochMillis: Long, policyRevision: Int) {
         val current = load() ?: return
-        // A successful sync is the only proof that a previous problem is over.
-        save(current.copy(lastSyncAtEpochMillis = epochMillis, syncProblem = "", syncProblemAtEpochMillis = 0))
+        // A successful sync is the only proof that a previous problem is over. The
+        // revision comes from the same response, so "set up" and "recording" can be
+        // told apart on the next launch without asking the server again.
+        save(
+            current.copy(
+                lastSyncAtEpochMillis = epochMillis,
+                policyRevision = policyRevision,
+                syncProblem = "",
+                syncProblemAtEpochMillis = 0,
+            ),
+        )
     }
 
     /**

@@ -17,8 +17,29 @@ object SyncProblem {
     /** The session expired and could not be refreshed; only pairing fixes it. */
     const val REAUTH_REQUIRED = "REAUTH_REQUIRED"
 
+    /**
+     * Sync works, but this device has never received a policy, so nothing is being
+     * collected. Not blocking — the phone is enrolled and waiting — but it must not be
+     * described as recording, which is what it said before this existed.
+     */
+    const val NO_POLICY = "NO_POLICY"
+
     fun isBlocking(problem: String): Boolean =
         problem == DEVICE_UNKNOWN || problem == REAUTH_REQUIRED
+
+    /**
+     * The state worth reporting, from what the phone knows.
+     *
+     * A recorded problem wins. Otherwise a phone that has synced but holds no policy is
+     * [NO_POLICY] — this is the whole distinction the setup screen was missing: it is
+     * not broken, and it is not recording.
+     */
+    fun effective(problem: String, lastSyncAtEpochMillis: Long, policyRevision: Int): String =
+        when {
+            problem.isNotBlank() -> problem
+            lastSyncAtEpochMillis > 0 && policyRevision == 0 -> NO_POLICY
+            else -> ""
+        }
 
     /**
      * What to tell this phone's owner, if anything.
@@ -36,6 +57,10 @@ object SyncProblem {
     ): String {
         val family = familyName.ifBlank { "your family" }
         return when (problem) {
+            NO_POLICY ->
+                "This phone is set up for $family, but nothing is being recorded yet. " +
+                    "$family has not chosen what to record — that is set on the parent's " +
+                    "page, and takes effect on the next check-in."
             DEVICE_UNKNOWN ->
                 "This phone is no longer registered with $family. Nothing is being " +
                     "recorded. Pair it again to start over."

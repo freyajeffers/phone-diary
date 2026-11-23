@@ -535,14 +535,19 @@ fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
         // What the phone says has to match what the server does. It used to be a static
         // promise made from a local file, so a phone whose family was deleted went on
         // claiming it was recording.
-        val blocking = SyncProblem.isBlocking(enrollment.syncProblem)
+        val problem = SyncProblem.effective(
+            enrollment.syncProblem,
+            enrollment.lastSyncAtEpochMillis,
+            enrollment.policyRevision,
+        )
+        val blocking = SyncProblem.isBlocking(problem)
         Text(
             if (blocking) "This phone needs setting up again" else "This phone is set up",
             style = MaterialTheme.typography.headlineSmall,
         )
         Text(
             SyncProblem.sentence(
-                enrollment.syncProblem,
+                problem,
                 enrollment.familyName,
                 enrollment.lastSyncAtEpochMillis,
                 System.currentTimeMillis(),

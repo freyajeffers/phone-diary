@@ -83,4 +83,43 @@ class SyncProblemTest {
         val text = SyncProblem.sentence("", "", now - 10 * 60_000, now)
         assertTrue(text, text.contains("your family"))
     }
+
+    /**
+     * A freshly paired phone has no policy: policies are per device, so a family that
+     * published for one phone has published nothing for the next. The screen used to
+     * call that "Recording to …" — true of the sync and false of the recording, and the
+     * parent watched an empty page believing the phone was sending.
+     */
+    @Test
+    fun `a synced phone with no policy says it is set up but not recording`() {
+        val problem = SyncProblem.effective("", lastSyncAtEpochMillis = now, policyRevision = 0)
+        assertTrue(problem == SyncProblem.NO_POLICY)
+        assertFalse("waiting for settings is not a failure", SyncProblem.isBlocking(problem))
+
+        val text = SyncProblem.sentence(problem, "Winslow House", now, now)
+        assertTrue(text.contains("Winslow House"))
+        assertTrue(text.contains("nothing is being recorded yet"))
+        assertFalse("it must not claim to be recording", text.contains("Recording to"))
+        assertTrue("and it must say where the setting lives", text.contains("parent's page"))
+    }
+
+    @Test
+    fun `a phone that has never synced is still only waiting`() {
+        assertTrue(SyncProblem.effective("", lastSyncAtEpochMillis = 0, policyRevision = 0).isEmpty())
+    }
+
+    @Test
+    fun `a received policy returns the screen to its ordinary sentences`() {
+        assertTrue(SyncProblem.effective("", lastSyncAtEpochMillis = now, policyRevision = 3).isEmpty())
+    }
+
+    @Test
+    fun `a recorded problem outranks the missing policy`() {
+        val problem = SyncProblem.effective(
+            SyncProblem.DEVICE_UNKNOWN,
+            lastSyncAtEpochMillis = now,
+            policyRevision = 0,
+        )
+        assertTrue(problem == SyncProblem.DEVICE_UNKNOWN)
+    }
 }

@@ -303,7 +303,11 @@ internal suspend fun performSync(context: android.content.Context): androidx.wor
 
         return try {
             val result = api.sync(envelope)
-            store.markSynced(System.currentTimeMillis())
+            // 0 means the server has no policy for this device yet; it is not an error,
+            // it is the state a newly paired phone is in until the parent saves settings.
+            val policyRevision = result["policy"]?.jsonObject?.get("revision")
+                ?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+            store.markSynced(System.currentTimeMillis(), policyRevision)
 
             // Only drop what the server actually accepted. A failed upload
             // keeps the queue, so a network blip cannot lose the diary.
