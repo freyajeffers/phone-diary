@@ -114,6 +114,17 @@ CODE8=$(sed -n 's/.*class="code">\([A-Z0-9]\{4\}-[A-Z0-9]\{4\}\)<.*/\1/p' <<<"$C
 g "$CODEFORM" "Pairing code" && pass "labelled as a pairing code" || bad "code not labelled"
 
 
+echo "== a reloaded code form replaces the code, rather than leaving two live =="
+CODE_A=$(grep -o 'class="code">[A-Z0-9-]*' <<<"$CODEFORM" | head -1 | sed 's/.*>//')
+SECOND=$(curl -s -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/pairing-code")
+CODE_B=$(grep -o 'class="code">[A-Z0-9-]*' <<<"$SECOND" | head -1 | sed 's/.*>//')
+[ -n "$CODE_A" ] && [ -n "$CODE_B" ] && pass "both requests returned a code" || bad "a request returned no code"
+[ "$CODE_A" != "$CODE_B" ] && pass "the second request issues a different code" || bad "the same code came back twice"
+g "$SECOND" "replaces this one" && pass "the page says asking again replaces the code" || bad "no replacement notice"
+LIVE=$(docker exec supabase_db_phone-diary psql -U postgres -tAc \
+  "select count(*) from public.enrollment_sessions where family_id='$F1' and consumed_at is null and expires_at > now()" | tr -d ' ')
+[ "$LIVE" = "1" ] && pass "exactly one live code remains ($LIVE)" || bad "live codes: $LIVE"
+
 echo "== the other parent can be invited, and can join =="
 INVPAGE=$(curl -s -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/invite")
 LINKFOUND=$(sed -n 's/.*class="invite">\([^<]*\)<.*/\1/p' <<<"$INVPAGE" | head -1)

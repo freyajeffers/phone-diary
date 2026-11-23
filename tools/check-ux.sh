@@ -13,6 +13,9 @@ cd "$(dirname "$0")/.."
 # The local dev portal, not the systemd unit: the unit serves the hosted project from
 # hosted.env, and these tests create accounts and families. Pointing here by default
 # meant the gate was really testing whichever process happened to hold 8091.
+# These gates write real rows, so they must run against a LOCAL portal. 8090 is the
+# user service and is deliberately pointed at the hosted project; a dev portal on
+# 8091 is the test target. The target check below fails closed if that is not true.
 BASE=${BASE:-http://127.0.0.1:8091}
 fail=0
 

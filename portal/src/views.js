@@ -322,6 +322,8 @@ export function pairingPanel({ csrf, familyId, code = "", expiresAt = "", error 
   <p><strong>Pairing code: <span class="code">${escapeHtml(shown)}</span></strong></p>
   <p class="meta">Type it on your child's phone, in the Phone Diary app, where it says
   "Pairing code from the parent". It works once and expires ${escapeHtml(timeUntil(expiresAt))}.</p>
+  <p class="meta">Asking for a code again replaces this one; the phone can only use the
+  newest.</p>
 </div>`;
   }
   return `<div class="panel">
@@ -450,7 +452,11 @@ ${noticeSentence(notice)}
 <p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>
 ${devices.length === 0
     ? pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError })
-    : `<div class="cards">${cards}</div>`}
+    : `<div class="cards">${cards}</div>
+<details class="panel" ${pairingCode || pairingError ? "open" : ""}>
+  <summary>Add another phone</summary>
+  ${pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError })}
+</details>`}
 ${invitePanel({ csrf, familyId: family.id, link: inviteLink, expiresAt: inviteExpiresAt, error: inviteError })}`;
 }
 

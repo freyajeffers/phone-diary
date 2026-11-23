@@ -443,7 +443,7 @@ phone, and stays open during onboarding, where restoring is how a phone moves.
 | "Works like a paper notebook" expectations | WHITE | Not a product defect. |
 | Per-app graphs on the family page | GREEN-adjacent | The basis problem (Phase 3) must be solved first; a chart of a wrong number is worse than the number. |
 | Email invites | Deferred | Code invites (D2) deliver the same outcome with far less machinery. |
-| Reloading a POST result re-runs it (a refresh issues a second pairing code) | Deferred | The POST renders its page rather than redirecting, which is what makes a reload re-submit. Fixing it honestly needs a short-lived server-side store for one-time render data — putting the code in the redirect URL would leak it into history and logs. The harm today is a second valid code, not a wrong one. |
+| ~~Reloading a POST result re-runs it (a refresh issues a second pairing code)~~ | **Fixed** | `rpc_create_pairing_code_v1` now retires the caller's earlier unspent codes for that family, so the newest code is the only one that can work and a reload cannot leave two live. Retired by moving `expires_at` forward rather than deleting, so `attempts` and `created_at` survive as the record; another parent's code is untouched. `40_pairing_code_supersession.sql` and the first-run copy ("asking for a code again replaces this one") hold the behaviour. |
 | Rewriting the disclosure text shorter | Deferred | It is long because transparency is the product's promise. Phase 7 makes it *readable* (size, contrast, spacing, collapsible sections) rather than shorter. |
 
 ---
@@ -639,3 +639,29 @@ exiting, so a local run against `:8090` intermittently served the *hosted* proje
 produced "email link is invalid or has expired" — the local token verified against a
 remote stack. Local verification now runs on `:8091` (`PORT=8091 ./run.sh`), and
 `run.sh` explains the collision instead of silently losing the port.
+
+## 23.20 Two pairing defects found while closing this plan — **resolved**
+
+Both were found by probing the deployed form rather than by reading it, which is the
+recurring lesson of this document.
+
+**A reloaded code form issued a second live code.** The POST renders its result instead
+of redirecting (that is what keeps the code out of the URL and the history), so pressing
+refresh re-submitted it. Both codes worked, so the page could show one while the parent
+had written down the other, and the one in their notes would "expire" for no visible
+reason. `rpc_create_pairing_code_v1` now retires the caller's earlier unspent codes for
+that family, by moving `expires_at` forward rather than deleting — `attempts` and
+`created_at` survive as the record of what was issued — and only the caller's own codes:
+another parent's code is theirs. The panel says so in a sentence.
+
+**A family that already had a phone could never add a second.** The pairing panel was
+rendered only when `devices.length === 0`, so the moment a household enrolled one child,
+the second child (or a replacement for a phone that was not handed on through restore)
+had no path at all. The panel now sits under "Add another phone" on any family, and the
+POST shows the code whether or not devices already exist.
+
+| Check | Where |
+|---|---|
+| one live code per parent after two requests; a spent/retired code refuses with `PT410` | `supabase/tests/40_pairing_code_supersession.sql` (6 assertions) |
+| two requests return different codes; exactly one remains live; the page says it replaces | `portal/test/first-run.sh` |
+| a family with a device offers "Add another phone" and renders the code | verified by hand over HTTP, 2026-11-23 |
