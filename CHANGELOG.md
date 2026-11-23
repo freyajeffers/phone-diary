@@ -278,6 +278,17 @@ and a visible block screen rather than a silent one.
   and the duration formatter rounded minutes apart from hours. The total is now capped at
   the time the period contained, saying so when it had to, and durations read as time.
 
+### Verified
+
+- **Location, on a real phone, with the coarsening the privacy promise depends on.** The
+  policy names `location`, the phone samples the freshest fix it has, and the server
+  stores `39.53, -119.81 · coarse · is_mocked: true` — the real fix 39.5296, −119.8138
+  rounded to two decimals, with the mock flag kept so a parent is not told a test
+  position is a child's. The portal shows it as "approximate (~1 km)" behind a
+  mock-location warning. Precise coordinates remain unreachable, which is the safe
+  direction: no consent screen on the phone can grant them yet (see `docs/10-decisions.md`
+  §21.1b row 40).
+
 ### Changed
 
 - **Limits have their own page.** Apps, minutes, and publish are one screen; capture
