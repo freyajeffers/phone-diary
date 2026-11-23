@@ -187,7 +187,11 @@ so no backend string can reach a screen unmapped.
 
 Closes: review #5, #10; tightens #8.
 
-**Status: implemented.** `rpc_device_usage_v1` returns the figure with `basis`
+**Status: implemented.** A re-run found the replacement introduced its own arithmetic —
+"24h 60m", and a total above the day itself — both now fixed and gated; see
+`docs/ux-review-0.3.0.md`.
+
+`rpc_device_usage_v1` returns the figure with `basis`
 (`since_pairing` / `today`), `window_start`, `local_day`, and the device zone; the card
 renders the sentence and never the bare number. When the reported time exceeds the
 phone's age the page now says so — "2h 15m reported — this phone was set up 2 minutes

@@ -264,6 +264,13 @@ and a visible block screen rather than a silent one.
   "Nothing changed" however many times a parent tried. Limits set through the tick list
   had never been exercised because every automated publish used the JSON editor path.
 
+### Fixed
+
+- **No impossible totals and no "24h 60m".** Device counters that overlap could sum to
+  more than a day — the family page showed "1d 0h" for a phone set up 39 minutes earlier —
+  and the duration formatter rounded minutes apart from hours. The total is now capped at
+  the time the period contained, saying so when it had to, and durations read as time.
+
 ### Changed
 
 - **Limits have their own page.** Apps, minutes, and publish are one screen; capture
