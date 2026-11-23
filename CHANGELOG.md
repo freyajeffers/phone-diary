@@ -26,6 +26,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **Sessions you can end.** Signing out used to delete only the browser's copy of the
+  cookie, so a session taken from a shared laptop kept working for the rest of the day,
+  and there was no way to end one from anywhere else. Sessions are rows now: a
+  30-minute sliding idle window under a 12-hour ceiling, `/account/sessions` lists them,
+  and one button ends all of them — because "sign out everywhere" has to mean something.
+- **The app name on the family card opens that app's limit.** From the overview, the
+  app a parent just saw on the phone reaches its own limit in one click instead of
+  going through the device page first.
 - **The child can see their limits.** The paired phone now shows a "Your limits" section
   — *"Instagram — 20 of 30 min left today"* — read from the same policy the guard
   enforces and the same usage counter it measures. Previously a budget first appeared as
@@ -52,6 +60,25 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   circle and every approximate position read "At home" — the most reassuring answer from
   the least reliable data. It now answers "Can't tell" for an approximate fix, or for an
   accuracy wider than the circle, and timestamps every answer.
+
+- **A parent's yes gave the child nothing.** Approving "ask for 15 more minutes" added
+  the minutes to a day already over its limit, so the next launch was blocked again —
+  the one situation the button exists for could not work. A grant is now a promise of
+  minutes from the moment it is given, not a top-up to a spent allowance. Found by
+  pressing the button on the handset; it had only ever been tested by inserting a
+  request row with SQL.
+- **The block screen quoted the first block's numbers forever.** The activity is
+  `singleInstance`, so a later block arrives through `onNewIntent` and only the ask
+  button was reset — the figures were `onCreate` locals. The child read "you have used
+  1 minute" while the guard was blocking at 44.
+- **The phone told the child nothing was recorded while their totals were visible.**
+- **A refused sync left no trace in logcat**, so a phone that silently stopped
+  uploading looked identical to one with nothing to say.
+- **The UX gate could pass while testing a phone that would never sync, and never
+  returned when its output was piped.** Both are harness defects that make a green
+  result mean less than it appears to.
+- **The harnesses only ran on the machine they were written on**, because account
+  addresses and base URLs were inherited from the shell rather than set by the script.
 
 ### Changed
 

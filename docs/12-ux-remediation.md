@@ -1065,7 +1065,7 @@ One harness note: `adb shell input text` escapes a space as `%s`, not `%20`; an 
 attempt wrote the literal `s%20` into the name, which is a test artefact, not a product
 fault.
 
-## 23.23 A yes that changed nothing, and a screen quoting the wrong day
+## 23.25 A yes that changed nothing, and a screen quoting the wrong day
 
 The child's "ask for more time" path had only ever been tested by inserting a request row
 with SQL and approving it in the portal. Pressing the actual button on the handset found
