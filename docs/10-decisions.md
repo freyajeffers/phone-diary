@@ -316,3 +316,29 @@ Planning is done; implementation starts when these are true:
 
 Everything else — schema, RPC bodies, sync envelope, retention math, release pipeline — is specified precisely enough to build without further design work.
 
+
+## 24.1 The home answer may not exceed the evidence
+
+"At home" is the most reassuring sentence the portal can say, so it is the one it must be
+slowest to say.
+
+A coarsened position (`precision: approximate`) is a grid roughly a kilometre across. The
+collector reports a correspondingly large `accuracy_m` with it, and the first version of
+the card decided with `distance <= radius + accuracy` — so the slack swallowed the radius
+and **every coarsened fix read "At home"**, from the least reliable datum available. A fix
+whose accuracy is wider than the circle was likewise taken as evidence of being inside it.
+
+The rule now:
+
+| Precision | Accuracy vs radius | Answer |
+|---|---|---|
+| `approximate` | any | **Can't tell** — the position cannot place a phone inside a circle measured in metres |
+| `exact` | accuracy > radius | **Can't tell** — the doubt is bigger than the circle |
+| `exact` | accuracy ≤ radius, distance ≤ radius | **At home** |
+| `exact` | accuracy ≤ radius, distance > radius | **N m from home** |
+
+Every answer is timestamped, and a sample older than two hours adds "that is the last
+position the phone got, not where it is now". Classification is a pure function
+(`homeAnswer` in `portal/src/views.js`) with unit tests, because the awkward cases — coarse,
+imprecise, missing — are exactly the ones that get skipped when the logic lives inside a
+template string.

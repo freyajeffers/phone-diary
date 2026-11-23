@@ -444,6 +444,46 @@ export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
 </section>`;
 }
 
+/**
+ * Decides what the last position actually supports. Pure, so the awkward cases can be
+ * tested without a database or a page.
+ *
+ * The rule this replaces was `distance <= radius + accuracy`, which was wrong in two
+ * directions: a coarsened fix (a ~1 km grid, reporting a correspondingly huge accuracy)
+ * made the slack swallow the radius so *everything* read "At home", and an accuracy wider
+ * than the circle was treated as evidence of being inside it rather than of not knowing.
+ *
+ * @param {{distance_m: number|null, accuracy_m: number|null, radius_m: number,
+ *          precision?: string|null, observed_at?: string|null,
+ *          sample_age_seconds?: number|null}} input
+ * @returns {{kind: "unknown"|"cannot-tell"|"home"|"away", reason?: string,
+ *            distance_m?: number, accuracy_m?: number}}
+ */
+export function homeAnswer(input) {
+  const radius = Number(input?.radius_m);
+  const distance = input?.distance_m === null || input?.distance_m === undefined
+    ? null : Number(input.distance_m);
+  const accuracy = input?.accuracy_m === null || input?.accuracy_m === undefined
+    ? null : Number(input.accuracy_m);
+  const precision = input?.precision ?? null;
+
+  if (distance === null || Number.isNaN(distance) || !Number.isFinite(radius)) {
+    return { kind: "unknown" };
+  }
+  // A coarsened position cannot place a phone inside a circle measured in metres.
+  if (precision !== null && precision !== "exact") {
+    return { kind: "cannot-tell", reason: "coarse", distance_m: distance, accuracy_m: accuracy };
+  }
+  // Inside the circle but outside the accuracy is not a finding.
+  if (accuracy !== null && Number.isFinite(accuracy) && accuracy > radius) {
+    return { kind: "cannot-tell", reason: "imprecise", distance_m: distance, accuracy_m: accuracy };
+  }
+  if (distance <= radius) {
+    return { kind: "home", distance_m: distance, accuracy_m: accuracy };
+  }
+  return { kind: "away", distance_m: distance, accuracy_m: accuracy };
+}
+
 /** One sentence per phone, answering the question the card is for. */
 function homeLine(status, home) {
   if (!home || !status) return "";
@@ -451,13 +491,25 @@ function homeLine(status, home) {
     return `<p class="meta">No location reported yet.</p>`;
   }
   const seen = escapeHtml(relativeTime(status.observed_at));
-  if (status.distance_m === null) return `<p class="meta">Last seen ${seen}.</p>`;
-  const away = Number(status.distance_m);
-  const accuracy = Number(status.accuracy_m ?? 0);
-  const inside = away <= Number(home.radius_m) + accuracy;
-  return inside
-    ? `<p class="meta"><strong>At home</strong> · last seen ${seen}</p>`
-    : `<p class="meta"><strong>${escapeHtml(distanceWords(away))} from home</strong> · last seen ${seen}</p>`;
+  const answer = homeAnswer({ ...status, radius_m: home.radius_m });
+
+  // A position from hours ago is a fact about then. Saying so once, plainly, is the
+  // difference between a diary and a claim of live tracking.
+  const ageSeconds = Number(status.sample_age_seconds ?? 0);
+  const stale = ageSeconds > 2 * 60 * 60
+    ? `<p class="meta">That is the last position the phone got, not where it is now.</p>`
+    : "";
+
+  if (answer.kind === "unknown") return `<p class="meta">Last seen ${seen}.</p>`;
+  if (answer.kind === "cannot-tell") {
+    const why = answer.reason === "coarse"
+      ? "location is only approximate — to about a kilometre"
+      : `the phone is accurate to about ${escapeHtml(distanceWords(answer.accuracy_m))} and the circle is ${escapeHtml(String(home.radius_m))} m`;
+    return `<p class="meta"><strong>Can't tell</strong> whether she is home: ${escapeHtml(why)}. Last seen ${seen}.</p>${stale}`;
+  }
+  return answer.kind === "home"
+    ? `<p class="meta"><strong>At home</strong> · last seen ${seen}</p>${stale}`
+    : `<p class="meta"><strong>${escapeHtml(distanceWords(answer.distance_m))} from home</strong> · last seen ${seen}</p>${stale}`;
 }
 
 // Reason codes the device can report. The parent should never see a bare

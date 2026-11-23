@@ -37,6 +37,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   sentences. Verified on the handset and covered by eight unit tests and two
   instrumented ones.
 
+### Fixed
+
+- **The home card claimed "At home" from a position too coarse to know.** A coarsened fix
+  is a ~1 km grid; the card added its accuracy to the radius, so the slack swallowed the
+  circle and every approximate position read "At home" — the most reassuring answer from
+  the least reliable data. It now answers "Can't tell" for an approximate fix, or for an
+  accuracy wider than the circle, and timestamps every answer.
+
 ### Changed
 
 - `tools/publish-policy.sh` now requires `usage` in `rules.collection.required` and

@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(11);
+select extensions.plan(13);
 
 -- ---------------------------------------------------------------------------
 -- fixtures
@@ -144,6 +144,20 @@ select extensions.is(
 select extensions.ok(
   jsonb_typeof(public.rpc_home_status_v1('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa') -> 'home') = 'null',
   'with home cleared the status says so instead of inventing one');
+
+-- The card cannot decide without knowing how precise the fix was and how old it is: a
+-- coarsened position is a ~1 km grid, and an accuracy wider than the circle is not
+-- evidence of being inside it. Both used to be missing, and the portal compensated by
+-- adding the accuracy to the radius, which made every coarse fix read "at home".
+select extensions.ok(
+  public.rpc_home_status_v1('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+    -> 'devices' -> 0 ? 'precision',
+  'the status carries the precision the device reported');
+
+select extensions.ok(
+  public.rpc_home_status_v1('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa')
+    -> 'devices' -> 0 ? 'sample_age_seconds',
+  'and how old the position is, so the page cannot imply a live fix');
 
 select * from extensions.finish();
 rollback;
