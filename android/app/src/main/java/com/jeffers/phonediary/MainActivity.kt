@@ -728,6 +728,7 @@ fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
                     saveState = withContext(Dispatchers.IO) {
                         val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
                         api.restoreSession(enrollment.toSession())
+                        api.persistSessionTo(DeviceStore(context))
                         runCatching { api.renameDevice(enrollment.deviceId, name.trim()) }
                             .fold(
                                 onSuccess = {
@@ -801,6 +802,7 @@ fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
                                 BuildConfig.SUPABASE_ANON_KEY,
                             )
                             api.restoreSession(enrollment.toSession())
+                            api.persistSessionTo(DeviceStore(context))
                             api.exportDeviceEvents()
                         }
                     }

@@ -142,6 +142,7 @@ internal suspend fun performSync(context: android.content.Context): androidx.wor
 
         val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
         api.restoreSession(enrollment.toSession())
+        api.persistSessionTo(store)
 
         // What this phone can actually read, every cycle: permissions change without
         // the app being opened, and a parent staring at a silent location card needs the

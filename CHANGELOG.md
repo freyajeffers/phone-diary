@@ -542,6 +542,12 @@ and a visible block screen rather than a silent one.
   ignore ports, so a local portal's session cookie was sent to the hosted one and every
   query failed `PGRST301`. The cookie is now scoped to the backend, and an unverifiable
   token signs the browser out with a sentence instead of an error page.
+- **A paired phone stopped recording about an hour after pairing.** Supabase access
+  tokens last an hour; pairing stored a refresh token and nothing ever used it, so every
+  sync call turned 401 and the worker classified it as "re-authentication required" — a
+  state only re-pairing fixes. The phone still looked paired and the portal still showed a
+  policy, so the diary simply stopped with nothing said. The client now refreshes on a
+  401 and retries once, and writes the new token back so a process restart keeps working.
 - The setup screen crashed on launch on any phone that had already synced a policy:
   `retention_days` is written as an integer and was read as a string. A fresh install
   worked, so the crash only hit the phone a parent was actually enrolling.

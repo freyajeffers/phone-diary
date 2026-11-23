@@ -41,6 +41,15 @@ class PhoneDiaryApi(
     private val timeoutMillis: Int = 15_000,
 ) {
     var session: Session? = null
+
+    /**
+     * Called when a refresh replaces the session, so the caller can persist it.
+     *
+     * Without this the refreshed token lived only in memory: the next process restart
+     * restored the old one from disk and the phone was unauthenticated again — which is
+     * how a paired phone stopped recording about an hour after pairing, silently.
+     */
+    var onSessionChanged: ((Session) -> Unit)? = null
         private set
 
     /** Reattaches a previously persisted session, e.g. after a process restart. */
@@ -216,14 +225,65 @@ class PhoneDiaryApi(
         return runCatching { Json.parseToJsonElement(response).jsonObject }.getOrElse { JsonObject(emptyMap()) }
     }
 
+    /**
+     * Trades the stored refresh token for a new access token.
+     *
+     * Supabase access tokens last an hour. Nothing used the refresh token that pairing
+     * stored, so every device call turned 401 after that hour and the sync worker
+     * classified it as "re-authenticate" — a verdict that only re-pairing can satisfy.
+     * The phone looked paired, the portal showed a policy, and the diary simply stopped.
+     *
+     * Returns null when there is nothing to refresh with, or when the server refuses;
+     * the caller then keeps the honest REAUTH_REQUIRED verdict.
+     */
+    fun refreshSession(): Session? {
+        val refresh = session?.refreshToken ?: return null
+        val body = buildJsonObject { put("refresh_token", refresh) }.toString()
+        val raw = runCatching {
+            attempt("POST", "/auth/v1/token?grant_type=refresh_token", body, token = null)
+        }.getOrNull() ?: return null
+        val renewed = parseSession(raw) ?: return null
+        // A refresh answer may omit the refresh token; dropping the old one would make
+        // the *next* expiry unrecoverable.
+        val merged = renewed.copy(refreshToken = renewed.refreshToken ?: refresh)
+        session = merged
+        onSessionChanged?.invoke(merged)
+        return merged
+    }
+
     private fun requireSessionToken(): String =
         session?.accessToken ?: throw ApiException(ApiError.UNAUTHENTICATED, "no session: sign in first")
+
+    /**
+     * Persists refreshed sessions. Call it wherever a stored session is restored:
+     * the refresh happens deep in [request], and a token that is not written back is
+     * lost at the next process start.
+     */
+    fun persistSessionTo(store: DeviceStore) {
+        onSessionChanged = { s ->
+            store.updateSession(s.accessToken, s.refreshToken, s.expiresAtEpochSeconds)
+        }
+    }
 
     // -----------------------------------------------------------------------
     // Transport
     // -----------------------------------------------------------------------
 
-    private fun request(method: String, path: String, body: String?, token: String?): String {
+    private fun request(method: String, path: String, body: String?, token: String?): String =
+        try {
+            attempt(method, path, body, token)
+        } catch (e: ApiException) {
+            // One retry, only for an expired session, and only when a refresh token exists.
+            // A loop here would hammer the auth endpoint on a genuinely revoked device.
+            if (e.error == ApiError.UNAUTHENTICATED && session?.refreshToken != null) {
+                val renewed = refreshSession()
+                if (renewed != null) attempt(method, path, body, renewed.accessToken) else throw e
+            } else {
+                throw e
+            }
+        }
+
+    private fun attempt(method: String, path: String, body: String?, token: String?): String {
         val connection = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = timeoutMillis
