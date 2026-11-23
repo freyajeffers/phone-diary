@@ -216,6 +216,27 @@ than loopback, because its gates create accounts, families, and devices. Never p
 gate at 8090. Kill the dev portal when finished; two portals holding different targets is
 how a "passing" gate ends up testing the wrong database.
 
+#### Deploying a change: a restart, and `/health` is the proof
+
+The unit runs `node src/index.js` from the working tree, so there is no build step and no
+artifact to publish — **the deploy is `systemctl --user restart
+phone-diary-portal.service`**. Nothing pushes to this host, so a merged commit changes
+nothing that a parent can reach until that restart happens.
+
+That failure is silent: the unit answers `/health` with 200 either way, `/sign-in`
+renders, and the only evidence is `/health.commit` lagging `git rev-parse HEAD`. On
+2026-11-23 the deployed portal was twenty commits behind — every fix shipped that day was
+absent from the public site, and every local gate still passed, because the gates talk to
+8091 and the deployment is 8090. Check the two together before saying a change is live:
+
+```bash
+git rev-parse --short=12 HEAD
+curl -s http://127.0.0.1:8090/health | python3 -c 'import sys,json;print(json.load(sys.stdin)["commit"])'
+```
+
+`portal/package.json` carries the version `/health` reports; keep it equal to the Android
+`versionName` so the two halves of a release cannot drift apart.
+
 #### First run: create a family, or join one
 
 A signed-in account with no family lands on `/start`, which offers the two paths side by
