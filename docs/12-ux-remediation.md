@@ -425,6 +425,22 @@ unnamed checkbox and an unnamed edit field. They now carry content descriptions
 instrumented test fails if either disappears. The remaining step is a TalkBack run on a
 phone that has it, which is a release check, not something this host can do.
 
+A second audit, on the screens the first one did not cover, walks every clickable node
+and asks whether it or a descendant has text or a content description — which is what a
+screen reader announces from:
+
+| Screen | Result |
+|---|---|
+| Paired (child) | 6 of 6 clickable nodes named: "See the list", "Save name", "Save my copy of this diary", "Pair this phone again", "Moving to another build, or exporting a backup" |
+| Setup (parent) | consent box and code field carry content descriptions; the pair button names why it is disabled |
+| Block (child) | controls are text-bearing `Button`s ("Ask for 15 more minutes", "Close") over a sentence stating the limit and what was used |
+
+The same pass confirmed the destructive control behaves: "Pair this phone again" opens a
+confirmation naming the cost ("This forgets what is stored on this phone … Anything not
+exported is lost"), with "Pair again" and "Keep this phone". It was not confirmed, because
+that erases the local diary and the rule here is no wipe without an export or explicit
+approval — the dialog being correct is the thing under test, not the wipe.
+
 **Size:** M · **Files:** `portal/public/portal.css`, `portal/src/views.js`,
 `android/.../MainActivity.kt`.
 
