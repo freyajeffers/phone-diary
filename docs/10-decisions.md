@@ -225,6 +225,28 @@ thing revealed. They are recorded here so the code and this document do not drif
 | Portal sessions | **Build §13.11 session records before deploying** | Tokens ride in an HttpOnly cookie today; server-side sessions, idle timeout, and sign-out-everywhere are the difference between "self-hosted" and "safe to expose" |
 | Portal hosting | **This OCI host, behind the existing cloudflared tunnel** | The portal is small and already fits the host's operational model (systemd unit, tunnel route, Access policy) |
 
+### 21.1c Home, and what "at home" means (decided)
+
+**A parent declares home; the server never infers it.** The portal offers one place to
+take it from — a location the phone actually reported, named with its age — and the
+parent chooses to make that place home, with a radius they pick. Nothing clusters past
+positions, weighs where a phone usually sleeps, or reverse-geocodes an address.
+
+Why: the diary's promise is that it holds records, not conclusions. An inferred home is
+a claim about a child's family life that no one stated, and it would be indistinguishable
+in the page from one they did. A parent who has not set a home gets a panel that explains
+how, not a guess.
+
+Consequences:
+
+- `family_home` holds one row per family, written only through
+  `rpc_set_home_v1` / `rpc_clear_home_v1`, readable through `rpc_home_status_v1`.
+- "At home" means within `radius_m` plus the fix's own accuracy; the accuracy is used
+  because a 20 m fix cannot place a phone inside a 25 m circle honestly.
+- A phone that has never reported a location has **no distance**, rather than zero — the
+  difference between "we do not know" and "she is here" is the whole point.
+- Clearing home leaves nothing behind, and the page says so.
+
 ### 21.2 Verification record
 
 | # | Claim | Evidence | Result |

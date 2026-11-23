@@ -14,6 +14,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **"Is she home?"** Each phone's card now says whether it is at home, how far away it
+  is when it is not, and when it was last seen. You set home once — from a place the
+  phone actually reported, with its age shown — and choose how close counts. Home is
+  never guessed from where the phone usually goes; see §21.1c.
 - **The child can see what the phone records.** The paired screen now carries a receipt:
   today's counts in plain words, and a list of recent items with a time and an app name.
   It holds no content — not notification text, not captured screen words, not

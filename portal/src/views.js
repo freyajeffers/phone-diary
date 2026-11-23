@@ -100,6 +100,7 @@ button.secondary { background: transparent; color: var(--fg); border: 1px solid 
 .panel input { padding: .6rem .7rem; font-size: 1rem; border: 1px solid var(--rule, #ddd);
                border-radius: 6px; }
 /* A link that has to look like the action it is. */
+.panel button.secondary { background: transparent; color: inherit; border: 1px solid var(--rule, #ddd); }
 .button { display: inline-block; padding: .6rem .9rem; border-radius: 6px;
           background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
 /* A pairing code is read aloud and typed on another device: space it, keep it legible. */
@@ -349,6 +350,11 @@ function noticeSentence(notice) {
     "family-created": "Your family is set up. The next step is your child's phone.",
     "family-exists": "You already had a family, so here it is — nothing was duplicated.",
     joined: "You joined this family. You can see what it records, and so can the child.",
+    "home-set": "Home is set. Each phone now says whether it is there.",
+    "home-cleared": "Home is forgotten. Nothing is inferred in its place.",
+    "home-no-location": "No phone has reported a location yet, so there is no place to use.",
+    "home-failed": "That did not save. Try again.",
+    "home-expired": "That form expired. Try again.",
   };
   const text = sentences[notice];
   return text ? `<div class="notice ok" role="status">${escapeHtml(text)}</div>` : "";
@@ -381,6 +387,78 @@ export function invitePanel({ csrf, familyId, link = "", expiresAt = "", error =
 </details>`;
 }
 
+/** "1.2 km" or "340 m": a distance a parent can picture, not a coordinate pair. */
+function distanceWords(metres) {
+  const m = Number(metres);
+  if (!Number.isFinite(m)) return "";
+  if (m < 1000) return `${Math.round(m / 10) * 10} m`;
+  return `${(m / 1000).toFixed(1)} km`;
+}
+
+/**
+ * "Is she home?" — the persona's first question, answerable only once a parent has said
+ * where home is. The product never infers it, so before that the panel asks, and the
+ * point it offers is a place the phone actually reported, named with its age.
+ *
+ * @param {{csrf: string, familyId: string, home: any, newestFix: any, notice?: string}} opts
+ */
+export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
+  if (home) {
+    return `<section class="panel">
+  <h2>Home</h2>
+  <p class="lede">A phone counts as home when it is within ${escapeHtml(String(home.radius_m))} m
+  of the place you set, ${escapeHtml(relativeTime(home.set_at))}.</p>
+  <form method="post" action="/f/${escapeHtml(familyId)}/home/clear">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <button type="submit" class="secondary">Forget where home is</button>
+  </form>
+</section>`;
+  }
+  if (!newestFix) {
+    return `<section class="panel">
+  <h2>Home</h2>
+  <p>To answer "is she home", the portal needs two things: a place you call home, and a
+  location from the phone. Neither is here yet${notice ? ` — ${escapeHtml(notice)}` : ""}.</p>
+  <p class="meta">Location is only recorded when it is switched on for this phone.</p>
+</section>`;
+  }
+  return `<section class="panel">
+  <h2>Home</h2>
+  <p>Set home and this page will tell you whether the phone is there. This uses the last
+  place the phone was seen — ${escapeHtml(relativeTime(newestFix.observed_at))}${
+    newestFix.accuracy_m ? `, accurate to about ${escapeHtml(distanceWords(newestFix.accuracy_m))}` : ""
+  }. If she is not home right now, set this another time, from home.</p>
+  <form method="post" action="/f/${escapeHtml(familyId)}/home">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <input type="hidden" name="source" value="last_seen">
+    <label for="home-radius">How close counts as home?</label>
+    <select id="home-radius" name="radius_m">
+      <option value="100">Within 100 m — a house</option>
+      <option value="150" selected>Within 150 m — a house and its garden</option>
+      <option value="300">Within 300 m — a small block</option>
+      <option value="1000">Within 1 km — a village or campus</option>
+    </select>
+    <button type="submit">Use the last place as home</button>
+  </form>
+</section>`;
+}
+
+/** One sentence per phone, answering the question the card is for. */
+function homeLine(status, home) {
+  if (!home || !status) return "";
+  if (status.observed_at === null || status.observed_at === undefined) {
+    return `<p class="meta">No location reported yet.</p>`;
+  }
+  const seen = escapeHtml(relativeTime(status.observed_at));
+  if (status.distance_m === null) return `<p class="meta">Last seen ${seen}.</p>`;
+  const away = Number(status.distance_m);
+  const accuracy = Number(status.accuracy_m ?? 0);
+  const inside = away <= Number(home.radius_m) + accuracy;
+  return inside
+    ? `<p class="meta"><strong>At home</strong> · last seen ${seen}</p>`
+    : `<p class="meta"><strong>${escapeHtml(distanceWords(away))} from home</strong> · last seen ${seen}</p>`;
+}
+
 // Reason codes the device can report. The parent should never see a bare
 // identifier: "signature_invalid" tells them nothing about what to do.
 const rejectionReason = {
@@ -402,6 +480,7 @@ export function overviewPage({
   devices, usage, family, email, csrf, topByDevice = {},
   pairingCode = "", pairingExpiresAt = "", pairingError = "", notice = "",
   inviteLink = "", inviteExpiresAt = "", inviteError = "",
+  home = null, homeStatus: homes = { devices: [] }, newestFix = null, homeNotice = "",
 }) {
   const cards = devices
     .map((d) => {
@@ -451,10 +530,17 @@ export function overviewPage({
         ? `Last check-in: <time datetime="${escapeHtml(d.last_seen_at)}">${escapeHtml(relativeTime(d.last_seen_at))}</time>`
         : "This phone has not checked in yet";
 
+      // The persona's first question, answered on the card rather than one page down.
+      const whereLine = homeLine(
+        (homes.devices ?? []).find((s) => s.device_id === d.id),
+        home,
+      );
+
       return `<article class="card">
   <h2><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a></h2>
   <p class="meta">${d.model && d.model !== d.nickname ? `${escapeHtml(d.model)} · ` : ""}<span class="pill ${tone}">${label}</span></p>
   <p class="meta">${checkIn}</p>
+  ${whereLine}
   <p class="meta">${usageLine}</p>
   ${topsLine}
   ${d.policy_state === "rejected" ? `<p class="meta"><span class="pill bad">limits not in force</span> this phone refused the last policy</p>` : ""}
@@ -473,6 +559,7 @@ ${devices.length === 0
   <summary>Add another phone</summary>
   ${pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError })}
 </details>`}
+${homePanel({ csrf, familyId: family.id, home, newestFix, notice: homeNotice })}
 ${invitePanel({ csrf, familyId: family.id, link: inviteLink, expiresAt: inviteExpiresAt, error: inviteError })}`;
 }
 

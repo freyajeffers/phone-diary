@@ -56,8 +56,13 @@ lesson of this re-run: fixing a lie about *provenance* left a lie about *arithme
   the family card now carries `Most used since set-up: Chrome 1h 30m · Instagram 45m`,
   on the same day the figure above it is about, with the collector and platform plumbing
   excluded (one phone's top three were the diary itself, Settings, and
-  PermissionController). **Not** resolved: "is she home" — there is no home point to be
-  away from, and inventing one is a decision, not a fix.
+  PermissionController).
+- ~~"Is she home" has no home point to be away from.~~ **Resolved:** the decision was
+  taken rather than invented — a parent declares home, from a place the phone actually
+  reported, and nothing is inferred from movement (§21.1c). Each card now answers
+  *At home · last seen 4 minutes ago* or *300 m from home*, and says
+  *No location reported yet* when there is nothing honest to say. Gated by
+  `portal/test/home.sh`.
 - **Not tested in this pass:** the two-parent join over a real second adult (covered by
   `portal/test/first-run.sh`), the hosted deployment (behind Cloudflare Access), and a
   physical phone rather than Waydroid.

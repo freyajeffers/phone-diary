@@ -215,6 +215,34 @@ export async function latestLocation(client, deviceId) {
   return data ?? { available: false };
 }
 
+/**
+ * Where each phone is relative to a home the parent declared. The server never infers
+ * home — see `family_home` in the migration — so this only answers once a parent has
+ * said where home is.
+ */
+export async function homeStatus(client, familyId) {
+  const { data, error } = await client.rpc("rpc_home_status_v1", { p_family: familyId });
+  if (error) return { home: null, devices: [] };
+  return data ?? { home: null, devices: [] };
+}
+
+/** Declares home. The caller supplies the point; nothing here decides what home means. */
+export async function setHome(client, familyId, { latitude, longitude, radiusM, fromLocationAt }) {
+  const { data, error } = await client.rpc("rpc_set_home_v1", {
+    p_family: familyId,
+    p_latitude: latitude,
+    p_longitude: longitude,
+    p_radius_m: radiusM ?? 150,
+    p_from_location_at: fromLocationAt ?? null,
+  });
+  return { data, error };
+}
+
+export async function clearHome(client, familyId) {
+  const { data, error } = await client.rpc("rpc_clear_home_v1", { p_family: familyId });
+  return { data, error };
+}
+
 /** Issues a one-time code a parent reads to a phone that is being restored. */
 /** @param {any} client @param {string} familyId @param {string} deviceId */
 export async function createRestoreCode(client, familyId, deviceId) {

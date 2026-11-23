@@ -38,6 +38,9 @@ import {
   pendingTimeRequests,
   getFamily,
   getPolicy,
+  homeStatus,
+  setHome,
+  clearHome,
   latestRevision,
   listDevices,
   listFamilies,
@@ -752,6 +755,7 @@ app.get("/f/:familyId", async (c) => {
       body: overviewPage({
         devices, usage, topByDevice, family, email: session.email, csrf,
         notice: c.req.query("notice") ?? "",
+        ...(await homePicture(client, family.id, devices)),
       }),
     }),
   );
@@ -761,6 +765,71 @@ app.get("/f/:familyId", async (c) => {
 // the family into context, and Hono runs handlers in registration order, so a route
 // declared above it sees no family at all.
 // The family page had the sentence "enter a pairing code" and no way to get one.
+/**
+ * The declared home, where each phone sits relative to it, and the newest location any
+ * phone reported. Shared by the page and the "use the last place" action so both mean
+ * the same fix.
+ */
+async function homePicture(client, familyId) {
+  const status = await homeStatus(client, familyId);
+  const reported = (status.devices ?? [])
+    .filter((d) => d.observed_at)
+    .sort((a, b) => new Date(b.observed_at) - new Date(a.observed_at));
+  let newestFix = null;
+  if (reported.length > 0) {
+    const fix = await latestLocation(client, reported[0].device_id);
+    if (fix?.available) {
+      newestFix = {
+        latitude: Number(fix.latitude),
+        longitude: Number(fix.longitude),
+        accuracy_m: fix.accuracy_m ? Number(fix.accuracy_m) : null,
+        observed_at: fix.observed_at,
+      };
+    }
+  }
+  return { home: status.home ?? null, homeStatus: status, newestFix };
+}
+
+// "Is she home?" The point is the parent's to declare — the server never infers one —
+// and the only place offered is a location the phone actually reported, with its age.
+app.post("/f/:familyId/home", async (c) => {
+  const client = c.get("client");
+  const family = c.get("family");
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect(`/f/${family.id}?notice=home-expired`, 303);
+  }
+
+  let latitude = Number(formValue(c, "latitude"));
+  let longitude = Number(formValue(c, "longitude"));
+  let fromLocationAt = null;
+
+  if (formValue(c, "source") === "last_seen") {
+    const picture = await homePicture(client, family.id);
+    if (!picture.newestFix) return c.redirect(`/f/${family.id}?notice=home-no-location`, 303);
+    latitude = picture.newestFix.latitude;
+    longitude = picture.newestFix.longitude;
+    fromLocationAt = picture.newestFix.observed_at;
+  }
+
+  const { error } = await setHome(client, family.id, {
+    latitude,
+    longitude,
+    radiusM: Number(formValue(c, "radius_m")) || 150,
+    fromLocationAt,
+  });
+  return c.redirect(`/f/${family.id}?notice=${error ? "home-failed" : "home-set"}`, 303);
+});
+
+app.post("/f/:familyId/home/clear", async (c) => {
+  const client = c.get("client");
+  const family = c.get("family");
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect(`/f/${family.id}?notice=home-expired`, 303);
+  }
+  const { error } = await clearHome(client, family.id);
+  return c.redirect(`/f/${family.id}?notice=${error ? "home-failed" : "home-cleared"}`, 303);
+});
+
 // The join half of the first screen needs someone able to send an invite; until now
 // nothing in the product could, so "join a family" pointed at nothing.
 app.post("/f/:familyId/invite", async (c) => {

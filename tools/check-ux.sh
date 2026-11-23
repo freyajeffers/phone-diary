@@ -3,6 +3,7 @@
 #   - pgTAP      the data guarantees behind the sentences the portal shows
 #   - portal e2e the portal's own behaviours (sign-in, limits, publish, styles)
 #   - first run  the path a parent who has never used it actually walks
+#   - home check  "is she home" — the answer, and its refusal to guess
 #   - units      the small renderers whose output is a claim ("24h 60m" was real)
 #
 # Refuses to run against an instance pointed at a non-local database, because these
@@ -67,6 +68,9 @@ run_gate "portal e2e" "PORTAL E2E: PASS" portal/test/e2e.sh
 echo
 echo "== first run =="
 run_gate "first run" "FIRST RUN OK" portal/test/first-run.sh
+
+echo "== home check =="
+run_gate "home check" "HOME CHECK OK" portal/test/home.sh
 
 echo
 [ "$fail" = "0" ] && echo "UX GATES: PASS" || echo "UX GATES: FAIL"

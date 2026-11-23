@@ -255,6 +255,19 @@ that were also missing — **a pairing code** for the child's phone
 (`rpc_create_pairing_code_v1`, 8 characters, single use, 15 minutes) and an **invite
 link** for the other parent (`rpc_create_invite_v1`).
 
+#### "Is she home?"
+
+Answered on the family card, per phone, once a parent has declared home:
+
+- **At home** · last seen 4 minutes ago
+- **300 m from home** · last seen 2 minutes ago
+- *No location reported yet* — when the phone has never sent a fix
+
+Home is declared on the same page: the panel offers the last place the phone reported,
+states its age and accuracy, and asks how close should count (100 m, 150 m, 300 m, 1 km).
+Nothing is inferred from movement, and "Forget where home is" removes it — see §21.1c for
+the decision behind that.
+
 ### 13.11 Portal authentication and session security
 
 - OIDC authorization code with PKCE; no implicit flow.
