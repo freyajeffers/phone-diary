@@ -879,3 +879,17 @@ Two operating notes this run produced:
   failure as the inherited-`SUPABASE_URL` defect in §23.14, reached from the other side.
 - **Pairing code display is grouped** (`ABCD-EFGH`) since the accessibility pass, so any
   script that scrapes the code must strip the hyphen; the server normalises it.
+
+## 23.15 Residuals from the 0.3.0 re-run
+
+Two YELLOW items survived the review's re-run. Both are copy around the Phase 3 number,
+not regressions in it:
+
+| # | Item | Fix |
+|---|---|---|
+| R1 | Usage can exceed the elapsed window ("1h 21m since this phone was set up an hour ago") | While the basis is `since_pairing`, render a ceiling ("up to …") when measured usage exceeds the window, rather than a figure that reads as a measurement of it. The platform counter and the seeding fix stay exactly as they are. |
+| R2 | "since this phone was set up 6 hours ago" doubles up | "2h 15m since set-up (6 hours ago)". |
+
+The review's own §6 records the evidence for each closed finding; #3 (silent
+enrollment) is closed in code and by `40_pairing_code_supersession.sql`, but the handset
+walk was not part of that pass and should be repeated when a device is next attached.

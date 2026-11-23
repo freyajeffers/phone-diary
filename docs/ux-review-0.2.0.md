@@ -225,3 +225,36 @@ basis was verified with a fresh device row instead, which exercises the same ren
 **What remains believable:** her ranking of her own complaints has not changed — *"is she
 home, and how long on TikTok"* is still two levels down from the family page. The difference
 is that she can now reach it at all.
+
+---
+
+## 6. Re-run after the remediation (0.3.0)
+
+Same persona, same job, walked again against the local portal on `:8091` as a
+brand-new address, then as a parent of the seeded household.
+
+| Original finding | Now | Evidence |
+|---|---|---|
+| **#1** A parent cannot create a family or obtain a pairing code | **Fixed** | `/start` states both paths; creating a household lands on a notice and *"Get a pairing code"*; the code appears with its expiry and the sentence that a new code replaces the old one. |
+| **#2** Setup screen crashed on launch | **Fixed** | `14741c0`, with a unit test over `Int`/`String`/clamped/junk retention values. |
+| **#3** Enrollment succeeded silently | **Fixed in code and tests** | `data/InstallId.kt` makes enrollment idempotent per install; `40_pairing_code_supersession.sql` pins that a newer code retires the older one. **Not re-verified on a handset this run** — the device was not part of this pass. |
+| **#4** An invalid code showed `NOT_FOUND` | **Fixed** | `data/ErrorText.kt` maps each code to a sentence; the screen no longer prints the server's word. |
+| **#5** "20h 7m today" on a phone paired a minute ago | **Fixed, with a residual** | Usage now carries its basis: *"2h 15m since this phone was set up 6 hours ago"*. See R2 below. |
+| **#6** Publishing a limit said nothing | **Fixed** | *"Saved as revision 192. The limit starts when her phone next connects — usually within 15 minutes"*, plus *"not on the phone yet … sent 2 minutes ago"* while the phone has not acknowledged. |
+| **#7** Cold-start dead end | **Fixed** | A familyless account is redirected to the chooser; the sentence "create one from the app" is gone from the codebase. |
+| **#13** CSP blocked inline styles | **Fixed** (spot-checked) | Console reports no violations on `/start`, the family page, and the policy page; the theme controls that were four unlabelled glyphs now read *Light / Dark / Black / Auto*. |
+
+**Two residuals the re-run found (both YELLOW, neither blocking):**
+
+- **R1 — usage can exceed the time it is measuring.** One device reads *"1h 21m since
+  this phone was set up an hour ago"*. The figure is the platform's counter and the
+  caveat beside it ("the phone's own counts overlap, so this is the most the period
+  could hold") is honest, but eighty-one minutes inside sixty invites the arithmetic a
+  parent can do in her head. Prefer stating a ceiling for the first day — *"up to 1h
+  21m"* — over a number that looks like a measurement of the window.
+- **R2 — "since … ago" doubles up.** *"2h 15m since this phone was set up 6 hours
+  ago"* is correct and reads badly. *"2h 15m since set-up (6 hours ago)"* says the
+  same thing once.
+
+Neither is a reason to reopen the review: the seven RED findings are closed, and the two
+remaining defects are in the copy around a number that is now labelled honestly.
