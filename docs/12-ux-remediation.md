@@ -616,6 +616,15 @@ dropped a normalisation once (§23.17).
 Covered by `38_limit_event.sql` (5 assertions: vocabulary, ingest, refusal at the
 boundary, timeline inclusion, app label).
 
+**Operational trap, recorded because it looks like a product bug.** Reinstalling the app
+clears the accessibility grant (`enabled_accessibility_services` becomes null) while the
+portal keeps saying "limits in force". On the phone, every limit silently stops
+enforcing; on the portal, nothing changes. This is exactly the state §23.18's capability
+sentence exists to expose — the phone reports `accessibility: denied` on its next sync and
+the device page names the setting to change — but until that report lands, the parent's
+only clue is that a limit stopped working. Any future "the limit doesn't work" report
+should start by checking that capability row, not the policy.
+
 ## 23.14 What Phase 1 changed (record)
 
 | Decision | What shipped |
