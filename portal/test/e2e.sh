@@ -487,10 +487,11 @@ print("yes" if any("name=\"pick_" in f for f in forms) else "no")
 check "app checkboxes are inside the publish form" "$FORM_HAS_PICKS" "yes"
 
 REV_BEFORE_TICK=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
-# The minutes vary with the revision, because publishing the same value twice is
-# correctly reported as unchanged — comparing against a fixed number makes this check
-# pass on a fresh database and fail on the second run.
-MINUTES=$((45 + (REV_BEFORE_TICK % 10) * 5))
+# The minutes vary, because publishing the same body twice is correctly reported as
+# unchanged. Deriving them from the revision cycled every ten runs (45..90, then 45
+# again), so the eleventh run published an identical body, got no new revision, and
+# failed a correct page. The clock does not repeat within a minute.
+MINUTES=$((15 + $(date +%s) % 200))
 EXPECTED_SECONDS=$((MINUTES * 60))
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
   --data-urlencode "csrf=$CSRF" --data-urlencode "mode=editor" --data-urlencode "section=limits" \
