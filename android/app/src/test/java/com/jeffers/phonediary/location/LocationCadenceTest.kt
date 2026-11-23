@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.location
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,5 +47,52 @@ class LocationCadenceTest {
         // stamp in the future would record nothing until it caught up, leaving a gap
         // nobody could explain.
         assertTrue(LocationCollector.isDue(lastSampleMillis = now + 60_000, nowMillis = now, intervalSeconds = interval))
+    }
+
+    @Test
+    fun `a replayed fix is stale once it is older than the limit`() {
+        // Passive location replays the last fix after the phone sleeps. A three-hour-old
+        // position stamped with the current time reads, in the portal, as where she is
+        // right now — which is worse than no sample at all.
+        assertTrue(LocationCollector.isStale(fixTimeMillis = now - 3 * 60 * 60_000, nowMillis = now))
+    }
+
+    @Test
+    fun `a fix inside the limit is used`() {
+        assertFalse(LocationCollector.isStale(fixTimeMillis = now - 30_000, nowMillis = now))
+    }
+
+    @Test
+    fun `an unknown fix time is not treated as stale`() {
+        // A provider that reports time 0 has told us nothing; refusing it would drop
+        // real fixes on platforms that do not fill the field.
+        assertFalse(LocationCollector.isStale(fixTimeMillis = 0, nowMillis = now))
+    }
+
+    @Test
+    fun `a sample keeps the time it was measured`() {
+        // The diary's timeline is built from observed_at. If a replayed fix is stamped
+        // with the upload time, the page shows her somewhere she was not, hours later.
+        val measuredAt = now - 3 * 60 * 60_000
+        val sample = LocationPrecision.sample(
+            latitude = 39.53, longitude = -119.81, accuracy = 8f, provider = "passive",
+            precise = false, ageSeconds = 3 * 60 * 60, fixTimeMillis = measuredAt,
+        )
+        assertEquals(measuredAt, sample.fixTimeMillis)
+        assertEquals(3 * 60 * 60L, sample.ageSeconds)
+    }
+
+    @Test
+    fun `an event carries the instant the fix was measured`() {
+        val measured = now - 3 * 60 * 60_000
+        assertEquals(
+            java.time.Instant.ofEpochMilli(measured).toString(),
+            LocationCollector.observedAtIso(measured, now),
+        )
+    }
+
+    @Test
+    fun `a sample with no fix time is stamped now`() {
+        assertEquals(java.time.Instant.ofEpochMilli(now).toString(), LocationCollector.observedAtIso(null, now))
     }
 }

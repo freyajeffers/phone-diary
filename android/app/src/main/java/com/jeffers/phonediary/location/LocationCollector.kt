@@ -35,6 +35,14 @@ data class LocationSample(
     val speedMetresPerSecond: Float? = null,
     val bearingDegrees: Float? = null,
     val isMocked: Boolean = false,
+    /** Seconds between the fix and the moment it was read; null when unknown. */
+    val ageSeconds: Long? = null,
+    /**
+     * When the position was actually measured. The diary records the event at this
+     * instant, not at upload time: a fix replayed from four hours ago belongs four
+     * hours ago, or the timeline puts her somewhere she was not.
+     */
+    val fixTimeMillis: Long? = null,
 )
 
 object LocationPrecision {
@@ -56,6 +64,8 @@ object LocationPrecision {
         speed: Float? = null,
         bearing: Float? = null,
         mocked: Boolean = false,
+        ageSeconds: Long? = null,
+        fixTimeMillis: Long? = null,
     ): LocationSample {
         val coords =
             if (precise) latitude to longitude else coarsen(latitude) to coarsen(longitude)
@@ -73,6 +83,8 @@ object LocationPrecision {
             speedMetresPerSecond = speed,
             bearingDegrees = bearing,
             isMocked = mocked,
+            ageSeconds = ageSeconds,
+            fixTimeMillis = fixTimeMillis,
         )
     }
 }
@@ -164,6 +176,9 @@ class LocationCollector(private val context: Context) {
             speed = if (best.hasSpeed()) best.speed else null,
             bearing = if (best.hasBearing()) best.bearing else null,
             mocked = if (android.os.Build.VERSION.SDK_INT >= 31) best.isMock else false,
+            // Stated, not implied: the portal shows "as of N minutes ago" from this.
+            ageSeconds = ((nowMillis() - best.time) / 1000).coerceAtLeast(0),
+            fixTimeMillis = best.time.takeIf { it > 0 },
         )
     }
 
@@ -210,9 +225,18 @@ class LocationCollector(private val context: Context) {
                 runCatching { manager.removeUpdates(listener) }
             }
 
-            received.get()?.let {
-                Log.i(TAG, "fresh fix from $provider age=${(nowMillis() - it.time) / 1000}s")
-                return it
+            val fix = received.get()
+            if (fix != null) {
+                val age = nowMillis() - fix.time
+                if (isStale(fix.time, nowMillis())) {
+                    // A provider can replay a cached fix — passive does exactly this after
+                    // the phone sleeps. Accepting it stamped the position with the current
+                    // time and the portal showed a four-hour-old place as where she is now.
+                    Log.i(TAG, "stale fix from $provider age=${age / 1000}s — ignored")
+                } else {
+                    Log.i(TAG, "fresh fix from $provider age=${age / 1000}s")
+                    return fix
+                }
             }
         }
         return null
@@ -248,6 +272,7 @@ class LocationCollector(private val context: Context) {
             sample.speedMetresPerSecond?.let { put("speed_mps", it) }
             sample.bearingDegrees?.let { put("bearing_deg", it) }
             put("is_mocked", sample.isMocked)
+            sample.ageSeconds?.let { put("fix_age_seconds", it) }
         }
 
         /**
@@ -256,6 +281,25 @@ class LocationCollector(private val context: Context) {
          * is testable without a device: an off-by-one here is the difference
          * between 96 points a day and 96,000.
          */
+        /**
+         * A fix older than [STALE_AFTER_MS] is a memory of a place, not the place.
+         * Pure, so the rule that decides whether a parent is shown a stale position is
+         * testable without a location provider.
+         */
+        fun isStale(fixTimeMillis: Long, nowMillis: Long, maxAgeMs: Long = STALE_AFTER_MS): Boolean {
+            if (fixTimeMillis <= 0) return false
+            if (nowMillis < fixTimeMillis) return false
+            return nowMillis - fixTimeMillis > maxAgeMs
+        }
+
+        /**
+         * The instant an event is recorded at: the fix's own time when it has one.
+         * Pure and shared with the sync path so the rule that puts a position in the
+         * timeline is the rule the tests exercise.
+         */
+        fun observedAtIso(fixTimeMillis: Long?, nowMillis: Long): String =
+            java.time.Instant.ofEpochMilli(fixTimeMillis?.takeIf { it > 0 } ?: nowMillis).toString()
+
         fun isDue(lastSampleMillis: Long, nowMillis: Long, intervalSeconds: Long): Boolean {
             if (intervalSeconds <= 0) return true
             if (lastSampleMillis <= 0) return true

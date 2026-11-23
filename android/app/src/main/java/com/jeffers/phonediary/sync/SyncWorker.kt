@@ -280,7 +280,12 @@ internal suspend fun performSync(context: android.content.Context): androidx.wor
                     DeviceEvent(
                         eventId = UUID.randomUUID().toString(),
                         eventType = "LOCATION_SAMPLE",
-                        observedAt = java.time.Instant.now().toString(),
+                        // The fix's own instant, not the upload's. A position replayed
+                        // from hours ago must land in the hour it belongs to.
+                        observedAt = LocationCollector.observedAtIso(
+                            sample.fixTimeMillis,
+                            System.currentTimeMillis(),
+                        ),
                         source = "location_manager",
                         consentCategory = if (precise) "location_precise" else "location",
                         payload = LocationCollector.payloadOf(sample),

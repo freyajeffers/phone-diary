@@ -726,11 +726,20 @@ function locationSection(location) {
     location.speed_mps ? `${location.speed_mps} m/s` : null,
   ].filter(Boolean);
 
+  // A cached fix replayed by the provider is still a real position — at the time it was
+  // measured. Saying how old it is costs one sentence and stops the page implying she is
+  // there now.
+  const ageSeconds = Number(location.fix_age_seconds ?? 0);
+  const ageNote = ageSeconds > 90
+    ? `<p class="meta">Measured ${escapeHtml(duration(ageSeconds))} before it was read — this is where the phone last got a fix, not necessarily where it is now.</p>`
+    : "";
+
   return `<h2>Last location</h2>
 ${location.is_mocked ? `<div class="notice warn">This position is marked as a mock location by the device, so it may not be real.</div>` : ""}
 <p><strong>${escapeHtml(coords)}</strong></p>
 <p class="meta">${parts.map((p) => escapeHtml(String(p))).join(" · ")}</p>
-<p class="meta"><time datetime="${escapeHtml(location.observed_at ?? "")}">${escapeHtml(relativeTime(location.observed_at))}</time></p>`;
+<p class="meta"><time datetime="${escapeHtml(location.observed_at ?? "")}">${escapeHtml(relativeTime(location.observed_at))}</time></p>
+${ageNote}`;
 }
 
 function collectionSection(gaps) {
