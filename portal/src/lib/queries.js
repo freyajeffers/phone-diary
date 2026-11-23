@@ -355,3 +355,27 @@ export async function memberCount(client, familyId) {
   if (error) return null;
   return count ?? 0;
 }
+
+/**
+ * Packages with reported usage but possibly no entry in the phone's app list.
+ *
+ * Package visibility on modern Android means a phone can report "3h in com.android.chrome"
+ * while `getInstalledPackages` never returns Chrome — so the limits page, built from that
+ * list, had no row for the app the parent came to limit. Usage is the better witness: if
+ * something recorded time on this phone, a limit for it has to be offerable.
+ */
+export async function usagePackages(client, deviceId, days = 7) {
+  const since = new Date(Date.now() - days * 86400000).toISOString().slice(0, 10);
+  const { data, error } = await client
+    .from("usage_buckets")
+    .select("package_name, local_date")
+    .eq("device_id", deviceId)
+    .gte("local_date", since);
+  if (error) return [];
+  const seen = new Map();
+  for (const row of data ?? []) {
+    const pkg = row?.package_name;
+    if (pkg) seen.set(pkg, true);
+  }
+  return [...seen.keys()];
+}

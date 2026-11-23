@@ -3,6 +3,7 @@
 // inline style or script, so the CSP can stay `default-src 'self'`.
 
 import { absoluteTime, duration, escapeHtml, relativeTime, timeUntil } from "./lib/format.js";
+import { prettifyPackage } from "./lib/usage.js";
 import { passkeyConfig } from "./auth.js";
 
 /**
@@ -91,6 +92,10 @@ button.secondary { background: transparent; color: var(--fg); border: 1px solid 
 .notice.warn { border-color: var(--warn); }
 .notice.bad { border-color: var(--bad); }
 .notice.ok { border-color: var(--ok, #3f9a5a); }
+/* Arriving from an app name on the family card: the row that answers it should be
+   visible without hunting, and without a colour that reads as a warning. */
+tr:target { background: var(--highlight, #eef6ff); outline: 2px solid var(--accent);
+            outline-offset: -2px; }
 /* Two equal paths on the first screen: neither is the "advanced" one. */
 .panel { border: 1px solid var(--rule, #ddd); border-radius: 10px; padding: 1rem 1.1rem;
          margin: 1rem 0; background: var(--card); }
@@ -528,6 +533,12 @@ const policyLabel = {
   rejected: ["policy rejected", "bad"],
 };
 
+/**
+ * Form field names and row anchors both derive from a package name. One definition, so a
+ * link from the family card can always find the row it points at.
+ */
+const fieldKey = (pkg) => String(pkg).replace(/[^A-Za-z0-9]/g, "_");
+
 /** @param {{devices: any[], usage: Record<string, number>, family: any, email: string, csrf: string}} opts */
 export function overviewPage({
   devices, usage, family, email, csrf, topByDevice = {},
@@ -581,9 +592,15 @@ export function overviewPage({
       // The question behind "how long has she been on that TikTok thing", one line up
       // from the device page instead of two.
       const tops = topByDevice[d.id] ?? [];
+      // Each app is a link to its own row on the limits page. The review's remaining
+      // complaint was that "how long on TikTok" and "make it stop" were two pages apart;
+      // the number a parent reacts to is now the control that answers it.
       const topsLine = tops.length
         ? `<p class="meta">Most used ${u.basis === "since_pairing" ? "since set-up" : "today"}: ${tops
-            .map((t) => `${escapeHtml(t.label)} ${escapeHtml(duration(t.seconds))}`)
+            .map((t) => {
+              const href = `/f/${escapeHtml(family.id)}/devices/${escapeHtml(d.id)}/policy#app-${escapeHtml(fieldKey(t.package))}`;
+              return `<a href="${href}" title="Set a limit for ${escapeHtml(t.label)}">${escapeHtml(t.label)} ${escapeHtml(duration(t.seconds))}</a>`;
+            })
             .join(" · ")}</p>`
         : "";
 
@@ -1189,6 +1206,7 @@ export function policyPage({
   email,
   csrf,
   installedApps = [],
+  usageOnlyApps = [],
   error = "",
   flash = "",
   ack = null,
@@ -1203,8 +1221,15 @@ export function policyPage({
   const budgets = new Map(
     apps.map((a) => [a.package, Math.round(Number(a.daily_budget_seconds ?? 0) / 60)]),
   );
-  const key = (pkg) => String(pkg).replace(/[^A-Za-z0-9]/g, "_");
-  const present = installedApps.filter((a) => !a.removed);
+  const key = fieldKey;
+  // Apps the phone recorded time in but never listed. Without them the page has no row
+  // (and no anchor) for the app a parent came to limit, which is what a deep link from
+  // the family card exposed.
+  const listed = new Set(installedApps.map((a) => a?.package));
+  const usageOnly = usageOnlyApps
+    .filter((pkg) => pkg && !listed.has(pkg))
+    .map((pkg) => ({ package: pkg, label: prettifyPackage(pkg), usedOnly: true }));
+  const present = [...installedApps.filter((a) => !a.removed), ...usageOnly];
 
   // Search without JavaScript: the CSP forbids inline script, and a 40-app list needs
   // a filter more than it needs an instant one.
@@ -1226,10 +1251,10 @@ export function policyPage({
   const row = (a) => {
     const k = key(a.package);
     const minutes = budgets.get(a.package) ?? 60;
-    return `<tr>
+    return `<tr id="app-${escapeHtml(k)}">
       <td><label class="check"><input type="checkbox" name="pick_${k}" ${budgets.has(a.package) ? "checked" : ""}>
         <span>${escapeHtml(a.label || a.package)}</span></label></td>
-      <td class="meta">${escapeHtml(a.package)}</td>
+      <td class="meta">${escapeHtml(a.package)}${a.usedOnly ? `<br><span class="pill warn">not in the phone's app list</span>` : ""}</td>
       <td><input name="minutes_${k}" type="number" min="0" max="1440" step="5" value="${minutes}"
         aria-label="Minutes per day for ${escapeHtml(a.label || a.package)}"></td>
     </tr>`;

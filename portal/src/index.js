@@ -47,6 +47,7 @@ import {
   listFamilies,
   recentCommands,
   usageForDate,
+  usagePackages,
   usageTotalsByDate,
 } from "./lib/queries.js";
 import { describeQuery, parseQuery } from "./lib/search.js";
@@ -1386,11 +1387,12 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
     return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
-  const [policy, revision, installedApps, ack] = await Promise.all([
+  const [policy, revision, installedApps, ack, usedPackages] = await Promise.all([
     getPolicy(client, device.id),
     latestRevision(client, device.id),
     deviceApps(client, device.id),
     latestAcknowledgement(client, device.id),
+    usagePackages(client, device.id),
   ]);
 
   // The redirect used to carry ?ok=published and the page ignored it, so a parent
@@ -1411,6 +1413,7 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
       email: session.email,
       familyId: family.id,
       body: policyPage({
+        usageOnlyApps: usedPackages,
         device, policy, revision, family, email: session.email, csrf, installedApps, ack, flash,
         q: c.req.query("q") ?? "",
       }),
@@ -1470,19 +1473,20 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
   }
 
   const render = async (opts) => {
-    const [device, policy, revision, installedApps] = await Promise.all([
+    const [device, policy, revision, installedApps, usedPackages] = await Promise.all([
       getDevice(client, deviceId),
       getPolicy(client, deviceId),
       latestRevision(client, deviceId),
       deviceApps(client, deviceId),
-    ]);
+    usagePackages(client, c.req.param("deviceId")),
+  ]);
     return html(
       c,
       layout({
         title: "Policy",
         email: session.email,
         familyId: family.id,
-        body: policyPage({ device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), installedApps, ...opts }),
+        body: policyPage({ device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), installedApps, usageOnlyApps: usedPackages, ...opts }),
       }),
       400,
     );

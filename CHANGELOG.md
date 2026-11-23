@@ -566,6 +566,13 @@ and a visible block screen rather than a silent one.
   classes now, and the "publish" bar uses a five-percent class ladder instead of a
   computed inline width. Both the templates and four served pages are asserted in the
   portal tests.
+- **The number a parent reacts to is now the control that answers it.** Each app in
+  "Most used" on the family card links to its own row on the limits page, highlighted on
+  arrival, so "TikTok 1h 12m" and "make it stop" are one click apart rather than two pages.
+- **Apps the phone hides are still limitable.** Package visibility means a phone can
+  report hours in `com.android.chrome` while never listing Chrome; the limits page now
+  includes apps with recorded usage under "not in the phone's app list", because a limit
+  that cannot be set is not a control.
 - **Starting a family twice is not a second family.** `rpc_create_family_v1` is now
   idempotent per caller (advisory lock, `created: false` on a repeat), so the new
   one-click form cannot produce two households.

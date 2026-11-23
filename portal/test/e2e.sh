@@ -108,7 +108,11 @@ grep -q "2h 15m" <<<"$BODY" && pass "today's usage summed (2h 15m)" || bad "usag
 # "How long has she been on that TikTok thing" is the question the page exists for and
 # it used to be one page deeper. The line names the period, so it cannot go back to a
 # bare hour count that reads as "today" when it is not.
-grep -qE "Most used [^<]*Chrome" <<<"$BODY" && pass "the card names the apps used, with a period" || bad "top-apps line missing or unnamed"
+# The app name is a link to its own row on the limits page, so the pattern has to cross
+# markup; it still requires the period to be named before the apps.
+grep -qE "Most used [a-z -]+:.*Chrome" <<<"$BODY" && pass "the card names the apps used, with a period" || bad "top-apps line missing or unnamed"
+grep -qE 'href="/f/[^"]+/devices/[^"]+/policy#app-org_lineageos_jelly"' <<<"$BODY" \
+  && pass "each app links to the control that limits it" || bad "the app name does not link to its limit"
 grep -qE "Most used so far" <<<"$BODY" && bad "top-apps line still names no period" || pass "the period is named"
 
 # The figure must carry its basis. The seeded device is created moments before this

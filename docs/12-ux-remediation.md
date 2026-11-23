@@ -582,6 +582,30 @@ off, a diary-only policy is silent — and the device page says so, because
 `capabilityWarnings` maps `screen → accessibility`. That path had no tests; it has three
 now, including the case where the phone has reported nothing (which is not an accusation).
 
+
+## 23.11c After the plan closed: from the number to the control
+
+The review's one remaining sentence was that *"is she home, and how long on TikTok"* was
+still two levels down. The first half was answered on the card already (`homeLine`, and
+"Most used every …"). The second half — *"then make it stop eating the evening"* — still
+needed the parent to find the limits page and the right row herself.
+
+Each app on a family card now links to its own row on that device's limits page
+(`…/policy#app-<package>`), and the row is highlighted on arrival. Both ends derive the
+anchor from one shared `fieldKey`, so a link cannot point at a name the form does not use.
+
+**Building it exposed a real gap.** The first attempt landed on a limits page with no
+Chrome row at all: usage said *"Chrome 1h 30m"*, and the page was built from the phone's
+reported app list, which package visibility on Android hides most of. A link to a row that
+does not exist is worse than no link. The page now also offers apps the phone has recorded
+time in but never listed, marked *"not in the phone's app list"* — if something spent an
+hour on the phone, a parent must be able to put a limit on it. Verified by deep-linking to
+Chrome and reading the row, its inputs, and the highlight in the live page.
+
+**Found while checking the same path:** the publish handler (the 400 error path) built its
+page from a variable that only existed in the GET handler — a `ReferenceError` waiting for
+the first failed publish. Both call sites now fetch it.
+
 ## 23.12 Dependencies and order
 
 ```
