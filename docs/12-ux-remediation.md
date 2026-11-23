@@ -199,6 +199,13 @@ ago, so some of that is use from before set-up" — instead of implying the phon
 it. The contradictory labels are gone: check-in comes from `last_seen_at` only, and the
 policy label that read "never synced" beside a fresh check-in is now "no limits yet".
 
+**Location is the same rule, applied to a position.** A cached fix replayed by the
+provider is refused once it is older than two minutes, an accepted sample records
+`fix_age_seconds`, and the event is stamped with the instant it was *measured* rather
+than the instant it was uploaded — so the diary puts a position in the hour it belongs
+to, and the page can say "measured 3h 54m before it was read". Before this, a
+3.8-hour-old fix was stored as if it were current.
+
 **Backend**
 
 - Pairing time is `devices.created_at` (the row is created at pairing); no new column
