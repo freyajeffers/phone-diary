@@ -6,6 +6,7 @@ import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.ExistingWorkPolicy
+import androidx.work.ListenableWorker
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
@@ -139,40 +140,80 @@ object SyncScheduler {
     }
 }
 
-// Long by construction: one pass over collect → policy → limits → upload, with an
-// early return per refusal. Extracting steps is tracked in docs/12 §23.11; doing it
-// here would change when each side effect happens, which the device tests assert.
-@Suppress("LongMethod", "CyclomaticComplexMethod", "TooGenericExceptionCaught")
-internal suspend fun performSync(context: android.content.Context): androidx.work.ListenableWorker.Result {
-    // Named so the body below is unchanged: it was written against the worker's
-    // applicationContext, and this is that value under a different caller.
-    val applicationContext = context
-    val store = DeviceStore(applicationContext)
-    val enrollment =
-        store.load() ?: return androidx.work.ListenableWorker.Result
-            .success() // not paired: nothing to send
+/**
+ * One sync pass, in named steps.
+ *
+ * The split is not cosmetic: every boundary is a point where the phone learns something,
+ * and the order is asserted by the device tests —
+ * capabilities before inventory (a first look must know what the phone can read),
+ * inventory before policy (a limit can only name an app the server has heard of),
+ * policy before collection (this pass reads the policy it just stored),
+ * upload before applying the policy that comes back (the verdict is acknowledged
+ * against it). Extracting the steps blind would reorder those side effects silently,
+ * which is why the order is written down here as well as enforced there.
+ */
+internal suspend fun performSync(context: Context): ListenableWorker.Result {
+    val store = DeviceStore(context)
+    // Not paired: nothing to send. The screens read this same store, so this is a
+    // correct silence rather than a swallowed error.
+    val enrollment = store.load() ?: return ListenableWorker.Result.success()
 
     val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
     api.restoreSession(enrollment.toSession())
     api.persistSessionTo(store)
 
-    // What this phone can actually read, every cycle: permissions change without
-    // the app being opened, and a parent staring at a silent location card needs the
-    // phone to say "I am not allowed" rather than nothing at all.
-    com.jeffers.phonediary.device.CapabilityReporter
-        .report(api, applicationContext)
+    reportCapabilities(api, context)
+    uploadInventory(api, context)
+    rememberCapturePolicy(api, context)
+    uploadDeviceInfo(api, context)
 
-    // The app list changes rarely; upload it only when it has, so a
-    // 15-minute cycle does not resend 200 rows every time.
+    val usage = UsageCollector(context).todayBuckets()
+    val events = EventStore(context)
+    val pending = events.peek().toMutableList()
+    appendLocationSample(context, pending)
+
+    val envelope =
+        SyncEnvelope(
+            cycleId = UUID.randomUUID().toString(),
+            // Events (foreground transitions, screen on/off) arrive with the
+            // notification/accessibility collectors; usage is what exists now.
+            events = pending,
+            usage = usage,
+            heartbeat =
+                Heartbeat(
+                    appVersion = BuildConfig.VERSION_NAME,
+                    osVersion = android.os.Build.VERSION.RELEASE,
+                ),
+        )
+
+    return uploadAndApply(context, api, store, events, pending, envelope)
+}
+
+/** What this phone can actually read, every cycle. */
+private suspend fun reportCapabilities(
+    api: PhoneDiaryApi,
+    context: Context,
+) {
+    // Permissions change without the app being opened, and a parent staring at a silent
+    // location card needs the phone to say "I am not allowed" rather than nothing at all.
+    com.jeffers.phonediary.device.CapabilityReporter
+        .report(api, context)
+}
+
+/** The app list — only when it changed, or when a day has passed since it was sent. */
+private suspend fun uploadInventory(
+    api: PhoneDiaryApi,
+    context: Context,
+) {
     runCatching {
-        val apps = AppInventory.collect(applicationContext)
+        val apps = AppInventory.collect(context)
         val fingerprint = AppInventory.fingerprint(apps)
         // Silent by design until now: a device whose package visibility returned
         // nothing simply never called the RPC, and the parent's app list stayed
         // empty with no error anywhere. One line per sync answers "did it collect,
         // did it send, and if not why" without a debug build.
-        android.util.Log.i("PD_INVENTORY", "collected ${apps.size} apps (fingerprint ${fingerprint.take(8)})")
-        val prefs = applicationContext.getSharedPreferences("inventory", 0)
+        Log.i("PD_INVENTORY", "collected ${apps.size} apps (fingerprint ${fingerprint.take(8)})")
+        val prefs = context.getSharedPreferences("inventory", 0)
         // Two reasons to send, not one. The fingerprint catches "the apps changed".
         // A daily refresh catches "the server no longer has what we sent" — after a
         // database reset the phone's prefs still say "sent", so the parent's app list
@@ -205,23 +246,29 @@ internal suspend fun performSync(context: android.content.Context): androidx.wor
                     .putString("fingerprint", fingerprint)
                     .putLong("sent_at", System.currentTimeMillis())
                     .apply()
-                android.util.Log.i(
+                Log.i(
                     "PD_INVENTORY",
                     "reported ${reported["installed"]} installed, ${reported["removed"]} removed",
                 )
             } else {
-                android.util.Log.w("PD_INVENTORY", "report returned no counts: $reported")
+                Log.w("PD_INVENTORY", "report returned no counts: $reported")
             }
         } else {
-            android.util.Log.i(
+            Log.i(
                 "PD_INVENTORY",
                 "skipped: unchanged=${prefs.getString("fingerprint", null) == fingerprint}, stale=$stale",
             )
         }
-    }.onFailure { android.util.Log.w("PD_INVENTORY", "inventory failed: ${it.message}", it) }
+    }.onFailure { Log.w("PD_INVENTORY", "inventory failed: ${it.message}", it) }
+}
 
-    // The child's own view of what is blocked and how long things are kept is
-    // the same policy the parent set, fetched by the device itself.
+/** The child's own view of what is blocked and how long things are kept. */
+private suspend fun rememberCapturePolicy(
+    api: PhoneDiaryApi,
+    context: Context,
+) {
+    // The same policy the parent set, fetched by the device itself, so the phone can
+    // tell the child what is happening to them without asking the parent's portal.
     runCatching {
         val capture = api.rpc("rpc_my_capture_policy_v1", buildJsonObject {})
         val blocked =
@@ -234,18 +281,23 @@ internal suspend fun performSync(context: android.content.Context): androidx.wor
                 }.orEmpty()
         val days = capture["retention_days"]?.jsonPrimitive?.contentOrNull ?: "7"
 
-        applicationContext
+        context
             .getSharedPreferences("capture", 0)
             .edit()
             .putString("blocked", blocked.joinToString(","))
             .putInt("retention_days", days.toIntOrNull() ?: 7)
             .apply()
     }
+}
 
-    // What this phone is, refreshed each cycle: a model string that goes
-    // stale after an OS update is worse than no model string.
+/** What this phone is — refreshed each cycle, because an OS update changes it. */
+private suspend fun uploadDeviceInfo(
+    api: PhoneDiaryApi,
+    context: Context,
+) {
+    // A model string that goes stale after an OS update is worse than no model string.
     runCatching {
-        val info = DeviceInfo.collect(applicationContext)
+        val info = DeviceInfo.collect(context)
         api.rpc(
             "rpc_update_device_info_v1",
             buildJsonObject {
@@ -253,87 +305,84 @@ internal suspend fun performSync(context: android.content.Context): androidx.wor
             },
         )
     }
+}
 
-    val collector = UsageCollector(applicationContext)
-    val usage = collector.todayBuckets()
-
-    // Anything the notification listener recorded since the last cycle.
-    val events = EventStore(applicationContext)
-    val pendingEvents = events.peek().toMutableList()
-
-    // One position sample per cycle, and only when the policy requires it.
-    // A sample rather than a track: enough to answer "did they get there",
-    // without building a movement history nobody asked for.
-    val policyStore = PolicyStore(applicationContext)
+/** One position sample, when the policy requires it and the interval has elapsed. */
+private fun appendLocationSample(
+    context: Context,
+    pending: MutableList<DeviceEvent>,
+) {
+    // A sample rather than a track: enough to answer "did they get there", without
+    // building a movement history nobody asked for.
+    val policyStore = PolicyStore(context)
     val required = policyStore.requiredCategories()
-    if ("location" in required || "location_precise" in required) {
-        val capture = policyStore.capture()
-        val precise =
-            "location_precise" in required &&
-                ConsentStore(applicationContext).locationPreciseEnabled()
+    if ("location" !in required && "location_precise" !in required) return
 
-        // The interval is the policy's, not the sync cadence: a parent who wants
-        // a fix every five minutes should not have to quintuple every other
-        // upload to get it. Checked against wall clock rather than the cycle
-        // count, so a sync that runs early does not take an extra sample.
-        val samplePrefs = applicationContext.getSharedPreferences("location", 0)
-        val lastSampleAt = samplePrefs.getLong("last_sample_ms", 0L)
-        val nowMillis = System.currentTimeMillis()
-        val due = LocationCollector.isDue(lastSampleAt, nowMillis, capture.locationSeconds)
+    val capture = policyStore.capture()
+    val precise =
+        "location_precise" in required &&
+            ConsentStore(context).locationPreciseEnabled()
 
-        if (!due) {
-            Log.i(
-                "PD_LOCATION",
-                "not due: ${(nowMillis - lastSampleAt) / 1000}s of ${capture.locationSeconds}s",
-            )
-        }
-
-        val sample =
-            if (due) {
-                LocationCollector(applicationContext).currentSample(precise, capture.locationProviders)
-            } else {
-                null
-            }
-
-        if (sample != null) {
-            samplePrefs.edit().putLong("last_sample_ms", nowMillis).apply()
-            pendingEvents.add(
-                DeviceEvent(
-                    eventId = UUID.randomUUID().toString(),
-                    eventType = "LOCATION_SAMPLE",
-                    // The fix's own instant, not the upload's. A position replayed
-                    // from hours ago must land in the hour it belongs to.
-                    observedAt =
-                        LocationCollector.observedAtIso(
-                            sample.fixTimeMillis,
-                            System.currentTimeMillis(),
-                        ),
-                    source = "location_manager",
-                    consentCategory = if (precise) "location_precise" else "location",
-                    payload = LocationCollector.payloadOf(sample),
-                ),
-            )
-        }
+    // The interval is the policy's, not the sync cadence: a parent who wants a fix every
+    // five minutes should not have to quintuple every other upload to get it. Checked
+    // against wall clock rather than the cycle count, so a sync that runs early does not
+    // take an extra sample.
+    val samplePrefs = context.getSharedPreferences("location", 0)
+    val lastSampleAt = samplePrefs.getLong("last_sample_ms", 0L)
+    val nowMillis = System.currentTimeMillis()
+    if (!LocationCollector.isDue(lastSampleAt, nowMillis, capture.locationSeconds)) {
+        Log.i(
+            "PD_LOCATION",
+            "not due: ${(nowMillis - lastSampleAt) / 1000}s of ${capture.locationSeconds}s",
+        )
+        return
     }
 
-    val envelope =
-        SyncEnvelope(
-            cycleId = UUID.randomUUID().toString(),
-            // Events (foreground transitions, screen on/off) arrive with the
-            // notification/accessibility collectors; usage is what exists now.
-            events = pendingEvents,
-            usage = usage,
-            heartbeat =
-                Heartbeat(
-                    appVersion = BuildConfig.VERSION_NAME,
-                    osVersion = android.os.Build.VERSION.RELEASE,
+    val sample = LocationCollector(context).currentSample(precise, capture.locationProviders) ?: return
+    samplePrefs.edit().putLong("last_sample_ms", nowMillis).apply()
+    pending.add(
+        DeviceEvent(
+            eventId = UUID.randomUUID().toString(),
+            eventType = "LOCATION_SAMPLE",
+            // The fix's own instant, not the upload's. A position replayed from hours
+            // ago must land in the hour it belongs to.
+            observedAt =
+                LocationCollector.observedAtIso(
+                    sample.fixTimeMillis,
+                    System.currentTimeMillis(),
                 ),
-        )
+            source = "location_manager",
+            consentCategory = if (precise) "location_precise" else "location",
+            payload = LocationCollector.payloadOf(sample),
+        ),
+    )
+}
 
-    return try {
+/**
+ * Uploads the pass, then applies whatever came back.
+ *
+ * The failures are classified rather than retried blindly: a stale revision or a
+ * consumed token retried forever drains the battery for no reason, and a phone the
+ * server does not recognise has to be remembered as such instead of reporting success.
+ *
+ * The broad `catch (Exception)` is the feature here: an unrecognised failure must still
+ * be logged and retried, or the diary stops with no evidence at all. Narrowing it to
+ * `IOException` would let a decode error kill the worker silently, which is the failure
+ * nobody can diagnose from the portal.
+ */
+@Suppress("TooGenericExceptionCaught") // see the note in the KDoc above
+private suspend fun uploadAndApply(
+    context: Context,
+    api: PhoneDiaryApi,
+    store: DeviceStore,
+    events: EventStore,
+    pending: List<DeviceEvent>,
+    envelope: SyncEnvelope,
+): ListenableWorker.Result =
+    try {
         val result = api.sync(envelope)
-        // 0 means the server has no policy for this device yet; it is not an error,
-        // it is the state a newly paired phone is in until the parent saves settings.
+        // 0 means the server has no policy for this device yet; it is not an error, it
+        // is the state a newly paired phone is in until the parent saves settings.
         val policyRevision =
             result["policy"]
                 ?.jsonObject
@@ -343,8 +392,8 @@ internal suspend fun performSync(context: android.content.Context): androidx.wor
                 ?.toIntOrNull() ?: 0
         store.markSynced(System.currentTimeMillis(), policyRevision)
 
-        // Only drop what the server actually accepted. A failed upload
-        // keeps the queue, so a network blip cannot lose the diary.
+        // Only drop what the server actually accepted. A failed upload keeps the queue,
+        // so a network blip cannot lose the diary.
         val accepted =
             result["events"]
                 ?.jsonObject
@@ -352,79 +401,76 @@ internal suspend fun performSync(context: android.content.Context): androidx.wor
                 ?.jsonPrimitive
                 ?.contentOrNull
                 ?.toIntOrNull() ?: 0
-        if (pendingEvents.isNotEmpty()) {
-            android.util.Log.i("PD_SYNC", "accepted $accepted of ${pendingEvents.size} events")
+        if (pending.isNotEmpty()) {
+            Log.i("PD_SYNC", "accepted $accepted of ${pending.size} events")
         }
-        if (pendingEvents.isNotEmpty() && accepted == pendingEvents.size) {
+        if (pending.isNotEmpty() && accepted == pending.size) {
             events.removeFirst(accepted)
         }
 
-        // Verification happens on the device, after the upload: the policy
-        // is only trusted once its signature checks out against the pinned
-        // key, and the verdict is acknowledged either way.
+        // Verification happens on the device, after the upload: the policy is only
+        // trusted once its signature checks out against the pinned key, and the verdict
+        // is acknowledged either way.
         val policyOutcome =
-            runCatching { PolicyApplier.apply(api, PolicyStore(applicationContext)) }
+            runCatching { PolicyApplier.apply(api, PolicyStore(context)) }
                 .getOrDefault(null)
 
-        // Commands are collected after the policy so a grant issued in the
-        // same cycle is stored before the guard next consults it.
-        var commandOutcome =
+        // Commands are collected after the policy so a grant issued in the same cycle is
+        // stored before the guard next consults it.
+        val commandOutcome =
             runCatching {
                 CommandApplier.apply(
                     api,
-                    BonusStore(applicationContext),
-                    PauseStore(applicationContext),
-                    applicationContext,
+                    BonusStore(context),
+                    PauseStore(context),
+                    context,
                 )
             }.getOrDefault(null)
 
-        // A policy_refresh means "send it now": fetch again rather than
-        // waiting for the next fifteen-minute window.
+        // A policy_refresh means "send it now": fetch again rather than waiting for the
+        // next fifteen-minute window.
         if (commandOutcome is CommandApplier.Outcome.Applied && commandOutcome.refreshPolicy) {
             val refreshed =
-                runCatching { PolicyApplier.apply(api, PolicyStore(applicationContext)) }
+                runCatching { PolicyApplier.apply(api, PolicyStore(context)) }
                     .getOrDefault(null)
             SyncWorker.recordResult("policy_refresh -> $refreshed")
         }
 
         SyncWorker.recordResult("$result policy=$policyOutcome commands=$commandOutcome")
-        androidx.work.ListenableWorker.Result
-            .success()
+        ListenableWorker.Result.success()
     } catch (e: ApiException) {
-        val action = e.error.syncAction()
-        SyncWorker.recordResult("${e.error}: ${e.message}")
-        when (action) {
-            SyncAction.RETRY_LATER ->
-                androidx.work.ListenableWorker.Result
-                    .retry()
-            // Re-authentication needs the UI; a worker cannot prompt.
-            SyncAction.RE_AUTHENTICATE -> {
-                DeviceStore(applicationContext).markSyncProblem(SyncProblem.REAUTH_REQUIRED)
-                androidx.work.ListenableWorker.Result
-                    .failure()
-            }
-            // 403/404 is the server saying it does not know this device. Dropping it
-            // as "success" left the phone repeating "This phone is set up" forever
-            // while nothing was recorded, so the refusal has to be remembered.
-            SyncAction.SURFACE_TO_USER -> {
-                DeviceStore(applicationContext).markSyncProblem(SyncProblem.DEVICE_UNKNOWN)
-                androidx.work.ListenableWorker.Result
-                    .success()
-            }
-            SyncAction.DROP_AND_REPORT ->
-                androidx.work.ListenableWorker.Result
-                    .success()
-            SyncAction.RETRY_NOW ->
-                androidx.work.ListenableWorker.Result
-                    .retry()
-        }
+        classifyFailure(store, e)
     } catch (e: Exception) {
         SyncWorker.recordResult("unexpected: ${e.message}")
         // A silent retry is indistinguishable from a healthy phone: the queue stays
-        // full, nothing is uploaded, and the only symptom is a diary with gaps. Log
-        // the reason so "it stopped working" has an answer.
-        android.util.Log.w("PD_SYNC", "sync failed: ${e.message}", e)
-        androidx.work.ListenableWorker.Result
-            .retry()
+        // full, nothing is uploaded, and the only symptom is a diary with gaps. Log the
+        // reason so "it stopped working" has an answer.
+        Log.w("PD_SYNC", "sync failed: ${e.message}", e)
+        ListenableWorker.Result.retry()
+    }
+
+/** The refusal, turned into the one thing the worker can do about it. */
+private fun classifyFailure(
+    store: DeviceStore,
+    e: ApiException,
+): ListenableWorker.Result {
+    val action = e.error.syncAction()
+    SyncWorker.recordResult("${e.error}: ${e.message}")
+    return when (action) {
+        SyncAction.RETRY_LATER -> ListenableWorker.Result.retry()
+        // Re-authentication needs the UI; a worker cannot prompt.
+        SyncAction.RE_AUTHENTICATE -> {
+            store.markSyncProblem(SyncProblem.REAUTH_REQUIRED)
+            ListenableWorker.Result.failure()
+        }
+        // 403/404 is the server saying it does not know this device. Dropping it as
+        // "success" left the phone repeating "This phone is set up" forever while nothing
+        // was recorded, so the refusal has to be remembered.
+        SyncAction.SURFACE_TO_USER -> {
+            store.markSyncProblem(SyncProblem.DEVICE_UNKNOWN)
+            ListenableWorker.Result.success()
+        }
+        SyncAction.DROP_AND_REPORT -> ListenableWorker.Result.success()
+        SyncAction.RETRY_NOW -> ListenableWorker.Result.retry()
     }
 }

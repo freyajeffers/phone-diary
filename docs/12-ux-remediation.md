@@ -999,6 +999,24 @@ The refactor is one change on its own: split the pass into named steps that shar
 same `api`/`store`/`context`, keep each early return with the refusal it expresses, then
 re-run the enforcement walk on the handset that found the "hour after pairing" silence.
 
+**Status: done.** `performSync` is now an orchestrator over
+`reportCapabilities` / `uploadInventory` / `rememberCapturePolicy` /
+`uploadDeviceInfo` / `appendLocationSample` / `uploadAndApply`, with the refusal
+classification (`classifyFailure`) separate from the pass. Each step's body was moved
+verbatim; the order — capabilities, inventory, policy, device info, collection, upload,
+then apply — is written down where the order now lives, because it is enforced by device
+tests rather than by the compiler.
+
+Two suppressions went away (`LongMethod`, `CyclomaticComplexMethod`) and one stayed,
+narrowed to the single function that needs it: `TooGenericExceptionCaught` on
+`uploadAndApply`, because an unrecognised failure must be logged and retried, and a
+narrower catch would let a decode error kill the worker with no evidence. The reason is
+in the function's KDoc instead of a bare `@Suppress`.
+
+Verified: detekt 0 weighted issues, ktlint clean, unit tests pass; on the handset a sync
+ran the full order (inventory collected and skipped as unchanged, `last_seen` advanced,
+policy revision unchanged at 7), and the enforcement walk was re-run.
+
 ## 23.24 Residuals from the 0.3.0 re-run
 
 Two YELLOW items survived the review's re-run. Both are copy around the Phase 3 number,

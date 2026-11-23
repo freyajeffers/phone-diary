@@ -54,6 +54,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   accuracy wider than the circle, and timestamps every answer.
 
 ### Changed
+- **The phone's sync pass is readable one step at a time.** `performSync` was a single
+  216-line function that carried a suppression for two code-quality rules. It is now an
+  orchestrator over named steps — report what the phone can read, upload the app list,
+  fetch the child's policy, upload its own details, take a position sample, then upload
+  and apply — with the failure classification kept apart. Nothing about *when* each
+  happens changed, and the order is now written down where the code lives, because the
+  device tests are what enforce it. Two suppressions were removed; the one that remains
+  covers a deliberately broad catch and says why.
 
 - **The release gate now exists.** `docs/08` §20.7 has always listed ktlint, lint,
   and detekt as required, and none of the three was configured — the command failed
