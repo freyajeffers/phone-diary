@@ -153,17 +153,18 @@ check with its reason. `tools/check-ux.sh` runs the automated column.
 |---|---|---|---|
 | 1 | A parent cannot create a family or obtain a pairing code | `first-run.sh`: new account → `/start` → both paths → family → code displayed | yes |
 | 2 | The setup screen crashed on launch | unit test on `CapturePolicy.retentionFrom` (Int, String, clamp, junk); screen render needs a device | partly |
-| 3 | Pairing succeeds without telling the phone | device: the setup screen must not return after pairing, and a phone the server no longer knows must say so. Unit tests pin the sentences; the transition needs a device | partly |
+| 3 | Pairing succeeds without telling the phone | device (2026-11-23, Waydroid): after pairing the phone showed "This phone is set up · Synced just now. Recording is running."; a phone whose family had been reset said "no longer registered with Jeffers Household. Nothing is being recorded"; pairing it twice left one device row. Sentences pinned by unit tests | yes (manual) |
 | 4 | Invalid code surfaces `NOT_FOUND` | pgTAP asserts each error code; the app's mapper is unit-tested against the registry | yes (data) |
 | 5 | "20h 7m today" on a fresh phone | `e2e.sh`: "usage has no basis", "no false 'Today' on a fresh phone", and a phone older than its reported time must say so | yes |
 | 6 | Publishing a limit gives no confirmation | `e2e.sh`: confirmation sentence, in-force state, revision advanced by exactly one | yes |
 | 7 | CSP drops every inline style | `e2e.sh`: no `style=` in templates or four served pages; Lighthouse reports zero console errors | yes |
 | 8 | Tiny unlabelled controls | Lighthouse accessibility = 100 on sign-in, family, device and policy pages (target-size, heading-order, names) | yes |
 
-**Still manual, and why:** #3 needs a real Android runtime — Robolectric's native runtime
-does not work on aarch64, and the screen is Compose. Do it on the Waydroid device as part
+**#3 is manual, and why:** Robolectric's native runtime does not work on aarch64 and the
+screen is Compose, so it needs a device. Done on Waydroid for this release; repeat as part
 of any release that touches enrollment: pair with a code from the portal, force-stop,
-reopen, and confirm the phone shows its family rather than the setup screen.
+reopen, and confirm the phone shows its family rather than the setup screen — then reset
+the database and confirm it *says* it is no longer registered rather than going quiet.
 
 Run everything:
 

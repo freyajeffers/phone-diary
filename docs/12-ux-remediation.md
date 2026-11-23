@@ -128,6 +128,12 @@ no longer registered with <family>. Nothing is being recorded", with a *Pair thi
 again* button. The wording is a pure function with seven unit tests, including a clock
 that jumped backwards.
 
+Verified on the Waydroid device, in order: the false promise became "Waiting for the first
+sync"; after the next sync the screen read "This phone needs setting up again — no longer
+registered with Jeffers Household. Nothing is being recorded"; pairing with a fresh code
+produced "This phone is set up — Synced just now"; and pairing the same phone a second time
+left exactly one device row for it.
+
 **Device (app)**
 
 - Persist enrollment before the UI transitions; if the write fails, say so instead of
