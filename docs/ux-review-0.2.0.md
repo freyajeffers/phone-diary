@@ -248,3 +248,29 @@ behind **Advanced settings**.
 device's local store and this host cannot take a verified backup of it first. The
 "since set-up" basis was verified with a fresh device row instead, which exercises the
 same rendering path.
+
+---
+
+## 6. Re-run after remediation (2026-11-23)
+
+The same persona, walked again against the fixed build. This is §23.13's definition of
+done, recorded rather than asserted.
+
+| Finding | Verdict | Evidence |
+|---|---|---|
+| 1. No way to create a family or get a pairing code | **Fixed** | `/start` offers both paths; the family page issues an 8-character code and an invite link. `portal/test/first-run.sh` walks it over HTTP as a new parent (27 assertions). |
+| 2. Setup screen crashed on launch | **Fixed** | `CapturePolicy.retentionFrom` handles Int and String; unit tests cover both; the device launches with zero `FATAL EXCEPTION`. |
+| 3. Pairing succeeded silently | **Fixed** | The phone now lands on "This phone is set up for Jeffers Household…" within one interaction, and relaunching keeps it. Verified on the Waydroid device. |
+| 4. `NOT_FOUND` shown to a parent | **Fixed** | Entering a bad code on the device reads: "That code isn't one we know. Check the letters, and ask for a new code if it still fails." `ErrorTextTest` fails if any code lacks a distinct sentence or leaks a `PT4xx` value. |
+| 5. "20h 7m today" on a phone paired a minute ago | **Fixed** | The card renders "2h 15m since this phone was set up 6 hours ago" — the basis is named. Seeding from platform counters is unchanged, deliberately: the label was the defect. |
+| 6. Publishing a limit confirmed nothing | **Fixed** | Publish redirects with the sentence "Saved as revision N. The limit starts when her phone next connects — usually within 15 minutes", and "Nothing changed" when the body is identical. |
+| 7. Cold-start dead end | **Fixed** | `/` redirects a familyless account to `/start`; the old sentence is gone from the templates. |
+| 13. CSP blocked every inline style | **Fixed** | Zero `style="` occurrences remain in the portal templates; Lighthouse accessibility is 100 on all four portal pages. |
+
+Still open, and honestly so: the YELLOW items are addressed (device details collapsed, capture
+intervals moved to `/advanced`, app list search, RESET separated), but they have been checked
+by the reviewer rather than by this persona walking them cold a second time.
+
+**What remains believable:** the persona's ranking of her own complaints has not changed —
+"is she home, and how long on TikTok" is still two levels down from the family page. The
+difference is that she can now reach it at all.
