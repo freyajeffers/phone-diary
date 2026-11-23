@@ -448,6 +448,28 @@ else
   pass "no reported apps to limit (inventory empty) - skipped the clobber check"
 fi
 
+echo "== nothing depends on inline styles, which the CSP drops =="
+# style-src 'self' means any style="…" is silently discarded: the page renders, just
+# wrong, and no error reaches the parent. Both the templates and the served pages are
+# checked, because either one can reintroduce it.
+if grep -rn 'style="' ../portal/src/*.js >/dev/null 2>&1; then
+  bad "a template still contains an inline style attribute"
+else
+  pass "no template contains an inline style attribute"
+fi
+for path in "/" "/f/$FAMILY" "/f/$FAMILY/devices/$DEVICE" "/f/$FAMILY/devices/$DEVICE/policy"; do
+  body=$(curl -sL -b "$JAR" -c "$JAR" "$BASE$path")  # -L: "/" is a 303 to the family
+  # An empty body would pass the check below by containing nothing at all.
+  grep -q '<html' <<<"$body" || bad "served page $path did not render"
+  if grep -q ' style="' <<<"$body"; then
+    bad "served page $path still carries an inline style"
+  else
+    pass "served page $path carries none"
+  fi
+done
+CSP=$(curl -s -D - -o /dev/null -b "$JAR" "$BASE/f/$FAMILY" | tr -d '\r' | sed -n 's/^[Cc]ontent-[Ss]ecurity-[Pp]olicy: //p')
+[[ "$CSP" == *"style-src 'self'"* ]] && pass "the CSP still forbids inline styles" || bad "style-src is not 'self': $CSP"
+
 echo "== sign out =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" "$BASE/sign-out")
 check "sign-out redirects" "$CODE" "303"

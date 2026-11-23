@@ -298,6 +298,15 @@ CSP blocks inline `style=` on every page (4 violations). The layout survives bec
 `portal.css` carries the important parts, but every new inline style is dead and
 invisible.
 
+**Status: implemented.** Eleven inline styles became classes; the "publish" bar's dynamic
+width became a five-percent class ladder, because a computed inline width is precisely
+what the policy drops. Two details worth keeping: the existing `.bar` class was already
+the top navigation, so the bar would have inherited a 0.6rem height and 0.35 opacity —
+it is `.meter` now; and `/` answers 303, so the served-page check has to follow redirects
+or it inspects an empty body and passes by finding nothing. The harness now asserts both
+the templates and four served pages, and `/health` reports which database it is talking
+to.
+
 **Found while shipping Phase 1, same phase:** `/assets/portal.css` was served
 `max-age=31536000, immutable` from a URL with no content hash. A returning parent keeps
 the stylesheet they first downloaded, so every CSS change is invisible to them — the new
@@ -366,34 +375,28 @@ The review would pass again next week without this.
 
 ---
 
-## 23.15 What Phase 2 changed (record)
+## 23.12 Dependencies and order
 
-| Review finding | What shipped |
-|---|---|
-| #2 setup screen crashed | Fixed earlier (`14741c0`); the gate below is what made the crash *reachable*. |
-| #3 pairing succeeds silently | The screen is chosen from stored state, and pairing switches to it before the next launch: "This phone is set up. It reports to Jeffers Household." |
-| #4 `NOT_FOUND` | `data/ErrorText.kt`: one sentence per `ApiError`, with a test that fails if any output contains a `PT…` code or a screaming-snake constant, or if two errors share a sentence. |
-| #10 "already set up" beside a code field | Unreachable: the setup screen is only rendered when no enrollment is stored. |
-| #16 naming the phone | Default is `Build.MODEL` ("WayDroid arm64 Device"), not "Android phone"; the confirmation screen renames it through `rpc_rename_device_v1`, and the portal sees the new name. |
+```
+Phase 1 (entry)  ──► Phase 2 (enrollment) ──► Phase 3 (numbers)
+        │                    │                      │
+        └──────────► Phase 4 (confirmations) ◄──────┘
+                             │
+                  Phase 5 (screen split) ──► Phase 7 (accessibility)
+                             │
+                  Phase 6 (CSP)  ──► Phase 8 (regression)
+```
 
-Also added, because testing surfaced it: a phone whose family was deleted or reset held a
-session that failed every call, and the only way out the app offered was uninstalling —
-which erases a diary that may not have been exported. The paired screen now offers
-**"Pair this phone again"**, with a confirmation that says what is forgotten.
+Phases 1–4 are the review's RED findings and must land before any feature work: a
+product nobody can start is not improved by search filters.
 
-Idempotency is keyed on `devices.install_id` (partial unique per family, nullable so an
-older client still pairs). A second enrollment for the same installation adopts the row,
-re-binds it to the new account, and returns `reused: true`.
+## 23.13 Definition of done for this plan
 
-## 23.15 Operating note found in Phase 3 (not a UX defect)
-
-The portal on this host is also run by a **systemd user unit**
-(`phone-diary-portal.service`) from `EnvironmentFile=~/.config/phone-diary/hosted.env`,
-with `Restart=always`. It reclaims port 8090 within three seconds of any dev instance
-exiting, so a local run against `:8090` intermittently served the *hosted* project and
-produced "email link is invalid or has expired" — the local token verified against a
-remote stack. Local verification now runs on `:8091` (`PORT=8091 ./run.sh`), and
-`run.sh` explains the collision instead of silently losing the port.
+- A new parent, with only a phone number from her sister and her daughter's handset in
+  front of her, can go from `/start` to a live limit without leaving the product, and
+  at every step the screen tells her something true about what just happened.
+- The seven RED findings each have a test that fails if the behaviour returns.
+- `docs/ux-review-0.2.0.md` re-run in character produces no RED findings.
 
 ## 23.14 What Phase 1 changed (record)
 
@@ -428,25 +431,31 @@ exported in the shell made `portal/run.sh` serve pages from the local code again
 invalid or has expired" — the token was minted locally and verified remotely. `run.sh`
 now reads only `PORTAL_SUPABASE_URL`, so an inherited variable cannot point it anywhere.
 
-## 23.12 Dependencies and order
+## 23.15 What Phase 2 changed (record)
 
-```
-Phase 1 (entry)  ──► Phase 2 (enrollment) ──► Phase 3 (numbers)
-        │                    │                      │
-        └──────────► Phase 4 (confirmations) ◄──────┘
-                             │
-                  Phase 5 (screen split) ──► Phase 7 (accessibility)
-                             │
-                  Phase 6 (CSP)  ──► Phase 8 (regression)
-```
+| Review finding | What shipped |
+|---|---|
+| #2 setup screen crashed | Fixed earlier (`14741c0`); the gate below is what made the crash *reachable*. |
+| #3 pairing succeeds silently | The screen is chosen from stored state, and pairing switches to it before the next launch: "This phone is set up. It reports to Jeffers Household." |
+| #4 `NOT_FOUND` | `data/ErrorText.kt`: one sentence per `ApiError`, with a test that fails if any output contains a `PT…` code or a screaming-snake constant, or if two errors share a sentence. |
+| #10 "already set up" beside a code field | Unreachable: the setup screen is only rendered when no enrollment is stored. |
+| #16 naming the phone | Default is `Build.MODEL` ("WayDroid arm64 Device"), not "Android phone"; the confirmation screen renames it through `rpc_rename_device_v1`, and the portal sees the new name. |
 
-Phases 1–4 are the review's RED findings and must land before any feature work: a
-product nobody can start is not improved by search filters.
+Also added, because testing surfaced it: a phone whose family was deleted or reset held a
+session that failed every call, and the only way out the app offered was uninstalling —
+which erases a diary that may not have been exported. The paired screen now offers
+**"Pair this phone again"**, with a confirmation that says what is forgotten.
 
-## 23.13 Definition of done for this plan
+Idempotency is keyed on `devices.install_id` (partial unique per family, nullable so an
+older client still pairs). A second enrollment for the same installation adopts the row,
+re-binds it to the new account, and returns `reused: true`.
 
-- A new parent, with only a phone number from her sister and her daughter's handset in
-  front of her, can go from `/start` to a live limit without leaving the product, and
-  at every step the screen tells her something true about what just happened.
-- The seven RED findings each have a test that fails if the behaviour returns.
-- `docs/ux-review-0.2.0.md` re-run in character produces no RED findings.
+## 23.16 Operating note found in Phase 3 (not a UX defect)
+
+The portal on this host is also run by a **systemd user unit**
+(`phone-diary-portal.service`) from `EnvironmentFile=~/.config/phone-diary/hosted.env`,
+with `Restart=always`. It reclaims port 8090 within three seconds of any dev instance
+exiting, so a local run against `:8090` intermittently served the *hosted* project and
+produced "email link is invalid or has expired" — the local token verified against a
+remote stack. Local verification now runs on `:8091` (`PORT=8091 ./run.sh`), and
+`run.sh` explains the collision instead of silently losing the port.

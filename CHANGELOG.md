@@ -235,6 +235,12 @@ and a visible block screen rather than a silent one.
 
 ### Changed
 
+- **No styling depends on attributes the browser discards.** The content policy forbids
+  inline `style=`, so eleven of them were silently doing nothing — including the header's
+  theme links, which only looked right because the colour was inherited anyway. They are
+  classes now, and the "publish" bar uses a five-percent class ladder instead of a
+  computed inline width. Both the templates and four served pages are asserted in the
+  portal tests.
 - **Starting a family twice is not a second family.** `rpc_create_family_v1` is now
   idempotent per caller (advisory lock, `created: false` on a repeat), so the new
   one-click form cannot produce two households.

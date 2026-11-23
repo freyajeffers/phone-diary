@@ -90,6 +90,15 @@ button.secondary { background: transparent; color: var(--fg); border: 1px solid 
 .button { display: inline-block; padding: .6rem .9rem; border-radius: 6px;
           background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
 /* A pairing code is read aloud and typed on another device: space it, keep it legible. */
+.plain { color: inherit; }
+.restore-code { font-size: 1.5rem; letter-spacing: .2em; margin: .25rem 0; }
+.row-search { gap: .5rem; align-items: flex-end; }
+.grow { flex: 1; }
+.wide { width: 100%; }
+.col-bar { width: 40%; }
+.meter { height: .6rem; background: currentColor; opacity: .35; border-radius: 2px; }
+/* One class per step, because a dynamic inline width is exactly what the CSP drops. */
+${Array.from({ length: 21 }, (_, i) => `.w${i * 5} { width: ${i * 5}%; }`).join(" ")}
 .invite { word-break: break-all; font-size: .9rem; }
 .stack { display: grid; gap: .5rem; }
 .block { display: block; margin: .35rem 0; }
@@ -127,11 +136,11 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
   <strong>Phone Diary</strong>
   ${nav}
   <span class="who">
-    <a href="/theme?set=light" style="color:inherit" title="Light">☀</a>
-    <a href="/theme?set=dark" style="color:inherit" title="Dark">☾</a>
-    <a href="/theme?set=oled" style="color:inherit" title="Black">●</a>
-    <a href="/theme?set=system" style="color:inherit" title="Follow the system">A</a>
-    ${email ? ` · ${escapeHtml(email)} · <a href="/sign-out" style="color:inherit">Sign out</a>` : ""}
+    <a href="/theme?set=light" class="plain" title="Light">☀</a>
+    <a href="/theme?set=dark" class="plain" title="Dark">☾</a>
+    <a href="/theme?set=oled" class="plain" title="Black">●</a>
+    <a href="/theme?set=system" class="plain" title="Follow the system">A</a>
+    ${email ? ` · ${escapeHtml(email)} · <a href="/sign-out" class="plain">Sign out</a>` : ""}
   </span>
 </header>
 <main>${body}</main>
@@ -558,7 +567,7 @@ function restoreSection(device, code) {
 release build — the phone can take its diary and identity back. It needs a code from
 here: one use, fifteen minutes.</p>
 ${code
-    ? `<div class="notice"><p style="font-size:1.5rem;letter-spacing:.2em;margin:.25rem 0">
+    ? `<div class="notice"><p class="restore-code">
         ${escapeHtml(code.code)}</p>
       <p class="meta">Expires ${escapeHtml(relativeTime(code.expiresAt))}. It works once.</p></div>`
     : ""}
@@ -1099,10 +1108,10 @@ function searchSection({
     : "";
 
   return `<h2>Search</h2>
-<form method="get" action="/f/${"__FAMILY__"}/devices/${"__DEVICE__"}/diary" class="row" style="gap:.5rem;align-items:flex-end">
-  <label style="flex:1">
+<form method="get" action="/f/${"__FAMILY__"}/devices/${"__DEVICE__"}/diary" class="row row-search">
+  <label class="grow">
     <span class="meta">Words, or <code>in:signal</code>, <code>type:notification</code>, <code>yesterday</code>, <code>-word</code>, <code>channel:messages</code>, <code>mode:semantic</code></span>
-    <input name="q" value="${escapeHtml(q)}" placeholder="tracking number yesterday" style="width:100%">
+    <input name="q" value="${escapeHtml(q)}" placeholder="tracking number yesterday" class="wide">
   </label>
   <button type="submit">Search</button>
 </form>
@@ -1152,9 +1161,14 @@ export const DEMO = {
   ],
 };
 
+/**
+ * A CSP of `style-src 'self'` forbids an inline width attribute, so the width is a class from
+ * a fixed ladder. Five-percent steps are finer than anyone can read off a 60-pixel bar.
+ */
 function bar(value, max) {
-  const width = max > 0 ? Math.round((value / max) * 100) : 0;
-  return `<div class="bar" style="width:${width}%;height:.6rem;background:currentColor;opacity:.35;border-radius:2px"></div>`;
+  const pct = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
+  const step = Math.round(pct / 5) * 5;
+  return `<div class="meter w${step}"></div>`;
 }
 
 export function statsPage({ device, stats, family, email, days = 7 }) {
@@ -1170,7 +1184,7 @@ export function statsPage({ device, stats, family, email, days = 7 }) {
       (d) => `<tr>
       <td>${escapeHtml(String(d.local_date))}</td>
       <td>${escapeHtml(String(d.events))}</td>
-      <td style="width:40%">${bar(Number(d.events ?? 0), maxEvents)}</td>
+      <td class="col-bar">${bar(Number(d.events ?? 0), maxEvents)}</td>
       <td class="meta">${escapeHtml(`${d.app_opens ?? 0} opens · ${d.notifications ?? 0} notices · ${d.locations ?? 0} locations${d.screen_texts ? ` · ${d.screen_texts} screen` : ""}`)}</td>
     </tr>`,
     )
