@@ -74,6 +74,10 @@ done
 # verified against a different one. `env -u` does not help when the profile re-exports
 # it, so inherited values are not read at all. Naming a remote target has to be
 # deliberate and uses its own variable.
+#
+# The user service does not come through this script: it runs `node src/index.js`
+# with ~/.config/phone-diary/hosted.env, which is where the hosted project is
+# configured on purpose. This guard governs development starts only.
 LOCAL_URL="http://127.0.0.1:54321"
 export SUPABASE_URL="${PORTAL_SUPABASE_URL:-$LOCAL_URL}"
 
