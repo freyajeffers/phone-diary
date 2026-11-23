@@ -204,6 +204,18 @@ ask `/health` for the backend `target` and refuse to run against anything that i
 local stack unless `PD_ALLOW_REMOTE=1` is set. That guard exists because a red run once
 turned out to be one environment rather than one bug.
 
+#### Two portals, two targets (§12.7)
+
+| Port | What | Target |
+|---|---|---|
+| 8090 | `phone-diary-portal.service` (user unit, `EnvironmentFile=~/.config/phone-diary/hosted.env`) | the **hosted** project |
+| 8091 | a dev portal started by hand for tests: `(cd portal && PORT=8091 ./run.sh &)` | the local stack |
+
+`tools/check-ux.sh` defaults to 8091 and fails closed if `/health` reports a target other
+than loopback, because its gates create accounts, families, and devices. Never point a
+gate at 8090. Kill the dev portal when finished; two portals holding different targets is
+how a "passing" gate ends up testing the wrong database.
+
 #### First run: create a family, or join one
 
 A signed-in account with no family lands on `/start`, which offers the two paths side by
