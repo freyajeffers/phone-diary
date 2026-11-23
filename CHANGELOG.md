@@ -291,6 +291,13 @@ it contained everything below.
 
 ### Release tooling
 
+- **CI exists.** Two jobs on every push and pull request: the database and portal gates
+  (pgTAP, portal units, the first-run walkthrough) against a stack started inside the
+  runner, and the Android gates (ktlint, detekt, lint, unit tests, a debug build) with the
+  SDK platform fetched from Google's index. Neither needs a secret. The portal e2e, home
+  check and the on-device limit check stay local on purpose — they need the policy signing
+  key or a handset with an accessibility service — and `docs/09-delivery-and-quality.md`
+  now lists exactly what runs and what does not.
 - `tools/switch-build-type.sh` moves a device between debug and release without
   losing the diary; on a signing-key mismatch it refuses and changes nothing.
 - `tools/check-limit.sh` proves a limit actually stops an app on the phone: the
