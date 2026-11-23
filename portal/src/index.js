@@ -197,6 +197,21 @@ app.get("/assets/portal.css", (c) => {
   return c.body(CSS);
 });
 
+// A favicon for two reasons: the browser logs a 404 on every page load without one,
+// which Lighthouse counts as a console error, and a tab list full of identical tabs is
+// its own navigation problem.
+const FAVICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+<rect width="64" height="64" rx="14" fill="#2f6f5e"/>
+<rect x="20" y="11" width="24" height="42" rx="5" fill="none" stroke="#ffffff" stroke-width="3"/>
+<path d="M26 24h12M26 31h12M26 38h7" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
+</svg>`;
+
+app.get("/favicon.svg", (c) => {
+  c.header("Content-Type", "image/svg+xml; charset=utf-8");
+  c.header("Cache-Control", "no-cache");
+  return c.body(FAVICON);
+});
+
 app.get("/health", async (c) => {
   const res = await fetch(`${config.supabaseUrl}/auth/v1/health`, {
     headers: { apikey: config.anonKey },

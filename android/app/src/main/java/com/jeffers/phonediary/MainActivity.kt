@@ -222,6 +222,16 @@ fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
             if (state is PairState.Working) CircularProgressIndicator()
         }
 
+        // A disabled button with no explanation is a dead end: the parent taps, nothing
+        // happens, and nothing says why. The consent tick is the usual reason.
+        if (!consented) {
+            Text(
+                "Tick the box above first. Pairing starts the diary, and nothing is " +
+                    "recorded until you agree to what it records.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+
         when (val current = state) {
             is PairState.Done -> Text(
                 "Paired. This phone is part of the family now, and the parent can see what it records. " +

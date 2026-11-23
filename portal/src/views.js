@@ -53,9 +53,9 @@ h2 { font-size: 1.05rem; margin: 1.75rem 0 .6rem; font-weight: 600; }
 p.lede { color: var(--muted); margin: -.4rem 0 1.2rem; }
 .cards { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
 .card { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: 1rem; }
-.card h3 { margin: 0 0 .35rem; font-size: 1rem; }
-.card h3 a { color: inherit; text-decoration: none; }
-.card h3 a:hover { text-decoration: underline; }
+.card h2 { margin: 0 0 .35rem; font-size: 1rem; }
+.card h2 a { color: inherit; text-decoration: none; }
+.card h2 a:hover { text-decoration: underline; }
 .meta { color: var(--muted); font-size: .87rem; }
 .pill { display: inline-block; font-size: .78rem; padding: .1rem .45rem; border-radius: 999px;
   border: 1px solid var(--line); color: var(--muted); }
@@ -67,7 +67,17 @@ th, td { text-align: left; padding: .45rem .3rem; border-bottom: 1px solid var(-
 th { color: var(--muted); font-weight: 500; }
 form.stack { display: grid; gap: .6rem; max-width: 34rem; }
 label { font-size: .9rem; color: var(--muted); }
+/* 44px is the smallest target a thumb reliably hits; the theme glyphs were 12x16. */
+.theme { display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; min-height: 44px; color: inherit; text-decoration: none; font-size: 1rem; }
+.theme-group { display: inline-flex; gap: .1rem; }
+.who { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+.who-text { color: var(--muted); font-size: .9rem; }
+/* A keyboard user must be able to see where they are. */
+a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
+textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input, textarea, select, button { font: inherit; padding: .5rem .6rem; border-radius: .4rem;
+  min-height: 44px;
   border: 1px solid var(--line); background: var(--card); color: var(--fg); }
 textarea { min-height: 14rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }
 button { background: var(--accent); color: #fff; border: none; cursor: pointer; }
@@ -129,6 +139,8 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="same-origin">
 <title>${escapeHtml(title)} · Phone Diary</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<meta name="description" content="Phone Diary: see what is recorded on the child’s phone, and set limits.">
 <link rel="stylesheet" href="/assets/portal.css">
 </head>
 <body>
@@ -136,11 +148,13 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
   <strong>Phone Diary</strong>
   ${nav}
   <span class="who">
-    <a href="/theme?set=light" class="plain" title="Light">☀</a>
-    <a href="/theme?set=dark" class="plain" title="Dark">☾</a>
-    <a href="/theme?set=oled" class="plain" title="Black">●</a>
-    <a href="/theme?set=system" class="plain" title="Follow the system">A</a>
-    ${email ? ` · ${escapeHtml(email)} · <a href="/sign-out" class="plain">Sign out</a>` : ""}
+    <span class="theme-group" role="group" aria-label="Colour theme">
+      <a href="/theme?set=light" class="theme" aria-label="Light">☀</a>
+      <a href="/theme?set=dark" class="theme" aria-label="Dark">☾</a>
+      <a href="/theme?set=oled" class="theme" aria-label="Black background">●</a>
+      <a href="/theme?set=system" class="theme" aria-label="Match my device">A</a>
+    </span>
+    ${email ? `<span class="who-text">${escapeHtml(email)}</span> <a href="/sign-out" class="plain">Sign out</a>` : ""}
   </span>
 </header>
 <main>${body}</main>
@@ -409,7 +423,7 @@ export function overviewPage({
         : "This phone has not checked in yet";
 
       return `<article class="card">
-  <h3><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a></h3>
+  <h2><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a></h2>
   <p class="meta">${escapeHtml(d.model ?? "Android device")} · <span class="pill ${tone}">${label}</span></p>
   <p class="meta">${checkIn}</p>
   <p class="meta">${usageLine}</p>
@@ -1324,7 +1338,7 @@ phone has been granted notification access.</div>`;
         .join("");
 
       return `<article class="card">
-  <h3>${title}</h3>
+  <h2>${title}</h2>
   ${body ? `<p>${escapeHtml(body)}</p>` : `<p class="meta">No text recorded (consent not granted).</p>`}
   ${latest.big_text && latest.big_text !== latest.text ? `<p class="meta">${escapeHtml(latest.big_text)}</p>` : ""}
   <p class="meta">${meta}</p>
