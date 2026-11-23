@@ -64,8 +64,17 @@ lesson of this re-run: fixing a lie about *provenance* left a lie about *arithme
   *No location reported yet* when there is nothing honest to say. Gated by
   `portal/test/home.sh`.
 - **Not tested in this pass:** the two-parent join over a real second adult (covered by
-  `portal/test/first-run.sh`), the hosted deployment (behind Cloudflare Access), and a
-  physical phone rather than Waydroid.
+  `portal/test/first-run.sh`) and a physical phone rather than Waydroid — the configured
+  endpoint `127.0.0.1:3000` was offline, and the Waydroid device is not a substitute for
+  an explicitly requested serial.
+- ~~The hosted deployment.~~ **Resolved on 2026-11-23:** schema parity is exact — 48
+  migration files and 48 remote versions, no local-only or remote-only rows — and the
+  unit was serving `0040fefb03c0` while HEAD was `93a0958f4722`, six commits stale. After
+  a restart it reports `commit 93a0958f4722`, `target raqtetzymzzqskhukgzp.supabase.co`,
+  `supabase 200`, and renders `/sign-in` with 200. The public hostname answers the
+  Cloudflare Access challenge (302) as designed, so the deployed surface is verified up
+  to the edge, not past it. The staleness is now a release-gate step (§20.7, §20.7a):
+  restarting the unit *is* the deployment.
 
 ## Verdict
 

@@ -128,7 +128,30 @@ If the `gms` flavor ever ships publicly it must declare `NonFreeDep` and `NonFre
 5. versionCode monotonicity check against the published index;
 6. `fdroid update` succeeds and the index signature verifies;
 7. changelog entry and mapping file archived;
-8. install the built APK on the API 31 and API 37 devices and complete one enrollment.
+8. install the built APK on the API 31 and API 37 devices and complete one enrollment;
+9. restart the portal unit and confirm `/health` reports the release commit, the
+   hosted target, and a reachable backend.
+
+### 20.7a A release is not deployed until the unit says so
+
+The portal unit runs the source tree directly (`ExecStart=node src/index.js`), so
+**restarting it is the deployment** — a `chore(release)` commit changes nothing a parent
+can see until the process restarts. The 0.3.0 release had been tagged and pushed while
+the unit still served `0040fefb03c0`, six commits earlier; every page looked fine and
+`/health` was the only thing that knew.
+
+After a release:
+
+```bash
+systemctl --user restart phone-diary-portal.service
+curl -s localhost:8090/health | python3 -c 'import json,sys;h=json.load(sys.stdin);print(h["commit"],h["target"],h["supabase"])'
+git rev-parse --short=12 HEAD
+```
+
+The two commits must match, `target` must name the hosted project (not `127.0.0.1`),
+and `supabase` must be 200. Check `/sign-in` returns 200 through the unit as well: a
+portal with a valid `/health` and a broken sign-in is exactly the failure the wrong
+`SUPABASE_URL` produces.
 
 ### 20.8 What not to do
 
