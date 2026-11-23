@@ -523,6 +523,16 @@ The device page now says **"These limits are not being enforced"** whenever a po
 carries app budgets and the phone reports the service as unavailable; five view tests pin
 it, including the case of a phone that has reported nothing (which is not an accusation).
 
+**The harness that verified this first reported a working limit as broken.** Its first
+version slept eight seconds after reopening the browser and then read the database
+absolutely: the guard had already blocked (`BlockActivity` resumed, `PD_GUARD: blocking
+… used=615s budget=60s`), but the event rides the next sync and an older row satisfied the
+absolute count, so a correct product was scored a failure. `tools/check-limit.sh` now
+discovers the live device id instead of hard-coding one that dies with `db reset`,
+baselines the event count, polls for `BlockActivity`, reads the block screen, and waits for
+a *new* row. Re-run: revision 4 adopted in 21 s, blocked at 616 s against a 60 s budget,
+screen text verified, `LIMIT_REACHED` rows 1 → 3 — `LIMIT ENFORCEMENT: PASS`.
+
 ## 23.12 Dependencies and order
 
 ```
