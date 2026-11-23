@@ -28,6 +28,33 @@ if [ "$target" != "127.0.0.1" ] && [ "$target" != "localhost" ]; then
   exit 1
 fi
 
+# The gate is only meaningful against the code in this tree. A portal left running from
+# an earlier step keeps answering /health with 200 while serving yesterday's build —
+# that is how "portal e2e FAIL" was reported against fixes that were already committed,
+# and why a green run could mean nothing. /health reports the commit the process started
+# from, so compare it, restart onto HEAD, and refuse to test anything else.
+port=$(sed -E 's|.*:([0-9]+).*|\1|' <<<"$BASE")
+head_commit=$(git rev-parse --short=12 HEAD)
+health_commit=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("commit",""))' <<<"$health" 2>/dev/null || echo "")
+
+if [ "$health_commit" != "$head_commit" ]; then
+  echo "note: $BASE serves ${health_commit:-an unknown build}; HEAD is $head_commit — restarting it"
+  ( cd portal && PORT="$port" ./run.sh >/tmp/check-ux-portal.log 2>&1 & )
+  for _ in $(seq 1 40); do
+    sleep 0.5
+    health_commit=$(curl -s "$BASE/health" 2>/dev/null |
+      python3 -c 'import json,sys;print(json.load(sys.stdin).get("commit",""))' 2>/dev/null || echo "")
+    [ "$health_commit" = "$head_commit" ] && break
+  done
+fi
+
+if [ "$health_commit" != "$head_commit" ]; then
+  echo "error: $BASE still serves ${health_commit:-nothing} but HEAD is $head_commit." >&2
+  echo "  see /tmp/check-ux-portal.log; start it with: (cd portal && PORT=$port ./run.sh &)" >&2
+  exit 1
+fi
+echo "  code under test: $head_commit on $BASE"
+
 echo "== portal units =="
 # No pipe into `grep -q`: with `set -o pipefail`, grep exits on its first match, node
 # takes SIGPIPE, and the pipeline returns 141 — a passing suite reported as failing.
