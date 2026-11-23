@@ -29,15 +29,27 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 A patch release. `versionCode` 2026112303.
 
-**The 0.2.0 APK in the repository is signed with the debug key and is debuggable.** It
-was built without `PD_RELEASE_KEYSTORE` in the environment, and the release build type
-silently skipped its signing config instead of failing — so the artifact carried the
-release package name, installed normally, and cannot be replaced by any correctly signed
-build: Android refuses an update with a different signature. If you installed 0.2.0,
-**uninstall it once** and install this build; that is the only transition.
+**Correction, 2026-11-23.** This section first said the 0.2.0 APK in the repository was
+debug-signed and could never be updated in place. Neither part holds up:
 
-0.2.0 was also built at 04:08:13, seventeen seconds before the last app fix landed, so it
-shipped without that too.
+| Artifact in the repository | Signer | Debuggable |
+|---|---|---|
+| `com.jeffers.phonediary_2026112201.apk` (0.1.0) | `4F:7B:DC:20:…` — the release key | no |
+| `com.jeffers.phonediary_2026112303.apk` (0.2.1) | `4F:7B:DC:20:…` — the same key | no |
+
+There is no 0.2.0 APK in the repository at all: `versionCode` 2026112302 was never served.
+Both artifacts carry the certificate in `release.p12`, so **0.2.1 installs over 0.1.0 as a
+normal update. Do not uninstall first** — an uninstall deletes the diary, which is the
+whole point of the app. The warning was written about a build that never reached the
+repository, and was not re-checked against what did; keeping it would have told parents to
+destroy their data to fix a problem they did not have.
+
+`tools/verify-published.sh` now checks the published APKs rather than the build output —
+signer against the keystore, no `application-debuggable`, and filename agreeing with the
+manifest — because the file on the server is the one users install.
+
+0.2.0 was built at 04:08:13, seventeen seconds before the last app fix landed, and then
+was not published — which is why the repository jumps from 0.1.0 to this build.
 
 The release path now fails in two places rather than one. Gradle refuses to assemble a
 release without a keystore, and `tools/build-release.sh` re-checks the finished APK —

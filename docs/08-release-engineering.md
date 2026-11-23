@@ -74,6 +74,25 @@ Losing the app key means every user must uninstall: that destroys local enforcem
 history and forces re-enrolment. Two offline copies are a release gate, not an
 afterthought.
 
+### 20.4b Verify what is published, not what was built
+
+The artifact a parent installs is the file in the repository, so that is the file to
+check. `tools/verify-published.sh` reads every `com.jeffers.phonediary*.apk` there and
+fails if the signer is not the key in `release.p12`, if the manifest carries
+`application-debuggable`, or if the filename disagrees with the manifest. It is a
+read-only check and safe to run at any time.
+
+Why this exists: the 0.2.1 notes warned that the published 0.2.0 APK was debug-signed and
+required an uninstall. It was not, and no 0.2.0 APK was published at all — the repository
+served 0.1.0 and 0.2.1, both carrying the release certificate and neither debuggable.
+Acting on the note would have deleted a parent's diary. Build-time checks cannot catch
+this class of error, because the mistake lives in what reached the repository rather than
+in what Gradle produced.
+
+The repository is shared with other apps, each signed by its own key; the script scopes
+itself to one `PACKAGE` for that reason. Running it across everything reports a valid
+signature from another app as a failure, which is how a gate gets ignored.
+
 ### 20.5 Versioning
 
 `versionCode` = `YYYYMMDDNN` (date + daily counter), strictly increasing, never reused. `versionName` = semantic `major.minor.patch`. A rollback is a *higher* versionCode built from a previous tag, never a lower one.
