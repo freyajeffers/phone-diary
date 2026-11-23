@@ -51,11 +51,49 @@ adb -s "$D" get-state >/dev/null 2>&1 || { say "device $D not reachable via adb"
 # reports PASS while nothing on this handset changed.
 MODEL=$(adb -s "$D" shell getprop ro.product.model 2>/dev/null | tr -d '\r')
 MODEL_SQL=${MODEL//\'/\'\'}
-if [ -z "${DEV:-}" ] && [ -n "$MODEL_SQL" ]; then
+
+# A DEV inherited from the shell is how this test silently measured the wrong phone: an
+# exported DEV from an earlier run pointed at the seeded placeholder row, adb hiccuped so
+# MODEL came back empty, both the model lookup and its guard were skipped, and six
+# minutes were spent waiting for a row that will never check in. The override now needs
+# its own name, and an unknown model fails closed instead of disabling the check.
+if [ -n "${DEV:-}" ]; then
+  if [ "${PD_ALLOW_DEV:-0}" = "1" ]; then
+    say "using DEV from the environment (PD_ALLOW_DEV=1)"
+  else
+    say "ignoring inherited DEV=${DEV:0:8}…; set PD_DEV=… (and PD_ALLOW_DEV=1) to choose one"
+    DEV=""
+  fi
+fi
+
+if [ -z "${MODEL_SQL:-}" ]; then
+  say "the phone reported no model (adb getprop returned nothing); refusing to guess which row it is"
+  say "re-check with: adb -s $D shell getprop ro.product.model"
+  exit 1
+fi
+
+if [ -z "${DEV:-}" ]; then
   DEV=$(P "select id from public.devices where enrollment_state='active' and model = '${MODEL_SQL}' order by created_at desc limit 1")
 fi
-DEV=${DEV:-$(P "select id from public.devices where enrollment_state='active' order by created_at desc limit 1")}
-[ -n "$DEV" ] || { say "no active device: pair a phone first"; exit 1; }
+if [ -z "${DEV:-}" ] && [ "${ALLOW_MODEL_MISMATCH:-0}" = "1" ]; then
+  DEV=$(P "select id from public.devices where enrollment_state='active' order by created_at desc limit 1")
+fi
+[ -n "$DEV" ] || {
+  say "no active device row for a '$MODEL_SQL': pair this phone first"
+  say "the rows that exist are:"
+  docker exec "$DB_CONTAINER" psql -U postgres -c "select id, nickname, model, last_seen_at from public.devices order by created_at desc limit 5;" >&2
+  exit 1
+}
+
+# A row that has never checked in cannot adopt a policy, so waiting on it is not a test
+# of the limit — it is a test of patience. Refuse now, with the age of the last sync.
+SEEN=$(P "select coalesce(extract(epoch from (now() - last_seen_at))::int, -1) from public.devices where id='${DEV}'")
+if [ -z "${SEEN:-}" ] || [ "${SEEN:--1}" -lt 0 ] || [ "$SEEN" -gt 900 ]; then
+  say "device ${DEV:0:8}… last checked in ${SEEN}s ago (never, if -1); a policy cannot reach it"
+  say "open the app on the phone so it syncs, then run this again"
+  exit 1
+fi
+say "device ${DEV:0:8}… ('$MODEL_SQL') last checked in ${SEEN}s ago"
 
 # A DEV that names a different phone than the one on the cable makes every later
 # assertion meaningless, so say so instead of measuring someone else's handset.
