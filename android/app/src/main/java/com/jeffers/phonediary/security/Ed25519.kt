@@ -22,7 +22,6 @@ import java.security.Signature
  * have caught this; the device did.
  */
 object Ed25519 {
-
     val provider: Provider = BouncyCastleProvider()
 
     fun keyPairGenerator(): KeyPairGenerator = KeyPairGenerator.getInstance("Ed25519", provider)

@@ -12,7 +12,6 @@ import org.junit.Test
  * refusing things: a wrong passphrase, a wrong key, a tampered byte, a foreign file.
  */
 class BackupCryptoTest {
-
     private val passphrase = "correct horse battery".toCharArray()
     private val plaintext = """{"device":"pd-123","history":"months of diary"}""".toByteArray()
     private val key = ByteArray(32) { it.toByte() }
@@ -138,23 +137,24 @@ class BackupCryptoTest {
 }
 
 class BackupPrefTest {
-
     @Test
     fun `every supported preference type survives a round trip`() {
-        val values = listOf<Any>(
-            true,
-            42,
-            42L,
-            1.5f,
-            "a string with spaces",
-            setOf("one", "two"),
-        )
+        val values =
+            listOf<Any>(
+                true,
+                42,
+                42L,
+                1.5f,
+                "a string with spaces",
+                setOf("one", "two"),
+            )
 
         values.forEach { original ->
             // Thrown rather than fail(): JUnit's fail returns Unit, which defeats
             // the null check's narrowing.
-            val pref: BackupPref = BackupPref.of(original)
-                ?: throw AssertionError("no encoding for ${original::class}")
+            val pref: BackupPref =
+                BackupPref.of(original)
+                    ?: throw AssertionError("no encoding for ${original::class}")
             val decoded = BackupPref.decode(pref)
             assertTrue("$original round-tripped as $decoded", original == decoded)
         }

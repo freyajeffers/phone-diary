@@ -8,7 +8,6 @@ import org.junit.Test
  * sentence has to be language, not a format string with a number dropped into it.
  */
 class LimitTextTest {
-
     @Test
     fun `one minute is singular`() {
         assertEquals("1 minute", minutesText(1))

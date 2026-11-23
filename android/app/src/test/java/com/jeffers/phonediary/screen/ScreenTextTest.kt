@@ -10,7 +10,6 @@ import org.junit.Test
  * someone's afternoon, so it is pinned here rather than trusted.
  */
 class ScreenTextTest {
-
     @Test
     fun `whitespace is collapsed and trimmed`() {
         val result = ScreenText.normalise("  Mum\n\ntoday   at 7pm \t ok  ")

@@ -25,16 +25,16 @@ import kotlinx.serialization.json.put
  * Best effort by design: a phone that cannot report this must still sync its events.
  */
 object CapabilityReporter {
-
     private const val ACCESSIBILITY_SERVICE = "com.jeffers.phonediary/com.jeffers.phonediary.guard.AppGuardService"
     private const val USAGE_OP = AppOpsManager.OPSTR_GET_USAGE_STATS
 
-    fun snapshot(context: Context): JsonArray = describe(
-        location = LocationCollector(context).hasPermission(),
-        usageAccess = hasUsageAccess(context),
-        notificationAccess = hasNotificationAccess(context),
-        accessibility = hasAccessibility(context),
-    )
+    fun snapshot(context: Context): JsonArray =
+        describe(
+            location = LocationCollector(context).hasPermission(),
+            usageAccess = hasUsageAccess(context),
+            notificationAccess = hasNotificationAccess(context),
+            accessibility = hasAccessibility(context),
+        )
 
     /**
      * Pure, so the wire shape is testable without an Android runtime. The server refuses
@@ -46,17 +46,21 @@ object CapabilityReporter {
         usageAccess: Boolean,
         notificationAccess: Boolean,
         accessibility: Boolean,
-    ): JsonArray = buildJsonArray {
-        add(capability("location", state(location)))
-        add(capability("usage_access", state(usageAccess)))
-        add(capability("notification_access", state(notificationAccess)))
-        add(capability("accessibility", state(accessibility)))
-    }
+    ): JsonArray =
+        buildJsonArray {
+            add(capability("location", state(location)))
+            add(capability("usage_access", state(usageAccess)))
+            add(capability("notification_access", state(notificationAccess)))
+            add(capability("accessibility", state(accessibility)))
+        }
 
     private fun state(allowed: Boolean) = if (allowed) "granted" else "denied"
 
     /** Never throws: a capability report is not worth failing a sync over. */
-    fun report(api: PhoneDiaryApi, context: Context) {
+    fun report(
+        api: PhoneDiaryApi,
+        context: Context,
+    ) {
         runCatching {
             api.rpc(
                 "rpc_report_capabilities_v1",
@@ -65,28 +69,35 @@ object CapabilityReporter {
         }
     }
 
-    private fun capability(name: String, state: String) = buildJsonObject {
+    private fun capability(
+        name: String,
+        state: String,
+    ) = buildJsonObject {
         put("capability", name)
         put("state", state)
     }
 
     private fun hasUsageAccess(context: Context): Boolean {
         val ops = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-        val mode = runCatching {
-            ops.unsafeCheckOpNoThrow(USAGE_OP, Process.myUid(), context.packageName)
-        }.getOrNull()
+        val mode =
+            runCatching {
+                ops.unsafeCheckOpNoThrow(USAGE_OP, Process.myUid(), context.packageName)
+            }.getOrNull()
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
-    private fun hasNotificationAccess(context: Context): Boolean = runCatching {
-        NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
-    }.getOrDefault(false)
+    private fun hasNotificationAccess(context: Context): Boolean =
+        runCatching {
+            NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
+        }.getOrDefault(false)
 
-    private fun hasAccessibility(context: Context): Boolean = runCatching {
-        val enabled = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-        ) ?: return false
-        enabled.split(':').any { it.equals(ACCESSIBILITY_SERVICE, ignoreCase = true) }
-    }.getOrDefault(false)
+    private fun hasAccessibility(context: Context): Boolean =
+        runCatching {
+            val enabled =
+                Settings.Secure.getString(
+                    context.contentResolver,
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                ) ?: return false
+            enabled.split(':').any { it.equals(ACCESSIBILITY_SERVICE, ignoreCase = true) }
+        }.getOrDefault(false)
 }

@@ -14,13 +14,21 @@ import java.time.ZoneId
  *
  * Scoped to a date, so yesterday's generosity is not inherited by tomorrow.
  */
-class BonusStore(context: Context) {
-
+class BonusStore(
+    context: Context,
+) {
     private val prefs = context.getSharedPreferences("bonus_ledger", Context.MODE_PRIVATE)
 
-    private fun key(date: String, packageName: String) = "$date|$packageName"
+    private fun key(
+        date: String,
+        packageName: String,
+    ) = "$date|$packageName"
 
-    fun addGrant(packageName: String, minutes: Int, zone: ZoneId = ZoneId.systemDefault()) {
+    fun addGrant(
+        packageName: String,
+        minutes: Int,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ) {
         if (minutes <= 0) return
         val date = LocalDate.now(zone).toString()
         val k = key(date, packageName)
@@ -28,8 +36,10 @@ class BonusStore(context: Context) {
         pruneOlderThan(date)
     }
 
-    fun bonusToday(packageName: String, zone: ZoneId = ZoneId.systemDefault()): Int =
-        prefs.getInt(key(LocalDate.now(zone).toString(), packageName), 0)
+    fun bonusToday(
+        packageName: String,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Int = prefs.getInt(key(LocalDate.now(zone).toString(), packageName), 0)
 
     private fun pruneOlderThan(date: String) {
         val stale = prefs.all.keys.filter { it.substringBefore('|') != date }

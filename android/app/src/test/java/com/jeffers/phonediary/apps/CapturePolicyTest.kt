@@ -10,7 +10,6 @@ import org.junit.Test
  * so it is tested here; the capture paths that consult it are exercised on a device.
  */
 class CapturePolicyTest {
-
     @Test
     fun `an empty list blocks nothing`() {
         assertTrue(CapturePolicy.parseBlocked("").isEmpty())

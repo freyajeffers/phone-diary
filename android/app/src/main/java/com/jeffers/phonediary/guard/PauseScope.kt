@@ -12,16 +12,16 @@ package com.jeffers.phonediary.guard
  * should be able to reach that state.
  */
 object PauseScope {
-
     /** Never blocked, whatever the policy says. */
-    val EMERGENCY_PACKAGES: Set<String> = setOf(
-        "com.android.dialer",
-        "com.google.android.dialer",
-        "com.android.phone",
-        "com.android.server.telecom",
-        "com.android.emergency",
-        "com.android.incallui",
-    )
+    val EMERGENCY_PACKAGES: Set<String> =
+        setOf(
+            "com.android.dialer",
+            "com.google.android.dialer",
+            "com.android.phone",
+            "com.android.server.telecom",
+            "com.android.emergency",
+            "com.android.incallui",
+        )
 
     const val MANAGED = "managed"
     const val ALL = "all"

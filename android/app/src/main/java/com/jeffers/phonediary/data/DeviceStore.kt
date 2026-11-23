@@ -1,9 +1,9 @@
 package com.jeffers.phonediary.data
 
 import android.content.Context
+import com.jeffers.phonediary.security.DeviceKeyVault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
-import com.jeffers.phonediary.security.DeviceKeyVault
 import java.io.File
 
 /**
@@ -50,49 +50,68 @@ data class Enrollment(
     val syncProblem: String = "",
     val syncProblemAtEpochMillis: Long = 0,
 ) {
-    fun toSession(): Session = Session(
-        accessToken = accessToken,
-        refreshToken = refreshToken,
-        userId = "",
-        expiresAtEpochSeconds = expiresAtEpochSeconds,
-    )
+    fun toSession(): Session =
+        Session(
+            accessToken = accessToken,
+            refreshToken = refreshToken,
+            userId = "",
+            expiresAtEpochSeconds = expiresAtEpochSeconds,
+        )
 }
 
-class DeviceStore(context: Context) {
-
+class DeviceStore(
+    context: Context,
+) {
     private val file = File(context.noBackupFilesDir, "device.json")
-    private val json = Json { ignoreUnknownKeys = true; prettyPrint = false }
-
-    fun load(): Enrollment? = runCatching {
-        if (!file.exists()) return null
-
-        val stored = json.decodeFromString(Enrollment.serializer(), file.readText())
-
-        // Migrate a pre-KeyStore enrollment the first time it is read: wrap the
-        // private key and drop the plaintext, so no new build leaves it on disk.
-        if (stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null &&
-            DeviceKeyVault.isAvailable()
-        ) {
-            val migrated = stored.copy(
-                wrappedPrivateKey = DeviceKeyVault.wrap(
-                    java.util.Base64.getDecoder().decode(stored.privateKeyPkcs8Base64),
-                ),
-                privateKeyPkcs8Base64 = null,
-            )
-            save(migrated)
-            return migrated
+    private val json =
+        Json {
+            ignoreUnknownKeys = true
+            prettyPrint = false
         }
 
-        stored
-    }.getOrNull()
+    fun load(): Enrollment? =
+        runCatching {
+            if (!file.exists()) return null
+
+            val stored = json.decodeFromString(Enrollment.serializer(), file.readText())
+
+            // Migrate a pre-KeyStore enrollment the first time it is read: wrap the
+            // private key and drop the plaintext, so no new build leaves it on disk.
+            if (stored.wrappedPrivateKey.isBlank() &&
+                stored.privateKeyPkcs8Base64 != null &&
+                DeviceKeyVault.isAvailable()
+            ) {
+                val migrated =
+                    stored.copy(
+                        wrappedPrivateKey =
+                            DeviceKeyVault.wrap(
+                                java.util.Base64
+                                    .getDecoder()
+                                    .decode(stored.privateKeyPkcs8Base64),
+                            ),
+                        privateKeyPkcs8Base64 = null,
+                    )
+                save(migrated)
+                return migrated
+            }
+
+            stored
+        }.getOrNull()
 
     fun save(enrollment: Enrollment) {
         file.parentFile?.mkdirs()
         file.writeText(json.encodeToString(Enrollment.serializer(), enrollment))
-        runCatching { file.setReadable(false, false); file.setReadable(true, true); file.setWritable(true, true) }
+        runCatching {
+            file.setReadable(false, false)
+            file.setReadable(true, true)
+            file.setWritable(true, true)
+        }
     }
 
-    fun markSynced(epochMillis: Long, policyRevision: Int) {
+    fun markSynced(
+        epochMillis: Long,
+        policyRevision: Int,
+    ) {
         val current = load() ?: return
         // A successful sync is the only proof that a previous problem is over. The
         // revision comes from the same response, so "set up" and "recording" can be
@@ -112,12 +131,19 @@ class DeviceStore(context: Context) {
      * of repeating "This phone is set up". Returns nothing: failing to write the note
      * must not turn a sync into a crash.
      */
-    fun markSyncProblem(problem: String, epochMillis: Long = System.currentTimeMillis()) {
+    fun markSyncProblem(
+        problem: String,
+        epochMillis: Long = System.currentTimeMillis(),
+    ) {
         val current = load() ?: return
         save(current.copy(syncProblem = problem, syncProblemAtEpochMillis = epochMillis))
     }
 
-    fun updateSession(accessToken: String, refreshToken: String?, expiresAt: Long) {
+    fun updateSession(
+        accessToken: String,
+        refreshToken: String?,
+        expiresAt: Long,
+    ) {
         val current = load() ?: return
         save(current.copy(accessToken = accessToken, refreshToken = refreshToken, expiresAtEpochSeconds = expiresAt))
     }

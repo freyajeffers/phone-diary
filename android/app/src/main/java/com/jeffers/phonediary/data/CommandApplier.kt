@@ -1,14 +1,13 @@
 package com.jeffers.phonediary.data
 
-import com.jeffers.phonediary.guard.BonusStore
-import com.jeffers.phonediary.guard.PauseStore
-import java.time.Instant
 import android.util.Log
 import com.jeffers.phonediary.backup.BackupService
+import com.jeffers.phonediary.guard.BonusStore
+import com.jeffers.phonediary.guard.PauseStore
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.time.Instant
 
 /**
  * Collects and applies the commands the family has queued for this device.
@@ -23,15 +22,21 @@ import kotlinx.serialization.json.jsonPrimitive
  * shows up as a refusal instead of a mystery.
  */
 object CommandApplier {
-
     sealed interface Outcome {
         /**
          * @param refreshPolicy set when a `policy_refresh` arrived: the worker
          *   should re-fetch the policy so a parent's "send it now" takes effect
          *   this cycle rather than the next.
          */
-        data class Applied(val commands: Int, val refreshPolicy: Boolean = false) : Outcome
-        data class Failed(val reason: String) : Outcome
+        data class Applied(
+            val commands: Int,
+            val refreshPolicy: Boolean = false,
+        ) : Outcome
+
+        data class Failed(
+            val reason: String,
+        ) : Outcome
+
         data object Nothing : Outcome
     }
 
@@ -61,7 +66,12 @@ object CommandApplier {
                 "bonus_time" -> {
                     val payload = command["payload"] as? JsonObject
                     val packageName = payload?.get("package")?.jsonPrimitive?.contentOrNull
-                    val minutes = payload?.get("minutes")?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                    val minutes =
+                        payload
+                            ?.get("minutes")
+                            ?.jsonPrimitive
+                            ?.contentOrNull
+                            ?.toIntOrNull()
 
                     if (packageName == null || minutes == null || minutes <= 0) {
                         api.ackCommand(id, "rejected", "malformed_payload")
@@ -77,9 +87,12 @@ object CommandApplier {
                 "pause" -> {
                     // Time-boxed by the command's own expiry, so a lost resume
                     // cannot leave a phone paused forever.
-                    val until = command["expires_at"]?.jsonPrimitive?.contentOrNull
-                        ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
-                        ?: (System.currentTimeMillis() + DEFAULT_PAUSE_MILLIS)
+                    val until =
+                        command["expires_at"]
+                            ?.jsonPrimitive
+                            ?.contentOrNull
+                            ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+                            ?: (System.currentTimeMillis() + DEFAULT_PAUSE_MILLIS)
 
                     pauses.pauseUntil(until)
                     api.ackCommand(id, "applied", null)
@@ -111,7 +124,8 @@ object CommandApplier {
                     runCatching {
                         BackupService(context).wipeLocalState()
                         DeviceStore(context).clear()
-                        com.jeffers.phonediary.sync.SyncScheduler.cancelAll(context)
+                        com.jeffers.phonediary.sync.SyncScheduler
+                            .cancelAll(context)
                     }
                     Log.i(TAG, "reset_device applied: local state and pairing cleared")
                 }

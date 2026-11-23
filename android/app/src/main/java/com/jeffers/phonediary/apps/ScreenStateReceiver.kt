@@ -1,9 +1,9 @@
 package com.jeffers.phonediary.apps
 
 import android.content.BroadcastReceiver
-import android.util.Log
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.notifications.EventStore
@@ -25,27 +25,31 @@ import java.util.UUID
  * nothing is generated for data the policy does not ask for.
  */
 class ScreenStateReceiver : BroadcastReceiver() {
-
-    override fun onReceive(context: Context, intent: Intent) {
+    override fun onReceive(
+        context: Context,
+        intent: Intent,
+    ) {
         val settings = PolicyStore(context)
         val required = settings.requiredCategories()
 
-        val eventType = when (intent.action) {
-            Intent.ACTION_SCREEN_ON -> "SCREEN_ON"
-            Intent.ACTION_SCREEN_OFF -> "SCREEN_OFF"
-            Intent.ACTION_USER_PRESENT -> "UNLOCK"
-            Intent.ACTION_BOOT_COMPLETED -> "BOOT"
-            else -> return
-        }
+        val eventType =
+            when (intent.action) {
+                Intent.ACTION_SCREEN_ON -> "SCREEN_ON"
+                Intent.ACTION_SCREEN_OFF -> "SCREEN_OFF"
+                Intent.ACTION_USER_PRESENT -> "UNLOCK"
+                Intent.ACTION_BOOT_COMPLETED -> "BOOT"
+                else -> return
+            }
 
         // Boot is device lifecycle rather than screen state; it is useful whenever
         // *anything* is being collected, because it explains every gap that starts
         // at a reboot.
-        val gate = if (eventType == "BOOT") {
-            required.isNotEmpty()
-        } else {
-            "screen" in required
-        }
+        val gate =
+            if (eventType == "BOOT") {
+                required.isNotEmpty()
+            } else {
+                "screen" in required
+            }
         Log.i("PD_SCREEN", "action=${intent.action} required=$required gate=$gate")
         if (!gate) return
 
@@ -58,10 +62,11 @@ class ScreenStateReceiver : BroadcastReceiver() {
                     eventType = eventType,
                     observedAt = now,
                     recordedAt = now,
-                    payload = buildJsonObject {
-                        // Enough to group by, nothing to read.
-                        put("source", "broadcast")
-                    },
+                    payload =
+                        buildJsonObject {
+                            // Enough to group by, nothing to read.
+                            put("source", "broadcast")
+                        },
                 ),
             )
         }

@@ -11,8 +11,7 @@ object PairingCode {
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
     /** Uppercases, strips separators, and removes every non-alphanumeric character. */
-    fun normalize(raw: String): String =
-        raw.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
+    fun normalize(raw: String): String = raw.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
 
     /** True when [raw] normalizes to a code the server would accept. */
     fun isValid(raw: String): Boolean {
@@ -24,9 +23,10 @@ object PairingCode {
      * Returns the code to send, or null when it cannot be valid. Callers must
      * treat null as "ask the parent to re-read it" rather than retrying.
      */
-    fun toSendable(raw: String): String? = normalize(raw).takeIf { code ->
-        code.length == LENGTH && code.all { it in ALPHABET }
-    }
+    fun toSendable(raw: String): String? =
+        normalize(raw).takeIf { code ->
+            code.length == LENGTH && code.all { it in ALPHABET }
+        }
 
     /** Groups into 4-4 for display, which is how it is shown on the parent screen. */
     fun format(code: String): String {

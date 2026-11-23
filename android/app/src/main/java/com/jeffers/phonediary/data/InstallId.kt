@@ -17,7 +17,6 @@ import java.util.UUID
  * reinstalled app is a new installation and should get a fresh pairing.
  */
 object InstallId {
-
     private const val PREFS = "install"
     private const val KEY = "install_id"
 

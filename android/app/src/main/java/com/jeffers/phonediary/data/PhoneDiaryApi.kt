@@ -23,7 +23,12 @@ class ApiException(
     cause: Throwable? = null,
 ) : IOException(message, cause)
 
-data class Session(val accessToken: String, val refreshToken: String?, val userId: String, val expiresAtEpochSeconds: Long)
+data class Session(
+    val accessToken: String,
+    val refreshToken: String?,
+    val userId: String,
+    val expiresAtEpochSeconds: Long,
+)
 
 /**
  * The backend client. Deliberately thin: PostgREST and GoTrue over HTTPS with
@@ -56,13 +61,6 @@ class PhoneDiaryApi(
     fun restoreSession(session: Session) {
         this.session = session
     }
-
-    private val json = Json {
-        ignoreUnknownKeys = true
-        explicitNulls = false
-        encodeDefaults = false
-    }
-
     // -----------------------------------------------------------------------
     // Auth
     // -----------------------------------------------------------------------
@@ -73,40 +71,54 @@ class PhoneDiaryApi(
      * deleting the device row is enough to revoke it.
      */
     fun signInAnonymously(): Session {
-        val body = buildJsonObject {
-            put("data", buildJsonObject { })
-        }
+        val body =
+            buildJsonObject {
+                put("data", buildJsonObject { })
+            }
         val response = request("POST", "/auth/v1/signup", body.toString(), token = null)
-        val session = parseSession(response) ?: throw ApiException(
-            ApiError.UNAUTHENTICATED,
-            "anonymous sign-in returned no session (is it enabled in the project?)",
-        )
+        val session =
+            parseSession(response) ?: throw ApiException(
+                ApiError.UNAUTHENTICATED,
+                "anonymous sign-in returned no session (is it enabled in the project?)",
+            )
         this.session = session
         return session
     }
 
     /** Email and password sign-in, used by the portal's siblings and by tests. */
-    fun signInWithPassword(email: String, password: String): Session {
-        val body = buildJsonObject {
-            put("email", email)
-            put("password", password)
-        }
+    fun signInWithPassword(
+        email: String,
+        password: String,
+    ): Session {
+        val body =
+            buildJsonObject {
+                put("email", email)
+                put("password", password)
+            }
         val response = request("POST", "/auth/v1/token?grant_type=password", body.toString(), token = null)
-        val session = parseSession(response) ?: throw ApiException(ApiError.UNAUTHENTICATED, "sign-in returned no session")
+        val session =
+            parseSession(response)
+                ?: throw ApiException(ApiError.UNAUTHENTICATED, "sign-in returned no session")
         this.session = session
         return session
     }
 
-    private fun parseSession(raw: String): Session? = runCatching {
-        val obj = Json.parseToJsonElement(raw).jsonObject
-        val access = obj["access_token"]?.jsonPrimitive?.content ?: return null
-        Session(
-            accessToken = access,
-            refreshToken = obj["refresh_token"]?.jsonPrimitive?.content,
-            userId = obj["user"]?.jsonObject?.get("id")?.jsonPrimitive?.content ?: "",
-            expiresAtEpochSeconds = obj["expires_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
-        )
-    }.getOrNull()
+    private fun parseSession(raw: String): Session? =
+        runCatching {
+            val obj = Json.parseToJsonElement(raw).jsonObject
+            val access = obj["access_token"]?.jsonPrimitive?.content ?: return null
+            Session(
+                accessToken = access,
+                refreshToken = obj["refresh_token"]?.jsonPrimitive?.content,
+                userId =
+                    obj["user"]
+                        ?.jsonObject
+                        ?.get("id")
+                        ?.jsonPrimitive
+                        ?.content ?: "",
+                expiresAtEpochSeconds = obj["expires_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
+            )
+        }.getOrNull()
 
     // -----------------------------------------------------------------------
     // RPCs
@@ -118,10 +130,11 @@ class PhoneDiaryApi(
      * PT403 instead of another family's rows.
      */
     fun exportDeviceEvents(limit: Int = 5000): List<ExportRow> {
-        val result = rpc(
-            "rpc_export_device_events_v1",
-            buildJsonObject { put("p_limit", limit) },
-        )
+        val result =
+            rpc(
+                "rpc_export_device_events_v1",
+                buildJsonObject { put("p_limit", limit) },
+            )
         val rows = result["rows"]?.jsonArray ?: return emptyList()
         return rows.map { Json.decodeFromJsonElement(ExportRow.serializer(), it) }
     }
@@ -132,27 +145,32 @@ class PhoneDiaryApi(
         publicKeyPem: String,
         keyFingerprint: String,
         installId: String? = null,
-    ): JsonObject = rpc(
-        "rpc_enroll_device_v1",
-        buildJsonObject {
-            put("p_code", pairingCode)
-            put("p_nickname", nickname)
-            put("p_public_key_pem", publicKeyPem)
-            put("p_key_fingerprint", keyFingerprint)
-            // Optional so an older build still pairs; new builds send it so a second
-            // tap adopts this phone's row rather than creating another device.
-            if (!installId.isNullOrBlank()) put("p_install_id", installId)
-        },
-    )
+    ): JsonObject =
+        rpc(
+            "rpc_enroll_device_v1",
+            buildJsonObject {
+                put("p_code", pairingCode)
+                put("p_nickname", nickname)
+                put("p_public_key_pem", publicKeyPem)
+                put("p_key_fingerprint", keyFingerprint)
+                // Optional so an older build still pairs; new builds send it so a second
+                // tap adopts this phone's row rather than creating another device.
+                if (!installId.isNullOrBlank()) put("p_install_id", installId)
+            },
+        )
 
     /** Renames this phone. Allowed for the phone itself and for a parent. */
-    fun renameDevice(deviceId: String, nickname: String): JsonObject = rpc(
-        "rpc_rename_device_v1",
-        buildJsonObject {
-            put("p_device", deviceId)
-            put("p_nickname", nickname)
-        },
-    )
+    fun renameDevice(
+        deviceId: String,
+        nickname: String,
+    ): JsonObject =
+        rpc(
+            "rpc_rename_device_v1",
+            buildJsonObject {
+                put("p_device", deviceId)
+                put("p_nickname", nickname)
+            },
+        )
 
     /** One envelope per cycle (§16). The server returns per-collection results. */
     fun sync(envelope: SyncEnvelope): JsonObject {
@@ -160,9 +178,15 @@ class PhoneDiaryApi(
         if (problems.isNotEmpty()) {
             throw ApiException(ApiError.PAYLOAD_TOO_LARGE, "envelope rejected locally: ${problems.first().message}")
         }
-        val body = buildJsonObject {
-            put("p_envelope", SyncJson.parseToJsonElement(SyncJson.encodeToString(SyncEnvelope.serializer(), envelope)))
-        }
+        val body =
+            buildJsonObject {
+                put(
+                    "p_envelope",
+                    SyncJson.parseToJsonElement(
+                        SyncJson.encodeToString(SyncEnvelope.serializer(), envelope),
+                    ),
+                )
+            }
         return rpc("rpc_sync_v1", body)
     }
 
@@ -170,57 +194,76 @@ class PhoneDiaryApi(
 
     /** Commands queued for this device: pauses, resumes, granted bonus time. */
     fun fetchCommands(): List<JsonObject> {
-        val response = request(
-            "POST",
-            "/rest/v1/rpc/rpc_fetch_commands_v1",
-            "{}",
-            requireSessionToken(),
-        )
+        val response =
+            request(
+                "POST",
+                "/rest/v1/rpc/rpc_fetch_commands_v1",
+                "{}",
+                requireSessionToken(),
+            )
         return runCatching {
             Json.parseToJsonElement(response).jsonArray.mapNotNull { it as? JsonObject }
         }.getOrDefault(emptyList())
     }
 
-    fun ackCommand(commandId: String, state: String, rejectionCode: String? = null): JsonObject = rpc(
-        "rpc_ack_command_v1",
-        buildJsonObject {
-            put("p_command", commandId)
-            put("p_state", state)
-            if (rejectionCode != null) put("p_rejection_code", rejectionCode)
-        },
-    )
+    fun ackCommand(
+        commandId: String,
+        state: String,
+        rejectionCode: String? = null,
+    ): JsonObject =
+        rpc(
+            "rpc_ack_command_v1",
+            buildJsonObject {
+                put("p_command", commandId)
+                put("p_state", state)
+                if (rejectionCode != null) put("p_rejection_code", rejectionCode)
+            },
+        )
 
     /**
      * Asks the family for more time on one app. The block screen is the only
      * caller: a child who is told to ask a parent needs something to press.
      */
-    fun requestTime(packageName: String, minutes: Int, note: String? = null): JsonObject = rpc(
-        "rpc_request_time_v1",
-        buildJsonObject {
-            put("p_package", packageName)
-            put("p_minutes", minutes)
-            if (note != null) put("p_note", note)
-        },
-    )
+    fun requestTime(
+        packageName: String,
+        minutes: Int,
+        note: String? = null,
+    ): JsonObject =
+        rpc(
+            "rpc_request_time_v1",
+            buildJsonObject {
+                put("p_package", packageName)
+                put("p_minutes", minutes)
+                if (note != null) put("p_note", note)
+            },
+        )
 
     /**
      * Reports the device's verdict on a revision: `applied` or `rejected`.
      * The parameter names must match the RPC exactly — `p_result`, not `p_state`.
      */
-    fun ackPolicy(revision: Int, result: String, reasonCode: String? = null): JsonObject = rpc(
-        "rpc_ack_policy_v1",
-        buildJsonObject {
-            put("p_revision", revision)
-            put("p_result", result)
-            if (reasonCode != null) put("p_reason_code", reasonCode)
-        },
-    )
+    fun ackPolicy(
+        revision: Int,
+        result: String,
+        reasonCode: String? = null,
+    ): JsonObject =
+        rpc(
+            "rpc_ack_policy_v1",
+            buildJsonObject {
+                put("p_revision", revision)
+                put("p_result", result)
+                if (reasonCode != null) put("p_reason_code", reasonCode)
+            },
+        )
 
     /**
      * Generic RPC call. Public because the portal and the tests exercise the
      * same surface the app does; there is no privileged path here.
      */
-    fun rpc(name: String, params: JsonObject = JsonObject(emptyMap())): JsonObject {
+    fun rpc(
+        name: String,
+        params: JsonObject = JsonObject(emptyMap()),
+    ): JsonObject {
         val response = request("POST", "/rest/v1/rpc/$name", params.toString(), requireSessionToken())
         return runCatching { Json.parseToJsonElement(response).jsonObject }.getOrElse { JsonObject(emptyMap()) }
     }
@@ -239,9 +282,10 @@ class PhoneDiaryApi(
     fun refreshSession(): Session? {
         val refresh = session?.refreshToken ?: return null
         val body = buildJsonObject { put("refresh_token", refresh) }.toString()
-        val raw = runCatching {
-            attempt("POST", "/auth/v1/token?grant_type=refresh_token", body, token = null)
-        }.getOrNull() ?: return null
+        val raw =
+            runCatching {
+                attempt("POST", "/auth/v1/token?grant_type=refresh_token", body, token = null)
+            }.getOrNull() ?: return null
         val renewed = parseSession(raw) ?: return null
         // A refresh answer may omit the refresh token; dropping the old one would make
         // the *next* expiry unrecoverable.
@@ -269,7 +313,12 @@ class PhoneDiaryApi(
     // Transport
     // -----------------------------------------------------------------------
 
-    private fun request(method: String, path: String, body: String?, token: String?): String =
+    private fun request(
+        method: String,
+        path: String,
+        body: String?,
+        token: String?,
+    ): String =
         try {
             attempt(method, path, body, token)
         } catch (e: ApiException) {
@@ -283,17 +332,23 @@ class PhoneDiaryApi(
             }
         }
 
-    private fun attempt(method: String, path: String, body: String?, token: String?): String {
-        val connection = (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = timeoutMillis
-            readTimeout = timeoutMillis
-            doOutput = body != null
-            setRequestProperty("apikey", anonKey)
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Accept", "application/json")
-            if (token != null) setRequestProperty("Authorization", "Bearer $token")
-        }
+    private fun attempt(
+        method: String,
+        path: String,
+        body: String?,
+        token: String?,
+    ): String {
+        val connection =
+            (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = timeoutMillis
+                readTimeout = timeoutMillis
+                doOutput = body != null
+                setRequestProperty("apikey", anonKey)
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
+                if (token != null) setRequestProperty("Authorization", "Bearer $token")
+            }
 
         try {
             body?.let { payload ->
@@ -323,26 +378,31 @@ class PhoneDiaryApi(
      * distinguishes a stale revision from a rate limit. Branching on the message
      * would break the moment someone rewords it.
      */
-    private fun errorFrom(status: Int, raw: String): ApiException {
+    private fun errorFrom(
+        status: Int,
+        raw: String,
+    ): ApiException {
         val obj = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
         val code = obj?.get("code")?.jsonPrimitive?.content
-        val message = obj?.get("message")?.jsonPrimitive?.content
-            ?: obj?.get("error_description")?.jsonPrimitive?.content
-            ?: obj?.get("msg")?.jsonPrimitive?.content
-            ?: "HTTP $status"
+        val message =
+            obj?.get("message")?.jsonPrimitive?.content
+                ?: obj?.get("error_description")?.jsonPrimitive?.content
+                ?: obj?.get("msg")?.jsonPrimitive?.content
+                ?: "HTTP $status"
 
-        val mapped = ApiError.fromCode(code).takeIf { it != ApiError.UNKNOWN }
-            ?: when (status) {
-                400 -> ApiError.VALIDATION_FAILED
-                401 -> ApiError.UNAUTHENTICATED
-                403 -> ApiError.FORBIDDEN
-                404 -> ApiError.NOT_FOUND
-                409 -> ApiError.CONFLICT_STATE
-                413 -> ApiError.PAYLOAD_TOO_LARGE
-                422 -> ApiError.POLICY_INVALID
-                429 -> ApiError.RATE_LIMITED
-                else -> ApiError.UNKNOWN
-            }
+        val mapped =
+            ApiError.fromCode(code).takeIf { it != ApiError.UNKNOWN }
+                ?: when (status) {
+                    400 -> ApiError.VALIDATION_FAILED
+                    401 -> ApiError.UNAUTHENTICATED
+                    403 -> ApiError.FORBIDDEN
+                    404 -> ApiError.NOT_FOUND
+                    409 -> ApiError.CONFLICT_STATE
+                    413 -> ApiError.PAYLOAD_TOO_LARGE
+                    422 -> ApiError.POLICY_INVALID
+                    429 -> ApiError.RATE_LIMITED
+                    else -> ApiError.UNKNOWN
+                }
 
         return ApiException(mapped, message, code)
     }

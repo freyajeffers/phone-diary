@@ -52,32 +52,40 @@ data class BackupDevice(
  * (a `ClassCastException` on the sync path, in this codebase's history).
  */
 @Serializable
-data class BackupPref(val type: String, val value: String) {
-
+data class BackupPref(
+    val type: String,
+    val value: String,
+) {
     companion object {
         private const val SEP = "\u0000"
 
-        fun of(raw: Any?): BackupPref? = when (raw) {
-            is Boolean -> BackupPref("b", raw.toString())
-            is Int -> BackupPref("i", raw.toString())
-            is Long -> BackupPref("l", raw.toString())
-            is Float -> BackupPref("f", raw.toString())
-            is String -> BackupPref("s", raw)
-            is Set<*> -> BackupPref("ss", raw.filterIsInstance<String>().joinToString(SEP))
-            else -> null // a type we do not know is safer to drop than to mistype
-        }
+        fun of(raw: Any?): BackupPref? =
+            when (raw) {
+                is Boolean -> BackupPref("b", raw.toString())
+                is Int -> BackupPref("i", raw.toString())
+                is Long -> BackupPref("l", raw.toString())
+                is Float -> BackupPref("f", raw.toString())
+                is String -> BackupPref("s", raw)
+                is Set<*> -> BackupPref("ss", raw.filterIsInstance<String>().joinToString(SEP))
+                else -> null // a type we do not know is safer to drop than to mistype
+            }
 
         /** @return the value to write back, or null when the entry cannot be trusted. */
-        fun decode(pref: BackupPref): Any? = runCatching {
-            when (pref.type) {
-                "b" -> pref.value.toBooleanStrict()
-                "i" -> pref.value.toInt()
-                "l" -> pref.value.toLong()
-                "f" -> pref.value.toFloat()
-                "s" -> pref.value
-                "ss" -> pref.value.split(SEP).filter { it.isNotEmpty() }.toSet()
-                else -> null
-            }
-        }.getOrNull()
+        fun decode(pref: BackupPref): Any? =
+            runCatching {
+                when (pref.type) {
+                    "b" -> pref.value.toBooleanStrict()
+                    "i" -> pref.value.toInt()
+                    "l" -> pref.value.toLong()
+                    "f" -> pref.value.toFloat()
+                    "s" -> pref.value
+                    "ss" ->
+                        pref.value
+                            .split(SEP)
+                            .filter { it.isNotEmpty() }
+                            .toSet()
+                    else -> null
+                }
+            }.getOrNull()
     }
 }

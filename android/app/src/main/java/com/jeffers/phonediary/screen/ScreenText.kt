@@ -8,16 +8,21 @@ package com.jeffers.phonediary.screen
  * and "a transcript of someone's afternoon".
  */
 object ScreenText {
-
     /** 2 KB: enough for a message and its sender, not enough for a page of prose. */
     const val DEFAULT_LIMIT = 2_048
 
-    data class Result(val text: String, val truncated: Boolean) {
+    data class Result(
+        val text: String,
+        val truncated: Boolean,
+    ) {
         /** Too short to be worth a row: labels and separators are not content. */
         val isEmpty: Boolean get() = text.count { !it.isWhitespace() } < 8
     }
 
-    fun normalise(raw: String, limit: Int = DEFAULT_LIMIT): Result {
+    fun normalise(
+        raw: String,
+        limit: Int = DEFAULT_LIMIT,
+    ): Result {
         // \s does not match a non-breaking space, and accessibility trees are full
         // of them: a screen made of NBSPs passed the blank check and was stored as
         // an empty capture.
@@ -35,6 +40,8 @@ object ScreenText {
      * Checked before traversal rather than after, so a blocked app's text is never
      * assembled in memory, let alone sent.
      */
-    fun isBlocked(packageName: String, blocked: Set<String>): Boolean =
-        packageName in blocked
+    fun isBlocked(
+        packageName: String,
+        blocked: Set<String>,
+    ): Boolean = packageName in blocked
 }

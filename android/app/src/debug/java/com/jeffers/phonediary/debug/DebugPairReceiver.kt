@@ -1,28 +1,29 @@
 package com.jeffers.phonediary.debug
 
+import android.annotation.SuppressLint
 import android.content.BroadcastReceiver
-import android.location.Criteria
-import android.location.Location
-import android.location.LocationManager
-import android.os.SystemClock
 import android.content.Context
 import android.content.Intent
+import android.location.Location
+import android.location.LocationManager
+import android.location.provider.ProviderProperties
+import android.os.SystemClock
 import android.util.Log
+import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.EnrollmentService
-import com.jeffers.phonediary.security.DeviceKeyVault
-import com.jeffers.phonediary.security.Ed25519
-import com.jeffers.phonediary.notifications.ConsentStore
-import com.jeffers.phonediary.notifications.EventStore
-import com.jeffers.phonediary.data.DeviceEvent
+import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.location.LocationCollector
 import com.jeffers.phonediary.location.LocationPrecision
-import com.jeffers.phonediary.data.PhoneDiaryApi
-import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.notifications.ConsentStore
+import com.jeffers.phonediary.notifications.EventStore
+import com.jeffers.phonediary.security.DeviceKeyVault
+import com.jeffers.phonediary.security.Ed25519
 import com.jeffers.phonediary.security.PolicyVerifier
 import com.jeffers.phonediary.sync.SyncScheduler
-import java.io.File
 import kotlinx.serialization.json.put
+import java.io.File
 
 /**
  * Debug-only entry point so device testing can exercise real pairing and sync
@@ -41,8 +42,14 @@ import kotlinx.serialization.json.put
  *     --es lat 39.5296 --es lon -119.8138 --es accuracy 8
  */
 class DebugPairReceiver : BroadcastReceiver() {
-
-    override fun onReceive(context: Context, intent: Intent) {
+    // Debug-only receiver: the enforcement harness grants ACCESS_FINE_LOCATION before
+    // driving the app, and the mock-location app-op must be granted separately. Lint
+    // cannot see either, so the check is documented rather than duplicated here.
+    @SuppressLint("MissingPermission")
+    override fun onReceive(
+        context: Context,
+        intent: Intent,
+    ) {
         val appContext = context.applicationContext
         val pending = goAsync()
 
@@ -97,19 +104,20 @@ class DebugPairReceiver : BroadcastReceiver() {
                             return@Thread
                         }
 
-                        val result = runCatching {
-                            val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
-                            api.restoreSession(enrollment.toSession())
-                            api.rpc(
-                                "rpc_record_consent_v1",
-                                kotlinx.serialization.json.buildJsonObject {
-                                    put("p_category", category)
-                                    put("p_enabled", enabled)
-                                    put("p_disclosure_version", 1)
-                                    put("p_source", "settings")
-                                },
-                            )
-                        }
+                        val result =
+                            runCatching {
+                                val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                                api.restoreSession(enrollment.toSession())
+                                api.rpc(
+                                    "rpc_record_consent_v1",
+                                    kotlinx.serialization.json.buildJsonObject {
+                                        put("p_category", category)
+                                        put("p_enabled", enabled)
+                                        put("p_disclosure_version", 1)
+                                        put("p_source", "settings")
+                                    },
+                                )
+                            }
                         Log.i(TAG, "consent: enabled=$enabled server=${result.getOrNull() ?: result.exceptionOrNull()}")
                     }
 
@@ -136,23 +144,33 @@ class DebugPairReceiver : BroadcastReceiver() {
                             return@Thread
                         }
 
-                        val outcome = runCatching {
-                            if (provider !in manager.allProviders) {
-                                manager.addTestProvider(
-                                    provider, false, false, false, false, true, true, true,
-                                    Criteria.POWER_LOW, Criteria.ACCURACY_FINE,
-                                )
+                        val outcome =
+                            runCatching {
+                                if (provider !in manager.allProviders) {
+                                    manager.addTestProvider(
+                                        provider,
+                                        false,
+                                        false,
+                                        false,
+                                        false,
+                                        true,
+                                        true,
+                                        true,
+                                        ProviderProperties.POWER_USAGE_LOW,
+                                        ProviderProperties.ACCURACY_FINE,
+                                    )
+                                }
+                                manager.setTestProviderEnabled(provider, true)
+                                val fix =
+                                    Location(provider).apply {
+                                        this.latitude = latitude
+                                        this.longitude = longitude
+                                        this.accuracy = accuracy
+                                        time = System.currentTimeMillis()
+                                        elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
+                                    }
+                                manager.setTestProviderLocation(provider, fix)
                             }
-                            manager.setTestProviderEnabled(provider, true)
-                            val fix = Location(provider).apply {
-                                this.latitude = latitude
-                                this.longitude = longitude
-                                this.accuracy = accuracy
-                                time = System.currentTimeMillis()
-                                elapsedRealtimeNanos = SystemClock.elapsedRealtimeNanos()
-                            }
-                            manager.setTestProviderLocation(provider, fix)
-                        }
 
                         if (outcome.isFailure) {
                             Log.e(
@@ -193,19 +211,26 @@ class DebugPairReceiver : BroadcastReceiver() {
                         // mistaken for a real fix.
                         val synthetic = intent.getBooleanExtra("synthetic", false)
                         if (synthetic) {
-                            val sample = LocationPrecision.sample(
-                                latitude = latitude,
-                                longitude = longitude,
-                                accuracy = accuracy,
-                                provider = "debug_synthetic",
-                                precise = false,
-                                mocked = true,
-                            )
+                            val sample =
+                                LocationPrecision.sample(
+                                    latitude = latitude,
+                                    longitude = longitude,
+                                    accuracy = accuracy,
+                                    provider = "debug_synthetic",
+                                    precise = false,
+                                    mocked = true,
+                                )
                             EventStore(appContext).append(
                                 DeviceEvent(
-                                    eventId = java.util.UUID.randomUUID().toString(),
+                                    eventId =
+                                        java.util.UUID
+                                            .randomUUID()
+                                            .toString(),
                                     eventType = "LOCATION_SAMPLE",
-                                    observedAt = java.time.Instant.now().toString(),
+                                    observedAt =
+                                        java.time.Instant
+                                            .now()
+                                            .toString(),
                                     source = "debug_synthetic",
                                     consentCategory = "location",
                                     payload = LocationCollector.payloadOf(sample),
@@ -223,8 +248,11 @@ class DebugPairReceiver : BroadcastReceiver() {
                         // The sync worker samples on an interval; clearing the stamp makes
                         // the next cycle due now, which is what a test wants and a real
                         // phone never needs.
-                        appContext.getSharedPreferences("location", 0)
-                            .edit().putLong("last_sample_ms", 0L).apply()
+                        appContext
+                            .getSharedPreferences("location", 0)
+                            .edit()
+                            .putLong("last_sample_ms", 0L)
+                            .apply()
 
                         Log.i(TAG, "location: fix placed at $latitude,$longitude ±${accuracy}m; syncing")
                         SyncScheduler.syncNow(appContext)
@@ -251,11 +279,12 @@ class DebugPairReceiver : BroadcastReceiver() {
 
                         val privateKey = EnrollmentService.privateKeyOf(enrollment)
                         val message = "selftest".toByteArray()
-                        val signature = Ed25519.signature().run {
-                            initSign(privateKey)
-                            update(message)
-                            sign()
-                        }
+                        val signature =
+                            Ed25519.signature().run {
+                                initSign(privateKey)
+                                update(message)
+                                sign()
+                            }
                         val verified = PolicyVerifier.verify(enrollment.publicKeyPem, message, signature)
 
                         Log.i(

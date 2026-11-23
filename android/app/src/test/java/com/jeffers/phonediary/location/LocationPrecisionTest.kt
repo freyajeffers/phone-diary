@@ -9,7 +9,6 @@ import org.junit.Test
  * server-rounded one must be indistinguishable.
  */
 class LocationPrecisionTest {
-
     @Test
     fun `coarsening rounds to two decimals, about a kilometre`() {
         assertEquals(39.53, LocationPrecision.coarsen(39.529633), 1e-9)

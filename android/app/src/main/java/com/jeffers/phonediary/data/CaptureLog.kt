@@ -30,34 +30,46 @@ data class CaptureRecord(
     val label: String,
 )
 
-class CaptureLog(private val file: File) {
-
+class CaptureLog(
+    private val file: File,
+) {
     private val serializer = ListSerializer(CaptureRecord.serializer())
 
-    fun record(type: String, label: String, now: Long = System.currentTimeMillis()) {
+    fun record(
+        type: String,
+        label: String,
+        now: Long = System.currentTimeMillis(),
+    ) {
         val kept = all().filter { now - it.at <= MAX_AGE_MILLIS }.toMutableList()
         kept.add(CaptureRecord(now, type, label.take(80)))
         while (kept.size > MAX_ENTRIES) kept.removeAt(0)
         // A receipt that fails to write must not fail the capture, but it must not fail
         // silently either: the child's log is a promise, and an empty one that is really
         // a broken file is worse than no log at all.
-        val encoded = runCatching { Json.encodeToString(serializer, kept) }.getOrElse {
-            Log.w("PD_RECEIPT", "could not encode receipt: ${it.message}")
-            return
-        }
-        runCatching { file.parentFile?.mkdirs(); file.writeText(encoded) }
-            .onSuccess { Log.i("PD_RECEIPT", "recorded $type (${kept.size} kept)") }
+        val encoded =
+            runCatching { Json.encodeToString(serializer, kept) }.getOrElse {
+                Log.w("PD_RECEIPT", "could not encode receipt: ${it.message}")
+                return
+            }
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.writeText(encoded)
+        }.onSuccess { Log.i("PD_RECEIPT", "recorded $type (${kept.size} kept)") }
             .onFailure { Log.w("PD_RECEIPT", "could not write receipt: ${it.message}", it) }
     }
 
     /** Newest first, which is the order the list is read in. */
-    fun all(): List<CaptureRecord> = runCatching {
-        if (!file.exists()) emptyList()
-        else Json.decodeFromString(serializer, file.readText()).sortedByDescending { it.at }
-    }.getOrElse {
-        Log.w("PD_RECEIPT", "could not read receipt: ${it.message}")
-        emptyList()
-    }
+    fun all(): List<CaptureRecord> =
+        runCatching {
+            if (!file.exists()) {
+                emptyList()
+            } else {
+                Json.decodeFromString(serializer, file.readText()).sortedByDescending { it.at }
+            }
+        }.getOrElse {
+            Log.w("PD_RECEIPT", "could not read receipt: ${it.message}")
+            emptyList()
+        }
 
     /** Counts for today, by plain-word category, largest first. */
     fun today(now: Long = System.currentTimeMillis()): Map<String, Int> {
@@ -79,20 +91,20 @@ class CaptureLog(private val file: File) {
         const val MAX_ENTRIES = 300
         const val MAX_AGE_MILLIS = 14L * 24 * 60 * 60 * 1000
 
-        fun forContext(context: Context): CaptureLog =
-            CaptureLog(File(context.noBackupFilesDir, "captures.json"))
+        fun forContext(context: Context): CaptureLog = CaptureLog(File(context.noBackupFilesDir, "captures.json"))
 
         /** Plain words. A child reading their own receipt should not meet an enum. */
-        fun word(type: String): String = when (type) {
-            "NOTIFICATION_POSTED" -> "notifications"
-            "SCREEN_TEXT" -> "screens you had open"
-            "APP_FOREGROUND_STARTED", "APP_FOREGROUND_ENDED" -> "apps opened"
-            "SCREEN_ON", "SCREEN_OFF", "UNLOCK", "LOCK" -> "phone screen on and off"
-            "LOCATION_SAMPLE" -> "where the phone was"
-            "LIMIT_REACHED" -> "time limits"
-            "BOOT" -> "phone restarts"
-            else -> "other activity"
-        }
+        fun word(type: String): String =
+            when (type) {
+                "NOTIFICATION_POSTED" -> "notifications"
+                "SCREEN_TEXT" -> "screens you had open"
+                "APP_FOREGROUND_STARTED", "APP_FOREGROUND_ENDED" -> "apps opened"
+                "SCREEN_ON", "SCREEN_OFF", "UNLOCK", "LOCK" -> "phone screen on and off"
+                "LOCATION_SAMPLE" -> "where the phone was"
+                "LIMIT_REACHED" -> "time limits"
+                "BOOT" -> "phone restarts"
+                else -> "other activity"
+            }
 
         /**
          * The app or place a record is about, from what the event already carries.
@@ -101,17 +113,22 @@ class CaptureLog(private val file: File) {
          * says "com.example.chat" is a receipt written for a developer. The package slug
          * remains the fallback so the function stays pure and testable without Android.
          */
-        fun labelFor(event: DeviceEvent, context: Context? = null): String {
+        fun labelFor(
+            event: DeviceEvent,
+            context: Context? = null,
+        ): String {
             val payload = event.payload
-            val pkg = payload.stringOrNull("package")
-                ?: payload.stringOrNull("package_name")
+            val pkg =
+                payload.stringOrNull("package")
+                    ?: payload.stringOrNull("package_name")
             if (pkg != null) {
-                val name = context?.let { ctx ->
-                    runCatching {
-                        val info = ctx.packageManager.getApplicationInfo(pkg, 0)
-                        ctx.packageManager.getApplicationLabel(info).toString()
-                    }.getOrNull()
-                }
+                val name =
+                    context?.let { ctx ->
+                        runCatching {
+                            val info = ctx.packageManager.getApplicationInfo(pkg, 0)
+                            ctx.packageManager.getApplicationLabel(info).toString()
+                        }.getOrNull()
+                    }
                 return name?.takeIf { it.isNotBlank() } ?: pkg.substringAfterLast('.')
             }
             return when (event.eventType) {

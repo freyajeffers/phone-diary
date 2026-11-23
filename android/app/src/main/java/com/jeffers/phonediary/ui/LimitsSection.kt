@@ -46,22 +46,23 @@ fun LimitsSection(modifier: Modifier = Modifier) {
     // above the section already says so. An empty list here would read as permission.
     if (!hasPolicy) return
 
-    val rows = remember(refresh) {
-        val ledger = UsageLedger(context)
-        val packages = context.packageManager
-        LimitsSummary.rows(
-            rules = store.rules(),
-            usedSeconds = { pkg -> ledger.secondsToday(pkg) },
-            installed = { pkg -> runCatching { packages.getApplicationInfo(pkg, 0) }.isSuccess },
-            label = { pkg ->
-                // A rule outlives the app it was set for, and "com.example.chat" is not
-                // a name a child can use. Say what happened instead of printing the id.
-                runCatching {
-                    packages.getApplicationLabel(packages.getApplicationInfo(pkg, 0)).toString()
-                }.getOrElse { "An app that is no longer on this phone" }
-            },
-        )
-    }
+    val rows =
+        remember(refresh) {
+            val ledger = UsageLedger(context)
+            val packages = context.packageManager
+            LimitsSummary.rows(
+                rules = store.rules(),
+                usedSeconds = { pkg -> ledger.secondsToday(pkg) },
+                installed = { pkg -> runCatching { packages.getApplicationInfo(pkg, 0) }.isSuccess },
+                label = { pkg ->
+                    // A rule outlives the app it was set for, and "com.example.chat" is not
+                    // a name a child can use. Say what happened instead of printing the id.
+                    runCatching {
+                        packages.getApplicationLabel(packages.getApplicationInfo(pkg, 0)).toString()
+                    }.getOrElse { "An app that is no longer on this phone" }
+                },
+            )
+        }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("Your limits", style = MaterialTheme.typography.titleMedium)

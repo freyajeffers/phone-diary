@@ -11,11 +11,12 @@ import org.junit.Test
  * reported, and the parent's page would go back to silence.
  */
 class CapabilityReporterTest {
-
     @Test
     fun `all four capabilities the portal understands are reported`() {
-        val names = CapabilityReporter.describe(true, true, true, true)
-            .map { it.jsonObject["capability"]!!.jsonPrimitive.content }
+        val names =
+            CapabilityReporter
+                .describe(true, true, true, true)
+                .map { it.jsonObject["capability"]!!.jsonPrimitive.content }
         assertEquals(
             listOf("location", "usage_access", "notification_access", "accessibility"),
             names,
@@ -24,22 +25,30 @@ class CapabilityReporterTest {
 
     @Test
     fun `each capability carries a state the server accepts`() {
-        val granted = CapabilityReporter.describe(true, true, true, true)
-            .map { it.jsonObject["state"]!!.jsonPrimitive.content }.toSet()
+        val granted =
+            CapabilityReporter
+                .describe(true, true, true, true)
+                .map { it.jsonObject["state"]!!.jsonPrimitive.content }
+                .toSet()
         assertEquals(setOf("granted"), granted)
 
-        val denied = CapabilityReporter.describe(false, false, false, false)
-            .map { it.jsonObject["state"]!!.jsonPrimitive.content }.toSet()
+        val denied =
+            CapabilityReporter
+                .describe(false, false, false, false)
+                .map { it.jsonObject["state"]!!.jsonPrimitive.content }
+                .toSet()
         assertEquals(setOf("denied"), denied)
     }
 
     @Test
     fun `a mixed phone reports each capability on its own`() {
-        val reported = CapabilityReporter.describe(true, false, false, true)
-            .associate {
-                val obj = it.jsonObject
-                obj["capability"]!!.jsonPrimitive.content to obj["state"]!!.jsonPrimitive.content
-            }
+        val reported =
+            CapabilityReporter
+                .describe(true, false, false, true)
+                .associate {
+                    val obj = it.jsonObject
+                    obj["capability"]!!.jsonPrimitive.content to obj["state"]!!.jsonPrimitive.content
+                }
         assertEquals(
             mapOf(
                 "location" to "granted",

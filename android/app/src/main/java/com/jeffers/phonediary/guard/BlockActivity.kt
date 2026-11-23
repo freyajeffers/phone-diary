@@ -2,6 +2,7 @@ package com.jeffers.phonediary.guard
 
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -16,19 +17,21 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.lifecycle.lifecycleScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.lifecycleScope
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Small enough that a parent says yes without thinking twice. */
+private const val REQUEST_MINUTES = 15
 
 /**
  * The block screen.
@@ -41,11 +44,8 @@ import kotlinx.coroutines.withContext
  * The limits shown come from the verified policy on this device, so what the
  * screen claims is what the device actually enforced.
  */
-/** Small enough that a parent says yes without thinking twice. */
-private const val REQUEST_MINUTES = 15
 
 class BlockActivity : ComponentActivity() {
-
     // Activity-scoped so the request coroutine can update it from outside the
     // composable that renders it.
     private var askState by mutableStateOf<String?>(null)
@@ -65,26 +65,28 @@ class BlockActivity : ComponentActivity() {
         // request is a question, and a person answers it.
         fun askForMore() {
             lifecycleScope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val store = DeviceStore(applicationContext)
-                        val enrollment = store.load() ?: error("not paired")
-                        val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
-                        api.restoreSession(enrollment.toSession())
-                        api.requestTime(packageName, REQUEST_MINUTES, note = null)
-                    }
-                }
-                askState = result.fold(
-                    onSuccess = { "Asked. A parent will see it on their phone." },
-                    onFailure = { error ->
-                        val message = error.message ?: "Could not send the request."
-                        if (message.contains("CONFLICT_STATE") || message.contains("already")) {
-                            "Already asked. A parent will see it."
-                        } else {
-                            "Could not ask: $message"
+                val result =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val store = DeviceStore(applicationContext)
+                            val enrollment = store.load() ?: error("not paired")
+                            val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                            api.restoreSession(enrollment.toSession())
+                            api.requestTime(packageName, REQUEST_MINUTES, note = null)
                         }
-                    },
-                )
+                    }
+                askState =
+                    result.fold(
+                        onSuccess = { "Asked. A parent will see it on their phone." },
+                        onFailure = { error ->
+                            val message = error.message ?: "Could not send the request."
+                            if (message.contains("CONFLICT_STATE") || message.contains("already")) {
+                                "Already asked. A parent will see it."
+                            } else {
+                                "Could not ask: $message"
+                            }
+                        },
+                    )
             }
         }
 
@@ -142,15 +144,28 @@ class BlockActivity : ComponentActivity() {
         BlockState.showing = false
     }
 
-    private fun labelFor(packageName: String): String = runCatching {
-        val info = packageManager.getApplicationInfo(packageName, PackageManager.ApplicationInfoFlags.of(0))
-        packageManager.getApplicationLabel(info).toString()
-    }.getOrDefault(packageName)
+    private fun labelFor(packageName: String): String =
+        runCatching {
+            // ApplicationInfoFlags is API 33 and this app ships to 31: the old int-based
+            // call is deprecated but is the only one an Android 12 device understands.
+            val info =
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    packageManager.getApplicationInfo(
+                        packageName,
+                        PackageManager.ApplicationInfoFlags.of(0),
+                    )
+                } else {
+                    @Suppress("DEPRECATION")
+                    packageManager.getApplicationInfo(packageName, 0)
+                }
+            packageManager.getApplicationLabel(info).toString()
+        }.getOrDefault(packageName)
 
     private fun goHome() {
-        val home = Intent(Intent.ACTION_MAIN)
-            .addCategory(Intent.CATEGORY_HOME)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val home =
+            Intent(Intent.ACTION_MAIN)
+                .addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         startActivity(home)
         finishAndRemoveTask()
     }
@@ -175,9 +190,10 @@ private fun BlockScreen(
     onClose: () -> Unit,
 ) {
     Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(32.dp),
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .padding(32.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -188,23 +204,26 @@ private fun BlockScreen(
         )
 
         Text(
-            text = when {
-                paused -> "A parent has paused this app for now."
-                budgetMinutes > 0 ->
-                    "The limit for today was ${minutesText(budgetMinutes)}, and you have used ${minutesText(usedMinutes)}."
-                else -> "This app is not available today."
-            },
+            text =
+                when {
+                    paused -> "A parent has paused this app for now."
+                    budgetMinutes > 0 ->
+                        "The limit for today was ${minutesText(budgetMinutes)}, " +
+                            "and you have used ${minutesText(usedMinutes)}."
+                    else -> "This app is not available today."
+                },
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 16.dp),
         )
 
         Text(
-            text = if (paused) {
-                "It will come back when they unpause it. Emergency calls always work."
-            } else {
-                "A parent can change this in the family portal. Emergency calls always work."
-            },
+            text =
+                if (paused) {
+                    "It will come back when they unpause it. Emergency calls always work."
+                } else {
+                    "A parent can change this in the family portal. Emergency calls always work."
+                },
             style = MaterialTheme.typography.bodySmall,
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(top = 24.dp),
@@ -241,13 +260,11 @@ private fun BlockScreen(
  * "1 minute" reads as English; "$n minutes" for one reads as a bug — and this screen is
  * the one the child quotes back to the parent ("it said the limit was 1 minutes").
  */
-internal fun minutesText(minutes: Int): String =
-    if (minutes == 1) "1 minute" else "$minutes minutes"
+internal fun minutesText(minutes: Int): String = if (minutes == 1) "1 minute" else "$minutes minutes"
 
 /**
  * Whole minutes from the seconds the guard reports. A partial minute is shown as one
  * rather than zero: "you have used 0 minutes" while the app is blocked is a
  * contradiction the child can see.
  */
-internal fun wholeMinutes(seconds: Int): Int =
-    if (seconds <= 0) 0 else maxOf(1, seconds / 60)
+internal fun wholeMinutes(seconds: Int): Int = if (seconds <= 0) 0 else maxOf(1, seconds / 60)

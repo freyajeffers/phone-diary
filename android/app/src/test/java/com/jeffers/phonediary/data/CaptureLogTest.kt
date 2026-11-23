@@ -14,7 +14,6 @@ import java.nio.file.Files
  * hold content, and it must not grow without bound on the child's own storage.
  */
 class CaptureLogTest {
-
     private fun tempFile(): File = File(Files.createTempDirectory("captures").toFile(), "captures.json")
 
     @Test
@@ -69,18 +68,20 @@ class CaptureLogTest {
 
     @Test
     fun `a notification label is the app, never the message text`() {
-        val event = DeviceEvent(
-            eventId = "e1",
-            eventType = "NOTIFICATION_POSTED",
-            observedAt = "2026-11-23T10:00:00Z",
-            payload = JsonObject(
-                mapOf(
-                    "package" to JsonPrimitive("com.example.chat"),
-                    "title" to JsonPrimitive("Mum: where are you?"),
-                    "text" to JsonPrimitive("come home now"),
-                ),
-            ),
-        )
+        val event =
+            DeviceEvent(
+                eventId = "e1",
+                eventType = "NOTIFICATION_POSTED",
+                observedAt = "2026-11-23T10:00:00Z",
+                payload =
+                    JsonObject(
+                        mapOf(
+                            "package" to JsonPrimitive("com.example.chat"),
+                            "title" to JsonPrimitive("Mum: where are you?"),
+                            "text" to JsonPrimitive("come home now"),
+                        ),
+                    ),
+            )
 
         val label = CaptureLog.labelFor(event)
         assertEquals("chat", label)
@@ -90,12 +91,13 @@ class CaptureLogTest {
 
     @Test
     fun `a location record has no label to leak`() {
-        val event = DeviceEvent(
-            eventId = "e2",
-            eventType = "LOCATION_SAMPLE",
-            observedAt = "2026-11-23T10:00:00Z",
-            payload = JsonObject(mapOf("lat" to JsonPrimitive(39.5), "lon" to JsonPrimitive(-119.8))),
-        )
+        val event =
+            DeviceEvent(
+                eventId = "e2",
+                eventType = "LOCATION_SAMPLE",
+                observedAt = "2026-11-23T10:00:00Z",
+                payload = JsonObject(mapOf("lat" to JsonPrimitive(39.5), "lon" to JsonPrimitive(-119.8))),
+            )
         assertEquals("Approximate location", CaptureLog.labelFor(event))
     }
 }

@@ -10,7 +10,6 @@ import org.junit.Test
  * difference between 96 points a day and a movement track.
  */
 class LocationCadenceTest {
-
     private val interval = 900L // fifteen minutes
     private val now = 1_700_000_000_000L
 
@@ -74,10 +73,16 @@ class LocationCadenceTest {
         // The diary's timeline is built from observed_at. If a replayed fix is stamped
         // with the upload time, the page shows her somewhere she was not, hours later.
         val measuredAt = now - 3 * 60 * 60_000
-        val sample = LocationPrecision.sample(
-            latitude = 39.53, longitude = -119.81, accuracy = 8f, provider = "passive",
-            precise = false, ageSeconds = 3 * 60 * 60, fixTimeMillis = measuredAt,
-        )
+        val sample =
+            LocationPrecision.sample(
+                latitude = 39.53,
+                longitude = -119.81,
+                accuracy = 8f,
+                provider = "passive",
+                precise = false,
+                ageSeconds = 3 * 60 * 60,
+                fixTimeMillis = measuredAt,
+            )
         assertEquals(measuredAt, sample.fixTimeMillis)
         assertEquals(3 * 60 * 60L, sample.ageSeconds)
     }
@@ -86,13 +91,20 @@ class LocationCadenceTest {
     fun `an event carries the instant the fix was measured`() {
         val measured = now - 3 * 60 * 60_000
         assertEquals(
-            java.time.Instant.ofEpochMilli(measured).toString(),
+            java.time.Instant
+                .ofEpochMilli(measured)
+                .toString(),
             LocationCollector.observedAtIso(measured, now),
         )
     }
 
     @Test
     fun `a sample with no fix time is stamped now`() {
-        assertEquals(java.time.Instant.ofEpochMilli(now).toString(), LocationCollector.observedAtIso(null, now))
+        assertEquals(
+            java.time.Instant
+                .ofEpochMilli(now)
+                .toString(),
+            LocationCollector.observedAtIso(null, now),
+        )
     }
 }

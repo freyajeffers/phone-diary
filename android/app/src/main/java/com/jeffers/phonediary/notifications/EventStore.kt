@@ -24,8 +24,9 @@ import java.io.File
  * dropped rather than the newest, because a parent looking at the diary cares
  * more about what just happened.
  */
-class EventStore(context: Context) {
-
+class EventStore(
+    context: Context,
+) {
     private val appContext = context.applicationContext
     private val file = File(context.noBackupFilesDir, "events.json")
     private val serializer = ListSerializer(DeviceEvent.serializer())
@@ -51,7 +52,8 @@ class EventStore(context: Context) {
      */
     private fun recordReceipt(event: DeviceEvent) {
         runCatching {
-            CaptureLog.forContext(appContext)
+            CaptureLog
+                .forContext(appContext)
                 .record(event.eventType, CaptureLog.labelFor(event, appContext))
         }
     }
@@ -65,7 +67,10 @@ class EventStore(context: Context) {
      * actually different, so an app re-posting an unchanged notification is not
      * recorded twice.
      */
-    fun appendOrReplace(notificationKey: String, event: DeviceEvent) {
+    fun appendOrReplace(
+        notificationKey: String,
+        event: DeviceEvent,
+    ) {
         val existing = peekAll().toMutableList()
         val index = existing.indexOfFirst { it.notificationKey() == notificationKey }
 
@@ -109,15 +114,25 @@ class EventStore(context: Context) {
     private fun DeviceEvent.payloadObject(): JsonObject? = payload as? JsonObject
 
     private fun DeviceEvent.notificationKey(): String? =
-        payloadObject()?.get("notification_key")?.jsonPrimitive?.contentOrNull
+        payloadObject()
+            ?.get("notification_key")
+            ?.jsonPrimitive
+            ?.contentOrNull
 
     private fun DeviceEvent.contentHash(): String? =
-        payloadObject()?.get("content_hash")?.jsonPrimitive?.contentOrNull
+        payloadObject()
+            ?.get("content_hash")
+            ?.jsonPrimitive
+            ?.contentOrNull
 
-    private fun peekAll(): List<DeviceEvent> = runCatching {
-        if (!file.exists()) emptyList()
-        else SyncJson.decodeFromString(serializer, file.readText())
-    }.getOrDefault(emptyList())
+    private fun peekAll(): List<DeviceEvent> =
+        runCatching {
+            if (!file.exists()) {
+                emptyList()
+            } else {
+                SyncJson.decodeFromString(serializer, file.readText())
+            }
+        }.getOrDefault(emptyList())
 
     private fun write(events: List<DeviceEvent>) {
         runCatching {

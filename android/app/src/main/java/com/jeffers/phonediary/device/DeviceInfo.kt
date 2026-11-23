@@ -18,7 +18,6 @@ import java.util.TimeZone
  * product, and nothing here needs one.
  */
 object DeviceInfo {
-
     fun collect(context: Context): Map<String, String> {
         val metrics = context.resources.displayMetrics
 

@@ -1,8 +1,8 @@
 package com.jeffers.phonediary.location
 
+import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.double
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.boolean
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -18,18 +18,18 @@ import org.junit.Test
  * malformed, leaving a feature that is "implemented" and has never produced a row.
  */
 class LocationPayloadTest {
-
-    private val sample = LocationPrecision.sample(
-        latitude = 39.5296,
-        longitude = -119.8138,
-        accuracy = 12.5f,
-        provider = "gps",
-        precise = false,
-        altitude = 1402.5,
-        speed = 1.5f,
-        bearing = 271.0f,
-        mocked = false,
-    )
+    private val sample =
+        LocationPrecision.sample(
+            latitude = 39.5296,
+            longitude = -119.8138,
+            accuracy = 12.5f,
+            provider = "gps",
+            precise = false,
+            altitude = 1402.5,
+            speed = 1.5f,
+            bearing = 271.0f,
+            mocked = false,
+        )
 
     @Test
     fun `the keys the server reads are present`() {
@@ -50,10 +50,14 @@ class LocationPayloadTest {
 
     @Test
     fun `optional fields are omitted rather than sent as null`() {
-        val bare = LocationPrecision.sample(
-            latitude = 1.0, longitude = 2.0, accuracy = 5f,
-            provider = "network", precise = true,
-        )
+        val bare =
+            LocationPrecision.sample(
+                latitude = 1.0,
+                longitude = 2.0,
+                accuracy = 5f,
+                provider = "network",
+                precise = true,
+            )
         val payload = LocationCollector.payloadOf(bare)
         assertFalse("no altitude key", payload.containsKey("altitude_m"))
         assertFalse("no speed key", payload.containsKey("speed_mps"))
@@ -63,10 +67,15 @@ class LocationPayloadTest {
 
     @Test
     fun `a mocked fix is labelled, not silently trusted`() {
-        val mocked = LocationPrecision.sample(
-            latitude = 0.0, longitude = 0.0, accuracy = 1f,
-            provider = "gps", precise = false, mocked = true,
-        )
+        val mocked =
+            LocationPrecision.sample(
+                latitude = 0.0,
+                longitude = 0.0,
+                accuracy = 1f,
+                provider = "gps",
+                precise = false,
+                mocked = true,
+            )
         assertTrue(LocationCollector.payloadOf(mocked)["is_mocked"]!!.jsonPrimitive.boolean)
     }
 

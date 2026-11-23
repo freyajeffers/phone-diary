@@ -32,7 +32,6 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class LimitsOnDeviceTest {
-
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context get() = instrumentation.targetContext
     private val device: UiDevice get() = UiDevice.getInstance(instrumentation)

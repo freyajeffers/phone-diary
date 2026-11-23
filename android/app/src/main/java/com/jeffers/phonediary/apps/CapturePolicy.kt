@@ -13,10 +13,12 @@ import android.content.Context
  * Stored as a comma-separated list in SharedPreferences by the sync worker, which
  * refreshes it from `rpc_my_capture_policy_v1` on every cycle.
  */
-class CapturePolicy(context: Context) {
-
-    private val prefs = context.applicationContext
-        .getSharedPreferences("capture", Context.MODE_PRIVATE)
+class CapturePolicy(
+    context: Context,
+) {
+    private val prefs =
+        context.applicationContext
+            .getSharedPreferences("capture", Context.MODE_PRIVATE)
 
     /** Parsed once per call: the list changes only when a sync completes. */
     fun blocked(): Set<String> = parseBlocked(prefs.getString("blocked", "").orEmpty())
@@ -42,18 +44,20 @@ class CapturePolicy(context: Context) {
          * without an Android runtime.
          */
         fun retentionFrom(raw: Any?): Int {
-            val days = when (raw) {
-                is Int -> raw
-                is Long -> raw.toInt()
-                is String -> raw.trim().toIntOrNull()
-                else -> null
-            } ?: 7
+            val days =
+                when (raw) {
+                    is Int -> raw
+                    is Long -> raw.toInt()
+                    is String -> raw.trim().toIntOrNull()
+                    else -> null
+                } ?: 7
             return days.coerceIn(1, 90)
         }
 
         /** Tolerates spaces, blanks, and duplicates: this list is written by us. */
         fun parseBlocked(raw: String): Set<String> =
-            raw.split(',')
+            raw
+                .split(',')
                 .map { it.trim() }
                 .filter { it.isNotEmpty() }
                 .toSet()

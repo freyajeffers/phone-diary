@@ -24,8 +24,7 @@ object SyncProblem {
      */
     const val NO_POLICY = "NO_POLICY"
 
-    fun isBlocking(problem: String): Boolean =
-        problem == DEVICE_UNKNOWN || problem == REAUTH_REQUIRED
+    fun isBlocking(problem: String): Boolean = problem == DEVICE_UNKNOWN || problem == REAUTH_REQUIRED
 
     /**
      * The state worth reporting, from what the phone knows.
@@ -34,7 +33,11 @@ object SyncProblem {
      * [NO_POLICY] — this is the whole distinction the setup screen was missing: it is
      * not broken, and it is not recording.
      */
-    fun effective(problem: String, lastSyncAtEpochMillis: Long, policyRevision: Int): String =
+    fun effective(
+        problem: String,
+        lastSyncAtEpochMillis: Long,
+        policyRevision: Int,
+    ): String =
         when {
             problem.isNotBlank() -> problem
             lastSyncAtEpochMillis > 0 && policyRevision == 0 -> NO_POLICY
@@ -77,24 +80,26 @@ object SyncProblem {
             // is the child's device, where "who is this reporting to" is the whole
             // question. `family` was already computed here and used only when something
             // had gone wrong.
-            else -> when {
-                lastSyncAtEpochMillis <= 0 ->
-                    "Waiting for the first sync. Recording to $family starts on the next " +
-                        "one, usually within fifteen minutes."
-                else -> {
-                    val minutes = ((nowEpochMillis - lastSyncAtEpochMillis) / 60_000L)
-                        .coerceAtLeast(0)
-                    when {
-                        minutes < 2 -> "Synced just now. Recording to $family."
-                        minutes < 90 -> "Recording to $family. Last synced $minutes minutes ago."
-                        else -> {
-                            val hours = minutes / 60
-                            "Recording to $family, but it has not synced for $hours hours. " +
-                                "That usually means the phone has been off or offline."
+            else ->
+                when {
+                    lastSyncAtEpochMillis <= 0 ->
+                        "Waiting for the first sync. Recording to $family starts on the next " +
+                            "one, usually within fifteen minutes."
+                    else -> {
+                        val minutes =
+                            ((nowEpochMillis - lastSyncAtEpochMillis) / 60_000L)
+                                .coerceAtLeast(0)
+                        when {
+                            minutes < 2 -> "Synced just now. Recording to $family."
+                            minutes < 90 -> "Recording to $family. Last synced $minutes minutes ago."
+                            else -> {
+                                val hours = minutes / 60
+                                "Recording to $family, but it has not synced for $hours hours. " +
+                                    "That usually means the phone has been off or offline."
+                            }
                         }
                     }
                 }
-            }
         }
     }
 }

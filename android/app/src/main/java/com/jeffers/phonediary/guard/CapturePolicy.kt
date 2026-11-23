@@ -32,7 +32,6 @@ data class CapturePolicy(
     val locationProviders: List<String>,
 ) {
     companion object {
-
         const val DEFAULT_SCREEN_TEXT_SECONDS = 10L
         const val DEFAULT_APP_OPEN_SECONDS = 10L
         const val DEFAULT_USAGE_RESEED_SECONDS = 600L
@@ -44,22 +43,24 @@ data class CapturePolicy(
         /** What the platform can actually expose; `fused` is Play-Services-only. */
         val KNOWN_PROVIDERS = setOf("gps", "network", "passive", "fused")
 
-        private val ranges = mapOf(
-            "screen_text_seconds" to (5L to 600L),
-            "app_open_seconds" to (1L to 3600L),
-            "usage_reseed_seconds" to (60L to 3600L),
-            "sync_minutes" to (15L to 240L),
-            "location_seconds" to (60L to 86400L),
-        )
+        private val ranges =
+            mapOf(
+                "screen_text_seconds" to (5L to 600L),
+                "app_open_seconds" to (1L to 3600L),
+                "usage_reseed_seconds" to (60L to 3600L),
+                "sync_minutes" to (15L to 240L),
+                "location_seconds" to (60L to 86400L),
+            )
 
-        val DEFAULT = CapturePolicy(
-            screenTextSeconds = DEFAULT_SCREEN_TEXT_SECONDS,
-            appOpenSeconds = DEFAULT_APP_OPEN_SECONDS,
-            usageReseedSeconds = DEFAULT_USAGE_RESEED_SECONDS,
-            syncMinutes = DEFAULT_SYNC_MINUTES,
-            locationSeconds = DEFAULT_LOCATION_SECONDS,
-            locationProviders = DEFAULT_LOCATION_PROVIDERS,
-        )
+        val DEFAULT =
+            CapturePolicy(
+                screenTextSeconds = DEFAULT_SCREEN_TEXT_SECONDS,
+                appOpenSeconds = DEFAULT_APP_OPEN_SECONDS,
+                usageReseedSeconds = DEFAULT_USAGE_RESEED_SECONDS,
+                syncMinutes = DEFAULT_SYNC_MINUTES,
+                locationSeconds = DEFAULT_LOCATION_SECONDS,
+                locationProviders = DEFAULT_LOCATION_PROVIDERS,
+            )
 
         /**
          * A malformed or out-of-range policy falls back to the default rather than
@@ -68,12 +69,15 @@ data class CapturePolicy(
         fun fromPolicyBody(body: String?): CapturePolicy {
             if (body.isNullOrBlank()) return DEFAULT
 
-            val capture = runCatching {
-                Json.parseToJsonElement(body)
-                    .jsonObject["rules"]
-                    ?.jsonObject?.get("capture")
-                    ?.jsonObject
-            }.getOrNull() ?: return DEFAULT
+            val capture =
+                runCatching {
+                    Json
+                        .parseToJsonElement(body)
+                        .jsonObject["rules"]
+                        ?.jsonObject
+                        ?.get("capture")
+                        ?.jsonObject
+                }.getOrNull() ?: return DEFAULT
 
             /**
              * Order is preserved so "gps first" is a real preference; unknown names
@@ -81,28 +85,34 @@ data class CapturePolicy(
              * the defaults instead of recording nothing.
              */
             fun readProviders(node: kotlinx.serialization.json.JsonObject): List<String> {
-                val raw = runCatching {
-                    node["location_providers"]?.let { element ->
-                        if (element is kotlinx.serialization.json.JsonArray) {
-                            element.mapNotNull { it.jsonPrimitive.contentOrNull }
-                        } else {
-                            listOfNotNull(element.jsonPrimitive.contentOrNull)
+                val raw =
+                    runCatching {
+                        node["location_providers"]?.let { element ->
+                            if (element is kotlinx.serialization.json.JsonArray) {
+                                element.mapNotNull { it.jsonPrimitive.contentOrNull }
+                            } else {
+                                listOfNotNull(element.jsonPrimitive.contentOrNull)
+                            }
                         }
-                    }
-                }.getOrNull().orEmpty()
+                    }.getOrNull().orEmpty()
 
-                val cleaned = raw
-                    .map { it.trim().lowercase() }
-                    .filter { it.isNotEmpty() && it in KNOWN_PROVIDERS }
-                    .distinct()
+                val cleaned =
+                    raw
+                        .map { it.trim().lowercase() }
+                        .filter { it.isNotEmpty() && it in KNOWN_PROVIDERS }
+                        .distinct()
 
                 return cleaned.ifEmpty { DEFAULT_LOCATION_PROVIDERS }
             }
 
-            fun read(key: String, fallback: Long): Long {
-                val value = runCatching {
-                    capture[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-                }.getOrNull() ?: return fallback
+            fun read(
+                key: String,
+                fallback: Long,
+            ): Long {
+                val value =
+                    runCatching {
+                        capture[key]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
+                    }.getOrNull() ?: return fallback
                 val (min, max) = ranges.getValue(key)
                 return value.coerceIn(min, max)
             }

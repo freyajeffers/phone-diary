@@ -27,7 +27,6 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class OnboardingRendersTest {
-
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context get() = instrumentation.targetContext
     private val device: UiDevice get() = UiDevice.getInstance(instrumentation)
@@ -36,21 +35,31 @@ class OnboardingRendersTest {
     fun forgetEnrollment() {
         File(context.noBackupFilesDir, "device.json").delete()
         // The capture preferences are the subject: start from a known shape each time.
-        context.getSharedPreferences("capture", Context.MODE_PRIVATE).edit().clear().commit()
+        context
+            .getSharedPreferences("capture", Context.MODE_PRIVATE)
+            .edit()
+            .clear()
+            .commit()
     }
 
     @Test
     fun rendersWhenRetentionWasWrittenAsAnInt() {
-        context.getSharedPreferences("capture", Context.MODE_PRIVATE)
-            .edit().putInt("retention_days", 30).commit()
+        context
+            .getSharedPreferences("capture", Context.MODE_PRIVATE)
+            .edit()
+            .putInt("retention_days", 30)
+            .commit()
 
         assertSetupScreenRenders()
     }
 
     @Test
     fun rendersWhenRetentionWasWrittenAsAString() {
-        context.getSharedPreferences("capture", Context.MODE_PRIVATE)
-            .edit().putString("retention_days", "30").commit()
+        context
+            .getSharedPreferences("capture", Context.MODE_PRIVATE)
+            .edit()
+            .putString("retention_days", "30")
+            .commit()
 
         assertSetupScreenRenders()
     }
@@ -62,10 +71,11 @@ class OnboardingRendersTest {
      */
     private fun assertSetupScreenRenders() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            val appeared = device.wait(
-                Until.hasObject(By.textContains("Pairing code")),
-                15_000,
-            )
+            val appeared =
+                device.wait(
+                    Until.hasObject(By.textContains("Pairing code")),
+                    15_000,
+                )
             assertTrue(
                 "The setup screen did not appear; the activity may have crashed on launch.",
                 appeared,

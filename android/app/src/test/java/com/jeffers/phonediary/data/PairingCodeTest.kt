@@ -7,7 +7,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PairingCodeTest {
-
     @Test
     fun `typing in lowercase and with a dash still works`() {
         assertEquals("ABCD2345", PairingCode.normalize("abcd-2345"))

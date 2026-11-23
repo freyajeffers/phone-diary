@@ -22,15 +22,17 @@ import java.util.TimeZone
  * to display names is a portal concern, and a device that uploaded "friendly"
  * names would be uploading something it invented.
  */
-class UsageCollector(private val context: Context) {
-
+class UsageCollector(
+    private val context: Context,
+) {
     fun hasAccess(): Boolean {
         val appOps = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
-        val mode = appOps.checkOpNoThrow(
-            AppOpsManager.OPSTR_GET_USAGE_STATS,
-            Process.myUid(),
-            context.packageName,
-        )
+        val mode =
+            appOps.checkOpNoThrow(
+                AppOpsManager.OPSTR_GET_USAGE_STATS,
+                Process.myUid(),
+                context.packageName,
+            )
         return mode == AppOpsManager.MODE_ALLOWED
     }
 
@@ -44,15 +46,22 @@ class UsageCollector(private val context: Context) {
     ): List<UsageBucket> {
         if (!hasAccess()) return emptyList()
 
-        val startOfDay = LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
-        val manager = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
-            ?: return emptyList()
+        val startOfDay =
+            LocalDate
+                .now(zone)
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli()
+        val manager =
+            context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+                ?: return emptyList()
 
         // DAILY rather than BEST: BEST guesses an interval that may not line up
         // with the child's local day, which is exactly the boundary that matters.
-        val stats: List<UsageStats> = runCatching {
-            manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startOfDay, now)?.toList()
-        }.getOrNull() ?: return emptyList()
+        val stats: List<UsageStats> =
+            runCatching {
+                manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startOfDay, now)?.toList()
+            }.getOrNull() ?: return emptyList()
 
         return stats
             .filter { it.packageName != null && it.totalTimeInForeground > 0 }
@@ -71,8 +80,7 @@ class UsageCollector(private val context: Context) {
                     // A day that is still running is by definition incomplete.
                     completeness = "partial",
                 )
-            }
-            .filter { it.foregroundSeconds > 0 }
+            }.filter { it.foregroundSeconds > 0 }
             .sortedByDescending { it.foregroundSeconds }
             .take(SyncLimits.MAX_USAGE_BUCKETS)
     }

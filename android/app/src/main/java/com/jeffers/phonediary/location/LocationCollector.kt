@@ -1,22 +1,23 @@
 package com.jeffers.phonediary.location
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
-import android.location.LocationListener
-import android.os.Bundle
-import android.os.Looper
 import android.content.pm.PackageManager
 import android.location.Location
+import android.location.LocationListener
 import android.location.LocationManager
+import android.os.Bundle
+import android.os.Looper
 import android.util.Log
-import kotlin.math.round
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicReference
+import androidx.core.content.ContextCompat
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import androidx.core.content.ContextCompat
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.round
 
 /**
  * A position sample, already reduced to the precision this family is allowed.
@@ -46,7 +47,6 @@ data class LocationSample(
 )
 
 object LocationPrecision {
-
     /**
      * Rounds to two decimals, roughly 1 km. Deliberately the same rule the server
      * applies, so a coarse sample and a coarsened one are indistinguishable —
@@ -54,6 +54,8 @@ object LocationPrecision {
      */
     fun coarsen(value: Double): Double = round(value * 100.0) / 100.0
 
+    // The parameters are the fix's own fields; a wrapper type here would only rename them.
+    @Suppress("LongParameterList")
     fun sample(
         latitude: Double,
         longitude: Double,
@@ -100,8 +102,9 @@ object LocationPrecision {
  * school?") without building a movement trace, which is a different and more
  * invasive product.
  */
-class LocationCollector(private val context: Context) {
-
+class LocationCollector(
+    private val context: Context,
+) {
     fun hasPermission(): Boolean {
         val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
         val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
@@ -111,7 +114,13 @@ class LocationCollector(private val context: Context) {
     /**
      * The freshest last-known fix across the available providers, or null when
      * nothing has a position (a phone with location off, or a bare emulator).
+     *
+     * Any provider failure means "no fix this cycle"; there is no useful narrower type.
      */
+    @Suppress("TooGenericExceptionCaught")
+    // Lint looks for ContextCompat.checkSelfPermission at the call site; this class
+    // checks hasPermission() immediately before every request instead.
+    @SuppressLint("MissingPermission")
     fun currentSample(
         precise: Boolean,
         providers: List<String> = listOf("gps", "network"),
@@ -129,36 +138,37 @@ class LocationCollector(private val context: Context) {
         val usable = providers.filter { it in manager.allProviders }
         val candidateProviders = usable.ifEmpty { manager.allProviders }
 
-        Log.i(TAG, "sampling providers=${candidateProviders} policy=$providers")
+        Log.i(TAG, "sampling providers=$candidateProviders policy=$providers")
 
-        val lastKnown = candidateProviders
-            .mapNotNull { provider ->
-                // Not `runCatching{}.getOrNull()`: swallowing the reason makes a refused
-                // read indistinguishable from a phone that genuinely has no position, and
-                // the parent sees the same hole either way. Log why, then keep going —
-                // one unreadable provider must not cost the sample.
-                try {
-                    manager.getLastKnownLocation(provider)
-                } catch (error: SecurityException) {
-                    Log.w(TAG, "reading $provider denied: ${error.message}")
-                    null
-                } catch (error: RuntimeException) {
-                    Log.w(TAG, "reading $provider failed: ${error.message}")
-                    null
-                }
-            }
-            .maxByOrNull { it.time }
+        val lastKnown =
+            candidateProviders
+                .mapNotNull { provider ->
+                    // Not `runCatching{}.getOrNull()`: swallowing the reason makes a refused
+                    // read indistinguishable from a phone that genuinely has no position, and
+                    // the parent sees the same hole either way. Log why, then keep going —
+                    // one unreadable provider must not cost the sample.
+                    try {
+                        manager.getLastKnownLocation(provider)
+                    } catch (error: SecurityException) {
+                        Log.w(TAG, "reading $provider denied: ${error.message}")
+                        null
+                    } catch (error: RuntimeException) {
+                        Log.w(TAG, "reading $provider failed: ${error.message}")
+                        null
+                    }
+                }.maxByOrNull { it.time }
 
         // A last-known fix can be hours old, which for this product is worse than no
         // fix: the parent is shown where the child *was* and reads it as where she is.
         // Ask for one fresh position, bounded, and prefer it; fall back to the cached
         // one rather than returning nothing. Blocking here is fine — this runs inside
         // the sync worker, never on a UI thread.
-        val fresh = if (lastKnown == null || nowMillis() - lastKnown.time > STALE_AFTER_MS) {
-            requestOneFix(manager, candidateProviders)
-        } else {
-            null
-        }
+        val fresh =
+            if (lastKnown == null || nowMillis() - lastKnown.time > STALE_AFTER_MS) {
+                requestOneFix(manager, candidateProviders)
+            } else {
+                null
+            }
         val best = fresh ?: lastKnown
 
         if (best == null) {
@@ -189,29 +199,49 @@ class LocationCollector(private val context: Context) {
      * platform holds a fix for it, so a device test could place one and see nothing.
      * Requesting an update is the path that works for both a real and a mocked
      * provider, and it is the fresher answer for a real phone too.
+     *
+     * Lint wants `ContextCompat.checkSelfPermission` at the call site; this class
+     * checks [hasPermission] immediately before every request instead, which lint cannot
+     * see, so the suppression below is deliberate.
      */
-    private fun requestOneFix(manager: LocationManager, providers: List<String>): Location? {
+    @SuppressLint("MissingPermission")
+    private fun requestOneFix(
+        manager: LocationManager,
+        providers: List<String>,
+    ): Location? {
         for (provider in providers) {
             if (provider !in manager.allProviders) continue
             val latch = CountDownLatch(1)
             val received = AtomicReference<Location?>(null)
-            val listener = object : LocationListener {
-                override fun onLocationChanged(location: Location) {
-                    received.set(location)
-                    latch.countDown()
+            val listener =
+                object : LocationListener {
+                    override fun onLocationChanged(location: Location) {
+                        received.set(location)
+                        latch.countDown()
+                    }
+
+                    @Deprecated("Required by LocationListener")
+                    override fun onStatusChanged(
+                        provider: String?,
+                        status: Int,
+                        extras: Bundle?,
+                    ) = Unit
+
+                    override fun onProviderEnabled(provider: String) = Unit
+
+                    override fun onProviderDisabled(provider: String) = Unit
                 }
 
-                @Deprecated("Required by LocationListener")
-                override fun onStatusChanged(provider: String?, status: Int, extras: Bundle?) = Unit
-
-                override fun onProviderEnabled(provider: String) = Unit
-
-                override fun onProviderDisabled(provider: String) = Unit
+            // A permission revoked between the loop starting and this call would
+            // otherwise throw SecurityException out of a provider callback.
+            if (!hasPermission()) {
+                Log.i(TAG, "location permission withdrawn mid-request; skipping $provider")
+                continue
             }
-
-            val requested = runCatching {
-                manager.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper())
-            }
+            val requested =
+                runCatching {
+                    manager.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper())
+                }
             if (requested.isFailure) {
                 Log.w(TAG, "update from $provider refused: ${requested.exceptionOrNull()?.message}")
                 continue
@@ -262,31 +292,30 @@ class LocationCollector(private val context: Context) {
          * simply arrive with no position and be dropped as malformed. That is how a
          * feature can be "implemented" and never once produce a row.
          */
-        fun payloadOf(sample: LocationSample): JsonObject = buildJsonObject {
-            put("latitude", sample.latitude)
-            put("longitude", sample.longitude)
-            put("accuracy_m", sample.accuracyMetres)
-            put("provider", sample.provider)
-            put("precision", sample.precision)
-            sample.altitudeMetres?.let { put("altitude_m", it) }
-            sample.speedMetresPerSecond?.let { put("speed_mps", it) }
-            sample.bearingDegrees?.let { put("bearing_deg", it) }
-            put("is_mocked", sample.isMocked)
-            sample.ageSeconds?.let { put("fix_age_seconds", it) }
-        }
+        fun payloadOf(sample: LocationSample): JsonObject =
+            buildJsonObject {
+                put("latitude", sample.latitude)
+                put("longitude", sample.longitude)
+                put("accuracy_m", sample.accuracyMetres)
+                put("provider", sample.provider)
+                put("precision", sample.precision)
+                sample.altitudeMetres?.let { put("altitude_m", it) }
+                sample.speedMetresPerSecond?.let { put("speed_mps", it) }
+                sample.bearingDegrees?.let { put("bearing_deg", it) }
+                put("is_mocked", sample.isMocked)
+                sample.ageSeconds?.let { put("fix_age_seconds", it) }
+            }
 
-        /**
-         * Whether a sample is due, against wall clock rather than the number of
-         * syncs. Pure, so the arithmetic that decides how often a child is located
-         * is testable without a device: an off-by-one here is the difference
-         * between 96 points a day and 96,000.
-         */
         /**
          * A fix older than [STALE_AFTER_MS] is a memory of a place, not the place.
          * Pure, so the rule that decides whether a parent is shown a stale position is
          * testable without a location provider.
          */
-        fun isStale(fixTimeMillis: Long, nowMillis: Long, maxAgeMs: Long = STALE_AFTER_MS): Boolean {
+        fun isStale(
+            fixTimeMillis: Long,
+            nowMillis: Long,
+            maxAgeMs: Long = STALE_AFTER_MS,
+        ): Boolean {
             if (fixTimeMillis <= 0) return false
             if (nowMillis < fixTimeMillis) return false
             return nowMillis - fixTimeMillis > maxAgeMs
@@ -297,10 +326,25 @@ class LocationCollector(private val context: Context) {
          * Pure and shared with the sync path so the rule that puts a position in the
          * timeline is the rule the tests exercise.
          */
-        fun observedAtIso(fixTimeMillis: Long?, nowMillis: Long): String =
-            java.time.Instant.ofEpochMilli(fixTimeMillis?.takeIf { it > 0 } ?: nowMillis).toString()
+        fun observedAtIso(
+            fixTimeMillis: Long?,
+            nowMillis: Long,
+        ): String =
+            java.time.Instant
+                .ofEpochMilli(fixTimeMillis?.takeIf { it > 0 } ?: nowMillis)
+                .toString()
 
-        fun isDue(lastSampleMillis: Long, nowMillis: Long, intervalSeconds: Long): Boolean {
+        /**
+         * Whether a sample is due, against wall clock rather than the number of
+         * syncs. Pure, so the arithmetic that decides how often a child is located
+         * is testable without a device: an off-by-one here is the difference
+         * between 96 points a day and 96,000.
+         */
+        fun isDue(
+            lastSampleMillis: Long,
+            nowMillis: Long,
+            intervalSeconds: Long,
+        ): Boolean {
             if (intervalSeconds <= 0) return true
             if (lastSampleMillis <= 0) return true
             // A stamp in the future means the clock moved backwards. Treat it as due:

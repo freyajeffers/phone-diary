@@ -4,7 +4,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CapturePolicyTest {
-
     private fun body(capture: String) = """{"rules":{"capture":$capture}}"""
 
     @Test
@@ -27,9 +26,10 @@ class CapturePolicyTest {
 
     @Test
     fun `values are used as given inside their range`() {
-        val policy = CapturePolicy.fromPolicyBody(
-            body("""{"screen_text_seconds":30,"app_open_seconds":5,"usage_reseed_seconds":120,"sync_minutes":60}"""),
-        )
+        val policy =
+            CapturePolicy.fromPolicyBody(
+                body("""{"screen_text_seconds":30,"app_open_seconds":5,"usage_reseed_seconds":120,"sync_minutes":60}"""),
+            )
         assertEquals(30L, policy.screenTextSeconds)
         assertEquals(5L, policy.appOpenSeconds)
         assertEquals(120L, policy.usageReseedSeconds)
@@ -56,9 +56,10 @@ class CapturePolicyTest {
 
     @Test
     fun `location interval and providers come from the policy`() {
-        val policy = CapturePolicy.fromPolicyBody(
-            body("""{"location_seconds":300,"location_providers":["network","gps"]}"""),
-        )
+        val policy =
+            CapturePolicy.fromPolicyBody(
+                body("""{"location_seconds":300,"location_providers":["network","gps"]}"""),
+            )
         assertEquals(300L, policy.locationSeconds)
         // Order is kept: "network first" is a real preference on a phone with weak GPS.
         assertEquals(listOf("network", "gps"), policy.locationProviders)
@@ -72,9 +73,10 @@ class CapturePolicyTest {
 
     @Test
     fun `an unknown provider is dropped, and none left means the defaults`() {
-        val mixed = CapturePolicy.fromPolicyBody(
-            body("""{"location_providers":["gps","teleport"]}"""),
-        )
+        val mixed =
+            CapturePolicy.fromPolicyBody(
+                body("""{"location_providers":["gps","teleport"]}"""),
+            )
         assertEquals(listOf("gps"), mixed.locationProviders)
 
         // A policy naming only nonsense must not switch location off by accident.

@@ -30,19 +30,24 @@ data class StoredPolicy(
     val appliedAtEpochMillis: Long,
 )
 
-class PolicyStore(context: Context) {
-
+class PolicyStore(
+    context: Context,
+) {
     private val file = File(context.noBackupFilesDir, "policy.json")
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun load(): StoredPolicy? = runCatching {
-        if (!file.exists()) null else json.decodeFromString(StoredPolicy.serializer(), file.readText())
-    }.getOrNull()
+    fun load(): StoredPolicy? =
+        runCatching {
+            if (!file.exists()) null else json.decodeFromString(StoredPolicy.serializer(), file.readText())
+        }.getOrNull()
 
     fun save(policy: StoredPolicy) {
         file.parentFile?.mkdirs()
         file.writeText(json.encodeToString(StoredPolicy.serializer(), policy))
-        runCatching { file.setReadable(false, false); file.setReadable(true, true) }
+        runCatching {
+            file.setReadable(false, false)
+            file.setReadable(true, true)
+        }
     }
 
     fun clear() {
@@ -55,18 +60,26 @@ class PolicyStore(context: Context) {
      * A rule without a budget is treated as unlimited rather than as zero, so a
      * malformed policy cannot silently lock a child out of everything.
      */
-    fun rules(): Map<String, Int> = runCatching {
-        val stored = load() ?: return emptyMap()
-        val apps = Json.parseToJsonElement(stored.body).jsonObject["rules"]
-            ?.jsonObject?.get("apps")?.jsonArray ?: return emptyMap()
-        apps.mapNotNull { entry ->
-            val obj = entry as? JsonObject ?: return@mapNotNull null
-            val pkg = obj["package"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
-            val budget = obj["daily_budget_seconds"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
-                ?: Int.MAX_VALUE
-            pkg to budget
-        }.toMap()
-    }.getOrDefault(emptyMap())
+    fun rules(): Map<String, Int> =
+        runCatching {
+            val stored = load() ?: return emptyMap()
+            val apps =
+                Json
+                    .parseToJsonElement(stored.body)
+                    .jsonObject["rules"]
+                    ?.jsonObject
+                    ?.get("apps")
+                    ?.jsonArray ?: return emptyMap()
+            apps
+                .mapNotNull { entry ->
+                    val obj = entry as? JsonObject ?: return@mapNotNull null
+                    val pkg = obj["package"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val budget =
+                        obj["daily_budget_seconds"]?.jsonPrimitive?.contentOrNull?.toIntOrNull()
+                            ?: Int.MAX_VALUE
+                    pkg to budget
+                }.toMap()
+        }.getOrDefault(emptyMap())
 
     /**
      * Categories the current policy requires collected.
@@ -76,51 +89,76 @@ class PolicyStore(context: Context) {
      * runs at all, so a family that wants no notification history gets none
      * rather than a silent backlog.
      */
-    fun requiredCategories(): Set<String> = runCatching {
-        val stored = load() ?: return emptySet()
-        val required = Json.parseToJsonElement(stored.body).jsonObject["rules"]
-            ?.jsonObject?.get("collection")?.jsonObject?.get("required")?.jsonArray
-            ?: return emptySet()
-        required.mapNotNull { it.jsonPrimitive.contentOrNull }.toSet()
-    }.getOrDefault(emptySet())
+    fun requiredCategories(): Set<String> =
+        runCatching {
+            val stored = load() ?: return emptySet()
+            val required =
+                Json
+                    .parseToJsonElement(stored.body)
+                    .jsonObject["rules"]
+                    ?.jsonObject
+                    ?.get("collection")
+                    ?.jsonObject
+                    ?.get("required")
+                    ?.jsonArray
+                    ?: return emptySet()
+            required.mapNotNull { it.jsonPrimitive.contentOrNull }.toSet()
+        }.getOrDefault(emptySet())
 
     /**
      * What a pause covers, as the policy states it: "managed" (only apps with a
      * rule) or "all" (everything except the emergency allowlist).
      */
-    fun pauseScope(): String = runCatching {
-        val stored = load() ?: return com.jeffers.phonediary.guard.PauseScope.MANAGED
-        Json.parseToJsonElement(stored.body).jsonObject["rules"]
-            ?.jsonObject?.get("pause")?.jsonObject?.get("scope")
-            ?.jsonPrimitive?.contentOrNull
-            ?: com.jeffers.phonediary.guard.PauseScope.MANAGED
-    }.getOrDefault(com.jeffers.phonediary.guard.PauseScope.MANAGED)
+    fun pauseScope(): String =
+        runCatching {
+            val stored = load() ?: return com.jeffers.phonediary.guard.PauseScope.MANAGED
+            Json
+                .parseToJsonElement(stored.body)
+                .jsonObject["rules"]
+                ?.jsonObject
+                ?.get("pause")
+                ?.jsonObject
+                ?.get("scope")
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?: com.jeffers.phonediary.guard.PauseScope.MANAGED
+        }.getOrDefault(com.jeffers.phonediary.guard.PauseScope.MANAGED)
 
     /** How often the guard captures and reports, as the policy states it. */
     fun capture(): com.jeffers.phonediary.guard.CapturePolicy =
-        com.jeffers.phonediary.guard.CapturePolicy.fromPolicyBody(load()?.body)
+        com.jeffers.phonediary.guard.CapturePolicy
+            .fromPolicyBody(load()?.body)
 
     /**
      * Packages with a rule, parsed rather than substring-matched: a package name
      * appearing anywhere in the document (a comment, an exception) must not
      * count as managed.
      */
-    fun managedPackages(): Set<String> = runCatching {
-        val stored = load() ?: return emptySet()
-        val rules = Json.parseToJsonElement(stored.body).jsonObject["rules"] ?: return emptySet()
-        val apps = rules.jsonObject["apps"]?.jsonArray ?: return emptySet()
-        apps.mapNotNull { entry ->
-            (entry as? JsonObject)?.get("package")?.jsonPrimitive?.contentOrNull
-        }.toSet()
-    }.getOrDefault(emptySet())
+    fun managedPackages(): Set<String> =
+        runCatching {
+            val stored = load() ?: return emptySet()
+            val rules = Json.parseToJsonElement(stored.body).jsonObject["rules"] ?: return emptySet()
+            val apps = rules.jsonObject["apps"]?.jsonArray ?: return emptySet()
+            apps
+                .mapNotNull { entry ->
+                    (entry as? JsonObject)?.get("package")?.jsonPrimitive?.contentOrNull
+                }.toSet()
+        }.getOrDefault(emptySet())
 }
 
 object PolicyApplier {
-
     sealed interface Outcome {
-        data class Applied(val revision: Int) : Outcome
-        data class Rejected(val revision: Int, val reason: String) : Outcome
+        data class Applied(
+            val revision: Int,
+        ) : Outcome
+
+        data class Rejected(
+            val revision: Int,
+            val reason: String,
+        ) : Outcome
+
         data object UpToDate : Outcome
+
         data object NoPolicy : Outcome
     }
 
@@ -134,7 +172,10 @@ object PolicyApplier {
      * must say so, otherwise the portal shows "published" for something the
      * phone never accepted.
      */
-    fun apply(api: PhoneDiaryApi, store: PolicyStore): Outcome {
+    fun apply(
+        api: PhoneDiaryApi,
+        store: PolicyStore,
+    ): Outcome {
         val fetched = api.fetchPolicy()
         val revision = fetched["revision"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
         if (revision == 0) return Outcome.NoPolicy
@@ -146,7 +187,12 @@ object PolicyApplier {
         val expectedSha = fetched["sha256"]?.jsonPrimitive?.contentOrNull
         val keyId = fetched["key_id"]?.jsonPrimitive?.contentOrNull
         val signingKey = fetched["signing_key"]?.jsonPrimitive?.contentOrNull
-        val signature = fetched["envelope"]?.jsonObject?.get("signature")?.jsonPrimitive?.contentOrNull
+        val signature =
+            fetched["envelope"]
+                ?.jsonObject
+                ?.get("signature")
+                ?.jsonPrimitive
+                ?.contentOrNull
 
         if (canonical == null || expectedSha == null || keyId == null || signingKey == null || signature == null) {
             api.ackPolicy(revision, "rejected", "incomplete_envelope")
@@ -162,13 +208,14 @@ object PolicyApplier {
         }
 
         return when (
-            val check = PolicyEnvelopeCheck.verify(
-                publicKeyPem = signingKey,
-                canonical = canonical.toByteArray(),
-                signatureBase64 = signature,
-                expectedSha256Hex = expectedSha,
-                sha256 = ::sha256Hex,
-            )
+            val check =
+                PolicyEnvelopeCheck.verify(
+                    publicKeyPem = signingKey,
+                    canonical = canonical.toByteArray(),
+                    signatureBase64 = signature,
+                    expectedSha256Hex = expectedSha,
+                    sha256 = ::sha256Hex,
+                )
         ) {
             is PolicyEnvelopeCheck.Result.Valid -> {
                 store.save(

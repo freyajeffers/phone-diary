@@ -30,23 +30,23 @@ data class ExportRow(
 )
 
 object DeviceExport {
-
     /** Byte-for-byte the parent's column order. Changing it breaks comparability. */
-    val COLUMNS = listOf(
-        "event_id",
-        "event_type",
-        "observed_at",
-        "recorded_at",
-        "status",
-        "consent_category",
-        "package",
-        "label",
-        "title",
-        "text",
-        "latitude",
-        "longitude",
-        "precision",
-    )
+    val COLUMNS =
+        listOf(
+            "event_id",
+            "event_type",
+            "observed_at",
+            "recorded_at",
+            "status",
+            "consent_category",
+            "package",
+            "label",
+            "title",
+            "text",
+            "latitude",
+            "longitude",
+            "precision",
+        )
 
     /**
      * RFC 4180 quoting. A notification body contains commas and newlines far more often
@@ -65,11 +65,22 @@ object DeviceExport {
         val out = StringBuilder()
         out.append(COLUMNS.joinToString(",")).append("\r\n")
         for (row in rows) {
-            val values = listOf(
-                row.eventId, row.eventType, row.observedAt, row.recordedAt, row.status,
-                row.consentCategory, row.packageName, row.label, row.title, row.text,
-                row.latitude, row.longitude, row.precision,
-            )
+            val values =
+                listOf(
+                    row.eventId,
+                    row.eventType,
+                    row.observedAt,
+                    row.recordedAt,
+                    row.status,
+                    row.consentCategory,
+                    row.packageName,
+                    row.label,
+                    row.title,
+                    row.text,
+                    row.latitude,
+                    row.longitude,
+                    row.precision,
+                )
             out.append(values.joinToString(",") { cell(it) }).append("\r\n")
         }
         return out.toString()
@@ -84,10 +95,16 @@ object DeviceExport {
      * The manifest comes first and hashes the line without it, so a reader can strip
      * line one, hash the rest, and know whether the file was altered after it was saved.
      */
-    fun build(rows: List<ExportRow>, deviceId: String, from: String, to: String): String {
+    fun build(
+        rows: List<ExportRow>,
+        deviceId: String,
+        from: String,
+        to: String,
+    ): String {
         val payload = body(rows)
-        val manifest = "# phone-diary export v1 device=$deviceId from=$from to=$to " +
-            "rows=${rows.size} sha256=${sha256Hex(payload)}"
+        val manifest =
+            "# phone-diary export v1 device=$deviceId from=$from to=$to " +
+                "rows=${rows.size} sha256=${sha256Hex(payload)}"
         return "$manifest\r\n$payload"
     }
 }

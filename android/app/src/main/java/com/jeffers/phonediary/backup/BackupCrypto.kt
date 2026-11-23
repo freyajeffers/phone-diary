@@ -31,7 +31,6 @@ import javax.crypto.spec.SecretKeySpec
  * Both are AES-256-GCM, so a modified file fails the same way a wrong key does.
  */
 object BackupCrypto {
-
     private val MAGIC = byteArrayOf('P'.code.toByte(), 'D'.code.toByte(), 'B'.code.toByte(), 'K'.code.toByte())
     private const val VERSION: Byte = 1
     private const val MODE_PASSPHRASE: Byte = 0
@@ -45,10 +44,15 @@ object BackupCrypto {
     /** Minimum passphrase length enforced by the UI and re-checked here. */
     const val MIN_PASSPHRASE_LENGTH = 10
 
-    class WrongPassphrase : Exception("The passphrase does not open this backup")
+    class WrongPassphrase(
+        cause: Throwable? = null,
+    ) : Exception("The passphrase does not open this backup", cause)
 
     /** Seals with the key Supabase holds for the device. The default path. */
-    fun sealWithKey(plaintext: ByteArray, keyMaterial: ByteArray): ByteArray {
+    fun sealWithKey(
+        plaintext: ByteArray,
+        keyMaterial: ByteArray,
+    ): ByteArray {
         require(keyMaterial.size >= 16) { "backup key material is too short" }
         val random = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
@@ -61,14 +65,22 @@ object BackupCrypto {
         return MAGIC + byteArrayOf(VERSION, MODE_KEY) + salt + iv + sealed
     }
 
-    fun openWithKey(container: ByteArray, keyMaterial: ByteArray): ByteArray {
+    // AEAD decryption fails through several unrelated exception types; all of them mean
+    // "wrong key", and distinguishing them to the caller would leak which check failed.
+    @Suppress("TooGenericExceptionCaught")
+    fun openWithKey(
+        container: ByteArray,
+        keyMaterial: ByteArray,
+    ): ByteArray {
         val (salt, iv, body) = split(container, MODE_KEY)
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.DECRYPT_MODE, keyFromMaterial(keyMaterial, salt), GCMParameterSpec(TAG_BITS, iv))
             cipher.doFinal(body)
         } catch (e: Exception) {
-            throw WrongPassphrase()
+            // AEAD failure is the normal path for a wrong passphrase; the cause is kept
+            // so a support case can tell a wrong passphrase from a corrupt file.
+            throw WrongPassphrase(e)
         }
     }
 
@@ -78,7 +90,10 @@ object BackupCrypto {
      * password, so there is nothing to stretch — the salt is there to keep two files
      * from sharing a key.
      */
-    private fun keyFromMaterial(keyMaterial: ByteArray, salt: ByteArray): SecretKeySpec {
+    private fun keyFromMaterial(
+        keyMaterial: ByteArray,
+        salt: ByteArray,
+    ): SecretKeySpec {
         val digest = java.security.MessageDigest.getInstance("SHA-256")
         digest.update(keyMaterial)
         digest.update(salt)
@@ -86,7 +101,10 @@ object BackupCrypto {
         return SecretKeySpec(digest.digest(), "AES")
     }
 
-    private fun split(container: ByteArray, mode: Byte): Triple<ByteArray, ByteArray, ByteArray> {
+    private fun split(
+        container: ByteArray,
+        mode: Byte,
+    ): Triple<ByteArray, ByteArray, ByteArray> {
         val header = MAGIC.size + 2 + SALT_BYTES + IV_BYTES
         if (container.size <= header) throw WrongPassphrase()
         if (!container.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) throw WrongPassphrase()
@@ -104,7 +122,10 @@ object BackupCrypto {
     }
 
     /** @return the sealed container, safe to write to disk or storage. */
-    fun seal(plaintext: ByteArray, passphrase: CharArray): ByteArray {
+    fun seal(
+        plaintext: ByteArray,
+        passphrase: CharArray,
+    ): ByteArray {
         require(passphrase.size >= MIN_PASSPHRASE_LENGTH) {
             "passphrase must be at least $MIN_PASSPHRASE_LENGTH characters"
         }
@@ -124,8 +145,14 @@ object BackupCrypto {
      * @throws WrongPassphrase when the container is not ours, is damaged, or the
      *         passphrase is wrong — the three are deliberately indistinguishable, so
      *         a wrong guess learns nothing about the contents.
+     *
+     * Same as openWithKey: a wrong passphrase is one outcome to the person holding the file.
      */
-    fun open(container: ByteArray, passphrase: CharArray): ByteArray {
+    @Suppress("TooGenericExceptionCaught")
+    fun open(
+        container: ByteArray,
+        passphrase: CharArray,
+    ): ByteArray {
         val (salt, iv, body) = split(container, MODE_PASSPHRASE)
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
@@ -133,12 +160,16 @@ object BackupCrypto {
             cipher.doFinal(body)
         } catch (e: Exception) {
             // AEAD failure is the normal path for a wrong passphrase; it must not look
-            // like a crash, and it must not leak whether the file was even ours.
-            throw WrongPassphrase()
+            // like a crash, and it must not leak whether the file was even ours. The
+            // cause is kept so support can tell a wrong passphrase from a corrupt file.
+            throw WrongPassphrase(e)
         }
     }
 
-    private fun deriveKey(passphrase: CharArray, salt: ByteArray): SecretKeySpec {
+    private fun deriveKey(
+        passphrase: CharArray,
+        salt: ByteArray,
+    ): SecretKeySpec {
         val spec = PBEKeySpec(passphrase, salt, ITERATIONS, KEY_BITS)
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
         val key = factory.generateSecret(spec).encoded

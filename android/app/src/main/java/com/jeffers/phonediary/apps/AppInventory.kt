@@ -3,7 +3,6 @@ package com.jeffers.phonediary.apps
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
-import android.content.pm.PackageManager
 import java.security.MessageDigest
 
 /**
@@ -19,7 +18,6 @@ import java.security.MessageDigest
  * own counters.
  */
 object AppInventory {
-
     data class Entry(
         val packageName: String,
         val label: String,
@@ -36,24 +34,24 @@ object AppInventory {
         val pm = context.packageManager
 
         return runCatching {
-            pm.getInstalledPackages(0)
+            pm
+                .getInstalledPackages(0)
                 .asSequence()
                 .filter { it.packageName != context.packageName }
                 .filter { pkg ->
                     !isSystem(pkg.applicationInfo) || pm.getLaunchIntentForPackage(pkg.packageName) != null
-                }
-                .mapNotNull { pkg ->
+                }.mapNotNull { pkg ->
                     val info = pkg.applicationInfo ?: return@mapNotNull null
                     Entry(
                         packageName = pkg.packageName,
-                        label = runCatching {
-                            pm.getApplicationLabel(info).toString()
-                        }.getOrDefault(pkg.packageName),
+                        label =
+                            runCatching {
+                                pm.getApplicationLabel(info).toString()
+                            }.getOrDefault(pkg.packageName),
                         versionName = pkg.versionName.orEmpty(),
                         isSystem = isSystem(info),
                     )
-                }
-                .sortedBy { it.packageName }
+                }.sortedBy { it.packageName }
                 .toList()
         }.getOrDefault(emptyList())
     }
@@ -63,9 +61,10 @@ object AppInventory {
      * every 15-minute cycle. Order is normalised by [collect].
      */
     fun fingerprint(entries: List<Entry>): String {
-        val material = entries.joinToString("\n") {
-            "${it.packageName}|${it.versionName}|${it.isSystem}"
-        }
+        val material =
+            entries.joinToString("\n") {
+                "${it.packageName}|${it.versionName}|${it.isSystem}"
+            }
         val digest = MessageDigest.getInstance("SHA-256").digest(material.toByteArray())
         return digest.joinToString("") { "%02x".format(it) }
     }
@@ -74,7 +73,10 @@ object AppInventory {
     fun homePackage(context: Context): String? =
         runCatching {
             val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-            context.packageManager.resolveActivity(intent, 0)?.activityInfo?.packageName
+            context.packageManager
+                .resolveActivity(intent, 0)
+                ?.activityInfo
+                ?.packageName
         }.getOrNull()
 
     private fun isSystem(info: ApplicationInfo?): Boolean {

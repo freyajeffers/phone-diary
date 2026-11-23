@@ -14,7 +14,6 @@ import java.util.Base64
  * fingerprint.
  */
 object DeviceKeys {
-
     /** Generates a fresh Ed25519 keypair. Called once, at enrollment. */
     fun generate(): KeyPair = Ed25519.keyPairGenerator().generateKeyPair()
 
@@ -29,7 +28,10 @@ object DeviceKeys {
     }
 
     /** Raw signature over an arbitrary message, for batch signing later. */
-    fun sign(keyPair: KeyPair, message: ByteArray): ByteArray =
+    fun sign(
+        keyPair: KeyPair,
+        message: ByteArray,
+    ): ByteArray =
         Ed25519.signature().run {
             initSign(keyPair.private)
             update(message)
@@ -42,7 +44,8 @@ object DeviceKeys {
      * parent can confirm they paired the phone in front of them.
      */
     fun fingerprint(keyPair: KeyPair): String =
-        MessageDigest.getInstance("SHA-256")
+        MessageDigest
+            .getInstance("SHA-256")
             .digest(keyPair.public.encoded)
             .joinToString(":") { "%02x".format(it) }
 }

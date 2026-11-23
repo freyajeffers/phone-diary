@@ -9,7 +9,6 @@ import org.junit.Test
  * a way to call for help. It is pure logic so it can be tested without a device.
  */
 class PauseScopeTest {
-
     private val exempt = setOf("com.jeffers.phonediary", "com.android.systemui", "com.android.launcher3")
     private val managed = setOf("com.android.chrome", "com.instagram.android")
 

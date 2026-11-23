@@ -10,7 +10,6 @@ import org.junit.Test
  * app looked broken the moment it was opened on an already-used device.
  */
 class CapturePolicyRetentionTest {
-
     @Test
     fun `an Int is accepted, because that is what the sync worker writes`() {
         assertEquals(30, CapturePolicy.retentionFrom(30))

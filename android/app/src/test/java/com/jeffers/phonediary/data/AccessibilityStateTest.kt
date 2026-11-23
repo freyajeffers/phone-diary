@@ -10,7 +10,6 @@ import org.junit.Test
  * say the truth instead.
  */
 class AccessibilityStateTest {
-
     @Test
     fun `our service in the enabled list, with the master switch on, means on`() {
         assertTrue(

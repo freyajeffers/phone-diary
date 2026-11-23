@@ -2,7 +2,6 @@ package com.jeffers.phonediary.data
 
 import com.jeffers.phonediary.security.DeviceKeys
 import com.jeffers.phonediary.security.PolicyVerifier
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -35,7 +34,6 @@ import java.util.UUID
  * device row, one event, one usage bucket.
  */
 class LiveEnrollmentTest {
-
     private val baseUrl: String? = System.getenv("PD_SUPABASE_URL")
     private val anonKey: String? = System.getenv("PD_ANON_KEY")
     private val parentEmail: String = System.getenv("PD_PARENT_EMAIL") ?: "portal@local.test"
@@ -54,10 +52,11 @@ class LiveEnrollmentTest {
         val parent = api()
         parent.signInWithPassword(parentEmail, parentPassword)
 
-        val issued = parent.rpc(
-            "rpc_create_pairing_code_v1",
-            buildJsonObject { put("p_family", familyId) },
-        )
+        val issued =
+            parent.rpc(
+                "rpc_create_pairing_code_v1",
+                buildJsonObject { put("p_family", familyId) },
+            )
         val code = issued["code"]?.jsonPrimitive?.content
         assertNotNull("parent should get a pairing code", code)
         assertEquals("pairing code must be 8 characters", 8, code!!.length)
@@ -68,52 +67,67 @@ class LiveEnrollmentTest {
         assertTrue("anonymous user has an id", session.userId.isNotBlank())
 
         val keys = DeviceKeys.generate()
-        val enrolled = device.enrollDevice(
-            pairingCode = code.lowercase(), // typed by a human, normalized client-side
-            nickname = "Live test phone",
-            publicKeyPem = DeviceKeys.publicKeyPem(keys),
-            keyFingerprint = DeviceKeys.fingerprint(keys),
-        )
+        val enrolled =
+            device.enrollDevice(
+                pairingCode = code.lowercase(), // typed by a human, normalized client-side
+                nickname = "Live test phone",
+                publicKeyPem = DeviceKeys.publicKeyPem(keys),
+                keyFingerprint = DeviceKeys.fingerprint(keys),
+            )
 
         assertEquals("active", enrolled["enrollment_state"]?.jsonPrimitive?.content)
         assertEquals(familyId, enrolled["family_id"]?.jsonPrimitive?.content)
 
         // The same code must not enroll a second device.
         val secondKeys = DeviceKeys.generate()
-        val conflict = runCatching {
-            device.enrollDevice(
-                code,
-                "Second",
-                DeviceKeys.publicKeyPem(secondKeys),
-                DeviceKeys.fingerprint(secondKeys),
-            )
-        }.exceptionOrNull()
+        val conflict =
+            runCatching {
+                device.enrollDevice(
+                    code,
+                    "Second",
+                    DeviceKeys.publicKeyPem(secondKeys),
+                    DeviceKeys.fingerprint(secondKeys),
+                )
+            }.exceptionOrNull()
         assertNotNull("a consumed code must not enroll a second device", conflict)
 
         // Upload one event and one usage bucket through the real sync RPC.
-        val envelope = SyncEnvelope(
-            cycleId = UUID.randomUUID().toString(),
-            events = listOf(
-                DeviceEvent(
-                    eventId = UUID.randomUUID().toString(),
-                    eventType = "SCREEN_OFF",
-                    observedAt = Instant.now().minusSeconds(30).toString(),
-                    payload = buildJsonObject { },
-                ),
-            ),
-            usage = listOf(
-                UsageBucket(
-                    localDate = LocalDate.now().toString(),
-                    packageName = "com.jeffers.phonediary",
-                    foregroundSeconds = 120,
-                ),
-            ),
-            heartbeat = Heartbeat(appVersion = "0.1.0-test"),
-        )
+        val envelope =
+            SyncEnvelope(
+                cycleId = UUID.randomUUID().toString(),
+                events =
+                    listOf(
+                        DeviceEvent(
+                            eventId = UUID.randomUUID().toString(),
+                            eventType = "SCREEN_OFF",
+                            observedAt = Instant.now().minusSeconds(30).toString(),
+                            payload = buildJsonObject { },
+                        ),
+                    ),
+                usage =
+                    listOf(
+                        UsageBucket(
+                            localDate = LocalDate.now().toString(),
+                            packageName = "com.jeffers.phonediary",
+                            foregroundSeconds = 120,
+                        ),
+                    ),
+                heartbeat = Heartbeat(appVersion = "0.1.0-test"),
+            )
 
         val result = device.sync(envelope)
-        val eventsAccepted = result["events"]?.jsonObject?.get("accepted")?.jsonPrimitive?.content
-        val usageAccepted = result["usage"]?.jsonObject?.get("accepted")?.jsonPrimitive?.content
+        val eventsAccepted =
+            result["events"]
+                ?.jsonObject
+                ?.get("accepted")
+                ?.jsonPrimitive
+                ?.content
+        val usageAccepted =
+            result["usage"]
+                ?.jsonObject
+                ?.get("accepted")
+                ?.jsonPrimitive
+                ?.content
         assertEquals("the event should be accepted", "1", eventsAccepted)
         assertEquals("the usage bucket should be accepted", "1", usageAccepted)
 
@@ -126,7 +140,11 @@ class LiveEnrollmentTest {
         assertEquals(
             "a replayed event id is a no-op",
             "0",
-            replayed["events"]?.jsonObject?.get("accepted")?.jsonPrimitive?.content,
+            replayed["events"]
+                ?.jsonObject
+                ?.get("accepted")
+                ?.jsonPrimitive
+                ?.content,
         )
     }
 

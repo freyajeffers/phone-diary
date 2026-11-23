@@ -17,13 +17,13 @@ import java.util.Base64
  * devices silently unverified, which is worse than an extra dependency.
  */
 object PolicyVerifier {
-
     /** Parses a PEM `SubjectPublicKeyInfo` block into a public key. */
     fun publicKeyFromPem(pem: String): PublicKey {
-        val base64 = pem
-            .replace("-----BEGIN PUBLIC KEY-----", "")
-            .replace("-----END PUBLIC KEY-----", "")
-            .filterNot { it.isWhitespace() }
+        val base64 =
+            pem
+                .replace("-----BEGIN PUBLIC KEY-----", "")
+                .replace("-----END PUBLIC KEY-----", "")
+                .filterNot { it.isWhitespace() }
 
         val der = Base64.getDecoder().decode(base64)
         return Ed25519.keyFactory().generatePublic(X509EncodedKeySpec(der))
@@ -36,7 +36,11 @@ object PolicyVerifier {
      *   recomputed over these and compared, never trusted from the envelope.
      * @param signature raw 64-byte Ed25519 signature.
      */
-    fun verify(publicKeyPem: String, canonical: ByteArray, signature: ByteArray): Boolean {
+    fun verify(
+        publicKeyPem: String,
+        canonical: ByteArray,
+        signature: ByteArray,
+    ): Boolean {
         if (signature.size != 64) return false
         return runCatching {
             val verifier = Ed25519.signature()
@@ -53,10 +57,12 @@ object PolicyVerifier {
  * Returns a reason on failure so the device can report why it refused.
  */
 object PolicyEnvelopeCheck {
-
     sealed interface Result {
         data object Valid : Result
-        data class Invalid(val reason: String) : Result
+
+        data class Invalid(
+            val reason: String,
+        ) : Result
     }
 
     fun verify(
@@ -70,8 +76,9 @@ object PolicyEnvelopeCheck {
         if (!actualHash.equals(expectedSha256Hex, ignoreCase = true)) {
             return Result.Invalid("hash_mismatch")
         }
-        val signature = runCatching { Base64.getDecoder().decode(signatureBase64) }
-            .getOrElse { return Result.Invalid("signature_not_base64") }
+        val signature =
+            runCatching { Base64.getDecoder().decode(signatureBase64) }
+                .getOrElse { return Result.Invalid("signature_not_base64") }
         if (!PolicyVerifier.verify(publicKeyPem, canonical, signature)) {
             return Result.Invalid("signature_invalid")
         }

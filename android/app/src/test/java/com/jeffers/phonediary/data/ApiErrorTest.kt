@@ -4,21 +4,21 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ApiErrorTest {
-
     @Test
     fun `every PT code the server can send maps to a named error`() {
-        val expected = mapOf(
-            "PT400" to ApiError.VALIDATION_FAILED,
-            "PT401" to ApiError.UNAUTHENTICATED,
-            "PT403" to ApiError.FORBIDDEN,
-            "PT404" to ApiError.NOT_FOUND,
-            "PT409" to ApiError.CONFLICT_STATE,
-            "PT410" to ApiError.EXPIRED,
-            "PT412" to ApiError.STALE_REVISION,
-            "PT413" to ApiError.PAYLOAD_TOO_LARGE,
-            "PT422" to ApiError.POLICY_INVALID,
-            "PT429" to ApiError.RATE_LIMITED,
-        )
+        val expected =
+            mapOf(
+                "PT400" to ApiError.VALIDATION_FAILED,
+                "PT401" to ApiError.UNAUTHENTICATED,
+                "PT403" to ApiError.FORBIDDEN,
+                "PT404" to ApiError.NOT_FOUND,
+                "PT409" to ApiError.CONFLICT_STATE,
+                "PT410" to ApiError.EXPIRED,
+                "PT412" to ApiError.STALE_REVISION,
+                "PT413" to ApiError.PAYLOAD_TOO_LARGE,
+                "PT422" to ApiError.POLICY_INVALID,
+                "PT429" to ApiError.RATE_LIMITED,
+            )
         expected.forEach { (code, error) -> assertEquals(code, error, ApiError.fromCode(code)) }
     }
 

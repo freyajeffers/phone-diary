@@ -13,7 +13,6 @@ package com.jeffers.phonediary.data
  * colon-separated list of `package/class` component names.
  */
 object AccessibilityState {
-
     /** The component this app registers in its manifest. */
     const val COMPONENT = "com.jeffers.phonediary/com.jeffers.phonediary.guard.AppGuardService"
 
@@ -21,7 +20,10 @@ object AccessibilityState {
      * @param enabledServices `Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES`, or null
      * @param accessibilityEnabled `Settings.Secure.ACCESSIBILITY_ENABLED` (1 when on)
      */
-    fun isOn(enabledServices: String?, accessibilityEnabled: Int): Boolean {
+    fun isOn(
+        enabledServices: String?,
+        accessibilityEnabled: Int,
+    ): Boolean {
         if (accessibilityEnabled != 1) return false
         val entries = enabledServices?.split(':').orEmpty().map { it.trim() }
         val pkg = COMPONENT.substringBefore('/')

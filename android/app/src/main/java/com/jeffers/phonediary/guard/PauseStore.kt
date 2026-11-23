@@ -13,8 +13,9 @@ import android.content.Context
  * Pause applies to *managed* apps only — the ones with rules in the policy.
  * Emergency calling is not a managed app and is never paused, by design.
  */
-class PauseStore(context: Context) {
-
+class PauseStore(
+    context: Context,
+) {
     private val prefs = context.getSharedPreferences("pause_state", Context.MODE_PRIVATE)
 
     fun isPaused(now: Long = System.currentTimeMillis()): Boolean = prefs.getLong(KEY_UNTIL, 0L) > now

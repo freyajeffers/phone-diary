@@ -9,19 +9,19 @@ import org.junit.Test
  * whose hash still matches after a reader strips it.
  */
 class DeviceExportTest {
-
-    private fun row(text: String) = ExportRow(
-        eventId = "e1111111-1111-1111-1111-111111111111",
-        eventType = "NOTIFICATION_POSTED",
-        observedAt = "2026-11-23T04:02:00Z",
-        recordedAt = "2026-11-23T04:02:01Z",
-        status = "observed",
-        consentCategory = "notification_text",
-        packageName = "com.example.chat",
-        label = "Chat",
-        title = "Mum",
-        text = text,
-    )
+    private fun row(text: String) =
+        ExportRow(
+            eventId = "e1111111-1111-1111-1111-111111111111",
+            eventType = "NOTIFICATION_POSTED",
+            observedAt = "2026-11-23T04:02:00Z",
+            recordedAt = "2026-11-23T04:02:01Z",
+            status = "observed",
+            consentCategory = "notification_text",
+            packageName = "com.example.chat",
+            label = "Chat",
+            title = "Mum",
+            text = text,
+        )
 
     @Test
     fun `the header is the parent's column order`() {

@@ -13,15 +13,23 @@ import java.time.ZoneId
  * seconds per package per day, pruned when the date changes, never uploaded
  * (the server gets the authoritative figures from UsageStatsManager).
  */
-class UsageLedger(context: Context) {
-
+class UsageLedger(
+    context: Context,
+) {
     private val prefs = context.getSharedPreferences("usage_ledger", Context.MODE_PRIVATE)
 
     private fun today(zone: ZoneId = ZoneId.systemDefault()): String = LocalDate.now(zone).toString()
 
-    private fun key(date: String, packageName: String) = "$date|$packageName"
+    private fun key(
+        date: String,
+        packageName: String,
+    ) = "$date|$packageName"
 
-    fun addSeconds(packageName: String, seconds: Int, zone: ZoneId = ZoneId.systemDefault()) {
+    fun addSeconds(
+        packageName: String,
+        seconds: Int,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ) {
         if (seconds <= 0) return
         val date = today(zone)
         val k = key(date, packageName)
@@ -29,8 +37,10 @@ class UsageLedger(context: Context) {
         pruneOlderThan(date)
     }
 
-    fun secondsToday(packageName: String, zone: ZoneId = ZoneId.systemDefault()): Int =
-        prefs.getInt(key(today(zone), packageName), 0)
+    fun secondsToday(
+        packageName: String,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Int = prefs.getInt(key(today(zone), packageName), 0)
 
     /**
      * Raises the recorded value to [seconds] if it is currently lower.
@@ -40,7 +50,11 @@ class UsageLedger(context: Context) {
      * Never lowers the value, so a seed cannot erase time the guard itself
      * observed.
      */
-    fun setAtLeast(packageName: String, seconds: Int, zone: ZoneId = ZoneId.systemDefault()) {
+    fun setAtLeast(
+        packageName: String,
+        seconds: Int,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ) {
         if (seconds <= 0 || seconds <= secondsToday(packageName, zone)) return
         val date = today(zone)
         prefs.edit().putInt(key(date, packageName), seconds).apply()

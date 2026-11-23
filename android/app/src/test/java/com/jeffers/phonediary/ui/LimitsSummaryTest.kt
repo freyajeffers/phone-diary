@@ -10,7 +10,6 @@ import org.junit.Test
  * at all and must never be shown as one.
  */
 class LimitsSummaryTest {
-
     private fun rows(
         rules: Map<String, Int>,
         used: Map<String, Int> = emptyMap(),
@@ -49,21 +48,24 @@ class LimitsSummaryTest {
 
     @Test
     fun `the tightest budget comes first`() {
-        val listed = rows(
-            mapOf("com.example.chat" to 5400, "com.example.game" to 1800),
-            mapOf("com.example.chat" to 3000, "com.example.game" to 600),
-        )
+        val listed =
+            rows(
+                mapOf("com.example.chat" to 5400, "com.example.game" to 1800),
+                mapOf("com.example.chat" to 3000, "com.example.game" to 600),
+            )
         assertEquals(listOf("game", "chat"), listed.map { it.label })
     }
 
     @Test
     fun `a removed app keeps its rule but states no quota`() {
-        val listed = LimitsSummary.rows(
-            rules = mapOf("com.example.gone" to 1800),
-            usedSeconds = { 600 },
-            label = { "An app that is no longer on this phone" },
-            installed = { false },
-        ).single()
+        val listed =
+            LimitsSummary
+                .rows(
+                    rules = mapOf("com.example.gone" to 1800),
+                    usedSeconds = { 600 },
+                    label = { "An app that is no longer on this phone" },
+                    installed = { false },
+                ).single()
         assertEquals(
             "This limit no longer applies — the app was removed",
             LimitsSummary.sentence(listed),
@@ -72,12 +74,13 @@ class LimitsSummaryTest {
 
     @Test
     fun `apps still on the phone are listed before rules for removed ones`() {
-        val listed = LimitsSummary.rows(
-            rules = mapOf("com.example.gone" to 3600, "com.example.here" to 3600),
-            usedSeconds = { 0 },
-            label = { it.substringAfterLast('.') },
-            installed = { it == "com.example.here" },
-        )
+        val listed =
+            LimitsSummary.rows(
+                rules = mapOf("com.example.gone" to 3600, "com.example.here" to 3600),
+                usedSeconds = { 0 },
+                label = { it.substringAfterLast('.') },
+                installed = { it == "com.example.here" },
+            )
         assertEquals(listOf("here", "gone"), listed.map { it.label })
     }
 

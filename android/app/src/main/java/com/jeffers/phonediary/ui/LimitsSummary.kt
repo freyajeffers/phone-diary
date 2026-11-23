@@ -28,7 +28,6 @@ data class LimitRow(
  * rule all have exactly one correct answer, and all three are testable without a device.
  */
 object LimitsSummary {
-
     /**
      * `PolicyStore.rules()` stores a rule with no budget as `Int.MAX_VALUE`, so that a
      * malformed policy cannot lock a child out of everything. Such a rule is not a
@@ -41,14 +40,15 @@ object LimitsSummary {
         usedSeconds: (String) -> Int,
         label: (String) -> String,
         installed: (String) -> Boolean = { true },
-    ): List<LimitRow> = rules
-        .filterValues { it > 0 && it != UNLIMITED }
-        .map { (pkg, budget) ->
-            LimitRow(pkg, label(pkg), budget, usedSeconds(pkg), installed(pkg))
-        }
-        // Apps still on the phone first, tightest of those at the top: the app about to
-        // close is the one worth knowing about. A rule for a removed app is history.
-        .sortedWith(compareBy({ !it.isInstalled }, { it.remainingSeconds }, { it.label }))
+    ): List<LimitRow> =
+        rules
+            .filterValues { it > 0 && it != UNLIMITED }
+            .map { (pkg, budget) ->
+                LimitRow(pkg, label(pkg), budget, usedSeconds(pkg), installed(pkg))
+            }
+            // Apps still on the phone first, tightest of those at the top: the app about to
+            // close is the one worth knowing about. A rule for a removed app is history.
+            .sortedWith(compareBy({ !it.isInstalled }, { it.remainingSeconds }, { it.label }))
 
     /**
      * "20 of 30 min left" — the subtraction already done, so it cannot be misread.
@@ -57,11 +57,12 @@ object LimitsSummary {
      * invites the question of what the remaining time applies to. The rule is real, so
      * it is still listed — and says so plainly.
      */
-    fun sentence(row: LimitRow): String = when {
-        !row.isInstalled -> "This limit no longer applies — the app was removed"
-        row.isSpent -> "No time left today"
-        else -> "${minutes(row.remainingSeconds)} of ${minutes(row.budgetSeconds)} min left today"
-    }
+    fun sentence(row: LimitRow): String =
+        when {
+            !row.isInstalled -> "This limit no longer applies — the app was removed"
+            row.isSpent -> "No time left today"
+            else -> "${minutes(row.remainingSeconds)} of ${minutes(row.budgetSeconds)} min left today"
+        }
 
     /**
      * Round up. With 30 seconds left, "1 min left" is true and "0 min left" is not —

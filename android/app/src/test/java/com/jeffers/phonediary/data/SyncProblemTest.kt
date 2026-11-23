@@ -11,7 +11,6 @@ import org.junit.Test
  * the last sync actually did.
  */
 class SyncProblemTest {
-
     private val now = 1_700_000_000_000L
 
     @Test
@@ -102,7 +101,8 @@ class SyncProblemTest {
         assertFalse(
             "the family page shows usage totals from the moment the phone pairs, so this " +
                 "sentence must not claim that nothing is recorded",
-            text.contains("nothing is being recorded"))
+            text.contains("nothing is being recorded"),
+        )
         assertTrue("and it must say where the setting lives", text.contains("parent's page"))
     }
 
@@ -118,11 +118,12 @@ class SyncProblemTest {
 
     @Test
     fun `a recorded problem outranks the missing policy`() {
-        val problem = SyncProblem.effective(
-            SyncProblem.DEVICE_UNKNOWN,
-            lastSyncAtEpochMillis = now,
-            policyRevision = 0,
-        )
+        val problem =
+            SyncProblem.effective(
+                SyncProblem.DEVICE_UNKNOWN,
+                lastSyncAtEpochMillis = now,
+                policyRevision = 0,
+            )
         assertTrue(problem == SyncProblem.DEVICE_UNKNOWN)
     }
 }

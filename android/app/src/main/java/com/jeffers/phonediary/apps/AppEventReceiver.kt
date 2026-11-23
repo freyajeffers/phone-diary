@@ -24,16 +24,19 @@ import java.util.UUID
  * happened, so it is filtered out rather than reported twice.
  */
 class AppEventReceiver : BroadcastReceiver() {
-
-    override fun onReceive(context: Context, intent: Intent) {
+    override fun onReceive(
+        context: Context,
+        intent: Intent,
+    ) {
         val replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
 
-        val eventType = when (intent.action) {
-            Intent.ACTION_PACKAGE_ADDED -> if (replacing) "APP_UPDATED" else "APP_INSTALLED"
-            Intent.ACTION_PACKAGE_REPLACED -> "APP_UPDATED"
-            Intent.ACTION_PACKAGE_REMOVED -> if (replacing) return else "APP_UNINSTALLED"
-            else -> return
-        }
+        val eventType =
+            when (intent.action) {
+                Intent.ACTION_PACKAGE_ADDED -> if (replacing) "APP_UPDATED" else "APP_INSTALLED"
+                Intent.ACTION_PACKAGE_REPLACED -> "APP_UPDATED"
+                Intent.ACTION_PACKAGE_REMOVED -> if (replacing) return else "APP_UNINSTALLED"
+                else -> return
+            }
 
         val packageName = intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: return
 
@@ -49,13 +52,14 @@ class AppEventReceiver : BroadcastReceiver() {
         val label = labelFor(context, packageName)
         val now = Instant.now().toString()
 
-        val payload: JsonObject = buildJsonObject {
-            put("package_name", packageName)
-            put("label", label)
-            // The app is only readable while installed; on removal this is the
-            // last chance to know what it was called.
-            put("replacing", replacing)
-        }
+        val payload: JsonObject =
+            buildJsonObject {
+                put("package_name", packageName)
+                put("label", label)
+                // The app is only readable while installed; on removal this is the
+                // last chance to know what it was called.
+                put("replacing", replacing)
+            }
 
         runCatching {
             EventStore(context).append(
@@ -70,8 +74,12 @@ class AppEventReceiver : BroadcastReceiver() {
         }
     }
 
-    private fun labelFor(context: Context, packageName: String): String = runCatching {
-        val pm = context.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-    }.getOrDefault(packageName)
+    private fun labelFor(
+        context: Context,
+        packageName: String,
+    ): String =
+        runCatching {
+            val pm = context.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+        }.getOrDefault(packageName)
 }

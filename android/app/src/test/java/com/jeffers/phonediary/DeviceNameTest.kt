@@ -9,7 +9,6 @@ import org.junit.Test
  * in the portal and could not tell which was which.
  */
 class DeviceNameTest {
-
     @Test
     fun `the model is used when it is known`() {
         assertEquals("Pixel 7a", defaultDeviceName("Pixel 7a"))

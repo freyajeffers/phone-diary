@@ -1,14 +1,15 @@
 package com.jeffers.phonediary
 
+import android.content.Context
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -16,18 +17,20 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,42 +39,39 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.platform.LocalContext
-import com.jeffers.phonediary.ui.LimitsSection
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.backup.RestoreGate
 import com.jeffers.phonediary.data.AccessibilityState
-import com.jeffers.phonediary.data.PhoneDiaryApi
-import com.jeffers.phonediary.data.DeviceStore
-import java.util.Locale
-import java.util.Date
-import java.text.SimpleDateFormat
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceExport
-import com.jeffers.phonediary.data.ExportRow
-import com.jeffers.phonediary.data.SyncProblem
+import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.EnrollmentService
 import com.jeffers.phonediary.data.ErrorText
+import com.jeffers.phonediary.data.ExportRow
 import com.jeffers.phonediary.data.PairingCode
+import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.sync.SyncScheduler
+import com.jeffers.phonediary.ui.LimitsSection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.compose.runtime.DisposableEffect
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.lifecycleScope
-import android.provider.Settings
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import android.content.Context
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /** Long enough to swallow an app switch, short enough to feel immediate. */
 private const val FOREGROUND_SYNC_INTERVAL_MS = 20_000L
@@ -96,7 +96,10 @@ class MainActivity : ComponentActivity() {
         lastForegroundSyncAt = now
         android.util.Log.i("PD_SYNC", "foreground sync on resume")
         lifecycleScope.launch {
-            runCatching { com.jeffers.phonediary.sync.SyncWorker.runNow(applicationContext) }
+            runCatching {
+                com.jeffers.phonediary.sync.SyncWorker
+                    .runNow(applicationContext)
+            }
         }
     }
 
@@ -138,9 +141,15 @@ class MainActivity : ComponentActivity() {
                                 // same state, and leaving it would make a new family
                                 // inherit a stranger's policy and ledger.
                                 DeviceStore(context).clear()
-                                com.jeffers.phonediary.data.PolicyStore(context).clear()
-                                com.jeffers.phonediary.guard.BonusStore(context).clear()
-                                com.jeffers.phonediary.guard.UsageLedger(context).clear()
+                                com.jeffers.phonediary.data
+                                    .PolicyStore(context)
+                                    .clear()
+                                com.jeffers.phonediary.guard
+                                    .BonusStore(context)
+                                    .clear()
+                                com.jeffers.phonediary.guard
+                                    .UsageLedger(context)
+                                    .clear()
                                 enrollment = null
                             },
                         )
@@ -151,23 +160,37 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private val DISCLOSURE = listOf(
-    "App usage: which apps are in the foreground, and for how long.",
-    "Screen on and off, and when the phone is unlocked.",
-    "Which apps are installed, opened, added, and removed.",
-    "Notification text, and approximate location — only when the parent's policy asks for it.",
-    "Screen text: the words visible on screen when the policy asks for it. Never in a " +
-        "password field, never from an app your family has blocked, and only a short " +
-        "excerpt each time rather than a recording.",
-)
+private val DISCLOSURE =
+    listOf(
+        "App usage: which apps are in the foreground, and for how long.",
+        "Screen on and off, and when the phone is unlocked.",
+        "Which apps are installed, opened, added, and removed.",
+        "Notification text, and approximate location — only when the parent's policy asks for it.",
+        "Screen text: the words visible on screen when the policy asks for it. Never in a " +
+            "password field, never from an app your family has blocked, and only a short " +
+            "excerpt each time rather than a recording.",
+    )
 
 private sealed interface PairState {
     data object Idle : PairState
+
     data object Working : PairState
-    data class Done(val enrollment: Enrollment) : PairState
-    data class Failed(val message: String) : PairState
+
+    data class Done(
+        val enrollment: Enrollment,
+    ) : PairState
+
+    data class Failed(
+        val message: String,
+    ) : PairState
 }
 
+/**
+ * Enrollment: a fresh anonymous user for this device, a keypair generated on
+ * this phone, and one call that binds both to the family whose code was typed.
+ * Scheduling starts here rather than at first launch so an unpaired phone never
+ * has a worker waking up to do nothing.
+ */
 @Composable
 fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
     var consented by remember { mutableStateOf(false) }
@@ -181,10 +204,11 @@ fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
     val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text("Phone Diary", style = MaterialTheme.typography.headlineSmall)
@@ -214,7 +238,9 @@ fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
         // crashed the app on launch with a ClassCastException on any phone that had
         // already synced a policy — the worst possible place for it, since this is the
         // screen a parent sees while setting the phone up.
-        val capture = com.jeffers.phonediary.apps.CapturePolicy(context)
+        val capture =
+            com.jeffers.phonediary.apps
+                .CapturePolicy(context)
         val blocked = capture.blocked().joinToString(", ")
         val retention = capture.retentionDays()
         Text("What is kept", style = MaterialTheme.typography.titleMedium)
@@ -237,48 +263,50 @@ fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
         // also makes the sentence itself tappable, which is the larger target.
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier
-                .toggleable(
-                    value = consented,
-                    role = Role.Checkbox,
-                    onValueChange = { consented = it },
-                )
-                .semantics(mergeDescendants = true) {
-                    // The field's own text semantics win over a modifier, so the name has
-                    // to sit on a merged node.
-                    contentDescription = "I understand what this phone shares."
-                },
+            modifier =
+                Modifier
+                    .toggleable(
+                        value = consented,
+                        role = Role.Checkbox,
+                        onValueChange = { consented = it },
+                    ).semantics(mergeDescendants = true) {
+                        // The field's own text semantics win over a modifier, so the name has
+                        // to sit on a merged node.
+                        contentDescription = "I understand what this phone shares."
+                    },
         ) {
             Checkbox(checked = consented, onCheckedChange = null)
             Text("I understand what this phone shares.", style = MaterialTheme.typography.bodyMedium)
         }
 
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .semantics(mergeDescendants = true) {
-                    contentDescription = "Pairing code from the parent"
-                },
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .semantics(mergeDescendants = true) {
+                        contentDescription = "Pairing code from the parent"
+                    },
         ) {
-        OutlinedTextField(
-            value = code,
-            onValueChange = { code = it.take(12) },
-            label = { Text("Pairing code from the parent") },
-            singleLine = true,
-            isError = code.isNotEmpty() && sendable == null,
-            supportingText = {
-                when {
-                    code.isNotEmpty() && sendable == null ->
-                        Text("That code is not complete yet (8 characters).")
-                    sendable != null -> Text("Will pair with ${PairingCode.format(sendable)}")
-                }
-            },
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Characters,
-                imeAction = ImeAction.Done,
-            ),
-            modifier = Modifier.fillMaxWidth(),
-        )
+            OutlinedTextField(
+                value = code,
+                onValueChange = { code = it.take(12) },
+                label = { Text("Pairing code from the parent") },
+                singleLine = true,
+                isError = code.isNotEmpty() && sendable == null,
+                supportingText = {
+                    when {
+                        code.isNotEmpty() && sendable == null ->
+                            Text("That code is not complete yet (8 characters).")
+                        sendable != null -> Text("Will pair with ${PairingCode.format(sendable)}")
+                    }
+                },
+                keyboardOptions =
+                    KeyboardOptions(
+                        capitalization = KeyboardCapitalization.Characters,
+                        imeAction = ImeAction.Done,
+                    ),
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
         Row(
@@ -314,11 +342,12 @@ fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
         }
 
         when (val current = state) {
-            is PairState.Done -> Text(
-                "Paired. This phone is part of the family now, and the parent can see what it records. " +
-                    "Recording starts on the next sync.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
+            is PairState.Done ->
+                Text(
+                    "Paired. This phone is part of the family now, and the parent can see what it records. " +
+                        "Recording starts on the next sync.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
             is PairState.Failed -> Text(current.message, style = MaterialTheme.typography.bodySmall)
             else -> Unit
         }
@@ -395,68 +424,75 @@ private fun BackupSection() {
     var status by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
 
-    val createDocument = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("application/octet-stream"),
-    ) { uri ->
-        if (uri != null) {
-            busy = true
-            scope.launch {
-                val outcome = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
-                        BackupService(context).export(uri, api)
-                    }
-                }
-                busy = false
-                status = outcome.fold(
-                    onSuccess = { result ->
-                        buildString {
-                            append("Backup written: ")
-                            append("${result.prefFiles} settings files, ${result.prefEntries} values")
-                            if (result.deviceRestored) append(", device identity included")
+    val createDocument =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("application/octet-stream"),
+        ) { uri ->
+            if (uri != null) {
+                busy = true
+                scope.launch {
+                    val outcome =
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                                BackupService(context).export(uri, api)
+                            }
                         }
-                    },
-                    onFailure = { "Export failed: ${it.message}" },
-                )
+                    busy = false
+                    status =
+                        outcome.fold(
+                            onSuccess = { result ->
+                                buildString {
+                                    append("Backup written: ")
+                                    append("${result.prefFiles} settings files, ${result.prefEntries} values")
+                                    if (result.deviceRestored) append(", device identity included")
+                                }
+                            },
+                            onFailure = { "Export failed: ${it.message}" },
+                        )
+                }
             }
         }
-    }
 
-    val openDocument = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri ->
-        if (uri != null) {
-            val code = restoreCode
-            busy = true
-            scope.launch {
-                val outcome = withContext(Dispatchers.IO) {
-                    runCatching {
-                        // Name the file before spending the code: the server checks it
-                        // against what this device actually wrote, so a doctored copy
-                        // is refused before anything is touched.
-                        val digest = context.contentResolver.openInputStream(uri)?.use {
-                            BackupService.sha256Hex(it.readBytes())
-                        } ?: error("could not read that file")
+    val openDocument =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) {
+                val code = restoreCode
+                busy = true
+                scope.launch {
+                    val outcome =
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                // Name the file before spending the code: the server checks it
+                                // against what this device actually wrote, so a doctored copy
+                                // is refused before anything is touched.
+                                val digest =
+                                    context.contentResolver.openInputStream(uri)?.use {
+                                        BackupService.sha256Hex(it.readBytes())
+                                    } ?: error("could not read that file")
 
-                        val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
-                        val authorization = RestoreGate(api).consume(code, digest).getOrThrow()
-                        BackupService(context).import(uri, authorization, clearExisting = !keepExisting)
-                    }
-                }
-                busy = false
-                status = outcome.fold(
-                    onSuccess = { result ->
-                        if (result.deviceRestored) {
-                            "Restored. This phone keeps its identity — sync will resume."
-                        } else {
-                            "Settings restored, but no device identity was in that backup. Pair again."
+                                val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                                val authorization = RestoreGate(api).consume(code, digest).getOrThrow()
+                                BackupService(context).import(uri, authorization, clearExisting = !keepExisting)
+                            }
                         }
-                    },
-                    onFailure = { "Import failed: ${it.message}" },
-                )
+                    busy = false
+                    status =
+                        outcome.fold(
+                            onSuccess = { result ->
+                                if (result.deviceRestored) {
+                                    "Restored. This phone keeps its identity — sync will resume."
+                                } else {
+                                    "Settings restored, but no device identity was in that backup. Pair again."
+                                }
+                            },
+                            onFailure = { "Import failed: ${it.message}" },
+                        )
+                }
             }
         }
-    }
 
     // On a phone that is already reporting, this block is not a task — it is an
     // engineer's note, and it was the bulk of the screen. A parent holding their
@@ -580,20 +616,6 @@ private fun BackupSection() {
 }
 
 /**
- * Enrollment: a fresh anonymous user for this device, a keypair generated on
- * this phone, and one call that binds both to the family whose code was typed.
- * Scheduling starts here rather than at first launch so an unpaired phone never
- * has a worker waking up to do nothing.
- */
-/**
- * The screen a paired phone returns to.
- *
- * It exists because the alternative was a lie: the app used to render onboarding
- * forever, so a phone that was reporting to a family looked exactly like one that had
- * never been set up. Here it says who it reports to, what it is called, and when
- * recording starts — the three questions a parent has after typing a code.
- */
-/**
  * "What this phone has recorded" — the child's side of the transparency promise.
  *
  * Deliberately a receipt, not a copy of the diary: the categories, the times, and the
@@ -625,8 +647,11 @@ private fun ChildReceipt(active: Boolean) {
             // header that had just said "Synced just now" — two true sentences that read
             // as a contradiction, and the empty list is the ordinary case, not an error.
             Text(
-                if (active) "Nothing recorded today yet — this fills in as the phone is used."
-                else "Recording has not started yet.",
+                if (active) {
+                    "Nothing recorded today yet — this fills in as the phone is used."
+                } else {
+                    "Recording has not started yet."
+                },
                 style = MaterialTheme.typography.bodyMedium,
             )
         } else {
@@ -681,9 +706,10 @@ private fun GuardSection() {
     var on by remember { mutableStateOf(readGuardEnabled(context)) }
 
     DisposableEffect(lifecycleOwner) {
-        val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) on = readGuardEnabled(context)
-        }
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) on = readGuardEnabled(context)
+            }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
@@ -691,8 +717,12 @@ private fun GuardSection() {
     if (on) return
 
     androidx.compose.material3.Surface(
-        color = androidx.compose.ui.graphics.Color(0xFFFFF4E5),
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        color =
+            androidx.compose.ui.graphics
+                .Color(0xFFFFF4E5),
+        shape =
+            androidx.compose.foundation.shape
+                .RoundedCornerShape(12.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -717,28 +747,41 @@ private fun readGuardEnabled(context: android.content.Context): Boolean {
     return AccessibilityState.isOn(services, master)
 }
 
+/**
+ * The screen a paired phone returns to.
+ *
+ * It exists because the alternative was a lie: the app used to render onboarding
+ * forever, so a phone that was reporting to a family looked exactly like one that had
+ * never been set up. Here it says who it reports to, what it is called, and when
+ * recording starts — the three questions a parent has after typing a code.
+ */
 @Composable
-fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
+fun PairedScreen(
+    enrollment: Enrollment,
+    onPairAgain: () -> Unit = {},
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(enrollment.deviceName.ifBlank { defaultDeviceName() }) }
     var saveState by remember { mutableStateOf("") }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(24.dp),
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         // What the phone says has to match what the server does. It used to be a static
         // promise made from a local file, so a phone whose family was deleted went on
         // claiming it was recording.
-        val problem = SyncProblem.effective(
-            enrollment.syncProblem,
-            enrollment.lastSyncAtEpochMillis,
-            enrollment.policyRevision,
-        )
+        val problem =
+            SyncProblem.effective(
+                enrollment.syncProblem,
+                enrollment.lastSyncAtEpochMillis,
+                enrollment.policyRevision,
+            )
         val blocking = SyncProblem.isBlocking(problem)
         Text(
             if (blocking) "This phone needs setting up again" else "This phone is set up",
@@ -783,23 +826,28 @@ fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
             onClick = {
                 saveState = "Saving…"
                 scope.launch {
-                    saveState = withContext(Dispatchers.IO) {
-                        val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
-                        api.restoreSession(enrollment.toSession())
-                        api.persistSessionTo(DeviceStore(context))
-                        runCatching { api.renameDevice(enrollment.deviceId, name.trim()) }
-                            .fold(
-                                onSuccess = {
-                                    DeviceStore(context).save(enrollment.copy(deviceName = name.trim()))
-                                    // A freshly paired phone must introduce itself again:
-                                    // the server may be one this device has never spoken to.
-                                    context.getSharedPreferences("inventory", 0).edit()
-                                        .remove("fingerprint").remove("sent_at").apply()
-                                    "Saved."
-                                },
-                                onFailure = { ErrorText.forRename(it) },
-                            )
-                    }
+                    saveState =
+                        withContext(Dispatchers.IO) {
+                            val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                            api.restoreSession(enrollment.toSession())
+                            api.persistSessionTo(DeviceStore(context))
+                            runCatching { api.renameDevice(enrollment.deviceId, name.trim()) }
+                                .fold(
+                                    onSuccess = {
+                                        DeviceStore(context).save(enrollment.copy(deviceName = name.trim()))
+                                        // A freshly paired phone must introduce itself again:
+                                        // the server may be one this device has never spoken to.
+                                        context
+                                            .getSharedPreferences("inventory", 0)
+                                            .edit()
+                                            .remove("fingerprint")
+                                            .remove("sent_at")
+                                            .apply()
+                                        "Saved."
+                                    },
+                                    onFailure = { ErrorText.forRename(it) },
+                                )
+                        }
                 }
             },
             enabled = name.trim().isNotEmpty() && saveState != "Saving…",
@@ -829,49 +877,60 @@ fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
         // that is exactly what the test phone produced the first time this ran.
         var exportState by remember { mutableStateOf("") }
         var pendingRows by remember { mutableStateOf<List<ExportRow>?>(null) }
-        val saveCopy = rememberLauncherForActivityResult(
-            ActivityResultContracts.CreateDocument("text/csv"),
-        ) { uri ->
-            val rows = pendingRows
-            pendingRows = null
-            if (uri == null || rows == null) return@rememberLauncherForActivityResult
-            exportState = "Saving…"
-            scope.launch {
-                exportState = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val now = java.time.Instant.now().toString()
-                        val text = DeviceExport.build(rows, enrollment.deviceId, "all", now)
-                        context.contentResolver.openOutputStream(uri)?.use { out ->
-                            out.write(text.toByteArray(Charsets.UTF_8))
-                        } ?: error("that file could not be opened")
-                        "Saved ${rows.size} entries to the file you chose."
-                    }.getOrElse { "Could not write the file: ${it.message ?: "unknown error"}" }
+        val saveCopy =
+            rememberLauncherForActivityResult(
+                ActivityResultContracts.CreateDocument("text/csv"),
+            ) { uri ->
+                val rows = pendingRows
+                pendingRows = null
+                if (uri == null || rows == null) return@rememberLauncherForActivityResult
+                exportState = "Saving…"
+                scope.launch {
+                    exportState =
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val now =
+                                    java.time.Instant
+                                        .now()
+                                        .toString()
+                                val text = DeviceExport.build(rows, enrollment.deviceId, "all", now)
+                                context.contentResolver.openOutputStream(uri)?.use { out ->
+                                    out.write(text.toByteArray(Charsets.UTF_8))
+                                } ?: error("that file could not be opened")
+                                "Saved ${rows.size} entries to the file you chose."
+                            }.getOrElse { "Could not write the file: ${it.message ?: "unknown error"}" }
+                        }
                 }
             }
-        }
         Button(
             onClick = {
                 exportState = "Reading…"
                 scope.launch {
-                    val outcome = withContext(Dispatchers.IO) {
-                        runCatching {
-                            val api = PhoneDiaryApi(
-                                BuildConfig.SUPABASE_URL,
-                                BuildConfig.SUPABASE_ANON_KEY,
-                            )
-                            api.restoreSession(enrollment.toSession())
-                            api.persistSessionTo(DeviceStore(context))
-                            api.exportDeviceEvents()
+                    val outcome =
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val api =
+                                    PhoneDiaryApi(
+                                        BuildConfig.SUPABASE_URL,
+                                        BuildConfig.SUPABASE_ANON_KEY,
+                                    )
+                                api.restoreSession(enrollment.toSession())
+                                api.persistSessionTo(DeviceStore(context))
+                                api.exportDeviceEvents()
+                            }
                         }
-                    }
                     outcome.fold(
                         onSuccess = { rows ->
                             pendingRows = rows
                             exportState = ""
                             // Minutes in the name: two saves on one day otherwise collide
                             // and the second arrives as "… (1).csv".
-                            val stamp = java.time.LocalDateTime.now().toString()
-                                .take(16).replace(":", "")
+                            val stamp =
+                                java.time.LocalDateTime
+                                    .now()
+                                    .toString()
+                                    .take(16)
+                                    .replace(":", "")
                             saveCopy.launch("phone-diary-$stamp.csv")
                         },
                         onFailure = { exportState = ErrorText.forExport(it) },
@@ -937,17 +996,23 @@ internal fun defaultDeviceName(model: String? = Build.MODEL): String {
     } else {
         trimmed
     }
-
 }
 
-private fun pairDevice(context: Context, code: String): PairState =
+private fun pairDevice(
+    context: Context,
+    code: String,
+): PairState =
     EnrollmentService.pair(context, code, defaultDeviceName()).fold(
         onSuccess = { enrollment ->
             // A new pairing means a new device row on the server, which has none of the
             // app list the phone sent to the *old* one. The "already sent" fingerprint
             // lives in shared prefs and would otherwise survive re-pairing, so the
             // parent's app list stayed empty with no symptom on the phone.
-            context.getSharedPreferences("inventory", 0).edit().clear().apply()
+            context
+                .getSharedPreferences("inventory", 0)
+                .edit()
+                .clear()
+                .apply()
             SyncScheduler.ensurePeriodic(context)
             SyncScheduler.syncNow(context)
             PairState.Done(enrollment)

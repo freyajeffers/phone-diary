@@ -11,7 +11,6 @@ import org.junit.Test
  * sentence leaks the code that produced it.
  */
 class ErrorTextTest {
-
     private fun sentence(error: ApiError) = ErrorText.forPairing(ApiException(error, error.name))
 
     @Test

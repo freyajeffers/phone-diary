@@ -78,13 +78,17 @@ object SyncLimits {
     const val CURRENT_SCHEMA_VERSION = 1
 }
 
-data class EnvelopeProblem(val field: String, val message: String)
+data class EnvelopeProblem(
+    val field: String,
+    val message: String,
+)
 
-val SyncJson: Json = Json {
-    encodeDefaults = false
-    explicitNulls = false
-    ignoreUnknownKeys = true
-}
+val SyncJson: Json =
+    Json {
+        encodeDefaults = false
+        explicitNulls = false
+        ignoreUnknownKeys = true
+    }
 
 /**
  * Client-side pre-flight. The server still validates; this exists so an

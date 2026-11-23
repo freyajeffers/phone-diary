@@ -16,7 +16,6 @@ import java.util.Base64
  * it should fail, the signature buys nothing.
  */
 class PolicyVerifierTest {
-
     private fun newKeyPair(): KeyPair = Ed25519.keyPairGenerator().generateKeyPair()
 
     private fun pem(publicKey: PublicKey): String {
@@ -24,7 +23,10 @@ class PolicyVerifierTest {
         return "-----BEGIN PUBLIC KEY-----\n$body\n-----END PUBLIC KEY-----\n"
     }
 
-    private fun sign(privateKey: PrivateKey, message: ByteArray): ByteArray =
+    private fun sign(
+        privateKey: PrivateKey,
+        message: ByteArray,
+    ): ByteArray =
         Ed25519.signature().run {
             initSign(privateKey)
             update(message)
@@ -32,11 +34,14 @@ class PolicyVerifierTest {
         }
 
     private fun sha256Hex(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes)
+        MessageDigest
+            .getInstance("SHA-256")
+            .digest(bytes)
             .joinToString("") { "%02x".format(it) }
 
-    private val canonical = """{"rules": {"apps": [], "exceptions": [{"kind": "emergency_calling"}]}}"""
-        .toByteArray()
+    private val canonical =
+        """{"rules": {"apps": [], "exceptions": [{"kind": "emergency_calling"}]}}"""
+            .toByteArray()
 
     @Test
     fun `a genuine signature verifies`() {
@@ -77,13 +82,14 @@ class PolicyVerifierTest {
     fun `the envelope check accepts a hash and signature that agree`() {
         val kp = newKeyPair()
         val sig = sign(kp.private, canonical)
-        val result = PolicyEnvelopeCheck.verify(
-            publicKeyPem = pem(kp.public),
-            canonical = canonical,
-            signatureBase64 = Base64.getEncoder().encodeToString(sig),
-            expectedSha256Hex = sha256Hex(canonical),
-            sha256 = ::sha256Hex,
-        )
+        val result =
+            PolicyEnvelopeCheck.verify(
+                publicKeyPem = pem(kp.public),
+                canonical = canonical,
+                signatureBase64 = Base64.getEncoder().encodeToString(sig),
+                expectedSha256Hex = sha256Hex(canonical),
+                sha256 = ::sha256Hex,
+            )
         assertEquals(PolicyEnvelopeCheck.Result.Valid, result)
     }
 
@@ -91,26 +97,28 @@ class PolicyVerifierTest {
     fun `the envelope check refuses a hash that does not match the bytes`() {
         val kp = newKeyPair()
         val sig = sign(kp.private, canonical)
-        val result = PolicyEnvelopeCheck.verify(
-            publicKeyPem = pem(kp.public),
-            canonical = canonical,
-            signatureBase64 = Base64.getEncoder().encodeToString(sig),
-            expectedSha256Hex = sha256Hex("something else".toByteArray()),
-            sha256 = ::sha256Hex,
-        )
+        val result =
+            PolicyEnvelopeCheck.verify(
+                publicKeyPem = pem(kp.public),
+                canonical = canonical,
+                signatureBase64 = Base64.getEncoder().encodeToString(sig),
+                expectedSha256Hex = sha256Hex("something else".toByteArray()),
+                sha256 = ::sha256Hex,
+            )
         assertEquals(PolicyEnvelopeCheck.Result.Invalid("hash_mismatch"), result)
     }
 
     @Test
     fun `the envelope check refuses a signature that is not base64`() {
         val kp = newKeyPair()
-        val result = PolicyEnvelopeCheck.verify(
-            publicKeyPem = pem(kp.public),
-            canonical = canonical,
-            signatureBase64 = "!!!not base64!!!",
-            expectedSha256Hex = sha256Hex(canonical),
-            sha256 = ::sha256Hex,
-        )
+        val result =
+            PolicyEnvelopeCheck.verify(
+                publicKeyPem = pem(kp.public),
+                canonical = canonical,
+                signatureBase64 = "!!!not base64!!!",
+                expectedSha256Hex = sha256Hex(canonical),
+                sha256 = ::sha256Hex,
+            )
         assertEquals(PolicyEnvelopeCheck.Result.Invalid("signature_not_base64"), result)
     }
 }

@@ -5,12 +5,11 @@ import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.apps.CapturePolicy
+import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.SyncJson
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.security.MessageDigest
@@ -37,7 +36,6 @@ import java.util.UUID
  * the event reaches the server.
  */
 class NotificationCollector : NotificationListenerService() {
-
     private val capturePolicy by lazy { CapturePolicy(applicationContext) }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -63,66 +61,72 @@ class NotificationCollector : NotificationListenerService() {
         // order that keeps a family's silence meaningful.
         val required = requiredCategoriesNow
 
-        val includeText = ConsentStore(applicationContext).notificationTextEnabled() &&
-            ("notification_text" in required)
+        val includeText =
+            ConsentStore(applicationContext).notificationTextEnabled() &&
+                ("notification_text" in required)
 
         val extras = notification.extras
-        fun text(key: String): String? =
-            extras.getCharSequence(key)?.toString()?.takeIf { it.isNotBlank() }
 
-        val notificationKey = sbn.key ?: "${pkg}:${sbn.id}"
+        fun text(key: String): String? = extras.getCharSequence(key)?.toString()?.takeIf { it.isNotBlank() }
 
-        val payload = buildJsonObject {
-            // Identity and shape — captured regardless of text consent, because
-            // these are what let the portal group and order without reading
-            // anything the child said.
-            put("package", pkg)
-            put("notification_key", notificationKey)
-            put("group_key", sbn.groupKey ?: notification.group)
-            put("id", sbn.id)
-            put("tag", sbn.tag)
-            put("posted_at_ms", sbn.postTime)
-            put("when_ms", notification.`when`)
-            put("category", notification.category)
-            put("channel_id", notification.channelId)
-            put("priority", notification.priority)
-            put("visibility", notification.visibility)
-            put("number", notification.number)
-            put("is_ongoing", sbn.isOngoing)
-            put("is_clearable", sbn.isClearable)
-            put("actions", notification.actions?.size ?: 0)
+        val notificationKey = sbn.key ?: "$pkg:${sbn.id}"
 
-            if (includeText) {
-                text(Notification.EXTRA_TITLE)?.let { put("title", it) }
-                text(Notification.EXTRA_TEXT)?.let { put("text", it) }
-                text(Notification.EXTRA_BIG_TEXT)?.let { put("big_text", it) }
-                text(Notification.EXTRA_SUB_TEXT)?.let { put("sub_text", it) }
-                put("consent_category", "notification_text")
-            } else {
-                put("consent_category", "notifications")
+        val payload =
+            buildJsonObject {
+                // Identity and shape — captured regardless of text consent, because
+                // these are what let the portal group and order without reading
+                // anything the child said.
+                put("package", pkg)
+                put("notification_key", notificationKey)
+                put("group_key", sbn.groupKey ?: notification.group)
+                put("id", sbn.id)
+                put("tag", sbn.tag)
+                put("posted_at_ms", sbn.postTime)
+                put("when_ms", notification.`when`)
+                put("category", notification.category)
+                put("channel_id", notification.channelId)
+                put("priority", notification.priority)
+                put("visibility", notification.visibility)
+                put("number", notification.number)
+                put("is_ongoing", sbn.isOngoing)
+                put("is_clearable", sbn.isClearable)
+                put("actions", notification.actions?.size ?: 0)
+
+                if (includeText) {
+                    text(Notification.EXTRA_TITLE)?.let { put("title", it) }
+                    text(Notification.EXTRA_TEXT)?.let { put("text", it) }
+                    text(Notification.EXTRA_BIG_TEXT)?.let { put("big_text", it) }
+                    text(Notification.EXTRA_SUB_TEXT)?.let { put("sub_text", it) }
+                    put("consent_category", "notification_text")
+                } else {
+                    put("consent_category", "notifications")
+                }
             }
-        }
 
         // A short content hash makes "did this actually change?" answerable, so
         // an unchanged re-post does not churn the record.
-        val hash = MessageDigest.getInstance("SHA-256")
-            .digest(payload.toString().toByteArray())
-            .joinToString("") { "%02x".format(it) }
-            .take(16)
+        val hash =
+            MessageDigest
+                .getInstance("SHA-256")
+                .digest(payload.toString().toByteArray())
+                .joinToString("") { "%02x".format(it) }
+                .take(16)
 
-        val event = DeviceEvent(
-            eventId = UUID.randomUUID().toString(),
-            eventType = "NOTIFICATION_POSTED",
-            observedAt = Instant.ofEpochMilli(sbn.postTime).toString(),
-            source = "notification_listener",
-            consentCategory = if (includeText) "notification_text" else "notifications",
-            payload = SyncJson.parseToJsonElement(
-                buildJsonObject {
-                    payload.forEach { (k, v) -> put(k, v) }
-                    put("content_hash", hash)
-                }.toString(),
-            ) as JsonObject,
-        )
+        val event =
+            DeviceEvent(
+                eventId = UUID.randomUUID().toString(),
+                eventType = "NOTIFICATION_POSTED",
+                observedAt = Instant.ofEpochMilli(sbn.postTime).toString(),
+                source = "notification_listener",
+                consentCategory = if (includeText) "notification_text" else "notifications",
+                payload =
+                    SyncJson.parseToJsonElement(
+                        buildJsonObject {
+                            payload.forEach { (k, v) -> put(k, v) }
+                            put("content_hash", hash)
+                        }.toString(),
+                    ) as JsonObject,
+            )
 
         EventStore(applicationContext).appendOrReplace(notificationKey, event)
         Log.i(TAG, "recorded $pkg key=$notificationKey text=$includeText hash=$hash")
@@ -141,8 +145,9 @@ class NotificationCollector : NotificationListenerService() {
  * and because the choice has to survive a network outage. The server keeps the
  * authoritative record and enforces it regardless of what this says.
  */
-class ConsentStore(context: Context) {
-
+class ConsentStore(
+    context: Context,
+) {
     private val prefs = context.getSharedPreferences("consent", Context.MODE_PRIVATE)
 
     fun notificationTextEnabled(): Boolean = prefs.getBoolean(KEY_TEXT, false)

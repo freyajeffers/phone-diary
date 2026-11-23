@@ -7,14 +7,13 @@ import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.notifications.EventStore
-import java.time.Instant
-import java.util.UUID
 import com.jeffers.phonediary.screen.ScreenText
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import android.content.Intent as AndroidIntent
-import com.jeffers.phonediary.data.UsageCollector
+import java.time.Instant
+import java.util.UUID
 
 /**
  * Applies the verified policy to what is actually on screen.
@@ -36,7 +35,6 @@ import com.jeffers.phonediary.data.UsageCollector
  *    leaves the screen open keeps "using" the app.
  */
 class AppGuardService : AccessibilityService() {
-
     private lateinit var policy: PolicyStore
     private lateinit var ledger: UsageLedger
 
@@ -57,15 +55,22 @@ class AppGuardService : AccessibilityService() {
     /** Last screen-text capture per package. */
     private val lastCaptureAt = mutableMapOf<String, Long>()
 
-    private val events by lazy { com.jeffers.phonediary.notifications.EventStore(applicationContext) }
+    private val events by lazy {
+        com.jeffers.phonediary.notifications
+            .EventStore(applicationContext)
+    }
 
-
-    private val capturePolicy by lazy { com.jeffers.phonediary.apps.CapturePolicy(applicationContext) }
+    private val capturePolicy by lazy {
+        com.jeffers.phonediary.apps
+            .CapturePolicy(applicationContext)
+    }
 
     /** Launcher, system UI, keyboards, and this app: never paused, never budgeted. */
     private var exemptPackages: Set<String> = emptySet()
 
-    private val screenReceiver = com.jeffers.phonediary.apps.ScreenStateReceiver()
+    private val screenReceiver =
+        com.jeffers.phonediary.apps
+            .ScreenStateReceiver()
 
     private var screenReceiverRegistered = false
 
@@ -139,17 +144,24 @@ class AppGuardService : AccessibilityService() {
         lastForegroundAt[packageName] = now
 
         runCatching {
-            val stamp = java.time.Instant.ofEpochMilli(now).toString()
+            val stamp =
+                java.time.Instant
+                    .ofEpochMilli(now)
+                    .toString()
             events.append(
                 com.jeffers.phonediary.data.DeviceEvent(
-                    eventId = java.util.UUID.randomUUID().toString(),
+                    eventId =
+                        java.util.UUID
+                            .randomUUID()
+                            .toString(),
                     eventType = "APP_FOREGROUND_STARTED",
                     observedAt = stamp,
                     recordedAt = stamp,
-                    payload = buildJsonObject {
-                        put("package_name", packageName)
-                        put("label", labelFor(packageName))
-                    },
+                    payload =
+                        buildJsonObject {
+                            put("package_name", packageName)
+                            put("label", labelFor(packageName))
+                        },
                 ),
             )
         }
@@ -164,7 +176,10 @@ class AppGuardService : AccessibilityService() {
      * package is captured at most once per the policy's interval (10 s by default).
      * This is a thumbnail of a screen, not a recording of a session.
      */
-    private fun captureScreenText(packageName: String, event: AccessibilityEvent) {
+    private fun captureScreenText(
+        packageName: String,
+        event: AccessibilityEvent,
+    ) {
         if ("screen_text" !in policy.requiredCategories()) return
         if (ScreenText.isBlocked(packageName, captureBlocks())) return
 
@@ -211,23 +226,30 @@ class AppGuardService : AccessibilityService() {
         Log.i(TAG, "captured ${result.text.length} chars of screen text from $packageName")
 
         runCatching {
-            val stamp = java.time.Instant.now().toString()
+            val stamp =
+                java.time.Instant
+                    .now()
+                    .toString()
             events.append(
                 com.jeffers.phonediary.data.DeviceEvent(
-                    eventId = java.util.UUID.randomUUID().toString(),
+                    eventId =
+                        java.util.UUID
+                            .randomUUID()
+                            .toString(),
                     eventType = "SCREEN_TEXT",
                     observedAt = stamp,
                     recordedAt = stamp,
                     consentCategory = "screen_text",
-                    payload = buildJsonObject {
-                        put("package_name", packageName)
-                        put("label", labelFor(packageName))
-                        // Not "text": ingest strips a key named `text` when
-                        // notification-text consent is absent, which silently
-                        // deleted every screen capture.
-                        put("screen_text", result.text)
-                        put("truncated", result.truncated)
-                    },
+                    payload =
+                        buildJsonObject {
+                            put("package_name", packageName)
+                            put("label", labelFor(packageName))
+                            // Not "text": ingest strips a key named `text` when
+                            // notification-text consent is absent, which silently
+                            // deleted every screen capture.
+                            put("screen_text", result.text)
+                            put("truncated", result.truncated)
+                        },
                 ),
             )
         }
@@ -238,12 +260,22 @@ class AppGuardService : AccessibilityService() {
      * line: a password field's text is never copied into the buffer at all, so it
      * cannot be sent even if everything downstream fails.
      */
-    private fun gatherText(node: android.view.accessibility.AccessibilityNodeInfo?, depth: Int, out: StringBuilder) {
+    private fun gatherText(
+        node: android.view.accessibility.AccessibilityNodeInfo?,
+        depth: Int,
+        out: StringBuilder,
+    ) {
         if (node == null || depth > 25 || out.length >= ScreenText.DEFAULT_LIMIT) return
         if (node.isPassword) return
 
-        node.text?.toString()?.takeIf { it.isNotBlank() }?.let { out.append(it).append(' ') }
-        node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { out.append(it).append(' ') }
+        node.text
+            ?.toString()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { out.append(it).append(' ') }
+        node.contentDescription
+            ?.toString()
+            ?.takeIf { it.isNotBlank() }
+            ?.let { out.append(it).append(' ') }
 
         for (index in 0 until node.childCount) {
             gatherText(node.getChild(index), depth + 1, out)
@@ -251,21 +283,24 @@ class AppGuardService : AccessibilityService() {
     }
 
     /** The family's block list, as last synced from the server. */
-    private fun captureBlocks(): Set<String> = runCatching {
-        applicationContext.getSharedPreferences("capture", 0)
-            .getString("blocked", "")
-            .orEmpty()
-            .split(',')
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-            .toSet()
-    }.getOrDefault(emptySet())
+    private fun captureBlocks(): Set<String> =
+        runCatching {
+            applicationContext
+                .getSharedPreferences("capture", 0)
+                .getString("blocked", "")
+                .orEmpty()
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .toSet()
+        }.getOrDefault(emptySet())
 
     /** Best effort: the label is for a parent reading the diary, not identity. */
-    private fun labelFor(packageName: String): String = runCatching {
-        val pm = applicationContext.packageManager
-        pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-    }.getOrDefault(packageName)
+    private fun labelFor(packageName: String): String =
+        runCatching {
+            val pm = applicationContext.packageManager
+            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+        }.getOrDefault(packageName)
 
     /**
      * The guard only sees usage while it is running, but the limit covers the
@@ -287,8 +322,11 @@ class AppGuardService : AccessibilityService() {
         if (buckets.isEmpty()) return
 
         buckets.forEach { ledger.setAtLeast(it.packageName, it.foregroundSeconds) }
-        Log.i(TAG, "seeded from usage stats: " +
-            buckets.joinToString { "${it.packageName}=${it.foregroundSeconds}s" })
+        Log.i(
+            TAG,
+            "seeded from usage stats: " +
+                buckets.joinToString { "${it.packageName}=${it.foregroundSeconds}s" },
+        )
     }
 
     /**
@@ -315,8 +353,7 @@ class AppGuardService : AccessibilityService() {
         // com.android.settings must never be exempt: it is a HOME activity on
         // some images (FallbackHome), and exempting it would make the most useful
         // app to block unblockable.
-        fun acceptable(pkg: String?): String? =
-            pkg?.takeIf { it.isNotBlank() && it != "com.android.settings" }
+        fun acceptable(pkg: String?): String? = pkg?.takeIf { it.isNotBlank() && it != "com.android.settings" }
 
         acceptable(packageManager.resolveActivity(home, 0)?.activityInfo?.packageName)?.let {
             packages.add(it)
@@ -325,7 +362,8 @@ class AppGuardService : AccessibilityService() {
 
         if (!homeResolved) {
             runCatching {
-                packageManager.queryIntentActivities(home, 0)
+                packageManager
+                    .queryIntentActivities(home, 0)
                     .mapNotNull { acceptable(it.activityInfo?.packageName) }
                     .firstOrNull()
                     ?.let {
@@ -355,18 +393,25 @@ class AppGuardService : AccessibilityService() {
         if (elapsed >= 2 && "usage" in policy.requiredCategories()) {
             runCatching {
                 val now = System.currentTimeMillis()
-                val stamp = java.time.Instant.ofEpochMilli(now).toString()
+                val stamp =
+                    java.time.Instant
+                        .ofEpochMilli(now)
+                        .toString()
                 events.append(
                     com.jeffers.phonediary.data.DeviceEvent(
-                        eventId = java.util.UUID.randomUUID().toString(),
+                        eventId =
+                            java.util.UUID
+                                .randomUUID()
+                                .toString(),
                         eventType = "APP_FOREGROUND_ENDED",
                         observedAt = stamp,
                         recordedAt = stamp,
-                        payload = buildJsonObject {
-                            put("package_name", pkg)
-                            put("label", labelFor(pkg))
-                            put("duration_seconds", elapsed)
-                        },
+                        payload =
+                            buildJsonObject {
+                                put("package_name", pkg)
+                                put("label", labelFor(pkg))
+                                put("duration_seconds", elapsed)
+                            },
                     ),
                 )
             }
@@ -375,7 +420,10 @@ class AppGuardService : AccessibilityService() {
         enteredAtMillis = SystemClock.elapsedRealtime()
     }
 
-    private fun enforce(pkg: String, allowWhileShowing: Boolean) {
+    private fun enforce(
+        pkg: String,
+        allowWhileShowing: Boolean,
+    ) {
         seedFromPlatformStats()
         val rules = policy.rules()
 
@@ -414,16 +462,22 @@ class AppGuardService : AccessibilityService() {
         block(pkg, budget, used)
     }
 
-    private fun block(pkg: String, budgetSeconds: Int, usedSeconds: Int, paused: Boolean = false) {
+    private fun block(
+        pkg: String,
+        budgetSeconds: Int,
+        usedSeconds: Int,
+        paused: Boolean = false,
+    ) {
         Log.i(TAG, "blocking $pkg (used=${usedSeconds}s budget=${budgetSeconds}s)")
         recordLimitReached(pkg, budgetSeconds, usedSeconds, paused)
-        val intent = Intent(this, BlockActivity::class.java).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            putExtra(BlockActivity.EXTRA_PACKAGE, pkg)
-            putExtra(BlockActivity.EXTRA_BUDGET_SECONDS, budgetSeconds)
-            putExtra(BlockActivity.EXTRA_USED_SECONDS, usedSeconds)
-            putExtra(BlockActivity.EXTRA_PAUSED, paused)
-        }
+        val intent =
+            Intent(this, BlockActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                putExtra(BlockActivity.EXTRA_PACKAGE, pkg)
+                putExtra(BlockActivity.EXTRA_BUDGET_SECONDS, budgetSeconds)
+                putExtra(BlockActivity.EXTRA_USED_SECONDS, usedSeconds)
+                putExtra(BlockActivity.EXTRA_PAUSED, paused)
+            }
         startActivity(intent)
     }
 
@@ -435,15 +489,21 @@ class AppGuardService : AccessibilityService() {
      * Throttled per package: the guard sees the same app repeatedly while the block
      * screen is showing, and one entry per minute is a record, not a stream.
      */
-    private fun recordLimitReached(pkg: String, budgetSeconds: Int, usedSeconds: Int, paused: Boolean) {
+    private fun recordLimitReached(
+        pkg: String,
+        budgetSeconds: Int,
+        usedSeconds: Int,
+        paused: Boolean,
+    ) {
         val now = SystemClock.elapsedRealtime()
         val previous = lastLimitEventAt[pkg]
         if (previous != null && now - previous < LIMIT_EVENT_INTERVAL_MILLIS) return
         lastLimitEventAt[pkg] = now
 
-        val appLabel = runCatching {
-            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
-        }.getOrDefault(pkg)
+        val appLabel =
+            runCatching {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+            }.getOrDefault(pkg)
 
         runCatching {
             val stamp = Instant.now().toString()
@@ -453,14 +513,15 @@ class AppGuardService : AccessibilityService() {
                     eventType = "LIMIT_REACHED",
                     observedAt = stamp,
                     recordedAt = stamp,
-                    payload = buildJsonObject {
-                        put("package", pkg)
-                        // The parent reads an app name, not org.lineageos.jelly.
-                        put("label", appLabel)
-                        put("budget_seconds", budgetSeconds)
-                        put("used_seconds", usedSeconds)
-                        put("paused", paused)
-                    },
+                    payload =
+                        buildJsonObject {
+                            put("package", pkg)
+                            // The parent reads an app name, not org.lineageos.jelly.
+                            put("label", appLabel)
+                            put("budget_seconds", budgetSeconds)
+                            put("used_seconds", usedSeconds)
+                            put("paused", paused)
+                        },
                 ),
             )
         }.onFailure { Log.w(TAG, "could not record limit event for $pkg: ${it.message}") }
@@ -482,15 +543,17 @@ class AppGuardService : AccessibilityService() {
      */
     private fun registerScreenReceiver() {
         if (screenReceiverRegistered) return
-        val filter = android.content.IntentFilter().apply {
-            addAction(Intent.ACTION_SCREEN_ON)
-            addAction(Intent.ACTION_SCREEN_OFF)
-            addAction(Intent.ACTION_USER_PRESENT)
-        }
-        val result = runCatching {
-            registerReceiver(screenReceiver, filter)
-            screenReceiverRegistered = true
-        }
+        val filter =
+            android.content.IntentFilter().apply {
+                addAction(Intent.ACTION_SCREEN_ON)
+                addAction(Intent.ACTION_SCREEN_OFF)
+                addAction(Intent.ACTION_USER_PRESENT)
+            }
+        val result =
+            runCatching {
+                registerReceiver(screenReceiver, filter)
+                screenReceiverRegistered = true
+            }
         Log.i(TAG, "screen receiver registered=${result.isSuccess} ${result.exceptionOrNull() ?: ""}")
     }
 
@@ -500,8 +563,7 @@ class AppGuardService : AccessibilityService() {
 
         /** Brief enough to win a launch race, long enough not to spin. */
         private const val LIMIT_EVENT_INTERVAL_MILLIS = 60_000L
-private const val RELAUNCH_GUARD_MILLIS = 1_200L
-
+        private const val RELAUNCH_GUARD_MILLIS = 1_200L
 
         /** One screen capture per package per twenty seconds. */
     }

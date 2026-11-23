@@ -20,7 +20,6 @@ import java.security.Security
  * `BC` name with a provider that offers nothing.
  */
 class Ed25519ProviderTest {
-
     @Test
     fun `key generation works when the BC name is already taken by a provider without Ed25519`() {
         val original = Security.getProvider("BC")

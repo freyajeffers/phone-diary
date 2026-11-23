@@ -33,24 +33,28 @@ import java.time.Instant
  * against this device's own record before anything is written — so a doctored file, a
  * file from another phone, or an old copy someone edited is refused, not restored.
  */
-class BackupService(private val context: Context) {
+class BackupService(
+    private val context: Context,
+) {
+    private val json =
+        Json {
+            prettyPrint = true
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
 
-    private val json = Json {
-        prettyPrint = true
-        ignoreUnknownKeys = true
-        encodeDefaults = true
-    }
-
-    data class Result(val deviceRestored: Boolean, val prefFiles: Int, val prefEntries: Int, val extras: Int)
+    data class Result(
+        val deviceRestored: Boolean,
+        val prefFiles: Int,
+        val prefEntries: Int,
+        val extras: Int,
+    )
 
     /**
-     * Writes an encrypted backup and tells the server what it wrote.
+     * Writes the backup, registers it with the server, then **clears this phone**.
      *
      * Registration is what makes the file verifiable later: without it, "restore a
      * backup" would mean "restore whatever file is presented".
-     */
-    /**
-     * Writes the backup, registers it with the server, then **clears this phone**.
      *
      * The clearing is not optional. An export exists to move a device between builds,
      * and a phone that keeps recording after its diary was copied becomes a second,
@@ -59,13 +63,17 @@ class BackupService(private val context: Context) {
      *
      * @return what was written, so the caller can say so plainly.
      */
-    fun export(uri: Uri, api: PhoneDiaryApi): Result {
+    fun export(
+        uri: Uri,
+        api: PhoneDiaryApi,
+    ): Result {
         val enrollment = DeviceStore(context).load() ?: error("this phone is not paired yet")
         api.restoreSession(enrollment.toSession())
 
         val key = fetchBackupKey(api)
-        val out = context.contentResolver.openOutputStream(uri, "wt")
-            ?: error("could not open $uri for writing")
+        val out =
+            context.contentResolver.openOutputStream(uri, "wt")
+                ?: error("could not open $uri for writing")
 
         val result = out.use { exportTo(it, key, api) }
 
@@ -80,7 +88,11 @@ class BackupService(private val context: Context) {
     }
 
     /** Stream-based core, so the round trip is testable without a document picker. */
-    fun exportTo(out: OutputStream, key: ByteArray, api: PhoneDiaryApi? = null): Result {
+    fun exportTo(
+        out: OutputStream,
+        key: ByteArray,
+        api: PhoneDiaryApi? = null,
+    ): Result {
         val payload = buildPayload()
         val bytes = json.encodeToString(BackupPayload.serializer(), payload).toByteArray()
         val sealed = BackupCrypto.sealWithKey(bytes, key)
@@ -109,8 +121,7 @@ class BackupService(private val context: Context) {
      * Restores over whatever this install has. Preferences are cleared first: a merge
      * would leave this build's defaults mixed with the other build's state, which is
      * exactly the half-migrated device that is worse than a new one.
-     */
-    /**
+     *
      * @param clearExisting replace what is on this phone. The default, because the
      *        usual reason to restore is that this install has nothing worth keeping,
      *        and a merge of two devices' state is a device that is neither.
@@ -120,8 +131,9 @@ class BackupService(private val context: Context) {
         authorization: RestoreGate.Authorization,
         clearExisting: Boolean = true,
     ): Result {
-        val input = context.contentResolver.openInputStream(uri)
-            ?: error("could not open $uri for reading")
+        val input =
+            context.contentResolver.openInputStream(uri)
+                ?: error("could not open $uri for reading")
         return input.use { importFrom(it, authorization, clearExisting) }
     }
 
@@ -216,12 +228,18 @@ class BackupService(private val context: Context) {
      */
     private fun clearLocalState(): Int {
         val prefDir = File(context.applicationInfo.dataDir, "shared_prefs")
-        val names = prefDir.listFiles { file -> file.name.endsWith(".xml") }
-            ?.map { it.name.removeSuffix(".xml") }
-            .orEmpty()
+        val names =
+            prefDir
+                .listFiles { file -> file.name.endsWith(".xml") }
+                ?.map { it.name.removeSuffix(".xml") }
+                .orEmpty()
 
         names.forEach { name ->
-            context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().clear().commit()
+            context
+                .getSharedPreferences(name, Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .commit()
         }
 
         // Databases and files this build wrote, but the backup did not carry: an old
@@ -238,31 +256,33 @@ class BackupService(private val context: Context) {
     private fun buildPayload(): BackupPayload {
         val enrollment = DeviceStore(context).load()
 
-        val device = enrollment?.let { stored ->
-            // Unwrap so the key can be re-wrapped under the *next* install's Keystore
-            // key; the wrapped blob itself is useless on the other side.
-            val privateKey = runCatching {
-                if (stored.wrappedPrivateKey.isNotBlank()) {
-                    Base64.encodeToString(DeviceKeyVault.unwrap(stored.wrappedPrivateKey), Base64.NO_WRAP)
-                } else {
-                    stored.privateKeyPkcs8Base64
-                }
-            }.getOrNull()
+        val device =
+            enrollment?.let { stored ->
+                // Unwrap so the key can be re-wrapped under the *next* install's Keystore
+                // key; the wrapped blob itself is useless on the other side.
+                val privateKey =
+                    runCatching {
+                        if (stored.wrappedPrivateKey.isNotBlank()) {
+                            Base64.encodeToString(DeviceKeyVault.unwrap(stored.wrappedPrivateKey), Base64.NO_WRAP)
+                        } else {
+                            stored.privateKeyPkcs8Base64
+                        }
+                    }.getOrNull()
 
-            privateKey?.let {
-                BackupDevice(
-                    deviceId = stored.deviceId,
-                    familyId = stored.familyId,
-                    keyFingerprint = stored.keyFingerprint,
-                    publicKeyPem = stored.publicKeyPem,
-                    privateKeyPkcs8Base64 = it,
-                    accessToken = stored.accessToken,
-                    refreshToken = stored.refreshToken,
-                    expiresAtEpochSeconds = stored.expiresAtEpochSeconds,
-                    lastSyncAtEpochMillis = stored.lastSyncAtEpochMillis,
-                )
+                privateKey?.let {
+                    BackupDevice(
+                        deviceId = stored.deviceId,
+                        familyId = stored.familyId,
+                        keyFingerprint = stored.keyFingerprint,
+                        publicKeyPem = stored.publicKeyPem,
+                        privateKeyPkcs8Base64 = it,
+                        accessToken = stored.accessToken,
+                        refreshToken = stored.refreshToken,
+                        expiresAtEpochSeconds = stored.expiresAtEpochSeconds,
+                        lastSyncAtEpochMillis = stored.lastSyncAtEpochMillis,
+                    )
+                }
             }
-        }
 
         return BackupPayload(
             packageName = context.packageName,
@@ -277,26 +297,33 @@ class BackupService(private val context: Context) {
     /** Fetches (or lets the server create) this device's backup key. */
     private fun fetchBackupKey(api: PhoneDiaryApi): ByteArray {
         val response = api.rpc("rpc_backup_key_v1")
-        val encoded = response["key"]?.jsonPrimitive?.contentOrNull
-            ?: error("the server returned no backup key")
+        val encoded =
+            response["key"]?.jsonPrimitive?.contentOrNull
+                ?: error("the server returned no backup key")
         return Base64.decode(encoded, Base64.NO_WRAP)
     }
 
     private fun collectPrefs(): Map<String, Map<String, BackupPref>> {
         val dir = File(context.applicationInfo.dataDir, "shared_prefs")
-        val names = dir.listFiles { file -> file.name.endsWith(".xml") }
-            ?.map { it.name.removeSuffix(".xml") }
-            .orEmpty()
+        val names =
+            dir
+                .listFiles { file -> file.name.endsWith(".xml") }
+                ?.map { it.name.removeSuffix(".xml") }
+                .orEmpty()
 
-        return names.associateWith { name ->
-            context.getSharedPreferences(name, Context.MODE_PRIVATE).all
-                .mapNotNull { (key, value) -> BackupPref.of(value)?.let { key to it } }
-                .toMap()
-        }.filterValues { it.isNotEmpty() }
+        return names
+            .associateWith { name ->
+                context
+                    .getSharedPreferences(name, Context.MODE_PRIVATE)
+                    .all
+                    .mapNotNull { (key, value) -> BackupPref.of(value)?.let { key to it } }
+                    .toMap()
+            }.filterValues { it.isNotEmpty() }
     }
 
     private fun collectExtras(): Map<String, String> =
-        context.noBackupFilesDir.walkTopDown()
+        context.noBackupFilesDir
+            .walkTopDown()
             .filter { it.isFile && it.name != DEVICE_FILE }
             .filter { it.length() <= MAX_EXTRA_BYTES }
             .associate {
@@ -304,35 +331,40 @@ class BackupService(private val context: Context) {
                     Base64.encodeToString(it.readBytes(), Base64.NO_WRAP)
             }
 
-    private fun restoreDevice(device: BackupDevice): Boolean = runCatching {
-        val privateKey = Base64.decode(device.privateKeyPkcs8Base64, Base64.NO_WRAP)
-        val wrapped = DeviceKeyVault.wrap(privateKey)
+    private fun restoreDevice(device: BackupDevice): Boolean =
+        runCatching {
+            val privateKey = Base64.decode(device.privateKeyPkcs8Base64, Base64.NO_WRAP)
+            val wrapped = DeviceKeyVault.wrap(privateKey)
 
-        DeviceStore(context).save(
-            Enrollment(
-                deviceId = device.deviceId,
-                familyId = device.familyId,
-                keyFingerprint = device.keyFingerprint,
-                publicKeyPem = device.publicKeyPem,
-                wrappedPrivateKey = wrapped,
-                privateKeyPkcs8Base64 = null, // the wrapped form replaces the legacy field
-                accessToken = device.accessToken,
-                refreshToken = device.refreshToken,
-                expiresAtEpochSeconds = device.expiresAtEpochSeconds,
-                lastSyncAtEpochMillis = device.lastSyncAtEpochMillis,
-            ),
-        )
+            DeviceStore(context).save(
+                Enrollment(
+                    deviceId = device.deviceId,
+                    familyId = device.familyId,
+                    keyFingerprint = device.keyFingerprint,
+                    publicKeyPem = device.publicKeyPem,
+                    wrappedPrivateKey = wrapped,
+                    privateKeyPkcs8Base64 = null, // the wrapped form replaces the legacy field
+                    accessToken = device.accessToken,
+                    refreshToken = device.refreshToken,
+                    expiresAtEpochSeconds = device.expiresAtEpochSeconds,
+                    lastSyncAtEpochMillis = device.lastSyncAtEpochMillis,
+                ),
+            )
 
-        // Prove the round trip now rather than discovering it on the next sync.
-        DeviceKeyVault.unwrap(wrapped).contentEquals(privateKey)
-    }.getOrElse {
-        Log.e(TAG, "device identity could not be restored", it)
-        false
-    }
+            // Prove the round trip now rather than discovering it on the next sync.
+            DeviceKeyVault.unwrap(wrapped).contentEquals(privateKey)
+        }.getOrElse {
+            Log.e(TAG, "device identity could not be restored", it)
+            false
+        }
 
-    private fun appVersion(): String = runCatching {
-        context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty()
-    }.getOrDefault("unknown")
+    private fun appVersion(): String =
+        runCatching {
+            context.packageManager
+                .getPackageInfo(context.packageName, 0)
+                .versionName
+                .orEmpty()
+        }.getOrDefault("unknown")
 
     companion object {
         private const val TAG = "PD_BACKUP"
@@ -341,7 +373,9 @@ class BackupService(private val context: Context) {
 
         /** The same hash the server stores, so both sides name the file identically. */
         fun sha256Hex(bytes: ByteArray): String =
-            java.security.MessageDigest.getInstance("SHA-256").digest(bytes)
+            java.security.MessageDigest
+                .getInstance("SHA-256")
+                .digest(bytes)
                 .joinToString("") { "%02x".format(it) }
     }
 }
