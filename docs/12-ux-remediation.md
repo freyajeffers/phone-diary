@@ -1125,3 +1125,38 @@ limit silently stops enforcing until the capability report (or a person) notices
 §23.21's trap, met again — evidence that the check belongs at the start of any "the limit
 didn't work" investigation.
 
+
+## 23.11e Verification, 2026-11-23 evening: two runs, one question
+
+The enforcement proof (`tools/check-limit.sh`) was run twice, because the first run
+answered a different question than it asked.
+
+**Run 1 — 60 s budget for the browser: blocked, but not at 60 s.** The guard stopped the
+app at **3580 s**, and the harness failed on purpose:
+
+```
+FAIL  an earlier 'more time' grant raised the budget past the published limit
+      this run proved blocking works, not that 60s is honoured
+```
+
+That is correct product behaviour, not a defect. `BonusStore` is scoped to the calendar
+day, and two `time_requests` were approved today at 20:33 — a parent's yes is still in
+force until midnight. A harness that reported PASS here would have been claiming the
+limit was honoured while the phone was honouring an exception the parent granted.
+
+**Run 2 — 30 s budget for Calculator, on an app with no grant: exact.** Blocked after
+60 s of use against a 30 s budget, with `PD_GUARD: blocking com.android.calculator2
+(used=60s budget=30s)`, `BlockActivity` resumed, the block screen reading *"Time's up for
+Calculator · This app is not available today · A parent can change this in the family
+portal. Emergency calls always work."*, and `LIMIT_REACHED` reaching the diary on the next
+sync.
+
+To run that second test at all, the harness had to stop assuming `.MainActivity`: only the
+browser happens to use that name, which quietly meant the script could only ever test the
+one app that already carried a grant. It now asks the phone
+(`cmd package resolve-activity --brief`) for the launch activity, so the limit can be
+proved on any installed app.
+
+**Also reconfirmed:** the accessibility grant is cleared by a reinstall. The first run
+refused to publish at all — *"the guard's accessibility service is not enabled"* — rather
+than testing a limit that could not fire. That refusal is the useful behaviour.

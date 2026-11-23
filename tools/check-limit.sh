@@ -131,6 +131,15 @@ case "$A11Y" in
 esac
 say "accessibility service enabled"
 
+# The activity to launch, asked of the phone. Only the browser happens to use
+# `.MainActivity`, so a harness that assumes it can only ever test the browser —
+# which matters when the browser already carries a same-day grant from an earlier
+# "more time" test and another app would prove the published limit exactly.
+launch_activity() {
+  adb -s "$D" shell cmd package resolve-activity --brief "$1" 2>/dev/null |
+    tr -d '\r' | tail -1
+}
+
 PKG=${PKG:-org.lineageos.jelly}
 BUDGET=${BUDGET:-60}
 say "device ${DEV:0:8}… budget ${BUDGET}s for ${PKG}"
@@ -183,14 +192,14 @@ done
 pass "policy revision ${REV} adopted"
 
 say "spending more than the budget: browser in the foreground for $((BUDGET + 30))s"
-adb -s "$D" shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1 ||
+adb -s "$D" shell am start -n "$(launch_activity "$PKG")" >/dev/null 2>&1 ||
   adb -s "$D" shell monkey -p "$PKG" 1 >/dev/null 2>&1
 sleep $((BUDGET + 30))
 
 say "leaving and re-entering the browser — the guard evaluates on foreground"
 adb -s "$D" shell input keyevent KEYCODE_HOME >/dev/null 2>&1; sleep 3
 adb -s "$D" logcat -c 2>/dev/null
-adb -s "$D" shell am start -n "$PKG/.MainActivity" >/dev/null 2>&1
+adb -s "$D" shell am start -n "$(launch_activity "$PKG")" >/dev/null 2>&1
 
 BLOCKED=""
 for _ in $(seq 1 18); do
