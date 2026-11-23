@@ -1,0 +1,138 @@
+# Adversarial UX test — 0.2.0
+
+**Date:** 2026-11-23 · **Target:** parent portal (`:8090`) and child app (Waydroid
+device) · **Method:** persona roleplay, then a pragmatism filter.
+
+> The deployed host sits behind Cloudflare Access, so the running instance was tested
+> locally. Everything below is behaviour, not styling preference.
+
+## The persona
+
+**"Doreen Winslow", 61.** Mother of a 12-year-old. Uses Facebook and WhatsApp; her
+current parental-control system is talking to her daughter and looking at the phone in
+her hand. Her sister told her an app "keeps an eye on it". +2.00 drugstore glasses,
+flustered by consent screens, abandons anything she cannot understand in a few minutes.
+
+**Her one job:** *"Is she home, and how long has she been on that TikTok thing — then
+make it stop eating the evening."*
+
+---
+
+## 1. Doreen's review (in her own words)
+
+**Overall: Would I keep using it? No — I couldn't even get it started. And I'm not
+stupid, I've set up a printer.**
+
+**THE GOOD (grudging):**
+- It tells you straight away what it looks at. I liked that it says it can't listen to
+  her or read her passwords. That's the part I was worried about.
+- The email sign-in worked. No password to forget — good, because I'd have written it
+  on a sticky note.
+- It found her phone's apps by itself. I didn't have to type any of those
+  `com-dot-something` things.
+
+**THE BAD:**
+- I signed in and it said **"No family yet. Create one from the app, or accept an
+  invite, then reload this page."** What app? There's no button. No box to type
+  anything. "Reload this page" — I'm not a computer person, I don't know what that
+  means. I sat there for five minutes and closed it.
+- My daughter's phone says **"Pairing code from the parent."** I *am* the parent. Where
+  do I get a code? The other screen said do it in the app. The app says do it from the
+  parent. It's going in a circle.
+- I typed a code wrong and it said **"NOT_FOUND"**. That's not a sentence. Tell me
+  "that code has expired, ask for a new one," not a computer word.
+- **20 hours 7 minutes** on a phone I set up a minute ago. Twenty *hours*. It's
+  quarter past one in the afternoon. That's not a mistake I can forgive — if the
+  numbers are wrong on the first day, why would I trust them on a Friday night?
+- I found the page with the minutes and clicked Publish, and **nothing happened**. It
+  just said "revision: 1" at the top. Did it work? Is she limited now? Do I wait?
+- The phone said it was "already set up" *while* asking me for a code. Which is it?
+
+**THE UGLY (would make me uninstall):**
+- The app **closed itself** every time I opened it. Black, then the home screen. I'd
+  tell my sister it's broken and ask for my money back — and it's free, that's how
+  annoyed I'd be.
+- Even after it finally opened and I entered a code, it stayed on the same "set up
+  your phone" screen. Nothing said "done." So I'd do it again. And again. Now there
+  are two phones in my list and one is called "Android phone", which tells me nothing.
+
+**SPECIFIC COMPLAINTS:**
+1. **Portal, first page:** "Create one from the app, or accept an invite, then reload."
+   — There is no button, no field, nothing to click. Expected: a way to start.
+2. **Child app, pairing:** "Pairing code from the parent" — no hint where a parent
+   finds it. Expected: a sentence or a link telling me where to look.
+3. **Child app, wrong code:** "NOT_FOUND". Expected: plain English and what to do next.
+4. **Child app, after correct code:** screen unchanged, no "you're done". Expected:
+   confirmation I can trust, and a name for the phone.
+5. **Portal, device list:** "20h 7m today" for a phone paired minutes ago. Expected: a
+   number that is true, or none until there is something to measure.
+6. **Portal, policy page:** "Current revision: 1", "com.jeffers.notimindlite",
+   "Re-read usage every (seconds)". Expected: "Saved. Her limit starts now."
+7. **Portal, policy page:** the app I wanted to limit wasn't in the list and nothing
+   told me what to do about it.
+
+**VERDICT:** *"It's like a recipe that starts at step three and the ingredients are
+all in Latin. I wanted to keep an eye on my daughter, not get a computer diploma."*
+
+---
+
+## 2. Pragmatism filter (out of character)
+
+| # | Complaint | Class | Why |
+|---|-----------|-------|-----|
+| 1 | No way to create a family or get a pairing code anywhere | **RED** | A competent 35-year-old is equally stuck. `rpc_create_pairing_code_v1` is called only by a test and the seed script; there is no route for it. The product cannot be started by any user. |
+| 2 | Setup screen crashed on launch | **RED** | `ClassCastException` on every launch once a policy had synced. Fixed in `14741c0`. |
+| 3 | Pairing succeeds silently; screen never changes, even after relaunch | **RED** | Server row created (`Android phone`, active) while the phone still shows setup. A parent repeats it, producing duplicate devices — observed, not theorised. |
+| 4 | Invalid code shows `NOT_FOUND` | **RED** | Raw backend code surfaced to a user. Any user reads it as broken. |
+| 5 | "20h 7m today" on a freshly paired phone | **RED** | Usage is seeded wholesale from platform counters with no "since pairing" framing. It reads as a false claim on day one, which destroys trust in every later number. |
+| 6 | Publishing a limit gives no confirmation | **RED** | Only a revision number changes. A parent cannot tell whether the rule is live — the single most important moment in the product. |
+| 7 | Cold-start dead end copy | **RED** | Same as #1; the copy is the symptom. |
+| 8 | Device page opens with SDK, ABI, density, hardware | YELLOW | Real users skip past it; it costs a screen of attention before the thing they came for. |
+| 9 | Policy page mixes limits with capture intervals | YELLOW | A parent can change `usage_reseed_seconds` while intending to change a time limit. Harmless values, wrong audience. |
+| 10 | Contradictions: "never synced · last check-in 2 minutes ago"; "already set up" beside a code field | YELLOW | Confusing but not blocking. |
+| 11 | Manual `com.example.app` rows under the tick list | YELLOW | Two ways to do one thing, one of them unusable by the audience. |
+| 12 | "Start over / Type RESET" sits unguarded among ordinary controls | YELLOW | Destructive and irreversible; it deserves distance and a warning, not adjacency. |
+| 13 | CSP blocks inline styles (4 violations on every page) | **RED** | Styles are silently dropped; the layout happens to survive today because the CSS file carries the important parts. Every new `style="…"` is dead on arrival, and nobody would notice until a screen breaks. |
+| 14 | "I don't know what a passkey is" | WHITE | Two other methods work and she ignored it. The jargon is only a YELLOW when it is the *only* option. |
+| 15 | Wants it to work like the phone in her hand | WHITE | Resistance to the medium, not a product defect. |
+| 16 | "Where do I get this code?" help; name the phone at enrollment; search in the app list | GREEN | Small additions that convert the worst moments into a guided first run. |
+
+---
+
+## 3. Tickets
+
+Ready to file as GitHub issues (labels: `ux-review`). Not filed — that would put ten
+public issues on the repo without asking.
+
+| # | Title | Class | Ticket |
+|---|-------|-------|--------|
+| 1 | A parent cannot create a family or obtain a pairing code | RED | Add a "start a family" flow reachable from the no-family page, and a "add a child's phone" action that issues a code (`rpc_create_pairing_code_v1`) and shows it with a copy button and expiry. Until then the product has no entry point. |
+| 2 | Enrollment succeeds without telling the phone | RED | After a successful pair, persist enrollment and replace the setup screen with a confirmation naming the family; add a `PD_ENROLLED` log line. Regression test: pairing twice must not create two devices. |
+| 3 | Invalid pairing code surfaces `NOT_FOUND` | RED | Map `PT404`/`NOT_FOUND` to "That code has expired or was already used — ask for a new one." Persona: *"Tell me what to do, not what the server called it."* |
+| 4 | "Today" includes time before the app existed | RED | Label usage as measured since pairing for the first day, or hide the figure until there is a full local day. Persona: *"Twenty hours, on a phone I set up a minute ago."* |
+| 5 | Publishing a policy gives no confirmation | RED | On success show "Saved — her limit starts the next time the phone checks in," and the device page should show the same sentence near the limits. Persona: *"Did it work? Do I wait?"* |
+| 6 | CSP blocks every inline `style=` attribute | RED | Move the remaining inline styles into `portal.css` (or add a nonce/hash). Persona-invisible today; silent breakage every time someone adds one. |
+| 7 | Device page leads with SDK/ABI/density | YELLOW | Open with "where she is / what she used today", and collapse the hardware table behind "Phone details". |
+| 8 | Policy page mixes a parent's limits with capture engineering | YELLOW | Keep "Apps and minutes" + "Publish" on the policy page; move intervals and collection requirements to an "Advanced" page. |
+| 9 | Contradictory state labels | YELLOW | "never synced · last check-in 2 minutes ago" and "already set up" beside a code field must not both be true. Fix the underlying state, then the copy. |
+| 10 | Add "where do I get this code?", name the phone, and search the app list | GREEN | Three small additions that turn the worst steps into a first run: help text beside the code field, a nickname prompt after pairing, and a filter for a 40-app list. |
+
+---
+
+## 4. Evidence
+
+| Screenshot | Shows |
+|---|---|
+| `01-sign-in.png` | Three sign-in methods, no password; "passkey"/"phished" unexplained |
+| `02-no-family-dead-end.png` | The dead end: no control, "reload this page" |
+| `03-phone-setup-screen.png` | Disclosure wall + consent tick + code field + advanced build/export section |
+| `04-invalid-code-NOT_FOUND.png` | Raw `NOT_FOUND` after a typed code |
+| `05-policy-page.png` | Limits, packages, four interval knobs, revision number |
+
+## 5. What the test cost the product
+
+The persona's core task — *see what happened, then stop an app eating the evening* —
+takes 5 clicks after sign-in, and **could not be completed as designed**: the app she
+wanted to limit was not in the list, and nothing told her what to do about that. Two of
+the six RED findings are on the path to her first limit, and one of them (`20h 7m`)
+would make her distrust the product even if everything else worked.
