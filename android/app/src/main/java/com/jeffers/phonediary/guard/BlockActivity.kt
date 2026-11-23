@@ -16,6 +16,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -50,14 +51,28 @@ class BlockActivity : ComponentActivity() {
     // composable that renders it.
     private var askState by mutableStateOf<String?>(null)
 
+    // The numbers are state, not locals, because this activity is reused: a second block
+    // arrives through onNewIntent. Holding them in onCreate used to leave the screen
+    // quoting the first block's figures forever — the guard logged "used=2641s" while the
+    // child read "you have used 1 minute", which is the one kind of inaccuracy this screen
+    // cannot afford.
+    private var blockedPackage by mutableStateOf("")
+    private var budgetSeconds by mutableIntStateOf(0)
+    private var usedSeconds by mutableIntStateOf(0)
+    private var pausedNow by mutableStateOf(false)
+
+    private fun readBlock(intent: Intent) {
+        intent.getStringExtra(EXTRA_PACKAGE)?.let { blockedPackage = it }
+        budgetSeconds = intent.getIntExtra(EXTRA_BUDGET_SECONDS, budgetSeconds)
+        usedSeconds = intent.getIntExtra(EXTRA_USED_SECONDS, usedSeconds)
+        pausedNow = intent.getBooleanExtra(EXTRA_PAUSED, pausedNow)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val packageName = intent.getStringExtra(EXTRA_PACKAGE) ?: ""
-        val budget = intent.getIntExtra(EXTRA_BUDGET_SECONDS, 0)
-        val used = intent.getIntExtra(EXTRA_USED_SECONDS, 0)
-        val paused = intent.getBooleanExtra(EXTRA_PAUSED, false)
-        val appLabel = labelFor(packageName)
+        readBlock(intent)
+        val packageName = blockedPackage
         val enrolled = DeviceStore(this).load() != null
 
         // The child's side of the bargain: the screen says to ask a parent, so it
@@ -77,7 +92,7 @@ class BlockActivity : ComponentActivity() {
                     }
                 askState =
                     result.fold(
-                        onSuccess = { "Asked. A parent will see it on their phone." },
+                        onSuccess = { "Asked. A parent will see it on the family page." },
                         onFailure = { error ->
                             val message = error.message ?: "Could not send the request."
                             if (message.contains("CONFLICT_STATE") || message.contains("already")) {
@@ -94,14 +109,14 @@ class BlockActivity : ComponentActivity() {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     BlockScreen(
-                        appLabel = appLabel,
-                        budgetMinutes = budget / 60,
-                        usedMinutes = wholeMinutes(used),
-                        paused = paused,
+                        appLabel = labelFor(blockedPackage),
+                        budgetMinutes = budgetSeconds / 60,
+                        usedMinutes = wholeMinutes(usedSeconds),
+                        paused = pausedNow,
                         // Asking for more time is the wrong question during a
                         // pause: a parent has already decided, so the screen
                         // offers no button that cannot help.
-                        canAsk = enrolled && !paused,
+                        canAsk = enrolled && !pausedNow,
                         askState = askState,
                         onAsk = {
                             if (askState == null) {
@@ -125,6 +140,7 @@ class BlockActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        readBlock(intent)
         askState = null
     }
 

@@ -4,6 +4,7 @@ import android.util.Log
 import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
+import com.jeffers.phonediary.guard.UsageLedger
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -49,6 +50,9 @@ object CommandApplier {
         val commands = api.fetchCommands()
         if (commands.isEmpty()) return Outcome.Nothing
 
+        // One ledger for the batch: a grant's floor is measured against usage at the
+        // moment the parent said yes.
+        val usage = UsageLedger(context)
         var applied = 0
         var lastError: String? = null
         var refreshPolicy = false
@@ -79,7 +83,11 @@ object CommandApplier {
                         continue
                     }
 
-                    bonuses.addGrant(packageName, minutes)
+                    bonuses.addGrant(
+                        packageName = packageName,
+                        minutes = minutes,
+                        usedSeconds = usage.secondsToday(packageName),
+                    )
                     api.ackCommand(id, "applied", null)
                     applied++
                 }

@@ -551,6 +551,8 @@ and a visible block screen rather than a silent one.
   "Pair this phone again" and says what is forgotten.
 - The "ask for more time" button stayed disabled after one use (`singleInstance`
   reused the activity).
+- The ask confirmation said a parent would see it "on their phone"; parents read the
+  family page.
 - Blocking exempted `com.android.settings` (its `FallbackHome` declares a HOME filter)
   while leaving the real launcher blockable, so a pause stranded the user.
 - Pause scope `all` silently degraded to `managed` because package visibility hid the
@@ -619,6 +621,14 @@ and a visible block screen rather than a silent one.
   report hours in `com.android.chrome` while never listing Chrome; the limits page now
   includes apps with recorded usage under "not in the phone's app list", because a limit
   that cannot be set is not a control.
+- **A granted request is worth the minutes it promises.** Asking for fifteen more minutes
+  and having a parent approve it used to leave the child blocked: the grant was added to
+  the daily limit, and a child asks precisely when the day is already over. A grant now
+  also records a floor measured from the moment the parent said yes, so "fifteen more
+  minutes" means fifteen minutes *from now*.
+- **The block screen quotes today, not the first block.** It is one reused activity, so a
+  second block shows new figures instead of the ones from the first launch — a child who
+  had used 44 minutes no longer reads "you have used 1 minute".
 - **Starting a family twice is not a second family.** `rpc_create_family_v1` is now
   idempotent per caller (advisory lock, `created: false` on a repeat), so the new
   one-click form cannot produce two households.

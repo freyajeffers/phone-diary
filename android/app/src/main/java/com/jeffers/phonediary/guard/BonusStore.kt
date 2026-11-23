@@ -24,15 +24,34 @@ class BonusStore(
         packageName: String,
     ) = "$date|$packageName"
 
+    /** Same day scope, separate namespace: a floor is seconds of usage, not minutes granted. */
+    private fun floorKey(
+        date: String,
+        packageName: String,
+    ) = "$date|floor|$packageName"
+
+    /**
+     * Records a parent's yes.
+     *
+     * [usedSeconds] is usage today at the moment of the grant. It is stored as a floor so
+     * the grant is worth its full minutes even when the child asks from the block screen
+     * with the day already spent — see [Allowance] for why adding to the limit alone is
+     * the wrong arithmetic.
+     */
     fun addGrant(
         packageName: String,
         minutes: Int,
+        usedSeconds: Int = 0,
         zone: ZoneId = ZoneId.systemDefault(),
     ) {
         if (minutes <= 0) return
         val date = LocalDate.now(zone).toString()
-        val k = key(date, packageName)
-        prefs.edit().putInt(k, bonusToday(packageName, zone) + minutes).apply()
+        val floor = maxOf(floorToday(packageName, zone), Allowance.floorForGrant(usedSeconds, minutes))
+        prefs
+            .edit()
+            .putInt(key(date, packageName), bonusToday(packageName, zone) + minutes)
+            .putInt(floorKey(date, packageName), floor)
+            .apply()
         pruneOlderThan(date)
     }
 
@@ -40,6 +59,12 @@ class BonusStore(
         packageName: String,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Int = prefs.getInt(key(LocalDate.now(zone).toString(), packageName), 0)
+
+    /** Usage this app must reach before today's grants are spent. */
+    fun floorToday(
+        packageName: String,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Int = prefs.getInt(floorKey(LocalDate.now(zone).toString(), packageName), 0)
 
     private fun pruneOlderThan(date: String) {
         val stale = prefs.all.keys.filter { it.substringBefore('|') != date }

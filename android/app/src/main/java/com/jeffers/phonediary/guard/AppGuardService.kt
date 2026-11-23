@@ -445,8 +445,15 @@ class AppGuardService : AccessibilityService() {
 
         val limit = rules[pkg] ?: return
 
-        // A parent's yes adds to today's allowance; it does not subtract usage.
-        val budget = limit + bonuses.bonusToday(pkg) * 60
+        // A parent's yes adds to today's allowance and raises a floor measured from the
+        // moment of the grant, so "fifteen more minutes" is worth fifteen more minutes even
+        // when the request came from the block screen with the day already spent.
+        val budget =
+            Allowance.effectiveBudgetSeconds(
+                limitSeconds = limit,
+                bonusMinutes = bonuses.bonusToday(pkg),
+                floorSeconds = bonuses.floorToday(pkg),
+            )
         val used = ledger.secondsToday(pkg)
         if (used < budget) return
 

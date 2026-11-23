@@ -1064,3 +1064,50 @@ walk that was outstanding has now been done on the Waydroid device at `0.3.0`:
 One harness note: `adb shell input text` escapes a space as `%s`, not `%20`; an earlier
 attempt wrote the literal `s%20` into the name, which is a test artefact, not a product
 fault.
+
+## 23.23 A yes that changed nothing, and a screen quoting the wrong day
+
+The child's "ask for more time" path had only ever been tested by inserting a request row
+with SQL and approving it in the portal. Pressing the actual button on the handset found
+two defects that no amount of page-level testing reaches.
+
+**Defect 1 — the grant was inert precisely when it mattered.** The block screen sent
+"Ask for 15 more minutes", the parent approved, the phone applied the command — and the
+next launch of the app was blocked again. The guard's arithmetic was
+`budget = limit + bonusMinutes * 60`: fifteen minutes added to a day already forty minutes
+over leaves `used < budget` false, so the screen returned immediately. A child can only
+press that button when they have been blocked, which is to say when they are over, so the
+feature could not work in its own use case.
+
+    PD_GUARD: blocking org.lineageos.jelly (used=2641s budget=960s)   ← before the fix
+
+A granted request is a promise of *N minutes from now*, not a top-up to an allowance
+already spent. `Allowance` holds both halves of the arithmetic as pure functions, and
+`BonusStore` records a floor — usage at the moment of the grant plus the granted minutes —
+so the effective budget is `max(limit + bonus, floor)`. A child inside their allowance
+still simply gets the extra minutes on top; a child over it gets the minutes they were
+promised. Four unit cases pin the distinction, including the one that failed on the phone.
+
+**Verified on the same handset, same policy, same usage:** blocked before the change
+(`used=2642s budget=960s`), and after approving a fresh request the browser opened with no
+block. That before/after is the proof, because the flat bonus still computes 960s.
+
+**Defect 2 — the block screen quoted the first block's numbers forever.** `BlockActivity`
+is `singleInstance` with `CLEAR_TOP`, so a second block arrives through `onNewIntent`,
+which reset the ask button and nothing else: the figures were `onCreate` locals. The guard
+logged `used=2641s` while the child read *"you have used 1 minute"* — the numbers of the
+very first block, re-delivered from the original intent. On a screen whose entire purpose
+is telling a child the truth about their own time, that is the worst possible place for a
+stale value. The numbers are now activity state, refreshed on every new intent, and
+`BlockNumbersRefreshTest` launches the real activity, delivers a second block, and requires
+the sentence to change from "1 minute" to "44 minutes" — waiting for it naturally would
+mean spending a second allowance in real time.
+
+**Copy, third time in this document:** the ask confirmation said *"A parent will see it on
+their phone."* Parents use the portal; the sentence now says the family page.
+
+**Reconfirmed while testing:** reinstalling the app clears the accessibility grant, so every
+limit silently stops enforcing until the capability report (or a person) notices. This is
+§23.21's trap, met again — evidence that the check belongs at the start of any "the limit
+didn't work" investigation.
+
