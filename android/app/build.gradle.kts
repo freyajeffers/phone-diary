@@ -16,8 +16,8 @@ android {
         targetSdk = 36
         // §20.5: YYYYMMDDNN, strictly increasing, never reused. A rollback is a
         // higher versionCode built from an older tag, never a lower one.
-        versionCode = 2026112303
-        versionName = "0.2.1"
+        versionCode = 2026112304
+        versionName = "0.3.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Supplied at build time, never committed:

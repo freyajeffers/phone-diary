@@ -12,6 +12,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.3.0] — 2026-11-23
+
+A feature release. `versionCode` 2026112304.
+
+The reviews kept returning to the same test: does the product tell a parent something
+true, and does it tell them what to do next? Entry, enrollment, and the numbers were
+fixed across 0.2.x. What was still missing were the two questions the whole thing exists
+to answer — *is she home?* — and the child's side of the promise, a phone that can show
+its owner what it recorded.
+
 ### Added
 
 - **"Is she home?"** Each phone's card now says whether it is at home, how far away it
@@ -24,6 +34,28 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   coordinates — because the diary already holds those and a second copy on the child's
   own phone would be the opposite of a transparency feature. Kept for 14 days or 300
   entries, written from the single funnel every capture path already uses.
+
+### Fixed
+
+- **A sleeping phone no longer reports where it was hours ago as where it is now.**
+  Android replays its last position after a sleep, and the stale-fix rule was applied to
+  the cached path only — so a 3.8-hour-old position could arrive stamped with the current
+  time and read as the child's location. The rule now covers both paths, and a sample
+  carries its own age: the page says "measured 3h 54m before it was read" rather than
+  implying it just happened.
+- **"No location yet" no longer reads as "location is off".** With location required and
+  no position received, the device page said location is only collected when the policy
+  requires it — the one reading that is both wrong and unfixable by waiting. It now says
+  location is on and nothing has arrived yet, which is a different state from the parent
+  never having enabled it.
+- **The consent checkbox and the pairing field can be read aloud.** A screen reader saw
+  an unnamed checkable view and an unnamed edit field, because each drew its label as a
+  sibling text. On the screen whose entire purpose is informed consent, the control that
+  had to be understood was the one that could not be described.
+- **A session from another installation signs you out instead of breaking the page.**
+  Cookies ignore ports, so a browser signed in to a local portal could send that session
+  to the deployed one, where every query failed and the page blamed itself. The cookie is
+  now scoped to the backend it belongs to.
 
 ## [0.2.1] — 2026-11-23
 
