@@ -109,35 +109,56 @@ Raw event history cannot live on the server at this size. The server keeps **der
 |---|---|---|
 | `device_events` | **72 hours AND ≤ 2,000 rows per device**, whichever is smaller | diagnostic window only, not history |
 | `usage_buckets` | 90 days | small, one row per package per day |
-| `daily_summaries` | 400 days | one row per device per day |
+| `event_embeddings` | one vector per retained event — **the dominant cost, see below** | 768 dimensions plus an HNSW index |
 | `audit_log` | 2 years | tiny; never deleted |
 | `alerts` | 180 days | |
 | Media | 24 hours unless exported | |
 
-Storage sizing — **measured**, not estimated. A PostgreSQL 17.11 instance was loaded with this exact schema and per-device payload, then measured with `pg_total_relation_size`:
+`daily_summaries` used to appear in this table with 400 rows per device. No migration has
+ever created it: the capacity harness loaded a table the product does not have, and the
+ceiling published here counted it.
 
-| Devices loaded | Total database | Bytes per device |
+Storage sizing — **measured**, not estimated, on `pgvector/pgvector:pg17` with the schema
+dumped from the running stack. `tools/capacity/run.sh` regenerates that dump on every run,
+because the previous numbers drifted from the schema they claimed to describe:
+
+| Devices loaded | Total tables | Bytes per device |
 |---:|---:|---:|
-| 100 | 301,053,619 B (287 MB) | 3,010,536 |
-| 200 | 593,180,339 B (566 MB) | 2,965,902 |
+| 100 | 1,825 MB | 19,134,710 |
 
-Growth is linear: the marginal cost from 100 → 200 devices is 2,921,267 B per device. Per-table split at 100 devices:
+Per-table split at 100 devices:
 
-| Table | Size | Share |
-|---|---:|---:|
-| `usage_buckets` (3,600/device) | 121.5 MB | 40% |
-| `device_events` (2,000/device) | 114.2 MB | 38% |
-| `daily_summaries` (400/device) | 45.0 MB | 15% |
-| `audit_log` (200/device) | 8.9 MB | 3% |
-| `policy_revisions` (20/device) | 2.4 MB | <1% |
+| Table | Size | Share | Bytes per row |
+|---|---:|---:|---:|
+| `event_embeddings` (2,000/device) | 1,545 MB | 84.6% | 8,098 |
+| `device_events` (2,000/device) | 151 MB | 8.3% | 790 |
+| `usage_buckets` (3,600/device) | 116 MB | 6.4% | 338 |
+| `audit_log` (200/device) | 8.7 MB | 0.5% | 446 |
+| `policy_revisions` (20/device) | 2.35 MB | 0.1% | 1,204 |
 
-Resulting ceiling on a 500 MB database: **≈168 devices** (176 if 500 MiB), with the 70% alarm firing at **≈118 devices**. That replaces the earlier "100–150" estimate, which was conservative by roughly 10%.
+Resulting ceiling on a 500 MB database: **≈27 devices**, with the 70% alarm at **≈19**.
 
-Levers, quantified from the same measurement:
+That replaces ≈168 devices, which was wrong by a factor of six. Three causes, all
+omissions rather than arithmetic: a table that never existed was counted;
+`event_embeddings` did not exist when the first measurement was taken; and
+`device_events` gained `search_text`, a stored `tsvector` and two GIN indexes, nearly
+doubling its cost per row. Semantic search — added after that measurement — is 85% of the
+database on its own.
 
-- `usage_buckets` costs ~337 B per row; cutting retention from 90 to 30 days removes ~0.81 MB per device, raising the ceiling to ~230 devices.
-- `daily_summaries` at 400 days costs 0.45 MB per device; 180 days saves ~0.24 MB, worth ~18 more devices.
-- Both together roughly double capacity at the cost of history depth, not correctness.
+In practice 27 devices is 9–27 households, which still satisfies the promise that one
+family can run this on the free tier indefinitely. It does not support a small user base,
+and the old figure implied it did.
+
+Levers, projected from the measured per-row costs — **re-run `tools/capacity/run.sh` before
+quoting any of them**, since the numbers that were wrong before came from estimates:
+
+- **The HNSW index is roughly 5 KB of each 8.1 KB embedding row.** Search is always scoped
+  to one family (a few thousand rows), where an exact scan takes milliseconds. Dropping the
+  index projects to ~9 MB per device, **≈56 devices**.
+- **Capping embeddings at 500 per device** keeps the most recent fifth of the searchable
+  window: **≈66 devices**.
+- **`halfvec`** halves the vector and its index (2 bytes per dimension): **≈43 devices**
+  alone, **≈89** combined with the cap.
 
 The device, not the server, is the system of record for event history. That is consistent with the product's local-first stance and it means a parent export must come from the device for anything older than 72 hours.
 
@@ -266,7 +287,7 @@ Consequences:
 | 13 | AGP 9.5.2 + Gradle 9.9.2 + Kotlin 2.4.21 + JDK 17 builds `compileSdk 37.2` | this repo's own `:app:assembleDebug` and unit tests | **verified directly** |
 | 14 | `com.jeffers.phonediary` is unused | grep across projects; F-Droid metadata holds only notimindlite and pantrycraft | verified |
 | 15 | Internal cross-references resolve | scripted §-scan over all docs: 76 references, 0 dangling | verified |
-| 16 | Device ceiling on a 500 MB database | PostgreSQL 17.11 loaded with the §13.2 schema at 100 and 200 devices; `pg_total_relation_size` measured | **measured**: 2.97 MB/device → ~168 devices; alarm at ~118 |
+| 16 | Device ceiling on a 500 MB database | PostgreSQL 17 loaded with the shipping schema, 100 devices, `pg_total_relation_size` per table (`tools/capacity/run.sh`) | **measured**: 19.1 MB/device → ~27 devices; alarm at ~19. The earlier 2.97 MB/device figure counted a table that never existed and predated semantic search (§19.4) |
 | 17 | Attestation verification is implementable on the host | prototype against an OpenSSL chain carrying the Android attestation OID: trusted root accepted, rogue root rejected, extension walked | **prototyped** (synthetic chain; real KeyDescription pending) |
 | 18 | Migrations 0001–0004 apply and the grant floor holds on the hosted project | applied to `raqtetzymzzqskhukgzp`; grant/RLS queries and a cross-family isolation test run against it | **verified on Supabase** (see `supabase/README.md`) |
 | 19 | Supabase grants API roles full rights on new `postgres`-owned tables | `pg_default_acl` inspection of the hosted project | **confirmed**; closed by `20261122001514_default_privileges.sql`, probe table now shows `NONE` |
@@ -303,7 +324,7 @@ Also verified and repaired during this pass: the backend split had dropped the `
 | Key Attestation: real Android KeyDescription decode | chain verification and extension walking prototyped; Android ASN.1 fields unverified on hardware | Phase 0 spike on the connected SM-F741U; decode failure degrades to `security_level='unknown'`, not refusal |
 | `targetSdk 37` migration | deferred | ship on 36, migrate after a full device pass |
 | `pg_net` beta for email and keepalive | accepted risk | keepalive is also driven from the host `ops` timer; email failure degrades to in-app alerts |
-| Device ceiling | measured at ~168 per 500 MB with the alarm at ~118 | re-measure after any schema or retention change; levers in §19.4 |
+| Device ceiling | measured at ~27 per 500 MB (19.1 MB/device) with the alarm at ~19; semantic search is 85% of it | re-measure after any schema, index or retention change with `tools/capacity/run.sh`; levers in §19.4 |
 | Play Integrity unavailable | accepted consequence | attestation rests on Key Attestation; §18.10 limits re-stated |
 
 ### 21.4 Exit criteria to begin implementation

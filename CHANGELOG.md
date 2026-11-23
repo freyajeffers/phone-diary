@@ -24,6 +24,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   tests now pin that wording, including that a phone which has never reported is not
   accused of anything.
 
+### Changed
+
+- **The capacity ceiling is ~27 devices, not ~168 — the old figure counted a table that
+  never existed.** Re-measuring against the schema that ships moved it by a factor of six.
+  Three omissions: `daily_summaries` (400 rows per device in the published model) has no
+  migration; `event_embeddings` did not exist at the first measurement; and
+  `device_events` gained `search_text`, a stored `tsvector` and two GIN indexes. At 100
+  devices the database is 1,825 MB, and **semantic search is 85% of it** — 1,545 MB of
+  768-dimension vectors plus their HNSW index. §19.4 now carries the measured table, and
+  `tools/capacity/run.sh` regenerates the schema on every run so the numbers cannot drift
+  from it again. 27 devices is 9–27 households: still "one family, free, forever", no
+  longer a small user base.
+
 ### Added
 
 - **Sessions you can end.** Signing out used to delete only the browser's copy of the
@@ -384,7 +397,9 @@ it contained everything below.
   `PD_ALLOW_NO_COLLECTION=1`. Location is still opt-in: pass `PD_BODY_FILE` with
   `"required": ["usage","location"]`.
 - Key Attestation is a prototype against a synthetic chain.
-- Capacity (~168 devices on the free tier) is extrapolated from a 100-device load.
+- Capacity: **~27 devices** on the free tier's 500 MB, measured against the shipping schema
+  (§19.4). The previously published ~168 counted a table that never existed and predated
+  semantic search, which is 85% of the database.
 - **Google sign-in is verified end to end, with two test users.** The flow was walked
   in a browser against the hosted project: chooser → consent → callback → a session the
   portal can render. The third address, `bonifacefreya@gmail.com`, cannot be added — the

@@ -185,26 +185,29 @@ Measured on PostgreSQL 17.11 with the §13.2 schema and §19.4 retention (100 an
 
 | Dimension | Value | Basis |
 |---|---|---|
-| Database ceiling | **~168 devices at 500 MB**; alarm at ~118 | measured |
+| Database ceiling | **~27 devices at 500 MB**; alarm at ~19 | measured (§19.4) |
 | Devices per family | 1–4 | product assumption |
 | Buffered events per device | 2,000 rows / 72 h | retention decision |
 | Usage buckets per device | 40 packages × 90 days = 3,600 rows | measurement input |
-| Daily summaries per device | 400 rows | retention decision |
+| Embeddings per device | 2,000 vectors (768-dim) + HNSW | measurement input |
 | Ingest sustained | 50 events/s | batch insert on a single Postgres |
 | Report query | ≤ 300 ms p95 over 30 days | precomputed summaries only |
-| Publish burst | 168 devices in 60 s | fan-out queue with backpressure |
+| Publish burst | 27 devices in 60 s | fan-out queue with backpressure |
 
 Sensitivity, computed from the per-table split rather than guessed:
 
 | Tracked packages per device | Usage-bucket cost | Total per device | Devices at 500 MB |
 |---:|---:|---:|---:|
-| 20 | 0.61 MB | 2.31 MB | ~216 |
-| 40 (measured) | 1.21 MB | 2.97 MB | ~168 |
-| 80 | 2.43 MB | 4.19 MB | ~119 |
-| 200 | 6.08 MB | 7.78 MB | ~64 |
+| 20 | 0.61 MB | 18.5 MB | ~27 |
+| 40 (measured) | 1.22 MB | 19.1 MB | ~26 |
+| 80 | 2.43 MB | 20.3 MB | ~24 |
+| 200 | 6.08 MB | 24.0 MB | ~20 |
 
-`usage_buckets` is 40% of storage and scales directly with packages × days, so it is the dominant capacity input. The app should cap the tracked-package list and the plan should treat the 90-day window as configurable, not fixed.
+`usage_buckets` is only 6% of storage; the per-event **embedding** is 85%, and it does not
+scale with packages at all. Capping embeddings or dropping the HNSW index moves the ceiling
+far more than the tracked-package count does — the opposite of what this table was written to
+show, which is the correction in §19.4.
 
-Partition `device_events` by month only if a paid plan ever makes raw history large; at 2,000 rows per device and ~168 devices the table stays well under a million rows and partitioning would be premature.
+Partition `device_events` by month only if a paid plan ever makes raw history large; at 2,000 rows per device even a hundred devices stays near 200k rows, and partitioning would be premature.
 
-**Free-tier budget.** The free tier is the production target (§19.4): no raw event history on the server, a 72-hour/2,000-row buffer, and derived state only. ~168 devices at 500 MB is the ceiling; beyond that the options are a paid plan or a second project, and neither is in scope.
+**Free-tier budget.** The free tier is the production target (§19.4): no raw event history on the server, a 72-hour/2,000-row buffer, and derived state only. **~27 devices at 500 MB** is the measured ceiling — enough for a household, not for a user base. Beyond it the options are a paid plan, a second project, or one of the embedding levers in §19.4; none of them is decided here.

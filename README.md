@@ -61,7 +61,7 @@ Planning is closed out in §21. No decision blocks implementation.
 |---|---|
 | Licence, package identity, toolchain | decided (§21.1) |
 | Verification of 17 technical claims | complete; 2 by measurement/prototype (§21.2) |
-| Device ceiling on 500 MB | **measured** at ~168 devices (§19.4, `tools/capacity`) |
+| Device ceiling on 500 MB | **measured** at ~27 devices (§19.4, `tools/capacity`); semantic search is 85% of it |
 | Attestation verification | **prototyped** on the host; real device chain in Phase 0 (§19.3, `tools/attest`) |
 | COPPA/CCPA legal review | external dependency; blocks public release, not development (§21.3) |
 | UsageStats gaps, Accessibility blocking, real KeyDescription | Phase 0 spikes (§21.4) |
