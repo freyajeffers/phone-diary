@@ -350,7 +350,7 @@ const rejectionReason = {
 };
 
 const policyLabel = {
-  none: ["never synced", "warn"],
+  none: ["no limits yet", "warn"],
   active: ["policy active", "active"],
   stale: ["policy stale", "stale"],
   rejected: ["policy rejected", "bad"],
@@ -365,13 +365,39 @@ export function overviewPage({
   const cards = devices
     .map((d) => {
       const [label, tone] = policyLabel[d.policy_state] ?? ["unknown", ""];
-      const used = usage[d.id] ?? 0;
+      const u = usage[d.id] ?? { seconds: 0, basis: "today" };
+      const seconds = Number(u.seconds ?? 0);
+
+      // The number always arrives with the window it came from. "20h 7m today" on a
+      // phone paired a minute ago was two defensible columns and one false sentence.
+      // If the reported time is longer than the phone has existed here, the figure
+      // includes use from before the app was installed — that is what the platform's
+      // counters return, and saying so is the only honest reading of it.
+      const ageSeconds = Number.isFinite(Date.parse(u.paired_at))
+        ? (Date.now() - Date.parse(u.paired_at)) / 1000
+        : null;
+      const includesBeforeSetUp = ageSeconds !== null && seconds > ageSeconds + 120;
+
+      const usageLine = u.basis === "since_pairing"
+        ? (seconds === 0
+            ? `Nothing reported yet — set up ${escapeHtml(relativeTime(u.paired_at))}`
+            : includesBeforeSetUp
+              ? `${escapeHtml(duration(seconds))} reported — this phone was set up ${escapeHtml(relativeTime(u.paired_at))}, so some of that is use from before set-up`
+              : `${escapeHtml(duration(seconds))} since this phone was set up ${escapeHtml(relativeTime(u.paired_at))}`)
+        : (seconds > 0
+            ? `Today: ${escapeHtml(duration(seconds))}`
+            : "No usage reported today");
+
+      // Never both "never synced" and "checked in 2 minutes ago": one column, one line.
+      const checkIn = d.last_seen_at
+        ? `Last check-in: <time datetime="${escapeHtml(d.last_seen_at)}">${escapeHtml(relativeTime(d.last_seen_at))}</time>`
+        : "This phone has not checked in yet";
+
       return `<article class="card">
   <h3><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a></h3>
   <p class="meta">${escapeHtml(d.model ?? "Android device")} · <span class="pill ${tone}">${label}</span></p>
-  <p class="meta">Last check-in: <time datetime="${escapeHtml(d.last_seen_at ?? "")}">${escapeHtml(relativeTime(d.last_seen_at))}</time>
-  ${d.last_seen_at ? `<span title="${escapeHtml(absoluteTime(d.last_seen_at))}">·</span>` : ""}</p>
-  <p class="meta">Today: ${used > 0 ? escapeHtml(duration(used)) : "no usage reported"}</p>
+  <p class="meta">${checkIn}</p>
+  <p class="meta">${usageLine}</p>
   ${d.policy_state === "rejected" ? `<p class="meta"><span class="pill bad">limits not in force</span> this phone refused the last policy</p>` : ""}
 </article>`;
     })

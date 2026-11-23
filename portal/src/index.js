@@ -41,6 +41,7 @@ import {
   listDevices,
   listFamilies,
   recentCommands,
+  deviceUsage,
   usageForDate,
   usageTotalsByDate,
 } from "./lib/queries.js";
@@ -664,13 +665,13 @@ app.get("/f/:familyId", async (c) => {
   const csrf = ensureCsrf(c);
 
   const devices = await listDevices(client, family.id);
-  const today = todayInLocalZone();
 
-  /** @type {Record<string, number>} */
+  // One RPC per device, each carrying its own basis. Summing buckets here would let the
+  // page print a figure it cannot justify — the defect this replaced.
+  /** @type {Record<string, any>} */
   const usage = {};
   for (const device of devices) {
-    const rows = await usageForDate(client, device.id, today);
-    usage[device.id] = rows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
+    usage[device.id] = await deviceUsage(client, device.id);
   }
 
   return html(

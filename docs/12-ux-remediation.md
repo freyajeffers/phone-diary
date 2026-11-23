@@ -158,6 +158,14 @@ so no backend string can reach a screen unmapped.
 
 Closes: review #5, #10; tightens #8.
 
+**Status: implemented.** `rpc_device_usage_v1` returns the figure with `basis`
+(`since_pairing` / `today`), `window_start`, `local_day`, and the device zone; the card
+renders the sentence and never the bare number. When the reported time exceeds the
+phone's age the page now says so — "2h 15m reported — this phone was set up 2 minutes
+ago, so some of that is use from before set-up" — instead of implying the phone measured
+it. The contradictory labels are gone: check-in comes from `last_seen_at` only, and the
+policy label that read "never synced" beside a fresh check-in is now "no limits yet".
+
 **Backend**
 
 - Pairing time is `devices.created_at` (the row is created at pairing); no new column
@@ -345,6 +353,16 @@ which erases a diary that may not have been exported. The paired screen now offe
 Idempotency is keyed on `devices.install_id` (partial unique per family, nullable so an
 older client still pairs). A second enrollment for the same installation adopts the row,
 re-binds it to the new account, and returns `reused: true`.
+
+## 23.15 Operating note found in Phase 3 (not a UX defect)
+
+The portal on this host is also run by a **systemd user unit**
+(`phone-diary-portal.service`) from `EnvironmentFile=~/.config/phone-diary/hosted.env`,
+with `Restart=always`. It reclaims port 8090 within three seconds of any dev instance
+exiting, so a local run against `:8090` intermittently served the *hosted* project and
+produced "email link is invalid or has expired" — the local token verified against a
+remote stack. Local verification now runs on `:8091` (`PORT=8091 ./run.sh`), and
+`run.sh` explains the collision instead of silently losing the port.
 
 ## 23.14 What Phase 1 changed (record)
 

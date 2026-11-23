@@ -75,6 +75,23 @@ grep -q "Freya phone" <<<"$BODY" && pass "device card renders the nickname" || b
 grep -q "policy active" <<<"$BODY" && pass "policy state rendered" || bad "policy state missing"
 grep -q "2h 15m" <<<"$BODY" && pass "today's usage summed (2h 15m)" || bad "usage total missing"
 
+# The figure must carry its basis. The seeded device is created moments before this
+# runs, so it cannot say "Today" — that was the "20h 7m today" defect.
+DEVICE_AGE=$("${PSQL[@]}" "select (now() - created_at) < interval '24 hours' from public.devices where id='$DEVICE'" | tr -d ' ')
+if [ "$DEVICE_AGE" = "t" ]; then
+  grep -q "set up" <<<"$BODY" && pass "a fresh phone's usage says since set-up" || bad "usage has no basis"
+  grep -qE "(^|>)Today:" <<<"$BODY" && bad "a phone under a day old still claims Today" || pass "no false 'Today' on a fresh phone"
+else
+  grep -qE "Today:|since this phone was set up" <<<"$BODY" && pass "usage carries a basis" || bad "usage has no basis"
+fi
+# If more time is reported than the phone has existed, the page must say so rather
+# than quietly presenting pre-install use as its own.
+AGE_SEC=$("${PSQL[@]}" "select extract(epoch from now() - created_at)::int from public.devices where id='$DEVICE'" | tr -d ' ')
+USED_SEC=$("${PSQL[@]}" "select coalesce(sum(foreground_seconds),0) from public.usage_buckets where device_id='$DEVICE'" | tr -d ' ')
+if [ "$USED_SEC" -gt $((AGE_SEC + 120)) ]; then
+  grep -q "before set-up" <<<"$BODY" && pass "pre-install usage is disclosed" || bad "reported time exceeds the phone's age without saying so"
+fi
+
 echo "== device detail =="
 # Read the expected values first: a development database accumulates state, and
 # an assertion should describe the change, not a once-true constant.

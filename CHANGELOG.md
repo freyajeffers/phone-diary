@@ -22,6 +22,10 @@ it contained everything below.
 - **Search across the diary** — prefix matching, filters (`in:`, `type:`, `channel:`,
   `has:text`, negation, `today`/`yesterday`/`last week`), trigram fuzzy matching, and
   semantic/hybrid ranking from local embeddings.
+- **Usage figures say what they measure.** "Today" now means the local day, and a phone
+  set up less than a day ago reports "since this phone was set up" instead — with an
+  explicit note when the reported time is longer than the phone has existed, which is
+  what the platform's counters return on the first day.
 - **A first run that exists.** A parent can now start a family or join one from the
   portal, get a pairing code for the child's phone, and send an invite link to the other
   parent. Before this the portal told a new account to "create one from the app" — the

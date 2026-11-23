@@ -75,6 +75,16 @@ export async function latestRevision(client, deviceId) {
 }
 
 /** @param {any} client @param {string} deviceId @param {string} date */
+/**
+ * Usage with the basis it was measured on ("since pairing" or "today"). The number is
+ * never shown bare: on the first day there is no honest "today".
+ */
+export async function deviceUsage(client, deviceId) {
+  const { data, error } = await client.rpc("rpc_device_usage_v1", { p_device: deviceId });
+  if (error) throw new Error(error.message);
+  return data ?? { seconds: 0, basis: "today" };
+}
+
 export async function usageForDate(client, deviceId, date) {
   const { data, error } = await client
     .from("usage_buckets")
