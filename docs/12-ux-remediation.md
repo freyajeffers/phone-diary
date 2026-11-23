@@ -606,6 +606,40 @@ Chrome and reading the row, its inputs, and the highlight in the live page.
 page from a variable that only existed in the GET handler — a `ReferenceError` waiting for
 the first failed publish. Both call sites now fetch it.
 
+## 23.11d After the plan closed: the hour, and the toggle
+
+Two more findings came out of re-running enforcement, and both are the same defect the
+review opened with — a promise made without a way to keep it, and nary a word when it is
+broken.
+
+**The diary stopped an hour after pairing.** Supabase access tokens last an hour. Pairing
+stored a refresh token and nothing ever used it, so every device call turned 401; the
+worker classified that as "re-authentication required", which is the honest sentence for
+a revoked device and the wrong one for an expired token. The phone still looked paired and
+the portal still said "policy active". Found by asking the enforcement harness why the
+phone had not adopted a revision and reading Kong's access log: every request 401. The
+client now refreshes on a 401, retries once, and writes the new token back. Proven against
+the failure, not a fresh pairing: the stuck device went from `last_seen 16:17` (revision 5
+unadopted, queue stalled) to `last_seen 16:33`, revision adopted, `accepted 4 of 4 events`.
+
+**Nobody had been told the toggle existed.** The portal had gained "These limits are not
+being enforced", but the *phone* — the screen the parent sets up — still claimed "This
+phone is set up" with the accessibility service off, where a published budget does
+literally nothing. The paired screen now carries the same fact ("Limits cannot stop apps
+yet"), one sentence of why, and a button that opens the setting; it clears itself on
+resume. Verified both ways on the device: card present with the service off, absent with
+it on.
+
+**And the harness had been testing with the guard off.** With the service disabled, "no
+block screen after 90 s" was the harness describing its own gap — and the next assertion
+("the block screen explains itself") accepted any text, so it read Google's homepage and
+passed. One broken precondition, a failure and a pass from the same screen. The service is
+now a checked precondition (exit 4, with the adb command in the message) and the block
+screen must contain its own sentence. Re-run with the precondition met: revision 7 adopted,
+`PD_GUARD: blocking org.lineageos.jelly (used=2549s budget=60s)`, `BlockActivity` resumed,
+the screen reading "The limit for today was 1 minute, and you have used 42 minutes", and
+`LIMIT_REACHED` 2 → 4 — `LIMIT ENFORCEMENT: PASS`.
+
 ## 23.12 Dependencies and order
 
 ```
