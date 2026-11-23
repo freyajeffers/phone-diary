@@ -10,6 +10,30 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- `tools/switch-build-type.sh` — move a device between debug and release without
+  losing the diary. Debug can be signed with the release key so the two are
+  interchangeable in place; on a key mismatch the script refuses and changes nothing,
+  and it takes a `run-as` backup before any uninstall.
+- `deploy/fdroid-watcher.py` — the publish watcher, vendored so its fixes live in git
+  rather than only on the host.
+- Release-engineering notes on build-type migration and the watcher.
+
+### Fixed
+
+- Moving a device from debug to release hit `INSTALL_FAILED_UPDATE_INCOMPATIBLE` with
+  no explanation and no way to keep the diary.
+- The watcher logged **every event on a non-APK file** as `INOTIFY-ERR`, burying real
+  failures under thousands of ordinary events — the same shape of blindness as the
+  stderr pipe in 0.1.1, one layer up.
+- The watcher published **debug** builds into the repo. Same `applicationId`,
+  different signature, so anyone who installed one could never receive an update.
+- Excluding `node_modules` and `.git` from the watch tree dropped the watcher from
+  1.5 GB resident to ~60 MB.
+
 ## [0.1.1] — 2026-11-23
 
 Republished through the F-Droid pipeline after repairing the repository watcher.
