@@ -59,6 +59,21 @@ if [ -n "$MODEL_SQL" ] && [ -n "$DEV_MODEL" ] && ! same_model "$DEV_MODEL" "$MOD
   say "refusing to publish a budget for one phone and test another (ALLOW_MODEL_MISMATCH=1 overrides)"
   [ "${ALLOW_MODEL_MISMATCH:-0}" = "1" ] || exit 1
 fi
+# The guard is an accessibility service, and it is off by default on a fresh image. With
+# it off, "no block screen" is not a product failure — the product was never running — and
+# the run would report the wrong verdict for the wrong reason.
+A11Y=$(adb -s "$D" shell settings get secure enabled_accessibility_services 2>/dev/null | tr -d '\r')
+case "$A11Y" in
+  *com.jeffers.phonediary*) : ;;
+  *)
+    say "the guard's accessibility service is not enabled: $A11Y"
+    say "enable it with:"
+    say "  adb -s $D shell settings put secure enabled_accessibility_services com.jeffers.phonediary/com.jeffers.phonediary.guard.AppGuardService"
+    say "  adb -s $D shell settings put secure accessibility_enabled 1"
+    exit 4 ;;
+esac
+say "accessibility service enabled"
+
 PKG=${PKG:-org.lineageos.jelly}
 BUDGET=${BUDGET:-60}
 say "device ${DEV:0:8}… budget ${BUDGET}s for ${PKG}"
@@ -129,15 +144,19 @@ adb -s "$D" logcat -d 2>/dev/null | grep -E "PD_GUARD" | tail -3
 
 echo "--- what the child sees ---"
 adb -s "$D" shell uiautomator dump /sdcard/limit.xml >/dev/null 2>&1
+# Any text at all is not evidence: an earlier version of this check read the browser's
+# own homepage and called it a block screen, so a run with the guard switched off passed
+# its second assertion while failing the first. Assert the block screen's own words.
 if adb -s "$D" shell cat /sdcard/limit.xml 2>/dev/null | python3 -c "
 import sys, re
-texts = [t for t in re.findall(r'text=\"([^\"]+)\"', sys.stdin.read()) if t.strip()]
+xml = sys.stdin.read()
+texts = [t for t in re.findall(r'text=\"([^\"]+)\"', xml) if t.strip()]
 print('  ' + ' / '.join(texts[:4]))
-sys.exit(0 if texts else 1)
+sys.exit(0 if any('Time' in t and 'up' in t for t in texts) else 1)
 "; then
   pass "the block screen explains itself"
 else
-  bad "the block screen is blank"
+  bad "the block screen is not on the phone's screen"
 fi
 adb -s "$D" exec-out screencap -p > /tmp/limit-screen.png 2>/dev/null
 
