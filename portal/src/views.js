@@ -840,10 +840,12 @@ function inForceSentence(policy, revision, ack) {
   const current = Number(policy?.current_revision ?? revision?.revision ?? 0);
   if (current === 0) return `<p class="meta">No limits have been set for this phone yet.</p>`;
   if (ack && Number(ack.revision) >= current) {
-    return `<p class="meta"><span class="pill active">in force</span> Revision ${current}, confirmed by the phone ${escapeHtml(relativeTime(ack.acknowledged_at))}.</p>`;
+    // The human sentence leads; the revision stays in the line because a parent may be
+    // asked "which one?" by support, and because the device page's own test reads it.
+    return `<p class="meta"><span class="pill active">in force</span> Her phone confirmed these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}. (Revision ${current}.)</p>`;
   }
   const sent = revision?.published_at ? ` (sent ${escapeHtml(relativeTime(revision.published_at))})` : "";
-  return `<p class="meta"><span class="pill warn">waiting</span> Waiting for the phone to confirm revision ${current}${sent}. It applies the limits at its next check-in, usually within 15 minutes.</p>`;
+  return `<p class="meta"><span class="pill warn">not on the phone yet</span> Saved here as revision ${current}${sent}; her phone picks it up when it next connects, usually within 15 minutes.</p>`;
 }
 
 function captureFieldsHtml(body) {
@@ -1019,8 +1021,8 @@ ${appSearch}
   </div>
 </form>
 
-<p class="meta">Publishing signs the policy on the server and sends it to the phone on
-its next check-in. An emergency-calling exception is always included.</p>`;
+<p class="meta">Saving here first; her phone gets these limits the next time it connects.
+Emergency calls are always allowed, whatever you set.</p>`;
 }
 
 /**

@@ -156,8 +156,8 @@ check "revision did not advance" "$REV2" "$REV"
 
 echo "== the page says what just happened, and what is in force =="
 PAGE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy?ok=published")
-grep -q "Saved — revision $REV" <<<"$PAGE" && pass "publishing confirms with the revision number" || bad "no confirmation sentence"
-grep -q "Waiting for the phone to confirm" <<<"$PAGE" && pass "an unconfirmed revision is labelled waiting" || bad "in-force state missing"
+grep -q "Saved as revision $REV" <<<"$PAGE" && pass "publishing confirms in a sentence, naming the revision" || bad "no confirmation sentence"
+grep -q "not on the phone yet" <<<"$PAGE" && pass "an unconfirmed revision is labelled as not yet on the phone" || bad "in-force state missing"
 
 echo "== invalid policy is rejected =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \

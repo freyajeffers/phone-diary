@@ -519,6 +519,27 @@ Also found, in the harness rather than the product: the usage assertion summed *
 checked only ever shows today. As seed rows accumulated the comparison drifted and the
 check failed intermittently, for a page that was correct. It is scoped to today now.
 
+## 23.19 Configuration defect found while re-running the review
+
+The systemd user unit `phone-diary-portal.service` carries **two** `PORT=` lines
+(`8090`, then `8091`) and loads `~/.config/phone-diary/hosted.env`, whose `SUPABASE_URL`
+is the hosted project. Running it therefore serves a *local* port against *remote* auth:
+pages render, `/health` answers 200, and only sign-in fails — with "Email link is invalid
+or has expired", because a token minted by the local stack is verified elsewhere. That is
+the same trap `run.sh` was fixed against, in systemd form, and it cost time twice in one
+session.
+
+Recommended fix, deliberately not applied here because it changes a running service:
+
+- one `PORT` for the unit, taken from its `EnvironmentFile` rather than duplicated;
+- **either** the unit is the hosted deployment (remote URL, remote port) **or** it is the
+  local one (`PORTAL_SUPABASE_URL` unset), never a mixture;
+- local portals for testing started with `portal/run.sh` only, which now refuses an
+  inherited `SUPABASE_URL`.
+
+Until that is settled, a `:8090` listener and a `:8091` service can both be alive, and
+which one a test hits decides whether auth works.
+
 ## 23.14 What Phase 1 changed (record)
 
 | Decision | What shipped |

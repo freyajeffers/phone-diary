@@ -1256,7 +1256,7 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
   const published = policy?.current_revision ?? revision?.revision ?? 0;
   const flash =
     ok === "published" && published > 0
-      ? `Saved — revision ${published}. The limit starts the next time this phone checks in, usually within 15 minutes.`
+      ? `Saved as revision ${published}. The limit starts when her phone next connects — usually within 15 minutes.`
       : ok === "unchanged"
         ? "Nothing changed, so no new revision was published."
         : "";

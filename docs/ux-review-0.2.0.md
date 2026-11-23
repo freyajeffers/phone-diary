@@ -213,3 +213,38 @@ For the next tester, two environment facts that cost time here:
 - WorkManager refuses an out-of-schedule force (`Delaying execution … because it is being
   executed before schedule`), so policy acknowledgement cannot be hurried: the job runs on
   its own 15-minute window unless the app is reinstalled or the job is re-enqueued.
+
+---
+
+## 6. Re-run, 2026-11-23 (after remediation)
+
+Same persona, same job, fresh account, against the local portal. Pages 1–4 of the
+original findings were the ones that made her stop, so those are the ones re-walked.
+
+| Original RED | Now |
+|---|---|
+| No way to create a family or get a pairing code | **Gone.** Signing in with a brand-new account lands on `/start`, which asks the question directly: *"Start a new family"* or *"Join a family that already exists"*. Creating one lands on the family with *"Your family is set up. The next step is your child's phone."* and a **Get a pairing code** button. The code appears as `Q4YK-KW6A` with *"Type it on your child's phone … It works once and expires in 15 minutes."* |
+| Setup screen crashed on launch | **Gone** (fixed before the review; the re-run app opened to its paired state, family name and last sync on screen). |
+| Pairing succeeds silently | **Gone.** The phone's screen after pairing reads *"This phone is set up · Recording to Jeffers Household · Last synced 6 minutes ago"*, and survives a relaunch. |
+| `NOT_FOUND` shown to a parent | **Gone.** Pasting a bad invite answers *"That invite was not recognised. Check you pasted all of it, and ask for a new link if it still fails."* |
+| "20h 7m today" on a phone set up a minute ago | **Gone.** A phone set up 20 minutes ago reads *"1h 12m reported — this phone was set up 20 minutes ago, so some of that is use from before set-up."* The number is not hidden and not undercounted; it is qualified. |
+| Publishing a limit says nothing | **Gone.** Publishing a 45-minute TikTok limit shows *"Saved as revision 1. The limit starts when her phone next connects — usually within 15 minutes"* and, above it, *"not on the phone yet — saved here as revision 1 (sent 3 minutes ago)"*. The stored policy carries `2700` seconds. |
+| Cold-start dead end | **Gone** — that page cannot be reached; `/` redirects to `/start`. |
+
+Also confirmed on the re-run: zero inline `style=` attributes in the rendered device
+pages, and the limits page now holds apps, minutes, and publish, with capture intervals
+behind **Advanced settings**.
+
+**Residual YELLOWs found during the re-run, both addressed here:**
+
+- The publish confirmation and the unacknowledged banner used different words for the
+  same state ("Saved — revision 1" beside "Waiting for the phone to confirm"). Both now
+  say *saved here* / *not on the phone yet*, so they cannot read as a contradiction.
+  The revision number stays — support asks "which one?" — but it no longer leads.
+- The policy page's caption explained signing ("Publishing signs the policy on the
+  server") to a parent. It now says what happens to her daughter's phone.
+
+**Not re-tested here:** the phone was not re-paired, because re-pairing clears the
+device's local store and this host cannot take a verified backup of it first. The
+"since set-up" basis was verified with a fresh device row instead, which exercises the
+same rendering path.
