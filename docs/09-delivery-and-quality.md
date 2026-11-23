@@ -561,6 +561,19 @@ Every pull request runs:
 
 Nightly or scheduled jobs run device tests, restore drills, retention/deletion tests, dependency refresh checks, and backup verification.
 
+#### Device gates that need a phone
+
+Some claims cannot be tested without a handset, so they are run against the paired
+device before a release rather than in CI:
+
+| Command | Proves |
+|---|---|
+| `tools/check-limit.sh` | A published budget actually blocks: the guard is resumed as `BlockActivity`, the block screen says something a child can act on, and `LIMIT_REACHED` reaches the diary on the next sync. It discovers the live device id, baselines the event count, and polls rather than sleeping. |
+| `tools/check-ux.sh` | The portal gates (pgTAP, units, e2e, first run, home check) against a portal built from the current commit on a local database. |
+
+Neither belongs in CI: one needs an emulator that can host an accessibility service, the
+other needs a local Supabase stack, and both create real rows.
+
 #### Build artifacts
 
 For each release retain:

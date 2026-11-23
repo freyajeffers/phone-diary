@@ -237,6 +237,10 @@ it contained everything below.
 
 - `tools/switch-build-type.sh` moves a device between debug and release without
   losing the diary; on a signing-key mismatch it refuses and changes nothing.
+- `tools/check-limit.sh` proves a limit actually stops an app on the phone: the
+  guard's block screen is on top, it says something a child can act on, and the block
+  reaches the diary on the next sync. Its first version slept eight seconds and read the
+  database absolutely, so it reported a working limit as broken.
 - The F-Droid watcher was fixed twice: it logged every ordinary file event as an
   error (burying real failures), it published debug builds that nobody could then
   update, and it watched `node_modules`/`.git` for 1.5 GB of memory. It is now
