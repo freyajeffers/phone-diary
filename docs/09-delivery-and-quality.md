@@ -571,8 +571,27 @@ device before a release rather than in CI:
 | `tools/check-limit.sh` | A published budget actually blocks: the guard is resumed as `BlockActivity`, the block screen says something a child can act on, and `LIMIT_REACHED` reaches the diary on the next sync. It discovers the live device id, baselines the event count, and polls rather than sleeping. It drives whatever serial `D` (or `ANDROID_SERIAL`) names and resolves the device row **by that phone's model**, then refuses to run if the row it found belongs to a different handset — "the newest active row" is the wrong phone as soon as a second one has ever been paired. |
 | `tools/check-ux.sh` | The portal gates (pgTAP, units, e2e, first run, home check) against a portal built from the current commit on a local database. |
 
-Neither belongs in CI: one needs an emulator that can host an accessibility service, the
-other needs a local Supabase stack, and both create real rows.
+Neither belongs in CI: one needs an emulator that can host an accessibility service, and
+both create real rows against whatever database the process is pointed at.
+
+#### What CI actually runs (`.github/workflows/ci.yml`)
+
+Two jobs, both from a clean checkout with no secrets:
+
+| Job | Steps | Why it can run there |
+|---|---|---|
+| Portal and database | `supabase start`, `supabase test db`, portal units, `portal/test/first-run.sh` | The stack is started inside the runner and thrown away with it, so "creates real rows" costs nothing — the objection above was about a shared database, not about the tests. |
+| Android | `:app:ktlintCheck`, `:app:detekt`, `:app:lintDebug`, `:app:testDebugUnitTest`, `:app:assembleDebug` | JDK 17 and the SDK ship with the image; `platforms;android-37.2` and `build-tools;37.0.0` are fetched from Google's index. |
+
+Deliberately **not** in CI, with the reason rather than an omission:
+
+- `portal/test/e2e.sh` and `home.sh` need the `sign-policy` Edge Function, whose signing
+  key lives out of band in `supabase/functions/.env.local`. A CI job inventing a key would
+  be testing a different product than the one shipped.
+- `tools/check-limit.sh` needs a handset that can host an accessibility service.
+- The remaining items in the aspirational list above (OpenAPI compatibility, secret scan,
+  dependency audit, reproducibility check) are **not implemented**; this table is what
+  runs today, and the list above is what should.
 
 #### Build artifacts
 

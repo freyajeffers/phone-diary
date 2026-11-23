@@ -1,0 +1,105 @@
+name: CI
+
+# The gates that exist locally, run where they cannot be skipped. Deliberately not the
+# whole of tools/check-ux.sh: the portal e2e needs the sign-policy Edge Function, whose
+# signing key lives out of band (supabase/functions/.env.local, mode 600), and a CI job
+# that invents a key would be testing a different product. Everything here is runnable
+# from a clean checkout with no secrets.
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  portal:
+    name: Portal and database
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: portal/package-lock.json
+
+      # The CLI through npm rather than an action: one fewer pin to audit, and the npm
+      # package is what the Makefile and the docs already assume.
+      - name: Install the Supabase CLI
+        run: npm install --global supabase@latest
+
+      - name: Start the local stack
+        run: supabase start
+
+      # The data guarantees behind every sentence the portal shows: consent enforcement,
+      # RLS, the usage basis, revocation, the pairing rules.
+      - name: pgTAP
+        run: supabase test db
+
+      - name: Portal dependencies
+        working-directory: portal
+        run: npm ci
+
+      # The small renderers whose output is a claim ("24h 60m" was real).
+      - name: Portal units
+        working-directory: portal
+        run: node --test test/*.test.mjs
+
+      # The path a parent who has never used the product walks: sign in, choose, create
+      # or join, get a pairing code. Needs no signing key.
+      - name: First run
+        run: |
+          ( cd portal && PORT=8091 PORTAL_PUBLIC_URL=http://127.0.0.1:8091 ./run.sh >/tmp/portal.log 2>&1 & )
+          for _ in $(seq 1 60); do
+            sleep 1
+            curl -sf http://127.0.0.1:8091/health >/dev/null && break
+          done
+          BASE=http://127.0.0.1:8091 bash portal/test/first-run.sh
+
+      - name: Portal log on failure
+        if: failure()
+        run: tail -40 /tmp/portal.log 2>/dev/null || true
+
+  android:
+    name: Android
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # compileSdk 37.2 is newer than the image's preinstall, so it is fetched from the
+      # same index a developer machine uses. No third-party action: the runner already
+      # ships cmdline-tools.
+      - name: Install the SDK platform
+        run: |
+          SDKMANAGER="$(dirname "$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")")/sdkmanager"
+          yes | "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" >/dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Mirrors the local release gate: formatting, static analysis, Android lint, unit
+      # tests, and a debug build. The signing properties default to the emulator host and
+      # an empty key, which is what a build without a configured backend should have.
+      - name: Quality gates
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon --console=plain \
+            :app:ktlintCheck :app:detekt :app:lintDebug \
+            :app:testDebugUnitTest :app:assembleDebug
+
+      - name: Test report
+        if: failure()
+        working-directory: android
+        run: |
+          find app/build/reports -name '*.html' -o -name '*.xml' 2>/dev/null | head -20 || true
+          find app/build/test-results -name '*.xml' 2>/dev/null | head -5 | xargs -r head -40 || true
