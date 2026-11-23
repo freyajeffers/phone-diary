@@ -616,6 +616,19 @@ dropped a normalisation once (§23.17).
 Covered by `38_limit_event.sql` (5 assertions: vocabulary, ingest, refusal at the
 boundary, timeline inclusion, app label).
 
+**Verified on the phone, 23 Nov, end to end.** Pairing after a `db reset` showed the
+recovery screen ("This phone needs setting up again … Nothing is being recorded"), the
+pair confirmed with "This phone is set up · Recording to Jeffers Household", a published
+60-second limit reached the phone on its next sync, 138 seconds of real browser use
+produced `blocking org.lineageos.jelly (used=138s budget=60s)`, the block screen read
+"The limit for today was 1 minute, and you have used 2 minutes", and the next sync carried
+`LIMIT_REACHED` to the portal, where the diary shows **"Browser hit today's limit"**.
+
+Two traps met while doing it, both already covered by rules elsewhere in this plan:
+a **stale portal process** rendered the raw `LIMIT_REACHED` because the label shipped
+after it started (the `/health` 200 trap), and the reinstall described above removed the
+accessibility grant, which the capability report is the only thing to reveal.
+
 **Operational trap, recorded because it looks like a product bug.** Reinstalling the app
 clears the accessibility grant (`enabled_accessibility_services` becomes null) while the
 portal keeps saying "limits in force". On the phone, every limit silently stops
