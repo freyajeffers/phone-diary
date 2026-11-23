@@ -12,6 +12,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Verified
+
+- **Screen and unlock events do arrive, and the dependency is now stated.** A policy
+  requiring `usage` and `screen` was published, the handset went to sleep, woke, and
+  unlocked: `SCREEN_OFF`, `UNLOCK` and `SCREEN_ON` were queued from the guard service's
+  runtime receiver, synced (*"accepted 3 of 3 events"*) and stored. They are delivered by
+  the accessibility service — not by the manifest receiver, which Android blocks — so a
+  diary-only policy records nothing while that service is off. The device page already
+  says so (*"This phone cannot collect everything your policy asks for"*); three view
+  tests now pin that wording, including that a phone which has never reported is not
+  accused of anything.
+
 ### Added
 
 - **The child can see their limits.** The paired phone now shows a "Your limits" section

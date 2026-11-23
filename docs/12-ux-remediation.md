@@ -533,6 +533,31 @@ baselines the event count, polls for `BlockActivity`, reads the block screen, an
 a *new* row. Re-run: revision 4 adopted in 21 s, blocked at 616 s against a 60 s budget,
 screen text verified, `LIMIT_REACHED` rows 1 → 3 — `LIMIT ENFORCEMENT: PASS`.
 
+## 23.11b Verified after the plan closed: screen and unlock events
+
+The changelog claimed these were fixed when the receiver was exported; they had never
+been re-verified after a `db reset`, and a fresh check found none. The investigation is
+worth keeping because the conclusion was the opposite of the first guess.
+
+A policy that requires nothing collects nothing — correctly. The seeded policies carried
+`collection.required = []`, so zero screen events was the gate working, not a bug. With a
+policy requiring `usage` and `screen` (revision 8, published through the signing path),
+and the accessibility service enabled, the sequence worked end to end:
+
+```
+PD_SCREEN: action=android.intent.action.SCREEN_OFF required=[usage, screen] gate=true
+PD_SCREEN: queuing SCREEN_OFF
+PD_SYNC  : accepted 3 of 3 events
+```
+
+`SCREEN_OFF 14:32:49`, `UNLOCK 14:32:53`, `SCREEN_ON 14:32:53` in `device_events`.
+
+The dependency that matters: these broadcasts reach the **runtime** receiver registered by
+the accessibility service, and the manifest receiver is refused them. So with the service
+off, a diary-only policy is silent — and the device page says so, because
+`capabilityWarnings` maps `screen → accessibility`. That path had no tests; it has three
+now, including the case where the phone has reported nothing (which is not an accusation).
+
 ## 23.12 Dependencies and order
 
 ```

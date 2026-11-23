@@ -69,3 +69,37 @@ test("a phone that has reported nothing is not accused of anything", () => {
   const html = devicePage(base());
   assert.doesNotMatch(html, /These limits are not being enforced/);
 });
+
+test("a policy requiring screen, with the service off, says the diary will be incomplete", () => {
+  // The enforcement warning covers app budgets; this one has to cover recording.
+  // Without it a diary-only policy reads "policy active" while recording nothing,
+  // because the accessibility service also delivers screen and unlock events.
+  const html = devicePage(
+    base({
+      capabilities: [
+        { capability: "location", state: "granted" },
+        { capability: "usage_access", state: "granted" },
+        { capability: "notification_access", state: "granted" },
+        { capability: "accessibility", state: "denied" },
+      ],
+      required: ["usage", "screen"],
+    }),
+  );
+  assert.match(html, /cannot collect everything your policy asks for/);
+  assert.match(html, /the accessibility service is switched off/);
+});
+
+test("a capability the policy does not require is not reported as a problem", () => {
+  const html = devicePage(
+    base({
+      capabilities: [{ capability: "accessibility", state: "denied" }],
+      required: ["usage"],
+    }),
+  );
+  assert.doesNotMatch(html, /the accessibility service is switched off/);
+});
+
+test("a phone that has never reported capabilities is not accused", () => {
+  const html = devicePage(base({ capabilities: [], required: ["usage", "screen"] }));
+  assert.doesNotMatch(html, /cannot collect everything your policy asks for/);
+});
