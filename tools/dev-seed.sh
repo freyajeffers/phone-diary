@@ -33,6 +33,22 @@ curl -s -o /dev/null -X POST "$API_URL/auth/v1/signup" \
   -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
   -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" || true
 
+# An account that already exists — created by a magic link, or left over from an earlier
+# run — keeps whatever password it had, which may be none. Signup is then a no-op, the
+# password grant below fails, and this script reports "could not sign in" for an account
+# that is sitting right there. Set the password explicitly: the dev password exists for
+# tooling, never for the portal's UI.
+SRK=${SERVICE_ROLE_KEY:-$(npx supabase status -o env 2>/dev/null | sed -n 's/^SERVICE_ROLE_KEY="\(.*\)"$/\1/p')}
+USER_ID=$(curl -s "$API_URL/auth/v1/admin/users?page=1&per_page=200" \
+  -H "apikey: $SRK" -H "Authorization: Bearer $SRK" \
+  | python3 -c "import sys,json;d=json.load(sys.stdin);print(next((u['id'] for u in d.get('users',[]) if u.get('email')=='$EMAIL'),''))" 2>/dev/null || true)
+
+if [[ -n "${USER_ID:-}" && -n "${SRK:-}" ]]; then
+  curl -s -o /dev/null -X PUT "$API_URL/auth/v1/admin/users/$USER_ID" \
+    -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'Content-Type: application/json' \
+    -d "{\"password\":\"$PASSWORD\",\"email_confirm\":true}" || true
+fi
+
 TOKEN=$(curl -s -X POST "$API_URL/auth/v1/token?grant_type=password" \
   -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
   -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" \
