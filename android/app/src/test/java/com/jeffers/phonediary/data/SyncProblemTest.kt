@@ -61,4 +61,26 @@ class SyncProblemTest {
         val text = SyncProblem.sentence("", "Winslow House", now + 60_000, now)
         assertTrue(text, text.contains("Synced just now"))
     }
+
+    @Test
+    fun `a healthy phone still says whose family it reports to`() {
+        // The child is holding this phone. "Recording is running" without a name answers
+        // a question nobody asked; the sentence has to say who can see it.
+        for (millisAgo in listOf(0L, 10 * 60_000L, 5 * 3_600_000L)) {
+            val text = SyncProblem.sentence("", "Winslow House", now - millisAgo, now)
+            assertTrue(text, text.contains("Winslow House"))
+        }
+    }
+
+    @Test
+    fun `the waiting sentence names the family too`() {
+        val text = SyncProblem.sentence("", "Winslow House", 0, now)
+        assertTrue(text, text.contains("Winslow House"))
+    }
+
+    @Test
+    fun `a nameless family reads as your family, never as an empty gap`() {
+        val text = SyncProblem.sentence("", "", now - 10 * 60_000, now)
+        assertTrue(text, text.contains("your family"))
+    }
 }

@@ -42,19 +42,24 @@ object SyncProblem {
             REAUTH_REQUIRED ->
                 "This phone's sign-in has expired, so it has stopped reporting to " +
                     "$family. Pair it again."
+            // Every healthy sentence names the family. Without it the person holding the
+            // phone can confirm that *something* is recording but not for whom — and this
+            // is the child's device, where "who is this reporting to" is the whole
+            // question. `family` was already computed here and used only when something
+            // had gone wrong.
             else -> when {
                 lastSyncAtEpochMillis <= 0 ->
-                    "Waiting for the first sync. Recording starts on the next one, " +
-                        "usually within fifteen minutes."
+                    "Waiting for the first sync. Recording to $family starts on the next " +
+                        "one, usually within fifteen minutes."
                 else -> {
                     val minutes = ((nowEpochMillis - lastSyncAtEpochMillis) / 60_000L)
                         .coerceAtLeast(0)
                     when {
-                        minutes < 2 -> "Synced just now. Recording is running."
-                        minutes < 90 -> "Recording is running. Last synced $minutes minutes ago."
+                        minutes < 2 -> "Synced just now. Recording to $family."
+                        minutes < 90 -> "Recording to $family. Last synced $minutes minutes ago."
                         else -> {
                             val hours = minutes / 60
-                            "Recording is running, but it has not synced for $hours hours. " +
+                            "Recording to $family, but it has not synced for $hours hours. " +
                                 "That usually means the phone has been off or offline."
                         }
                     }
