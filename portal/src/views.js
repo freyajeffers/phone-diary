@@ -953,6 +953,7 @@ export function devicePage({
   installedApps = [],
   capabilities = [],
   required = [],
+  usage = null,
   flash = "",
   error = "",
   readOnly = false,
@@ -980,6 +981,14 @@ export function devicePage({
       : "";
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
+
+  // The same basis the family card uses. Without it the page said "Today" over
+  // numbers seeded from a phone paired minutes ago — the exact complaint the card fixed.
+  const usagePairedAt = usage?.paired_at ? new Date(usage.paired_at).getTime() : null;
+  const usageAgeSeconds = usagePairedAt === null ? null
+    : Math.max(0, Math.floor((Date.now() - usagePairedAt) / 1000));
+  const usageAge = usageAgeSeconds === null ? ""
+    : `Set up ${escapeHtml(duration(usageAgeSeconds))} ago. `;
 
   const usageTable = usageRows.length
     ? `<table>
@@ -1021,7 +1030,10 @@ ${enforcementWarning}
 ${capabilityWarnings(required, capabilities)}
 ${(() => "")()}${collectionSection(collectionGaps)}
 
-<h2>Today</h2>
+<h2>${usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today"}</h2>
+${usage?.basis === "since_pairing"
+      ? `<p class="meta">${usageAge}Android keeps these totals itself, so some of them may be use from before this app was installed.</p>`
+      : ""}
 ${usageTable}
 
 <h2>Limits</h2>

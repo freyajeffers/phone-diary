@@ -433,13 +433,15 @@ grep -q "What this policy requires collected" <<<"$ADV" && pass "and the collect
 
 # The device page must lead with what happened, not with the phone's SDK level.
 DEVICE_PAGE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
-TODAY_AT=$(grep -bo ">Today<" <<<"$DEVICE_PAGE" | head -1 | cut -d: -f1)
+# Either heading: a phone paired minutes ago correctly says "Since this phone was set
+# up", and the check is about order, not about the word.
+USAGE_AT=$(grep -boE ">(Today|Since this phone was set up)<" <<<"$DEVICE_PAGE" | head -1 | cut -d: -f1)
 DETAILS_AT=$(grep -bo "Phone details" <<<"$DEVICE_PAGE" | head -1 | cut -d: -f1)
 RESET_AT=$(grep -bo "Start over on this phone" <<<"$DEVICE_PAGE" | head -1 | cut -d: -f1)
-if [ -n "$TODAY_AT" ] && [ -n "$DETAILS_AT" ] && [ "$TODAY_AT" -lt "$DETAILS_AT" ]; then
+if [ -n "$USAGE_AT" ] && [ -n "$DETAILS_AT" ] && [ "$USAGE_AT" -lt "$DETAILS_AT" ]; then
   pass "usage comes before the phone's details"
 else
-  bad "the page still leads with hardware (today=$TODAY_AT details=$DETAILS_AT)"
+  bad "the page still leads with hardware (usage=$USAGE_AT details=$DETAILS_AT)"
 fi
 if [ -n "$RESET_AT" ] && [ "$RESET_AT" -gt "$DETAILS_AT" ]; then
   pass "starting over sits after the details, at the end"

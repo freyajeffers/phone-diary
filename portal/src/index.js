@@ -27,6 +27,7 @@ import {
   allEvents,
   appDigest,
   deviceStats,
+  deviceUsage,
   createRestoreCode,
   searchEvents,
   capturePolicy,
@@ -45,7 +46,6 @@ import {
   listDevices,
   listFamilies,
   recentCommands,
-  deviceUsage,
   usageForDate,
   usageTotalsByDate,
 } from "./lib/queries.js";
@@ -992,6 +992,8 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     deviceCapabilities(client, device.id),
   ]);
 
+  const usageBasis = await deviceUsage(client, device.id);
+
   return html(
     c,
     layout({
@@ -1004,6 +1006,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         revision,
         error: deviceErrorSentence(c.req.query("error")),
         usageRows,
+      usage: usageBasis,
         commands,
         ack,
         timeRequests,
