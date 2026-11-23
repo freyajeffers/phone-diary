@@ -452,6 +452,43 @@ product nobody can start is not improved by search filters.
 - The seven RED findings each have a test that fails if the behaviour returns.
 - `docs/ux-review-0.2.0.md` re-run in character produces no RED findings.
 
+## 23.17 Defect found while verifying Phase 2 on the phone
+
+Not a UX finding, and not in any test: **one phone, two households, both enrollments
+active.** Seen in the database on this host after re-pairing the Waydroid device:
+
+| device | family | state | fingerprint |
+|---|---|---|---|
+| 58728351 | Jeffers Household | active | d2:5d:4b:fa… |
+| 699c4d64 | The Winslow household | active | 4d:48:54:55… |
+
+Two causes, both in `rpc_enroll_device_v1`:
+
+1. **Adoption was scoped to the enrolling family** (`where d.family_id = v_session.family_id`),
+   so the same installation pairing with a new household never found its own row.
+2. **`devices.user_id` is globally unique**, so the same account could not create a
+   second row either — it failed with a unique violation, which reads to a parent as
+   "pairing is broken" rather than "this phone is still somewhere else".
+
+The fix is that a phone belongs to one household at a time: adoption is now global by
+`install_id` and **moves** the row (`family_id` updated), so there is no second row to
+leave behind and no stale key in a family that no longer has the phone. History does not
+move: the events stay recorded against the family that collected them.
+
+Two mistakes made while fixing it, both worth recording:
+
+- The first draft rebuilt the function from `20261123040000`, silently dropping the
+  pairing-code normalisation added in `20261123051000`; `35_pairing_code_normalisation`
+  caught it immediately. Rebuild a function from its **latest** definition, and let the
+  suite prove which one you got.
+- An intermediate version revoked the old row instead of moving it, then hit the unique
+  `user_id` constraint — checking the constraints before choosing the model would have
+  saved a round trip.
+
+Covered by `36_repair_revokes_previous.sql` (9 assertions). The portal also hides
+revoked rows from the device list, because a device the family no longer has must not sit
+beside a live one.
+
 ## 23.14 What Phase 1 changed (record)
 
 | Decision | What shipped |

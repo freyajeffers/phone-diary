@@ -42,6 +42,12 @@ if either check fails, before the F-Droid watcher can publish it.
 - A release build can no longer be produced from a checkout without the signing key.
   The failure is at configuration time, which is the only point that cannot be missed.
 
+- A phone that paired with a second family left the first family holding an active
+  enrollment for it. Adoption on re-enrolment only looked inside the enrolling family, so
+  the same installation either added a second row or failed outright; the old household
+  kept a device in its list and a key the server would still accept. A phone now moves:
+  one row, one household, and the history stays with the family that recorded it.
+
 ### Documentation
 
 - The persona re-run and the two defects it caught are recorded in

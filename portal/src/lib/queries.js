@@ -32,6 +32,9 @@ export async function listDevices(client, familyId) {
       "id, nickname, model, platform, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, created_at",
     )
     .eq("family_id", familyId)
+    // A revoked device is one the family no longer has: listing it beside a live phone
+    // reads as "still reporting". Its history stays in the diary.
+    .neq("enrollment_state", "revoked")
     .order("created_at", { ascending: true });
   if (error) throw new Error(error.message);
   return data ?? [];
