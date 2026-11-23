@@ -456,6 +456,10 @@ private fun classifyFailure(
 ): ListenableWorker.Result {
     val action = e.error.syncAction()
     SyncWorker.recordResult("${e.error}: ${e.message}")
+    // Every refusal gets a line. This path used to record the reason in the device's own
+    // store only, so a phone retrying forever looked identical to a healthy one in
+    // logcat — the exact silence the review kept finding.
+    Log.w("PD_SYNC", "sync refused: ${e.error} (${e.message}) -> $action")
     return when (action) {
         SyncAction.RETRY_LATER -> ListenableWorker.Result.retry()
         // Re-authentication needs the UI; a worker cannot prompt.
