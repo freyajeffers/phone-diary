@@ -2,7 +2,17 @@
 # "Is she home?" end to end, through the portal as a parent would use it.
 # Assumes the seeded family/device (tools/dev-seed.sh) and a local stack.
 set -uo pipefail
-BASE=${BASE:-http://127.0.0.1:8090}
+# 8091 is the dev portal against the local stack. 8090 is the *deployment* (systemd,
+# hosted backend), and pointing here by default made this check sign in with a locally
+# minted token against the hosted project: one "no page" failure with no hint why.
+BASE=${BASE:-http://127.0.0.1:8091}
+health=$(curl -s --max-time 5 "$BASE/health" 2>/dev/null || true)
+target=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("target","unknown"))' <<<"$health" 2>/dev/null || echo unknown)
+if [ "$target" != "127.0.0.1" ] && [ "$target" != "localhost" ]; then
+  echo "error: $BASE reports target '$target'; this check needs a local portal." >&2
+  echo "  (cd portal && PORT=8091 ./run.sh) ; BASE=http://127.0.0.1:8091 portal/test/home.sh" >&2
+  exit 1
+fi
 FAMILY=d0d0d0d0-0000-0000-0000-000000000001
 DEVICE=${DEVICE:-$(docker exec supabase_db_phone-diary psql -U postgres -tAc \
   "select id from public.devices where family_id='$FAMILY' order by created_at limit 1" | tr -d '[:space:]')}
@@ -26,7 +36,10 @@ PAGE=$(curl -s -b "$JAR" -c "$JAR" "$BASE/f/$FAMILY")
 CSRF=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$PAGE" | head -1)
 
 echo "== with no location reported, home says why instead of guessing =="
-"${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='LOCATION_SAMPLE'" >/dev/null
+# The panel is per family, so clear location for every phone in it. Deleting only the
+# first device's samples passed while the family had one phone and broke the moment a
+# second was paired.
+"${PSQL[@]}" "delete from public.device_events where device_id in (select id from public.devices where family_id='$FAMILY') and event_type='LOCATION_SAMPLE'" >/dev/null
 "${PSQL[@]}" "delete from public.family_home where family_id='$FAMILY'" >/dev/null
 PAGE=$(curl -s -b "$JAR" -c "$JAR" "$BASE/f/$FAMILY")
 g "$PAGE" "Location is only recorded when it is switched on" \
