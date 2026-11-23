@@ -58,9 +58,14 @@ object SyncProblem {
         val family = familyName.ifBlank { "your family" }
         return when (problem) {
             NO_POLICY ->
-                "This phone is set up for $family, but nothing is being recorded yet. " +
-                    "$family has not chosen what to record — that is set on the parent's " +
-                    "page, and takes effect on the next check-in."
+                // "Nothing is being recorded" was false: the family page shows this
+                // phone's usage totals from the moment it pairs, because they are seeded
+                // from Android's own counters. Telling the child that nothing is recorded
+                // while the parent can read their app usage is the partial truth this
+                // product exists not to tell.
+                "This phone is set up for $family. Only app usage totals have been " +
+                    "reported so far; $family has not chosen what else to record — that " +
+                    "is set on the parent's page, and takes effect on the next check-in."
             DEVICE_UNKNOWN ->
                 "This phone is no longer registered with $family. Nothing is being " +
                     "recorded. Pair it again to start over."

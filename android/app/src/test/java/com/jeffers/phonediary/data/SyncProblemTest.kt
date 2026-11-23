@@ -98,8 +98,11 @@ class SyncProblemTest {
 
         val text = SyncProblem.sentence(problem, "Winslow House", now, now)
         assertTrue(text.contains("Winslow House"))
-        assertTrue(text.contains("nothing is being recorded yet"))
-        assertFalse("it must not claim to be recording", text.contains("Recording to"))
+        assertTrue("it must admit what is already flowing", text.contains("Only app usage totals"))
+        assertFalse(
+            "the family page shows usage totals from the moment the phone pairs, so this " +
+                "sentence must not claim that nothing is recorded",
+            text.contains("nothing is being recorded"))
         assertTrue("and it must say where the setting lives", text.contains("parent's page"))
     }
 
