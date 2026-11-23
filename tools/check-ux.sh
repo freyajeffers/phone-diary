@@ -9,7 +9,10 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-BASE=${BASE:-http://127.0.0.1:8091}
+# The local dev portal, not the systemd unit: the unit serves the hosted project from
+# hosted.env, and these tests create accounts and families. Pointing here by default
+# meant the gate was really testing whichever process happened to hold 8091.
+BASE=${BASE:-http://127.0.0.1:8090}
 fail=0
 
 health=$(curl -s "$BASE/health" 2>/dev/null || true)
