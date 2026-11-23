@@ -10,31 +10,60 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased]
+## [0.2.0] — 2026-11-23
 
-### Added
+The first published build since 0.1.0. `versionCode` 2026112302. `0.1.1` was
+published and then withdrawn: it carried a **debuggable** APK under the release
+package name, and its changelog described it as "no functional change" when in fact
+it contained everything below.
 
-- `tools/switch-build-type.sh` — move a device between debug and release without
-  losing the diary. Debug can be signed with the release key so the two are
-  interchangeable in place; on a key mismatch the script refuses and changes nothing,
-  and it takes a `run-as` backup before any uninstall.
-- `deploy/fdroid-watcher.py` — the publish watcher, vendored so its fixes live in git
-  rather than only on the host.
-- Release-engineering notes on build-type migration and the watcher.
+### Added since 0.1.0
 
-### Fixed
+- **Search across the diary** — prefix matching, filters (`in:`, `type:`, `channel:`,
+  `has:text`, negation, `today`/`yesterday`/`last week`), trigram fuzzy matching, and
+  semantic/hybrid ranking from local embeddings.
+- **Sign-in without a password** — magic link, Google, and passkeys. A development
+  password exists only behind `PORTAL_DEV_PASSWORD_LOGIN=1`; without it the route
+  does not exist at all.
+- **Screen text** as a policy category, with a per-app block list, `isPassword`
+  exclusion, and its own capture interval.
+- **More events** — screen on/off, unlock, boot, and app sessions with duration, so
+  the diary explains its own silences.
+- **App inventory and activity** — installed apps with checkboxes in the policy
+  editor, plus installs, updates, removals, and opens.
+- **Location** with a policy-controlled interval and provider list, coarsened on the
+  device unless exact coordinates are consented to.
+- **Statistics, verifiable export** (JSON and CSV with SHA-256 manifests), demo mode,
+  and themes in the portal.
+- **Backup and restore** — a parent issues a one-time code; the new phone spends it
+  and receives the device's backup key.
+- **Policy-owned capture intervals** for every collector, and pause scope as a policy
+  setting rather than a hard-coded list.
+- **Blocked apps**: capture is refused at ingest and retention keeps what was already
+  recorded, instead of deleting history a parent asked to stop recording.
 
-- Moving a device from debug to release hit `INSTALL_FAILED_UPDATE_INCOMPATIBLE` with
-  no explanation and no way to keep the diary.
-- The watcher logged **every event on a non-APK file** as `INOTIFY-ERR`, burying real
-  failures under thousands of ordinary events — the same shape of blindness as the
-  stderr pipe in 0.1.1, one layer up.
-- The watcher published **debug** builds into the repo. Same `applicationId`,
-  different signature, so anyone who installed one could never receive an update.
-- Excluding `node_modules` and `.git` from the watch tree dropped the watcher from
-  1.5 GB resident to ~60 MB.
+### Release tooling
 
-## [0.1.1] — 2026-11-23
+- `tools/switch-build-type.sh` moves a device between debug and release without
+  losing the diary; on a signing-key mismatch it refuses and changes nothing.
+- The F-Droid watcher was fixed twice: it logged every ordinary file event as an
+  error (burying real failures), it published debug builds that nobody could then
+  update, and it watched `node_modules`/`.git` for 1.5 GB of memory. It is now
+  vendored at `deploy/fdroid-watcher.py`.
+
+### Known limitations
+
+- Location has never been sampled end to end on a device: the test image has no GPS
+  and refuses mock locations.
+- Key Attestation is a prototype against a synthetic chain.
+- Capacity (~168 devices on the free tier) is extrapolated from a 100-device load.
+- Google sign-in is in Testing mode: 2 of the 3 intended test users are registered.
+
+## [0.1.1] — 2026-11-23 *(withdrawn)*
+
+Withdrawn from the repository: the artefact it published was **debuggable**, which
+should never be served, and the entry below understates its contents. Superseded by
+0.2.0.
 
 Republished through the F-Droid pipeline after repairing the repository watcher.
 **No functional change** — the app code is identical to 0.1.0; only `versionCode`
