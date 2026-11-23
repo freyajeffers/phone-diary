@@ -20,7 +20,9 @@ export async function getFamily(client, familyId) {
     .select("id, name")
     .eq("id", familyId)
     .maybeSingle();
-  if (error) throw new Error(error.message);
+  // The message alone ("No suitable key or wrong key type") names the symptom and not
+  // the cause; the code and details identify the failing function or policy.
+  if (error) throw new Error([error.code, error.message, error.details, error.hint].filter(Boolean).join(" | "));
   return data;
 }
 

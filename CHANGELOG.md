@@ -396,6 +396,10 @@ and a visible block screen rather than a silent one.
 - A working phone said "Recording is running" without naming the family it reports to, so
   the child holding it could not tell who sees the diary. Every healthy sentence now
   names the family.
+- A session minted by one installation produced an unexplained 500 on another: cookies
+  ignore ports, so a local portal's session cookie was sent to the hosted one and every
+  query failed `PGRST301`. The cookie is now scoped to the backend, and an unverifiable
+  token signs the browser out with a sentence instead of an error page.
 - The setup screen crashed on launch on any phone that had already synced a policy:
   `retention_days` is written as an integer and was read as a string. A fresh install
   worked, so the crash only hit the phone a parent was actually enrolling.

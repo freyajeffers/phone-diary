@@ -3,6 +3,7 @@
 // works after `supabase start`, and every value can be overridden by env.
 
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
@@ -50,7 +51,11 @@ export const config = {
   // Password sign-in exists only for local testing, and only when asked for:
   // production must not offer a credential that can be phished or reused.
   devPasswordLogin: process.env.PORTAL_DEV_PASSWORD_LOGIN === "1",
-  cookieName: "pd_session",
+  // Scoped to the backend, not just the host: cookies ignore ports, so a session minted
+  // by a local portal on :8090 was sent to a hosted instance on :8091 and every query
+  // failed PGRST301 ("no suitable key was found to decode the JWT"), which the page
+  // reported as an unexplained 500. Two instances, two cookies.
+  cookieName: "pd_session_" + createHash("sha256").update(process.env.PORTAL_SUPABASE_URL ?? process.env.SUPABASE_URL ?? "local").digest("hex").slice(0, 8),
   csrfCookie: "pd_csrf",
   // Secure cookies require https; the local stack is http, so this follows the
   // public URL rather than being hard-coded.

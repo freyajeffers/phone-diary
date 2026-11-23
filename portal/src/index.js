@@ -446,7 +446,14 @@ app.get("/sign-in", (c) => {
   const csrf = ensureCsrf(c);
   const passwordLogin = config.devPasswordLogin;
   const error = String(c.req.query("error") ?? "");
-  const notice = String(c.req.query("notice") ?? "");
+  // Notices arrive as keys, so a redirect can carry a stable identifier and the sentence
+  // lives in one place rather than in a URL.
+  const NOTICES = {
+    "session-elsewhere":
+      "That sign-in was for a different Phone Diary installation, so it was cleared. Sign in again here.",
+  };
+  const raw = String(c.req.query("notice") ?? "");
+  const notice = NOTICES[raw] ?? raw;
   return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error, notice, passwordLogin }) }));
 });
 
@@ -1636,6 +1643,16 @@ app.notFound((c) =>
 );
 
 app.onError((err, c) => {
+  // A token this instance cannot verify means the cookie came from another
+  // installation — two portals on one host share cookies because cookies ignore ports.
+  // Sign the browser out and say so, rather than showing an unexplained 500 for a
+  // session that will never work here.
+  const message = String(err?.message ?? "");
+  if (message.includes("PGRST301") || message.includes("No suitable key")) {
+    deleteCookie(c, config.cookieName, { path: "/" });
+    return c.redirect("/sign-in?notice=session-elsewhere", 303);
+  }
+
   // A reference id makes a user-visible failure traceable to one log line,
   // which is the difference between a report someone can act on and "it broke".
   const requestId = crypto.randomUUID().slice(0, 8);
