@@ -517,6 +517,38 @@ function homeLine(status, home) {
     : `<p class="meta"><strong>${escapeHtml(distanceWords(answer.distance_m))} from home</strong> · last seen ${seen}</p>${stale}`;
 }
 
+/**
+ * "Where you are signed in" — the list §13.11 asks for, and the only place a parent can
+ * end a session they no longer control (a laptop left at work, a shared tablet).
+ *
+ * @param {{csrf: string, sessions: any[], email?: string}} opts
+ */
+export function sessionsPage({ csrf, sessions, email = "" }) {
+  const rows = sessions
+    .map(
+      (s) => `<tr>
+  <td>${escapeHtml(s.user_agent || "a browser that did not say which")}</td>
+  <td>${escapeHtml(relativeTime(s.last_seen_at))}</td>
+  <td>${escapeHtml(relativeTime(s.idle_expires_at))}</td>
+</tr>`,
+    )
+    .join("");
+  return `<h1>Where you are signed in</h1>
+<p class="lede">Each entry is a browser holding a working sign-in. Ending one here stops
+it on its next click.</p>
+${
+  sessions.length
+    ? `<table><thead><tr><th>Browser</th><th>Last used</th><th>Ends if unused</th></tr></thead>
+<tbody>${rows}</tbody></table>`
+    : `<p class="meta">No other browsers are signed in.</p>`
+}
+<form method="post" action="/account/sessions/end-all">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <button type="submit">Sign out everywhere, including here</button>
+</form>
+<p class="meta">Signed in as ${escapeHtml(email)}.</p>`;
+}
+
 // Reason codes the device can report. The parent should never see a bare
 // identifier: "signature_invalid" tells them nothing about what to do.
 const rejectionReason = {

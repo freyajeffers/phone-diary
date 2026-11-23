@@ -275,8 +275,13 @@ the decision behind that.
 - CSRF protection for mutations via double-submit token or strict `SameSite` plus origin checks.
 - MFA required for owners and parents before any sensitive action; step-up issues a short-lived claim recorded in the audit log.
 - Refresh-token rotation with reuse detection: a replayed refresh token revokes the session family and alerts the account owner.
-- Idle timeout (configurable, default 30 minutes) and absolute session lifetime (default 12 hours) for the portal.
-- Sign-out revokes server-side, not just the cookie.
+- Idle timeout (configurable, default 30 minutes) and absolute session lifetime (default 12 hours) for the portal. **Implemented:** each cookie names a row in
+  `portal_sessions`; every request touches it, and half an hour without a request ends the
+  session even though the tokens are still valid.
+- Sign-out revokes server-side, not just the cookie. **Implemented:** the row is revoked
+  first, so a copy of the cookie taken before sign-out is inert on its next request.
+- **Where you are signed in** (`/account/sessions`) lists the live sessions and offers
+  **Sign out everywhere**, which revokes all of them and then drops this browser's cookie.
 - Invite acceptance requires the authenticated email to match the invite email exactly.
 - Recovery uses verified email plus MFA reset policy; recovery events are audited and shown in the session list.
 - CSP with no `unsafe-inline` in production, `frame-ancestors 'none'`, HSTS, and `Referrer-Policy: no-referrer`.

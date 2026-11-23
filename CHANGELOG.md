@@ -267,6 +267,11 @@ it contained everything below.
   reinstalled, leaves a row that used to be permanently in the list. Removing it stops
   the phone reporting, cancels anything queued for it, and keeps its history in the
   diary — behind a typed confirmation, because two phones can share a name.
+- **Sessions a parent can actually end.** Every sign-in is now recorded on the server,
+  with a 30-minute idle timeout, and "Where you are signed in" lists them with a **Sign
+  out everywhere** button. Before this, signing out only deleted the cookie on that one
+  browser — a copy taken earlier kept working for the rest of the twelve hours, and a
+  phone left signed in could not be ended from anywhere else.
 - **A first run that exists.** A parent can now start a family or join one from the
   portal, get a pairing code for the child's phone, and send an invite link to the other
   parent. Before this the portal told a new account to "create one from the app" — the

@@ -16,6 +16,9 @@ import {
   encodeSession,
   newCsrfToken,
   readCookie,
+  startPortalSession,
+  touchPortalSession,
+  endPortalSession,
   readSessionCookie,
   refreshSession,
   sessionExpired,
@@ -75,6 +78,7 @@ import {
   noFamilyPage,
   overviewPage,
   pairingPanel,
+  sessionsPage,
   invitePanel,
   startPage,
   policyPage,
@@ -174,6 +178,24 @@ function stableStringify(value) {
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify(value[k])}`).join(",")}}`;
 }
 
+/**
+ * Issues the session cookie for a freshly signed-in person, after minting the
+ * server-side record the cookie will name. Every sign-in path goes through here — the
+ * three unrelated ways in (magic link, Google, passkey) each had their own setCookie
+ * call, so a session row added to one of them would have silently not existed for the
+ * others.
+ */
+async function issueSessionCookie(c, session) {
+  const started = session.sid ? { session } : await startPortalSession(session);
+  if (started.error) {
+    // A portal that cannot record the session must not hand out an unrevocable cookie;
+    // say so once, on the sign-in page, rather than failing later at an odd moment.
+    throw new Error(`session start failed: ${started.error}`);
+  }
+  setCookie(c, config.cookieName, encodeSession(started.session), cookieAttributes(started.session));
+  return started.session;
+}
+
 /** Loads and refreshes the session, or returns null. */
 async function loadSession(c) {
   let session = readSessionCookie(c.req.raw);
@@ -186,6 +208,27 @@ async function loadSession(c) {
     }
     session = refreshed;
     setCookie(c, config.cookieName, encodeSession(session), cookieAttributes(session));
+  }
+  // The cookie names a row; the row decides. An explicit refusal (revoked, expired,
+  // idle, not yours) ends the session here and leaves a sentence for the sign-in page.
+  if (!session.sid) {
+    // A cookie issued before portal_sessions existed: upgrade it rather than signing
+    // everyone out at deploy. If the upgrade fails, the request fails open below.
+    const started = await startPortalSession(session).catch(() => null);
+    if (started?.session?.sid) {
+      session = started.session;
+      setCookie(c, config.cookieName, encodeSession(session), cookieAttributes(session));
+    }
+  } else {
+    const check = await touchPortalSession(session);
+    if (!check.ok) {
+      await endPortalSession(session);
+      deleteCookie(c, config.cookieName, { path: "/" });
+      setCookie(c, "pd_signed_out", check.reason ?? "expired", {
+        httpOnly: true, sameSite: "Lax", path: "/", secure: config.secureCookies, maxAge: 120,
+      });
+      return null;
+    }
   }
   return session;
 }
@@ -474,8 +517,21 @@ app.get("/sign-in", (c) => {
     "session-elsewhere":
       "That sign-in was for a different Phone Diary installation, so it was cleared. Sign in again here.",
   };
+  // A session ended by the server (revoked, idle, expired) leaves its reason in a
+  // two-minute cookie; the sentence is written here rather than in a redirect parameter
+  // so the page cannot be made to say anything by editing the URL.
+  const SIGNED_OUT = {
+    revoked: "You were signed out because that session was ended — possibly from another device.",
+    idle: "You were signed out after a while without use, to keep the portal safe on a shared device.",
+    expired: "That sign-in had been open long enough; sign in again.",
+    not_yours: "That sign-in did not belong to this account.",
+    unknown: "That sign-in is no longer valid; sign in again.",
+  };
+  const signedOutReason = getCookie(c, "pd_signed_out") ?? "";
+  if (signedOutReason) deleteCookie(c, "pd_signed_out", { path: "/" });
+
   const raw = String(c.req.query("notice") ?? "");
-  const notice = NOTICES[raw] ?? raw;
+  const notice = SIGNED_OUT[signedOutReason] ?? NOTICES[raw] ?? raw;
   return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error, notice, passwordLogin }) }));
 });
 
@@ -534,7 +590,7 @@ app.post("/sign-in", async (c) => {
     return html(c, layout({ title: "Sign in", body: signInPage({ csrf, passwordLogin: true, error: result.error ?? "Sign-in failed" }) }), 401);
   }
 
-  setCookie(c, config.cookieName, encodeSession(result.session), cookieAttributes(result.session));
+  await issueSessionCookie(c, result.session);
   return c.redirect("/", 303);
 });
 
@@ -578,7 +634,7 @@ app.get("/auth/callback", async (c) => {
     return c.redirect(`/sign-in?error=${encodeURIComponent(result.error ?? "Sign-in failed")}`, 303);
   }
 
-  setCookie(c, config.cookieName, encodeSession(result.session), cookieAttributes(result.session));
+  await issueSessionCookie(c, result.session);
   return c.redirect("/", 303);
 });
 
@@ -611,7 +667,11 @@ app.post("/auth/session", async (c) => {
     expires_at: Math.floor(Date.now() / 1000) + 3600,
     user: { id: verified.user.id, email: verified.user.email },
   };
-  setCookie(c, config.cookieName, encodeSession(session), cookieAttributes(session));
+  try {
+    await issueSessionCookie(c, session);
+  } catch (error) {
+    return c.json({ error: String(error?.message ?? error) }, 503);
+  }
   return c.json({ ok: true });
 });
 
@@ -623,6 +683,40 @@ app.get("/auth/session/token", (c) => {
     return c.json({ error: "csrf" }, 400);
   }
   return c.json({ access_token: session.access_token, refresh_token: session.refresh_token });
+});
+
+app.get("/account/sessions", async (c) => {
+  const session = await loadSession(c);
+  if (!session) return c.redirect("/sign-in", 303);
+  const client = clientFor(session);
+  const { data } = await client.rpc("rpc_portal_sessions_v1");
+  return html(
+    c,
+    layout({
+      title: "Where you are signed in",
+      email: session.email,
+      body: sessionsPage({
+        csrf: ensureCsrf(c),
+        sessions: data?.sessions ?? [],
+        email: session.email,
+      }),
+    }),
+  );
+});
+
+app.post("/account/sessions/end-all", async (c) => {
+  const session = await loadSession(c);
+  if (!session) return c.redirect("/sign-in", 303);
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return html(
+      c,
+      layout({ title: "Where you are signed in", email: session.email, body: sessionsPage({ csrf: ensureCsrf(c), sessions: [], email: session.email }) }),
+      400,
+    );
+  }
+  await clientFor(session).rpc("rpc_portal_session_end_all_v1").catch(() => {});
+  deleteCookie(c, config.cookieName, { path: "/" });
+  return c.redirect("/sign-in?notice=Signed%20out%20everywhere.", 303);
 });
 
 app.get("/account/passkeys", async (c) => {
@@ -658,6 +752,9 @@ app.get("/assets/supabase.js", (c) => {
 
 app.get("/sign-out", async (c) => {
   const session = readSessionCookie(c.req.raw);
+  // The row first, then the tokens, then the cookie: if any later step fails the
+  // session is already dead server-side, which is the direction that matters.
+  if (session) await endPortalSession(session).catch(() => {});
   // Revoke server-side when we can, then drop the cookie regardless.
   if (session?.access_token) {
     await fetch(`${config.supabaseUrl}/auth/v1/logout`, {

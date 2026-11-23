@@ -14,15 +14,29 @@ test("a nested supabase session is flattened", () => {
   assert.equal(flat.user_id, "u-1");
 });
 
-test("an already-flat session is left alone", () => {
+test("an already-flat session keeps its fields, and gains an empty sid", () => {
   const flat = normaliseSession({
     access_token: "a", refresh_token: "r", expires_at: 1,
     email: "parent@example.com", user_id: "u-1",
   });
+  // `sid` is always present so callers can read it without a guard; empty means "this
+  // cookie predates server-side sessions" and is upgraded on first use.
   assert.deepEqual(flat, {
     access_token: "a", refresh_token: "r", expires_at: 1,
-    email: "parent@example.com", user_id: "u-1",
+    email: "parent@example.com", user_id: "u-1", sid: "",
   });
+});
+
+test("the session id survives the cookie round trip", () => {
+  // The whole revocation story depends on this: if the id is dropped on decode, every
+  // request reports an unknown session and sign-out has nothing to revoke.
+  const cookie = encodeSession({
+    access_token: "a", refresh_token: "r", expires_at: 1,
+    email: "parent@example.com", user_id: "u-1", sid: "11111111-2222-3333-4444-555555555555",
+  });
+  const back = decodeSession(cookie);
+  assert.equal(back.sid, "11111111-2222-3333-4444-555555555555");
+  assert.equal(back.email, "parent@example.com");
 });
 
 test("a session with no user at all still has the fields", () => {

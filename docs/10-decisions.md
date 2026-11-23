@@ -219,10 +219,10 @@ thing revealed. They are recorded here so the code and this document do not drif
 | Deletion | **Deferred to legal review** | Deletion of a child's history raises questions (whose data, which copy, what survives) that should not be answered by an engineer late at night |
 | F-Droid signing | **The existing `fdroid-repo-public` keystore** | One repository, one trust anchor, already serving two other apps |
 | Portal diary visibility | **Everything collected, including location** once consented | A parent allowed to see "3h of Chrome" but not "was at school" is being given a partial truth |
-| Next milestone | **Location collector** | The remaining category with no collector; everything else has one or is a UI gap |
+| Next milestone | **Nothing queued; the remaining work is verification, not features** | The location collector was built after this row was written, and portal sessions (§13.11) are built. What is left needs hardware or an account: a real-GPS fix, and the third Google test user |
 | Pause scope | **Determined by the policy**, not fixed in code | The device currently pauses managed apps only; families differ, and a pause is a rule the policy should state rather than a behaviour hard-coded here |
 | Versioning and flavours | **Semantic version, `foss` only** | UnifiedPush removed the reason for a `gms` flavour; one build, one behaviour |
-| Portal sessions | **Build §13.11 session records before deploying** | Tokens ride in an HttpOnly cookie today; server-side sessions, idle timeout, and sign-out-everywhere are the difference between "self-hosted" and "safe to expose" |
+| Portal sessions | **Built (§13.11)** — `portal_sessions`, checked on every request | Tokens still ride in an HttpOnly cookie, but the cookie now names a revocable row with a 30-minute sliding idle window and a 12-hour ceiling. Deleting a cookie stops one browser; revoking a row stops the sign-in |
 | Portal hosting | **This OCI host, behind the existing cloudflared tunnel** | The portal is small and already fits the host's operational model (systemd unit, tunnel route, Access policy) |
 
 ### 21.1c Home, and what "at home" means (decided)

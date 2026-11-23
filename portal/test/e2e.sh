@@ -121,7 +121,10 @@ grep -q "2h 15m" <<<"$BODY" && pass "today's usage summed (2h 15m)" || bad "usag
 # The app name is a link to its own row on the limits page, so the pattern has to cross
 # markup; it still requires the period to be named before the apps.
 grep -qE "Most used [a-z -]+:.*Chrome" <<<"$BODY" && pass "the card names the apps used, with a period" || bad "top-apps line missing or unnamed"
-grep -qE 'href="/f/[^"]+/devices/[^"]+/policy#app-org_lineageos_jelly"' <<<"$BODY" \
+# The pattern, not a package: which app is top depends on what the seeded phone used,
+# and pinning one package made this fail when the seed's data changed rather than when
+# the link broke.
+grep -qE 'href="/f/[^"]+/devices/[^"]+/policy#app-[a-z0-9_]+"' <<<"$BODY" \
   && pass "each app links to the control that limits it" || bad "the app name does not link to its limit"
 grep -qE "Most used so far" <<<"$BODY" && bad "top-apps line still names no period" || pass "the period is named"
 
@@ -580,11 +583,31 @@ grep -qi "location permission is switched off" <<<"$CAPBODY" && pass "…and nam
 CLEARBODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -qi "cannot collect everything" <<<"$CLEARBODY" && bad "the warning persists after the capability is granted" || pass "the warning clears when the phone can collect again"
 
+echo "== sessions are server-side, listed, and revocable =="
+LIVE=$("${PSQL[@]}" "select count(*) from public.portal_sessions s join auth.users u on u.id = s.user_id
+  where u.email = '$EMAIL' and s.revoked_at is null" | tr -d ' ')
+# At least one: the harness signs in more than once on purpose, and each sign-in is its
+# own session by design.
+[ "$LIVE" -ge 1 ] && pass "signing in created a live session row ($LIVE)" || bad "no live session row"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/account/sessions")
+check "the sessions page renders" "$CODE" "200"
+
+# The property that made this worth building: a copy of the cookie taken before
+# sign-out must stop working the moment the row is revoked. Deleting a cookie only
+# removes it from the browser that did the deleting.
+cp "$JAR" "$JAR.before-signout"
+
 echo "== sign out =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" "$BASE/sign-out")
 check "sign-out redirects" "$CODE" "303"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
 check "protected page redirects after sign-out" "$CODE" "303"
+
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR.before-signout" "$BASE/f/$FAMILY")
+check "a copy of the cookie taken before sign-out is refused" "$CODE" "303"
+REVOKED=$("${PSQL[@]}" "select count(*) from public.portal_sessions s join auth.users u on u.id = s.user_id
+  where u.email = '$EMAIL' and s.revoked_reason = 'signed out'" | tr -d ' ')
+[ "$REVOKED" -ge 1 ] && pass "the row records why it ended ($REVOKED)" || bad "no revoked row"
 
 echo
 if [ "$fail" -eq 0 ]; then echo "PORTAL E2E: PASS"; else echo "PORTAL E2E: FAIL"; fi

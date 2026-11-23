@@ -5,10 +5,11 @@
 // page. The portal reads and writes through the caller's own JWT so RLS decides
 // everything; it holds no service-role key at all.
 //
-// Known gap against §13.11: the spec calls for a server-side session record
-// with reuse detection and revocation. This version keeps the tokens in the
-// cookie and relies on GoTrue's refresh-token rotation, which is correct but
-// does not yet give the portal its own "sign out everywhere" list.
+// §13.11: each cookie also names a row in `portal_sessions`, and every request checks
+// it. Tokens still travel in the cookie; the row is what makes them revocable, which is
+// the difference between "sign out" and "sign out everywhere". The check fails *open* on
+// a transport error — a database blip must not sign a parent out of her own portal — but
+// fails closed on an explicit refusal.
 
 import { createClient } from "@supabase/supabase-js";
 import { config } from "./env.js";
@@ -34,6 +35,9 @@ export function normaliseSession(session) {
     expires_at: session.expires_at,
     email: session.email ?? session.user?.email ?? "",
     user_id: session.user_id ?? session.user?.id ?? "",
+    // The server-side record this cookie names. Empty on a cookie issued before
+    // portal_sessions existed; loadSession upgrades those on first use.
+    sid: session.sid ?? "",
   };
 }
 
@@ -119,6 +123,48 @@ export async function signInWithPasswordDev(email, password) {
   const { data, error } = await client.auth.signInWithPassword({ email, password });
   if (error) return { error: error.message, session: null };
   return { error: null, session: data?.session ?? null };
+}
+
+/**
+ * Creates the server-side record for a freshly signed-in session.
+ * @param {object} session
+ */
+export async function startPortalSession(session) {
+  const client = clientFor(session);
+  const { data, error } = await client.rpc("rpc_portal_session_start_v1", {
+    p_user_agent: "",
+  });
+  if (error || !data?.session_id) return { session, error: error?.message ?? "no session id" };
+  return { session: { ...session, sid: data.session_id }, error: null };
+}
+
+/**
+ * The check every request makes.
+ *
+ * @param {object} session
+ * @returns {Promise<{ok: boolean, reason?: string, degraded?: boolean}>}
+ */
+export async function touchPortalSession(session) {
+  if (!session?.sid) return { ok: false, reason: "unknown" };
+  const client = clientFor(session);
+  const { data, error } = await client.rpc("rpc_portal_session_touch_v1", {
+    p_session: session.sid,
+  });
+  // Fail open: a transient failure must not lock a parent out of her own portal. The
+  // cookie still expires on its own, and the next successful touch re-establishes the
+  // truth.
+  if (error) return { ok: true, degraded: true };
+  return { ok: data?.ok === true, reason: String(data?.reason ?? "") };
+}
+
+/** Ends one server-side session. Best effort: the cookie is dropped regardless. */
+export async function endPortalSession(session) {
+  if (!session?.sid || !session?.access_token) return;
+  const client = clientFor(session);
+  const { error } = await client.rpc("rpc_portal_session_end_v1", { p_session: session.sid });
+  // Sign-out proceeds regardless — the cookie is dropped either way — but a failure to
+  // revoke is exactly the case a parent cannot see, so it must not be silent.
+  if (error) console.error("portal: session revoke failed:", error.message, "sid=", session.sid);
 }
 
 /** A client bound to the caller's JWT. RLS does the authorization. */
