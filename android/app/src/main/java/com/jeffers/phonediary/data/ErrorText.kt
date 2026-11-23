@@ -44,6 +44,19 @@ object ErrorText {
     }
 
     /** Text for renaming this phone, which has its own failure to explain. */
+    /**
+     * Text for saving the child's own copy. "Could not save the file: FORBIDDEN" was
+     * what a stale enrollment produced, and it names a server concept at the person the
+     * file is for — who has no way to act on it.
+     */
+    fun forExport(error: Throwable?): String = when ((error as? ApiException)?.error) {
+        ApiError.FORBIDDEN, ApiError.UNAUTHENTICATED ->
+            "This phone's setup has expired, so the diary cannot be read. Pair this phone " +
+                "again, then save your copy."
+        null -> "Could not save the file: ${error?.message ?: "unknown error"}"
+        else -> "Could not read the diary just now. Try again in a minute."
+    }
+
     fun forRename(error: Throwable?): String = when ((error as? ApiException)?.error) {
         ApiError.VALIDATION_FAILED -> "Give the phone a name of 1 to 60 characters."
         ApiError.FORBIDDEN -> "Only this phone or a parent can rename it."

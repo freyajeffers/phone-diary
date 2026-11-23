@@ -340,9 +340,12 @@ them changes the request path of an existing feature.
    the floor, or should the default be lower and the maximum 90?
 3. **Blocked-app transparency.** Does the child see the block list? I would say yes —
    a blocked app is a rule about them, not a secret.
-4. ~~**Export custody.**~~ **Decided: both.** The parent's copy is implemented
-   (`/f/:family/devices/:device/export`). The child's copy is **not yet built**: it
-   needs a device-session export in the Android app writing to a file the child
-   chooses, which is the same query under a different authorisation check. Tracked
-   as the remaining half of this decision.
+4. ~~**Export custody.**~~ **Decided: both, and both are built.** The parent's copy
+   is `/f/:family/devices/:device/export`. The child's copy is
+   `rpc_export_device_events_v1` plus "Save my copy of this diary" in the app: the same
+   columns, the same manifest line, and the same SHA-256, written wherever the child
+   chooses through the system file picker. Scoped by `current_device_id()`, so a parent
+   token gets PT403 rather than anyone else's rows — there is no argument that widens
+   it. Verified on the test phone: two rows, hash recomputed from the bytes, and a
+   refused export leaves no file at all.
 5. ~~**Where embeddings run.**~~ **Decided: locally on the portal host** (§22.13).

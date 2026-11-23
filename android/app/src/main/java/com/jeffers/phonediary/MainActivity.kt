@@ -42,6 +42,8 @@ import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.backup.RestoreGate
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.DeviceExport
+import com.jeffers.phonediary.data.ExportRow
 import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.EnrollmentService
@@ -563,7 +565,72 @@ fun PairedScreen(enrollment: Enrollment, onPairAgain: () -> Unit = {}) {
             style = MaterialTheme.typography.bodySmall,
         )
 
-        Spacer(Modifier.height(8.dp))
+        // The child's half of the export decision: the same file the parent can
+        // download, saved wherever the child chooses.
+        //
+        // The rows are fetched before the picker opens. Fetching after it meant a refusal
+        // — a stale enrollment, say — left a 0-byte file that looked like a saved copy;
+        // that is exactly what the test phone produced the first time this ran.
+        var exportState by remember { mutableStateOf("") }
+        var pendingRows by remember { mutableStateOf<List<ExportRow>?>(null) }
+        val saveCopy = rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("text/csv"),
+        ) { uri ->
+            val rows = pendingRows
+            pendingRows = null
+            if (uri == null || rows == null) return@rememberLauncherForActivityResult
+            exportState = "Saving…"
+            scope.launch {
+                exportState = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val now = java.time.Instant.now().toString()
+                        val text = DeviceExport.build(rows, enrollment.deviceId, "all", now)
+                        context.contentResolver.openOutputStream(uri)?.use { out ->
+                            out.write(text.toByteArray(Charsets.UTF_8))
+                        } ?: error("that file could not be opened")
+                        "Saved ${rows.size} entries to the file you chose."
+                    }.getOrElse { "Could not write the file: ${it.message ?: "unknown error"}" }
+                }
+            }
+        }
+        Button(
+            onClick = {
+                exportState = "Reading…"
+                scope.launch {
+                    val outcome = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val api = PhoneDiaryApi(
+                                BuildConfig.SUPABASE_URL,
+                                BuildConfig.SUPABASE_ANON_KEY,
+                            )
+                            api.restoreSession(enrollment.toSession())
+                            api.exportDeviceEvents()
+                        }
+                    }
+                    outcome.fold(
+                        onSuccess = { rows ->
+                            pendingRows = rows
+                            exportState = ""
+                            // Minutes in the name: two saves on one day otherwise collide
+                            // and the second arrives as "… (1).csv".
+                            val stamp = java.time.LocalDateTime.now().toString()
+                                .take(16).replace(":", "")
+                            saveCopy.launch("phone-diary-$stamp.csv")
+                        },
+                        onFailure = { exportState = ErrorText.forExport(it) },
+                    )
+                }
+            },
+        ) { Text("Save my copy of this diary") }
+        Text(
+            "A file with everything this phone has sent, in the same shape your family " +
+                "can download. It starts with a checksum line so anyone can tell whether " +
+                "it was changed after you saved it.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (exportState.isNotBlank()) {
+            Text(exportState, style = MaterialTheme.typography.bodySmall)
+        }
 
         // Without this, a phone whose family was removed or reset keeps a session that
         // fails every call, and the only way out the app offered was uninstalling it —

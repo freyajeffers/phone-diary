@@ -86,6 +86,10 @@ it contained everything below.
   permission is switched off for this app" — instead of leaving a parent to guess whether
   the app is broken or the phone is refusing. The capability table existed and had never
   been used.
+- **The child's own copy of the diary.** "Save my copy of this diary" writes the same
+  CSV a parent can download — same columns, same checksum line — to a file the child
+  picks. The parent's copy existed; a diary kept on someone without giving them a copy
+  is surveillance with a receipt.
 - **A first run that exists.** A parent can now start a family or join one from the
   portal, get a pairing code for the child's phone, and send an invite link to the other
   parent. Before this the portal told a new account to "create one from the app" — the

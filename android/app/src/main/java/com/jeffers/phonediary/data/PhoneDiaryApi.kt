@@ -3,6 +3,7 @@ package com.jeffers.phonediary.data
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -101,6 +102,20 @@ class PhoneDiaryApi(
     // -----------------------------------------------------------------------
     // RPCs
     // -----------------------------------------------------------------------
+
+    /**
+     * The phone's own events, for the child's copy of their diary. Scoped on the server
+     * by the caller's device row, so no argument here can widen it — a parent token gets
+     * PT403 instead of another family's rows.
+     */
+    fun exportDeviceEvents(limit: Int = 5000): List<ExportRow> {
+        val result = rpc(
+            "rpc_export_device_events_v1",
+            buildJsonObject { put("p_limit", limit) },
+        )
+        val rows = result["rows"]?.jsonArray ?: return emptyList()
+        return rows.map { Json.decodeFromJsonElement(ExportRow.serializer(), it) }
+    }
 
     fun enrollDevice(
         pairingCode: String,
