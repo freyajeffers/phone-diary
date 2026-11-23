@@ -71,6 +71,22 @@ android {
     }
 
     buildTypes {
+        /**
+         * A device can only move between debug and release in place if both are
+         * signed with the same key: same applicationId plus different signatures
+         * means the installer refuses the update, and the only way forward is an
+         * uninstall, which deletes the diary.
+         *
+         * PD_SIGN_DEBUG_WITH_RELEASE=1 makes a debug build carry the release key, so
+         * a test device can move between the two without losing data. Off by default
+         * because it puts the release key in the debug build path.
+         */
+        debug {
+            val storePath = System.getenv("PD_RELEASE_KEYSTORE")
+            if (System.getenv("PD_SIGN_DEBUG_WITH_RELEASE") == "1" && !storePath.isNullOrBlank()) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
         release {
             isMinifyEnabled = false
             val storePath = System.getenv("PD_RELEASE_KEYSTORE")

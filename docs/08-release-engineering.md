@@ -154,3 +154,40 @@ A code that could be reused is a code a child could use to put an old diary back
 typing `RESET`. The phone clears its state, drops its pairing and cancels sync, which
 returns it to onboarding. It exists because the alternative — wiping from the device —
 lets whoever holds the phone erase the diary.
+
+## Moving a device between debug and release (§20.6)
+
+Debug and release share an `applicationId` but not a signing key, so Android refuses
+to replace one with the other (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`). The only way
+across is an uninstall, which deletes the diary, the device key, and every unsynced
+event. `tools/switch-build-type.sh` makes that explicit instead of surprising:
+
+- It builds the requested type. For `debug` it sets `PD_SIGN_DEBUG_WITH_RELEASE=1`,
+  so a debug build carries the release key and the two are interchangeable in place.
+- It compares the APK's certificate with the installed one — both read as SHA-256 via
+  `apksigner`, because `dumpsys` reports a short 8-character hash that can never be
+  compared with it.
+- If the keys differ it **refuses**, explains why, and changes nothing. Only
+  `--allow-uninstall --allow-data-loss` proceeds, and then it takes a `run-as` backup
+  first when the installed build is debuggable. On images where `run-as` is blocked
+  (Waydroid, for one) it says a backup is impossible rather than pretending.
+
+A device can only change keys by uninstalling, so choose the key before a phone has a
+diary worth losing: install the release-key build first on any device that matters.
+
+## The F-Droid watcher
+
+`deploy/fdroid-watcher.py` (installed at `~/.local/bin/`, run by
+`fdroid-watcher.service`) hard-links new APKs into the repo and re-indexes. Two
+failures it now avoids:
+
+- **Silence.** inotify can stop delivering without the process dying, and a watcher
+  that logs nothing looks identical to a quiet week. It now runs a polling pass
+  alongside inotify, with a heartbeat line each cycle, so "no output for five days"
+  is visible rather than invisible.
+- **Debug builds in the repo.** A debug APK has the release `applicationId` and a
+  different signature, so anyone who installed it could never receive an update. The
+  watcher skips `*/debug/*` explicitly.
+
+Watching `/home/freya/Projects` wholesale also watched `node_modules` and `.git` lock
+files; excluding them dropped resident memory from 1.5 GB to about 60 MB.
