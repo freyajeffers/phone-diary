@@ -319,6 +319,11 @@ Notes worth keeping:
   redirect allowlist contains both the tunnel callback and `http://127.0.0.1:8090/auth/callback`.
 - Credentials are kept out of the repo at `~/.config/phone-diary/google-oauth.env` (0600),
   and the hosted portal environment at `~/.config/phone-diary/hosted.env` (0600).
+- **Verified end to end** (chooser → consent → callback → a session the pages render)
+  against the hosted project, using `fboniface@unr.edu`. Testing mode has **two** test
+  users because the console rejects `bonifacefreya@gmail.com` as "not associated with a
+  Google Account or not eligible"; it is not a UI failure, and no third address can be
+  added until one exists.
 
 **Two things that will look like bugs and are not:**
 
