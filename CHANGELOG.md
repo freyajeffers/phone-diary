@@ -43,6 +43,12 @@ if either check fails, before the F-Droid watcher can publish it.
 
 ### Changed
 
+- **Setting up a phone is one job again.** Restore codes, the export/import controls and
+  the debug-versus-release explanation used to sit in the middle of the setup screen, so
+  a parent holding her daughter's handset read about build signing keys before entering a
+  code. They now live behind "Moving to a new phone? Restore or export a diary", which is
+  a different job on a different day.
+
 - **The theme controls say what they do.** They were four 12 px glyphs — ☀ ☾ ● A — whose
   meaning lived only in a `title` tooltip, which a touch screen never shows and a
   61-year-old does not hover to find. They now read Light, Dark, Black, Auto, with the

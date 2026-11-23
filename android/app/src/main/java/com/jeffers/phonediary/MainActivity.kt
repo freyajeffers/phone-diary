@@ -155,6 +155,7 @@ private sealed interface PairState {
 @Composable
 fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
     var consented by remember { mutableStateOf(false) }
+    var showTransfer by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var state by remember { mutableStateOf<PairState>(PairState.Idle) }
     val scope = rememberCoroutineScope()
@@ -294,7 +295,40 @@ fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
             style = MaterialTheme.typography.bodySmall,
         )
 
+        // Restore, export and the debug/release note used to sit here, in the middle of
+        // setting up a phone. A parent holding her daughter's handset has one job on this
+        // screen; moving a diary between phones is a different job, and it was taking the
+        // space and the attention of the first one.
+        if (showTransfer) {
+            TransferScreen(onBack = { showTransfer = false })
+        } else {
+            TextButton(onClick = { showTransfer = true }) {
+                Text("Moving to a new phone? Restore or export a diary")
+            }
+        }
+    }
+}
+
+/**
+ * Everything that belongs to moving a diary between phones, kept off the setup screen.
+ *
+ * The rule this encodes: a screen a worried parent reaches while holding someone else's
+ * phone should ask for one thing. Restore codes, exports and build-signing explanations
+ * are real and necessary — they are simply not that thing.
+ */
+@Composable
+private fun TransferScreen(onBack: () -> Unit) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Moving to a new phone", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "Restore a diary from another phone, or export this one before you uninstall.",
+            style = MaterialTheme.typography.bodySmall,
+        )
         BackupSection()
+        TextButton(onClick = onBack) { Text("Back to setup") }
     }
 }
 
