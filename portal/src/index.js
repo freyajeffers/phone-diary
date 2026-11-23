@@ -27,6 +27,7 @@ import {
   allEvents,
   appDigest,
   deviceStats,
+  createRestoreCode,
   searchEvents,
   capturePolicy,
   deviceApps,
@@ -581,6 +582,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         timeRequests,
         collectionGaps,
         location,
+        restoreCode: c.req.query("restore") ? { code: c.req.query("restore"), expiresAt: c.req.query("expires") ?? "" } : null,
         capture,
         installedApps,
         family,
@@ -816,6 +818,35 @@ app.get("/f/:familyId/devices/:deviceId/export", async (c) => {
 // ---------------------------------------------------------------------------
 // Commands
 // ---------------------------------------------------------------------------
+/**
+ * A restore code is short-lived and shown once, so it is returned in the redirect
+ * rather than stored: a page reload shows nothing, and nothing is left in the
+ * database for someone else to read later.
+ */
+app.post("/f/:familyId/devices/:deviceId/restore-code", async (c) => {
+  const client = c.get("client");
+  const family = c.get("family");
+  const csrf = ensureCsrf(c);
+
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect(`/f/${family.id}?error=session`, 303);
+  }
+
+  const device = await deviceInFamily(client, family, c.req.param("deviceId"));
+  if (!device) return c.notFound();
+
+  try {
+    const issued = await createRestoreCode(client, family.id, device.id);
+    return c.redirect(
+      `/f/${family.id}/devices/${device.id}?restore=${encodeURIComponent(issued.code)}` +
+        `&expires=${encodeURIComponent(issued.expiresAt)}`,
+      303,
+    );
+  } catch (err) {
+    return c.redirect(`/f/${family.id}/devices/${device.id}?error=${encodeURIComponent(String(err.message).slice(0, 80))}`, 303);
+  }
+});
+
 app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
   const client = c.get("client");
   const session = c.get("session");
@@ -840,6 +871,12 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
 
   const kind = String(formValue(c, "kind"));
   const minutes = Number(formValue(c, "minutes") || 15);
+
+  // Erasing a phone is the one command that cannot be undone from here, so it asks
+  // the parent to type the word. A stray click should not destroy a diary.
+  if (kind === "reset_device" && String(formValue(c, "confirm")).trim().toUpperCase() !== "RESET") {
+    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=Type+RESET+to+confirm`, 303);
+  }
   const payload = kind === "bonus_time" ? { minutes } : {};
 
   const { error } = await client.rpc("rpc_issue_command_v1", {

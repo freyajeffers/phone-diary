@@ -3,6 +3,8 @@ package com.jeffers.phonediary.data
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import java.time.Instant
+import android.util.Log
+import com.jeffers.phonediary.backup.BackupService
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -33,7 +35,12 @@ object CommandApplier {
         data object Nothing : Outcome
     }
 
-    fun apply(api: PhoneDiaryApi, bonuses: BonusStore, pauses: PauseStore): Outcome {
+    fun apply(
+        api: PhoneDiaryApi,
+        bonuses: BonusStore,
+        pauses: PauseStore,
+        context: android.content.Context,
+    ): Outcome {
         val commands = api.fetchCommands()
         if (commands.isEmpty()) return Outcome.Nothing
 
@@ -94,6 +101,21 @@ object CommandApplier {
                     applied++
                 }
 
+                "reset_device" -> {
+                    // Acknowledge first: if the wipe succeeds and the process dies
+                    // before the ack, the parent would see a phone that erased itself
+                    // and never reported it.
+                    api.ackCommand(id, "applied", null)
+                    applied++
+
+                    runCatching {
+                        BackupService(context).wipeLocalState()
+                        DeviceStore(context).clear()
+                        com.jeffers.phonediary.sync.SyncScheduler.cancelAll(context)
+                    }
+                    Log.i(TAG, "reset_device applied: local state and pairing cleared")
+                }
+
                 // Not implemented yet. Reporting it is better than pretending.
                 else -> {
                     api.ackCommand(id, "rejected", "unsupported")
@@ -111,4 +133,6 @@ object CommandApplier {
 
     /** One hour, matching the default TTL used when a parent issues a pause. */
     private const val DEFAULT_PAUSE_MILLIS = 60 * 60 * 1000L
+
+    private const val TAG = "PD_COMMANDS"
 }

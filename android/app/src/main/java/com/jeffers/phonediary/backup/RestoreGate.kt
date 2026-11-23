@@ -1,0 +1,76 @@
+package com.jeffers.phonediary.backup
+
+import com.jeffers.phonediary.data.PhoneDiaryApi
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/**
+ * The parent's permission to restore, spent once.
+ *
+ * Nothing about this survives the call: the code is consumed server-side, the session
+ * used to spend it is thrown away, and no flag is written to disk. That is the point
+ * — a "remember this device" or a local PIN would be a credential the phone's user
+ * could reuse to overwrite their own diary, and the phone's user is exactly who must
+ * not be able to do that unasked.
+ *
+ * The code does not authorise *any* backup: [Authorization.deviceId] must match the
+ * identity inside the file, so a code issued for this phone cannot restore a
+ * different phone's history over it.
+ */
+class RestoreGate(private val api: PhoneDiaryApi) {
+
+    data class Authorization(
+        val deviceId: String,
+        val familyId: String,
+        /** The key Supabase holds for this device, released only for this code. */
+        val backupKey: ByteArray,
+        /** True when the server recognised the file as one this device wrote. */
+        val backupVerified: Boolean,
+    )
+
+    /**
+     * @param sha256 hex digest of the file about to be restored. Naming it is what
+     *        stops a doctored or borrowed file: the server checks it against this
+     *        device's own record before releasing the key.
+     * @return the authorisation, or a failure carrying the server's reason.
+     */
+    fun consume(rawCode: String, sha256: String?): Result<Authorization> = runCatching {
+        val code = normalize(rawCode)
+        require(code.length >= 6) { "That code looks too short." }
+
+        // A freshly installed app has no identity — that is why it is restoring. An
+        // anonymous session is created solely to have an auth.uid() to record against,
+        // and it is discarded as soon as the call returns.
+        val session = api.signInAnonymously()
+        api.restoreSession(session)
+
+        val result = api.rpc(
+            "rpc_consume_restore_code_v1",
+            buildJsonObject {
+                put("p_code", code)
+                sha256?.let { put("p_sha256", it) }
+            },
+        )
+
+        val deviceId = result["device_id"]?.jsonPrimitive?.contentOrNull
+            ?: error("The server did not say which device this restore is for.")
+
+        val key = result["backup_key"]?.jsonPrimitive?.contentOrNull
+            ?: error("The server did not release a backup key for this restore.")
+
+        Authorization(
+            deviceId = deviceId,
+            familyId = result["family_id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            backupKey = android.util.Base64.decode(key, android.util.Base64.NO_WRAP),
+            backupVerified = result["backup_verified"]?.jsonPrimitive?.contentOrNull?.toBoolean() ?: false,
+        )
+    }
+
+    companion object {
+        /** Same normalisation as the pairing code: people type spaces and dashes. */
+        fun normalize(raw: String): String =
+            raw.uppercase().filter { it.isLetterOrDigit() }
+    }
+}

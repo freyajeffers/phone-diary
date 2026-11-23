@@ -256,3 +256,14 @@ Notes worth keeping:
 **Known gap:** the passkey sign-in and registration buttons still use inline scripts and
 are therefore blocked by that CSP. Move them onto `/assets/portal-auth.js` (`action:
 passkey-signin` / `passkey-register` are already implemented there).
+
+### Restoring a phone, and starting over
+
+The device page carries two destructive-shaped controls, both deliberately
+parent-only:
+
+- **Generate a restore code** — shown once, valid fifteen minutes, one use. It is
+  what lets a re-installed app take its diary and identity back; see §20.6.
+- **Clear this phone and restart setup** — queues `reset_device`. The parent types
+  `RESET` to confirm, because it is the only action here with nothing to undo. The
+  portal keeps everything already synced; only the phone is cleared.

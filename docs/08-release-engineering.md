@@ -112,3 +112,45 @@ If the `gms` flavor ever ships publicly it must declare `NonFreeDep` and `NonFre
 - Do not reuse the repo key as the app key.
 - Do not rely on the F-Droid client being installed — direct-APK users must still get working updates.
 - Do not claim reproducible builds until the two-build hash comparison is in CI.
+
+## Migrating a phone between builds (§20.6)
+
+Debug and release builds share `com.jeffers.phonediary` but not a signing key, so
+Android refuses to install one over the other. The only supported path is uninstall →
+install, and an uninstall erases the diary **and** the Keystore entry that wraps the
+device's private key. The backup is what keeps the phone the same device afterwards.
+
+**Export (on the current build).** Encrypts with the per-device key Supabase holds
+(`backup_keys`), registers the file's SHA-256 (`backups`), then **clears the phone**:
+preferences wiped through the API, databases and files removed, identity deleted,
+sync cancelled. The clearing is required, not optional — a phone that keeps recording
+after its diary was copied becomes a second, divergent device with the same identity.
+The UI names the consequence and asks for confirmation before opening the file picker.
+
+**Install the other build.** Uninstall is expected; the phone is already clear, so
+nothing is lost by it.
+
+**Restore (during onboarding only).** A fresh install shows the import controls; a
+paired phone does not, because overwriting live state is how a device ends up half one
+thing and half another. Restoring requires:
+
+1. a **restore code** the parent issues from the portal (one use, 15 minutes, stored
+   only as a hash);
+2. the **file's hash**, which the device sends with the code so the server can refuse
+   anything this device did not write;
+3. the **key**, which the server releases only for that code and only after the
+   provenance check.
+
+Then local state is cleared (default) and the backup written. An option exists to
+keep what is on the phone and merge, but it is off by default and labelled as not
+recommended: two devices' state merged is a device that is neither.
+
+Nothing about the restore persists on the phone — no PIN, no "remember this device".
+A code that could be reused is a code a child could use to put an old diary back.
+
+### Starting over instead
+
+`reset_device` is a queued command a parent issues from the device page, confirmed by
+typing `RESET`. The phone clears its state, drops its pairing and cancels sync, which
+returns it to onboarding. It exists because the alternative — wiping from the device —
+lets whoever holds the phone erase the diary.

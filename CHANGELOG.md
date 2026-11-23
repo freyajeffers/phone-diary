@@ -51,6 +51,19 @@ and a visible block screen rather than a silent one.
 
 ### Added
 
+**Migrating a device between builds**
+
+- Encrypted export/import so a phone keeps its identity and diary across the
+  uninstall that switching debug ↔ release forces. The key lives in Supabase
+  (`backup_keys`), the file's SHA-256 is registered when written (`backups`), and a
+  restore is refused unless the server recognises that exact file as this device's
+  own — so a doctored copy or another phone's backup cannot be restored.
+- Export clears the phone once the file is written (required, confirmed in the UI).
+  Restore is offered only during onboarding, needs a parent-issued single-use code
+  (15 minutes, stored as a hash), and clears local state first by default.
+- `reset_device` command: a parent can wipe a phone and return it to setup, confirmed
+  by typing `RESET`; the phone clears state, drops the pairing and stops syncing.
+
 **Android client**
 
 - Device pairing with per-device keys; the policy is verified with Ed25519 on the

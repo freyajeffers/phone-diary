@@ -219,7 +219,12 @@ class SyncWorker(
             // Commands are collected after the policy so a grant issued in the
             // same cycle is stored before the guard next consults it.
             var commandOutcome = runCatching {
-                CommandApplier.apply(api, BonusStore(applicationContext), PauseStore(applicationContext))
+                CommandApplier.apply(
+                    api,
+                    BonusStore(applicationContext),
+                    PauseStore(applicationContext),
+                    applicationContext,
+                )
             }.getOrDefault(null)
 
             // A policy_refresh means "send it now": fetch again rather than

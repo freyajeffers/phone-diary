@@ -2,7 +2,9 @@ package com.jeffers.phonediary
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +15,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -32,6 +36,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.backup.BackupService
+import com.jeffers.phonediary.backup.RestoreGate
+import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.EnrollmentService
 import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.sync.SyncScheduler
@@ -192,7 +200,202 @@ fun OnboardingScreen() {
             "Nothing is uploaded until you pair, and nothing is recorded before you agree.",
             style = MaterialTheme.typography.bodySmall,
         )
+
+        BackupSection()
     }
+}
+
+/**
+ * Moving between builds.
+ *
+ * A debug build and a release build share the package name but not a signing key, so
+ * Android will not install one over the other: the only way across is uninstall,
+ * which erases the diary *and* the Keystore entry that unlocks the device's private
+ * key. Exporting first is what keeps the phone the same device afterwards, so it is
+ * on the first screen rather than buried in settings — the moment someone needs it is
+ * the moment they are about to uninstall.
+ */
+@Composable
+private fun BackupSection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    // Restore belongs to onboarding: a paired phone has live state to protect.
+    val paired = remember { DeviceStore(context).load() != null }
+    var restoreCode by remember { mutableStateOf("") }
+    var confirmClear by remember { mutableStateOf(false) }
+    var keepExisting by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    var busy by remember { mutableStateOf(false) }
+
+    val createDocument = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        if (uri != null) {
+            busy = true
+            scope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                        BackupService(context).export(uri, api)
+                    }
+                }
+                busy = false
+                status = outcome.fold(
+                    onSuccess = { result ->
+                        buildString {
+                            append("Backup written: ")
+                            append("${result.prefFiles} settings files, ${result.prefEntries} values")
+                            if (result.deviceRestored) append(", device identity included")
+                        }
+                    },
+                    onFailure = { "Export failed: ${it.message}" },
+                )
+            }
+        }
+    }
+
+    val openDocument = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val code = restoreCode
+            busy = true
+            scope.launch {
+                val outcome = withContext(Dispatchers.IO) {
+                    runCatching {
+                        // Name the file before spending the code: the server checks it
+                        // against what this device actually wrote, so a doctored copy
+                        // is refused before anything is touched.
+                        val digest = context.contentResolver.openInputStream(uri)?.use {
+                            BackupService.sha256Hex(it.readBytes())
+                        } ?: error("could not read that file")
+
+                        val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                        val authorization = RestoreGate(api).consume(code, digest).getOrThrow()
+                        BackupService(context).import(uri, authorization, clearExisting = !keepExisting)
+                    }
+                }
+                busy = false
+                status = outcome.fold(
+                    onSuccess = { result ->
+                        if (result.deviceRestored) {
+                            "Restored. This phone keeps its identity — sync will resume."
+                        } else {
+                            "Settings restored, but no device identity was in that backup. Pair again."
+                        }
+                    },
+                    onFailure = { "Import failed: ${it.message}" },
+                )
+            }
+        }
+    }
+
+    Spacer(Modifier.height(8.dp))
+    Text("Moving to another build", style = MaterialTheme.typography.titleMedium)
+    Text(
+        "A debug and a release build cannot install over each other, and uninstalling " +
+            "erases everything. Export here first, install the other build, then import " +
+            "with a code a parent issues from the portal. The file is encrypted with a key " +
+            "this family's server holds, and the server refuses any file it did not see " +
+            "this phone write.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+
+    if (paired) {
+        Text(
+            "This phone is already set up, so restore is not offered here. To move a " +
+                "diary onto this phone, uninstall and reinstall it first: restore is an " +
+                "onboarding step, and overwriting a live device is how it ends up half " +
+                "one thing and half another.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    } else {
+        OutlinedTextField(
+            value = restoreCode,
+            onValueChange = { restoreCode = it },
+            label = { Text("Restore code from the parent portal") },
+            singleLine = true,
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Text(
+            "Restoring needs a one-time code from the parent portal. It is spent on use, " +
+                "and nothing about it is stored on this phone — there is no PIN to reuse.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+
+    Text(
+        "Exporting clears this phone: the diary is erased and the phone is unpaired as " +
+            "soon as the file is written. That is deliberate — a phone that keeps " +
+            "recording after its diary was copied becomes a second, divergent device.",
+        style = MaterialTheme.typography.bodySmall,
+    )
+
+    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Button(
+            onClick = { confirmClear = true },
+            enabled = !busy,
+        ) { Text("Export backup") }
+        if (!paired) {
+            Button(
+                onClick = { openDocument.launch(arrayOf("*/*")) },
+                enabled = !busy && restoreCode.isNotBlank(),
+            ) { Text("Import backup") }
+        }
+    }
+
+    if (!paired) {
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                checked = keepExisting,
+                onCheckedChange = { keepExisting = it },
+                enabled = !busy,
+            )
+            Text(
+                "Keep what is already on this phone (not recommended)",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        Text(
+            if (keepExisting) {
+                "Import will merge the backup into this phone's current data. Two devices' " +
+                    "state merged is a device that is neither."
+            } else {
+                "Import clears this phone first, then writes the backup: the default."
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
+
+    if (confirmClear) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Export and clear this phone?") },
+            text = {
+                Text(
+                    "The backup will be written and registered, then this phone's diary " +
+                        "is erased and its pairing removed. If the export fails, nothing " +
+                        "is cleared.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmClear = false
+                    createDocument.launch("phone-diary-backup.pdb")
+                }) { Text("Export and clear") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
+            },
+        )
+    }
+
+    if (busy) CircularProgressIndicator()
+    status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
 }
 
 /**

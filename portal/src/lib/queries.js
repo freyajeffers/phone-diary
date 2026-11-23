@@ -186,6 +186,18 @@ export async function latestLocation(client, deviceId) {
   return data ?? { available: false };
 }
 
+/** Issues a one-time code a parent reads to a phone that is being restored. */
+/** @param {any} client @param {string} familyId @param {string} deviceId */
+export async function createRestoreCode(client, familyId, deviceId) {
+  const { data, error } = await client.rpc("rpc_create_restore_code_v1", {
+    p_family: familyId,
+    p_device: deviceId,
+    p_minutes: 15,
+  });
+  if (error) throw new Error(error.message);
+  return { code: data?.code ?? "", expiresAt: data?.expires_at ?? "" };
+}
+
 /** The installed-app list, for the policy checkboxes. */
 /** @param {any} client @param {string} deviceId */
 export async function deviceApps(client, deviceId) {

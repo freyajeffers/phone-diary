@@ -358,6 +358,48 @@ ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${
 </form>` : ""}`;
 }
 
+/**
+ * Erasing the phone and putting it back to setup.
+ *
+ * Remote on purpose: doing it from the device would let whoever holds the phone
+ * erase the diary, which is the opposite of the point. The confirmation is typed
+ * because it is the only action here with nothing to undo.
+ */
+function resetSection(device) {
+  return `<h2>Start over</h2>
+<p class="meta">Clears the diary and the pairing on this phone, and returns it to setup.
+The phone reports and applies this on its next check-in. Nothing on the portal is
+deleted, so the history already synced stays here.</p>
+<form method="post" action="/f/${device.family_id}/devices/${device.id}/commands" class="stack">
+  <input type="hidden" name="kind" value="reset_device">
+  <label for="reset-confirm">Type <strong>RESET</strong> to confirm</label>
+  <input id="reset-confirm" name="confirm" autocomplete="off" required>
+  <button type="submit">Clear this phone and restart setup</button>
+</form>`;
+}
+
+/**
+ * A restore code, shown once.
+ *
+ * This is the only thing that lets a phone take its history back after the app is
+ * reinstalled, and it is deliberately short-lived: fifteen minutes, one use. It is
+ * rendered large because it gets read across a room.
+ */
+function restoreSection(device, code) {
+  return `<h2>Restoring this phone</h2>
+<p class="meta">If the app is reinstalled — including switching between a debug and a
+release build — the phone can take its diary and identity back. It needs a code from
+here: one use, fifteen minutes.</p>
+${code
+    ? `<div class="notice"><p style="font-size:1.5rem;letter-spacing:.2em;margin:.25rem 0">
+        ${escapeHtml(code.code)}</p>
+      <p class="meta">Expires ${escapeHtml(relativeTime(code.expiresAt))}. It works once.</p></div>`
+    : ""}
+<form method="post" action="/f/${device.family_id}/devices/${device.id}/restore-code">
+  <button type="submit">Generate a restore code</button>
+</form>`;
+}
+
 /** Where it last was, and how precisely anyone is entitled to know. */
 function locationSection(location) {
   if (!location || !location.available) {
@@ -439,6 +481,7 @@ export function devicePage({
   timeRequests = [],
   collectionGaps = null,
   location = null,
+  restoreCode = null,
   capture = null,
   installedApps = [],
   flash = "",
@@ -484,6 +527,8 @@ ${ackNotice(ack)}
 ${collectionSection(collectionGaps)}
 ${deviceIdentitySection(device)}
 ${locationSection(location)}
+${readOnly ? "" : restoreSection(device, restoreCode)}
+${readOnly ? "" : resetSection(device)}
 ${captureSection(device, family, csrf, capture, installedApps, readOnly)}
 ${timeRequestSection(timeRequests, device, family, csrf)}
 
