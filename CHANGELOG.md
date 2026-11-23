@@ -139,6 +139,13 @@ it contained everything below.
   real queue and sync, is stored, and the portal renders it labelled "marked as a mock
   location by the device, so it may not be real". A sample from a real fix on a phone
   with GPS remains the one unverified link.
+- **Screen, unlock, and boot events arrive** (verified on the test device: SCREEN_ON,
+  SCREEN_OFF and UNLOCK reached the database). The receiver must be the one the guard
+  registers at runtime; a manifest receiver is refused these broadcasts.
+- **WorkManager is a request, not a promise.** On the Waydroid image the sync job is
+  scheduled and never dispatched, and `force-stop` silently disables the accessibility
+  service, which is what registers the screen receiver. Both look like "the diary is
+  broken" and are only visible in the phone's own capability report.
 - **A policy published with `tools/publish-policy.sh` defaults collects no location.**
   The generated body has no `collection.required`, so the phone correctly skips
   location — silently, because the category is simply not required. Pass
@@ -292,6 +299,16 @@ and a visible block screen rather than a silent one.
 
 ### Fixed
 
+- **A phone that had been set up stopped reporting without saying so.** Sync ran only
+  from a WorkManager job, and on this test image the job is scheduled and never
+  dispatched: the app looked healthy, the portal showed nothing for a day. Opening the
+  app now syncs (throttled to 20 s), which is also the moment a parent expects the
+  diary to be current.
+- **A re-paired phone never sent its app list.** The "already sent" fingerprint lived in
+  shared prefs and survived re-pairing, so the parent's list stayed empty against a new
+  device row while the phone believed it had already uploaded.
+- **App inventory was silent when it collected nothing.** One log line per sync now says
+  how many apps were collected, whether the upload was skipped and why.
 - Limits were measured from when the guard first saw an app, so a child could spend
   the morning's allowance afterwards; it now seeds from the platform's counters.
 - Re-pairing a new phone inherited the previous device's policy, bonus time, and
