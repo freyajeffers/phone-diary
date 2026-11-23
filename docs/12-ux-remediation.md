@@ -100,6 +100,18 @@ D2 assumed. A short code would have been a second, weaker secret for the same jo
 
 Closes: review #2 (done), #3, #4, #10, and the pairing half of #16.
 
+**Status: implemented and verified on the device.** On the shared Waydroid handset,
+after the local reset left its device row behind, the app said *"This phone needs setting
+up again … Nothing is being recorded"* rather than pretending. Tapping through, entering a
+code minted from the portal, and submitting produced — in place of the unchanged setup
+screen that started this review — *"This phone is set up for Jeffers Household"*, plus
+*"Only app usage totals have been reported so far … has not chosen what else to record"*.
+The database holds one new row, `WayDroid arm64 Device`, `active`.
+
+Deliberately **not** done: turning on the blocking guard on that device. The same screen
+carries `Browser — No time left today`, so enabling it would block the browser this host
+uses for other checks; the guard's own behaviour is covered by the instrumentation.
+
 **Status: implemented.** Three causes, all found in code rather than inferred:
 
 1. `MainActivity.setContent` always rendered `OnboardingScreen`; nothing read
