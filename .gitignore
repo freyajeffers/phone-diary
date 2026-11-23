@@ -61,3 +61,4 @@ exports/
 # OS
 .DS_Store
 Thumbs.db
+tools/capacity/schema.sql

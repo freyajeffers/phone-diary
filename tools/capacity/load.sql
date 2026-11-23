@@ -1,6 +1,10 @@
 -- Synthetic load matching the retention policy in §19.4, per device:
---   2,000 buffered events, 40 packages x 90 days usage, 400 daily summaries,
+--   2,000 buffered events, 40 packages x 90 days usage,
 --   200 audit rows, 20 policy revisions (~1.5 KB body each).
+--
+-- `daily_summaries` is deliberately absent: §19.4 counted 400 rows per device in it,
+-- but no migration has ever created that table. Loading it measured a schema that
+-- does not ship, which is one reason the old ceiling was wrong.
 -- Run: psql -v devices=100 -f load.sql
 
 \set ON_ERROR_STOP on
@@ -11,16 +15,38 @@ select i,
        ('00000000-0000-0000-0000-' || lpad(((i - 1) / 10 + 1)::text, 12, '0'))::uuid as family_id
 from generate_series(1, :devices) i;
 
-insert into families (id, name)
-select distinct family_id, 'Family ' || left(family_id::text, 8) from dev_seed;
+-- One parent per family. `families.created_by` became NOT NULL after this harness was
+-- written, which is why a re-run of the published numbers failed outright: the ceiling
+-- in §19.4 came from a schema that no longer exists.
+create temp table fam_seed as
+-- distinct on the family id alone: `distinct family_id, gen_random_uuid()` compares the
+-- pair and yields one row per device, each with a fresh UUID.
+select family_id, gen_random_uuid() as user_id from (select distinct family_id from dev_seed) d;
+
+insert into users (id, display_name)
+select user_id, 'Parent ' || left(family_id::text, 8) from fam_seed;
+
+insert into families (id, name, created_by)
+select family_id, 'Family ' || left(family_id::text, 8), user_id from fam_seed;
+
+insert into family_memberships (family_id, user_id, role, status)
+select family_id, user_id, 'owner', 'active' from fam_seed;
+
+-- Each device authenticates as its own user and `devices.user_id` is unique, so a
+-- device cannot borrow the parent's identity: one user row per device.
+create temp table dev_users as
+select id as device_id, gen_random_uuid() as user_id from dev_seed;
+
+insert into users (id, display_name)
+select user_id, 'Device user ' || left(device_id::text, 8) from dev_users;
 
 insert into devices (id, family_id, user_id, nickname, app_version, os_version, model,
                      public_key_pem, key_fingerprint, last_seen_at, last_policy_revision, last_sync_seq)
-select id, family_id, gen_random_uuid(), 'Device ' || i, '0.1.4', '17', 'SM-F741U',
+select s.id, s.family_id, u.user_id, 'Device ' || s.i, '0.1.4', '17', 'SM-F741U',
        '-----BEGIN PUBLIC KEY-----' || repeat('A', 120) || '-----END PUBLIC KEY-----',
        md5(i::text) || md5((i + 1)::text),
        now() - (i || ' minutes')::interval, 42, 1000 + i
-from dev_seed;
+from dev_seed s join dev_users u on u.device_id = s.id;
 
 -- 2,000 events per device
 insert into device_events (id, family_id, device_id, event_id, event_type, schema_version,
@@ -28,8 +54,10 @@ insert into device_events (id, family_id, device_id, event_id, event_type, schem
                            consent_version, policy_revision, payload, prev_hash, entry_hash,
                            retention_expires_at)
 select gen_random_uuid(), s.family_id, s.id, gen_random_uuid(),
+       -- Only types the schema's allow-list trigger accepts; POLICY_APPLIED and
+       -- NETWORK_CHANGED are not in it, and an unknown type aborts the whole load.
        (array['APP_FOREGROUND_STARTED','APP_FOREGROUND_ENDED','SCREEN_ON','SCREEN_OFF',
-              'HEARTBEAT_COMPLETED','POLICY_APPLIED','NETWORK_CHANGED'])[1 + (g % 7)],
+              'HEARTBEAT_COMPLETED','APP_INSTALLED','NOTIFICATION_POSTED'])[1 + (g % 7)],
        3, now() - (g || ' minutes')::interval, now() - (g || ' minutes')::interval,
        'America/Los_Angeles', 'observed', 'usage_stats', 'usage', 1, 42,
        jsonb_build_object('package_name', 'com.example.app' || (g % 60),
@@ -44,19 +72,6 @@ insert into usage_buckets (id, family_id, device_id, local_date, timezone, packa
 select gen_random_uuid(), s.family_id, s.id, current_date - d, 'America/Los_Angeles',
        'com.example.app' || p, 'games', 300 + (p * 7), 'usage_stats', 'complete', now()
 from dev_seed s, generate_series(0, 89) d, generate_series(1, 40) p;
-
--- 400 daily summaries per device, each with 10 top apps
-insert into daily_summaries (id, family_id, device_id, local_date, timezone,
-                             total_foreground_seconds, top_apps, completeness,
-                             aggregation_version)
-select gen_random_uuid(), s.family_id, s.id, current_date - d, 'America/Los_Angeles',
-       14000,
-       (select jsonb_agg(jsonb_build_object('package', 'com.example.app' || k,
-                                            'seconds', 900 - (k * 30),
-                                            'category', 'games') order by k)
-        from generate_series(1, 10) k),
-       'complete', 1
-from dev_seed s, generate_series(0, 399) d;
 
 -- 200 audit entries per device
 insert into audit_log (id, family_id, actor_type, actor_id, action, target_type, target_id,
