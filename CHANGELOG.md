@@ -10,6 +10,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [0.1.1] — 2026-11-23
+
+Republished through the F-Droid pipeline after repairing the repository watcher.
+**No functional change** — the app code is identical to 0.1.0; only `versionCode`
+(`2026112301`) and `versionName` moved, so the published artefact could be verified.
+
+The watcher had been "active" since 17 November while publishing nothing: it started
+`inotifywait` with its stderr captured in a pipe nothing read, so the child blocked on
+a full pipe and never delivered another event. It now merges stderr into stdout,
+polls alongside inotify as a guarantee rather than a fallback, logs a heartbeat each
+cycle, and is restarted by systemd (`Restart=always`). Verified by building and
+watching `com.jeffers.phonediary_2026112301.apk` link, index, and serve publicly.
+
 ## [0.1.0] — 2026-11-22
 
 The first complete slice: a child's phone reports what happened, a parent sees it and
