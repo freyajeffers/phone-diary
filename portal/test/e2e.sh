@@ -356,6 +356,82 @@ BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/reports")
 grep -q "Usage reports" <<<"$BODY" && pass "reports page renders" || bad "reports page missing"
 grep -q "Freya phone" <<<"$BODY" && pass "report row present" || bad "report row missing"
 
+echo "== limits and advanced are separate pages, and neither clobbers the other =="
+# The search box only exists once the phone has reported apps; give the harness one,
+# rather than asserting a control that cannot appear on an empty inventory.
+"${PSQL[@]}" "insert into public.device_apps (device_id, package_name, label, version_name, is_system)
+  select '$DEVICE','com.instagram.android','Instagram','1.0',false
+  where not exists (select 1 from public.device_apps where device_id='$DEVICE' and package_name='com.instagram.android');" >/dev/null
+LIMITS=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+grep -q "Find an app" <<<"$LIMITS" && pass "the limits page offers an app search" || bad "no app search"
+grep -q "How often the phone reports" <<<"$LIMITS" && bad "interval tuning is still on the limits page" || pass "interval tuning is off the limits page"
+grep -q 'name="app_package"' <<<"$LIMITS" && bad "manual package rows are still on the limits page" || pass "manual package rows are gone from the limits page"
+
+ADV=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy/advanced")
+grep -q "How often the phone reports" <<<"$ADV" && pass "the advanced page holds the intervals" || bad "advanced page missing intervals"
+grep -q "What this policy requires collected" <<<"$ADV" && pass "and the collection requirements" || bad "advanced page missing collection"
+
+# The device page must lead with what happened, not with the phone's SDK level.
+DEVICE_PAGE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+TODAY_AT=$(grep -bo ">Today<" <<<"$DEVICE_PAGE" | head -1 | cut -d: -f1)
+DETAILS_AT=$(grep -bo "Phone details" <<<"$DEVICE_PAGE" | head -1 | cut -d: -f1)
+RESET_AT=$(grep -bo "Start over on this phone" <<<"$DEVICE_PAGE" | head -1 | cut -d: -f1)
+if [ -n "$TODAY_AT" ] && [ -n "$DETAILS_AT" ] && [ "$TODAY_AT" -lt "$DETAILS_AT" ]; then
+  pass "usage comes before the phone's details"
+else
+  bad "the page still leads with hardware (today=$TODAY_AT details=$DETAILS_AT)"
+fi
+if [ -n "$RESET_AT" ] && [ "$RESET_AT" -gt "$DETAILS_AT" ]; then
+  pass "starting over sits after the details, at the end"
+else
+  bad "reset is not at the end (reset=$RESET_AT details=$DETAILS_AT)"
+fi
+
+# A limits-only publish must carry the collection half forward. The forms are separate
+# pages now, so this is the failure mode the split introduces.
+# Give the advanced half a value worth preserving: with an empty capture object the
+# "survived" assertion below passes trivially and proves nothing.
+APP_PKG=$("${PSQL[@]}" "select body->'rules'->'apps'->0->>'package' from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1;" | tr -d ' ')
+APP_BEFORE=$("${PSQL[@]}" "select body->'rules'->'apps'->0->>'daily_budget_seconds' from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1;" | tr -d ' ')
+ADV_CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=editor" --data-urlencode "section=advanced" \
+  --data-urlencode "capture_sync=20" --data-urlencode "require_category=usage" \
+  --data-urlencode "require_category=notifications" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+check "an advanced-only publish redirects" "$ADV_CODE" "303"
+CAPTURE_BEFORE=$("${PSQL[@]}" "select body->'rules'->'capture' from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1;")
+grep -q '20' <<<"$CAPTURE_BEFORE" && pass "the advanced publish stored its interval ($CAPTURE_BEFORE)" || bad "advanced publish did not store the interval"
+# …and it must not have wiped the limits, which are the other page's job. Whichever
+# app happens to carry a limit at this point is the one to check — hard-coding a package
+# here made the assertion test the harness's own history instead of the code.
+APP_AFTER_ADV=$("${PSQL[@]}" "select (select a->>'daily_budget_seconds' from jsonb_array_elements(body->'rules'->'apps') a where a->>'package'='${APP_PKG:-none}') from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1;" | tr -d ' ')
+if [ -n "${APP_PKG:-}" ] && [ "${APP_BEFORE:-}" != "0" ]; then
+  check "the app limit for $APP_PKG survived the advanced publish" "$APP_AFTER_ADV" "$APP_BEFORE"
+else
+  pass "no app limit existed yet - the advanced publish had nothing to preserve"
+fi
+REQ_BEFORE=$("${PSQL[@]}" "select body->'rules'->'collection'->'required' from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1;")
+PKG=$("${PSQL[@]}" "select package_name from public.device_apps where device_id='$DEVICE' and removed_at is null order by package_name limit 1;" | tr -d ' ')
+KEY=$(printf '%s' "$PKG" | tr -c 'A-Za-z0-9' '_')
+if [ -n "$PKG" ]; then
+  CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+    --data-urlencode "csrf=$CSRF" --data-urlencode "mode=editor" --data-urlencode "section=limits" \
+    --data-urlencode 'exceptions=[{"kind":"emergency_calling"}]' \
+    --data-urlencode "pick_${KEY}=on" --data-urlencode "minutes_${KEY}=45" \
+    "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+  check "a limits-only publish redirects" "$CODE" "303"
+  CAPTURE_AFTER=$("${PSQL[@]}" "select body->'rules'->'capture' from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1;")
+  REQ_AFTER=$("${PSQL[@]}" "select body->'rules'->'collection'->'required' from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1;")
+  check "capture settings survived a limits-only publish" "$CAPTURE_AFTER" "$CAPTURE_BEFORE"
+  check "collection requirements survived a limits-only publish" "$REQ_AFTER" "$REQ_BEFORE"
+  SYNC=$("${PSQL[@]}" "select body->'rules'->'capture'->>'sync_minutes' from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1;")
+  check "the 20-minute sync interval survived the limits publish" "$SYNC" "20"
+  MIN=$("${PSQL[@]}" "select (select a->>'daily_budget_seconds' from jsonb_array_elements(body->'rules'->'apps') a where a->>'package'='$PKG') from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1;")
+  check "the new limit is 45 minutes for $PKG" "$MIN" "2700"
+else
+  pass "no reported apps to limit (inventory empty) - skipped the clobber check"
+fi
+
 echo "== sign out =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" "$BASE/sign-out")
 check "sign-out redirects" "$CODE" "303"

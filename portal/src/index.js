@@ -72,6 +72,7 @@ import {
   invitePanel,
   startPage,
   policyPage,
+  advancedPolicyPage,
   requestsPage,
   reportsPage,
   fragmentCallbackPage,
@@ -1238,6 +1239,40 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
       familyId: family.id,
       body: policyPage({
         device, policy, revision, family, email: session.email, csrf, installedApps, ack, flash,
+        q: c.req.query("q") ?? "",
+      }),
+    }),
+  );
+});
+
+// The page a parent uses to set a limit now holds only limits. Everything that tunes
+// collection — intervals, categories, location sources, raw JSON — lives here, so a
+// time limit and `usage_reseed_seconds` are not one scroll apart.
+app.get("/f/:familyId/devices/:deviceId/policy/advanced", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const device = await getDevice(client, c.req.param("deviceId"));
+
+  if (!device || device.family_id !== family.id) {
+    return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
+  }
+
+  const [policy, revision, ack] = await Promise.all([
+    getPolicy(client, device.id),
+    latestRevision(client, device.id),
+    latestAcknowledgement(client, device.id),
+  ]);
+
+  return html(
+    c,
+    layout({
+      title: `Advanced · ${device.nickname}`,
+      email: session.email,
+      familyId: family.id,
+      body: advancedPolicyPage({
+        device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), ack,
+        flash: c.req.query("ok") === "published" ? "Saved. The phone picks this up on its next check-in." : "",
       }),
     }),
   );
@@ -1314,19 +1349,27 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       exceptions.push({ kind: "emergency_calling" });
     }
 
-    const required = (form?.getAll("require_category") ?? [])
-      .map((c) => String(c).trim())
-      .filter((c) => c.length > 0);
+    // Which half of the policy this form is editing. A page that edits limits must not
+    // blank the collection requirements, and the advanced page must not reset limits to
+    // an empty list — either would silently loosen a rule the parent never touched.
+    // No `section` means the old combined editor (harnesses and bookmarks still post it).
+    const section = String(formValue(c, "section") ?? "").trim();
+    const editsApps = section !== "advanced";
+    const editsCollection = section !== "limits";
+
+    const required = editsCollection
+      ? (form?.getAll("require_category") ?? []).map((c) => String(c).trim()).filter((c) => c.length > 0)
+      : (Array.isArray(current?.rules?.collection?.required) ? [...current.rules.collection.required] : []);
 
     const packages = (form?.getAll("app_package") ?? []).map((p) => String(p).trim());
     const minutes = form?.getAll("app_minutes") ?? [];
-    const apps = [];
+    const apps = editsApps && Array.isArray(current?.rules?.apps) ? [] : [...(Array.isArray(current?.rules?.apps) ? current.rules.apps : [])];
     const problems = [];
 
     // Ticked apps from the phone's own list. The package name is taken from the
     // server's inventory, never from the form, so a tampered key cannot inject a
     // package the parent was not shown.
-    const reported = await deviceApps(client, deviceId);
+    const reported = editsApps ? await deviceApps(client, deviceId) : [];
     for (const app of reported) {
       if (app.removed) continue;
       const key = String(app.package).replace(/[^A-Za-z0-9]/g, "_");
@@ -1341,6 +1384,7 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
     }
 
     packages.forEach((pkg, index) => {
+      if (!editsApps) return; // the advanced page has no per-app rows
       if (pkg.length === 0) return; // blank row means "not used"
       if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(pkg)) {
         problems.push(`${pkg} is not a valid package name`);
@@ -1358,20 +1402,34 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       else apps.push(rule);
     });
 
+    // A limit for an app this phone has not reported cannot be ticked, so it would
+    // silently disappear on every publish. Carry it forward: a parent who limited an app
+    // before a reinstall should not have to notice its absence.
+    if (editsApps) {
+      const reportedPackages = new Set(reported.map((a) => a.package));
+      for (const prior of Array.isArray(current?.rules?.apps) ? current.rules.apps : []) {
+        const pkg = prior?.package;
+        if (!pkg || reportedPackages.has(pkg) || apps.some((a) => a.package === pkg)) continue;
+        apps.push(prior);
+      }
+    }
+
     if (problems.length > 0) {
       return render({ error: problems.join("; ") });
     }
 
     // Only the four known keys are read, and each is range-checked here as well as
     // on the server: a bad number should be a form error, not a failed publish.
-    const capture = {};
+    const capture = editsCollection
+      ? { ...(current?.rules?.capture ?? {}) }
+      : { ...(current?.rules?.capture ?? {}) };
     const captureSpec = [
       ["capture_screen_text", "screen_text_seconds", 5, 600],
       ["capture_app_open", "app_open_seconds", 1, 3600],
       ["capture_usage_reseed", "usage_reseed_seconds", 60, 3600],
       ["capture_sync", "sync_minutes", 15, 240],
     ];
-    for (const [field, key, min, max] of captureSpec) {
+    for (const [field, key, min, max] of (editsCollection ? captureSpec : [])) {
       const raw = form?.get(field);
       if (raw === null || raw === undefined || String(raw).trim() === "") continue;
       const value = Number(raw);
@@ -1384,7 +1442,7 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
 
     // Location is entered in minutes because that is how a parent thinks about it,
     // and stored in seconds because that is what the device reads.
-    const locationMinutes = form?.get("capture_location_minutes");
+    const locationMinutes = editsCollection ? form?.get("capture_location_minutes") : null;
     if (locationMinutes !== null && locationMinutes !== undefined && String(locationMinutes).trim() !== "") {
       const value = Number(locationMinutes);
       if (!Number.isFinite(value) || value < 1 || value > 1440) {
@@ -1394,7 +1452,7 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       }
     }
 
-    const providers = (form?.getAll("location_provider") ?? []).map((v) => String(v).trim()).filter(Boolean);
+    const providers = (editsCollection ? form?.getAll("location_provider") ?? [] : []).map((v) => String(v).trim()).filter(Boolean);
     if (providers.length > 0) {
       capture.location_providers = providers;
     }

@@ -91,6 +91,12 @@ button.secondary { background: transparent; color: var(--fg); border: 1px solid 
           background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
 /* A pairing code is read aloud and typed on another device: space it, keep it legible. */
 .invite { word-break: break-all; font-size: .9rem; }
+.stack { display: grid; gap: .5rem; }
+.block { display: block; margin: .35rem 0; }
+.block input { display: block; margin-top: .15rem; }
+.check { display: flex; gap: .5rem; align-items: center; }
+.pre { white-space: pre-wrap; }
+.panel.danger { border-color: var(--bad, #b3261e); }
 .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.35rem;
         letter-spacing: .12em; }
 footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text-align: center; }
@@ -679,6 +685,9 @@ export function devicePage({
 </table>`
     : `<p class="meta">No commands issued yet.</p>`;
 
+  // Ordered the way a parent asks: what happened, what is limited, then the knobs.
+  // The hardware table used to be first — SDK, ABI, density — before anything they
+  // came for, and "Start over" sat among ordinary controls.
   return `
 <h1>${escapeHtml(device.nickname)}</h1>
 <p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span> · last check-in ${escapeHtml(relativeTime(device.last_seen_at))}</p>
@@ -686,16 +695,13 @@ ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
 ${ackNotice(ack)}
 ${collectionSection(collectionGaps)}
-${deviceIdentitySection(device)}
-${locationSection(location)}
-${readOnly ? "" : restoreSection(device, restoreCode)}
-${readOnly ? "" : resetSection(device)}
-${captureSection(device, family, csrf, capture, installedApps, readOnly)}
-${timeRequestSection(timeRequests, device, family, csrf)}
+
+<h2>Today</h2>
+${usageTable}
 
 <h2>Limits</h2>
 <p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
-<p><a href="/f/${family.id}/devices/${device.id}/policy">Edit policy</a> ·
+<p><a href="/f/${family.id}/devices/${device.id}/policy">Change the limits</a> ·
 <a href="/f/${family.id}/devices/${device.id}/diary">Diary</a> ·
 <a href="/f/${family.id}/devices/${device.id}/stats">Last 7 days</a></p>
 
@@ -716,14 +722,125 @@ ${readOnly
 </form>`}
 <p class="meta">The device applies this on its next check-in. It is never assumed applied: the phone reports back.</p>
 
-<h2>Today's usage</h2>
-${usageTable}
+${locationSection(location)}
+${timeRequestSection(timeRequests, device, family, csrf)}
+
+<details class="panel">
+  <summary>Phone details</summary>
+  ${deviceIdentitySection(device)}
+  ${captureSection(device, family, csrf, capture, installedApps, readOnly)}
+</details>
+
+<details class="panel">
+  <summary>Moving to a new phone</summary>
+  ${readOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode)}
+</details>
+
+<details class="panel danger">
+  <summary>Start over on this phone</summary>
+  <p class="meta">This clears the diary and the pairing on the phone itself. The history
+  already synced stays here. It is not undone by pairing again.</p>
+  ${readOnly ? `<p class="meta">In a real family this control would be here, behind a typed confirmation.</p>` : resetSection(device)}
+</details>
 
 <h2>Recent commands</h2>
 ${commandRows}`;
 }
 
-/** @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, error?: string, flash?: string}} opts */
+// ---------------------------------------------------------------------------
+// Policy, in two halves
+//
+// A parent sets a limit. An engineer tunes collection. Those were one page, so a time
+// limit sat four scrolls from `usage_reseed_seconds`, and the app list — the thing the
+// parent came for — was preceded by the phone's SDK and ABI. The halves are now
+// separate pages over the same document.
+// ---------------------------------------------------------------------------
+
+/** The policy document, with the shape the editor expects. */
+function policyBody(revision) {
+  return revision?.body ?? {
+    rules: { apps: [], exceptions: [{ kind: "emergency_calling" }] },
+    bedtime: { start: "21:00", end: "07:00" },
+  };
+}
+
+/** What is in force versus what was published — the gap is invisible without words. */
+function inForceSentence(policy, revision, ack) {
+  const current = Number(policy?.current_revision ?? revision?.revision ?? 0);
+  if (current === 0) return `<p class="meta">No limits have been set for this phone yet.</p>`;
+  if (ack && Number(ack.revision) >= current) {
+    return `<p class="meta"><span class="pill active">in force</span> Revision ${current}, confirmed by the phone ${escapeHtml(relativeTime(ack.acknowledged_at))}.</p>`;
+  }
+  const sent = revision?.published_at ? ` (sent ${escapeHtml(relativeTime(revision.published_at))})` : "";
+  return `<p class="meta"><span class="pill warn">waiting</span> Waiting for the phone to confirm revision ${current}${sent}. It applies the limits at its next check-in, usually within 15 minutes.</p>`;
+}
+
+function captureFieldsHtml(body) {
+  const capture = body?.rules?.capture ?? {};
+  return [
+    ["capture_screen_text", "screen_text_seconds", "Screen text every (seconds)", capture.screen_text_seconds ?? 10, 5, 600],
+    ["capture_app_open", "app_open_seconds", "App opens every (seconds)", capture.app_open_seconds ?? 10, 1, 3600],
+    ["capture_usage_reseed", "usage_reseed_seconds", "Re-read usage every (seconds)", capture.usage_reseed_seconds ?? 600, 60, 3600],
+    ["capture_sync", "sync_minutes", "Sync every (minutes)", capture.sync_minutes ?? 15, 15, 240],
+  ]
+    .map(
+      ([name, key, label, value, min, max]) => `<label class="block">
+        <span class="meta">${escapeHtml(label)}</span>
+        <input name="${name}" type="number" min="${min}" max="${max}" step="1" value="${escapeHtml(String(value))}">
+      </label>`,
+    )
+    .join("");
+}
+
+function collectionBoxesHtml(body) {
+  const required = new Set(Array.isArray(body?.rules?.collection?.required) ? body.rules.collection.required : []);
+  return [
+    ["usage", "App usage (needed for daily limits)"],
+    ["screen", "Screen on and off"],
+    ["notifications", "Which apps posted notifications"],
+    ["notification_text", "Notification text (needs the child's consent)"],
+    ["location", "Approximate location"],
+  ]
+    .map(
+      ([value, label]) => `<label class="check">
+          <input type="checkbox" name="require_category" value="${value}" ${required.has(value) ? "checked" : ""}>
+          <span>${escapeHtml(label)}</span>
+        </label>`,
+    )
+    .join("");
+}
+
+function locationFieldsHtml(body) {
+  const capture = body?.rules?.capture ?? {};
+  const minutes = Math.round(Number(capture.location_seconds ?? 900) / 60);
+  const chosen = new Set(
+    Array.isArray(capture.location_providers) ? capture.location_providers : ["gps", "network"],
+  );
+  const boxes = [
+    ["gps", "GPS — accurate, costs battery"],
+    ["network", "Network — coarse, cheap"],
+    ["passive", "Passive — only when something else asks"],
+    ["fused", "Fused — only on devices with Play services"],
+  ]
+    .map(
+      ([value, label]) => `<label class="check">
+        <input type="checkbox" name="location_provider" value="${value}" ${chosen.has(value) ? "checked" : ""}>
+        <span>${escapeHtml(label)}</span>
+      </label>`,
+    )
+    .join("");
+  return `<label class="block">
+    <span class="meta">Every how many minutes (1–1440)</span>
+    <input name="capture_location_minutes" type="number" min="1" max="1440" step="1" value="${escapeHtml(String(minutes))}">
+  </label>
+  <div class="stack">${boxes}</div>`;
+}
+
+/**
+ * The page a parent actually uses: which apps, how many minutes, and publish.
+ *
+ * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, installedApps?: any[], ack?: any, error?: string, flash?: string, q?: string}} opts
+ */
 export function policyPage({
   device,
   policy,
@@ -735,202 +852,153 @@ export function policyPage({
   error = "",
   flash = "",
   ack = null,
+  q = "",
 }) {
-  const body =
-    revision?.body ?? {
-      rules: { apps: [], exceptions: [{ kind: "emergency_calling" }] },
-      bedtime: { start: "21:00", end: "07:00" },
-    };
-
+  const body = policyBody(revision);
   const apps = Array.isArray(body?.rules?.apps) ? body.rules.apps : [];
-  const exceptions = Array.isArray(body?.rules?.exceptions)
+  const exceptions = Array.isArray(body?.rules?.exceptions) && body.rules.exceptions.length
     ? body.rules.exceptions
     : [{ kind: "emergency_calling" }];
 
-  // Every row already present gets a form row, plus two blanks so a parent can
-  // add apps without finding a button first.
-  const rows = [...apps.map((a) => ({
-    packageName: a.package ?? "",
-    minutes: Math.round(Number(a.daily_budget_seconds ?? 0) / 60),
-  })), { packageName: "", minutes: 60 }, { packageName: "", minutes: 60 }];
-
-  const rowHtml = rows
-    .map(
-      (r) => `<tr>
-      <td><input name="app_package" value="${escapeHtml(r.packageName)}" placeholder="com.example.app" aria-label="Package name"></td>
-      <td><input name="app_minutes" type="number" min="0" max="1440" step="5" value="${r.minutes}" aria-label="Minutes per day"></td>
-    </tr>`,
-    )
-    .join("");
-
-  // Checkboxes beat typing: no parent knows that Instagram is
-  // com.instagram.android, and a mistyped package silently limits nothing.
-  const budgets = new Map(apps.map((a) => [a.package, Math.round(Number(a.daily_budget_seconds ?? 0) / 60)]));
-  const key = (pkg) => pkg.replace(/[^A-Za-z0-9]/g, "_");
+  const budgets = new Map(
+    apps.map((a) => [a.package, Math.round(Number(a.daily_budget_seconds ?? 0) / 60)]),
+  );
+  const key = (pkg) => String(pkg).replace(/[^A-Za-z0-9]/g, "_");
   const present = installedApps.filter((a) => !a.removed);
-  const removed = installedApps.filter((a) => a.removed);
 
-  const appRow = (a) => {
+  // Search without JavaScript: the CSP forbids inline script, and a 40-app list needs
+  // a filter more than it needs an instant one.
+  const needle = String(q ?? "").trim().toLowerCase();
+  const matches = (a) =>
+    needle.length === 0 ||
+    String(a.label ?? "").toLowerCase().includes(needle) ||
+    String(a.package ?? "").toLowerCase().includes(needle);
+  const found = present.filter(matches);
+  const ordinary = found.filter((a) => !a.is_system);
+  const system = found.filter((a) => a.is_system);
+
+  // Limits for apps the phone has not reported (installed later, or removed) are kept
+  // rather than dropped: they cannot be ticked, so silently discarding them would look
+  // like the limit stopped existing.
+  const known = new Set(present.map((a) => a.package));
+  const offPhone = apps.filter((a) => a.package && !known.has(a.package));
+
+  const row = (a) => {
     const k = key(a.package);
     const minutes = budgets.get(a.package) ?? 60;
     return `<tr>
-      <td><label style="display:flex;gap:.5rem;align-items:center">
-        <input type="checkbox" name="pick_${k}" ${budgets.has(a.package) ? "checked" : ""}>
-        <span>${escapeHtml(a.label || a.package)}</span>
-      </label></td>
-      <td class="meta">${escapeHtml(a.package)}${a.is_system ? " · system" : ""}</td>
-      <td><input name="minutes_${k}" type="number" min="0" max="1440" step="5" value="${minutes}" aria-label="Minutes per day for ${escapeHtml(a.label || a.package)}"></td>
+      <td><label class="check"><input type="checkbox" name="pick_${k}" ${budgets.has(a.package) ? "checked" : ""}>
+        <span>${escapeHtml(a.label || a.package)}</span></label></td>
+      <td class="meta">${escapeHtml(a.package)}</td>
+      <td><input name="minutes_${k}" type="number" min="0" max="1440" step="5" value="${minutes}"
+        aria-label="Minutes per day for ${escapeHtml(a.label || a.package)}"></td>
     </tr>`;
   };
 
-  const installedRows = present.map(appRow).join("");
-  const removedRows = removed
-    .map(
-      (a) => `<tr><td class="meta">${escapeHtml(a.label || a.package)}</td>
-      <td class="meta">${escapeHtml(a.package)}</td><td class="meta">no longer installed</td></tr>`,
-    )
-    .join("");
+  const table = (rows) => `<table>
+    <thead><tr><th>Include</th><th>App</th><th>Minutes per day</th></tr></thead>
+    <tbody>${rows}</tbody>
+  </table>`;
 
-  const installedSection = present.length
-    ? `<h2>Apps on this phone</h2>
-  <p class="meta">Tick an app and give it minutes per day. This list comes from the phone and refreshes when its apps change.</p>
-  <table>
-    <thead><tr><th>Include</th><th>Package</th><th>Minutes per day</th></tr></thead>
-    <tbody>${installedRows}</tbody>
-  </table>
-  ${removedRows ? `<details><summary class="meta">Apps that were removed</summary><table><tbody>${removedRows}</tbody></table></details>` : ""}`
+  const appSection = present.length
+    ? `<form method="get" action="/f/${family.id}/devices/${device.id}/policy" class="row">
+  <label for="q">Find an app</label>
+  <input id="q" name="q" value="${escapeHtml(q)}" placeholder="name or package" autocomplete="off">
+  <button type="submit">Search</button>
+  ${needle ? `<a href="/f/${family.id}/devices/${device.id}/policy">Clear</a>` : ""}
+</form>
+${needle && found.length === 0 ? `<div class="notice warn">Nothing on this phone matches “${escapeHtml(q)}”.</div>` : ""}
+${ordinary.length ? table(ordinary.map(row).join("")) : ""}
+${system.length ? `<details><summary class="meta">System apps (${system.length})</summary>${table(system.map(row).join(""))}</details>` : ""}
+${offPhone.length ? `<div class="notice warn">Already limited, but this phone has not reported them: ${offPhone
+        .map((a) => `<strong>${escapeHtml(a.package)}</strong>`)
+        .join(", ")}. Those limits are kept.</div>` : ""}`
     : `<h2>Apps on this phone</h2>
-  <p class="meta">This phone has not reported its app list yet. It arrives with the next sync; the manual rows below still work.</p>`;
-
-  // Intervals are the policy's, so they are on the page rather than buried in the
-  // device. Defaults are shown as defaults, not as hidden behaviour.
-  const capture = body?.rules?.capture ?? {};
-  const captureFields = [
-    ["capture_screen_text", "screen_text_seconds", "Screen text every (seconds)", capture.screen_text_seconds ?? 10, 5, 600],
-    ["capture_app_open", "app_open_seconds", "App opens every (seconds)", capture.app_open_seconds ?? 10, 1, 3600],
-    ["capture_usage_reseed", "usage_reseed_seconds", "Re-read usage every (seconds)", capture.usage_reseed_seconds ?? 600, 60, 3600],
-    ["capture_sync", "sync_minutes", "Sync every (minutes)", capture.sync_minutes ?? 15, 15, 240],
-  ]
-    .map(
-      ([name, key, label, value, min, max]) => `<label style="display:block;margin:.35rem 0">
-        <span class="meta">${escapeHtml(label)}</span>
-        <input name="${name}" type="number" min="${min}" max="${max}" step="1" value="${escapeHtml(String(value))}" data-key="${key}">
-      </label>`,
-    )
-    .join("");
-
-  const required = new Set(
-    Array.isArray(body?.rules?.collection?.required) ? body.rules.collection.required : [],
-  );
-  const collectionBoxes = [
-    ["usage", "App usage (needed for daily limits)"],
-    ["screen", "Screen on and off"],
-    ["notifications", "Which apps posted notifications"],
-    ["notification_text", "Notification text (needs the child's consent)"],
-    ["location", "Approximate location"],
-  ]
-    .map(
-      ([value, label]) => `<label style="display:flex;gap:.5rem;align-items:center">
-          <input type="checkbox" name="require_category" value="${value}" ${required.has(value) ? "checked" : ""}>
-          <span>${escapeHtml(label)}</span>
-        </label>`,
-    )
-    .join("");
-
-  const captureBlock = body?.rules?.capture ?? {};
-  const locationMinutes = Math.round(Number(captureBlock.location_seconds ?? 900) / 60);
-  const chosenProviders = new Set(
-    Array.isArray(captureBlock.location_providers)
-      ? captureBlock.location_providers
-      : ["gps", "network"],
-  );
-  const providerBoxes = [
-    ["gps", "GPS — accurate, costs battery"],
-    ["network", "Network — coarse, cheap"],
-    ["passive", "Passive — only when something else asks"],
-    ["fused", "Fused — only on devices with Play services"],
-  ]
-    .map(
-      ([value, label]) => `<label style="display:flex;gap:.5rem;align-items:center">
-        <input type="checkbox" name="location_provider" value="${value}" ${chosenProviders.has(value) ? "checked" : ""}>
-        <span>${escapeHtml(label)}</span>
-      </label>`,
-    )
-    .join("");
-
-  const json = JSON.stringify(body, null, 2);
-
-  // What is actually in force, as opposed to what was published. The two differ until
-  // the phone checks in, and that gap is invisible in the data unless the page says it.
-  const current = Number(policy?.current_revision ?? revision?.revision ?? 0);
-  let state;
-  if (current === 0) {
-    state = `<p class="meta">No limits have been set for this phone yet.</p>`;
-  } else if (ack && Number(ack.revision) >= current) {
-    state = `<p class="meta">In force: revision ${current}, confirmed by the phone ${escapeHtml(relativeTime(ack.acknowledged_at))}.</p>`;
-  } else {
-    const sent = revision?.published_at ? ` (sent ${escapeHtml(relativeTime(revision.published_at))})` : "";
-    state = `<p class="meta"><span class="pill warn">waiting</span> Waiting for the phone to confirm revision ${current}${sent}. It applies the limits on its next check-in.</p>`;
-  }
+  <p class="meta">This phone has not reported its app list yet. It arrives with the next
+  sync, and the list below fills in by itself.</p>`;
 
   return `
-<h1>Policy · ${escapeHtml(device.nickname)}</h1>
-${state}
+<h1>Limits · ${escapeHtml(device.nickname)}</h1>
+${inForceSentence(policy, revision, ack)}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
-${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+<p class="lede">Tick an app and give it minutes a day. 0 closes it for the day.</p>
 
-<form method="post" action="/f/${family.id}/devices/${device.id}/policy">
+${appSection}
+
+<form method="post" action="/f/${family.id}/devices/${device.id}/policy" class="stack">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="mode" value="editor">
+  <input type="hidden" name="section" value="limits">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
-
-  ${installedSection}
-
-  <h2>Daily limits</h2>
-  <p class="meta">Minutes per day, per app. 0 means the app is closed for the day. Leave the package blank to ignore a row.
-  A row here for an app that is also ticked above wins.</p>
-  <table>
-    <thead><tr><th>App package</th><th>Minutes</th></tr></thead>
-    <tbody>${rowHtml}</tbody>
-  </table>
-
-  <h2>How often the phone reports</h2>
-  <p class="meta">Finer is more detail and more data; coarser is less of both. These are bounded so a
-  setting cannot flood the phone or silently stop collection.</p>
-  <div class="stack">${captureFields}</div>
-
-  <h2>What this policy requires collected</h2>
-  <p class="meta">A limit is only enforced if the data behind it exists. Required categories the device has not
-  granted consent for are shown as gaps — the requirement never overrides what the child agreed to.</p>
-  <div class="stack">${collectionBoxes}</div>
-
-  <h2>Location</h2>
-  <p class="meta">How often a position is attempted, and from which sources. A position is only
-  taken when this policy requires location and the child has agreed to it.</p>
-  <label style="display:block;margin-bottom:.5rem">
-    <span class="meta">Every how many minutes (1–1440)</span>
-    <input name="capture_location_minutes" type="number" min="1" max="1440" step="1" value="${locationMinutes}">
-  </label>
-  <div class="stack">${providerBoxes}</div>
-
-  <div class="row" style="margin-top:1rem">
-    <button type="submit">Publish</button>
+  <div class="row">
+    <button type="submit">Publish these limits</button>
+    <a href="/f/${family.id}/devices/${device.id}/policy/advanced">Advanced settings</a>
     <a href="/f/${family.id}/devices/${device.id}">Cancel</a>
   </div>
-
-  <details style="margin-top:1.5rem">
-    <summary class="meta">Advanced: edit the policy JSON directly</summary>
-    <p class="meta">If this is filled in, it replaces the limits above.</p>
-    <textarea name="raw_body" spellcheck="false" placeholder="Leave blank to use the limits above">${""}</textarea>
-    <p class="meta">Current document:</p>
-    <pre class="meta" style="white-space:pre-wrap">${escapeHtml(json)}</pre>
-  </details>
 </form>
 
-<h2>What is enforced today</h2>
-<p class="meta">An emergency-calling exception is mandatory: a policy without it is rejected at validation, because a pause must never block a call to emergency services.</p>`;
+<p class="meta">Publishing signs the policy on the server and sends it to the phone on
+its next check-in. An emergency-calling exception is always included.</p>`;
 }
 
+/**
+ * Everything that tunes collection rather than limits. A parent should not arrive here
+ * by accident; an engineer should not have to scroll past limits to reach it.
+ *
+ * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, ack?: any, flash?: string, error?: string}} opts
+ */
+export function advancedPolicyPage({
+  device, policy, revision, family, email, csrf, ack = null, flash = "", error = "",
+}) {
+  const body = policyBody(revision);
+  const exceptions = Array.isArray(body?.rules?.exceptions) && body.rules.exceptions.length
+    ? body.rules.exceptions
+    : [{ kind: "emergency_calling" }];
+
+  return `
+<h1>Advanced · ${escapeHtml(device.nickname)}</h1>
+${inForceSentence(policy, revision, ack)}
+${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+<p class="lede">How the phone collects, and what it must collect. Limits live on their own
+page and are not changed here.</p>
+
+<form method="post" action="/f/${family.id}/devices/${device.id}/policy" class="stack">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="mode" value="editor">
+  <input type="hidden" name="section" value="advanced">
+  <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
+
+  <h2>How often the phone reports</h2>
+  <p class="meta">Finer is more detail and more data. Bounded so a setting cannot flood the
+  phone or silently stop collection.</p>
+  <div class="stack">${captureFieldsHtml(body)}</div>
+
+  <h2>What this policy requires collected</h2>
+  <p class="meta">A limit is only enforced if the data behind it exists. A category the child
+  has not consented to shows as a gap — the requirement never overrides consent.</p>
+  <div class="stack">${collectionBoxesHtml(body)}</div>
+
+  <h2>Location</h2>
+  <p class="meta">How often a position is attempted, and from which sources. A position is
+  only taken when this policy requires location and the child has agreed to it.</p>
+  ${locationFieldsHtml(body)}
+
+  <details>
+    <summary class="meta">Edit the policy document directly</summary>
+    <p class="meta">If this is filled in, it replaces everything above.</p>
+    <textarea name="raw_body" spellcheck="false" placeholder="Leave blank to use the fields above"></textarea>
+    <p class="meta">Current document:</p>
+    <pre class="meta pre">${escapeHtml(JSON.stringify(body, null, 2))}</pre>
+  </details>
+
+  <div class="row">
+    <button type="submit">Publish</button>
+    <a href="/f/${family.id}/devices/${device.id}/policy">Back to limits</a>
+  </div>
+</form>`;
+}
 
 /** @param {{family: any, commands: any[], devices: any[], email: string, csrf: string}} opts */
 export function requestsPage({ family, commands, devices, email, csrf }) {

@@ -3,8 +3,13 @@
 **Date:** 2026-11-23 · **Target:** parent portal (`:8090`) and child app (Waydroid
 device) · **Method:** persona roleplay, then a pragmatism filter.
 
-> The deployed host sits behind Cloudflare Access, so the running instance was tested
-> locally. Everything below is behaviour, not styling preference.
+> The deployed host sits behind Cloudflare Access, so the instance on `:8090` was tested
+> directly. Everything below is behaviour, not styling preference.
+>
+> **Correction (later):** that port was served by `phone-diary-portal.service`, which runs
+> this repository's code with the *deployed* environment — so the copy, routes, and error
+> text below are the product's own, while the numbers ("20h 7m today") came from that
+> environment's data. The findings stand; the data behind the usage figure did not.
 
 ## The persona
 

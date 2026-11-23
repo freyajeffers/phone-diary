@@ -188,6 +188,14 @@ and a visible block screen rather than a silent one.
 
 ### Changed
 
+- **Limits have their own page.** Apps, minutes, and publish are one screen; capture
+  intervals, collection requirements, location sources, and the raw policy document moved
+  to **Advanced settings**. Neither page can blank the other's half — that is asserted
+  against real revisions, in both directions.
+- **The phone page leads with what happened.** Today's usage and the limits come first;
+  hardware details, moving to a new phone, and "start over" sit behind labelled panels,
+  with the destructive one last and marked.
+
 - Push moved from FCM to UnifiedPush, because the target devices have no Google
   services.
 - The policy editor's raw JSON textarea became a per-app budget editor fed by the

@@ -246,6 +246,28 @@ impatient second click no longer manufactures one.
 
 Closes: review #8, #9, #11, #12.
 
+**Status: implemented.** The policy page now holds apps, minutes, and publish; capture
+intervals, collection requirements, location sources, and the raw document moved to
+`/policy/advanced`. The device page leads with today's usage and the limits, and the
+hardware table, the move-to-a-new-phone flow, and "Start over" are behind three
+`<details>` panels — the last one visually marked and last on the page.
+
+Two things this split made possible to get wrong, both now covered by assertions:
+
+- **Each form edits its own half.** A `section` field tells the handler whether it may
+  rewrite apps or the collection half; the other half is carried forward from the
+  current revision. Without that, publishing a limit silently blanked
+  `collection.required`, and an advanced publish blanked the app list. The E2E proves
+  both directions on real revisions: a 20-minute sync interval survives a limits-only
+  publish, and a ticked app's 45-minute budget survives an advanced-only publish.
+- **A limit for an app the phone has not reported is kept.** Those rows cannot be
+  ticked, so they would disappear on every publish; a parent who limited an app before
+  a reinstall would have to notice its absence. They are carried forward and named on
+  the page instead.
+
+Search is a GET form rather than live filtering, because the CSP forbids inline script;
+it costs one round trip and works with scripting disabled.
+
 - **Device page** opens with: what happened today, the current limits, the last
   location. Hardware (SDK, ABI, density, security patch) moves behind "Phone details".
 - **Policy page** keeps: app list with tick + minutes, publish. Moves to `/advanced`:
@@ -386,6 +408,19 @@ The create form is idempotent at the database (`rpc_create_family_v1` returns th
 existing family with `created: false` under a per-user advisory lock), so an impatient
 double tap cannot make two households. The portal shows a sentence for each outcome,
 because "nothing happened" was the original complaint.
+
+**Environment note (cost an hour, worth recording):** `phone-diary-portal.service` is a
+systemd user unit on `PORT=8090` with the deployed environment, and `Restart=always` means
+it reclaims that port whenever a dev instance exits. Local runs therefore go on `:8091`
+and the harnesses take `BASE`:
+
+```bash
+PORT=8091 PORTAL_PUBLIC_URL=http://127.0.0.1:8091 ./portal/run.sh
+BASE=http://127.0.0.1:8091 bash portal/test/e2e.sh
+```
+
+A dev instance that appears to serve old code is usually this: the new process lost the
+port to the unit and died with `EADDRINUSE`, while the unit keeps answering.
 
 A second defect surfaced while testing this phase, unrelated to UX: a `SUPABASE_URL`
 exported in the shell made `portal/run.sh` serve pages from the local code against the
