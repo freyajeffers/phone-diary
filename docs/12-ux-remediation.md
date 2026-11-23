@@ -987,6 +987,18 @@ Two operating notes this run produced:
 - **Pairing code display is grouped** (`ABCD-EFGH`) since the accessibility pass, so any
   script that scrapes the code must strip the hyphen; the server normalises it.
 
+## 23.23a Debt taken on to make detekt honest
+
+`performSync` in `sync/SyncWorker.kt` is 216 lines and detekt reports both `LongMethod`
+and `CyclomaticComplexMethod` against it. Both findings are correct. It carries a
+`@Suppress` with that sentence in the code, because the alternative — extracting steps
+blind — would change *when* each side effect happens (inventory upload, capability
+report, policy fetch, sync, limit enforcement), and the device tests assert that order.
+
+The refactor is one change on its own: split the pass into named steps that share the
+same `api`/`store`/`context`, keep each early return with the refusal it expresses, then
+re-run the enforcement walk on the handset that found the "hour after pairing" silence.
+
 ## 23.24 Residuals from the 0.3.0 re-run
 
 Two YELLOW items survived the review's re-run. Both are copy around the Phase 3 number,
