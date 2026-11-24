@@ -160,7 +160,7 @@ Not filed — that is the owner's call. Order is by damage.
 | "no limits yet" vs "Revision 1" | label is now "not applied yet", which is what the column means | source |
 | "not in the phone's app list" | "used, not listed" with a title explaining package visibility | source |
 | "1 times a limit was reached" | explicit singular forms in `CaptureLog.phrase` | 3 new unit tests |
-| Grant never reaches a blocked child | `BlockActivity` checks in on resume (throttled 60 s) and closes itself when the grant lands | compiled; device re-test pending the next block |
+| Grant never reaches a blocked child | `BlockActivity` syncs on resume (throttled 60 s) and re-checks every 20 s while visible, closing itself when the grant lands | **partly verified:** the screen used to stay blocked for 75 s with a queued grant (measured); the re-check loop that fixes it is installed but its end-to-end case needs a fresh block, because the handset already held granted time |
 | Package ids in the usage and asks tables | Portal resolves the phone's label; falls back to a readable package tail with the id kept visible | Requests page renders "Jelly" for `org.lineageos.jelly` |
 | The gate itself ran on the wrong JDK | `check-android.sh` verifies the Java version instead of trusting an inherited `JAVA_HOME` (the profile exports 25, which detekt cannot parse) | "note: … is not 17; using …" then `jdk: …/java-17` |
 

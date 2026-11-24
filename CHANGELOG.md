@@ -33,8 +33,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **"1 times a limit was reached" and "1 apps opened."** Singular forms are explicit now
   rather than a trailing "s" being chopped.
 - **A granted request only arrived when the child reopened the app.** The block screen is a
-  different activity, so the app's foreground sync never ran while she sat on it; it now
-  checks in on resume and closes itself once the granted time lands.
+  different activity, so the app's foreground sync never ran while she sat on it. It now
+  syncs when the screen is resumed and re-checks every twenty seconds while it is visible,
+  closing itself when the granted time lands. (The re-check loop is installed and compiles;
+  the end-to-end case still needs a fresh block to prove, because the test handset had
+  already been granted time.)
 
 - **The local Android gate ran on the wrong JDK.** `tools/check-android.sh` used
   `${JAVA_HOME:-17}`, and the host profile exports 25, so `detekt` failed with a bare

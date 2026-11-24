@@ -23,13 +23,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.sync.SyncWorker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -38,6 +41,9 @@ private const val REQUEST_MINUTES = 15
 
 /** A parent's answer is worth a check, not a poll: the screen is reopened constantly. */
 private const val CHECK_INTERVAL_MS = 60_000L
+
+/** How often the screen asks whether the answer has arrived, without touching the network. */
+private const val RECHECK_INTERVAL_MS = 20_000L
 
 /**
  * The block screen.
@@ -80,6 +86,16 @@ class BlockActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         readBlock(intent)
+
+        // Re-check while she waits, not only when she comes back to the screen.
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                while (true) {
+                    delay(RECHECK_INTERVAL_MS)
+                    checkAndMaybeFinish()
+                }
+            }
+        }
         val packageName = blockedPackage
         val enrolled = DeviceStore(this).load() != null
 
@@ -158,25 +174,8 @@ class BlockActivity : ComponentActivity() {
         // The service uses this to tell "our screen is up" from "the app is up".
         BlockState.showing = true
 
-        // Ask the family whether this is still true. Without this, a parent's "give 15
-        // minutes" sat queued until the child happened to open the app: the block screen is
-        // a different activity, so the app's own foreground sync never ran, and the child
-        // was told to ask for help that could not arrive. Throttled because this screen is
-        // reopened often while an app is blocked.
-        val pkg = blockedPackage
-        val now = System.currentTimeMillis()
-        if (pkg.isNotBlank() && now - lastCheckAt >= CHECK_INTERVAL_MS) {
-            lastCheckAt = now
-            lifecycleScope.launch {
-                withContext(Dispatchers.IO) {
-                    runCatching { SyncWorker.runNow(applicationContext) }
-                }
-                if (stillBlocked(pkg)) return@launch
-                // The parent answered: get out of the way rather than making her press Close
-                // and reopen the app.
-                finish()
-            }
-        }
+        // Ask the family whether this is still true, and keep asking while she waits.
+        lifecycleScope.launch { checkAndMaybeFinish() }
     }
 
     /** False once the granted time has caught up with the usage the guard counted. */
@@ -192,6 +191,25 @@ class BlockActivity : ComponentActivity() {
                 )
             UsageLedger(applicationContext).secondsToday(pkg) >= budget
         }.getOrDefault(true)
+
+    /**
+     * A parent's "give 15 minutes" has to reach a child who is sitting on this screen.
+     *
+     * The block screen is a different activity, so the app's own foreground sync never ran
+     * while it was up: the grant sat queued and the child was told to ask for help that
+     * could not arrive until she happened to reopen the app. The sync is throttled; the
+     * local check is free, so the screen can look as often as it likes.
+     */
+    private suspend fun checkAndMaybeFinish() {
+        val pkg = blockedPackage
+        if (pkg.isBlank()) return
+        val now = System.currentTimeMillis()
+        if (now - lastCheckAt >= CHECK_INTERVAL_MS) {
+            lastCheckAt = now
+            withContext(Dispatchers.IO) { runCatching { SyncWorker.runNow(applicationContext) } }
+        }
+        if (!stillBlocked(pkg)) finish()
+    }
 
     override fun onPause() {
         super.onPause()
