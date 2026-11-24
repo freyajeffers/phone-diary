@@ -10,6 +10,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **The family card said nothing about where the child is when no home was set.** The
+  card answered "how long" and, for the most common first-run state, stayed silent on
+  "is she home" — not an error, an omission, which is the harder kind to notice. It now
+  says *"No home set"* and links to the control on the same page that fixes it. A home
+  with no position asks for one ("No location reported yet") instead of guessing, and a
+  coarsened fix still refuses to answer: approximate location cannot place a phone inside
+  a circle measured in metres.
+
 ## [0.4.0] — 2026-11-23
 
 ### In plain language

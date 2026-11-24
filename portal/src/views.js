@@ -418,7 +418,7 @@ function distanceWords(metres) {
  */
 export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
   if (home) {
-    return `<section class="panel">
+    return `<section class="panel" id="home">
   <h2>Home</h2>
   <p class="lede">A phone counts as home when it is within ${escapeHtml(String(home.radius_m))} m
   of the place you set, ${escapeHtml(relativeTime(home.set_at))}.</p>
@@ -429,14 +429,14 @@ export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
 </section>`;
   }
   if (!newestFix) {
-    return `<section class="panel">
+    return `<section class="panel" id="home">
   <h2>Home</h2>
   <p>To answer "is she home", the portal needs two things: a place you call home, and a
   location from the phone. Neither is here yet${notice ? ` — ${escapeHtml(notice)}` : ""}.</p>
   <p class="meta">Location is only recorded when it is switched on for this phone.</p>
 </section>`;
   }
-  return `<section class="panel">
+  return `<section class="panel" id="home">
   <h2>Home</h2>
   <p>Set home and this page will tell you whether the phone is there. This uses the last
   place the phone was seen — ${escapeHtml(relativeTime(newestFix.observed_at))}${
@@ -499,7 +499,13 @@ export function homeAnswer(input) {
 
 /** One sentence per phone, answering the question the card is for. */
 function homeLine(status, home) {
-  if (!home || !status) return "";
+  // Silence was the worst answer available. Without a home the card said nothing at all
+  // about where the child is — the one question this product exists to answer — and the
+  // control that fixes it sat unmentioned at the bottom of the same page.
+  if (!home) {
+    return `<p class="meta"><strong>No home set.</strong> <a href="#home">Choose the place that counts as home</a> and this card will answer whether she is there.</p>`;
+  }
+  if (!status) return `<p class="meta">No location reported yet.</p>`;
   if (status.observed_at === null || status.observed_at === undefined) {
     return `<p class="meta">No location reported yet.</p>`;
   }
