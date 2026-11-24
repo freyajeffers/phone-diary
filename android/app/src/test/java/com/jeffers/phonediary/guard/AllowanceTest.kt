@@ -10,7 +10,6 @@ import org.junit.Test
  * when the child tapped "Ask for 15 more minutes" and the parent approved it.
  */
 class AllowanceTest {
-
     @Test
     fun `a child inside their allowance gets the extra minutes on top`() {
         // 30-minute limit, 10 minutes used, 15 granted: the day's allowance is 45 minutes.

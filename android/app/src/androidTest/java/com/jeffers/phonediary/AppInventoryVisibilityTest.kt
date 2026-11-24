@@ -20,7 +20,6 @@ import org.junit.runner.RunWith
  */
 @RunWith(AndroidJUnit4::class)
 class AppInventoryVisibilityTest {
-
     @Test
     fun everyLaunchableAppIsReported() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -28,7 +27,8 @@ class AppInventoryVisibilityTest {
 
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val launchable =
-            pm.queryIntentActivities(launcher, 0)
+            pm
+                .queryIntentActivities(launcher, 0)
                 .mapNotNull { it.activityInfo?.packageName }
                 .filter { it != context.packageName }
                 .toSet()

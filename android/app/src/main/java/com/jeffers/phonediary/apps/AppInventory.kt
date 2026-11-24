@@ -58,8 +58,9 @@ object AppInventory {
 
             names
                 .mapNotNull { name ->
-                    val info = runCatching { pm.getApplicationInfo(name, 0) }.getOrNull()
-                        ?: return@mapNotNull null
+                    val info =
+                        runCatching { pm.getApplicationInfo(name, 0) }.getOrNull()
+                            ?: return@mapNotNull null
                     Entry(
                         packageName = name,
                         label =

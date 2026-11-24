@@ -31,11 +31,12 @@ class BlockNumbersRefreshTest {
 
     @Test
     fun `a second block replaces the numbers on screen`() {
-        val first = Intent(instrumentation.targetContext, BlockActivity::class.java).apply {
-            putExtra(BlockActivity.EXTRA_PACKAGE, "org.lineageos.jelly")
-            putExtra(BlockActivity.EXTRA_BUDGET_SECONDS, 60)
-            putExtra(BlockActivity.EXTRA_USED_SECONDS, 60)
-        }
+        val first =
+            Intent(instrumentation.targetContext, BlockActivity::class.java).apply {
+                putExtra(BlockActivity.EXTRA_PACKAGE, "org.lineageos.jelly")
+                putExtra(BlockActivity.EXTRA_BUDGET_SECONDS, 60)
+                putExtra(BlockActivity.EXTRA_USED_SECONDS, 60)
+            }
 
         ActivityScenario.launch<BlockActivity>(first).use { scenario ->
             device.wait(Until.hasObject(By.textContains("used 1 minute")), 5_000)
@@ -48,12 +49,13 @@ class BlockNumbersRefreshTest {
             // single-instance activity, which arrives at onNewIntent. Calling the
             // protected method directly would prove less than this does.
             scenario.onActivity { activity ->
-                val second = Intent(activity, BlockActivity::class.java).apply {
-                    putExtra(BlockActivity.EXTRA_PACKAGE, "org.lineageos.jelly")
-                    putExtra(BlockActivity.EXTRA_BUDGET_SECONDS, 960)
-                    putExtra(BlockActivity.EXTRA_USED_SECONDS, 2641)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                }
+                val second =
+                    Intent(activity, BlockActivity::class.java).apply {
+                        putExtra(BlockActivity.EXTRA_PACKAGE, "org.lineageos.jelly")
+                        putExtra(BlockActivity.EXTRA_BUDGET_SECONDS, 960)
+                        putExtra(BlockActivity.EXTRA_USED_SECONDS, 2641)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+                    }
                 activity.startActivity(second)
             }
 
