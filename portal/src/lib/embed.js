@@ -13,7 +13,8 @@ const EMBED_URL = (process.env.PD_EMBED_URL ?? "http://127.0.0.1:11434").replace
 const EMBED_MODEL = process.env.PD_EMBED_MODEL ?? "nomic-embed-text";
 const EMBED_TIMEOUT_MS = Number(process.env.PD_EMBED_TIMEOUT_MS ?? 8000);
 
-/** Expected dimension; the column is vector(768) and a mismatch must fail loudly. */
+/** Expected dimension. The column is halfvec(768) — 768 dimensions stored as float16 —
+ * and a mismatch must fail loudly rather than be truncated into a wrong direction. */
 export const EMBED_DIMENSIONS = 768;
 
 let available = null;
