@@ -100,4 +100,25 @@ class CaptureLogTest {
             )
         assertEquals("Approximate location", CaptureLog.labelFor(event))
     }
+
+    @Test
+    fun `a count of one reads as a sentence, not as a broken plural`() {
+        // The summary used to drop a trailing "s", which produced "1 apps opened" and
+        // "1 times a limit was reached" on the receipt a child reads about herself.
+        assertEquals("time a limit was reached", CaptureLog.phrase("times a limit was reached", 1))
+        assertEquals("app opened", CaptureLog.phrase("apps opened", 1))
+        assertEquals("phone restart", CaptureLog.phrase("phone restarts", 1))
+        assertEquals("notification", CaptureLog.phrase("notifications", 1))
+    }
+
+    @Test
+    fun `a count above one keeps the plural`() {
+        assertEquals("times a limit was reached", CaptureLog.phrase("times a limit was reached", 2))
+        assertEquals("apps opened", CaptureLog.phrase("apps opened", 0))
+    }
+
+    @Test
+    fun `an unknown phrase is left alone rather than mangled`() {
+        assertEquals("other activity", CaptureLog.phrase("other activity", 1))
+    }
 }

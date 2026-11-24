@@ -665,7 +665,7 @@ private fun ChildReceipt(active: Boolean) {
         } else {
             Text(
                 today.entries.joinToString(" · ") { (word, count) ->
-                    "$count ${if (count == 1) word.dropLastWhile { it == 's' } else word}"
+                    "$count ${CaptureLog.phrase(word, count)}"
                 } + " today",
                 style = MaterialTheme.typography.bodyMedium,
             )

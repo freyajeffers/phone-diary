@@ -107,6 +107,29 @@ class CaptureLog(
             }
 
         /**
+         * The singular of a phrase already produced by [word], for a count of one.
+         *
+         * Dropping a trailing "s" produced "1 apps opened" and "1 times a limit was
+         * reached" — both read as a bug to the child reading her own receipt, which is the
+         * one audience this list exists for.
+         */
+        fun phrase(
+            plural: String,
+            count: Int,
+        ): String = if (count == 1) singular[plural] ?: plural else plural
+
+        private val singular =
+            mapOf(
+                "notifications" to "notification",
+                "screens you had open" to "screen you had open",
+                "apps opened" to "app opened",
+                "phone restarts" to "phone restart",
+                "times a limit was reached" to "time a limit was reached",
+                "phone screen on and off" to "phone screen change",
+                "where the phone was" to "place the phone was",
+            )
+
+        /**
          * The app or place a record is about, from what the event already carries.
          *
          * With a context the app's own name is used ("Messages"), because a receipt that

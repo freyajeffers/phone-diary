@@ -14,6 +14,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.UsageCollector
+import com.jeffers.phonediary.guard.Allowance
+import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.UsageLedger
 import kotlinx.coroutines.delay
 
@@ -50,9 +53,23 @@ fun LimitsSection(modifier: Modifier = Modifier) {
         remember(refresh) {
             val ledger = UsageLedger(context)
             val packages = context.packageManager
+            val rules = store.rules()
+            val bonuses = BonusStore(context)
+            // The guard seeds its ledger from the platform's counters; this screen did not,
+            // so a freshly armed guard blocked at once while the child read "0 used". Same
+            // source here, so the two cannot disagree.
+            val platformToday =
+                UsageCollector(context).todayBuckets().associate { it.packageName to it.foregroundSeconds }
             LimitsSummary.rows(
-                rules = store.rules(),
-                usedSeconds = { pkg -> ledger.secondsToday(pkg) },
+                rules = rules,
+                usedSeconds = { pkg -> maxOf(ledger.secondsToday(pkg), platformToday[pkg] ?: 0) },
+                budgetSeconds = { pkg ->
+                    Allowance.effectiveBudgetSeconds(
+                        limitSeconds = rules[pkg] ?: 0,
+                        bonusMinutes = bonuses.bonusToday(pkg),
+                        floorSeconds = bonuses.floorToday(pkg),
+                    )
+                },
                 installed = { pkg -> runCatching { packages.getApplicationInfo(pkg, 0) }.isSuccess },
                 label = { pkg ->
                     // A rule outlives the app it was set for, and "com.example.chat" is not

@@ -90,4 +90,32 @@ class LimitsSummaryTest {
         assertEquals(1, listed.size)
         assertEquals("30 of 30 min left today", LimitsSummary.sentence(listed.single()))
     }
+
+    @Test
+    fun `a granted request raises the number the child reads`() {
+        // The screen used to show the policy's limit while the guard enforced limit plus
+        // bonus, so a child was told "30 of 30 min left" and blocked at 118 minutes.
+        val listed =
+            LimitsSummary.rows(
+                rules = mapOf("com.example.chat" to 30),
+                usedSeconds = { 2000 },
+                label = { "chat" },
+                budgetSeconds = { 133 * 60 },
+            )
+        // 133 granted minutes against 33 used: the screen must show the grant, not the
+        // 30-minute policy limit it used to print.
+        assertEquals("100 of 133 min left today", LimitsSummary.sentence(listed.single()))
+    }
+
+    @Test
+    fun `the same numbers the guard uses produce a spent row, not a full one`() {
+        val listed =
+            LimitsSummary.rows(
+                rules = mapOf("com.example.chat" to 30),
+                usedSeconds = { 7134 },
+                label = { "chat" },
+                budgetSeconds = { 30 * 60 },
+            )
+        assertEquals("No time left today", LimitsSummary.sentence(listed.single()))
+    }
 }

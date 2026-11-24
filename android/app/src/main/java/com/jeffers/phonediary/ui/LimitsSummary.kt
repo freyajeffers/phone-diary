@@ -40,11 +40,15 @@ object LimitsSummary {
         usedSeconds: (String) -> Int,
         label: (String) -> String,
         installed: (String) -> Boolean = { true },
+        // Seconds, like `rules()`: a grant adds minutes and can set a floor above the
+        // policy's limit (see Allowance). Showing the raw limit told a child "30 of 30 min
+        // left" while the guard was blocking her at 118 minutes.
+        budgetSeconds: (String) -> Int = { pkg -> rules[pkg] ?: 0 },
     ): List<LimitRow> =
         rules
             .filterValues { it > 0 && it != UNLIMITED }
-            .map { (pkg, budget) ->
-                LimitRow(pkg, label(pkg), budget, usedSeconds(pkg), installed(pkg))
+            .map { (pkg, _) ->
+                LimitRow(pkg, label(pkg), budgetSeconds(pkg), usedSeconds(pkg), installed(pkg))
             }
             // Apps still on the phone first, tightest of those at the top: the app about to
             // close is the one worth knowing about. A rule for a removed app is history.

@@ -27,12 +27,17 @@ import androidx.lifecycle.lifecycleScope
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.sync.SyncWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /** Small enough that a parent says yes without thinking twice. */
 private const val REQUEST_MINUTES = 15
+
+/** A parent's answer is worth a check, not a poll: the screen is reopened constantly. */
+private const val CHECK_INTERVAL_MS = 60_000L
 
 /**
  * The block screen.
@@ -61,6 +66,7 @@ class BlockActivity : ComponentActivity() {
     private var usedSeconds by mutableIntStateOf(0)
     private var pausedNow by mutableStateOf(false)
     private var grantedSeconds by mutableIntStateOf(0)
+    private var lastCheckAt = 0L
 
     private fun readBlock(intent: Intent) {
         intent.getStringExtra(EXTRA_PACKAGE)?.let { blockedPackage = it }
@@ -151,7 +157,41 @@ class BlockActivity : ComponentActivity() {
         super.onResume()
         // The service uses this to tell "our screen is up" from "the app is up".
         BlockState.showing = true
+
+        // Ask the family whether this is still true. Without this, a parent's "give 15
+        // minutes" sat queued until the child happened to open the app: the block screen is
+        // a different activity, so the app's own foreground sync never ran, and the child
+        // was told to ask for help that could not arrive. Throttled because this screen is
+        // reopened often while an app is blocked.
+        val pkg = blockedPackage
+        val now = System.currentTimeMillis()
+        if (pkg.isNotBlank() && now - lastCheckAt >= CHECK_INTERVAL_MS) {
+            lastCheckAt = now
+            lifecycleScope.launch {
+                withContext(Dispatchers.IO) {
+                    runCatching { SyncWorker.runNow(applicationContext) }
+                }
+                if (stillBlocked(pkg)) return@launch
+                // The parent answered: get out of the way rather than making her press Close
+                // and reopen the app.
+                finish()
+            }
+        }
     }
+
+    /** False once the granted time has caught up with the usage the guard counted. */
+    private fun stillBlocked(pkg: String): Boolean =
+        runCatching {
+            val limitMinutes = PolicyStore(applicationContext).rules()[pkg] ?: return@runCatching true
+            val bonuses = BonusStore(applicationContext)
+            val budget =
+                Allowance.effectiveBudgetSeconds(
+                    limitSeconds = limitMinutes * 60,
+                    bonusMinutes = bonuses.bonusToday(pkg),
+                    floorSeconds = bonuses.floorToday(pkg),
+                )
+            UsageLedger(applicationContext).secondsToday(pkg) >= budget
+        }.getOrDefault(true)
 
     override fun onPause() {
         super.onPause()
