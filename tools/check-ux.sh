@@ -41,23 +41,65 @@ fail=0
 # command it was able to run itself. A portal that *is* listening still gets its target
 # checked below, so one pointed at a hosted project is refused rather than replaced.
 port=$(sed -E 's|.*:([0-9]+).*|\1|' <<<"$BASE")
-health=$(curl -s "$BASE/health" 2>/dev/null || true)
-if [ -z "$health" ]; then
-  echo "note: nothing on $BASE — starting the portal from this tree"
+
+health_target() {
+  python3 -c 'import json,sys;print(json.load(sys.stdin).get("target",""))' <<<"$1" 2>/dev/null || echo ""
+}
+start_portal() {
   # 9>&- matters: without it the long-lived server inherits the flock descriptor, so the
   # lock stays held after this script exits and every later gate blocks with no output.
   ( cd portal && PORT="$port" setsid ./run.sh </dev/null >/tmp/check-ux-portal.log 2>&1 9>&- & )
+}
+# A portal that is restarting answers nothing, a half-written body, or a health document
+# without a target for a second or two. Waiting briefly turns that into a normal start
+# instead of a reported foreign target — which is what "reports target 'unknown'" was.
+wait_ready() {
   for _ in $(seq 1 60); do
     sleep 0.5
     health=$(curl -s "$BASE/health" 2>/dev/null || true)
-    [ -n "$health" ] && break
+    target=$(health_target "$health")
+    [ -n "$target" ] && return 0
   done
+  return 1
+}
+
+health=$(curl -s "$BASE/health" 2>/dev/null || true)
+target=$(health_target "$health")
+
+if [ -z "$target" ]; then
+  # Something may be listening but not answering properly. If it is this tree's own dev
+  # portal — the usual cause is a process left over from an earlier step — replace it;
+  # that is the same decision as the commit check below, made for a process too old to
+  # report a commit at all.
+  pid=$(ss -ltnp 2>/dev/null | grep ":${port} " | grep -o 'pid=[0-9]*' | cut -d= -f2 | head -1)
+  own=0
+  if [ -n "$pid" ]; then
+    cmd=$(tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null || true)
+    cwd=$(readlink "/proc/$pid/cwd" 2>/dev/null || true)
+    [[ "$cmd" == *"node src/index.js"* && "$cwd" == *"/phone-diary/portal" ]] && own=1
+  fi
+  if [ "$own" = "1" ]; then
+    echo "note: port $port holds a stale dev portal (no usable /health) — replacing it"
+    kill "$pid" 2>/dev/null || true
+    for _ in $(seq 1 20); do [ -d "/proc/$pid" ] || break; sleep 0.2; done
+  elif [ -n "$pid" ]; then
+    echo "error: port $port is held by pid $pid, which is not this tree's portal and" >&2
+    echo "  reports no target. Refusing to test it; stop it or pass BASE." >&2
+    exit 1
+  else
+    echo "note: nothing on $BASE — starting the portal from this tree"
+  fi
+  start_portal
+  if ! wait_ready; then
+    echo "error: the portal on $BASE did not answer /health with a target." >&2
+    echo "  see /tmp/check-ux-portal.log" >&2
+    exit 1
+  fi
 fi
 
-target=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("target","unknown"))' <<<"$health" 2>/dev/null || echo unknown)
 if [ "$target" != "127.0.0.1" ] && [ "$target" != "localhost" ]; then
   echo "error: $BASE reports target '$target'; start a local portal and pass BASE." >&2
-  echo "  (cd portal && PORT=8091 ./run.sh &) ; BASE=http://127.0.0.1:8091 $0" >&2
+  echo "  (cd portal && PORT=$port ./run.sh &) ; BASE=http://127.0.0.1:$port $0" >&2
   exit 1
 fi
 
