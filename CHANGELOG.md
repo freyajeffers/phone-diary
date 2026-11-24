@@ -14,6 +14,41 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A child's "ask for 15 more minutes" was invisible on the page called Requests.** Her
+  phone says "A parent will see it on the family page"; the portal's Requests page said
+  *"Nothing waiting"* because it listed only commands, and the ask lived under "Pause and
+  bonus time" on the device page. Asks now appear on Requests, with *Give 15 min* and *No*.
+- **The child's limits card disagreed with the guard.** It showed the policy's allowance
+  ("30 of 30 min left") while the guard blocked at 118 minutes, and "No time left today"
+  while granted time was open. It now computes the effective budget (limit + granted
+  minutes + the grant's floor) and reads usage from the same seeded source as the guard.
+- **The diary said "Nothing recorded yet" underneath what it had just recorded**, and
+  printed raw enums (`BOOT`, `SCREEN_OFF`) for most event types. The empty state now
+  depends on the timeline being empty, and every timeline type has a sentence.
+- **"no limits yet" appeared beside "Revision 1 · published a minute ago".** The label
+  described the device's applied state, not what the parent had published; it now reads
+  "not applied yet".
+- **"not in the phone's app list" contradicted the usage table** on the page before, which
+  lists those same packages. It reads "used, not listed" and explains package visibility.
+- **"1 times a limit was reached" and "1 apps opened."** Singular forms are explicit now
+  rather than a trailing "s" being chopped.
+- **A granted request only arrived when the child reopened the app.** The block screen is a
+  different activity, so the app's foreground sync never ran while she sat on it; it now
+  checks in on resume and closes itself once the granted time lands.
+
+- **The local Android gate ran on the wrong JDK.** `tools/check-android.sh` used
+  `${JAVA_HOME:-17}`, and the host profile exports 25, so `detekt` failed with a bare
+  `25.0.5.1` that reads like a version mismatch rather than a JDK the build cannot use.
+  The script now checks the version and selects 17, saying so. `tools/check-ci.sh` runs
+  both CI jobs locally, since the Android job previously ran only in GitHub Actions.
+
+### Added
+
+- `docs/ux-review-0.4.0.md` — the same household tested from both sides, with the filter,
+  tickets, and what was fixed and verified in this pass.
+
+### Fixed
+
 - **The child's screen contradicted itself.** "Nothing is being recorded" appeared three
   lines above today's saved activity counts and a limit described as applied. It now
   separates what stopped (sending) from what continues (the local diary) and from
