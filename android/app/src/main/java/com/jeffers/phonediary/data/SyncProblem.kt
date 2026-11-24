@@ -70,8 +70,20 @@ object SyncProblem {
                     "reported so far; $family has not chosen what else to record — that " +
                     "is set on the parent's page, and takes effect on the next check-in."
             DEVICE_UNKNOWN ->
-                "This phone is no longer registered with $family. Nothing is being " +
-                    "recorded. Pair it again to start over."
+                // "Nothing is being recorded" was the opposite of what this screen shows.
+                // The same page lists today's saved activity and a limit still being
+                // enforced locally, so a child read the banner as a lie — the one thing a
+                // transparency screen cannot afford. Three different things were being
+                // said with one word: nothing is *sent* from here, the phone keeps
+                // *recording* into its own diary, and rules already downloaded still
+                // *apply*. Say which is which.
+                // Deliberately silent about whether limits still apply: enforcement is
+                // the guard's business, and this screen already carries that banner
+                // ("Limits cannot stop apps yet") when the service is off. Claiming
+                // enforcement here made the page contradict itself a second way.
+                "This phone is no longer registered with $family, so nothing new is " +
+                    "being sent to them. What it has already recorded stays here. " +
+                    "Pair it again to reconnect."
             REAUTH_REQUIRED ->
                 "This phone's sign-in has expired, so it has stopped reporting to " +
                     "$family. Pair it again."

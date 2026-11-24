@@ -276,3 +276,43 @@ Run everything:
 (cd portal && PORT=8091 ./run.sh &)          # a local instance, not the deployed one
 tools/check-ux.sh                            # pgTAP + portal e2e + first run
 ```
+
+## 7. The child's screen — first pass (0.4.2)
+
+Every review so far was the parent's. The promise this product makes is also the
+child's — *"the child can see what is recorded"* — so the same persona method was turned
+on the phone a 12-year-old holds, on a handset that had been deregistered by a `db reset`.
+
+**What it said, on one screen:**
+
+> **This phone needs setting up again.** This phone is no longer registered with Jeffers
+> Household. **Nothing is being recorded.** Pair it again to start over.
+>
+> **Your limits.** Browser — 1 of 1 min left today. *Set by your parent, and applied by
+> this phone.*
+>
+> **What this phone has recorded.** 132 apps opened · 34 time limits · 4 notifications ·
+> 3 phone restarts · 3 phone screen on and off today. Your parent sees the same things.
+
+**The finding:** "Nothing is being recorded" sat three lines above a diary of today and
+a limit described as applied. A child reads that as the app lying — in the one screen
+whose whole purpose is that it does not. Three different facts were being expressed with
+one word: nothing is *sent*, the phone keeps *recording* locally (when the guard is on),
+and rules already downloaded may still *apply* (only while the guard is on).
+
+**Fixed, all three sentences:**
+
+- The banner now says what stopped: *"…so nothing new is being sent to them. What it has
+  already recorded stays here. Pair it again to reconnect."* It deliberately makes no
+  claim about enforcement — the screen already carries *"Limits cannot stop apps yet"*
+  when the accessibility service is off, and two banners disagreeing is how the original
+  defect started.
+- The limits caption lost *"and applied by this phone"* for the same reason; it now says
+  *"Set by your parent."*
+- `"34 time limits"` became `"34 times a limit was reached"`, which is what the count is.
+
+**Checked against the device, not the string:** the guard was off and the phone
+unregistered, so enforcement genuinely was not happening — which is exactly the state
+that made the old banner false and the new one true. The unit test that had pinned
+"Nothing is being recorded" was rewritten to assert the opposite, including that no
+enforcement is claimed.

@@ -82,7 +82,9 @@ fun LimitsSection(modifier: Modifier = Modifier) {
         }
 
         Text(
-            "Set by your parent, and applied by this phone.",
+            // Not "and applied by this phone": with the accessibility service off, nothing is
+            // applied, and that banner sits three lines below saying so.
+            "Set by your parent.",
             style = MaterialTheme.typography.bodySmall,
         )
     }

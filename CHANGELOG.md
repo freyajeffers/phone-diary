@@ -14,6 +14,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The child's screen contradicted itself.** "Nothing is being recorded" appeared three
+  lines above today's saved activity counts and a limit described as applied. It now
+  separates what stopped (sending) from what continues (the local diary) and from
+  enforcement, which only the guard's own banner may claim. `"34 time limits"` reads
+  `"34 times a limit was reached"`.
+
 - **The family card said nothing about where the child is when no home was set.** The
   card answered "how long" and, for the most common first-run state, stayed silent on
   "is she home" — not an error, an omission, which is the harder kind to notice. It now

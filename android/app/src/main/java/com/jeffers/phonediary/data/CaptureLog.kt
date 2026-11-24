@@ -101,7 +101,7 @@ class CaptureLog(
                 "APP_FOREGROUND_STARTED", "APP_FOREGROUND_ENDED" -> "apps opened"
                 "SCREEN_ON", "SCREEN_OFF", "UNLOCK", "LOCK" -> "phone screen on and off"
                 "LOCATION_SAMPLE" -> "where the phone was"
-                "LIMIT_REACHED" -> "time limits"
+                "LIMIT_REACHED" -> "times a limit was reached"
                 "BOOT" -> "phone restarts"
                 else -> "other activity"
             }

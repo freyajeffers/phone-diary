@@ -14,10 +14,21 @@ class SyncProblemTest {
     private val now = 1_700_000_000_000L
 
     @Test
-    fun `a device the server does not know says nothing is being recorded`() {
+    fun `a device the server does not know separates sending, recording and enforcing`() {
         val text = SyncProblem.sentence(SyncProblem.DEVICE_UNKNOWN, "Winslow House", 0, now)
         assertTrue(text.contains("no longer registered with Winslow House"))
-        assertTrue("the parent must be told the silence is not normal", text.contains("Nothing is being recorded"))
+        // The screen this sentence appears on also lists today's saved activity and a
+        // limit the phone is still applying. "Nothing is being recorded" therefore read
+        // as a lie, so it must not appear at all.
+        assertFalse(
+            "the banner must not deny recording while the same page shows today's diary",
+            text.contains("Nothing is being recorded"),
+        )
+        assertTrue("what stops is sending", text.contains("nothing new is being sent"))
+        assertTrue("the local diary is kept", text.contains("recorded stays here"))
+        // Enforcement belongs to the guard's own banner; this sentence must not promise
+        // it, because the guard can be off while the phone is unregistered.
+        assertFalse("no enforcement claim", text.contains("still apply"))
         assertTrue(SyncProblem.isBlocking(SyncProblem.DEVICE_UNKNOWN))
     }
 
