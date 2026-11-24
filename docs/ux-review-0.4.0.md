@@ -182,6 +182,13 @@ same URL answers 200 on the current build, so they are stale tabs, not a live 50
   `http://127.0.0.1:8090/auth/callback`, because the unit's `PORTAL_PUBLIC_URL` was
   loopback; no parent could have signed in on the public host. Nothing local could show it.
   Fixed in both places (setting and code); see the changelog.
+- **Signing in on the deployed host, verified:** Google OAuth completes end to end as
+  `freyamaejeffers@gmail.com` (Cloudflare Access → Supabase provider → `/start`). The
+  magic-link path does not: the hosted project's built-in SMTP answers
+  `email rate limit exceeded`, which the portal used to pass through as a 502 — "Bad
+  gateway" at the edge, on a site that was perfectly healthy. It now answers 429 with a
+  sentence naming Google as the path that needs no email. Making magic links work there
+  needs custom SMTP credentials on the Supabase project, which is an owner action.
 - The handset is Waydroid: no GPS, and its `Build.MODEL` is "WayDroid arm64 Device". The
   location and "is she home" flows were therefore not exercised.
 - The device clock reads a day ahead of the portal in places; timestamps in this report
