@@ -32,10 +32,26 @@ export function authClient() {
  * proxy's, so an explicit public URL wins when it is configured.
  */
 export function publicBaseUrl(req) {
-  if (config.publicUrl) return config.publicUrl;
+  const forwardedHost = req.headers.get("x-forwarded-host");
+  const forwardedProto = req.headers.get("x-forwarded-proto") ?? "https";
+
+  // A loopback PORTAL_PUBLIC_URL is right for a dev instance and wrong for a request that
+  // arrived through a tunnel: the deployed unit carried `http://127.0.0.1:8090`, so every
+  // magic link it emailed pointed at the parent's own machine and nobody could sign in on
+  // the public host. Trust the proxy's own headers in that case rather than the setting.
+  if (config.publicUrl && !(isLoopbackUrl(config.publicUrl) && forwardedHost)) {
+    return config.publicUrl;
+  }
+  if (forwardedHost) return `${forwardedProto}://${forwardedHost}`;
+
   const proto = req.headers.get("x-forwarded-proto") ?? "http";
-  const host = req.headers.get("x-forwarded-host") ?? req.headers.get("host");
+  const host = req.headers.get("host");
   return `${proto}://${host}`;
+}
+
+/** True for localhost/127.0.0.1/[::1] URLs, which can never be reached by a parent. */
+export function isLoopbackUrl(value) {
+  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(String(value ?? ""));
 }
 
 /** @param {string} email @param {string} redirectTo */

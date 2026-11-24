@@ -14,6 +14,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Sign-in on the deployed portal sent every parent to their own machine.** The systemd
+  unit carried `PORTAL_PUBLIC_URL=http://127.0.0.1:8090`, and the portal builds the magic
+  link's `redirect_to` from that setting, so an email from
+  `https://portal.freyajeffers.rocks` pointed at `http://127.0.0.1:8090/auth/callback`: the
+  parent's own laptop, where nothing is listening. It only showed up in production —
+  local runs set the same value correctly. The deployed setting is now the real hostname,
+  and `publicBaseUrl` refuses to let a loopback `PORTAL_PUBLIC_URL` capture a request that
+  arrived through a tunnel, so a misconfiguration of this shape cannot silently lock out
+  the public host again.
+
 - **A child's "ask for 15 more minutes" was invisible on the page called Requests.** Her
   phone says "A parent will see it on the family page"; the portal's Requests page said
   *"Nothing waiting"* because it listed only commands, and the ask lived under "Pause and

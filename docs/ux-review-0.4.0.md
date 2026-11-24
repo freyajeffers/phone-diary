@@ -176,8 +176,12 @@ same URL answers 200 on the current build, so they are stale tabs, not a live 50
 
 ## 6. Limits of this pass
 
-- Tested the **local** portal (`:8091`), not the deployed host, which sits behind
-  Cloudflare Access.
+- The **deployed** host was tested after Access was passed: it runs `ab2c87c` (this
+  branch's HEAD), `0.4.1`, against the hosted project — and that is where the worst defect
+  of the whole exercise appeared. Sign-in there emailed links to
+  `http://127.0.0.1:8090/auth/callback`, because the unit's `PORTAL_PUBLIC_URL` was
+  loopback; no parent could have signed in on the public host. Nothing local could show it.
+  Fixed in both places (setting and code); see the changelog.
 - The handset is Waydroid: no GPS, and its `Build.MODEL` is "WayDroid arm64 Device". The
   location and "is she home" flows were therefore not exercised.
 - The device clock reads a day ahead of the portal in places; timestamps in this report
