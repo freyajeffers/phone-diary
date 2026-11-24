@@ -555,19 +555,32 @@ app.post("/auth/magic-link", async (c) => {
   const redirectTo = `${publicBaseUrl(c.req.raw)}/auth/callback`;
   const result = await startMagicLink(email, redirectTo);
 
-  // A provider failure is worth surfacing (SMTP down is the common one); whether
-  // the account exists is not.
+  // A provider failure is worth surfacing (SMTP down is the common one); whether the
+  // account exists is not.
+  //
+  // A rate limit is not a bad gateway. The hosted project's built-in SMTP allows only a
+  // couple of messages an hour, and the old mapping turned that into a 502 — so
+  // Cloudflare showed "Bad gateway" and the parent concluded the site was down. It is a
+  // 429 with a sentence, and the sentence names the path that has no email in it.
+  const rateLimited = /rate limit|too many|429/i.test(String(result.error ?? ""));
+  const message = rateLimited
+    ? "Too many sign-in emails have been requested in the last hour. Wait a little and try " +
+      "again — or use Continue with Google, which does not send email at all."
+    : result.error
+      ? `Could not send the link: ${result.error}`
+      : "";
+
   return html(
     c,
     layout({
       title: "Sign in",
       body: signInPage({
         csrf,
-        error: result.error ? `Could not send the link: ${result.error}` : "",
+        error: message,
         notice: result.error ? "" : "Check your email. The link signs you in on this device.",
       }),
     }),
-    result.error ? 502 : 200,
+    rateLimited ? 429 : result.error ? 502 : 200,
   );
 });
 

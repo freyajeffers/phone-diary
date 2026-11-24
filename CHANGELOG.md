@@ -49,6 +49,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the end-to-end case still needs a fresh block to prove, because the test handset had
   already been granted time.)
 
+- **A rate-limited sign-in email was reported as "Bad gateway".** The hosted project's
+  built-in SMTP allows only a couple of messages an hour; the portal passed that failure
+  through as a 502, so Cloudflare showed "Bad gateway" and a parent would conclude the
+  site was down. It is now a 429 with a sentence that names the path needing no email:
+  *"or use Continue with Google, which does not send email at all."* Magic links on the
+  deployed host still require custom SMTP credentials; Google sign-in works today.
 - **The local Android gate ran on the wrong JDK.** `tools/check-android.sh` used
   `${JAVA_HOME:-17}`, and the host profile exports 25, so `detekt` failed with a bare
   `25.0.5.1` that reads like a version mismatch rather than a JDK the build cannot use.
