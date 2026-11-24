@@ -92,10 +92,28 @@ LINK=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
 HASH=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("hashed_token") or "")' "$LINK")
 [ -n "$HASH" ] && pass "a magic link token was minted" || bad "no token (is the parent seeded?)"
 
+# The portal's callback is exercised first, because it consumes this token. Minting a
+# second link before that invalidates the first — GoTrue keeps one magic-link token per
+# address — and the callback then reports "email link is invalid or has expired".
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
   "$BASE/auth/callback?token_hash=$HASH&type=magiclink")
 check "the callback accepts the link" "$CODE" "303"
 grep -q "pd_session" "$JAR" && pass "a session cookie was set" || bad "no session cookie"
+
+# A second token, spent against GoTrue directly, gives the REST client a bearer token, so
+# assertions can read the same RPCs the page reads instead of reimplementing their rules.
+ANON=$(npx supabase status -o env 2>/dev/null | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p')
+HASH2=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
+  -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
+  -d "{\"type\":\"magiclink\",\"email\":\"$EMAIL\"}" |
+  python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token",""))')
+ACCESS=$(curl -s -X POST "$API/auth/v1/verify" -H "apikey: $ANON" -H 'content-type: application/json' \
+  -d "{\"type\":\"magiclink\",\"token_hash\":\"$HASH2\"}" |
+  python3 -c 'import json,sys;print(json.load(sys.stdin).get("access_token",""))')
+[ -n "$ACCESS" ] && pass "a bearer token is available for reading the same RPCs" || bad "no access token"
+
+
+
 
 # A sign-in that produces a session the pages cannot name is not a sign-in: the header
 # showed no address and no Sign out until an hourly refresh rewrote the cookie, which
@@ -114,7 +132,37 @@ check "root redirects to the family" "$LOC" "$BASE/f/$FAMILY"
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY")
 grep -q "Freya phone" <<<"$BODY" && pass "device card renders the nickname" || bad "device nickname missing"
 grep -q "policy active" <<<"$BODY" && pass "policy state rendered" || bad "policy state missing"
-grep -q "2h 15m" <<<"$BODY" && pass "today's usage summed (2h 15m)" || bad "usage total missing"
+# The expected figure comes from the RPC the page itself uses: not a literal, and not a
+# reimplementation. A hard-coded "2h 15m" failed the moment the seed changed, and deriving
+# the rule in bash got it wrong twice — the day is anchored on when the phone was *set up*,
+# so the value flips at midnight UTC while the page, correctly, does not.
+USAGE_JSON=$(curl -s -X POST "$API/rest/v1/rpc/rpc_device_usage_v1" \
+  -H "apikey: $ANON" -H "Authorization: Bearer $ACCESS" -H 'content-type: application/json' \
+  -d "{\"p_device\":\"$DEVICE\"}")
+EXPECTED_SECS=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("seconds",""))' <<<"$USAGE_JSON" 2>/dev/null)
+USAGE_BASIS=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("basis",""))' <<<"$USAGE_JSON" 2>/dev/null)
+fmt_dur() {
+  python3 -c '
+import sys
+m = max(0, int(sys.argv[1]) // 60)
+d, h, mi = m // 1440, (m % 1440) // 60, m % 60
+print(f"{d}d {h}h" if d else (f"{h}h {mi}m" if h else f"{mi}m"))
+' "$1"
+}
+if [ -z "$EXPECTED_SECS" ]; then
+  bad "the usage RPC returned nothing (${USAGE_JSON:0:80})"
+else
+  EXPECTED_TEXT=$(fmt_dur "$EXPECTED_SECS")
+  grep -qF "$EXPECTED_TEXT" <<<"$BODY" \
+    && pass "the card shows the figure the RPC reports ($EXPECTED_TEXT)" \
+    || bad "the card does not show $EXPECTED_TEXT"
+  if [ "$USAGE_BASIS" = "since_pairing" ]; then
+    grep -qi "since set-up" <<<"$BODY" \
+      && pass "and names the basis the RPC reported (since set-up)" \
+      || bad "the RPC said since_pairing but the card did not say since set-up"
+  fi
+fi
+
 # "How long has she been on that TikTok thing" is the question the page exists for and
 # it used to be one page deeper. The line names the period, so it cannot go back to a
 # bare hour count that reads as "today" when it is not.

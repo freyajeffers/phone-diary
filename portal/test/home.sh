@@ -26,6 +26,15 @@ fi
 FAMILY=d0d0d0d0-0000-0000-0000-000000000001
 DEVICE=${DEVICE:-$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
   "select id from public.devices where family_id='$FAMILY' order by created_at limit 1" | tr -d '[:space:]')}
+# A reset database has the family but no devices, and every later assertion then fails
+# with `invalid input syntax for type uuid: ""` — nine misleading failures that look like
+# a broken home card. Say what is actually missing, once.
+if [ -z "${DEVICE:-}" ]; then
+  echo "error: no device in family $FAMILY — the seeded device is missing." >&2
+  echo "  run: ./tools/dev-seed.sh" >&2
+  exit 1
+fi
+
 JAR=$(mktemp)
 fail=0
 pass() { printf '  PASS  %s\n' "$1"; }
