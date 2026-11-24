@@ -63,10 +63,15 @@ select extensions.ok(
 -- ---------------------------------------------------------------------------
 reset role;
 delete from public.usage_buckets where device_id = 'dddddddd-0000-0000-0000-000000000039';
+-- Half of the day so far, not a constant. A fixed 600 s is above the ceiling in the
+-- first ten minutes after midnight — the day has not contained 600 s yet — so this file
+-- failed once a day, at exactly the moment nobody is watching.
 insert into public.usage_buckets (family_id, device_id, local_date, timezone, package_name,
                                   category, foreground_seconds, source, completeness)
-values ('cccccccc-cccc-cccc-cccc-cccccccccccc', 'dddddddd-0000-0000-0000-000000000039',
-        (now() at time zone 'UTC')::date, 'UTC', 'com.a', 'other', 600, 'usage_stats', 'partial');
+select 'cccccccc-cccc-cccc-cccc-cccccccccccc', 'dddddddd-0000-0000-0000-000000000039',
+       (now() at time zone 'UTC')::date, 'UTC', 'com.a', 'other',
+       greatest(1, extract(epoch from (now() - date_trunc('day', now())))::int / 2),
+       'usage_stats', 'partial';
 reset role;
 
 set local role authenticated;
@@ -74,7 +79,8 @@ set local request.jwt.claims = '{"sub":"99999999-9999-9999-9999-999999999999","r
 
 select extensions.is(
   (public.rpc_device_usage_v1('dddddddd-0000-0000-0000-000000000039')) ->> 'seconds',
-  '600',
+  (select foreground_seconds::text from public.usage_buckets
+    where device_id = 'dddddddd-0000-0000-0000-000000000039'),
   'an ordinary total is shown as reported');
 
 select extensions.is(
