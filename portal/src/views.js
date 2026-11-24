@@ -357,6 +357,17 @@ function dayLabel(isoDate) {
   return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
 }
 
+/**
+ * Last resort when the phone never listed an app it reported usage for: ``org.lineageos.jelly``
+ * becomes "Jelly". This is a readable form of the id, not a name invented for it — the full
+ * package is always printed alongside, so the parent can tell the difference.
+ */
+function humanPackage(pkg) {
+  const tail = String(pkg ?? "").split(".").filter(Boolean).pop() ?? "";
+  const tidy = tail.replace(/[_-]+/g, " ").trim();
+  return tidy ? tidy.charAt(0).toUpperCase() + tidy.slice(1) : String(pkg ?? "");
+}
+
 /** The sentence that answers "did that work?" after a redirect. */
 function noticeSentence(notice) {
   const sentences = {
@@ -573,7 +584,10 @@ const rejectionReason = {
 };
 
 const policyLabel = {
-  none: ["no limits yet", "warn"],
+  // `policy_state` is what the DEVICE has applied, not what the parent published. The
+  // old label said "no limits yet" beside "Revision 1 · published a minute ago", which
+  // reads as "your limit vanished" during the minutes before the phone checks in.
+  none: ["not applied yet", "warn"],
   active: ["policy active", "active"],
   stale: ["policy stale", "stale"],
   rejected: ["policy rejected", "bad"],
@@ -1055,13 +1069,19 @@ export function devicePage({
   const usageAge = usageAgeSeconds === null ? ""
     : `Set up ${escapeHtml(duration(usageAgeSeconds))} ago. `;
 
+  // The phone reports a label for every app it lists; the usage rows carry only package
+  // ids. A parent reading "com.jeffers.notimindlite" learns nothing, and the child's own
+  // screen already says "Browser", so the portal was the only place printing ids.
+  const appLabels = new Map((installedApps ?? []).map((a) => [a.package_name, a.label]));
+  const prettyName = (pkg) => appLabels.get(pkg) || humanPackage(pkg);
+
   const usageTable = usageRows.length
     ? `<table>
   <thead><tr><th>App</th><th>Category</th><th>Foreground</th><th>Reported</th></tr></thead>
   <tbody>${usageRows
     .sort((a, b) => Number(b.foreground_seconds) - Number(a.foreground_seconds))
     .map(
-      (r) => `<tr><td>${escapeHtml(r.package_name)}</td><td class="meta">${escapeHtml(r.category ?? "—")}</td>
+      (r) => `<tr><td>${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td><td class="meta">${escapeHtml(r.category ?? "—")}</td>
       <td>${escapeHtml(duration(r.foreground_seconds))}</td><td class="meta">${escapeHtml(r.completeness)}</td></tr>`,
     )
     .join("")}</tbody>
@@ -1309,7 +1329,7 @@ export function policyPage({
     return `<tr id="app-${escapeHtml(k)}">
       <td><label class="check"><input type="checkbox" name="pick_${k}" ${budgets.has(a.package) ? "checked" : ""}>
         <span>${escapeHtml(a.label || a.package)}</span></label></td>
-      <td class="meta">${escapeHtml(a.package)}${a.usedOnly ? `<br><span class="pill warn">not in the phone's app list</span>` : ""}</td>
+      <td class="meta">${escapeHtml(a.package)}${a.usedOnly ? `<br><span class="pill warn" title="The phone reports which apps are installed; this one appears only in its usage totals, which happens when the phone cannot see it as installed. It can still be limited.">used, not listed</span>` : ""}</td>
       <td><input name="minutes_${k}" type="number" min="0" max="1440" step="5" value="${minutes}"
         aria-label="Minutes per day for ${escapeHtml(a.label || a.package)}"></td>
     </tr>`;
@@ -1431,7 +1451,7 @@ page and are not changed here.</p>
 }
 
 /** @param {{family: any, commands: any[], devices: any[], email: string, csrf: string}} opts */
-export function requestsPage({ family, commands, devices, email, csrf }) {
+export function requestsPage({ family, commands, devices, email, csrf, asks = [], appLabels = new Map() }) {
   const name = new Map(devices.map((d) => [d.id, d.nickname]));
   const rows = commands.length
     ? `<table>
@@ -1444,8 +1464,37 @@ export function requestsPage({ family, commands, devices, email, csrf }) {
     .join("")}</tbody></table>`
     : `<p class="meta">Nothing waiting.</p>`;
 
+  // The child's "ask for 15 more minutes" landed under Pause and bonus time on one
+  // device page, so this page — the one called Requests, and the one the child's own
+  // screen points at — answered "Nothing waiting" while a child was waiting. An ask is
+  // a request; it belongs here, above the commands.
+  const askRows = asks.length
+    ? `<table>
+  <thead><tr><th>Phone</th><th>App</th><th>Asked for</th><th>When</th><th>Answer</th></tr></thead>
+  <tbody>${asks
+    .map(
+      (a) => `<tr>
+    <td>${escapeHtml(name.get(a.device_id) ?? a.device_id)}</td>
+    <td title="${escapeHtml(a.package_name)}">${escapeHtml(appLabels.get(a.package_name) || humanPackage(a.package_name))}</td>
+    <td>${escapeHtml(String(a.minutes_requested))} min</td>
+    <td class="meta">${escapeHtml(relativeTime(a.created_at))}</td>
+    <td>
+      <form method="post" action="/f/${escapeHtml(family.id)}/time-requests/${escapeHtml(a.id)}" class="inline">
+        <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+        <input type="hidden" name="minutes" value="${escapeHtml(String(a.minutes_requested))}">
+        <button type="submit" name="decision" value="approve">Give ${escapeHtml(String(a.minutes_requested))} min</button>
+        <button type="submit" name="decision" value="deny" class="secondary">No</button>
+      </form>
+    </td>
+  </tr>`,
+    )
+    .join("")}</tbody></table>`
+    : "";
+
   return `
-<h1>Pending requests</h1>
+<h1>Requests</h1>
+${askRows ? `<h2>Asks waiting for an answer</h2>${askRows}` : ""}
+<h2>Commands</h2>
 <p class="lede">Commands the family has sent that the device has not yet acknowledged.</p>
 ${rows}`;
 }
@@ -1668,6 +1717,12 @@ const activityLabels = {
   APP_UNINSTALLED: "removed",
   APP_UPDATED: "updated",
   NOTIFICATION_POSTED: "notification",
+  APP_FOREGROUND_ENDED: "closed",
+  SCREEN_ON: "screen on",
+  SCREEN_OFF: "screen off",
+  UNLOCK: "unlocked",
+  LOCK: "locked",
+  BOOT: "restarted",
 };
 
 function activityTimeline(activity) {
@@ -1712,9 +1767,9 @@ export function diaryPage({
 <h2>What happened</h2>
 ${activityTimeline(activity)}
 ${search ? searchSection({ ...search }).replace("__FAMILY__", family.id).replace("__DEVICE__", device.id) : ""}
-<p class="lede">Nothing recorded yet.</p>
-<div class="notice">Notifications appear here once the policy requires them and this
-phone has been granted notification access.</div>`;
+${activity.length === 0 ? `<p class="lede">Nothing recorded yet.</p>` : ""}
+<div class="notice">No notifications yet. They appear here once the policy requires them
+and this phone has been granted notification access.</div>`;
   }
 
   const timeline = `<h2>What happened</h2>${activityTimeline(activity)}`;

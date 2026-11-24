@@ -82,7 +82,9 @@ test("an app with usage but no entry in the phone's list still gets a row to lin
   assert.match(html, /id="app-com_android_chrome"/, "the row the family card links to exists");
   assert.match(html, /name="minutes_com_android_chrome"/, "and it can take a limit");
   assert.match(html, />Chrome</, "named the way the parent saw it on the card");
-  assert.match(html, /not in the phone's app list/, "and it says why it looks unusual");
+  // The old wording ("not in the phone's app list") contradicted the usage table on the
+  // page before, which lists these same packages. The row now says what it means.
+  assert.match(html, /used, not listed/, "and it says how it is known");
 });
 
 test("an app that is both listed and used appears once", () => {
@@ -97,5 +99,5 @@ test("an app that is both listed and used appears once", () => {
     usageOnlyApps: ["com.android.chrome"],
   });
   assert.equal(html.match(/id="app-com_android_chrome"/g)?.length, 1, "no duplicate row");
-  assert.doesNotMatch(html, /not in the phone's app list/, "a listed app is not flagged");
+  assert.doesNotMatch(html, /used, not listed/, "a listed app is not flagged");
 });

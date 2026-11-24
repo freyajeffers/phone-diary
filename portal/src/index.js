@@ -1834,6 +1834,18 @@ app.get("/f/:familyId/requests", async (c) => {
     listDevices(client, family.id),
   ]);
 
+  // Collected per device because the query is device-scoped; families are small, and a
+  // family-wide view would be a second definition of "pending" to keep in step.
+  const askGroups = await Promise.all(
+    devices.map(async (d) => ({
+      asks: (await pendingTimeRequests(client, d.id)).map((a) => ({ ...a, device_id: d.id })),
+      apps: await deviceApps(client, d.id),
+    })),
+  );
+  const asks = askGroups.flatMap((g) => g.asks);
+  // "org.lineageos.jelly" is not an app name a parent can recognise.
+  const appLabels = new Map(askGroups.flatMap((g) => g.apps).map((a) => [a.package_name, a.label]));
+
   return html(
     c,
     layout({
@@ -1841,7 +1853,7 @@ app.get("/f/:familyId/requests", async (c) => {
       email: session.email,
       familyId: family.id,
       current: "requests",
-      body: requestsPage({ family, commands, devices, email: session.email, csrf }),
+      body: requestsPage({ family, commands, devices, email: session.email, csrf, asks, appLabels }),
     }),
   );
 });
