@@ -24,6 +24,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.4.0] — 2026-11-23
 
+Published to the repository on 2026-11-24: `fdroid.freyajeffers.rocks/repo` serves
+`versionCode` 2026112305 in both `index-v1` and `index-v2`, signed with the same release
+key as 0.2.1 and not debuggable. 0.3.0 (2026112304) was never published before 0.4.0
+replaced it, so the repository went from 0.2.1 straight to 0.4.0 for anyone updating.
+
 ### In plain language
 
 - **A limit now reaches the phone when you open the app**, instead of up to fifteen
