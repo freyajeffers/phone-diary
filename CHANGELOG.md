@@ -84,6 +84,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **The harnesses only ran on the machine they were written on**, because account
   addresses and base URLs were inherited from the shell rather than set by the script.
 
+### Fixed
+
+- **"Today" meant UTC, not the phone's day.** At 16:02 Pacific the device page looked for
+  tomorrow's date, found nothing, and said "No usage reported for today yet" beside a
+  phone that had reported 2h 15m that morning. Dates are now taken in the phone's own
+  timezone, and when it has not reported since its midnight the page shows the last day
+  it did, with the day named.
+- **An app the phone used but never listed had no row on the device page**, so the "Set a
+  limit" link on the family card landed on a page with no such app. The policy page had
+  this right; the device page passed the data everywhere except into the view.
+
 ### Changed
 
 - **The capacity ceiling is ~27 devices, not ~168 — the old figure counted a table that

@@ -46,6 +46,7 @@ import {
   setHome,
   clearHome,
   latestRevision,
+  latestUsageDate,
   listDevices,
   listFamilies,
   recentCommands,
@@ -1075,11 +1076,25 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
-  const [policy, revision, usageRows, commands, ack, timeRequests, collectionGaps, location, capture, installedApps, capabilities] =
+  // "Today" means today where the phone is, not where the server is. A phone that has
+  // not synced since its midnight has nothing for today; show its last reported day and
+  // say which day it is, rather than an empty table that reads as "nothing happened".
+  const deviceZone = device.timezone || undefined;
+  const todayHere = todayInLocalZone(undefined, deviceZone);
+  let usageRows = await usageForDate(client, device.id, todayHere);
+  let usageDate = todayHere;
+  if (usageRows.length === 0) {
+    const lastDay = await latestUsageDate(client, device.id);
+    if (lastDay && lastDay !== todayHere) {
+      usageRows = await usageForDate(client, device.id, lastDay);
+      usageDate = lastDay;
+    }
+  }
+
+  const [policy, revision, commands, ack, timeRequests, collectionGaps, location, capture, installedApps, capabilities] =
     await Promise.all([
     getPolicy(client, device.id),
     latestRevision(client, device.id),
-    usageForDate(client, device.id, todayInLocalZone()),
     recentCommands(client, device.id),
     latestAcknowledgement(client, device.id),
     pendingTimeRequests(client, device.id),
@@ -1104,6 +1119,13 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         revision,
         error: deviceErrorSentence(c.req.query("error")),
         usageRows,
+        usageDate,
+        usageIsToday: usageDate === todayHere,
+        // The view filters these against the phone's reported app list and renders the
+        // remainder as rows marked "not in the phone's app list". Without them the page
+        // has no row — and no anchor — for an app the family card links to, which is the
+        // one thing a parent who just noticed 40 minutes of Chrome came here to limit.
+        usageOnlyApps: usageRows.map((r) => r.package_name),
       usage: usageBasis,
         commands,
         ack,

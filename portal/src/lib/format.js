@@ -73,7 +73,29 @@ export function escapeHtml(text) {
 }
 
 /** @param {string|undefined} date */
-export function todayInLocalZone(date = undefined) {
+/**
+ * The calendar date in a named zone.
+ *
+ * The old version returned `toISOString().slice(0, 10)` — the UTC date — whatever the
+ * name said. At 16:02 Pacific that is already tomorrow, so the device page asked for a
+ * day the phone had not reported yet and showed "No usage reported" for a phone that had
+ * reported 2h 15m that morning.
+ */
+export function todayInZone(timeZone, when = new Date()) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", {
+      timeZone: timeZone || undefined,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    }).format(when);
+  } catch {
+    // An unrecognised zone string must not take a page down; fall back to UTC.
+    return when.toISOString().slice(0, 10);
+  }
+}
+
+export function todayInLocalZone(date = undefined, timeZone = undefined) {
   const d = date ? new Date(date) : new Date();
-  return d.toISOString().slice(0, 10);
+  return todayInZone(timeZone, d);
 }

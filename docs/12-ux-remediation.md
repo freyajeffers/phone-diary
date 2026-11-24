@@ -666,6 +666,26 @@ screen must contain its own sentence. Re-run with the precondition met: revision
 the screen reading "The limit for today was 1 minute, and you have used 42 minutes", and
 `LIMIT_REACHED` 2 → 4 — `LIMIT ENFORCEMENT: PASS`.
 
+### 23.11b Two defects found by a failing gate, not by the review
+
+`todayInLocalZone()` returned `toISOString().slice(0, 10)` — the **UTC** date — whatever
+its name said. At 16:02 Pacific that is already tomorrow, so the device page asked for a
+day the phone had not reported and printed "No usage reported for today yet" over a day
+that had 2h 15m in it. The family card and the device page then disagreed about the same
+phone, which is the exact species of contradiction §23.5 exists to remove.
+
+Fixed by taking the date in the **phone's** zone (`devices.timezone`), and by falling back
+to the most recent day that has data — labelled ("has not reported since Mon 23 Nov, so
+these are that day's numbers") rather than silently presented as today. A phone that has
+not synced since its midnight has no "today" to show; an empty table reads as "nothing
+happened", which is a stronger and falser claim than yesterday's numbers with a date on
+them.
+
+The second: the device page computed `usageOnlyApps` in the view and the route never
+passed it, so an app seen only in usage — the app the family card links to, with a "Set a
+limit" anchor — had no row and no anchor on the page it linked to. The policy page had
+this wired; the device page did not.
+
 ## 23.12 Dependencies and order
 
 ```

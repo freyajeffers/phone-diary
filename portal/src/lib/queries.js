@@ -101,6 +101,23 @@ export async function usageForDate(client, deviceId, date) {
 }
 
 /**
+ * The most recent day this device reported usage for, or null.
+ *
+ * A phone that has not synced since midnight has nothing for "today"; showing an empty
+ * table then is worse than showing yesterday's numbers with yesterday's date on them.
+ */
+export async function latestUsageDate(client, deviceId) {
+  const { data, error } = await client
+    .from("usage_buckets")
+    .select("local_date")
+    .eq("device_id", deviceId)
+    .order("local_date", { ascending: false })
+    .limit(1);
+  if (error) throw new Error(error.message);
+  return data?.[0]?.local_date ?? null;
+}
+
+/**
  * The device's latest verdict on a policy. The portal shows this because
  * "published" and "applied" are different facts, and a rejection is the only
  * signal a parent gets that the limit is not actually in force.

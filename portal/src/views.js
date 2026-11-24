@@ -349,6 +349,14 @@ export function pairingPanel({ csrf, familyId, code = "", expiresAt = "", error 
 </div>`;
 }
 
+/** "2026-11-23" → "Sun 23 Nov", for a heading a parent has to trust. */
+function dayLabel(isoDate) {
+  if (!isoDate) return "";
+  const d = new Date(`${isoDate}T12:00:00Z`);
+  if (Number.isNaN(d.getTime())) return isoDate;
+  return d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+}
+
 /** The sentence that answers "did that work?" after a redirect. */
 function noticeSentence(notice) {
   const sentences = {
@@ -989,6 +997,8 @@ export function devicePage({
   policy,
   revision,
   usageRows,
+  usageDate = "",
+  usageIsToday = true,
   commands,
   family,
   email,
@@ -1050,8 +1060,14 @@ export function devicePage({
     )
     .join("")}</tbody>
 </table>
-<p class="meta">Total ${escapeHtml(duration(total))} today.</p>`
+<p class="meta">Total ${escapeHtml(duration(total))} ${usageIsToday ? "today" : `on ${escapeHtml(dayLabel(usageDate))}`}.</p>`
     : `<p class="meta">No usage reported for today yet.</p>`;
+
+  // A table of yesterday's numbers under a "Today" heading is the same lie the family
+  // card used to tell, one level down. Name the day whenever it is not today.
+  const usageDayNotice = !usageIsToday && usageRows.length
+    ? `<p class="meta">This phone has not reported since ${escapeHtml(dayLabel(usageDate))}, so these are that day's numbers.</p>`
+    : "";
 
   const commandRows = commands.length
     ? `<table>
@@ -1083,6 +1099,7 @@ ${(() => "")()}${collectionSection(collectionGaps)}
 ${usage?.basis === "since_pairing"
       ? `<p class="meta">${usageAge}Android keeps these totals itself, so some of them may be use from before this app was installed.</p>`
       : ""}
+${usageDayNotice}
 ${usageTable}
 
 <h2>Limits</h2>
