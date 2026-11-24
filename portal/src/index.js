@@ -533,7 +533,13 @@ app.get("/sign-in", (c) => {
 
   const raw = String(c.req.query("notice") ?? "");
   const notice = SIGNED_OUT[signedOutReason] ?? NOTICES[raw] ?? raw;
-  return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error, notice, passwordLogin }) }));
+  return html(
+    c,
+    layout({
+      title: "Sign in",
+      body: signInPage({ csrf, error, notice, passwordLogin, emailSignIn: config.emailSignIn }),
+    }),
+  );
 });
 
 /**
@@ -545,6 +551,22 @@ app.post("/auth/magic-link", async (c) => {
   const csrf = ensureCsrf(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
     return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error: "Session expired. Try again." }) }), 400);
+  }
+
+  if (!config.emailSignIn) {
+    // The route stays reachable so an old tab gets a sentence rather than a dead form.
+    return html(
+      c,
+      layout({
+        title: "Sign in",
+        body: signInPage({
+          csrf,
+          emailSignIn: false,
+          error: "This portal cannot send sign-in email yet. Use Continue with Google.",
+        }),
+      }),
+      503,
+    );
   }
 
   const email = String(formValue(c, "email")).trim();
@@ -564,8 +586,10 @@ app.post("/auth/magic-link", async (c) => {
   // 429 with a sentence, and the sentence names the path that has no email in it.
   const rateLimited = /rate limit|too many|429/i.test(String(result.error ?? ""));
   const message = rateLimited
-    ? "Too many sign-in emails have been requested in the last hour. Wait a little and try " +
-      "again — or use Continue with Google, which does not send email at all."
+    ? "The portal cannot send sign-in email at the moment: its mail service is not set up " +
+      "yet, or it has hit its hourly limit. Use Continue with Google — it signs you in " +
+      "without sending anything. The owner can turn email sign-in on once the mail " +
+      "service is configured."
     : result.error
       ? `Could not send the link: ${result.error}`
       : "";

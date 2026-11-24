@@ -176,21 +176,31 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
 }
 
 /** @param {{csrf: string, error?: string}} opts */
-export function signInPage({ csrf, error = "", notice = "", passkeysAvailable = true, passwordLogin = false }) {
+export function signInPage({ csrf, error = "", notice = "", passkeysAvailable = true, passwordLogin = false, emailSignIn = true }) {
   return `
 <h1>Sign in</h1>
 <p class="lede">The parent portal shows what is recorded, and lets you set limits.</p>
-<p class="meta">${passwordLogin ? "Development mode: password sign-in is enabled as well." : "There is no password. Use a link, your Google account, or a passkey."}</p>
+<p class="meta">${passwordLogin
+    ? "Development mode: password sign-in is enabled as well."
+    : emailSignIn
+      ? "There is no password. Use a link, your Google account, or a passkey."
+      : "There is no password. Use your Google account or a passkey."}</p>
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
 ${notice ? `<div class="notice">${escapeHtml(notice)}</div>` : ""}
 
-<h2>Email me a link</h2>
+${emailSignIn
+    ? `<h2>Email me a link</h2>
 <form class="stack" method="post" action="/auth/magic-link">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <label for="email">Email</label>
   <input id="email" name="email" type="email" autocomplete="email" required>
   <button type="submit">Send the link</button>
-</form>
+</form>`
+    : `<div class="notice warn" role="status">
+  <p><strong>Email sign-in is not available on this portal yet.</strong></p>
+  <p class="meta">It cannot send mail until the owner finishes the email setup. Use
+  <strong>Continue with Google</strong> below — it signs you in without sending anything.</p>
+</div>`}
 
 <h2>Continue with Google</h2>
 <p class="meta">You will be taken to Google and brought straight back.</p>

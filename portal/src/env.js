@@ -57,6 +57,11 @@ export const config = {
   // reported as an unexplained 500. Two instances, two cookies.
   cookieName: "pd_session_" + createHash("sha256").update(process.env.PORTAL_SUPABASE_URL ?? process.env.SUPABASE_URL ?? "local").digest("hex").slice(0, 8),
   csrfCookie: "pd_csrf",
+  // Email sign-in needs a working mailer. Until SMTP is configured, Supabase's built-in
+  // service either refuses outright or rate-limits within a couple of messages an hour,
+  // and a parent reads "check your email" and waits forever. PORTAL_EMAIL_SIGNIN=off says
+  // so on the sign-in page instead.
+  emailSignIn: (process.env.PORTAL_EMAIL_SIGNIN ?? "on").toLowerCase() !== "off",
   // Secure cookies require https; the local stack is http, so this follows the
   // public URL rather than being hard-coded.
   secureCookies: (process.env.PORTAL_PUBLIC_URL ?? "").startsWith("https://"),
