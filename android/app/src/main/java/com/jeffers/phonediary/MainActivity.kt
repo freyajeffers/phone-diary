@@ -510,7 +510,7 @@ private fun BackupSection() {
     var showBuildTools by remember { mutableStateOf(!paired) }
     if (!showBuildTools) {
         TextButton(onClick = { showBuildTools = true }) {
-            Text("Moving to another build, or exporting a backup")
+            Text("Moving to a new phone, or switching builds")
         }
         return
     }
@@ -947,9 +947,11 @@ fun PairedScreen(
             },
         ) { Text("Save my copy of this diary") }
         Text(
+            // "checksum" is a word for the person who writes the file, not the one
+            // holding the phone: say what it does instead of what it is called.
             "A file with everything this phone has sent, in the same shape your family " +
-                "can download. It starts with a checksum line so anyone can tell whether " +
-                "it was changed after you saved it.",
+                "can download. The first line is a kind of fingerprint, so you can tell " +
+                "whether anyone changed the file after you saved it.",
             style = MaterialTheme.typography.bodySmall,
         )
         if (exportState.isNotBlank()) {
