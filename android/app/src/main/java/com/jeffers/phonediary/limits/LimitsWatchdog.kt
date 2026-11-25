@@ -52,9 +52,6 @@ object LimitsWatchdog {
 
     /** True when the phone has a policy with app limits and the service that enforces it is off. */
     fun paused(context: Context): Boolean {
-        // `rules()` is daily_budget_seconds. A zero budget is still a limit — "closed for the
-        // day" — and is exactly the kind that must not go unenforced. Only the sentinel for
-        // "no limit" is excluded.
         val hasLimits = PolicyStore(context).rules().values.any { it != Int.MAX_VALUE }
         if (!hasLimits) return false
         val resolver = context.contentResolver
@@ -102,8 +99,6 @@ object LimitsWatchdog {
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
                 .build()
 
-        // Ask explicitly rather than only catching: on Android 13+ this is a runtime grant
-        // the child may have declined, and a lint error here is the same fact stated early.
         val allowed =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                 ContextCompat.checkSelfPermission(
@@ -116,22 +111,15 @@ object LimitsWatchdog {
         if (!allowed) return
 
         runCatching {
-            NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
+            NotificationManagerCompat
+                .from(context)
+                .notify(
+                    NOTIFICATION_ID,
+                    notification,
+                )
         }
     }
 
-    /**
-     * Tells the parent, not only the child.
-     *
-     * The notice on the handset was the whole story before: a parent learned that limits had
-     * stopped only by opening the overview on a day they happened to look. A transition is an
-     * event — written once when the state changes, not on every check — so the diary and the
-     * family card can say "time limits were switched off two hours ago", which is the
-     * question a parent actually has.
-     *
-     * Recorded as the phone's own observation. It does not claim who turned it off: the
-     * setting can be changed by the child, by a parent, or cleared by an app update.
-     */
     private fun recordTransition(context: Context, off: Boolean) {
         val prefs = context.getSharedPreferences("limits_watch", Context.MODE_PRIVATE)
         val previous = prefs.getString(KEY_STATE, null)
