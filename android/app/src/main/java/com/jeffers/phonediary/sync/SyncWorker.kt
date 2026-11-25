@@ -57,7 +57,13 @@ class SyncWorker(
     appContext: Context,
     params: WorkerParameters,
 ) : CoroutineWorker(appContext, params) {
-    override suspend fun doWork(): Result = performSync(applicationContext)
+    override suspend fun doWork(): Result =
+        performSync(applicationContext).also {
+            // After every background sync, so the notice appears on a phone whose app is not
+            // being opened — which is precisely the case where nobody would otherwise notice.
+            com.jeffers.phonediary.limits.LimitsWatchdog
+                .refresh(applicationContext)
+        }
 
     companion object {
         const val UNIQUE_PERIODIC = "pd_sync_periodic"

@@ -91,6 +91,20 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   silently invalidating the one a parent had just read out to her child. The POST now
   redirects and hands the code over in a two-minute httpOnly cookie that the page reads
   once, so a reload shows no code rather than a new one.
+- **Blocking that is switched off now says so on the phone, and on the overview.** The app
+  posts an ongoing notice ("Time limits are paused — nothing is being blocked") whenever a
+  policy has limits and the accessibility service is off, refreshed on resume and after every
+  background sync, and clears itself when the service returns. The portal's overview carries
+  the same alert with the settings path, so a parent does not have to open a device page to
+  discover that nothing is being enforced. Deliberately visible to the child: a watchdog that
+  re-armed enforcement silently would contradict what this app promises her.
+- **A phone that has gone quiet is called out.** An app cannot report its own uninstall — the
+  package is deleted while it would be running — so the portal says the honest thing instead:
+  after six silent hours the card reads "quiet for Nh — it may be switched off, out of signal,
+  or the app may have been removed".
+- **`tools/dev-seed.sh` re-registers the signing key.** `db reset` empties `signing_keys`
+  while the private half survives in `functions/.env.local`, so every later publish failed
+  with a bare `VALIDATION_FAILED`. The seed derives the public half and re-registers it.
 - **Account settings show which ways in you have — and that email is already one of them.**
   `/account` lists Google, email link and passkeys with what is connected. It deliberately
   offers no "add email" step: GoTrue matches on the address, so an account created by

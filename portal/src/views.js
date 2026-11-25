@@ -705,7 +705,17 @@ export function overviewPage({
   familyState = "active",
   inviteLink = "", inviteExpiresAt = "", inviteError = "",
   home = null, homeStatus: homes = { devices: [] }, newestFix = null, homeNotice = "",
+  guardOff = [],
 }) {
+  const guardBanner = guardOff.length
+    ? `<div class="notice bad" role="alert">
+  <p><strong>${guardOff.length === 1 ? "Time limits are not being enforced" : "Time limits are not being enforced on " + guardOff.length + " phones"}.</strong></p>
+  <p class="meta">${guardOff
+    .map((d) => `${escapeHtml(d.nickname)} — the accessibility service is switched off, so nothing stops a limited app from opening. <a href="/f/${family.id}/devices/${d.id}">Fix on this phone</a>`)
+    .join("<br>")}</p>
+</div>`
+    : "";
+
   const cards = devices
     .map((d) => {
       const [label, tone] = policyLabel[d.policy_state] ?? ["unknown", ""];
@@ -768,6 +778,18 @@ export function overviewPage({
         ? `Last check-in: <time datetime="${escapeHtml(d.last_seen_at)}">${escapeHtml(relativeTime(d.last_seen_at))}</time>`
         : "This phone has not checked in yet";
 
+      // An app cannot report its own uninstall: the package is being deleted, so nothing in
+      // it runs. The honest proxy is silence — a phone that has not spoken in hours is off,
+      // offline, or missing the app, and the portal should say all three rather than let a
+      // parent assume the diary is simply quiet.
+      const silentHours = d.last_seen_at
+        ? (Date.now() - Date.parse(d.last_seen_at)) / 3_600_000
+        : null;
+      const silence = silentHours !== null && silentHours >= 6
+        ? `<p class="meta"><span class="pill warn">quiet for ${Math.floor(silentHours)}h</span>
+       It may be switched off, out of signal, or the app may have been removed.</p>`
+        : "";
+
       // The persona's first question, answered on the card rather than one page down.
       const whereLine = homeLine(
         (homes.devices ?? []).find((s) => s.device_id === d.id),
@@ -778,6 +800,7 @@ export function overviewPage({
   <h2><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a>${namedByPill(d)}</h2>
   <p class="meta">${d.model && d.model !== d.nickname ? `${escapeHtml(d.model)} · ` : ""}<span class="pill ${tone}">${label}</span></p>
   <p class="meta">${checkIn}</p>
+  ${silence}
   ${whereLine}
   <p class="meta">${usageLine}</p>
   ${topsLine}
@@ -788,6 +811,7 @@ export function overviewPage({
 
   return `
 <h1>${escapeHtml(family.name)}</h1>
+${guardBanner}
 ${familyStateNotice(familyState)}
 ${noticeSentence(notice)}
 <p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>

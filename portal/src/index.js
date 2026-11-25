@@ -999,6 +999,19 @@ app.get("/f/:familyId", async (c) => {
       body: overviewPage({
         devices, usage, topByDevice, family, email: session.email, csrf,
         familyState: family.deletion_state ?? "active",
+        // "Alert the parent" means the overview, not one page deeper: a limit that is not
+        // being enforced is the one thing a parent must not have to go looking for.
+        guardOff: await (async () => {
+          const off = [];
+          for (const d of devices) {
+            const caps = await deviceCapabilities(client, d.id);
+            const accessibility = caps.find((cap) => cap.capability === "accessibility");
+            if (accessibility && accessibility.state !== "granted") {
+              off.push({ id: d.id, nickname: d.nickname, checkedAt: accessibility.checked_at });
+            }
+          }
+          return off;
+        })(),
         // A code issued by the POST arrives once, via a cookie, and is cleared as it is read.
         ...(() => {
           const issued = getCookie(c, "pd_pair_code");

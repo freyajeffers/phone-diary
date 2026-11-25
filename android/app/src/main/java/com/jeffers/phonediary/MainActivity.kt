@@ -98,6 +98,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Cheap, and it must not be behind the sync throttle: the child opening the app is
+        // exactly when the notice should be right.
+        com.jeffers.phonediary.limits.LimitsWatchdog
+            .refresh(this)
         val now = System.currentTimeMillis()
         if (now - lastForegroundSyncAt < FOREGROUND_SYNC_INTERVAL_MS) return
         if (DeviceStore(applicationContext).load() == null) return
@@ -113,6 +117,18 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Android 13+ will not post the watchdog notice without this. Asked once, and only
+        // on a paired phone — a phone in setup has nothing to say yet.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            com.jeffers.phonediary.data
+                .DeviceStore(this)
+                .load() != null &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 4101)
+        }
 
         // Sync on resume rather than only on create: coming back to the app is exactly
         // when a parent expects the diary to be current, and on an image whose job

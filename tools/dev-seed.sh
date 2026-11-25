@@ -144,6 +144,29 @@ where p.device_id = 'd0d0d0d0-0000-0000-0000-0000000000d1'
 on conflict do nothing;
 SQL
 
+# `db reset` empties signing_keys while the private half survives in functions/.env.local,
+# so every publish afterwards fails with a bare VALIDATION_FAILED — the RPC's "signature
+# required"/"unknown signing key" arrives as a code with no detail. Re-register the public
+# half derived from the private key that is already there, so the seed leaves the stack able
+# to sign.
+ENV_LOCAL="$(dirname "$0")/../supabase/functions/.env.local"
+if [[ -f "$ENV_LOCAL" ]]; then
+  KEY_ID="$(sed -n 's/^POLICY_SIGNING_KEY_ID=//p' "$ENV_LOCAL")"
+  B64="$(sed -n 's/^POLICY_SIGNING_KEY_PKCS8=//p' "$ENV_LOCAL")"
+  ACTIVE="$("${PSQL[@]}" "select count(*) from public.signing_keys where status = 'active';" | tr -d ' ')"
+  if [[ -n "$KEY_ID" && -n "$B64" && "${ACTIVE:-0}" = "0" ]]; then
+    tmp="$(mktemp -d)"
+    printf '%s' "$B64" | base64 -d > "$tmp/k.der"
+    if openssl pkey -inform DER -in "$tmp/k.der" -pubout -out "$tmp/k.pub" 2>/dev/null; then
+      { echo "insert into public.signing_keys (key_id, public_key_pem, status) values ('$KEY_ID', \$pem\$"
+        cat "$tmp/k.pub"
+        echo "\$pem\$, 'active');"; } | "${PSQL[@]}" >/dev/null
+      echo "  signing key  re-registered $KEY_ID (public half derived from the private in .env.local)"
+    fi
+    rm -rf "$tmp"
+  fi
+fi
+
 cat <<EOF
 
 seeded:
