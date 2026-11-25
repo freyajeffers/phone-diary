@@ -258,8 +258,13 @@ export function fragmentCallbackPage({ csrf }) {
  * never confirmed here. This page makes the gap visible and offers the link step.
  */
 export function accountPage({ email, providers = [], hasEmailIdentity = false, passkeys = 0, notice = "", error = "" }) {
-  const method = (name, connected) =>
-    `<li>${escapeHtml(name)} — ${connected ? '<span class="pill active">connected</span>' : '<span class="pill warn">not connected</span>'}</li>`;
+  // "connected" is the wrong word for a way in that works without being set up: a magic
+  // link signs in a Google-only account because GoTrue matches the address, so calling it
+  // "not connected" beside a paragraph saying it works was the page arguing with itself.
+  const method = (name, state) =>
+    `<li>${escapeHtml(name)} — <span class="pill ${
+      state === "connected" ? "active" : state === "available" ? "active" : "warn"
+    }">${escapeHtml(state)}</span></li>`;
   return `<h1>Your account</h1>
 <p class="lede">${escapeHtml(email)}</p>
 ${notice ? `<div class="notice ok" role="status">${escapeHtml(notice)}</div>` : ""}
@@ -267,9 +272,9 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 
 <h2>How you sign in</h2>
 <ul>
-  ${method("Google", providers.includes("google"))}
-  ${method("Email link", hasEmailIdentity)}
-  ${method(`Passkey${passkeys === 1 ? "" : "s"}`, passkeys > 0)}
+  ${method("Google", providers.includes("google") ? "connected" : "not connected")}
+  ${method("Email link", "available")}
+  ${method(`Passkey${passkeys === 1 ? "" : "s"}`, passkeys > 0 ? "connected" : "none yet")}
 </ul>
 
 <p class="meta">${hasEmailIdentity
