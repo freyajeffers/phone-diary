@@ -120,6 +120,7 @@ class CaptureLog(
                 "LOCATION_SAMPLE" -> "where the phone was"
                 "LIMIT_REACHED" -> "times a limit was reached"
                 "BOOT" -> "phone restarts"
+                "GUARD_REARMED" -> "times the limits were switched back on"
                 else -> "other activity"
             }
 
@@ -142,6 +143,7 @@ class CaptureLog(
                 "apps opened" to "app opened",
                 "phone restarts" to "phone restart",
                 "times a limit was reached" to "time a limit was reached",
+                "times the limits were switched back on" to "time the limits were switched back on",
                 "phone screen on and off" to "phone screen change",
                 "where the phone was" to "place the phone was",
             )

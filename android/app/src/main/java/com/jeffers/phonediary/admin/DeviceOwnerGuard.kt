@@ -4,6 +4,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.provider.Settings
 import com.jeffers.phonediary.data.AccessibilityState
+import com.jeffers.phonediary.data.CaptureLog
 
 /**
  * Puts the time-limit switch back on a phone this app owns.
@@ -55,6 +56,16 @@ object DeviceOwnerGuard {
             manager.setSecureSetting(admin, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, joined)
         }
         manager.setSecureSetting(admin, Settings.Secure.ACCESSIBILITY_ENABLED, "1")
+
+        // Leave a receipt. "Not silent" was the intent, but nothing recorded the event, so the
+        // only evidence was a switch in Settings the child would have to go and look at. Her
+        // own list names what happened — the same promise as every other row in it.
+        runCatching {
+            CaptureLog.forContext(context).record(
+                "GUARD_REARMED",
+                "Time limits switched back on by the phone's owner",
+            )
+        }
         return true
     }
 }

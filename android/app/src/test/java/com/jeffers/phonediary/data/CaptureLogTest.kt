@@ -135,4 +135,16 @@ class CaptureLogTest {
         assertEquals("", CaptureLog.verb("LOCATION_SAMPLE"))
         assertEquals("", CaptureLog.verb("BOOT"))
     }
+
+    @Test
+    fun `switching the limits back on is phrased for the child, not for a log`() {
+        assertEquals(
+            "times the limits were switched back on",
+            CaptureLog.word("GUARD_REARMED"),
+        )
+        assertEquals(
+            "time the limits were switched back on",
+            CaptureLog.phrase("times the limits were switched back on", 1),
+        )
+    }
 }
