@@ -81,6 +81,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Measured on the hosted project, `POST /auth/v1/otp` answers
   `429 over_email_send_rate_limit`, which the portal reports as a temporary refusal naming
   Google; a malformed address is a 400 with "check it for a typo", not a 502.
+- **The portal says when a phone's name came from the child.** A child may rename her own
+  handset (the default is a model string, useless with two of the same phone), but the portal
+  could not tell her name from the parent's — "old phone" beside a device in daily use read
+  as the parent's own label. `devices.nickname_set_by` records whether the phone or a parent
+  last renamed it, and the family card and device header mark "named by the phone".
 - **Reloading the pairing page no longer cancels the code.** The code was rendered in the
   POST response, so a browser reload repeated the POST and issued a different code —
   silently invalidating the one a parent had just read out to her child. The POST now

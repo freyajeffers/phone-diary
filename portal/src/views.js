@@ -660,6 +660,19 @@ export function familyStateNotice(state) {
   return `<div class="notice warn" role="status">${escapeHtml(text)}</div>`;
 }
 
+/**
+ * "named by the phone" — the name is the child's, not the parent's.
+ *
+ * A child can rename her own handset, and that stays possible (the default is a model
+ * string, useless when a family has two). What the parent must not have to infer is whose
+ * word "old phone" is.
+ */
+function namedByPill(device) {
+  return device?.nickname_set_by === "child"
+    ? ` <span class="pill warn" title="The child renamed this phone. It is the name they chose, not one you set.">named by the phone</span>`
+    : "";
+}
+
 // Reason codes the device can report. The parent should never see a bare
 // identifier: "signature_invalid" tells them nothing about what to do.
 const rejectionReason = {
@@ -762,7 +775,7 @@ export function overviewPage({
       );
 
       return `<article class="card">
-  <h2><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a></h2>
+  <h2><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a>${namedByPill(d)}</h2>
   <p class="meta">${d.model && d.model !== d.nickname ? `${escapeHtml(d.model)} · ` : ""}<span class="pill ${tone}">${label}</span></p>
   <p class="meta">${checkIn}</p>
   ${whereLine}
@@ -1203,7 +1216,7 @@ export function devicePage({
   // The hardware table used to be first — SDK, ABI, density — before anything they
   // came for, and "Start over" sat among ordinary controls.
   return `
-<h1>${escapeHtml(device.nickname)}</h1>
+<h1>${escapeHtml(device.nickname)}${namedByPill(device)}</h1>
 <p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span> · last check-in ${escapeHtml(relativeTime(device.last_seen_at))}</p>
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}

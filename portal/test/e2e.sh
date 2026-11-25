@@ -241,10 +241,16 @@ check "the queued pause count increased by one" "$QUEUED" "$((QUEUED_BEFORE + 1)
 
 echo "== publish a policy =="
 NEW_BODY='{"rules":{"apps":[{"package":"com.instagram.android","daily_budget_seconds":1800}],"exceptions":[{"kind":"emergency_calling"}]}}'
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+# Keep the body: a 400 here is a validation sentence, and discarding it turns "publish is
+# broken" into a hunt. The page states exactly what it refused and why.
+CODE=$(curl -s -o /tmp/publish-response.html -w '%{http_code}' -b "$JAR" -c "$JAR" \
   --data-urlencode "csrf=$CSRF" --data-urlencode "raw_body=$NEW_BODY" \
   "$BASE/f/$FAMILY/devices/$DEVICE/policy")
-check "publish redirects" "$CODE" "303"
+if [ "$CODE" != "303" ]; then
+  bad "publish redirects (got '$CODE'): $(grep -oE '<div class="notice[^>]*>[^<]*' /tmp/publish-response.html | sed 's/.*>//' | head -1)"
+else
+  pass "publish redirects ($CODE)"
+fi
 
 REV=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
 # "Advanced by exactly one" asserts that nothing else published in between, which is not

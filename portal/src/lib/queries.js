@@ -34,7 +34,7 @@ export async function listDevices(client, familyId) {
   const { data, error } = await client
     .from("devices")
     .select(
-      "id, nickname, model, platform, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, created_at",
+      "id, nickname, nickname_set_by, model, platform, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, created_at",
     )
     .eq("family_id", familyId)
     // A revoked device is one the family no longer has: listing it beside a live phone
@@ -50,7 +50,7 @@ export async function getDevice(client, deviceId) {
   const { data, error } = await client
     .from("devices")
     .select(
-      "id, family_id, nickname, model, platform, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, os_version, key_fingerprint, created_at, info",
+      "id, family_id, nickname, nickname_set_by, model, platform, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, os_version, key_fingerprint, created_at, info",
     )
     .eq("id", deviceId)
     .maybeSingle();
