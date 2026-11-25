@@ -1,8 +1,10 @@
 package com.jeffers.phonediary.admin
 
+
 import android.app.admin.DeviceAdminReceiver
 import android.content.ComponentName
 import android.content.Context
+
 
 /**
  * The device-administration half, used only when a family chooses to make this app the
@@ -19,7 +21,7 @@ import android.content.Context
  */
 class PhoneDiaryAdmin : DeviceAdminReceiver() {
     companion object {
-        fun component(context: Context): ComponentName =
-            ComponentName(context, PhoneDiaryAdmin::class.java)
+        fun component(context: Context): ComponentName = ComponentName(context, PhoneDiaryAdmin::class.java)
     }
 }
+
