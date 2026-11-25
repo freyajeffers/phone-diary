@@ -10,7 +10,26 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
-## [Unreleased]
+## [0.5.0] — 2026-11-25
+
+### In plain language
+
+A limit a parent answers now reaches the child's phone while she is looking at the block
+screen — measured at 56 seconds, with nobody touching the handset. A phone that has gone
+quiet says so, naming the possibilities instead of letting a parent assume the diary is
+simply empty.
+
+On the child's side the numbers she sees are the numbers being enforced, her list says what
+happened ("Opened Browser", not "Browser"), and if the app ever switches enforcement back on,
+that appears in her list too. A parent who wants more than "hard to switch off" can make the
+phone managed, at the cost of a factory reset — the portal states the price before the steps.
+
+### Detail
+
+The entries for everything in this release are recorded below, under 0.4.1: that section was
+written in advance of its tag, and 0.5.0 is the first build to carry it. They are listed there
+rather than copied here, so a change is described in exactly one place.
+
 
 ### Fixed
 
@@ -18,6 +37,9 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   signature to satisfy the current KtLint function-signature rule.
 
 ## [0.4.1] — 2026-11-24
+
+*Written in advance of the 0.4.1 build; the entries below are carried by 0.5.0.*
+
 
 ### Fixed
 

@@ -91,6 +91,7 @@ import {
   reportsPage,
   fragmentCallbackPage,
   accountPage,
+  deviceOwnerPage,
   managedPhonePage,
   familyUnavailablePage,
   familyStateNotice,
@@ -1369,31 +1370,6 @@ app.get("/f/:familyId/devices/:deviceId/owner", async (c) => {
         email: session.email,
         isOwner: String(device.info?.device_owner ?? "") === "true",
       }),
-    }),
-  );
-});
-
-app.get("/f/:familyId/devices/:deviceId/owner", async (c) => {
-  const client = c.get("client");
-  const session = c.get("session");
-  const family = c.get("family");
-  const device = c.get("device");
-
-  // The phone reports whether it is managed; the portal only reflects it. Writing the
-  // setting is the DPC's job on the handset, never a server decision. A phone that has not
-  // reported the capability has not said "no" — the page's wording keeps that distinction.
-  const caps = await deviceCapabilities(client, device.id);
-  const reported = Array.isArray(caps) && caps.some((cap) => cap.key === "device_owner");
-  const managed = reported && caps.some((cap) => cap.key === "device_owner" && cap.granted);
-
-  return html(
-    c,
-    layout({
-      title: `Managed phone · ${device.nickname}`,
-      email: session.email,
-      familyId: family.id,
-      current: "overview",
-      body: ownerPage({ family, device, managed }),
     }),
   );
 });

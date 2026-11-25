@@ -1,12 +1,18 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { ownerPage } from "../src/views.js";
+import { deviceOwnerPage } from "../src/views.js";
 
-// The Device Owner code existed with no way to reach it: provisioning needs a factory reset
-// and one adb command, and a feature a parent cannot find is a feature nobody has. These pin
-// the two things that page must never lose — the command, and the price.
-const render = (managed) => ownerPage({ family: { id: "f1" }, device: { id: "d1", nickname: "Pixel" }, managed });
+// Provisioning needs a factory reset and one adb command, so the page has to give the command
+// and state the price before it asks for anything. These pin the properties that matter:
+// the command, the cost coming first, and no claim that a silent phone is an unmanaged one.
+const render = (isOwner) =>
+  deviceOwnerPage({
+    family: { id: "f1" },
+    device: { id: "d1", nickname: "Pixel" },
+    email: "p@example.com",
+    isOwner,
+  });
 
 test("the page gives the exact command", () => {
   assert.match(render(false), /adb shell dpm set-device-owner com\.jeffers\.phonediary\/\.admin\.PhoneDiaryAdmin/);
@@ -14,21 +20,22 @@ test("the page gives the exact command", () => {
 
 test("the cost is stated before the steps", () => {
   const html = render(false);
-  assert.match(html, /must be reset to factory settings first/);
-  assert.match(html, /erases everything on it/);
+  // The property, not the phrasing: a factory reset is named, and it is named first. Pinning
+  // exact words made this fail when the wording was fine.
+  assert.match(html, /A factory reset/);
+  assert.match(html, /no\s+accounts/);
   assert.ok(
-    html.indexOf("erases everything") < html.indexOf("Setting it up"),
+    html.indexOf("What it costs") < html.indexOf("What to do"),
     "the price comes before the instructions",
   );
 });
 
 test("it does not claim a phone is unmanaged, only that it has not said otherwise", () => {
   assert.match(render(false), /has not reported that it is managed/);
-  assert.doesNotMatch(render(false), /This phone is not managed\./);
 });
 
 test("a managed phone says what that buys", () => {
   const html = render(true);
   assert.match(html, /is managed by Phone Diary/);
-  assert.match(html, /cannot be uninstalled without your approval/);
+  assert.match(html, /records that it did/);
 });

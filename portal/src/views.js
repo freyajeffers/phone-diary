@@ -344,59 +344,6 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 <p><a href="/account/passkeys">Manage passkeys</a> · <a href="/account/sessions">Where you are signed in</a></p>`;
 }
 
-/**
- * How a parent makes this phone managed, and what it costs.
- *
- * The Device Owner code has existed since `admin/DeviceOwnerGuard.kt` and nothing could reach
- * it: provisioning needs a factory reset and one command, and a feature nobody can find is a
- * feature nobody has. The page states the cost first — a reset erases the phone — because a
- * parent should decide that with the price in front of her, not after.
- *
- * @param {{family: any, device: any, csrf: string, managed: boolean, error?: string, notice?: string}} opts
- */
-export function ownerPage({ family, device, managed = false, error = "", notice = "" }) {
-  const command = `adb shell dpm set-device-owner com.jeffers.phonediary/.admin.PhoneDiaryAdmin`;
-  return `<h1>Managed phone · ${escapeHtml(device.nickname)}</h1>
-${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
-${notice ? `<div class="notice ok" role="status">${escapeHtml(notice)}</div>` : ""}
-
-<p class="lede">${managed
-    ? "This phone is managed by Phone Diary. Time limits can be switched back on by the app, and removing it needs your approval."
-    : "This phone has not reported that it is managed. Until it does, time limits stay in force only while the accessibility service is on — your child can switch that off, or remove the app, without asking."}</p>
-
-<h2>What managing it changes</h2>
-<ul>
-  <li>Limits that are switched off are <strong>switched back on</strong> by the app, and the phone's list records that it happened.</li>
-  <li>The app cannot be uninstalled without your approval.</li>
-  <li>Safe mode and app-data clearing are blocked, which is how the app is usually got around.</li>
-  <li>It does <strong>not</strong> hide anything: your child still sees what is recorded and that the phone is managed.</li>
-</ul>
-
-<h2>What it costs</h2>
-<p><strong>The phone must be reset to factory settings first.</strong> That erases everything on it —
-photos, chats, accounts. Provisioning cannot be done on a phone already in use, and undoing it
-also needs a reset.</p>
-
-<h2>Setting it up</h2>
-<ol>
-  <li>Back up anything on the phone you want to keep.</li>
-  <li>Reset the phone: <em>Settings → System → Reset options → Erase all data</em>.</li>
-  <li>Complete Android's setup wizard as far as the network step, then stop — do not add a Google account.</li>
-  <li>Enable developer options and USB debugging, connect the phone to a computer with
-      <a href="https://developer.android.com/tools/adb">adb</a> installed, and run:</li>
-</ol>
-<pre><code>${escapeHtml(command)}</code></pre>
-<p class="meta">The command prints <code>Success</code> and nothing else. If it says the device already
-has an owner, the phone was not reset or an account was added — start again from step 2.</p>
-
-<h2>Afterwards</h2>
-<p>Open Phone Diary on the phone and pair it with the code from the family page, exactly as
-before. Managing changes what the phone allows; it does not change pairing.</p>
-
-<p class="meta">This is optional. Without it the app still records and still enforces limits — it
-simply cannot stop someone switching the enforcement off.</p>`;
-}
-
 export function passkeysPage({ csrf, email, passkeys = [] }) {
   const rows = passkeys
     .map(
@@ -804,9 +751,9 @@ export function deviceOwnerPage({ device, family, email, isOwner }) {
 
   const command = "adb shell dpm set-device-owner com.jeffers.phonediary/.admin.PhoneDiaryAdmin";
   return `<h1>Make limits enforceable · ${escapeHtml(device.nickname)}</h1>
-<p class="lede">Right now anyone holding this phone can switch time limits off in Settings, and
-the app can only tell you that it happened. Managing the phone lets the app switch them back
-on.</p>
+<p class="lede">This phone has not reported that it is managed. Until it does, anyone holding it
+can switch time limits off in Settings, and the app can only tell you that it happened.
+Managing the phone lets the app switch them back on.</p>
 
 <h2>What it costs, before the steps</h2>
 <ul>
