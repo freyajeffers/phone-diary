@@ -121,4 +121,18 @@ class CaptureLogTest {
     fun `an unknown phrase is left alone rather than mangled`() {
         assertEquals("other activity", CaptureLog.phrase("other activity", 1))
     }
+
+    @Test
+    fun `a row says what happened, not only which app`() {
+        // "23:57 Browser" cannot be told apart from "23:57 Browser" ten seconds earlier.
+        assertEquals("Opened", CaptureLog.verb("APP_FOREGROUND_STARTED"))
+        assertEquals("Closed", CaptureLog.verb("APP_FOREGROUND_ENDED"))
+        assertEquals("Limit reached in", CaptureLog.verb("LIMIT_REACHED"))
+    }
+
+    @Test
+    fun `labels that already say what happened get no verb`() {
+        assertEquals("", CaptureLog.verb("LOCATION_SAMPLE"))
+        assertEquals("", CaptureLog.verb("BOOT"))
+    }
 }

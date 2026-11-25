@@ -93,6 +93,23 @@ class CaptureLog(
 
         fun forContext(context: Context): CaptureLog = CaptureLog(File(context.noBackupFilesDir, "captures.json"))
 
+        /**
+         * The verb for a row in the child's list.
+         *
+         * "23:57 Browser" is ambiguous — opened, closed, or still open — and the list exists
+         * so she can check what her family sees. An empty string means the label already
+         * says what happened ("Approximate location", "phone restarts").
+         */
+        fun verb(type: String): String =
+            when (type) {
+                "APP_FOREGROUND_STARTED" -> "Opened"
+                "APP_FOREGROUND_ENDED" -> "Closed"
+                "APP_INSTALLED" -> "Installed"
+                "APP_UNINSTALLED" -> "Removed"
+                "LIMIT_REACHED" -> "Limit reached in"
+                else -> ""
+            }
+
         /** Plain words. A child reading their own receipt should not meet an enum. */
         fun word(type: String): String =
             when (type) {

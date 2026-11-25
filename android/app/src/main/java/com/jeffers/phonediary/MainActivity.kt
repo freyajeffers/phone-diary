@@ -73,6 +73,14 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * The consent a child ticks before pairing. It states the agreement rather than asking
+ * whether they understood — "I understand what this phone shares" asked for comprehension,
+ * not permission, and the thing being agreed to was three paragraphs above it.
+ */
+private const val CONSENT_LABEL =
+    "I agree that this phone records what is above and shares it with my family."
+
 /** Long enough to swallow an app switch, short enough to feel immediate. */
 private const val FOREGROUND_SYNC_INTERVAL_MS = 20_000L
 
@@ -280,11 +288,11 @@ fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
                     ).semantics(mergeDescendants = true) {
                         // The field's own text semantics win over a modifier, so the name has
                         // to sit on a merged node.
-                        contentDescription = "I understand what this phone shares."
+                        contentDescription = CONSENT_LABEL
                     },
         ) {
             Checkbox(checked = consented, onCheckedChange = null)
-            Text("I understand what this phone shares.", style = MaterialTheme.typography.bodyMedium)
+            Text(CONSENT_LABEL, style = MaterialTheme.typography.bodyMedium)
         }
 
         Box(
@@ -510,7 +518,7 @@ private fun BackupSection() {
     var showBuildTools by remember { mutableStateOf(!paired) }
     if (!showBuildTools) {
         TextButton(onClick = { showBuildTools = true }) {
-            Text("Moving to a new phone, or switching builds")
+            Text("Moving to a new phone")
         }
         return
     }
@@ -684,8 +692,9 @@ private fun ChildReceipt(active: Boolean) {
                         // location"), so repeating the category on every row adds noise
                         // without information — the counts above are where categories live.
                         val what = record.label.ifBlank { CaptureLog.word(record.type) }
+                        val verb = CaptureLog.verb(record.type)
                         Text(
-                            "${stamp.format(Date(record.at))}  $what",
+                            "${stamp.format(Date(record.at))}  ${if (verb.isBlank()) what else "$verb $what"}",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -736,8 +745,9 @@ private fun GuardSection() {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Limits cannot stop apps yet", style = MaterialTheme.typography.titleMedium)
             Text(
-                "App limits only work while the guard is switched on. Turn it on in " +
-                    "Settings, then come back — this message disappears when it is on.",
+                "Time limits only work once they are switched on. Open Settings, turn on " +
+                    "Phone Diary under Accessibility, then come back — this message goes away " +
+                    "when it is on.",
                 style = MaterialTheme.typography.bodyMedium,
             )
             Button(onClick = {
