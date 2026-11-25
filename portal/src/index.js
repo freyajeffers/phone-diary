@@ -37,6 +37,7 @@ import {
   deviceApps,
   deviceCapabilities,
   latestAcknowledgement,
+  latestGuardEvent,
   latestLocation,
   notificationDigest,
   pendingTimeRequests,
@@ -963,6 +964,13 @@ app.get("/f/:familyId", async (c) => {
 
   const devices = await listDevices(client, family.id);
 
+  // When each phone last said its limit switch was turned off. The banner can then give a
+  // time instead of only a state — "not enforced" is today, "switched off 2h ago" is a fact.
+  const guardEntries = await Promise.all(
+    devices.map(async (d) => [d.id, await latestGuardEvent(client, d.id)]),
+  );
+  const guardByDevice = Object.fromEntries(guardEntries);
+
   // One RPC per device, each carrying its own basis. Summing buckets here would let the
   // page print a figure it cannot justify — the defect this replaced.
   /** @type {Record<string, any>} */
@@ -999,6 +1007,7 @@ app.get("/f/:familyId", async (c) => {
       body: overviewPage({
         devices, usage, topByDevice, family, email: session.email, csrf,
         familyState: family.deletion_state ?? "active",
+        guardByDevice,
         // "Alert the parent" means the overview, not one page deeper: a limit that is not
         // being enforced is the one thing a parent must not have to go looking for.
         guardOff: await (async () => {
@@ -1006,8 +1015,14 @@ app.get("/f/:familyId", async (c) => {
           for (const d of devices) {
             const caps = await deviceCapabilities(client, d.id);
             const accessibility = caps.find((cap) => cap.capability === "accessibility");
-            if (accessibility && accessibility.state !== "granted") {
-              off.push({ id: d.id, nickname: d.nickname, checkedAt: accessibility.checked_at });
+            // Two sources, because either can lag. The capability row is written on sync and
+            // said "granted" for minutes after the service was disabled; the transition event
+            // is written the moment the watchdog notices. A parent should learn about a
+            // switch that is off from whichever noticed first.
+            const reportedOff = accessibility && accessibility.state !== "granted";
+            const eventOff = guardByDevice[d.id]?.event_type === "GUARD_DISABLED";
+            if (reportedOff || eventOff) {
+              off.push({ id: d.id, nickname: d.nickname, checkedAt: accessibility?.checked_at });
             }
           }
           return off;

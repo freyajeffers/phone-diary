@@ -156,6 +156,26 @@ export async function pendingTimeRequests(client, deviceId) {
   return data ?? [];
 }
 
+/**
+ * The phone's most recent statement about whether limits can be enforced at all.
+ *
+ * Reads the transition the watchdog writes, not the device's current setting: the point is
+ * "it was switched off two hours ago", which a live flag cannot say.
+ *
+ * @param {any} client @param {string} deviceId
+ */
+export async function latestGuardEvent(client, deviceId) {
+  const { data, error } = await client
+    .from("device_events")
+    .select("event_type, observed_at")
+    .eq("device_id", deviceId)
+    .in("event_type", ["GUARD_DISABLED", "GUARD_ENABLED"])
+    .order("observed_at", { ascending: false })
+    .limit(1);
+  if (error) return null;
+  return data?.[0] ?? null;
+}
+
 /** @param {any} client @param {string} deviceId */
 export async function recentCommands(client, deviceId) {
   const { data, error } = await client

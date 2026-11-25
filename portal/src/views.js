@@ -706,12 +706,18 @@ export function overviewPage({
   inviteLink = "", inviteExpiresAt = "", inviteError = "",
   home = null, homeStatus: homes = { devices: [] }, newestFix = null, homeNotice = "",
   guardOff = [],
+  guardByDevice = {},
 }) {
   const guardBanner = guardOff.length
     ? `<div class="notice bad" role="alert">
   <p><strong>${guardOff.length === 1 ? "Time limits are not being enforced" : "Time limits are not being enforced on " + guardOff.length + " phones"}.</strong></p>
   <p class="meta">${guardOff
-    .map((d) => `${escapeHtml(d.nickname)} — the accessibility service is switched off, so nothing stops a limited app from opening. <a href="/f/${family.id}/devices/${d.id}">Fix on this phone</a>`)
+    .map((d) => {
+      const since = guardByDevice[d.id]?.event_type === "GUARD_DISABLED"
+        ? ` It was switched off ${escapeHtml(relativeTime(guardByDevice[d.id].observed_at))}.`
+        : "";
+      return `${escapeHtml(d.nickname)} — the accessibility service is switched off, so nothing stops a limited app from opening.${since} <a href="/f/${family.id}/devices/${d.id}">Fix on this phone</a>`;
+    })
     .join("<br>")}</p>
 </div>`
     : "";
@@ -1851,6 +1857,8 @@ const activityLabels = {
   UNLOCK: "unlocked",
   LOCK: "locked",
   BOOT: "restarted",
+  GUARD_DISABLED: "time limits switched off",
+  GUARD_ENABLED: "time limits switched back on",
 };
 
 function activityTimeline(activity) {

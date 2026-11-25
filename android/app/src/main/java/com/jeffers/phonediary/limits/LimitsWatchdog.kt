@@ -13,7 +13,12 @@ import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.MainActivity
 import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.AccessibilityState
+import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.notifications.EventStore
+import kotlinx.serialization.json.buildJsonObject
+import java.time.Instant
+import java.util.UUID
 
 /**
  * The watchdog: "limits are not being enforced" has to reach the phone, not only the portal.
@@ -60,7 +65,9 @@ object LimitsWatchdog {
 
     /** Posts or clears the notice to match the current state. Safe to call often. */
     fun refresh(context: Context) {
-        if (!paused(context)) {
+        val off = paused(context)
+        recordTransition(context, off)
+        if (!off) {
             clear(context)
             return
         }
@@ -108,6 +115,40 @@ object LimitsWatchdog {
             NotificationManagerCompat.from(context).notify(NOTIFICATION_ID, notification)
         }
     }
+
+    /**
+     * Tells the parent, not only the child.
+     *
+     * The notice on the handset was the whole story before: a parent learned that limits had
+     * stopped only by opening the overview on a day they happened to look. A transition is an
+     * event — written once when the state changes, not on every check — so the diary and the
+     * family card can say "time limits were switched off two hours ago", which is the
+     * question a parent actually has.
+     *
+     * Recorded as the phone's own observation. It does not claim who turned it off: the
+     * setting can be changed by the child, by a parent, or cleared by an app update.
+     */
+    private fun recordTransition(context: Context, off: Boolean) {
+        val prefs = context.getSharedPreferences("limits_watch", Context.MODE_PRIVATE)
+        val previous = prefs.getString(KEY_STATE, null)
+        if (previous == off.toString()) return
+        prefs.edit().putString(KEY_STATE, off.toString()).apply()
+
+        runCatching {
+            val stamp = Instant.now().toString()
+            EventStore(context.applicationContext).append(
+                DeviceEvent(
+                    eventId = UUID.randomUUID().toString(),
+                    eventType = if (off) "GUARD_DISABLED" else "GUARD_ENABLED",
+                    observedAt = stamp,
+                    recordedAt = stamp,
+                    payload = buildJsonObject { },
+                ),
+            )
+        }
+    }
+
+    private const val KEY_STATE = "last_state"
 
     fun clear(context: Context) {
         runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
