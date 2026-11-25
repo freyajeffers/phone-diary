@@ -58,7 +58,11 @@ object LimitsWatchdog {
         val hasLimits = PolicyStore(context).rules().values.any { it != Int.MAX_VALUE }
         if (!hasLimits) return false
         val resolver = context.contentResolver
-        val services = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        val services =
+            Settings.Secure.getString(
+                resolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            )
         val master = Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
         return !AccessibilityState.isOn(services, master)
     }
