@@ -237,6 +237,24 @@ curl -s http://127.0.0.1:8090/health | python3 -c 'import sys,json;print(json.lo
 `portal/package.json` carries the version `/health` reports; keep it equal to the Android
 `versionName` so the two halves of a release cannot drift apart.
 
+#### Email sign-in is a switch, because it needs a mailer
+
+Supabase's built-in mailer is not a deliverability story: on this project
+`POST /auth/v1/otp` answers `429 over_email_send_rate_limit`, and a parent who is told
+"check your email" waits for a message that was never sent.
+
+`PORTAL_EMAIL_SIGNIN` (default `on`) makes the page honest:
+
+| value | sign-in page | `POST /auth/magic-link` |
+|---|---|---|
+| `on` | email form offered | sends, or explains a provider failure |
+| `off` | no form; "Email sign-in is not available on this portal yet", with Google named | `503` and the same sentence |
+
+Set it to `off` in `~/.config/phone-diary/hosted.env` while there is no SMTP, and flip it
+to `on` once credentials exist. The runtime path also maps a provider rate limit to a
+sentence that names both causes, so a half-configured mailer does not send anyone away to
+"wait a little".
+
 #### First run: create a family, or join one
 
 A signed-in account with no family lands on `/start`, which offers the two paths side by

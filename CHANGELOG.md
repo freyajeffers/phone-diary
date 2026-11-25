@@ -63,6 +63,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **The portal says when it cannot send sign-in email.** `PORTAL_EMAIL_SIGNIN=off` removes
+  the email form and explains why, naming Google as the route that needs no mail; the old
+  route answers 503 with the same sentence so a stale tab is not left with a dead form.
+  The deployed portal runs with it off until SMTP is configured — measured on the hosted
+  project, `POST /auth/v1/otp` answers `429 over_email_send_rate_limit`.
 - `docs/ux-review-0.4.0.md` — the same household tested from both sides, with the filter,
   tickets, and what was fixed and verified in this pass.
 
