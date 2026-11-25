@@ -159,6 +159,7 @@ Not filed — that is the owner's call. Order is by damage.
 | Raw `BOOT` and other enums in the parent diary | `activityLabels` gained `SCREEN_ON/OFF`, `UNLOCK`, `LOCK`, `BOOT`, `APP_FOREGROUND_ENDED` | source + page |
 | "no limits yet" vs "Revision 1" | label is now "not applied yet", which is what the column means | source |
 | "not in the phone's app list" | "used, not listed" with a title explaining package visibility | source |
+| Consent label asked for comprehension, not permission | "I agree that this phone records what is above and shares it with my family" | **verified rendering** on the setup screen of the installed build (`10-child-consent.png`), after checking the API-level string and being caught by a stale APK that still carried the comma |
 | "1 times a limit was reached" | explicit singular forms in `CaptureLog.phrase` | 3 new unit tests |
 | Grant never reaches a blocked child | `BlockActivity` syncs on resume (throttled 60 s) and re-checks every 20 s while visible, closing itself when the grant lands | **verified end to end** on the handset: blocked at a 0-minute budget, child asked, parent granted 15 min at 05:32:38, command `applied` at 05:33:34 — and the block screen closed itself in that same second with nobody touching the phone, revealing the browser |
 | Package ids in the usage and asks tables | Portal resolves the phone's label; falls back to a readable package tail with the id kept visible | Requests page renders "Jelly" for `org.lineageos.jelly` |
