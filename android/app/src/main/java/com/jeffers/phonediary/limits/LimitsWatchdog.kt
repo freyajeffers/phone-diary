@@ -41,16 +41,31 @@ object LimitsWatchdog {
 
     fun paused(context: Context): Boolean {
         val hasLimits = PolicyStore(context).rules().values.any { it != Int.MAX_VALUE }
-        if (!hasLimits) return false
         val resolver = context.contentResolver
-        val services =
-            Settings.Secure.getString(
-                resolver,
-                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-            )
-        val master = Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
-        return !AccessibilityState.isOn(services, master)
+        return pausedFrom(
+            hasLimits = hasLimits,
+            services =
+                Settings.Secure.getString(
+                    resolver,
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                ),
+            master = Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0),
+        )
     }
+
+    /**
+     * The decision, without Android around it.
+     *
+     * Two conditions, both of which can be wrong: a phone with no limits is not "paused"
+     * (there is nothing to enforce), and a phone whose service is on is not either. Kept
+     * pure because a watchdog that cried wolf on every phone without a policy would teach a
+     * family to ignore the one notice that matters.
+     */
+    fun pausedFrom(
+        hasLimits: Boolean,
+        services: String?,
+        master: Int,
+    ): Boolean = hasLimits && !AccessibilityState.isOn(services, master)
 
     fun refresh(context: Context) {
         val off = paused(context)
