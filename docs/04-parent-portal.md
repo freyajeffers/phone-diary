@@ -243,17 +243,37 @@ Supabase's built-in mailer is not a deliverability story: on this project
 `POST /auth/v1/otp` answers `429 over_email_send_rate_limit`, and a parent who is told
 "check your email" waits for a message that was never sent.
 
-`PORTAL_EMAIL_SIGNIN` (default `on`) makes the page honest:
+`PORTAL_EMAIL_SIGNIN` takes three values, defaulting to `auto`:
 
 | value | sign-in page | `POST /auth/magic-link` |
 |---|---|---|
-| `on` | email form offered | sends, or explains a provider failure |
-| `off` | no form; "Email sign-in is not available on this portal yet", with Google named | `503` and the same sentence |
+| `auto` (default) | offered until the mailer refuses once, then hidden for six hours with the explanation | attempts the send; a `429` is recorded and hidden from then on |
+| `on` | always offered | sends, or explains a provider failure |
+| `off` | never offered; "Email sign-in is not available on this portal yet", with Google named | `503` and the same sentence |
 
-Set it to `off` in `~/.config/phone-diary/hosted.env` while there is no SMTP, and flip it
-to `on` once credentials exist. The runtime path also maps a provider rate limit to a
-sentence that names both causes, so a half-configured mailer does not send anyone away to
-"wait a little".
+`auto` exists because Supabase exposes no way to ask whether SMTP is configured: a real
+attempt is the only honest probe. The verdict lives in memory (`portal/src/lib/mailHealth.js`),
+so a restart errs towards offering the form again rather than hiding it behind a stale
+guess. Set `off` only to forbid email sign-in outright; the deployed portal runs `auto`.
+
+The runtime path also maps a provider rate limit to a sentence that names both causes — the
+mail service not being set up, or its hourly limit — rather than asking the parent to wait,
+which never helps when there is no mailer.
+
+#### Email sign-in needs a mailer, not an identity link
+
+A parent who first signed in with Google can still use a magic link, and nothing has to be
+set up first. GoTrue signs in **by address**, not by identity row, so a provider-created
+account accepts a link sent to that address and lands on the same user.
+
+Verified on the local stack rather than assumed: a user whose only identity was `google`
+verified a magic-link token and signed in as the *same* user id, with the identity list
+unchanged. That is also why `updateUser({ email })` is a no-op for such an account — an
+add-email form was built once, did nothing, and was removed. `/account` states the fact
+instead: "Email link — available", with the address named.
+
+The remaining requirement for email sign-in is SMTP. Do not reintroduce an identity-linking
+step for this case; the capability is already there.
 
 #### First run: create a family, or join one
 
