@@ -17,7 +17,10 @@ export async function listFamilies(client) {
 export async function getFamily(client, familyId) {
   const { data, error } = await client
     .from("families")
-    .select("id, name")
+    // `deletion_state` decides whether the page may look normal: a family being deleted
+    // used to render exactly like an active one. Selecting only id and name made that
+    // column invisible to every caller.
+    .select("id, name, deletion_state")
     .eq("id", familyId)
     .maybeSingle();
   // The message alone ("No suitable key or wrong key type") names the symptom and not

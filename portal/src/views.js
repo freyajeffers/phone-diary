@@ -623,6 +623,43 @@ ${
 <p class="meta">Signed in as ${escapeHtml(email)}.</p>`;
 }
 
+/**
+ * The page for a family that is gone, or no longer this account's.
+ *
+ * RLS makes "deleted" and "you are not a member" indistinguishable to the portal, and that
+ * is deliberate: confirming that a family id exists is a membership oracle. The page
+ * therefore says both possibilities and gives a way forward, instead of one line that reads
+ * like a broken link.
+ */
+export function familyUnavailablePage({ email = "", state = "missing" } = {}) {
+  const sentences = {
+    missing:
+      "This family is not available to your account. It may have been deleted, or your " +
+      "access to it may have been removed by another parent.",
+    pending_deletion:
+      "This family is scheduled for deletion. Nothing new is being recorded into it, and " +
+      "its data will be removed.",
+    deleted: "This family was deleted. Its records are gone with it.",
+  };
+  return `<h1>${state === "missing" ? "That family is not available" : "This family is closing"}</h1>
+<p class="lede">${escapeHtml(email)}</p>
+<div class="notice warn" role="status">${escapeHtml(sentences[state] ?? sentences.missing)}</div>
+<p>You can start a new family, or join one you have been invited to.</p>
+<p><a class="button" href="/start">Start or join a family</a></p>
+<p class="meta">If you expected to still be here, ask the parent who set it up — and check
+you are signed in as the right address.</p>`;
+}
+
+/** A banner on the family's own pages while it is not active. */
+export function familyStateNotice(state) {
+  if (!state || state === "active") return "";
+  const text =
+    state === "pending_deletion"
+      ? "This family is scheduled for deletion, so nothing new is being recorded. Ask the parent who set it up if that was not intended."
+      : "This family has been deleted. What is left here is read-only.";
+  return `<div class="notice warn" role="status">${escapeHtml(text)}</div>`;
+}
+
 // Reason codes the device can report. The parent should never see a bare
 // identifier: "signature_invalid" tells them nothing about what to do.
 const rejectionReason = {
@@ -652,6 +689,7 @@ const fieldKey = (pkg) => String(pkg).replace(/[^A-Za-z0-9]/g, "_");
 export function overviewPage({
   devices, usage, family, email, csrf, topByDevice = {},
   pairingCode = "", pairingExpiresAt = "", pairingError = "", notice = "",
+  familyState = "active",
   inviteLink = "", inviteExpiresAt = "", inviteError = "",
   home = null, homeStatus: homes = { devices: [] }, newestFix = null, homeNotice = "",
 }) {
@@ -737,6 +775,7 @@ export function overviewPage({
 
   return `
 <h1>${escapeHtml(family.name)}</h1>
+${familyStateNotice(familyState)}
 ${noticeSentence(notice)}
 <p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>
 ${devices.length === 0

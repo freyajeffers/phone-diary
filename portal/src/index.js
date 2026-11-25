@@ -90,6 +90,8 @@ import {
   reportsPage,
   fragmentCallbackPage,
   accountPage,
+  familyUnavailablePage,
+  familyStateNotice,
   passkeysPage,
   signInPage,
 } from "./views.js";
@@ -924,15 +926,24 @@ app.use("/f/*", async (c, next) => {
   const familyId = c.req.path.split("/")[2];
   const family = familyId ? await getFamily(client, familyId) : null;
   if (!family) {
+    // Deleted, or no longer this account's — the two are indistinguishable through RLS and
+    // that is deliberate. Give both readings and a way forward, not a dead end.
     return html(
       c,
       layout({
-        title: "Not found",
+        title: "Family not available",
         email: session.email,
-        body: errorPage({ message: "That family is not available to this account." }),
+        body: familyUnavailablePage({ email: session.email ?? "", state: "missing" }),
       }),
       404,
     );
+  }
+
+  // A family being deleted used to look entirely normal: every page rendered, every button
+  // worked, nothing said the records were about to go. Say it once, on the family's own
+  // page, and send other routes there rather than letting a parent act on a dying family.
+  if (family.deletion_state && family.deletion_state !== "active") {
+    if (c.req.path !== `/f/${family.id}`) return c.redirect(`/f/${family.id}`, 303);
   }
 
   c.set("session", session);
@@ -987,6 +998,7 @@ app.get("/f/:familyId", async (c) => {
       current: "overview",
       body: overviewPage({
         devices, usage, topByDevice, family, email: session.email, csrf,
+        familyState: family.deletion_state ?? "active",
         notice: c.req.query("notice") ?? "",
         ...(await homePicture(client, family.id, devices)),
       }),
