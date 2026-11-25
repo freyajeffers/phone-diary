@@ -682,6 +682,12 @@ const rejectionReason = {
   incomplete_envelope: "it arrived without a signature to check",
 };
 
+/**
+ * Three background sync windows. Long enough that one dropped sync is not an alarm, short
+ * enough that a phone which vanished after school is visible before bedtime.
+ */
+const SILENT_AFTER_SECONDS = 3 * 15 * 60;
+
 const policyLabel = {
   // `policy_state` is what the DEVICE has applied, not what the parent published. The
   // old label said "no limits yet" beside "Revision 1 · published a minute ago", which
@@ -788,12 +794,15 @@ export function overviewPage({
       // it runs. The honest proxy is silence — a phone that has not spoken in hours is off,
       // offline, or missing the app, and the portal should say all three rather than let a
       // parent assume the diary is simply quiet.
-      const silentHours = d.last_seen_at
-        ? (Date.now() - Date.parse(d.last_seen_at)) / 3_600_000
-        : null;
-      const silence = silentHours !== null && silentHours >= 6
-        ? `<p class="meta"><span class="pill warn">quiet for ${Math.floor(silentHours)}h</span>
-       It may be switched off, out of signal, or the app may have been removed.</p>`
+      // The only evidence an uninstall leaves: nothing. Android runs no code in an app being
+      // removed, so silence is the proxy — and "switched off", "out of signal" and "app
+      // removed" are indistinguishable from here, which is why the sentence names all three
+      // instead of accusing the child of anything.
+      const silentSeconds = d.last_seen_at ? (Date.now() - Date.parse(d.last_seen_at)) / 1000 : null;
+      const silence = silentSeconds !== null && silentSeconds >= SILENT_AFTER_SECONDS
+        ? `<p class="meta"><span class="pill warn">quiet for ${escapeHtml(duration(silentSeconds))}</span>
+       Nothing has arrived since. The phone may be off, out of signal, or the app may have
+       been removed — the portal cannot tell these apart.</p>`
         : "";
 
       // The persona's first question, answered on the card rather than one page down.
