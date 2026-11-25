@@ -10,6 +10,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Android CI ktlint failure.** Formatted the `LimitsWatchdog.recordTransition`
+  signature to satisfy the current KtLint function-signature rule.
+
 ## [0.4.1] — 2026-11-24
 
 ### Fixed
