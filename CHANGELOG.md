@@ -63,11 +63,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- **One person, one account.** Signing in with Google using the address a magic link
+  already uses now claims that account's family instead of landing on an empty portal:
+  `rpc_claim_same_email_v1` moves memberships, `families.created_by` and `devices.user_id`
+  across, matching addresses case-insensitively and refusing anything unconfirmed.
 - **The portal says when it cannot send sign-in email.** `PORTAL_EMAIL_SIGNIN=off` removes
   the email form and explains why, naming Google as the route that needs no mail; the old
   route answers 503 with the same sentence so a stale tab is not left with a dead form.
-  The deployed portal runs with it off until SMTP is configured — measured on the hosted
-  project, `POST /auth/v1/otp` answers `429 over_email_send_rate_limit`.
+  It now runs in `auto`: the form is shown, and a refusal is explained rather than hidden.
+  Measured on the hosted project, `POST /auth/v1/otp` answers
+  `429 over_email_send_rate_limit`, which the portal reports as a temporary refusal naming
+  Google; a malformed address is a 400 with "check it for a typo", not a 502.
 - `docs/ux-review-0.4.0.md` — the same household tested from both sides, with the filter,
   tickets, and what was fixed and verified in this pass.
 

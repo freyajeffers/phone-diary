@@ -68,6 +68,7 @@ import { buildManifest, exportFileName, toCsv, toJson } from "./lib/export.js";
 import { DEMO } from "./views.js";
 import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
 import { todayInLocalZone } from "./lib/format.js";
+import { magicLinkFailure } from "./lib/magic-link.js";
 import { topApps } from "./lib/usage.js";
 import {
   CSS,
@@ -194,6 +195,23 @@ async function issueSessionCookie(c, session) {
     throw new Error(`session start failed: ${started.error}`);
   }
   setCookie(c, config.cookieName, encodeSession(started.session), cookieAttributes(started.session));
+
+  // One person, one account. A parent who first signed in by email and then "made it
+  // easier" with Google gets a second auth user, lands on an empty portal and thinks the
+  // diary is gone — the family is still attached to the first row. This moves it over.
+  // Best-effort: a failure here must never block a sign-in that already succeeded.
+  try {
+    const client = clientFor(started.session);
+    const { data, error } = await client.rpc("rpc_claim_same_email_v1");
+    if (error) {
+      console.warn("claim-same-email failed:", error.message);
+    } else if (data?.linked) {
+      console.info(`claim-same-email: moved ${data.moved} membership(s) from ${data.from}`);
+    }
+  } catch (error) {
+    console.warn("claim-same-email threw:", error?.message ?? error);
+  }
+
   return started.session;
 }
 
@@ -584,15 +602,8 @@ app.post("/auth/magic-link", async (c) => {
   // couple of messages an hour, and the old mapping turned that into a 502 — so
   // Cloudflare showed "Bad gateway" and the parent concluded the site was down. It is a
   // 429 with a sentence, and the sentence names the path that has no email in it.
-  const rateLimited = /rate limit|too many|429/i.test(String(result.error ?? ""));
-  const message = rateLimited
-    ? "The portal cannot send sign-in email at the moment: its mail service is not set up " +
-      "yet, or it has hit its hourly limit. Use Continue with Google — it signs you in " +
-      "without sending anything. The owner can turn email sign-in on once the mail " +
-      "service is configured."
-    : result.error
-      ? `Could not send the link: ${result.error}`
-      : "";
+  const failure = result.error ? magicLinkFailure(result.error) : null;
+  const message = failure?.message ?? "";
 
   return html(
     c,
@@ -604,7 +615,7 @@ app.post("/auth/magic-link", async (c) => {
         notice: result.error ? "" : "Check your email. The link signs you in on this device.",
       }),
     }),
-    rateLimited ? 429 : result.error ? 502 : 200,
+    failure ? failure.status : 200,
   );
 });
 
