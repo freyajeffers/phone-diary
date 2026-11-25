@@ -172,6 +172,33 @@ REUSE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR2" -c "$JAR2" \
   -d "csrf=$CSRF2" --data-urlencode "token=$TOKEN" "$BASE/start/join")
 [ "$REUSE" = "400" ] && pass "a spent invite is refused with a page, not a stack trace" || bad "reused invite returned $REUSE"
 
+# This script creates an account, a family and two members on every run, and nothing
+# removed them: forty runs left forty households in the development database, which is
+# both noise and a misleading "how many families exist" answer. Remove what this run made.
+# PD_KEEP_TEST_DATA=1 leaves it in place for debugging.
+if [ "${PD_KEEP_TEST_DATA:-0}" != "1" ] && command -v docker >/dev/null 2>&1; then
+  docker exec supabase_db_phone-diary psql -U postgres -q -c "
+    do \$\$
+    declare r record; ids uuid[];
+    begin
+      select array_agg(distinct m.family_id) into ids
+      from public.family_memberships m join auth.users u on u.id = m.user_id
+      where u.email in ('$EMAIL', '${EMAIL2:-}');
+      if ids is not null then
+        for r in select table_name from information_schema.columns
+                 where table_schema='public' and column_name='family_id' loop
+          begin
+            execute format('delete from public.%I where family_id = any(\$1)', r.table_name) using ids;
+          exception when others then null;
+          end;
+        end loop;
+        delete from public.families where id = any(ids);
+      end if;
+      delete from public.users where id in (select id from auth.users where email in ('$EMAIL', '${EMAIL2:-}'));
+      delete from auth.users where email in ('$EMAIL', '${EMAIL2:-}');
+    end \$\$;" >/dev/null 2>&1 || true
+fi
+
 echo
 [ "$fail" = "0" ] && echo "FIRST RUN OK" || echo "FIRST RUN FAILED"
 exit "$fail"
