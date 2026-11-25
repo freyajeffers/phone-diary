@@ -20,17 +20,6 @@ import kotlinx.serialization.json.buildJsonObject
 import java.time.Instant
 import java.util.UUID
 
-/**
- * The watchdog: "limits are not being enforced" has to reach the phone, not only the portal.
- *
- * With the accessibility service off, nothing stops a limited app from opening, and the app
- * is only where a person happens to look. This posts a persistent notice on the handset —
- * so the child sees the state rather than inferring it, and the parent's overview shows the
- * same fact from the capability the device reports. Deliberately not silent: a watchdog that
- * re-armed enforcement behind the child's back would contradict what this app promises her.
- *
- * Android 13+ needs POST_NOTIFICATIONS; without it this is a no-op rather than a crash.
- */
 object LimitsWatchdog {
     private const val CHANNEL_ID = "limits"
     const val NOTIFICATION_ID = 4101
@@ -50,7 +39,6 @@ object LimitsWatchdog {
         )
     }
 
-    /** True when the phone has a policy with app limits and the service that enforces it is off. */
     fun paused(context: Context): Boolean {
         val hasLimits = PolicyStore(context).rules().values.any { it != Int.MAX_VALUE }
         if (!hasLimits) return false
@@ -64,7 +52,6 @@ object LimitsWatchdog {
         return !AccessibilityState.isOn(services, master)
     }
 
-    /** Posts or clears the notice to match the current state. Safe to call often. */
     fun refresh(context: Context) {
         val off = paused(context)
         recordTransition(context, off)
@@ -143,6 +130,10 @@ object LimitsWatchdog {
     private const val KEY_STATE = "last_state"
 
     fun clear(context: Context) {
-        runCatching { NotificationManagerCompat.from(context).cancel(NOTIFICATION_ID) }
+        runCatching {
+            NotificationManagerCompat
+                .from(context)
+                .cancel(NOTIFICATION_ID)
+        }
     }
 }
