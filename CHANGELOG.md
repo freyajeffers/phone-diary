@@ -44,10 +44,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   rather than a trailing "s" being chopped.
 - **A granted request only arrived when the child reopened the app.** The block screen is a
   different activity, so the app's foreground sync never ran while she sat on it. It now
-  syncs when the screen is resumed and re-checks every twenty seconds while it is visible,
-  closing itself when the granted time lands. (The re-check loop is installed and compiles;
-  the end-to-end case still needs a fresh block to prove, because the test handset had
-  already been granted time.)
+  syncs when the screen is resumed and re-checks every twenty seconds while it is visible.
+
+  Verified end to end on the handset: blocked with a zero budget, the child asked for
+  fifteen minutes, the parent approved, and — with nothing touching the phone — the
+  command went from `queued` to `applied` within forty seconds and the block screen closed
+  itself, leaving the browser in front.
 
 - **A rate-limited sign-in email was reported as "Bad gateway".** The hosted project's
   built-in SMTP allows only a couple of messages an hour; the portal passed that failure
