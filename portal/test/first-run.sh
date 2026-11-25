@@ -118,7 +118,9 @@ g "$FAMPAGE" "Your family is set up" && pass "confirms the family was created" |
 g "$FAMPAGE" "Get a pairing code" && pass "offers a pairing code" || bad "no way to obtain a code"
 
 echo "== the code exists and looks like a code =="
-CODEFORM=$(curl -s -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/pairing-code")
+# The POST redirects and hands the code over in a one-time cookie: following the redirect is
+# what the browser does, and it is why a reload no longer re-issues.
+CODEFORM=$(curl -sL -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/pairing-code")
 CODE8=$(sed -n 's/.*class="code">\([A-Z0-9]\{4\}-[A-Z0-9]\{4\}\)<.*/\1/p' <<<"$CODEFORM" | head -1)
 [ -n "$CODE8" ] && pass "an 8-character code is displayed, grouped for typing ($(echo "$CODE8" | cut -c1-2)…)" || bad "no code in the response"
 g "$CODEFORM" "Pairing code" && pass "labelled as a pairing code" || bad "code not labelled"
@@ -126,7 +128,7 @@ g "$CODEFORM" "Pairing code" && pass "labelled as a pairing code" || bad "code n
 
 echo "== a reloaded code form replaces the code, rather than leaving two live =="
 CODE_A=$(grep -o 'class="code">[A-Z0-9-]*' <<<"$CODEFORM" | head -1 | sed 's/.*>//')
-SECOND=$(curl -s -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/pairing-code")
+SECOND=$(curl -sL -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/pairing-code")
 CODE_B=$(grep -o 'class="code">[A-Z0-9-]*' <<<"$SECOND" | head -1 | sed 's/.*>//')
 [ -n "$CODE_A" ] && [ -n "$CODE_B" ] && pass "both requests returned a code" || bad "a request returned no code"
 [ "$CODE_A" != "$CODE_B" ] && pass "the second request issues a different code" || bad "the same code came back twice"
@@ -134,6 +136,15 @@ g "$SECOND" "replaces this one" && pass "the page says asking again replaces the
 LIVE=$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
   "select count(*) from public.enrollment_sessions where family_id='$F1' and consumed_at is null and expires_at > now()" | tr -d ' ')
 [ "$LIVE" = "1" ] && pass "exactly one live code remains ($LIVE)" || bad "live codes: $LIVE"
+
+echo "== reloading the page no longer cancels the code just read out =="
+# The code used to be rendered in the POST response, so a reload repeated the POST and
+# issued a different code — silently cancelling the one on the way to the child's phone.
+RELOAD=$(curl -s -b "$JAR" -c "$JAR" "$BASE/f/${F1}")
+grep -q 'class="code"' <<<"$RELOAD" && bad "a plain reload showed another code" || pass "a reload shows no new code"
+LIVE2=$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
+  "select count(*) from public.enrollment_sessions where family_id='$F1' and consumed_at is null and expires_at > now()" | tr -d ' ')
+[ "$LIVE2" = "1" ] && pass "the code from before the reload is still the only live one ($LIVE2)" || bad "live codes after reload: $LIVE2"
 
 echo "== the other parent can be invited, and can join =="
 INVPAGE=$(curl -s -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/invite")

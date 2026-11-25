@@ -81,6 +81,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Measured on the hosted project, `POST /auth/v1/otp` answers
   `429 over_email_send_rate_limit`, which the portal reports as a temporary refusal naming
   Google; a malformed address is a 400 with "check it for a typo", not a 502.
+- **Reloading the pairing page no longer cancels the code.** The code was rendered in the
+  POST response, so a browser reload repeated the POST and issued a different code —
+  silently invalidating the one a parent had just read out to her child. The POST now
+  redirects and hands the code over in a two-minute httpOnly cookie that the page reads
+  once, so a reload shows no code rather than a new one.
 - **Account settings show which ways in you have — and that email is already one of them.**
   `/account` lists Google, email link and passkeys with what is connected. It deliberately
   offers no "add email" step: GoTrue matches on the address, so an account created by

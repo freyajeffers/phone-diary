@@ -999,6 +999,14 @@ app.get("/f/:familyId", async (c) => {
       body: overviewPage({
         devices, usage, topByDevice, family, email: session.email, csrf,
         familyState: family.deletion_state ?? "active",
+        // A code issued by the POST arrives once, via a cookie, and is cleared as it is read.
+        ...(() => {
+          const issued = getCookie(c, "pd_pair_code");
+          if (!issued) return { pairingCode: "", pairingExpiresAt: "" };
+          const [code, expiresAt] = issued.split("|");
+          deleteCookie(c, "pd_pair_code", { path: "/" });
+          return { pairingCode: code ?? "", pairingExpiresAt: expiresAt ?? "" };
+        })(),
         notice: c.req.query("notice") ?? "",
         ...(await homePicture(client, family.id, devices)),
       }),
@@ -1166,33 +1174,38 @@ app.post("/f/:familyId/pairing-code", async (c) => {
   }
 
   const { data, error } = await client.rpc("rpc_create_pairing_code_v1", { p_family: family.id });
-  const devices = await listDevices(client, family.id);
 
-  return html(
-    c,
-    layout({
-      title: family.name,
-      email: session.email,
-      familyId: family.id,
-      current: "overview",
-      body: overviewPage({
-        devices,
-        usage: {},
-        family,
+  if (error) {
+    const devices = await listDevices(client, family.id);
+    return html(
+      c,
+      layout({
+        title: family.name,
         email: session.email,
-        csrf: ensureCsrf(c),
-        pairingCode: error ? "" : data.code,
-        pairingExpiresAt: error ? "" : data.expires_at,
-        pairingError: error ? "A code could not be issued just now. Try again." : "",
+        familyId: family.id,
+        current: "overview",
+        body: overviewPage({
+          devices, usage: {}, family, email: session.email, csrf: ensureCsrf(c),
+          pairingError: "A code could not be issued just now. Try again.",
+        }),
       }),
-    }),
-  );
+    );
+  }
+
+  // Redirect after issuing, and carry the code in a cookie the page reads once. It used to
+  // be rendered in the POST response, so a browser reload repeated the POST — issuing a
+  // *new* code and silently cancelling the one the parent had just read out to her child.
+  // httpOnly, two minutes, cleared by the GET: a reload then says "shown once" instead.
+  setCookie(c, "pd_pair_code", `${data.code}|${data.expires_at}`, {
+    httpOnly: true,
+    sameSite: "Lax",
+    path: "/",
+    secure: config.secureCookies,
+    maxAge: 120,
+  });
+  return c.redirect(`/f/${family.id}?notice=code-issued`, 303);
 });
 
-
-// ---------------------------------------------------------------------------
-// Device
-// ---------------------------------------------------------------------------
 app.get("/f/:familyId/devices/:deviceId", async (c) => {
   const client = c.get("client");
   const session = c.get("session");
