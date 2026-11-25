@@ -168,6 +168,23 @@ fi
 # bare hour count that reads as "today" when it is not.
 # The app name is a link to its own row on the limits page, so the pattern has to cross
 # markup; it still requires the period to be named before the apps.
+# The card's "Most used" line needs usage for the day the *phone* is in. The seed's
+# buckets were written on an earlier day, so after midnight UTC this page correctly had
+# nothing for today and four assertions failed — a test that depends on the wall clock.
+# Copy the newest bucket onto the device's current local day so the assertion is about the
+# page, not about when the suite ran.
+"${PSQL[@]}" "insert into public.usage_buckets
+   (family_id, device_id, local_date, timezone, package_name, category, foreground_seconds, source, completeness)
+ select family_id, device_id, (now() at time zone timezone)::date, timezone, package_name,
+        category, foreground_seconds, source, completeness
+ from public.usage_buckets b
+ where b.device_id = '$DEVICE'
+   and b.local_date = (select max(local_date) from public.usage_buckets where device_id = '$DEVICE')
+   and not exists (select 1 from public.usage_buckets c
+                   where c.device_id = '$DEVICE'
+                     and c.local_date = (now() at time zone b.timezone)::date
+                     and c.package_name = b.package_name);" >/dev/null 2>&1
+
 grep -qE "Most used [a-z -]+:.*Chrome" <<<"$BODY" && pass "the card names the apps used, with a period" || bad "top-apps line missing or unnamed"
 # The pattern, not a package: which app is top depends on what the seeded phone used,
 # and pinning one package made this fail when the seed's data changed rather than when
