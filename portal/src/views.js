@@ -250,6 +250,46 @@ export function fragmentCallbackPage({ csrf }) {
 }
 
 /** Manage passkeys for the signed-in account. */
+/**
+ * Account settings: which ways in this person has.
+ *
+ * A Google-first parent has no email credential of their own — GoTrue created the account
+ * from the provider — so "sign in with a link" would silently depend on a mailbox they
+ * never confirmed here. This page makes the gap visible and offers the link step.
+ */
+export function accountPage({ csrf, email, providers = [], hasEmailIdentity = false, passkeys = 0, notice = "", error = "" }) {
+  const method = (name, connected) =>
+    `<li>${escapeHtml(name)} — ${connected ? '<span class="pill active">connected</span>' : '<span class="pill warn">not connected</span>'}</li>`;
+  return `<h1>Your account</h1>
+<p class="lede">${escapeHtml(email)}</p>
+${notice ? `<div class="notice ok" role="status">${escapeHtml(notice)}</div>` : ""}
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+
+<h2>How you sign in</h2>
+<ul>
+  ${method("Google", providers.includes("google"))}
+  ${method("Email link", hasEmailIdentity)}
+  ${method(`Passkey${passkeys === 1 ? "" : "s"}`, passkeys > 0)}
+</ul>
+
+${hasEmailIdentity
+    ? `<p class="meta">A link sent to ${escapeHtml(email)} signs you in.</p>`
+    : `<h2>Add email sign-in</h2>
+<p>Your account was created with Google, so it has no email sign-in of its own. Add it if
+you want a link sent to your inbox — useful when Google is not reachable.</p>
+<form method="post" action="/account/email" class="stack">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <label for="link-email">Email to confirm</label>
+  <input id="link-email" name="email" type="email" autocomplete="email" value="${escapeHtml(email)}" required>
+  <button type="submit">Send the confirmation</button>
+</form>
+<p class="meta">You will get one message with a link; clicking it adds email sign-in to this
+same account. Nothing else changes.</p>`}
+
+<h2>Passkeys</h2>
+<p><a href="/account/passkeys">Manage passkeys</a> · <a href="/account/sessions">Where you are signed in</a></p>`;
+}
+
 export function passkeysPage({ csrf, email, passkeys = [] }) {
   const rows = passkeys
     .map(

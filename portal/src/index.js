@@ -89,6 +89,7 @@ import {
   requestsPage,
   reportsPage,
   fragmentCallbackPage,
+  accountPage,
   passkeysPage,
   signInPage,
 } from "./views.js";
@@ -790,6 +791,82 @@ app.post("/account/sessions/end-all", async (c) => {
   await clientFor(session).rpc("rpc_portal_session_end_all_v1").catch(() => {});
   deleteCookie(c, config.cookieName, { path: "/" });
   return c.redirect("/sign-in?notice=Signed%20out%20everywhere.", 303);
+});
+
+// ---------------------------------------------------------------------------
+// Account: which ways in this person has, and adding the missing one
+// ---------------------------------------------------------------------------
+
+app.get("/account", async (c) => {
+  const session = await loadSession(c);
+  if (!session) return c.redirect("/sign-in", 303);
+
+  const client = clientFor(session);
+  const { data } = await client.auth.getUser();
+  const identities = data?.user?.identities ?? [];
+  const providers = identities.map((i) => i.provider);
+
+  let passkeys = 0;
+  try {
+    passkeys = (await client.auth.listPasskeys())?.data?.length ?? 0;
+  } catch {
+    passkeys = 0;
+  }
+
+  return html(
+    c,
+    layout({
+      title: "Your account",
+      email: session.email,
+      body: accountPage({
+        csrf: ensureCsrf(c),
+        email: session.email ?? "",
+        providers,
+        // An email identity is what makes a magic link work for this account; a Google
+        // account has an address but not necessarily this credential.
+        hasEmailIdentity: providers.includes("email"),
+        passkeys,
+        notice: c.req.query("notice") === "email-sent" ? "Check that inbox to confirm the address." : "",
+      }),
+    }),
+  );
+});
+
+app.post("/account/email", async (c) => {
+  const session = await loadSession(c);
+  if (!session) return c.redirect("/sign-in", 303);
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect("/account", 303);
+  }
+
+  const email = String(formValue(c, "email")).trim();
+  const client = clientFor(session);
+  const { error } = await client.auth.updateUser({ email });
+
+  if (!error) return c.redirect("/account?notice=email-sent", 303);
+
+  // The same mailer verdict as sign-in: adding an address needs a message too.
+  const failure = magicLinkFailure(error.message);
+  if (failure?.status === 429) recordMailFailure();
+
+  const { data } = await client.auth.getUser();
+  const providers = (data?.user?.identities ?? []).map((i) => i.provider);
+
+  return html(
+    c,
+    layout({
+      title: "Your account",
+      email: session.email,
+      body: accountPage({
+        csrf: ensureCsrf(c),
+        email: session.email ?? "",
+        providers,
+        hasEmailIdentity: providers.includes("email"),
+        error: failure?.message ?? `Could not add that address: ${error.message}`,
+      }),
+    }),
+    429,
+  );
 });
 
 app.get("/account/passkeys", async (c) => {
