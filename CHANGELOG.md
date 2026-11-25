@@ -100,6 +100,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the factory-reset warning first, then the exact `dpm set-device-owner` command, the
   prerequisites, and how to undo it. The "limits are not being enforced" warning now links to
   it, so the dead end has somewhere to go.
+- **A page that tells a parent how to make a phone managed.** The Device Owner code existed
+  with nothing pointing at it: provisioning needs a factory reset and one `adb` command, and a
+  feature a parent cannot find is one nobody has. The page states the cost before the steps
+  (a reset erases the phone), gives the exact command, says what managing buys and what it
+  does not, and insists the child still sees that the phone is managed.
 - **The portal says when a phone's name came from the child.** A child may rename her own
   handset (the default is a model string, useless with two of the same phone), but the portal
   could not tell her name from the parent's — "old phone" beside a device in daily use read
