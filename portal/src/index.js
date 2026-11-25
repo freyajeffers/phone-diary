@@ -1642,16 +1642,12 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
     usagePackages(client, device.id),
   ]);
 
-  // The redirect used to carry ?ok=published and the page ignored it, so a parent
-  // published a limit and saw exactly the screen they had been looking at.
+  // The redirect carries ?ok=published, but the page's own revision line already states it
+  // — the pill ("not on the phone yet"), the revision number and the timing — so a second
+  // banner saying the same thing read as two events. Only the "unchanged" case needs a
+  // line of its own, because nothing about the page changes in that case.
   const ok = c.req.query("ok");
-  const published = policy?.current_revision ?? revision?.revision ?? 0;
-  const flash =
-    ok === "published" && published > 0
-      ? `Saved as revision ${published}. The limit starts when her phone next connects — usually within 15 minutes.`
-      : ok === "unchanged"
-        ? "Nothing changed, so no new revision was published."
-        : "";
+  const flash = ok === "unchanged" ? "Nothing changed, so no new revision was published." : "";
 
   return html(
     c,

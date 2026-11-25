@@ -1160,16 +1160,19 @@ export function devicePage({
   // The phone reports a label for every app it lists; the usage rows carry only package
   // ids. A parent reading "com.jeffers.notimindlite" learns nothing, and the child's own
   // screen already says "Browser", so the portal was the only place printing ids.
+  // A column of em dashes is noise, but dropping the column would lose the data on the
+  // day a phone starts reporting categories. Show it when there is something to show.
+  const hasCategory = usageRows.some((r) => r.category);
   const appLabels = new Map((installedApps ?? []).map((a) => [a.package_name, a.label]));
   const prettyName = (pkg) => appLabels.get(pkg) || humanPackage(pkg);
 
   const usageTable = usageRows.length
     ? `<table>
-  <thead><tr><th>App</th><th>Category</th><th>Foreground</th><th>Reported</th></tr></thead>
+  <thead><tr><th>App</th>${hasCategory ? "<th>Category</th>" : ""}<th>Foreground</th><th>Reported</th></tr></thead>
   <tbody>${usageRows
     .sort((a, b) => Number(b.foreground_seconds) - Number(a.foreground_seconds))
     .map(
-      (r) => `<tr><td>${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td><td class="meta">${escapeHtml(r.category ?? "—")}</td>
+      (r) => `<tr><td>${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td>${hasCategory ? `<td class="meta">${escapeHtml(r.category ?? "—")}</td>` : ""}
       <td>${escapeHtml(duration(r.foreground_seconds))}</td><td class="meta">${escapeHtml(r.completeness)}</td></tr>`,
     )
     .join("")}</tbody>
@@ -1292,7 +1295,7 @@ function inForceSentence(policy, revision, ack) {
     return `<p class="meta"><span class="pill active">in force</span> Her phone confirmed these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}. (Revision ${current}.)</p>`;
   }
   const sent = revision?.published_at ? ` (sent ${escapeHtml(relativeTime(revision.published_at))})` : "";
-  return `<p class="meta"><span class="pill warn">not on the phone yet</span> Saved here as revision ${current}${sent}; her phone picks it up when it next connects, usually within 15 minutes.</p>`;
+  return `<p class="meta"><span class="pill warn">not on the phone yet</span> Saved as revision ${current}${sent}. Her phone picks it up when it next connects — usually within 15 minutes.</p>`;
 }
 
 function captureFieldsHtml(body) {
