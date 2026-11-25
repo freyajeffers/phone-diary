@@ -5,7 +5,6 @@ import android.content.Context
 import android.os.Process
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
-import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.location.LocationCollector
 import kotlinx.serialization.json.JsonArray
@@ -35,7 +34,6 @@ object CapabilityReporter {
             usageAccess = hasUsageAccess(context),
             notificationAccess = hasNotificationAccess(context),
             accessibility = hasAccessibility(context),
-            deviceOwner = DeviceOwnerGuard.isOwner(context),
         )
 
     /**
@@ -48,16 +46,15 @@ object CapabilityReporter {
         usageAccess: Boolean,
         notificationAccess: Boolean,
         accessibility: Boolean,
-        deviceOwner: Boolean = false,
     ): JsonArray =
         buildJsonArray {
             add(capability("location", state(location)))
             add(capability("usage_access", state(usageAccess)))
             add(capability("notification_access", state(notificationAccess)))
             add(capability("accessibility", state(accessibility)))
-            // Not permission the child grants: whether this phone is managed. The portal's
-            // page needs it to stop saying "has not reported" on a phone that has.
-            add(capability("device_owner", state(deviceOwner)))
+            // Ownership travels in the device's `info`, not here: capabilities are grants the
+            // phone reports as they change, and ownership is a fixed attribute of the handset
+            // (it can only be set before pairing). Two homes for one fact drift apart.
         }
 
     private fun state(allowed: Boolean) = if (allowed) "granted" else "denied"

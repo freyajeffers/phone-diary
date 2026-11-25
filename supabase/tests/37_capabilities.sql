@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(8);
+select extensions.plan(7);
 
 -- ---------------------------------------------------------------------------
 -- fixtures: two families, one device each
@@ -54,14 +54,6 @@ select extensions.is(
   '1',
   're-reporting one capability is accepted');
 
--- The portal's managed-phone page needs this key: without it a provisioned phone looks
--- unprovisioned to the parent who provisioned it.
-select extensions.is(
-  (public.rpc_report_capabilities_v1('[
-     {"capability":"device_owner","state":"granted"}
-   ]'::jsonb)) ->> 'reported',
-  '1',
-  'device ownership is a capability the phone may report');
 
 reset role;
 select extensions.is(
@@ -73,8 +65,7 @@ select extensions.is(
 select extensions.is(
   (select count(*)::int from public.device_capabilities
     where device_id = 'eeeeeeee-0000-0000-0000-0000000000c1'),
-  -- location, usage_access, and the device_owner reported below: one row each, no more.
-  3,
+  2,
   'the phone holds one row per capability');
 
 -- ---------------------------------------------------------------------------
@@ -101,8 +92,8 @@ set local request.jwt.claims = '{"sub":"66666666-6666-6666-6666-666666666666","r
 select extensions.is(
   (select count(*)::int from public.device_capabilities
     where device_id = 'eeeeeeee-0000-0000-0000-0000000000c1'),
-  3,
-  'the parent sees every capability row for their own phone');
+  2,
+  'the parent sees both capability rows for their own phone');
 
 select extensions.finish();
 rollback;

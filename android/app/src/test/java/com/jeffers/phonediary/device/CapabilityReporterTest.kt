@@ -3,7 +3,6 @@ package com.jeffers.phonediary.device
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -13,21 +12,13 @@ import org.junit.Test
  */
 class CapabilityReporterTest {
     @Test
-    fun `every capability the portal understands is reported`() {
+    fun `all four capabilities the portal understands are reported`() {
         val names =
             CapabilityReporter
                 .describe(true, true, true, true)
                 .map { it.jsonObject["capability"]!!.jsonPrimitive.content }
         assertEquals(
-            listOf(
-                "location",
-                "usage_access",
-                "notification_access",
-                "accessibility",
-                // Added with the RPC's key list: the portal cannot say a phone is managed
-                // without being told.
-                "device_owner",
-            ),
+            listOf("location", "usage_access", "notification_access", "accessibility"),
             names,
         )
     }
@@ -36,14 +27,14 @@ class CapabilityReporterTest {
     fun `each capability carries a state the server accepts`() {
         val granted =
             CapabilityReporter
-                .describe(true, true, true, true, deviceOwner = true)
+                .describe(true, true, true, true)
                 .map { it.jsonObject["state"]!!.jsonPrimitive.content }
                 .toSet()
         assertEquals(setOf("granted"), granted)
 
         val denied =
             CapabilityReporter
-                .describe(false, false, false, false, deviceOwner = false)
+                .describe(false, false, false, false)
                 .map { it.jsonObject["state"]!!.jsonPrimitive.content }
                 .toSet()
         assertEquals(setOf("denied"), denied)
@@ -64,22 +55,8 @@ class CapabilityReporterTest {
                 "usage_access" to "denied",
                 "notification_access" to "denied",
                 "accessibility" to "granted",
-                "device_owner" to "denied",
             ),
             reported,
         )
-    }
-
-    @Test
-    fun `ownership travels with the other capabilities`() {
-        // The server refuses unknown keys, so this one had to be added in the same change as
-        // the RPC's list; otherwise the portal could never learn a phone is managed.
-        val owned = CapabilityReporter.describe(true, true, true, true, deviceOwner = true).toString()
-        assertTrue(owned.contains("device_owner"))
-        assertTrue(owned.contains("granted"))
-
-        val notOwned = CapabilityReporter.describe(true, true, true, true).toString()
-        assertTrue(notOwned.contains("device_owner"))
-        assertTrue(notOwned.contains("denied"))
     }
 }
