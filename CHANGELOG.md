@@ -67,6 +67,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   already uses now claims that account's family instead of landing on an empty portal:
   `rpc_claim_same_email_v1` moves memberships, `families.created_by` and `devices.user_id`
   across, matching addresses case-insensitively and refusing anything unconfirmed.
+- **Email sign-in now learns from a 429 instead of needing a switch.** `PORTAL_EMAIL_SIGNIN`
+  takes `on`, `off`, or `auto` (now the default): an `auto` portal attempts the send, and
+  once the mailer answers `429 over_email_send_rate_limit` it stops offering the form —
+  with the sentence explaining why and naming Google — until a success clears the verdict
+  (six hours, in memory, so a restart errs towards showing the form again).
 - **The portal says when it cannot send sign-in email.** `PORTAL_EMAIL_SIGNIN=off` removes
   the email form and explains why, naming Google as the route that needs no mail; the old
   route answers 503 with the same sentence so a stale tab is not left with a dead form.

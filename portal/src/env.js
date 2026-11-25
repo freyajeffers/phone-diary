@@ -61,7 +61,12 @@ export const config = {
   // service either refuses outright or rate-limits within a couple of messages an hour,
   // and a parent reads "check your email" and waits forever. PORTAL_EMAIL_SIGNIN=off says
   // so on the sign-in page instead.
-  emailSignIn: (process.env.PORTAL_EMAIL_SIGNIN ?? "on").toLowerCase() !== "off",
+  // on | off | auto. `auto` attempts the send and hides the form once the mailer has
+  // answered 429, because Supabase exposes no way to ask whether SMTP exists.
+  emailSignInMode: (() => {
+    const raw = (process.env.PORTAL_EMAIL_SIGNIN ?? "auto").trim().toLowerCase();
+    return ["on", "off", "auto"].includes(raw) ? raw : "auto";
+  })(),
   // Secure cookies require https; the local stack is http, so this follows the
   // public URL rather than being hard-coded.
   secureCookies: (process.env.PORTAL_PUBLIC_URL ?? "").startsWith("https://"),

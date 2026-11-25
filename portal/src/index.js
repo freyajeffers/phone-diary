@@ -69,6 +69,7 @@ import { DEMO } from "./views.js";
 import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
 import { todayInLocalZone } from "./lib/format.js";
 import { magicLinkFailure } from "./lib/magic-link.js";
+import { mailLooksBroken, recordMailFailure, recordMailSuccess } from "./lib/mailHealth.js";
 import { topApps } from "./lib/usage.js";
 import {
   CSS,
@@ -146,6 +147,18 @@ function ensureCsrf(c) {
     });
   }
   return token;
+}
+
+/**
+ * Whether to offer email sign-in right now: `on` always, `off` never, `auto` until the
+ * mailer has answered 429. Auto exists because Supabase exposes no way to ask whether
+ * SMTP is configured, and an operator should not have to remember a switch.
+ */
+function emailSignInOffered() {
+  const mode = config.emailSignInMode;
+  if (mode === "on") return true;
+  if (mode === "off") return false;
+  return !mailLooksBroken();
 }
 
 /** @param {any} c @param {string} name */
@@ -555,7 +568,13 @@ app.get("/sign-in", (c) => {
     c,
     layout({
       title: "Sign in",
-      body: signInPage({ csrf, error, notice, passwordLogin, emailSignIn: config.emailSignIn }),
+      body: signInPage({
+        csrf,
+        error,
+        notice,
+        passwordLogin,
+        emailSignIn: emailSignInOffered(),
+      }),
     }),
   );
 });
@@ -571,7 +590,7 @@ app.post("/auth/magic-link", async (c) => {
     return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error: "Session expired. Try again." }) }), 400);
   }
 
-  if (!config.emailSignIn) {
+  if (!emailSignInOffered()) {
     // The route stays reachable so an old tab gets a sentence rather than a dead form.
     return html(
       c,
@@ -604,6 +623,11 @@ app.post("/auth/magic-link", async (c) => {
   // 429 with a sentence, and the sentence names the path that has no email in it.
   const failure = result.error ? magicLinkFailure(result.error) : null;
   const message = failure?.message ?? "";
+
+  // Remember the verdict so the page itself stops offering the form: a parent should not
+  // have to discover the mailer is broken by trying twice.
+  if (failure?.status === 429) recordMailFailure();
+  else if (!result.error) recordMailSuccess();
 
   return html(
     c,
