@@ -12,7 +12,11 @@
 export function magicLinkFailure(error) {
   const text = String(error ?? "");
 
-  if (/rate limit|too many|429/i.test(text)) {
+  // GoTrue reports this three ways depending on the layer: a message ("email rate limit
+  // exceeded"), an HTTP status ("429"), and its own code (`over_email_send_rate_limit`,
+  // which supabase-js surfaces as error.code). Matching only the first two let the code
+  // reach the page as "Could not send the link: over_email_send_rate_limit".
+  if (/rate limit|too many|429|over_email_send_rate_limit|email_send_rate_limit/i.test(text)) {
     return {
       status: 429,
       message:

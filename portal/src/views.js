@@ -195,6 +195,8 @@ ${emailSignIn
   <label for="email">Email</label>
   <input id="email" name="email" type="email" autocomplete="email" required>
   <button type="submit">Send the link</button>
+  <p class="meta">Already signed in with Google? Use Google again. Supabase sends no link
+  for an account created that way, so an email that never arrives is not a fault.</p>
 </form>`
     : `<div class="notice warn" role="status">
   <p><strong>Email sign-in is not available on this portal yet.</strong></p>

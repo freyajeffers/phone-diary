@@ -66,7 +66,9 @@ export async function startMagicLink(email, redirectTo) {
       shouldCreateUser: true,
     },
   });
-  return { error: error?.message ?? null };
+  // Carry the code as well as the message: GoTrue puts the discriminating value in
+  // `code` (over_email_send_rate_limit) and a generic sentence in `message`.
+  return { error: error ? `${error.message ?? ""} ${error.code ?? ""}`.trim() : null };
 }
 
 /** @param {string} redirectTo */
