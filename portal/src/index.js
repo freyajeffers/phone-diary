@@ -57,7 +57,6 @@ import {
 import { describeQuery, parseQuery } from "./lib/search.js";
 import { PORTAL_AUTH_JS } from "./assets.js";
 import {
-  authClient,
   exchangeCode,
   googleAuthorizeUrl,
   publicBaseUrl,
@@ -820,7 +819,6 @@ app.get("/account", async (c) => {
       title: "Your account",
       email: session.email,
       body: accountPage({
-        csrf: ensureCsrf(c),
         email: session.email ?? "",
         providers,
         // An email identity is what makes a magic link work for this account; a Google
@@ -835,51 +833,6 @@ app.get("/account", async (c) => {
             : "",
       }),
     }),
-  );
-});
-
-app.post("/account/email", async (c) => {
-  const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect("/account", 303);
-  }
-
-  const email = String(formValue(c, "email")).trim();
-
-  // `clientFor` only sets an Authorization header, which is enough for PostgREST and RPC
-  // but not for `updateUser`: supabase-js needs a real auth session or it answers
-  // "Auth session missing!" — which is what the first production attempt returned.
-  const client = authClient();
-  const { error: restoreError } = await client.auth.setSession({
-    access_token: session.access_token,
-    refresh_token: session.refresh_token,
-  });
-  const { error } = restoreError ? { error: restoreError } : await client.auth.updateUser({ email });
-
-  if (!error) return c.redirect("/account?notice=email-sent", 303);
-
-  // The same mailer verdict as sign-in: adding an address needs a message too.
-  const failure = magicLinkFailure(error.message);
-  if (failure?.status === 429) recordMailFailure();
-
-  const { data } = await client.auth.getUser();
-  const providers = (data?.user?.identities ?? []).map((i) => i.provider);
-
-  return html(
-    c,
-    layout({
-      title: "Your account",
-      email: session.email,
-      body: accountPage({
-        csrf: ensureCsrf(c),
-        email: session.email ?? "",
-        providers,
-        hasEmailIdentity: providers.includes("email"),
-        error: failure?.message ?? `Could not add that address: ${error.message}`,
-      }),
-    }),
-    429,
   );
 });
 

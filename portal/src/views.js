@@ -257,7 +257,7 @@ export function fragmentCallbackPage({ csrf }) {
  * from the provider — so "sign in with a link" would silently depend on a mailbox they
  * never confirmed here. This page makes the gap visible and offers the link step.
  */
-export function accountPage({ csrf, email, providers = [], hasEmailIdentity = false, passkeys = 0, notice = "", error = "" }) {
+export function accountPage({ email, providers = [], hasEmailIdentity = false, passkeys = 0, notice = "", error = "" }) {
   const method = (name, connected) =>
     `<li>${escapeHtml(name)} — ${connected ? '<span class="pill active">connected</span>' : '<span class="pill warn">not connected</span>'}</li>`;
   return `<h1>Your account</h1>
@@ -272,20 +272,11 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
   ${method(`Passkey${passkeys === 1 ? "" : "s"}`, passkeys > 0)}
 </ul>
 
-${hasEmailIdentity
-    ? `<p class="meta">A link sent to ${escapeHtml(email)} signs you in.</p>`
-    : `<h2>Add email sign-in</h2>
-<p>Your account was created with Google, so it has no email sign-in of its own. Add it if
-you want a link sent to your inbox — useful when Google is not reachable.</p>
-<form method="post" action="/account/email" class="stack">
-  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <label for="link-email">Email to confirm</label>
-  <input id="link-email" name="email" type="email" autocomplete="email" value="${escapeHtml(email)}" required>
-  <button type="submit">Send the confirmation</button>
-</form>
-<p class="meta">If a message arrives, the link in it finishes adding email sign-in to this
-same account. If none arrives, the portal's mail service is not set up yet — nothing was
-sent, and nothing changed.</p>`}
+<p class="meta">${hasEmailIdentity
+    ? `A link sent to ${escapeHtml(email)} signs you in.`
+    : `A link sent to ${escapeHtml(email)} also signs you in, to this same account — GoTrue
+       matches on the address, so there is nothing to set up. It needs the portal's mail
+       service; the sign-in page says whether that is working.`}</p>
 
 <h2>Passkeys</h2>
 <p><a href="/account/passkeys">Manage passkeys</a> · <a href="/account/sessions">Where you are signed in</a></p>`;

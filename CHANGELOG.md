@@ -79,11 +79,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Measured on the hosted project, `POST /auth/v1/otp` answers
   `429 over_email_send_rate_limit`, which the portal reports as a temporary refusal naming
   Google; a malformed address is a 400 with "check it for a typo", not a 502.
-- **Account settings show which ways in you have, and offer the missing one.** A parent who
-  first signed in with Google has an address but no email credential, so "sign in with a
-  link" depended on a mailbox never confirmed here. `/account` lists Google, email link and
-  passkeys with what is connected, and offers "Add email sign-in", which sends one
-  confirmation and attaches the credential to the same account.
+- **Account settings show which ways in you have — and that email is already one of them.**
+  `/account` lists Google, email link and passkeys with what is connected. It deliberately
+  offers no "add email" step: GoTrue matches on the address, so an account created by
+  Google still accepts a magic link and lands on the same user. Verified on the local
+  stack — one user id before and after, identities unchanged — after an "add email" form
+  turned out to be a no-op for exactly the case it was written for.
 - `docs/ux-review-0.4.0.md` — the same household tested from both sides, with the filter,
   tickets, and what was fixed and verified in this pass.
 
