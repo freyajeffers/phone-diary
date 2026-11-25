@@ -1,0 +1,60 @@
+package com.jeffers.phonediary.admin
+
+import android.app.admin.DevicePolicyManager
+import android.content.Context
+import android.provider.Settings
+import com.jeffers.phonediary.data.AccessibilityState
+
+/**
+ * Puts the time-limit switch back on a phone this app owns.
+ *
+ * A Device Owner may write `Settings.Secure`, which is the only sanctioned way for an app to
+ * re-enable an accessibility service: the setting is otherwise the user's alone, and every
+ * other route (WRITE_SECURE_SETTINGS) needs ADB. Without this, "limits are paused" is a
+ * notice nobody may act on except the child.
+ *
+ * Nothing here runs on a normal install. `isDeviceOwnerApp` is false unless a parent went
+ * through provisioning (a factory reset and one command), so the common case is untouched.
+ *
+ * The re-arm is not silent: the switch is visibly on, and the phone's own screen says limits
+ * are in force. Hiding it would contradict what this app promises the child.
+ */
+object DeviceOwnerGuard {
+    /** True when this app is the phone's owner — the only case where a write is permitted. */
+    fun isOwner(context: Context): Boolean =
+        runCatching {
+            context.getSystemService(DevicePolicyManager::class.java)?.isDeviceOwnerApp(context.packageName) == true
+        }.getOrDefault(false)
+
+    /**
+     * The decision, without Android around it: only an owner whose guard is off should act,
+     * so a phone with the service already running is never touched.
+     */
+    fun shouldRearm(
+        isOwner: Boolean,
+        guardOn: Boolean,
+    ): Boolean = isOwner && !guardOn
+
+    /**
+     * Re-adds this app's service to the enabled list and turns the master switch on.
+     *
+     * @return true when the write was attempted without error; the caller should re-read the
+     *   setting rather than assume the service bound.
+     */
+    fun rearm(context: Context): Boolean {
+        if (!isOwner(context)) return false
+        val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
+        val admin = PhoneDiaryAdmin.component(context)
+        val cr = context.contentResolver
+
+        val current =
+            Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+        val entries = current.split(':').filter { it.isNotBlank() }
+        if (AccessibilityState.COMPONENT !in entries) {
+            val joined = (entries + AccessibilityState.COMPONENT).joinToString(":")
+            manager.setSecureSetting(admin, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, joined)
+        }
+        manager.setSecureSetting(admin, Settings.Secure.ACCESSIBILITY_ENABLED, "1")
+        return true
+    }
+}

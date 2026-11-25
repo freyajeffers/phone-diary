@@ -11,6 +11,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.MainActivity
+import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.DeviceEvent
@@ -68,6 +69,13 @@ object LimitsWatchdog {
     ): Boolean = hasLimits && !AccessibilityState.isOn(services, master)
 
     fun refresh(context: Context) {
+        // A Device Owner may put the switch back; a normal install may only report. The
+        // attempt happens before the notice, so a phone that re-arms itself does not flash
+        // "paused" on the way to being fine.
+        if (DeviceOwnerGuard.shouldRearm(DeviceOwnerGuard.isOwner(context), guardOn = !paused(context))) {
+            DeviceOwnerGuard.rearm(context)
+        }
+
         val off = paused(context)
         recordTransition(context, off)
         if (!off) {

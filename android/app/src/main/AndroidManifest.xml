@@ -107,6 +107,23 @@
              — logcat says "Background execution not allowed" and the events simply
              never arrive. They are registered at runtime by the guard service
              instead, which is running whenever capture is possible at all. -->
+        <!--
+          Device Owner only. The receiver exists so a parent may provision this phone as a
+          managed device (one factory reset, one command); on a normal install nothing ever
+          binds it, and the app requests no device-admin rights.
+        -->
+        <receiver
+            android:name=".admin.PhoneDiaryAdmin"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".apps.ScreenStateReceiver"
             android:enabled="true"

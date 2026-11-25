@@ -41,6 +41,7 @@ Section numbers (§) are global and stable across files. A reference like §19.4
 | [docs/10-decisions.md](docs/10-decisions.md) | §12.15, §13.21, §19 | decision registers and locked decisions |
 | [docs/11-activity-search.md](docs/11-activity-search.md) | §22 | planned: search, retention, statistics, and what we will not take from ActivityTrace |
 | [docs/12-ux-remediation.md](docs/12-ux-remediation.md) | §23 | the UX review's six red findings, the three root causes behind them, and the phased fix |
+| [docs/13-guard-hardening.md](docs/13-guard-hardening.md) | §24 | what a child can switch off, what notices it, and the Device Owner path — including what it cannot do |
 | [docs/ux-review-0.3.0.md](docs/ux-review-0.3.0.md) | §23.13 | the re-run that closes the review: three new defects, all fixed |
 
 ## Reading order

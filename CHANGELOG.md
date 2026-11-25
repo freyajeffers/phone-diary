@@ -88,6 +88,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Measured on the hosted project, `POST /auth/v1/otp` answers
   `429 over_email_send_rate_limit`, which the portal reports as a temporary refusal naming
   Google; a malformed address is a 400 with "check it for a typo", not a 502.
+- **A Device Owner may put the guard back (opt-in, off by default).** With limits enforced by
+  an accessibility service, any child can switch it off in two taps. A `DeviceAdminReceiver`
+  and `DeviceOwnerGuard` now let a phone this app *owns* re-enable the service via
+  `setSecureSetting` before the watchdog posts anything. A normal install requests no admin
+  rights at all — verified on the handset: receiver registered, no active admins, no owner.
+  Provisioning needs a factory reset and cannot be undone in the field, so it was documented
+  in `docs/13-guard-hardening.md` rather than executed against the shared test device.
 - **The portal says when a phone's name came from the child.** A child may rename her own
   handset (the default is a model string, useless with two of the same phone), but the portal
   could not tell her name from the parent's — "old phone" beside a device in daily use read

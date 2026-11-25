@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  No management policies are requested. The one capability this app needs as Device Owner is
+  the ability to write Settings.Secure (setSecureSetting), which the owner role grants by
+  itself; asking for wipe or password policies as well would be a bigger claim than the job.
+-->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies />
+</device-admin>
