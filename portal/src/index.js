@@ -57,6 +57,7 @@ import {
 import { describeQuery, parseQuery } from "./lib/search.js";
 import { PORTAL_AUTH_JS } from "./assets.js";
 import {
+  authClient,
   exchangeCode,
   googleAuthorizeUrl,
   publicBaseUrl,
@@ -826,7 +827,12 @@ app.get("/account", async (c) => {
         // account has an address but not necessarily this credential.
         hasEmailIdentity: providers.includes("email"),
         passkeys,
-        notice: c.req.query("notice") === "email-sent" ? "Check that inbox to confirm the address." : "",
+        // Not "check your inbox": GoTrue accepts this call and, when the address is already
+        // on the account, sends nothing — and the hosted mailer cannot send at all.
+        notice:
+          c.req.query("notice") === "email-sent"
+            ? "Requested. If a confirmation message arrives, click its link to finish."
+            : "",
       }),
     }),
   );
@@ -840,8 +846,16 @@ app.post("/account/email", async (c) => {
   }
 
   const email = String(formValue(c, "email")).trim();
-  const client = clientFor(session);
-  const { error } = await client.auth.updateUser({ email });
+
+  // `clientFor` only sets an Authorization header, which is enough for PostgREST and RPC
+  // but not for `updateUser`: supabase-js needs a real auth session or it answers
+  // "Auth session missing!" — which is what the first production attempt returned.
+  const client = authClient();
+  const { error: restoreError } = await client.auth.setSession({
+    access_token: session.access_token,
+    refresh_token: session.refresh_token,
+  });
+  const { error } = restoreError ? { error: restoreError } : await client.auth.updateUser({ email });
 
   if (!error) return c.redirect("/account?notice=email-sent", 303);
 

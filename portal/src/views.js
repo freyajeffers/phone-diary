@@ -283,8 +283,9 @@ you want a link sent to your inbox — useful when Google is not reachable.</p>
   <input id="link-email" name="email" type="email" autocomplete="email" value="${escapeHtml(email)}" required>
   <button type="submit">Send the confirmation</button>
 </form>
-<p class="meta">You will get one message with a link; clicking it adds email sign-in to this
-same account. Nothing else changes.</p>`}
+<p class="meta">If a message arrives, the link in it finishes adding email sign-in to this
+same account. If none arrives, the portal's mail service is not set up yet — nothing was
+sent, and nothing changed.</p>`}
 
 <h2>Passkeys</h2>
 <p><a href="/account/passkeys">Manage passkeys</a> · <a href="/account/sessions">Where you are signed in</a></p>`;
