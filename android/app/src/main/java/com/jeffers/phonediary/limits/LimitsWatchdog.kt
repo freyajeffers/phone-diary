@@ -14,7 +14,9 @@ import com.jeffers.phonediary.MainActivity
 import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.DeviceEvent
-import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.PolicyStoreprivate fun recordTransition(
+            context: Context,
+            off: Boolean,
 import com.jeffers.phonediary.notifications.EventStore
 import kotlinx.serialization.json.buildJsonObject
 import java.time.Instant
@@ -107,7 +109,10 @@ object LimitsWatchdog {
         }
     }
 
-    private fun recordTransition(context: Context, off: Boolean) {
+    private fun recordTransition(
+                context: Context,
+                off: Boolean,
+            ){
         val prefs = context.getSharedPreferences("limits_watch", Context.MODE_PRIVATE)
         val previous = prefs.getString(KEY_STATE, null)
         if (previous == off.toString()) return
