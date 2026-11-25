@@ -1,9 +1,7 @@
 package com.jeffers.phonediary.admin
-
 import android.app.admin.DeviceAdminReceiver
 import android.content.ComponentName
 import android.content.Context
-
 /**
  * The device-administration half, used only when a family chooses to make this app the
  * phone's Device Owner.
