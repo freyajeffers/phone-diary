@@ -48,8 +48,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
   Verified end to end on the handset: blocked with a zero budget, the child asked for
   fifteen minutes, the parent approved, and — with nothing touching the phone — the
-  command went from `queued` to `applied` within forty seconds and the block screen closed
-  itself, leaving the browser in front.
+  command went from `queued` to `applied` in 56 seconds (issued 05:32:38, applied 05:33:34)
+  and the block screen closed itself in that same second, leaving the browser in front.
 
 - **A rate-limited sign-in email was reported as "Bad gateway".** The hosted project's
   built-in SMTP allows only a couple of messages an hour; the portal passed that failure
