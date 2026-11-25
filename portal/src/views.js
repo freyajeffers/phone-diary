@@ -257,6 +257,63 @@ export function fragmentCallbackPage({ csrf }) {
  * from the provider — so "sign in with a link" would silently depend on a mailbox they
  * never confirmed here. This page makes the gap visible and offers the link step.
  */
+/**
+ * The Device Owner walkthrough.
+ *
+ * The re-arm code ships, but a parent could not reach it: nothing in the product said what
+ * provisioning is, what it costs, or what to type. This page is that missing path, and it
+ * leads with the cost, because the first step erases the phone.
+ *
+ * Nothing here is guessed: the component name is PhoneDiaryAdmin.component(), and every
+ * caveat below is one §24.3 of docs/13-guard-hardening.md already records.
+ */
+export function managedPhonePage({ device, family, email = "" }) {
+  const component = "com.jeffers.phonediary/.admin.PhoneDiaryAdmin";
+  return `<h1>Make this phone fully managed</h1>
+<p class="lede">Optional. ${escapeHtml(device.nickname)} keeps working without this.</p>
+
+<div class="notice bad" role="alert">
+  <p><strong>The first step erases the phone.</strong> Provisioning only works on a device
+  that has just been reset and has no accounts on it. Everything on ${escapeHtml(device.nickname)}
+  goes, including photos and messages. Do not start this on a phone that is in use.</p>
+</div>
+
+<h2>What it changes</h2>
+<p>Today, if the accessibility service is switched off, nothing blocks a limited app and the
+portal can only say so. With this phone fully managed, the app is allowed to switch the
+service back on itself — so "limits paused" heals within a minute instead of waiting for
+someone to notice.</p>
+<p>It does not hide anything. The switch is visibly on, and the phone's own list records
+that the limits were switched back on.</p>
+
+<h2>What you need</h2>
+<ul>
+  <li>A computer with this phone attached by USB, and <code>adb</code> installed.</li>
+  <li>The Phone Diary APK on that computer.</li>
+  <li>About twenty minutes, and the child's phone in front of you.</li>
+</ul>
+
+<h2>Steps</h2>
+<ol>
+  <li><strong>Back up anything you want to keep.</strong> There is no way round this step.</li>
+  <li><strong>Factory reset</strong> the phone, and during setup <strong>skip signing in</strong>
+  to any account. A device with an account already on it is refused.</li>
+  <li>Finish setup, then enable <strong>Developer options → USB debugging</strong>.</li>
+  <li>Install the app from the computer: <code>adb install phone-diary.apk</code></li>
+  <li>Make it the owner:
+    <pre><code>adb shell dpm set-device-owner ${escapeHtml(component)}</code></pre>
+    A line reading <code>Success</code> is what you want.</li>
+  <li>Open Phone Diary and pair it to ${escapeHtml(family.name)} with a pairing code, as usual.</li>
+</ol>
+
+<h2>Undoing it</h2>
+<p>An owner cannot simply be deleted: the app can release ownership from its own settings, or
+a factory reset removes it. That is also why this is worth deciding once, deliberately.</p>
+
+<p class="meta">The technical record, including why the shared test handsets are not
+provisioned, is in <code>docs/13-guard-hardening.md</code> §24.3.</p>`;
+}
+
 export function accountPage({ email, providers = [], hasEmailIdentity = false, passkeys = 0, notice = "", error = "" }) {
   // "connected" is the wrong word for a way in that works without being set up: a magic
   // link signs in a Google-only account because GoTrue matches the address, so calling it
@@ -671,6 +728,81 @@ function namedByPill(device) {
   return device?.nickname_set_by === "child"
     ? ` <span class="pill warn" title="The child renamed this phone. It is the name they chose, not one you set.">named by the phone</span>`
     : "";
+}
+
+/**
+ * How a parent gets a phone the app can actually hold on to.
+ *
+ * Without Device Owner, "time limits" are an accessibility service anybody can switch off,
+ * and the app can only say so. Provisioning is the one operation that changes that — and it
+ * costs a factory reset, so the page has to say what will be lost and what will be gained
+ * before it says how.
+ */
+export function deviceOwnerPage({ device, family, email, isOwner }) {
+  if (isOwner) {
+    return `<h1>Managed phone · ${escapeHtml(device.nickname)}</h1>
+<div class="notice ok" role="status">
+  <p><strong>This phone is managed by Phone Diary.</strong></p>
+  <p class="meta">If the accessibility service is switched off, the app turns it back on and
+  records that it did — the child sees the entry in her own list.</p>
+</div>
+<p><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">Back to the phone</a></p>`;
+  }
+
+  const command = "adb shell dpm set-device-owner com.jeffers.phonediary/.admin.PhoneDiaryAdmin";
+  return `<h1>Make limits enforceable · ${escapeHtml(device.nickname)}</h1>
+<p class="lede">Right now anyone holding this phone can switch time limits off in Settings, and
+the app can only tell you that it happened. Managing the phone lets the app switch them back
+on.</p>
+
+<h2>What it costs, before the steps</h2>
+<ul>
+  <li><strong>A factory reset.</strong> Android only accepts a Device Owner on a phone with no
+  accounts, so this has to happen during setup — not on a phone already in use.</li>
+  <li><strong>The phone becomes managed.</strong> This app can block its own uninstall and
+  re-enable the accessibility service. It cannot see anything new: the diary is unchanged.</li>
+  <li><strong>Undoing it needs the same care.</strong> Removing a Device Owner is the same
+  command plus <code>--remove</code>, or another factory reset.</li>
+</ul>
+
+<h2>What to do</h2>
+<ol>
+  <li>Move anything off the phone you want to keep — photos, messages, downloads.</li>
+  <li>Set the phone up from a factory reset, and <strong>skip adding a Google account</strong>
+  when it offers.</li>
+  <li>Turn on Developer options (tap Build number seven times) and USB debugging.</li>
+  <li>Connect it to a computer with the Android tools and run:</li>
+</ol>
+<pre class="command"><code>${escapeHtml(command)}</code></pre>
+<p class="meta">It should answer <code>Success: Device owner set to package
+com.jeffers.phonediary</code>. If it answers that the phone already has accounts, start again
+at the reset.</p>
+<ol start="5">
+  <li>Install Phone Diary and pair it with a code from the family page.</li>
+</ol>
+
+<div class="notice warn">
+  <p><strong>This page cannot tell whether it worked.</strong> Once the phone checks in, its
+  page says <em>managed by Phone Diary</em> — until then the only evidence is the command's own
+  answer.</p>
+</div>
+
+<p><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">Back to the phone</a></p>`;
+}
+
+/**
+ * Whether this app can put the time-limit switch back on by itself.
+ *
+ * The distinction a parent needs: an ordinary install can only report that limits are off, a
+ * managed phone can re-enable them. Naming which one they have is the difference between a
+ * warning they can act on and one they cannot.
+ */
+function guardStanding(device, family) {
+  const managed = String(device.info?.device_owner ?? "") === "true";
+  const href = `/f/${family.id}/devices/${device.id}/owner`;
+  return managed
+    ? `<p class="meta"><span class="pill active">managed phone</span> Limits that are switched off are switched back on by the app, and the child sees that it happened. <a href="${href}">Details</a></p>`
+    : `<p class="meta"><span class="pill warn">not managed</span> Anyone can switch time limits off in Settings, and the app can only report it. <a href="${href}">Make limits enforceable</a></p>`;
 }
 
 // Reason codes the device can report. The parent should never see a bare
@@ -1196,6 +1328,9 @@ export function devicePage({
   <p>The accessibility service is switched off on this phone, so nothing stops a limited
   app from opening. Turn it on in Settings → Accessibility → Phone Diary time limits.
   ${limitedApps === 1 ? "One app is" : `${limitedApps} apps are`} waiting on it.</p>
+  <p class="meta">If this keeps happening, <a href="/f/${family.id}/devices/${device.id}/managed">make
+  this phone fully managed</a> so the app can switch the service back on itself. It needs a
+  factory reset, so read that page before deciding.</p>
 </div>`
       : "";
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
@@ -1296,6 +1431,7 @@ ${readOnly
 
 ${locationSection(location, { locationRequired })}
 ${timeRequestSection(timeRequests, device, family, csrf)}
+${guardStanding(device, family)}
 
 <details class="panel">
   <summary>Phone details</summary>

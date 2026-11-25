@@ -91,6 +91,7 @@ import {
   reportsPage,
   fragmentCallbackPage,
   accountPage,
+  managedPhonePage,
   familyUnavailablePage,
   familyStateNotice,
   passkeysPage,
@@ -1234,6 +1235,24 @@ app.post("/f/:familyId/pairing-code", async (c) => {
   return c.redirect(`/f/${family.id}?notice=code-issued`, 303);
 });
 
+app.get("/f/:familyId/devices/:deviceId/managed", async (c) => {
+  const session = c.get("session");
+  const family = c.get("family");
+  const device = await getDevice(c.get("client"), c.req.param("deviceId"));
+  if (!device) return html(c, layout({ title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }), 404);
+
+  return html(
+    c,
+    layout({
+      title: "Fully managed",
+      email: session.email,
+      familyId: family.id,
+      current: "overview",
+      body: managedPhonePage({ device, family, email: session.email }),
+    }),
+  );
+});
+
 app.get("/f/:familyId/devices/:deviceId", async (c) => {
   const client = c.get("client");
   const session = c.get("session");
@@ -1328,6 +1347,32 @@ async function deviceInFamily(client, family, deviceId) {
 // ---------------------------------------------------------------------------
 // Diary: what was recorded
 // ---------------------------------------------------------------------------
+// The one operation that makes "time limits" more than a suggestion, and the place a parent
+// finds out what it costs before doing it.
+app.get("/f/:familyId/devices/:deviceId/owner", async (c) => {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const device = await getDevice(client, c.req.param("deviceId"));
+  if (!device) return c.notFound();
+
+  return html(
+    c,
+    layout({
+      title: `Managed phone · ${device.nickname}`,
+      email: session.email,
+      familyId: family.id,
+      current: "overview",
+      body: deviceOwnerPage({
+        device,
+        family,
+        email: session.email,
+        isOwner: String(device.info?.device_owner ?? "") === "true",
+      }),
+    }),
+  );
+});
+
 app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
   const client = c.get("client");
   const session = c.get("session");

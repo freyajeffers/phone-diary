@@ -95,6 +95,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   rights at all — verified on the handset: receiver registered, no active admins, no owner.
   Provisioning needs a factory reset and cannot be undone in the field, so it was documented
   in `docs/13-guard-hardening.md` rather than executed against the shared test device.
+- **A path to the fully-managed phone.** The Device Owner re-arm shipped with nothing telling
+  a parent it existed, what it costs, or what to type. `/f/…/devices/…/managed` is that page:
+  the factory-reset warning first, then the exact `dpm set-device-owner` command, the
+  prerequisites, and how to undo it. The "limits are not being enforced" warning now links to
+  it, so the dead end has somewhere to go.
 - **The portal says when a phone's name came from the child.** A child may rename her own
   handset (the default is a model string, useless with two of the same phone), but the portal
   could not tell her name from the parent's — "old phone" beside a device in daily use read
