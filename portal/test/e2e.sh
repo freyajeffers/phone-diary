@@ -32,7 +32,7 @@ PSQL=(docker exec -i "$DB_CONTAINER" psql -U postgres -tAc)
 # scripts create accounts, families and policies, so aiming them at a deployed portal
 # writes real data into a real database — and on this host the portal service on :8090
 # is exactly that. Found the hard way: a red run that was one environment, not one bug.
-health=$(curl -s "$BASE/health" 2>/dev/null || true)
+health=$(curl -s "$BASE/health/detail" 2>/dev/null || true)
 target=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("target","unknown"))' <<<"$health" 2>/dev/null || echo unknown)
 if [ "$target" != "127.0.0.1" ] && [ "$target" != "localhost" ]; then
   if [ "${PD_ALLOW_REMOTE:-0}" != "1" ]; then

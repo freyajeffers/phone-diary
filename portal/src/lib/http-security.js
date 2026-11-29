@@ -1,0 +1,58 @@
+import { timingSafeEqual } from "node:crypto";
+
+/**
+ * Defense-in-depth HTTP headers (§13.10, §13.11).
+ *
+ * HSTS is emitted only when the portal is configured for secure cookies: a
+ * localhost HTTP instance must never ask a browser to pin it to HTTPS.
+ *
+ * @param {{secureCookies: boolean}} config
+ * @returns {Record<string, string>}
+ */
+export function securityHeaders(config) {
+  const headers = {
+    "Content-Security-Policy":
+      "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; " +
+      "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+    "X-Content-Type-Options": "nosniff",
+    "Referrer-Policy": "same-origin",
+    "X-Frame-Options": "DENY",
+    // Google OAuth uses a popup/redirect; same-origin-allow-popups isolates the
+    // browsing context without breaking it.
+    "Cross-Origin-Opener-Policy": "same-origin-allow-popups",
+    "Permissions-Policy":
+      "camera=(), microphone=(), geolocation=(), payment=(), usb=()",
+  };
+  if (config.secureCookies) {
+    headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains";
+  }
+  return headers;
+}
+
+/**
+ * Only a real loopback TCP peer may read /health/detail.
+ *
+ * A Cloudflare tunnel connects from loopback too, but its requests carry
+ * CF-Connecting-IP. Treating those as loopback would publish the deployment
+ * commit and database hostname to every internet scanner.
+ *
+ * @param {{remoteIp?: string|null, cfConnectingIp?: string|null, authorization?: string|null, token?: string}} req
+ * @returns {boolean}
+ */
+export function healthDetailAllowed(req) {
+  if (req.cfConnectingIp) return false;
+  const ip = (req.remoteIp ?? "").trim();
+  if (ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1") return true;
+
+  const supplied = (req.authorization ?? "").replace(/^Bearer\s+/i, "");
+  const expected = req.token ?? "";
+  if (!expected || !supplied) return false;
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/** Public health never carries build or deployment metadata. */
+export function publicHealth(ok) {
+  return { status: ok ? "ok" : "degraded" };
+}

@@ -16,7 +16,7 @@ fi
 # hosted backend), and pointing here by default made this check sign in with a locally
 # minted token against the hosted project: one "no page" failure with no hint why.
 BASE=${BASE:-http://127.0.0.1:8091}
-health=$(curl -s --max-time 5 "$BASE/health" 2>/dev/null || true)
+health=$(curl -s --max-time 5 "$BASE/health/detail" 2>/dev/null || true)
 target=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("target","unknown"))' <<<"$health" 2>/dev/null || echo unknown)
 if [ "$target" != "127.0.0.1" ] && [ "$target" != "localhost" ]; then
   echo "error: $BASE reports target '$target'; this check needs a local portal." >&2

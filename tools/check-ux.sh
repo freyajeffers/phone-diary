@@ -56,14 +56,14 @@ start_portal() {
 wait_ready() {
   for _ in $(seq 1 60); do
     sleep 0.5
-    health=$(curl -s "$BASE/health" 2>/dev/null || true)
+    health=$(curl -s "$BASE/health/detail" 2>/dev/null || true)
     target=$(health_target "$health")
     [ -n "$target" ] && return 0
   done
   return 1
 }
 
-health=$(curl -s "$BASE/health" 2>/dev/null || true)
+health=$(curl -s "$BASE/health/detail" 2>/dev/null || true)
 target=$(health_target "$health")
 
 if [ -z "$target" ]; then
@@ -91,7 +91,7 @@ if [ -z "$target" ]; then
   fi
   start_portal
   if ! wait_ready; then
-    echo "error: the portal on $BASE did not answer /health with a target." >&2
+    echo "error: the portal on $BASE did not answer /health/detail with a target." >&2
     echo "  see /tmp/check-ux-portal.log" >&2
     exit 1
   fi
@@ -106,7 +106,7 @@ fi
 # The gate is only meaningful against the code in this tree. A portal left running from
 # an earlier step keeps answering /health with 200 while serving yesterday's build —
 # that is how "portal e2e FAIL" was reported against fixes that were already committed,
-# and why a green run could mean nothing. /health reports the commit the process started
+# and why a green run could mean nothing. /health/detail reports the commit the process started
 # from, so compare it, restart onto HEAD, and refuse to test anything else.
 head_commit=$(git rev-parse --short=12 HEAD)
 health_commit=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("commit",""))' <<<"$health" 2>/dev/null || echo "")
@@ -121,7 +121,7 @@ if [ "$health_commit" != "$head_commit" ]; then
   ( cd portal && PORT="$port" setsid ./run.sh </dev/null >/tmp/check-ux-portal.log 2>&1 9>&- & )
   for _ in $(seq 1 40); do
     sleep 0.5
-    health_commit=$(curl -s "$BASE/health" 2>/dev/null |
+    health_commit=$(curl -s "$BASE/health/detail" 2>/dev/null |
       python3 -c 'import json,sys;print(json.load(sys.stdin).get("commit",""))' 2>/dev/null || echo "")
     [ "$health_commit" = "$head_commit" ] && break
   done
@@ -147,7 +147,7 @@ rm -f "$UNITS_LOG"
 
 echo
 echo "== versions =="
-# /health reports the portal's package version, and the release process bumps the
+# /health/detail reports the portal's package version, and the release process bumps the
 # Android versionName by hand. They drifted for an entire release: the deployed portal
 # said 0.2.1 while the product was 0.3.0, so "which build is this?" had no reliable
 # answer. Cheap to check, so it is checked.

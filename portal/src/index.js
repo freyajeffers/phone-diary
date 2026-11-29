@@ -9,6 +9,7 @@ import { serve } from "@hono/node-server";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 
 import { config, assertConfigured } from "./env.js";
+import { healthDetailAllowed, publicHealth, securityHeaders } from "./lib/http-security.js";
 import {
   clientFor,
   signInWithPasswordDev,
@@ -109,14 +110,7 @@ const app = new Hono();
 // ---------------------------------------------------------------------------
 app.use("*", async (c, next) => {
   await next();
-  c.header(
-    "Content-Security-Policy",
-    "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; " +
-      "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-  );
-  c.header("X-Content-Type-Options", "nosniff");
-  c.header("Referrer-Policy", "same-origin");
-  c.header("X-Frame-Options", "DENY");
+  for (const [name, value] of Object.entries(securityHeaders(config))) c.header(name, value);
   if (!c.req.path.startsWith("/assets/")) c.header("Cache-Control", "no-store");
 });
 
@@ -302,24 +296,33 @@ app.get("/favicon.svg", (c) => {
 app.get("/health", async (c) => {
   const res = await fetch(`${config.supabaseUrl}/auth/v1/health`, {
     headers: { apikey: config.anonKey },
+    signal: AbortSignal.timeout(3000),
   }).catch(() => null);
-  const ok = res?.ok ?? false;
+  // Build and deployment details moved to /health/detail: an unauthenticated
+  // scanner has no reason to learn this process's commit or database hostname.
+  return c.json(publicHealth(res?.ok ?? false), res?.ok ? 200 : 503);
+});
 
-  // Version, commit, and uptime are here because "healthy" is not the only
-  // question anyone asks of a deployed portal — the next one is always "which
-  // build, and how long has it been up?".
+app.get("/health/detail", async (c) => {
+  const allowed = healthDetailAllowed({
+    remoteIp: c.env?.incoming?.socket?.remoteAddress ?? null,
+    cfConnectingIp: c.req.header("cf-connecting-ip") ?? null,
+    authorization: c.req.header("authorization") ?? null,
+    token: process.env.PORTAL_HEALTH_TOKEN ?? "",
+  });
+  if (!allowed) return c.json({ error: "not_found" }, 404);
+  const res = await fetch(`${config.supabaseUrl}/auth/v1/health`, {
+    headers: { apikey: config.anonKey },
+    signal: AbortSignal.timeout(3000),
+  }).catch(() => null);
   return c.json(
     {
-      status: ok ? "ok" : "degraded",
+      status: res?.ok ? "ok" : "degraded",
       version: config.version,
       commit: config.commit,
       started_at: config.startedAt.toISOString(),
       uptime_seconds: Math.round(process.uptime()),
       supabase: res?.status ?? 0,
-      // Which database this process is actually talking to. Without it, a portal
-      // serving local code against another project looks identical to a healthy local
-      // one — and the test harnesses create users and families, so "which target" is a
-      // question with consequences, not a diagnostic nicety.
       target: (() => {
         try {
           return new URL(config.supabaseUrl).hostname;
@@ -328,7 +331,7 @@ app.get("/health", async (c) => {
         }
       })(),
     },
-    ok ? 200 : 503,
+    res?.ok ? 200 : 503,
   );
 });
 
