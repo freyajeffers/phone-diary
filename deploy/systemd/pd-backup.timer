@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily encrypted backup of the Phone Diary database
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+Persistent=true
+Unit=pd-backup.service
+
+[Install]
+WantedBy=timers.target

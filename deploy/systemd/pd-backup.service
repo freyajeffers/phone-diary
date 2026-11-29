@@ -1,0 +1,18 @@
+[Unit]
+Description=Phone Diary encrypted nightly database backup
+Documentation=file:/usr/local/bin/run-backup.sh
+
+[Service]
+Type=oneshot
+User=phone-diary
+Group=phone-diary
+EnvironmentFile=/etc/phone-diary/backup.env
+ExecStart=/usr/local/bin/run-backup.sh
+
+# The backup service reads the database, the age recipient and the backup
+# directory; it needs no privileges beyond writing the backup target.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/backups/phone-diary
