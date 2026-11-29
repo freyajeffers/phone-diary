@@ -30,6 +30,9 @@ The entries for everything in this release are recorded below, under 0.4.1: that
 written in advance of its tag, and 0.5.0 is the first build to carry it. They are listed there
 rather than copied here, so a change is described in exactly one place.
 
+### Security
+
+- **Audit history is now immutable and attributable.** SQL-level triggers reject both edits and deletions; authenticated chain verification is limited to family owners and parents; append operations record `x-request-id` (or `cf-ray`) and only a SHA-256 client-IP digest. Historical hash calculation is unchanged, so existing entries remain verifiable.
 
 ### Fixed
 
