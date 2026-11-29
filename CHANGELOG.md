@@ -32,6 +32,7 @@ rather than copied here, so a change is described in exactly one place.
 
 ### Security
 
+- **There is now a nightly encrypted backup and a restore drill.** `pg_dump --format=custom` is streamed into `age`, written atomically with mode 0600, and artifacts older than 30 days are pruned only after a new one succeeds. The drill decrypts the newest artifact, restores it into a throwaway Supabase Postgres container, and compares `families`/`devices`/`audit_log` counts with the live source; nothing touches production. Connection details, the recipient, and the identity stay in an operator-owned 0600 env file.
 - **Audit history is now immutable and attributable.** SQL-level triggers reject both edits and deletions; authenticated chain verification is limited to family owners and parents; append operations record `x-request-id` (or `cf-ray`) and only a SHA-256 client-IP digest. Historical hash calculation is unchanged, so existing entries remain verifiable.
 - **Edge Function CORS is allow-listed.** `sign-policy` and `notify-push` now share an exact origin policy for the production portal and local development ports, support an explicit `PORTAL_ALLOWED_ORIGINS` override, reject disallowed origins before authentication, and no longer emit wildcard `Access-Control-Allow-Origin`.
 
