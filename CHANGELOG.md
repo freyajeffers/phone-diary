@@ -32,6 +32,8 @@ phone managed, at the cost of a factory reset — the portal states the price be
 
 ### Detail
 
+- **A pause can no longer be stretched by moving the phone's clock.** `PauseStore` saves both the parent's wall deadline and an elapsed-time deadline measured against Android's monotonic clock, with the boot they were taken in. `TrustedClock` decides which one applies; while the phone stays on that boot, neither pushing the clock forward nor back changes the pause. Five new tests pin the decision before any preferences are involved.
+
 The entries for everything in this release are recorded below, under 0.4.1: that section was
 written in advance of its tag, and 0.5.0 is the first build to carry it. They are listed there
 rather than copied here, so a change is described in exactly one place.
