@@ -33,6 +33,7 @@ rather than copied here, so a change is described in exactly one place.
 ### Security
 
 - **Audit history is now immutable and attributable.** SQL-level triggers reject both edits and deletions; authenticated chain verification is limited to family owners and parents; append operations record `x-request-id` (or `cf-ray`) and only a SHA-256 client-IP digest. Historical hash calculation is unchanged, so existing entries remain verifiable.
+- **Edge Function CORS is allow-listed.** `sign-policy` and `notify-push` now share an exact origin policy for the production portal and local development ports, support an explicit `PORTAL_ALLOWED_ORIGINS` override, reject disallowed origins before authentication, and no longer emit wildcard `Access-Control-Allow-Origin`.
 
 ### Fixed
 

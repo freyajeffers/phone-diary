@@ -7,9 +7,9 @@ write privileges.
 
 Spec: `docs/04-parent-portal.md` §13.10. Stack: **Hono + `@hono/node-server`**,
 which that section explicitly allows alongside Next standalone. Hono was chosen
-because it needs no build step and no client framework, so the whole portal is
-readable ESM and the 60 KB client-JS budget is met by shipping no client JS at
-all.
+because it needs no build step and no client framework: pages are server-rendered,
+with only same-origin authentication glue and the vendored Supabase browser SDK
+needed for OAuth/WebAuthn. No third-party scripts are loaded.
 
 ## Running it
 
@@ -17,7 +17,7 @@ all.
 # local stack must be up: npx supabase start
 cd portal
 npm install
-./run.sh         # http://127.0.0.1:8090
+./run.sh         # http://127.0.0.1:8091 (the deployed service owns :8090)
 ```
 
 `run.sh` replaces a previous portal that still holds the port, and refuses to
@@ -27,15 +27,14 @@ not work" when the change was fine and the process was old.
 
 `/health` reports `version`, `commit`, `started_at`, and `uptime_seconds`
 alongside the upstream status, so "which build is live?" is answerable without
-guessing.
-
-`/health` reports readiness and the upstream Supabase status.
+guessing. It is a readiness probe, not a public diagnostic dump: the upstream
+status and target hostname are the only dependency metadata exposed.
 
 ## What is implemented
 
 | Route | State |
 |---|---|
-| `/sign-in`, `/sign-out` | done — password sign-in, CSRF double-submit, server-side logout call |
+| `/sign-in`, `/sign-out` | done — magic link, Google, and passkey sign-in; password sign-in is development-only; CSRF protection and server-side logout |
 | `/f/:familyId` | done — device cards, policy state, last check-in, today's usage |
 | `/f/:familyId/devices/:deviceId` | done — usage table, recent commands, pause/resume/bonus form |
 | `/f/:familyId/devices/:deviceId/policy` | done — JSON editor, publish through `sign-policy` then `rpc_publish_policy_v1` |
@@ -48,23 +47,18 @@ then passes that signature to the publish RPC. A concurrent edit is caught by
 `expected_revision` and surfaced as "someone else published while you were
 editing" rather than silently overwriting.
 
-## Deliberate gaps against §13.10 / §13.11
+## Current gaps against §13.10 / §13.11
 
-These are not oversights; they are the next slice, listed so nobody assumes the
-portal is further along than it is.
+These are the remaining release-alignment items; the list intentionally does not
+repeat features that are already implemented.
 
-- **No server-side session record.** Tokens live in an `HttpOnly` cookie and rely
-  on GoTrue refresh-token rotation. The spec also wants a session list,
-  reuse detection, idle timeout, and "sign out everywhere". A `portal_sessions`
-  table plus a session id in the cookie is the missing piece.
-- **No step-up authentication** on sensitive routes (`diary`, `audit`, `data`).
-- **Routes not built:** `/onboarding`, `/invite/[token]`, `/people`,
-  `/settings/data`, `/audit`, `/account/security`, and the device `diary` view.
-- **No MFA/`/mfa` route.**
-- **No asset manifest.** CSS is served from a constant with a one-year cache
-  header but no content hash; the spec wants hashed names.
-- **Family membership is assumed, not asserted.** RLS enforces it; the UI does
-  not separately gate owner-only actions before they fail server-side.
+- **Step-up authentication** is not yet enforced on the most sensitive diary,
+  audit, and data-management actions.
+- **MFA management** and a dedicated `/mfa` route are not implemented.
+- **Asset manifesting** is not complete: CSS still uses a stable unhashed URL.
+- **Production operational hardening** remains separate from the portal code:
+  the `/health` upstream timeout and minimal public metadata policy are tracked in
+  the remediation plan, as are version-controlled production service units.
 
 ## Verifying it
 

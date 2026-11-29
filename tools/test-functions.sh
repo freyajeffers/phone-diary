@@ -9,6 +9,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+echo "== CORS policy tests =="
+node supabase/functions/_shared/cors_test.mjs
+
+echo
 echo "== RFC 8291 known-answer test =="
 node supabase/functions/_shared/webpush_test.mjs
 

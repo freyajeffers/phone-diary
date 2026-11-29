@@ -20,7 +20,10 @@ The project was created after pausing `freyajeffers's Project` (`qtdxygdyvixedwc
 - The **`service_role` key never leaves the server.** It belongs in the host environment file (§13.15) and CI secrets, never in the Android app or portal bundle.
 - The database password is not stored in this repository and is not needed for normal operation: migrations run through the MCP tooling, and the portal connects with the pooler credentials held in the host environment.
 
-## Migrations applied
+## Migrations applied remotely
+
+The table below is the hosted migration history verified for the project. It is
+not a claim that every newer local migration has been pushed to Supabase.
 
 | Version | File |
 |---|---|
@@ -38,9 +41,13 @@ The project was created after pausing `freyajeffers's Project` (`qtdxygdyvixedwc
 | 20261122031519 | `20261122031519_push_dispatch.sql` |
 | 20261122032217 | `20261122032217_scheduling.sql` |
 
-Files carry the version the hosted project already recorded, so `supabase migration list` pairs local and remote one-to-one and `db push --dry-run` reports `upToDate`. New migrations are created with `supabase migration new`, which produces the same convention.
+Local development includes the subsequent schema work and the audit hardening
+migration `20261128140000_harden_audit_chain.sql`. That migration has been reset
+and tested locally only; no hosted migration repair or push was performed.
 
-Source of truth is `supabase/migrations/`. The hosted history was originally applied through the MCP tool under its own timestamps; the files were then renamed to those versions, so the two histories now agree and the CLI is the normal path for new migrations.
+The source of truth is `supabase/migrations/`. New migrations are created with
+`supabase migration new`, and a hosted apply requires an explicit operational
+decision plus a normal `supabase db push` review.
 
 ## Verification performed on the hosted database
 
@@ -83,14 +90,15 @@ npx supabase migration new <name>  # scaffold the next migration
 npx supabase gen types typescript --local > /tmp/db.ts
 ```
 
-Current state, `2026-11-22`:
+Current local state, `2026-11-29`:
 
 ```text
-db reset  → applying 0001..0004 → Finished
-test db   → 01_grants_and_rls.sql .. ok
-            02_rls_isolation.sql ... ok
-            Files=2, Tests=12, Result: PASS
+npx supabase db reset --local  → all local migrations applied
+npx supabase test db            → Files=48, Tests=408, Result: PASS
+./tools/test-functions.sh       → CORS, RFC 8291, and delivery tests pass
 ```
+
+The remote history is intentionally not mutated by local reset/test commands.
 
 Local stack ports: API `54321`, DB `54322`, Studio `54323`, Mailpit `54324`. Services excluded to keep the image footprint down: `studio,imgproxy,realtime,logflare,vector,storage-api`.
 
@@ -137,11 +145,28 @@ npx supabase db push --dry-run   # show what would change
 npx supabase gen types typescript --linked > supabase/types/database.ts
 ```
 
-New migrations go through the CLI (`supabase migration new` → `supabase db push`). The initial four were applied through the MCP tool before linking; their files were renamed to the versions it recorded, so the histories now match exactly and `db push --dry-run --remote` reports `upToDate`.
+The hosted project must be treated as an external state boundary: local reset,
+local tests, and documentation updates do not apply migrations remotely. The
+historical first migrations were applied through the MCP tool before linking;
+new work remains reviewable in `supabase/migrations/` until an explicit push.
+
+## Edge Function browser-origin policy
+
+`sign-policy` and `notify-push` use the shared policy in
+`supabase/functions/_shared/cors.js`. The default allow-list is the documented
+production portal origin (`https://portal.freyajeffers.rocks`) plus the local
+portal ports `8090` and `8091` on both `localhost` and `127.0.0.1`. Deployments
+may replace it with a comma-separated `PORTAL_ALLOWED_ORIGINS` value.
+
+The functions reflect an origin only after an exact allow-list match, return
+`403 origin_not_allowed` for a disallowed browser origin, and accept only `POST`
+preflight requests. Server-to-server calls without an `Origin` header continue
+without a browser CORS grant. Wildcard `Access-Control-Allow-Origin: *` is not
+used.
 
 ## Scheduling
 
-Two `pg_cron` jobs make this a running system rather than a set of callable pieces:
+Two pg_cron jobs make this a running system rather than a set of callable pieces:
 
 | Job | Schedule | What it does |
 |---|---|---|
@@ -165,7 +190,7 @@ Until those exist the job is a no-op that reports `not_configured` (with the pen
 
 ## Policy signing keys
 
-Policy envelopes are signed with Ed25519 in the `sign-policy` Edge Function. Postgres has no Ed25519 primitive, which is why this is one of only two functions in the design (the other is `notify-fcm`, which needs OAuth2).
+Policy envelopes are signed with Ed25519 in the `sign-policy` Edge Function. Postgres has no Ed25519 primitive, which is why this is one of only two functions in the design (the other is `notify-push`, which performs content-free UnifiedPush wake-ups).
 
 1. Generate a keypair: `tools/signing/generate-key.sh <key-id> [env-file]`. The private half (base64 PKCS#8) is written to `supabase/functions/.env.local` at mode 600 — gitignored — and the public half is printed as an INSERT.
 2. Register the public half in `signing_keys`. At most one row may be `active`, so "the active key" is never ambiguous.

@@ -2,7 +2,8 @@
 //
 // Why this is an Edge Function at all: Postgres has no Ed25519 primitive, so
 // the private key has to live somewhere else. This is one of exactly two
-// functions in the design (the other is notify-fcm, which needs OAuth2).
+// functions in the design (the other is notify-push, which delivers content-free
+// UnifiedPush wake-ups).
 //
 // Trust model (§19.3):
 //   * the caller is authenticated, and authorization is decided by Postgres —
@@ -17,17 +18,12 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type, apikey, x-client-info",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+import { corsHeaders, handleCors } from "../_shared/cors.js";
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json", ...CORS },
-  });
+function json(req: Request, body: unknown, status = 200): Response {
+  const headers = corsHeaders(req);
+  headers.set("Content-Type", "application/json");
+  return new Response(JSON.stringify(body), { status, headers });
 }
 
 // Returns a plain ArrayBuffer: importKey expects BufferSource, and a
@@ -48,36 +44,37 @@ function bytesToB64(buf: ArrayBuffer): string {
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
-  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const corsResponse = handleCors(req);
+  if (corsResponse) return corsResponse;
+  if (req.method !== "POST") return json(req, { error: "method_not_allowed" }, 405);
 
   const auth = req.headers.get("Authorization");
-  if (!auth?.startsWith("Bearer ")) return json({ error: "unauthorized" }, 401);
+  if (!auth?.startsWith("Bearer ")) return json(req, { error: "unauthorized" }, 401);
 
   const url = Deno.env.get("SUPABASE_URL");
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const keyId = Deno.env.get("POLICY_SIGNING_KEY_ID");
   const pkcs8 = Deno.env.get("POLICY_SIGNING_KEY_PKCS8");
 
-  if (!url || !anonKey) return json({ error: "server_misconfigured" }, 500);
+  if (!url || !anonKey) return json(req, { error: "server_misconfigured" }, 500);
   if (!keyId || !pkcs8) {
     // fail closed and loudly: an unsigned policy must never look publishable
-    return json({ error: "signing_key_unavailable" }, 503);
+    return json(req, { error: "signing_key_unavailable" }, 503);
   }
 
   let payload: { device_id?: string; body?: unknown };
   try {
     payload = await req.json();
   } catch {
-    return json({ error: "invalid_json" }, 400);
+    return json(req, { error: "invalid_json" }, 400);
   }
 
   const deviceId = payload.device_id;
   if (!deviceId || typeof deviceId !== "string") {
-    return json({ error: "device_id_required" }, 400);
+    return json(req, { error: "device_id_required" }, 400);
   }
   if (payload.body === undefined || payload.body === null) {
-    return json({ error: "body_required" }, 400);
+    return json(req, { error: "body_required" }, 400);
   }
 
   // Caller-scoped client: RLS and require_family_role decide permission.
@@ -93,12 +90,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   if (canonError) {
     const status = canonError.code === "PT404" || canonError.code === "PT403" ? 403 : 400;
-    return json({ error: "not_authorized", code: canonError.code, message: canonError.message }, status);
+    return json(req, { error: "not_authorized", code: canonError.code, message: canonError.message }, status);
   }
 
   const canonicalText = (canonical as { canonical: string }).canonical;
   if (typeof canonicalText !== "string" || canonicalText.length === 0) {
-    return json({ error: "canonical_form_unavailable" }, 500);
+    return json(req, { error: "canonical_form_unavailable" }, 500);
   }
 
   let signature: string;
@@ -117,10 +114,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
     );
     signature = bytesToB64(sig);
   } catch (_e) {
-    return json({ error: "signing_failed" }, 500);
+    return json(req, { error: "signing_failed" }, 500);
   }
 
-  return json({
+  return json(req, {
     key_id: keyId,
     algorithm: "Ed25519",
     sha256: (canonical as { sha256: string }).sha256,

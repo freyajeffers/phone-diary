@@ -18,10 +18,11 @@ import java.util.UUID
 /**
  * Applies the verified policy to what is actually on screen.
  *
- * Privacy posture: this service declares `canRetrieveWindowContent="false"`, so
- * it receives the foreground package name and nothing else. It cannot read
- * messages, text fields, or screen contents — a platform-enforced limit, not a
- * promise in a document.
+ * Privacy posture: window content retrieval is enabled only because screen-text
+ * collection is an explicit, policy-gated feature. The service captures no text
+ * by default; when a family policy enables it, captures are bounded, skip blocked
+ * apps and password fields, and are retained through the same auditable ingest path.
+ * No audio/video, arbitrary app database, or hidden capture is performed.
  *
  * Enforcement is local and immediate because it has to be: a budget must be
  * applied the moment an app opens, and a sync is at best fifteen minutes away.

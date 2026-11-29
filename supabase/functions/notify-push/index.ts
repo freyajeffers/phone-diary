@@ -18,17 +18,12 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 import { deliverWake } from "../_shared/deliver.js";
 
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, content-type, apikey",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
+import { corsHeaders, handleCors } from "../_shared/cors.js";
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { "Content-Type": "application/json", ...CORS },
-  });
+function json(req: Request, body: unknown, status = 200): Response {
+  const headers = corsHeaders(req);
+  headers.set("Content-Type", "application/json");
+  return new Response(JSON.stringify(body), { status, headers });
 }
 
 type Due = {
@@ -41,15 +36,16 @@ type Due = {
 };
 
 Deno.serve(async (req: Request): Promise<Response> => {
-  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
-  if (req.method !== "POST") return json({ error: "method_not_allowed" }, 405);
+  const corsResponse = handleCors(req);
+  if (corsResponse) return corsResponse;
+  if (req.method !== "POST") return json(req, { error: "method_not_allowed" }, 405);
 
   const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
   const url = Deno.env.get("SUPABASE_URL");
-  if (!serviceKey || !url) return json({ error: "server_misconfigured" }, 500);
+  if (!serviceKey || !url) return json(req, { error: "server_misconfigured" }, 500);
 
   if ((req.headers.get("Authorization") ?? "") !== `Bearer ${serviceKey}`) {
-    return json({ error: "unauthorized" }, 401);
+    return json(req, { error: "unauthorized" }, 401);
   }
 
   let body: { device_ids?: unknown } = {};
@@ -57,13 +53,13 @@ Deno.serve(async (req: Request): Promise<Response> => {
     const text = await req.text();
     if (text.trim().length > 0) body = JSON.parse(text);
   } catch {
-    return json({ error: "invalid_json" }, 400);
+    return json(req, { error: "invalid_json" }, 400);
   }
 
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
 
   const { data: due, error } = await admin.rpc("job_push_due_v1");
-  if (error) return json({ error: "query_failed", detail: error.message }, 500);
+  if (error) return json(req, { error: "query_failed", detail: error.message }, 500);
 
   let targets = (due ?? []) as Due[];
 
@@ -75,7 +71,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   if (targets.length === 0) {
-    return json({ sent: 0, failed: 0, skipped: 0, reason: "nothing_pending" });
+    return json(req, { sent: 0, failed: 0, skipped: 0, reason: "nothing_pending" });
   }
 
   let sent = 0;
@@ -109,5 +105,5 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
   }
 
-  return json({ sent, failed, skipped: 0, errors });
+  return json(req, { sent, failed, skipped: 0, errors });
 });

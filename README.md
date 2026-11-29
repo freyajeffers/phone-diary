@@ -2,7 +2,7 @@
 
 A privacy-first Android family-safety product: preventive parental controls comparable to Aura, plus the transparent activity diary modelled on the attached MacroDroid package. Supabase is the data plane; a small self-hosted host serves the portal, backups, and attestation.
 
-**Status:** specification plus the first four migrations. The hosted Supabase project exists and its grant floor is verified; no application code yet.
+**Status:** v0.5.0 implementation in progress. The Android client, Hono parent portal, Supabase schema/RPC layer, Edge Functions, and local CI mirror are present and tested. The hosted project remains at its verified remote migration history; later hardening is intentionally local until an explicit hosted migration push is authorized.
 
 **Safety boundary:** transparent, permission-scoped monitoring only. The app is visible by construction: the accessibility service it uses is listed in Android's own settings, and the child's screen states what is recorded, how long it is kept, and which apps are not recorded. It never records audio or video, never reads password fields, never reads arbitrary app databases, and never defeats device security. Screen text is collected only when the policy requires it, capped at 2 KB per capture, and skipped entirely for apps the family has blocked.
 
@@ -66,25 +66,29 @@ Planning is closed out in §21. No decision blocks implementation.
 | Attestation verification | **prototyped** on the host; real device chain in Phase 0 (§19.3, `tools/attest`) |
 | COPPA/CCPA legal review | external dependency; blocks public release, not development (§21.3) |
 | UsageStats gaps, Accessibility blocking, real KeyDescription | Phase 0 spikes (§21.4) |
-| Hosted Supabase project | `raqtetzymzzqskhukgzp`, us-west-1, free; 4 migrations applied, isolation verified (`supabase/README.md`) |
+| Hosted Supabase project | `raqtetzymzzqskhukgzp`, us-west-1, free; remote history verified through `20261122032217`; local hardening continues in later migrations (`supabase/README.md`) |
 
 ## Repository layout
 
 ```text
 phone-diary/
 ├── README.md
-├── docs/            # the specification set
+├── CHANGELOG.md
+├── docs/                    # the specification set
+├── android/                 # Android client: capture, enforcement, sync, backup
+├── portal/                  # Hono parent portal and HTTP E2E tests
 ├── supabase/
-│   ├── migrations/  # 0001 roles, 0002 identity, 0003 devices, 0004 default privileges
-│   ├── tests/       # grant floor and cross-family isolation, plain SQL
-│   └── README.md    # hosted project record and verification results
-└── tools/
-    ├── capacity/    # reproducible storage measurement
-    ├── attest/      # attestation verification prototype
-    └── migrate/     # applies migrations + tests to a throwaway Postgres
+│   ├── migrations/          # schema, RPCs, RLS, jobs, and hardening
+│   ├── functions/           # sign-policy, notify-push, and shared delivery code
+│   ├── tests/               # pgTAP security and behavior suites
+│   └── README.md            # hosted/local project record
+├── deploy/systemd/          # version-controlled service definitions
+└── tools/                   # seed, CI mirror, migration, signing, and test runners
 ```
 
-`android-app/`, `server/`, `portal/`, `contracts/`, and `ops/` are planned (§4) and not yet created.
+The implementation follows the placement rules in §13: clients call RPCs, the
+portal never holds a service-role key, and browser-facing Edge Function calls
+use the shared origin allow-list in `supabase/functions/_shared/cors.js`.
 
 ## Local development
 
@@ -94,7 +98,7 @@ npx supabase db reset   # apply migrations + seed
 npx supabase test db    # pgTAP: grant floor and cross-family isolation
 ```
 
-Current: 4 migrations apply cleanly, 12 pgTAP assertions pass. `tools/migrate/run.sh` is the offline fallback that runs the same SQL against a throwaway container.
+Current local verification: all migrations apply cleanly, the pgTAP suite covers 48 files and 408 tests, `tools/test-functions.sh` covers CORS/WebPush/delivery behavior, and `tools/check-ci.sh` mirrors the repository CI gates. `tools/migrate/run.sh` remains the offline fallback that runs the SQL against a throwaway container.
 
 ## Conventions
 
