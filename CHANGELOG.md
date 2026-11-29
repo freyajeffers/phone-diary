@@ -10,6 +10,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Fixed
+
+- **Supabase Preview migration-history drift.** Restored the exact production migration `20261125011750_claim_same_email.sql` that existed remotely but was missing from the repository, so local and hosted migration histories reconcile without changing production data.
+
 ## [0.5.0] — 2026-11-25
 
 ### In plain language
