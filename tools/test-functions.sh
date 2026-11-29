@@ -17,5 +17,9 @@ echo "== RFC 8291 known-answer test =="
 node supabase/functions/_shared/webpush_test.mjs
 
 echo
-echo "== delivery test (local server) =="
+echo "== SSRF endpoint policy tests =="
+node supabase/functions/_shared/ssrf_test.mjs
+
+echo
+echo "== delivery test (injected fetch) =="
 node supabase/functions/_shared/deliver_test.mjs

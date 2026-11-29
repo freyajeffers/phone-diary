@@ -7,6 +7,70 @@
 
 import { encryptWebPush } from "./webpush.js";
 
+/**
+ * Reject endpoints that could reach a private network or a cloud metadata
+ * service. Distributor URLs come from a device-owned table, so the Edge
+ * Function must not trust them as ordinary public URLs.
+ *
+ * This checks the URL's literal address. A public hostname that resolves to a
+ * private address is still a risk at the network layer; egress policy must
+ * cover that case, and redirects are disabled so a public host cannot redirect
+ * us there after this check.
+ *
+ * @param {string} endpoint
+ * @returns {URL}
+ */
+export function validateEndpoint(endpoint) {
+  /** @type {URL} */
+  let url;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    throw new Error("unsupported push endpoint: malformed URL");
+  }
+  if (url.protocol !== "https:" || url.username || url.password) {
+    throw new Error("unsupported push endpoint: HTTPS without credentials required");
+  }
+
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal")) {
+    throw new Error("unsupported push endpoint: local hostname");
+  }
+
+  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const [a, b] = v4.slice(1).map(Number);
+    if (
+      a === 0 || // 0.0.0.0/8, including this host
+      a === 10 ||
+      (a === 100 && b >= 64 && b <= 127) || // carrier NAT
+      a === 127 ||
+      (a === 169 && b === 254) || // link-local, incl. cloud metadata
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19)) ||
+      a >= 224
+    ) {
+      throw new Error("unsupported push endpoint: private or reserved address");
+    }
+    if (v4.slice(1).some((part) => Number(part) > 255)) {
+      throw new Error("unsupported push endpoint: malformed address");
+    }
+  } else if (host.includes(":")) {
+    const v6 = host.split("%")[0];
+    if (
+      v6 === "::" ||
+      v6 === "::1" ||
+      /^f[cd]/.test(v6) || // unique local
+      /^fe[89ab]/.test(v6) || // link-local
+      /^::ffff:/.test(v6)
+    ) {
+      throw new Error("unsupported push endpoint: private or reserved address");
+    }
+  }
+  return url;
+}
+
 /** Content-free wake marker. No device, command, or family identifiers. */
 export const WAKE_PAYLOAD = new TextEncoder().encode(JSON.stringify({ v: 1, t: "sync" }));
 
@@ -51,9 +115,16 @@ export async function deliverWake({
   if (authSecret) headers["Authorization"] = `Bearer ${authSecret}`;
 
   try {
-    const res = await fetchImpl(endpoint, {
+    // Validate before encryption or any network call: a bad endpoint must not
+    // spend CPU on WebPush or reach inside the network.
+    const target = validateEndpoint(endpoint);
+    const res = await fetchImpl(target.href, {
       method: "POST",
       headers,
+      // A public host must not be able to redirect us to a private address
+      // after validation. "error" makes a redirect a delivery failure rather
+      // than a new request we did not vet.
+      redirect: "error",
       // Both runtimes accept a Uint8Array body; lib.dom's BodyInit union does
       // not include it, so the cast is for the type checker only.
       body: /** @type {BodyInit} */ (body),
