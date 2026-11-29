@@ -54,8 +54,21 @@ function flatten(row) {
 }
 
 /** RFC 4180 quoting: a comma, quote, or newline must not break the file. */
+/**
+ * Spreadsheet formulas are executable content. A cell whose first non-space
+ * character is one of these prefixes is neutralised before RFC 4180 quoting.
+ * Leading spaces are ignored (Excel does too), but a leading tab or CR is
+ * itself a trigger, so only spaces are skipped here.
+ */
+export function sanitizeCell(value) {
+  let text = value === null || value === undefined ? "" : String(value);
+  const first = text.replace(/^ +/, "")[0] ?? "";
+  if (first && "=+-@\t\r".includes(first)) text = `'${text}`;
+  return text;
+}
+
 function csvCell(value) {
-  const text = value === null || value === undefined ? "" : String(value);
+  const text = sanitizeCell(value);
   if (/[",\n\r]/.test(text)) return `"${text.replaceAll('"', '""')}"`;
   return text;
 }
