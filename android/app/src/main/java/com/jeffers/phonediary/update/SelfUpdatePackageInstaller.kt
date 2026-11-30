@@ -1,0 +1,146 @@
+package com.jeffers.phonediary.update
+
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageInstaller
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
+import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.admin.DeviceOwnerGuard
+import java.io.File
+import java.io.FileInputStream
+import java.security.MessageDigest
+
+private const val TAG = "PD_UPDATE"
+
+internal object SelfUpdatePackageInstaller {
+    @Suppress("DEPRECATION")
+    fun verifyArchiveIdentity(
+        context: Context,
+        apk: File,
+        release: FdroidRelease,
+    ) {
+        val packageManager = context.packageManager
+        val archive =
+            requireArchive(
+                packageManager.getPackageArchiveInfo(
+                    apk.path,
+                    PackageManager.GET_SIGNING_CERTIFICATES,
+                ),
+            )
+        requireSecurity(archive.packageName == BuildConfig.APPLICATION_ID, "downloaded APK package differs")
+        requireSecurity(archive.longVersionCode == release.versionCode.toLong(), "downloaded APK versionCode differs")
+        requireSecurity(archive.versionName == release.versionName, "downloaded APK versionName differs")
+
+        val installed = packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+        requireSecurity(
+            archive.longVersionCode > installed.longVersionCode,
+            "downloaded APK is not newer than the installed package",
+        )
+        requireSecurity(
+            signingCertificateDigests(archive) == signingCertificateDigests(installed),
+            "downloaded APK signing certificate differs",
+        )
+    }
+
+    internal fun requiredUserAction(isOwner: Boolean): Int =
+        if (isOwner) {
+            PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+        } else {
+            PackageInstaller.SessionParams.USER_ACTION_REQUIRED
+        }
+
+    fun submit(
+        context: Context,
+        release: FdroidRelease,
+        apk: File,
+    ) {
+        val isOwner = DeviceOwnerGuard.isOwner(context)
+        val packageInstaller = context.packageManager.packageInstaller
+        val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
+        params.setAppPackageName(BuildConfig.APPLICATION_ID)
+        params.setSize(apk.length())
+        params.setRequireUserAction(requiredUserAction(isOwner))
+        if (isOwner) {
+            params.setInstallReason(PackageManager.INSTALL_REASON_POLICY)
+        }
+
+        val sessionId = packageInstaller.createSession(params)
+        var committed = false
+        try {
+            val session = packageInstaller.openSession(sessionId)
+            try {
+                writeApk(session, apk)
+                session.commit(callback(context, release, apk).intentSender)
+                committed = true
+            } finally {
+                session.close()
+            }
+        } finally {
+            if (!committed) {
+                try {
+                    packageInstaller.abandonSession(sessionId)
+                } catch (error: SecurityException) {
+                    Log.w(TAG, "could not abandon failed PackageInstaller session", error)
+                }
+            }
+        }
+    }
+
+    private fun callback(
+        context: Context,
+        release: FdroidRelease,
+        apk: File,
+    ): PendingIntent {
+        val intent =
+            Intent(context, SelfUpdateInstallReceiver::class.java)
+                .putExtra(INSTALL_APK_PATH, apk.path)
+                .putExtra(INSTALL_VERSION_CODE, release.versionCode)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        return PendingIntent.getBroadcast(context, release.versionCode, intent, flags)
+    }
+
+    private fun writeApk(
+        session: PackageInstaller.Session,
+        apk: File,
+    ) {
+        FileInputStream(apk).use { input ->
+            session.openWrite("base.apk", 0, apk.length()).use { output ->
+                input.copyTo(output)
+                session.fsync(output)
+            }
+        }
+    }
+
+    private fun signingCertificateDigests(info: PackageInfo): Set<String> {
+        val signatures =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                info.signingInfo?.apkContentsSigners.orEmpty()
+            } else {
+                @Suppress("DEPRECATION")
+                info.signatures.orEmpty()
+            }
+        return signatures.map(::certificateDigest).toSet()
+    }
+
+    private fun certificateDigest(signature: android.content.pm.Signature): String =
+        MessageDigest
+            .getInstance("SHA-256")
+            .digest(signature.toByteArray())
+            .joinToString("") { byte -> "%02x".format(byte) }
+
+    private fun requireArchive(info: PackageInfo?): PackageInfo =
+        info ?: throw SecurityException(
+            "downloaded file is not a readable APK",
+        )
+
+    private fun requireSecurity(
+        condition: Boolean,
+        message: String,
+    ) {
+        if (!condition) throw SecurityException(message)
+    }
+}

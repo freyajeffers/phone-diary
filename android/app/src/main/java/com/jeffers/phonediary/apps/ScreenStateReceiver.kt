@@ -7,6 +7,7 @@ import android.util.Log
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.notifications.EventStore
+import com.jeffers.phonediary.update.SelfUpdateScheduler
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
@@ -31,6 +32,10 @@ class ScreenStateReceiver(
         context: Context,
         intent: Intent,
     ) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            runCatching { SelfUpdateScheduler.ensurePeriodic(context) }
+                .onFailure { error -> Log.w("PD_UPDATE", "could not schedule owner update", error) }
+        }
         val settings = PolicyStore(context)
         val required = settings.requiredCategories()
 

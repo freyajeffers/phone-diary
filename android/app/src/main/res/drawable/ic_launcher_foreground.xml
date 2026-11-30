@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FBFAF8"
+        android:pathData="M 36.50,29.00 L 58.50,29.00 C 62.64,29.00 66.00,32.36 66.00,36.50 L 66.00,58.50 C 66.00,62.64 62.64,66.00 58.50,66.00 L 36.50,66.00 C 32.36,66.00 29.00,62.64 29.00,58.50 L 29.00,36.50 C 29.00,32.36 32.36,29.00 36.50,29.00 Z" />
+    <path
+        android:fillColor="#7FC3AC"
+        android:fillAlpha="0.80"
+        android:pathData="M 46.50,38.00 L 70.50,38.00 C 75.19,38.00 79.00,41.81 79.00,46.50 L 79.00,70.50 C 79.00,75.19 75.19,79.00 70.50,79.00 L 46.50,79.00 C 41.81,79.00 38.00,75.19 38.00,70.50 L 38.00,46.50 C 38.00,41.81 41.81,38.00 46.50,38.00 Z" />
+    <path
+        android:fillColor="#D8A75C"
+        android:pathData="M 59.00,34.20 C 61.10,34.20 62.80,35.90 62.80,38.00 C 62.80,40.10 61.10,41.80 59.00,41.80 C 56.90,41.80 55.20,40.10 55.20,38.00 C 55.20,35.90 56.90,34.20 59.00,34.20 Z" />
+    <path
+        android:fillColor="#1A3830"
+        android:pathData="M 65.50,55.90 C 70.80,55.90 75.10,60.20 75.10,65.50 C 75.10,70.80 70.80,75.10 65.50,75.10 C 60.20,75.10 55.90,70.80 55.90,65.50 C 55.90,60.20 60.20,55.90 65.50,55.90 Z" />
+    <path
+        android:pathData="M 65.50,59.70 L 65.50,65.50 L 61.10,68.20"
+        android:strokeColor="#FBFAF8"
+        android:strokeWidth="2.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+</vector>

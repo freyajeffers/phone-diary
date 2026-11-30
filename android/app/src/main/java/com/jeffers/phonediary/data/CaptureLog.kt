@@ -40,36 +40,35 @@ class CaptureLog(
         label: String,
         now: Long = System.currentTimeMillis(),
     ) {
-        val kept = all().filter { now - it.at <= MAX_AGE_MILLIS }.toMutableList()
-        kept.add(CaptureRecord(now, type, label.take(80)))
-        while (kept.size > MAX_ENTRIES) kept.removeAt(0)
-        // A receipt that fails to write must not fail the capture, but it must not fail
-        // silently either: the child's log is a promise, and an empty one that is really
-        // a broken file is worse than no log at all.
-        val encoded =
-            runCatching { Json.encodeToString(serializer, kept) }.getOrElse {
-                Log.w("PD_RECEIPT", "could not encode receipt: ${it.message}")
-                return
+        val result =
+            runCatching {
+                AtomicFileStore.withLock(file) {
+                    val kept = allLocked().filter { now - it.at <= MAX_AGE_MILLIS }.toMutableList()
+                    kept.add(CaptureRecord(now, type, label.take(80)))
+                    while (kept.size > MAX_ENTRIES) kept.removeAt(0)
+                    val encoded = Json.encodeToString(serializer, kept)
+                    AtomicFileStore.writeTextLocked(file, encoded)
+                    kept.size
+                }
             }
-        runCatching {
-            file.parentFile?.mkdirs()
-            file.writeText(encoded)
-        }.onSuccess { Log.i("PD_RECEIPT", "recorded $type (${kept.size} kept)") }
+        result
+            .onSuccess { Log.i("PD_RECEIPT", "recorded $type ($it kept)") }
             .onFailure { Log.w("PD_RECEIPT", "could not write receipt: ${it.message}", it) }
     }
 
     /** Newest first, which is the order the list is read in. */
     fun all(): List<CaptureRecord> =
         runCatching {
-            if (!file.exists()) {
-                emptyList()
-            } else {
-                Json.decodeFromString(serializer, file.readText()).sortedByDescending { it.at }
-            }
+            AtomicFileStore.withLock(file) { allLocked() }
         }.getOrElse {
             Log.w("PD_RECEIPT", "could not read receipt: ${it.message}")
             emptyList()
         }
+
+    private fun allLocked(): List<CaptureRecord> {
+        val encoded = AtomicFileStore.readTextLocked(file) ?: return emptyList()
+        return Json.decodeFromString(serializer, encoded).sortedByDescending { it.at }
+    }
 
     /** Counts for today, by plain-word category, largest first. */
     fun today(now: Long = System.currentTimeMillis()): Map<String, Int> {
@@ -84,7 +83,7 @@ class CaptureLog(
     }
 
     fun clear() {
-        runCatching { file.delete() }
+        runCatching { AtomicFileStore.delete(file) }
     }
 
     companion object {

@@ -66,6 +66,8 @@ import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.ui.LimitsSection
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
+import com.jeffers.phonediary.update.SelfUpdatePrompt
+import com.jeffers.phonediary.update.SelfUpdateScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -139,6 +141,8 @@ class MainActivity : ComponentActivity() {
             PhoneDiaryTheme {
                 Surface {
                     val context = applicationContext
+                    LaunchedEffect(Unit) { SelfUpdateScheduler.ensurePeriodic(context) }
+                    SelfUpdatePrompt(context)
                     // The screen follows what is stored, not what this launch happened to
                     // show. Before this, a paired phone rendered onboarding forever: the
                     // parent entered a code, the server created the device, and the app
@@ -1056,5 +1060,14 @@ private fun pairDevice(
         },
         // Not `error.message`: that is the server's word ("NOT_FOUND"), shown to a
         // parent holding a phone at the kitchen table.
-        onFailure = { error -> PairState.Failed(ErrorText.forPairing(error)) },
+        onFailure = { error ->
+            val detail =
+                if (error is com.jeffers.phonediary.data.ApiException) {
+                    "${error.error} (raw=${error.rawCode}): ${error.message}"
+                } else {
+                    error.message ?: error.javaClass.simpleName
+                }
+            android.util.Log.w("PD_PAIR", "pairing failed: $detail", error)
+            PairState.Failed(ErrorText.forPairing(error))
+        },
     )

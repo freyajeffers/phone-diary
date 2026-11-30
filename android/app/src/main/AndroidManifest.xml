@@ -7,6 +7,9 @@
          this grant it simply does not post; nothing else depends on it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Ordinary installs use PackageInstaller's visible confirmation flow. This does not
+         grant silent installation; USER_ACTION_REQUIRED remains mandatory off-owner. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- For the BOOT event only: it is what explains a diary's gap after a restart. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <!-- AppOps-gated: the user grants this in Settings, which is the consent
@@ -41,7 +44,9 @@
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:icon="@mipmap/ic_launcher"
         android:label="Phone Diary"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/PhoneDiaryTheme">
 
@@ -124,6 +129,12 @@
                 <data android:scheme="package" />
             </intent-filter>
         </receiver>
+
+        <!-- PackageInstaller reports the result through an explicit PendingIntent. It is not
+             exported: only the system can complete the PendingIntent created by our session. -->
+        <receiver
+            android:name=".update.SelfUpdateInstallReceiver"
+            android:exported="false" />
 
         <!-- BOOT_COMPLETED only. Screen and unlock are implicit broadcasts, and a
              manifest receiver does not get them while the app is in the background

@@ -360,7 +360,7 @@ class PhoneDiaryApi(
             val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
 
             if (status !in 200..299) {
-                throw errorFrom(status, text)
+                throw errorFrom(path, status, text)
             }
             return text
         } catch (e: ApiException) {
@@ -379,11 +379,14 @@ class PhoneDiaryApi(
      * would break the moment someone rewords it.
      */
     private fun errorFrom(
+        path: String,
         status: Int,
         raw: String,
     ): ApiException {
         val obj = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
-        val code = obj?.get("code")?.jsonPrimitive?.content
+        val code =
+            obj?.get("error_code")?.jsonPrimitive?.content
+                ?: obj?.get("code")?.jsonPrimitive?.content
         val message =
             obj?.get("message")?.jsonPrimitive?.content
                 ?: obj?.get("error_description")?.jsonPrimitive?.content
@@ -399,7 +402,12 @@ class PhoneDiaryApi(
                     404 -> ApiError.NOT_FOUND
                     409 -> ApiError.CONFLICT_STATE
                     413 -> ApiError.PAYLOAD_TOO_LARGE
-                    422 -> ApiError.POLICY_INVALID
+                    422 ->
+                        if (path.startsWith("/auth/")) {
+                            ApiError.UNAUTHENTICATED
+                        } else {
+                            ApiError.POLICY_INVALID
+                        }
                     429 -> ApiError.RATE_LIMITED
                     else -> ApiError.UNKNOWN
                 }

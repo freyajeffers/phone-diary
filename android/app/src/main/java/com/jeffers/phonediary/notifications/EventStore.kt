@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.notifications
 
 import android.content.Context
+import com.jeffers.phonediary.data.AtomicFileStore
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.SyncJson
@@ -24,22 +25,32 @@ import java.io.File
  * dropped rather than the newest, because a parent looking at the diary cares
  * more about what just happened.
  */
-class EventStore(
-    context: Context,
+class EventStore private constructor(
+    private val file: File,
+    private val appContext: Context?,
 ) {
-    private val appContext = context.applicationContext
-    private val file = File(context.noBackupFilesDir, "events.json")
+    constructor(context: Context) : this(
+        File(context.noBackupFilesDir, "events.json"),
+        context.applicationContext,
+    )
+
+    constructor(file: File) : this(file, null)
+
     private val serializer = ListSerializer(DeviceEvent.serializer())
 
     fun append(event: DeviceEvent) {
-        val existing = peekAll().toMutableList()
-        existing.add(event)
+        runCatching {
+            AtomicFileStore.withLock(file) {
+                val existing = peekAllLocked().toMutableList()
+                existing.add(event)
 
-        while (existing.size > SyncLimits.MAX_EVENTS) {
-            existing.removeAt(0)
+                while (existing.size > SyncLimits.MAX_EVENTS) {
+                    existing.removeAt(0)
+                }
+
+                writeLocked(existing)
+            }
         }
-
-        write(existing)
         recordReceipt(event)
     }
 
@@ -51,10 +62,11 @@ class EventStore(
      * hence the swallow.
      */
     private fun recordReceipt(event: DeviceEvent) {
+        val context = appContext ?: return
         runCatching {
             CaptureLog
-                .forContext(appContext)
-                .record(event.eventType, CaptureLog.labelFor(event, appContext))
+                .forContext(context)
+                .record(event.eventType, CaptureLog.labelFor(event, context))
         }
     }
 
@@ -71,25 +83,28 @@ class EventStore(
         notificationKey: String,
         event: DeviceEvent,
     ) {
-        val existing = peekAll().toMutableList()
-        val index = existing.indexOfFirst { it.notificationKey() == notificationKey }
+        val changed =
+            runCatching {
+                AtomicFileStore.withLock(file) {
+                    val existing = peekAllLocked().toMutableList()
+                    val index = existing.indexOfFirst { it.notificationKey() == notificationKey }
 
-        if (index >= 0) {
-            val previousHash = existing[index].contentHash()
-            val newHash = event.contentHash()
-            if (previousHash != null && previousHash == newHash) return // nothing changed
-            existing[index] = event
-            write(existing)
-            recordReceipt(event)
-            return
-        }
-
-        existing.add(event)
-        while (existing.size > SyncLimits.MAX_EVENTS) {
-            existing.removeAt(0)
-        }
-        write(existing)
-        recordReceipt(event)
+                    if (index >= 0) {
+                        val previousHash = existing[index].contentHash()
+                        val newHash = event.contentHash()
+                        if (previousHash != null && previousHash == newHash) return@withLock false
+                        existing[index] = event
+                    } else {
+                        existing.add(event)
+                        while (existing.size > SyncLimits.MAX_EVENTS) {
+                            existing.removeAt(0)
+                        }
+                    }
+                    writeLocked(existing)
+                    true
+                }
+            }.getOrDefault(false)
+        if (changed) recordReceipt(event)
     }
 
     fun peek(max: Int = SyncLimits.MAX_EVENTS): List<DeviceEvent> = peekAll().take(max)
@@ -100,15 +115,19 @@ class EventStore(
      * network blip.
      */
     fun removeFirst(count: Int) {
-        val existing = peekAll().toMutableList()
-        repeat(count.coerceAtMost(existing.size)) { existing.removeAt(0) }
-        write(existing)
+        runCatching {
+            AtomicFileStore.withLock(file) {
+                val existing = peekAllLocked().toMutableList()
+                repeat(count.coerceAtMost(existing.size)) { existing.removeAt(0) }
+                writeLocked(existing)
+            }
+        }
     }
 
     fun size(): Int = peekAll().size
 
     fun clear() {
-        file.delete()
+        AtomicFileStore.delete(file)
     }
 
     private fun DeviceEvent.payloadObject(): JsonObject? = payload as? JsonObject
@@ -127,17 +146,15 @@ class EventStore(
 
     private fun peekAll(): List<DeviceEvent> =
         runCatching {
-            if (!file.exists()) {
-                emptyList()
-            } else {
-                SyncJson.decodeFromString(serializer, file.readText())
-            }
+            AtomicFileStore.withLock(file) { peekAllLocked() }
         }.getOrDefault(emptyList())
 
-    private fun write(events: List<DeviceEvent>) {
-        runCatching {
-            file.parentFile?.mkdirs()
-            file.writeText(SyncJson.encodeToString(serializer, events))
-        }
+    private fun peekAllLocked(): List<DeviceEvent> {
+        val encoded = AtomicFileStore.readTextLocked(file) ?: return emptyList()
+        return SyncJson.decodeFromString(serializer, encoded)
+    }
+
+    private fun writeLocked(events: List<DeviceEvent>) {
+        AtomicFileStore.writeTextLocked(file, SyncJson.encodeToString(serializer, events))
     }
 }

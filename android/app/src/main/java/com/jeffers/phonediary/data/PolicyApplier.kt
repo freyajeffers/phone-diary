@@ -31,27 +31,34 @@ data class StoredPolicy(
 )
 
 class PolicyStore(
-    context: Context,
+    private val file: File,
 ) {
-    private val file = File(context.noBackupFilesDir, "policy.json")
+    constructor(context: Context) : this(File(context.noBackupFilesDir, "policy.json"))
+
     private val json = Json { ignoreUnknownKeys = true }
 
     fun load(): StoredPolicy? =
         runCatching {
-            if (!file.exists()) null else json.decodeFromString(StoredPolicy.serializer(), file.readText())
+            AtomicFileStore.withLock(file) {
+                AtomicFileStore.readTextLocked(file)?.let {
+                    json.decodeFromString(StoredPolicy.serializer(), it)
+                }
+            }
         }.getOrNull()
 
     fun save(policy: StoredPolicy) {
-        file.parentFile?.mkdirs()
-        file.writeText(json.encodeToString(StoredPolicy.serializer(), policy))
-        runCatching {
-            file.setReadable(false, false)
-            file.setReadable(true, true)
+        val encoded = json.encodeToString(StoredPolicy.serializer(), policy)
+        AtomicFileStore.withLock(file) {
+            AtomicFileStore.writeTextLocked(file, encoded)
+            runCatching {
+                file.setReadable(false, false)
+                file.setReadable(true, true)
+            }
         }
     }
 
     fun clear() {
-        file.delete()
+        AtomicFileStore.delete(file)
     }
 
     /**

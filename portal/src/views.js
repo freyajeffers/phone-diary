@@ -149,6 +149,15 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
 <meta name="referrer" content="same-origin">
 <title>${escapeHtml(title)} · Phone Diary</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="icon" href="/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#fbfaf8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#16171a" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="Phone Diary">
 <meta name="description" content="Phone Diary: see what is recorded on the child’s phone, and set limits.">
 <link rel="stylesheet" href="/assets/portal.css">
 </head>

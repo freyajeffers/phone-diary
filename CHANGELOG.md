@@ -12,6 +12,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.2] — 2026-11-30
+
+### Added
+
+- **Signed F-Droid self-updates.** Owner devices check the public F-Droid v2 index, verify package identity, version, size, SHA-256, and release signing certificate, then use Android's user-consent installation path when silent installation is unavailable.
+- **Branded Phone Diary assets.** Android launcher/status icons and portal favicon, PWA manifest, touch icons, and maskable icons now share the Phone Diary identity.
+- **Small Android JSON stores now survive concurrent writers.** Event, capture-receipt, and applied-policy files serialize read-modify-write operations behind one process-local lock and replace JSON through a flushed sibling file, preventing torn documents and lost updates.
+
+### Fixed
+
+- **Pairing no longer labels an auth-provider failure as a bad policy.** GoTrue 422 responses now map to an authentication error while preserving their provider error code for diagnostics; PostgREST policy 422 responses keep their existing mapping, and pairing failures are logged under `PD_PAIR` without exposing them in the parent-facing sentence.
+
 ## [0.5.1] — 2026-11-30
 
 ### Added
