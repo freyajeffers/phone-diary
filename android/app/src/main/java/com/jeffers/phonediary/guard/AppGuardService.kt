@@ -2,6 +2,8 @@ package com.jeffers.phonediary.guard
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -46,7 +48,7 @@ class AppGuardService : AccessibilityService() {
     private lateinit var pauses: PauseStore
 
     private var currentPackage: String? = null
-    private var enteredAtMillis: Long = 0
+    private var currentWindow: UsageWindow? = null
     private var lastBlockAtMillis: Long = 0
     private var lastSeedAtMillis: Long = 0
 
@@ -71,9 +73,43 @@ class AppGuardService : AccessibilityService() {
 
     private val screenReceiver =
         com.jeffers.phonediary.apps
-            .ScreenStateReceiver()
+            .ScreenStateReceiver { action ->
+                if (action == Intent.ACTION_SCREEN_OFF) {
+                    // The foreground app stops being used the moment the screen
+                    // goes dark. Without this, leaving it open on a table would
+                    // keep consuming budget until the next window event.
+                    endCurrent()
+                    scheduleBudgetTick()
+                }
+            }
 
     private var screenReceiverRegistered = false
+
+    /**
+     * A child staying in one app never produces another window event, so an
+     * event-only guard cannot stop at the budget: it stops whenever the app
+     * next changes window, which may be never. This tick flushes the interval
+     * and re-checks the limit while the same app is still on screen.
+     */
+    private val tickHandler = Handler(Looper.getMainLooper())
+    private val budgetTick =
+        object : Runnable {
+            override fun run() {
+                var nextDelayMillis = BudgetTick.MAX_DELAY_MILLIS
+                try {
+                    currentPackage?.let { pkg ->
+                        // Accrue the interval, but do not emit an "app ended"
+                        // event every minute: that would flood the diary with
+                        // rows for an app that never left the screen.
+                        flushCurrent(emitEvent = false)
+                        enforce(pkg, allowWhileShowing = true)
+                        nextDelayMillis = nextBudgetTickDelay(pkg)
+                    }
+                } finally {
+                    scheduleBudgetTick(nextDelayMillis)
+                }
+            }
+        }
 
     /**
      * Whether a home app could be identified at all. If it could not, `scope: all`
@@ -91,6 +127,7 @@ class AppGuardService : AccessibilityService() {
         pauses = PauseStore(applicationContext)
         exemptPackages = resolveExemptPackages()
         registerScreenReceiver()
+        scheduleBudgetTick()
         Log.i(
             TAG,
             "guard connected; managed=${policy.rules().keys} homeResolved=$homeResolved exempt=$exemptPackages",
@@ -104,8 +141,8 @@ class AppGuardService : AccessibilityService() {
 
         // Our own screens are not usage; they also end the previous app's turn.
         if (pkg == applicationContext.packageName) {
-            flushCurrent()
-            currentPackage = null
+            endCurrent()
+            scheduleBudgetTick()
             return
         }
         if (pkg == SYSTEM_UI) return
@@ -113,15 +150,17 @@ class AppGuardService : AccessibilityService() {
         if (pkg == currentPackage) {
             // Same app, new window: it may have raced back on top of the block.
             enforce(pkg, allowWhileShowing = true)
+            scheduleBudgetTick(nextBudgetTickDelay(pkg))
             return
         }
 
-        flushCurrent()
+        endCurrent()
         currentPackage = pkg
-        enteredAtMillis = SystemClock.elapsedRealtime()
+        currentWindow = UsageWindow(pkg, SystemClock.elapsedRealtime())
         recordForeground(pkg)
         captureScreenText(pkg, event)
         enforce(pkg, allowWhileShowing = false)
+        scheduleBudgetTick(nextBudgetTickDelay(pkg))
     }
 
     /**
@@ -384,14 +423,33 @@ class AppGuardService : AccessibilityService() {
         return packages.filter { it.isNotBlank() }.toSet()
     }
 
-    private fun flushCurrent() {
+    private fun nextBudgetTickDelay(pkg: String): Long {
+        val limit = policy.rules()[pkg] ?: return BudgetTick.MAX_DELAY_MILLIS
+        val budget =
+            Allowance.effectiveBudgetSeconds(
+                limitSeconds = limit,
+                bonusMinutes = bonuses.bonusToday(pkg),
+                floorSeconds = bonuses.floorToday(pkg),
+            )
+        return BudgetTick.delayMillis(budget - ledger.secondsToday(pkg))
+    }
+
+    private fun scheduleBudgetTick(delayMillis: Long = BudgetTick.MAX_DELAY_MILLIS) {
+        tickHandler.removeCallbacks(budgetTick)
+        tickHandler.postDelayed(budgetTick, delayMillis)
+    }
+
+    private fun flushCurrent(emitEvent: Boolean = true) {
         val pkg = currentPackage ?: return
-        val elapsed = ((SystemClock.elapsedRealtime() - enteredAtMillis) / 1000).toInt()
-        ledger.addSeconds(pkg, elapsed)
+        val window = currentWindow ?: return
+        val nowElapsed = SystemClock.elapsedRealtime()
+        val accruedSeconds = window.accrueWholeSeconds(nowElapsed)
+        ledger.addSeconds(pkg, accruedSeconds)
 
         // Two seconds is the floor: shorter than that is a window transition, not
         // a session, and a parent reading "3 seconds" learns nothing.
-        if (elapsed >= 2 && "usage" in policy.requiredCategories()) {
+        val totalSeconds = window.totalWholeSeconds(nowElapsed)
+        if (emitEvent && totalSeconds >= 2 && "usage" in policy.requiredCategories()) {
             runCatching {
                 val now = System.currentTimeMillis()
                 val stamp =
@@ -411,14 +469,20 @@ class AppGuardService : AccessibilityService() {
                             buildJsonObject {
                                 put("package_name", pkg)
                                 put("label", labelFor(pkg))
-                                put("duration_seconds", elapsed)
+                                put("duration_seconds", totalSeconds)
                             },
                     ),
                 )
             }
         }
-        currentPackage = pkg
-        enteredAtMillis = SystemClock.elapsedRealtime()
+    }
+
+    private fun endCurrent() {
+        if (currentPackage != null && currentWindow != null) {
+            flushCurrent()
+        }
+        currentPackage = null
+        currentWindow = null
     }
 
     private fun enforce(
@@ -543,6 +607,8 @@ class AppGuardService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
+        if (this::policy.isInitialized) endCurrent()
+        tickHandler.removeCallbacks(budgetTick)
         runCatching { unregisterReceiver(screenReceiver) }
         super.onDestroy()
     }
@@ -576,6 +642,7 @@ class AppGuardService : AccessibilityService() {
 
         /** Brief enough to win a launch race, long enough not to spin. */
         private const val LIMIT_EVENT_INTERVAL_MILLIS = 60_000L
+
         private const val RELAUNCH_GUARD_MILLIS = 1_200L
 
         /** One screen capture per package per twenty seconds. */

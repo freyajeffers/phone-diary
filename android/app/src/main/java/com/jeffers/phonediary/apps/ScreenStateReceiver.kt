@@ -24,7 +24,9 @@ import java.util.UUID
  * Only the transitions, and only when the policy requires the `screen` category —
  * nothing is generated for data the policy does not ask for.
  */
-class ScreenStateReceiver : BroadcastReceiver() {
+class ScreenStateReceiver(
+    private val onAction: (action: String) -> Unit = {},
+) : BroadcastReceiver() {
     override fun onReceive(
         context: Context,
         intent: Intent,
@@ -40,6 +42,11 @@ class ScreenStateReceiver : BroadcastReceiver() {
                 Intent.ACTION_BOOT_COMPLETED -> "BOOT"
                 else -> return
             }
+
+        // Runs before the collection gate: ending a foreground interval is not
+        // collecting anything, and skipping it when the policy has no `screen`
+        // category would keep counting time while the screen is off.
+        onAction(intent.action ?: "")
 
         // Boot is device lifecycle rather than screen state; it is useful whenever
         // *anything* is being collected, because it explains every gap that starts
