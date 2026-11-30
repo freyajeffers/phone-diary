@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.guard
 
 import android.content.Context
+import android.os.SystemClock
 import java.time.LocalDate
 import java.time.ZoneId
 
@@ -18,12 +19,37 @@ class UsageLedger(
 ) {
     private val prefs = context.getSharedPreferences("usage_ledger", Context.MODE_PRIVATE)
 
-    private fun today(zone: ZoneId = ZoneId.systemDefault()): String = LocalDate.now(zone).toString()
+    private fun currentDay(zone: ZoneId = ZoneId.systemDefault()): String {
+        val reported = LocalDate.now(zone).toString()
+        val storedDate = prefs.getString(KEY_DAY, null)
+        val storedElapsed = prefs.getLong(KEY_DAY_ELAPSED, -1L)
+        val stored =
+            if (storedDate == null || storedElapsed < 0L) {
+                null
+            } else {
+                UsageDay.Stored(storedDate, storedElapsed)
+            }
+        val elapsed = SystemClock.elapsedRealtime()
+        val day = UsageDay.resolve(reported, stored, elapsed)
+        if (day != storedDate || storedElapsed < 0L) {
+            prefs
+                .edit()
+                .putString(KEY_DAY, day)
+                .putLong(KEY_DAY_ELAPSED, elapsed)
+                .apply()
+        }
+        return day
+    }
 
     private fun key(
         date: String,
         packageName: String,
     ) = "$date|$packageName"
+
+    companion object {
+        private const val KEY_DAY = "day"
+        private const val KEY_DAY_ELAPSED = "day_elapsed"
+    }
 
     fun addSeconds(
         packageName: String,
@@ -31,7 +57,7 @@ class UsageLedger(
         zone: ZoneId = ZoneId.systemDefault(),
     ) {
         if (seconds <= 0) return
-        val date = today(zone)
+        val date = currentDay(zone)
         val k = key(date, packageName)
         prefs.edit().putInt(k, secondsToday(packageName, zone) + seconds).apply()
         pruneOlderThan(date)
@@ -40,7 +66,7 @@ class UsageLedger(
     fun secondsToday(
         packageName: String,
         zone: ZoneId = ZoneId.systemDefault(),
-    ): Int = prefs.getInt(key(today(zone), packageName), 0)
+    ): Int = prefs.getInt(key(currentDay(zone), packageName), 0)
 
     /**
      * Raises the recorded value to [seconds] if it is currently lower.
@@ -56,14 +82,15 @@ class UsageLedger(
         zone: ZoneId = ZoneId.systemDefault(),
     ) {
         if (seconds <= 0 || seconds <= secondsToday(packageName, zone)) return
-        val date = today(zone)
+        val date = currentDay(zone)
         prefs.edit().putInt(key(date, packageName), seconds).apply()
         pruneOlderThan(date)
     }
 
     /** Yesterday's keys are useless and would grow without bound. */
     private fun pruneOlderThan(date: String) {
-        val stale = prefs.all.keys.filter { it.substringBefore('|') != date }
+        val keep = setOf(KEY_DAY, KEY_DAY_ELAPSED)
+        val stale = prefs.all.keys.filter { it !in keep && it.substringBefore('|') != date }
         if (stale.isEmpty()) return
         val editor = prefs.edit()
         stale.forEach { editor.remove(it) }
