@@ -31,6 +31,7 @@ import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.sync.SyncWorker
+import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -130,7 +131,7 @@ class BlockActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme {
+            PhoneDiaryTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     BlockScreen(
                         appLabel = labelFor(blockedPackage),

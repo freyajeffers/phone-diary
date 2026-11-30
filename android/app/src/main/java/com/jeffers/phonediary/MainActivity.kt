@@ -65,6 +65,7 @@ import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.ui.LimitsSection
+import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -135,7 +136,7 @@ class MainActivity : ComponentActivity() {
         // scheduler accepts work and never dispatches it, this is the only path that
         // runs at all. Throttled, so flipping between apps does not hammer the server.
         setContent {
-            MaterialTheme {
+            PhoneDiaryTheme {
                 Surface {
                     val context = applicationContext
                     // The screen follows what is stored, not what this launch happened to

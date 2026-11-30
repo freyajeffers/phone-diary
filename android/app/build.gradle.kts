@@ -22,8 +22,8 @@ android {
         // the 2.1e9 ceiling around the year 2100. A smaller scheme now would go
         // backwards against published builds, which F-Droid treats as no update at all.
         //noinspection HighAppVersionCode
-        versionCode = 2026113001
-        versionName = "0.5.0"
+        versionCode = 2026113002
+        versionName = "0.5.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Supplied at build time, never committed:

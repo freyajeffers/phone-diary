@@ -12,6 +12,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.1] — 2026-11-30
+
+### Added
+
+- **The phone respects the device's appearance.** Onboarding, paired-phone, and block screens now default to the system light or dark color scheme, so the child-facing UI follows Android's appearance setting without a separate app toggle.
+- **Android 12+ QR provisioning now has the required DPC callbacks.** The app declares and handles `GET_PROVISIONING_MODE` and `ADMIN_POLICY_COMPLIANCE`, selecting fully managed-device provisioning when available and returning successful policy compliance.
+
 ### Fixed
 
 - **A same-app foreground session could outrun its budget.** The accessibility guard now re-checks the active package at most every 60 seconds, wakes sooner when only a few whole seconds remain, accrues monotonic time without discarding sub-second remainders, closes usage immediately when the screen turns off, and records the complete foreground interval when it ends. This keeps the exact budget boundary enforceable without flooding the diary with synthetic end events.
