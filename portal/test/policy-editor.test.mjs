@@ -2,7 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { advancedPolicyPage, devicePage, policyPage } from "../src/views.js";
-import { editorRequiredCategories, policyEditorDefaults, policyFromEditorFields } from "../src/lib/policy-editor.js";
+import {
+  editorRequiredCategories,
+  managedDevicePolicyDefaults,
+  managedDevicePolicyFromEditorFields,
+  policyEditorDefaults,
+  policyFromEditorFields,
+} from "../src/lib/policy-editor.js";
 
 const family = { id: "f1", name: "Household" };
 const device = {
@@ -55,6 +61,84 @@ test("submitted editor fields round-trip exact collection category names", () =>
   assert.equal(body.rules.capture.location_seconds, 720);
   assert.deepEqual(body.rules.capture.location_providers, ["gps"]);
   assert.deepEqual(body.rules.apps, [{ package: "com.example", daily_budget_seconds: 60 }]);
+});
+
+test("managed-device defaults keep the policy block additive", () => {
+  const body = {
+    rules: { apps: [{ package: "com.example", daily_budget_seconds: 60 }] },
+    device_owner: {
+      hardening_profile: "strict",
+      hidden_system_apps: ["ignored-by-unknown-shape"],
+      system_apps: { restore: false, hidden: ["com.example.bloat"] },
+      focus_lock_task: { enabled: true, packages: ["com.example.study"] },
+      always_on_vpn: { package: "com.example.vpn", lockdown: true, allowlist: ["com.example.sync"] },
+      frp_account_ids: ["parent@example.test"],
+    },
+  };
+  const defaults = managedDevicePolicyDefaults(body);
+  assert.equal(defaults.enabled, true);
+  assert.equal(defaults.hardening_profile, "strict");
+  assert.deepEqual(defaults.hidden_system_apps, ["com.example.bloat"]);
+  assert.deepEqual(defaults.focus_packages, ["com.example.study"]);
+
+  const form = new URLSearchParams();
+  form.set("managed_device_owner", "on");
+  form.set("device_owner_hardening_profile", "standard");
+  form.set("device_owner_enforcement_mode", "suspend");
+  form.set("device_owner_private_dns_host", "family.example.test");
+  form.set("device_owner_vpn_package", "com.example.vpn");
+  form.set("device_owner_hidden_system_apps", "com.example.bloat\ncom.example.store");
+  form.set("device_owner_focus_packages", "com.example.study\ncom.android.dialer");
+  form.set("device_owner_vpn_allowlist", "com.example.sync");
+  form.set("device_owner_frp_accounts", "parent@example.test\nparent@example.test");
+  form.set("device_owner_auto_update", "on");
+  form.set("device_owner_restore_system_apps", "on");
+  form.set("device_owner_focus_enabled", "on");
+  form.set("device_owner_lock_debugging", "on");
+  form.set("device_owner_lock_factory_reset", "on");
+  form.set("device_owner_vpn_lockdown", "on");
+
+  const updated = managedDevicePolicyFromEditorFields(body, form);
+  assert.deepEqual(updated.device_owner, {
+    auto_update: true,
+    hardening_profile: "standard",
+    lock_debugging: true,
+    lock_factory_reset: true,
+    enforcement_mode: "suspend",
+    system_apps: { restore: true, hidden: ["com.example.bloat", "com.example.store"] },
+    focus_lock_task: { enabled: true, packages: ["com.example.study", "com.android.dialer"] },
+    private_dns_host: "family.example.test",
+    always_on_vpn: { package: "com.example.vpn", lockdown: true, allowlist: ["com.example.sync"] },
+    frp_account_ids: ["parent@example.test"],
+  });
+  assert.deepEqual(updated.rules.apps, body.rules.apps);
+});
+
+test("unchecked managed-device controls remove only the managed block", () => {
+  const body = { rules: { apps: [{ package: "com.example", daily_budget_seconds: 60 }] }, device_owner: { hardening_profile: "strict" } };
+  const form = new URLSearchParams();
+  form.set("managed_device_owner", "");
+  const updated = managedDevicePolicyFromEditorFields(body, form);
+  assert.equal("device_owner" in updated, false);
+  assert.deepEqual(updated.rules.apps, body.rules.apps);
+});
+
+test("managed-device controls are visible without exposing the JSON field vocabulary in checkbox values", () => {
+  const html = advancedPolicyPage({
+    device,
+    policy: { current_revision: 1 },
+    revision: revision({ device_owner: { hardening_profile: "strict", focus_lock_task: { enabled: true } } }),
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+  });
+  assert.match(html, /Managed device controls/);
+  assert.match(html, /Strict/);
+  assert.match(html, /Private DNS/);
+  assert.match(html, /Always-on VPN/);
+  assert.match(html, /Factory-reset protection/);
+  assert.match(html, /name="managed_device_owner"/);
+  assert.doesNotMatch(html, /name="device_owner_hardening_profile" value="device_owner/);
 });
 
 test("device warnings name screen text and precise location separately", () => {

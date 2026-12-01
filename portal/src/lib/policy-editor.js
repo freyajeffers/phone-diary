@@ -44,6 +44,107 @@ const DEFAULT_CAPTURE = Object.freeze({
   location_providers: ["gps", "network"],
 });
 
+const DEFAULT_MANAGED_DEVICE = Object.freeze({
+  enabled: false,
+  auto_update: true,
+  hardening_profile: "standard",
+  lock_debugging: false,
+  lock_factory_reset: false,
+  enforcement_mode: "overlay",
+  restore_system_apps: true,
+  hidden_system_apps: [],
+  focus_enabled: false,
+  focus_packages: [],
+  private_dns_host: "",
+  vpn_package: "",
+  vpn_lockdown: false,
+  vpn_allowlist: [],
+  frp_account_ids: [],
+});
+
+function lines(value) {
+  return String(value ?? "")
+    .split(/[\n,]/)
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .filter((item, index, all) => all.indexOf(item) === index);
+}
+
+/** @param {any} body */
+export function managedDevicePolicyDefaults(body = {}) {
+  const owner = body?.device_owner && typeof body.device_owner === "object" && !Array.isArray(body.device_owner)
+    ? body.device_owner
+    : body?.rules?.device_owner && typeof body.rules.device_owner === "object" && !Array.isArray(body.rules.device_owner)
+      ? body.rules.device_owner
+      : null;
+  const systemApps = owner?.system_apps && typeof owner.system_apps === "object" ? owner.system_apps : {};
+  const focus = owner?.focus_lock_task && typeof owner.focus_lock_task === "object" ? owner.focus_lock_task : {};
+  const vpn = owner?.always_on_vpn && typeof owner.always_on_vpn === "object" ? owner.always_on_vpn : {};
+  return {
+    ...DEFAULT_MANAGED_DEVICE,
+    enabled: Boolean(owner),
+    auto_update: owner?.auto_update !== false,
+    hardening_profile: ["dev", "standard", "strict"].includes(owner?.hardening_profile)
+      ? owner.hardening_profile
+      : DEFAULT_MANAGED_DEVICE.hardening_profile,
+    lock_debugging: owner?.lock_debugging === true,
+    lock_factory_reset: owner?.lock_factory_reset === true,
+    enforcement_mode: owner?.enforcement_mode === "suspend" ? "suspend" : "overlay",
+    restore_system_apps: systemApps.restore !== false,
+    hidden_system_apps: Array.isArray(systemApps.hidden) ? [...systemApps.hidden] : [],
+    focus_enabled: owner?.focus_lock_task === true || focus.enabled === true,
+    focus_packages: Array.isArray(focus.packages) ? [...focus.packages] : [],
+    private_dns_host: typeof owner?.private_dns_host === "string" ? owner.private_dns_host : "",
+    vpn_package: typeof vpn.package === "string" ? vpn.package : "",
+    vpn_lockdown: vpn.lockdown === true,
+    vpn_allowlist: Array.isArray(vpn.allowlist) ? [...vpn.allowlist] : [],
+    frp_account_ids: Array.isArray(owner?.frp_account_ids) ? [...owner.frp_account_ids] : [],
+  };
+}
+
+/**
+ * Convert the managed-device part of the advanced form into the canonical root-level policy
+ * block. The hidden marker makes old combined-editor POSTs leave this new block untouched.
+ * @param {any} body
+ * @param {URLSearchParams|FormData} form
+ */
+export function managedDevicePolicyFromEditorFields(body = {}, form) {
+  if (!form.has("managed_device_owner")) return { ...body };
+  const next = { ...body };
+  if (!form.get("managed_device_owner")) {
+    delete next.device_owner;
+    return next;
+  }
+  const get = (name) => String(form.get(name) ?? "").trim();
+  const managed = {
+    auto_update: form.has("device_owner_auto_update"),
+    hardening_profile: ["dev", "standard", "strict"].includes(get("device_owner_hardening_profile"))
+      ? get("device_owner_hardening_profile")
+      : "standard",
+    lock_debugging: form.has("device_owner_lock_debugging"),
+    lock_factory_reset: form.has("device_owner_lock_factory_reset"),
+    enforcement_mode: get("device_owner_enforcement_mode") === "suspend" ? "suspend" : "overlay",
+    system_apps: {
+      restore: form.has("device_owner_restore_system_apps"),
+      hidden: lines(form.get("device_owner_hidden_system_apps")),
+    },
+    focus_lock_task: {
+      enabled: form.has("device_owner_focus_enabled"),
+      packages: lines(form.get("device_owner_focus_packages")),
+    },
+    private_dns_host: get("device_owner_private_dns_host") || null,
+    always_on_vpn: {
+      package: get("device_owner_vpn_package"),
+      lockdown: form.has("device_owner_vpn_lockdown"),
+      allowlist: lines(form.get("device_owner_vpn_allowlist")),
+    },
+    frp_account_ids: lines(form.get("device_owner_frp_accounts")),
+  };
+  if (!managed.always_on_vpn.package) delete managed.always_on_vpn;
+  next.device_owner = managed;
+  return next;
+}
+
 /** @param {any} body */
 export function policyEditorDefaults(body = {}) {
   const capture = body?.rules?.capture ?? {};

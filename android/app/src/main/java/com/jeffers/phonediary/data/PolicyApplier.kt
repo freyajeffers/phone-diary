@@ -182,6 +182,7 @@ object PolicyApplier {
     fun apply(
         api: PhoneDiaryApi,
         store: PolicyStore,
+        context: Context? = null,
     ): Outcome {
         val fetched = api.fetchPolicy()
         val revision = fetched["revision"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
@@ -235,6 +236,13 @@ object PolicyApplier {
                         appliedAtEpochMillis = System.currentTimeMillis(),
                     ),
                 )
+                context?.let { deviceContext ->
+                    com.jeffers.phonediary.admin.DeviceOwnerGuard.harden(
+                        deviceContext,
+                        ManagedDevicePolicy.fromBody(canonical),
+                        store.requiredCategories(),
+                    )
+                }
                 api.ackPolicy(revision, "applied", null)
                 Outcome.Applied(revision)
             }

@@ -35,6 +35,11 @@ internal object SelfUpdatePackageInstaller {
         requireSecurity(archive.longVersionCode == release.versionCode.toLong(), "downloaded APK versionCode differs")
         requireSecurity(archive.versionName == release.versionName, "downloaded APK versionName differs")
 
+        requireSecurity(
+            FdroidIndexVerifier.verifySigner(archive.packageName, signingCertificateDigests(archive)),
+            "downloaded APK signing certificate is not pinned to the repository release key",
+        )
+
         val installed = packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
         requireSecurity(
             archive.longVersionCode > installed.longVersionCode,
@@ -96,10 +101,10 @@ internal object SelfUpdatePackageInstaller {
         apk: File,
     ): PendingIntent {
         val intent =
-            Intent(context, SelfUpdateInstallReceiver::class.java)
+            Intent(context, InstallResultReceiver::class.java)
                 .putExtra(INSTALL_APK_PATH, apk.path)
                 .putExtra(INSTALL_VERSION_CODE, release.versionCode)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
         return PendingIntent.getBroadcast(context, release.versionCode, intent, flags)
     }
 

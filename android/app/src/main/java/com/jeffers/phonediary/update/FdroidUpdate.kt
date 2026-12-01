@@ -68,8 +68,7 @@ object FdroidUpdateIndex {
                     manifest["versionName"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() },
                 )
             val codeIsNewer = versionCode > currentVersionCode
-            val nameIsNewer = compareVersionNames(versionName, currentVersionName) > 0
-            require(codeIsNewer || nameIsNewer)
+            require(codeIsNewer)
 
             FdroidRelease(
                 versionCode = versionCode.toInt(),
@@ -189,6 +188,10 @@ object FdroidUpdateIndex {
 
 /** SHA-256 and byte-count checks performed before an APK reaches PackageInstaller. */
 object FdroidUpdateVerifier {
+    private val sha256Pattern = Regex("[0-9a-fA-F]{64}")
+
+    fun matchesShape(expectedSha256: String): Boolean = sha256Pattern.matches(expectedSha256)
+
     fun matches(
         file: File,
         expectedSha256: String,

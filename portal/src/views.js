@@ -5,7 +5,10 @@
 import { absoluteTime, duration, escapeHtml, relativeTime, timeUntil } from "./lib/format.js";
 import { prettifyPackage } from "./lib/usage.js";
 import { passkeyConfig } from "./auth.js";
-import { POLICY_COLLECTION_FORM_TOKENS } from "./lib/policy-editor.js";
+import {
+  managedDevicePolicyDefaults,
+  POLICY_COLLECTION_FORM_TOKENS,
+} from "./lib/policy-editor.js";
 
 /**
  * JSON for a <script type="application/json"> block.
@@ -1833,6 +1836,72 @@ ${appSearch}
 Emergency calls are always allowed, whatever you set.</p>`;
 }
 
+function deviceOwnerFieldsHtml(body, device) {
+  const managed = managedDevicePolicyDefaults(body);
+  const checked = (value) => value ? "checked" : "";
+  const text = (values) => escapeHtml(values.join("\\n"));
+  const owner = String(device?.info?.device_owner ?? "") === "true";
+  return `<fieldset class="stack">
+    <legend>Managed device controls</legend>
+    <p class="meta">These settings apply only when this phone is a fully managed Device Owner.
+    A regular installation remains unchanged. The child-facing status screen names every active
+    restriction, suspended or hidden package, DNS host, VPN lockdown state, and FRP account count.</p>
+    ${owner
+      ? `<div class="notice ok" role="status">This phone reports itself as fully managed.</div>`
+      : `<div class="notice warn" role="status">This phone is not fully managed yet. Saving these settings records them safely,
+         but Android will not apply Device Owner controls until the lifecycle gate and provisioning steps are complete.</div>`}
+    <label class="check">
+      <input type="checkbox" name="managed_device_owner" value="on" ${checked(managed.enabled)}>
+      <span>Use managed-device controls for this phone</span>
+    </label>
+    <p class="meta">Leave this unchecked to remove the managed-device block without changing limits or collection.</p>
+
+    <label class="block" for="device_owner_hardening_profile"><span class="meta">Hardening profile</span>
+      <select id="device_owner_hardening_profile" name="device_owner_hardening_profile">
+        <option value="dev" ${managed.hardening_profile === "dev" ? "selected" : ""}>Development — no restrictive defaults</option>
+        <option value="standard" ${managed.hardening_profile === "standard" ? "selected" : ""}>Standard — protect the guard and updater</option>
+        <option value="strict" ${managed.hardening_profile === "strict" ? "selected" : ""}>Strict — add the selected OS controls below</option>
+      </select>
+    </label>
+    <label class="check"><input type="checkbox" name="device_owner_auto_update" value="on" ${checked(managed.auto_update)}><span>Allow signed F-Droid self-updates</span></label>
+    <label class="check"><input type="checkbox" name="device_owner_lock_debugging" value="on" ${checked(managed.lock_debugging)}><span>Block debugging features</span></label>
+    <label class="check"><input type="checkbox" name="device_owner_lock_factory_reset" value="on" ${checked(managed.lock_factory_reset)}><span>Block factory reset from the child-facing settings</span></label>
+    <label class="block" for="device_owner_enforcement_mode"><span class="meta">App enforcement mode</span>
+      <select id="device_owner_enforcement_mode" name="device_owner_enforcement_mode">
+        <option value="overlay" ${managed.enforcement_mode === "overlay" ? "selected" : ""}>Visible Phone Diary block screen</option>
+        <option value="suspend" ${managed.enforcement_mode === "suspend" ? "selected" : ""}>Android package suspension</option>
+      </select>
+    </label>
+
+    <h3>System apps and Focus Mode</h3>
+    <label class="check"><input type="checkbox" name="device_owner_restore_system_apps" value="on" ${checked(managed.restore_system_apps)}><span>Restore system apps during managed-policy application and offboarding</span></label>
+    <label class="block" for="device_owner_hidden_system_apps"><span class="meta">Packages to hide or suspend, one per line</span>
+      <textarea id="device_owner_hidden_system_apps" name="device_owner_hidden_system_apps" rows="3" placeholder="com.example.package">${text(managed.hidden_system_apps)}</textarea>
+    </label>
+    <label class="check"><input type="checkbox" name="device_owner_focus_enabled" value="on" ${checked(managed.focus_enabled)}><span>Enable Focus Mode lock task</span></label>
+    <label class="block" for="device_owner_focus_packages"><span class="meta">Focus Mode allowlist packages, one per line (dialer remains available)</span>
+      <textarea id="device_owner_focus_packages" name="device_owner_focus_packages" rows="3" placeholder="com.example.study">${text(managed.focus_packages)}</textarea>
+    </label>
+
+    <h3>Network and recovery</h3>
+    <label class="block" for="device_owner_private_dns_host"><span class="meta">Private DNS hostname only (blank returns to automatic)</span>
+      <input id="device_owner_private_dns_host" name="device_owner_private_dns_host" type="text" inputmode="url" value="${escapeHtml(managed.private_dns_host)}" placeholder="dns.example.test" autocomplete="off">
+    </label>
+    <label class="block" for="device_owner_vpn_package"><span class="meta">Always-on VPN package (blank clears it)</span>
+      <input id="device_owner_vpn_package" name="device_owner_vpn_package" type="text" value="${escapeHtml(managed.vpn_package)}" placeholder="com.example.vpn" autocomplete="off">
+    </label>
+    <label class="check"><input type="checkbox" name="device_owner_vpn_lockdown" value="on" ${checked(managed.vpn_lockdown)}><span>VPN lockdown — block network traffic outside the VPN</span></label>
+    <label class="block" for="device_owner_vpn_allowlist"><span class="meta">VPN lockdown allowlist packages, one per line</span>
+      <textarea id="device_owner_vpn_allowlist" name="device_owner_vpn_allowlist" rows="3" placeholder="com.jeffers.phonediary">${text(managed.vpn_allowlist)}</textarea>
+    </label>
+    <label class="block" for="device_owner_frp_accounts"><span class="meta">Factory-reset protection parent accounts, one per line</span>
+      <textarea id="device_owner_frp_accounts" name="device_owner_frp_accounts" rows="2" placeholder="parent@example.test">${text(managed.frp_account_ids)}</textarea>
+    </label>
+    <p class="meta">Android validates package names, DNS hostnames, account addresses, signer continuity,
+    and Device Owner status before applying these settings. Offboarding restores controls before ownership is removed.</p>
+  </fieldset>`;
+}
+
 /**
  * Everything that tunes collection rather than limits. A parent should not arrive here
  * by accident; an engineer should not have to scroll past limits to reach it.
@@ -1883,6 +1952,8 @@ page and are not changed here.</p>
     Both require the child's consent and the matching Android permission.</p>
     ${locationFieldsHtml(body)}
   </fieldset>
+
+  ${deviceOwnerFieldsHtml(body, device)}
 
   <details>
     <summary class="meta">Edit the policy document directly</summary>

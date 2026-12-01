@@ -15,7 +15,7 @@ internal object SelfUpdateRepository {
     const val INDEX_URL = "https://fdroid.freyajeffers.rocks/repo/index-v2.json"
     private const val APK_BASE_URL = "https://fdroid.freyajeffers.rocks/repo/"
     private const val INDEX_MAX_BYTES = 10L * 1024 * 1024
-    private const val APK_MAX_BYTES = 200L * 1024 * 1024
+    private const val APK_MAX_BYTES = FdroidIndexVerifier.MAX_APK_BYTES
     private const val NETWORK_TIMEOUT_MS = 20_000
 
     fun fetchIndex(): String = fetchText(INDEX_URL)

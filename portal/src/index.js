@@ -73,7 +73,10 @@ import { todayInLocalZone } from "./lib/format.js";
 import { magicLinkFailure } from "./lib/magic-link.js";
 import { mailLooksBroken, recordMailFailure, recordMailSuccess } from "./lib/mailHealth.js";
 import { topApps } from "./lib/usage.js";
-import { editorRequiredCategories } from "./lib/policy-editor.js";
+import {
+  editorRequiredCategories,
+  managedDevicePolicyFromEditorFields,
+} from "./lib/policy-editor.js";
 import {
   CSS,
   devicePage,
@@ -1836,6 +1839,7 @@ app.get("/f/:familyId/devices/:deviceId/policy/advanced", async (c) => {
       familyId: family.id,
       body: advancedPolicyPage({
         device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), ack,
+        error: c.req.query("error") === "invalid" ? "The server rejected that managed-device policy. Check the package names, DNS hostname, account addresses, and required fields." : "",
         flash: c.req.query("ok") === "published" ? "Saved. The phone picks this up on its next check-in." : "",
       }),
     }),
@@ -2032,6 +2036,7 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
         collection: { required },
       },
     };
+    parsed = managedDevicePolicyFromEditorFields(parsed, form);
   }
 
   // 1. Sign the canonical bytes. The function reads the canonical form from

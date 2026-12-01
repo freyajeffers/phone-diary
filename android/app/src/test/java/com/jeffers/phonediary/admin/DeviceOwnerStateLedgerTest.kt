@@ -1,0 +1,72 @@
+package com.jeffers.phonediary.admin
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class DeviceOwnerStateLedgerTest {
+    @Test
+    fun `first package baseline wins when a policy is applied repeatedly`() {
+        val initial =
+            DeviceOwnerPackageBaseline(
+                packageName = "com.example.reader",
+                hidden = false,
+                uninstallBlocked = true,
+                suspended = false,
+                userControlDisabled = false,
+            )
+        val later = initial.copy(hidden = true, uninstallBlocked = false, suspended = true)
+
+        val merged = DeviceOwnerStateLedger.mergePackageBaselines(listOf(initial), listOf(later))
+
+        assertEquals(listOf(initial), merged)
+    }
+
+    @Test
+    fun `new package baselines are added without changing existing ownership`() {
+        val existing =
+            DeviceOwnerPackageBaseline(
+                packageName = "com.example.reader",
+                hidden = false,
+                uninstallBlocked = false,
+                suspended = true,
+                userControlDisabled = false,
+            )
+        val added =
+            DeviceOwnerPackageBaseline(
+                packageName = "com.example.game",
+                hidden = true,
+                uninstallBlocked = false,
+                suspended = false,
+                userControlDisabled = true,
+            )
+
+        val merged = DeviceOwnerStateLedger.mergePackageBaselines(listOf(existing), listOf(added))
+
+        assertEquals(listOf(existing, added), merged)
+    }
+
+    @Test
+    fun `restriction restore plan touches only restrictions owned by Phone Diary`() {
+        val managed =
+            setOf(
+                DeviceOwnerRestrictions.SAFE_BOOT,
+                DeviceOwnerRestrictions.DEBUGGING_FEATURES,
+            )
+        val baseline = setOf(DeviceOwnerRestrictions.SAFE_BOOT)
+        val current =
+            setOf(
+                DeviceOwnerRestrictions.DEBUGGING_FEATURES,
+                "no_unrelated_restriction",
+            )
+
+        val plan = DeviceOwnerStateLedger.restrictionRestorePlan(current, baseline, managed)
+
+        assertEquals(setOf(DeviceOwnerRestrictions.DEBUGGING_FEATURES), plan.clear)
+        assertEquals(setOf(DeviceOwnerRestrictions.SAFE_BOOT), plan.restore)
+        assertTrue(plan.clear.intersect(baseline).isEmpty())
+        assertFalse(plan.clear.contains("no_unrelated_restriction"))
+        assertFalse(plan.restore.contains(DeviceOwnerRestrictions.DEBUGGING_FEATURES))
+    }
+}

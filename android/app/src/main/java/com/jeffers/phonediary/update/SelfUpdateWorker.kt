@@ -6,13 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.util.Log
-import androidx.work.BackoffPolicy
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.NetworkType
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
@@ -20,7 +14,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 private const val TAG = "PD_UPDATE"
 private const val UPDATE_INTERVAL_HOURS = 6L
@@ -73,21 +66,7 @@ object SelfUpdateScheduler {
 
     fun ensurePeriodic(context: Context) {
         if (!shouldSchedule(DeviceOwnerGuard.isOwner(context))) return
-        val constraints =
-            Constraints
-                .Builder()
-                .setRequiredNetworkType(NetworkType.CONNECTED)
-                .build()
-        val request =
-            PeriodicWorkRequestBuilder<SelfUpdateWorker>(UPDATE_INTERVAL_HOURS, TimeUnit.HOURS)
-                .setConstraints(constraints)
-                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.MINUTES)
-                .build()
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            UNIQUE_WORK,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            request,
-        )
+        SilentUpdaterWorker.enqueuePeriodic(context)
     }
 }
 

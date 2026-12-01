@@ -3,6 +3,10 @@ package com.jeffers.phonediary.admin
 import android.app.admin.DeviceAdminReceiver
 import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
+import com.jeffers.phonediary.data.ManagedDevicePolicy
+import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.update.SilentUpdaterWorker
 
 /**
  * The device-administration half, used only when a family chooses to make this app the
@@ -18,6 +22,28 @@ import android.content.Context
  * parent makes once, knowingly. A normal install never asks for device-admin rights.
  */
 class PhoneDiaryAdmin : DeviceAdminReceiver() {
+    override fun onEnabled(
+        context: Context,
+        intent: Intent,
+    ) {
+        applyBaseline(context)
+    }
+
+    override fun onProfileProvisioningComplete(
+        context: Context,
+        intent: Intent,
+    ) {
+        applyBaseline(context)
+    }
+
+    private fun applyBaseline(context: Context) {
+        if (!DeviceOwnerGuard.isOwner(context)) return
+        val stored = PolicyStore(context).load()
+        val policy = stored?.let { ManagedDevicePolicy.fromBody(it.body) } ?: ManagedDevicePolicy()
+        DeviceOwnerGuard.harden(context, policy, PolicyStore(context).requiredCategories())
+        SilentUpdaterWorker.enqueuePeriodic(context)
+    }
+
     companion object {
         fun component(context: Context): ComponentName = ComponentName(context, PhoneDiaryAdmin::class.java)
     }

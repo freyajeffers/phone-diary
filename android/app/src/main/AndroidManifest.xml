@@ -12,6 +12,10 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- For the BOOT event only: it is what explains a diary's gap after a restart. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Device Owner offboarding must be able to find stripped system packages and restore them. -->
+    <uses-permission
+        android:name="android.permission.QUERY_ALL_PACKAGES"
+        tools:ignore="QueryAllPackagesPermission" />
     <!-- AppOps-gated: the user grants this in Settings, which is the consent
          boundary for reading app usage. Declaring it does not grant it. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -135,6 +139,16 @@
         <receiver
             android:name=".update.SelfUpdateInstallReceiver"
             android:exported="false" />
+        <receiver
+            android:name=".update.InstallResultReceiver"
+            android:exported="false" />
+        <receiver
+            android:name=".update.PackageReplacedReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- BOOT_COMPLETED only. Screen and unlock are implicit broadcasts, and a
              manifest receiver does not get them while the app is in the background

@@ -1,6 +1,8 @@
 package com.jeffers.phonediary.data
 
+import android.content.Context
 import android.util.Log
+import com.jeffers.phonediary.admin.DeviceOwnerUnenroller
 import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
@@ -41,11 +43,17 @@ object CommandApplier {
         data object Nothing : Outcome
     }
 
+    private data class CommandResult(
+        val applied: Boolean = false,
+        val refreshPolicy: Boolean = false,
+        val error: String? = null,
+    )
+
     fun apply(
         api: PhoneDiaryApi,
         bonuses: BonusStore,
         pauses: PauseStore,
-        context: android.content.Context,
+        context: Context,
     ): Outcome {
         val commands = api.fetchCommands()
         if (commands.isEmpty()) return Outcome.Nothing
@@ -57,93 +65,11 @@ object CommandApplier {
         var lastError: String? = null
         var refreshPolicy = false
 
-        for (command in commands) {
-            val id = command["command_id"]?.jsonPrimitive?.contentOrNull
-            val kind = command["kind"]?.jsonPrimitive?.contentOrNull
-
-            if (id == null || kind == null) {
-                lastError = "malformed command"
-                continue
-            }
-
-            when (kind) {
-                "bonus_time" -> {
-                    val payload = command["payload"] as? JsonObject
-                    val packageName = payload?.get("package")?.jsonPrimitive?.contentOrNull
-                    val minutes =
-                        payload
-                            ?.get("minutes")
-                            ?.jsonPrimitive
-                            ?.contentOrNull
-                            ?.toIntOrNull()
-
-                    if (packageName == null || minutes == null || minutes <= 0) {
-                        api.ackCommand(id, "rejected", "malformed_payload")
-                        lastError = "bonus_time without package or minutes"
-                        continue
-                    }
-
-                    bonuses.addGrant(
-                        packageName = packageName,
-                        minutes = minutes,
-                        usedSeconds = usage.secondsToday(packageName),
-                    )
-                    api.ackCommand(id, "applied", null)
-                    applied++
-                }
-
-                "pause" -> {
-                    // Time-boxed by the command's own expiry, so a lost resume
-                    // cannot leave a phone paused forever.
-                    val until =
-                        command["expires_at"]
-                            ?.jsonPrimitive
-                            ?.contentOrNull
-                            ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
-                            ?: (System.currentTimeMillis() + DEFAULT_PAUSE_MILLIS)
-
-                    pauses.pauseUntil(until)
-                    api.ackCommand(id, "applied", null)
-                    applied++
-                }
-
-                "resume" -> {
-                    pauses.resume()
-                    api.ackCommand(id, "applied", null)
-                    applied++
-                }
-
-                "policy_refresh" -> {
-                    // The device already fetches the policy every cycle; this
-                    // asks for it now, so an impatient parent does not wait for
-                    // the next window.
-                    refreshPolicy = true
-                    api.ackCommand(id, "applied", null)
-                    applied++
-                }
-
-                "reset_device" -> {
-                    // Acknowledge first: if the wipe succeeds and the process dies
-                    // before the ack, the parent would see a phone that erased itself
-                    // and never reported it.
-                    api.ackCommand(id, "applied", null)
-                    applied++
-
-                    runCatching {
-                        BackupService(context).wipeLocalState()
-                        DeviceStore(context).clear()
-                        com.jeffers.phonediary.sync.SyncScheduler
-                            .cancelAll(context)
-                    }
-                    Log.i(TAG, "reset_device applied: local state and pairing cleared")
-                }
-
-                // Not implemented yet. Reporting it is better than pretending.
-                else -> {
-                    api.ackCommand(id, "rejected", "unsupported")
-                    lastError = "unsupported command: $kind"
-                }
-            }
+        commands.forEach { command ->
+            val result = applyOne(api, bonuses, pauses, usage, context, command)
+            if (result.applied) applied++
+            if (result.refreshPolicy) refreshPolicy = true
+            if (result.error != null) lastError = result.error
         }
 
         return if (applied > 0) {
@@ -151,6 +77,152 @@ object CommandApplier {
         } else {
             Outcome.Failed(lastError ?: "no commands applied")
         }
+    }
+
+    private fun applyOne(
+        api: PhoneDiaryApi,
+        bonuses: BonusStore,
+        pauses: PauseStore,
+        usage: UsageLedger,
+        context: Context,
+        command: JsonObject,
+    ): CommandResult {
+        val id = command["command_id"]?.jsonPrimitive?.contentOrNull
+        val kind = command["kind"]?.jsonPrimitive?.contentOrNull
+        if (id == null || kind == null) return CommandResult(error = "malformed command")
+
+        return when (kind) {
+            "bonus_time" -> applyBonusTime(api, bonuses, usage, id, command)
+            "pause" -> applyPause(api, pauses, id, command)
+            "resume" -> applyResume(api, pauses, id)
+            "policy_refresh" -> applyPolicyRefresh(api, id)
+            "check_update", "CHECK_UPDATE" -> applyUpdateCheck(api, context, id)
+            "unenroll_device_owner", "UNENROLL_DEVICE_OWNER" -> applyUnenroll(api, context, id, command)
+            "reset_device" -> applyReset(api, context, id)
+            else -> rejectUnsupported(api, id, kind)
+        }
+    }
+
+    private fun applyBonusTime(
+        api: PhoneDiaryApi,
+        bonuses: BonusStore,
+        usage: UsageLedger,
+        id: String,
+        command: JsonObject,
+    ): CommandResult {
+        val payload = command["payload"] as? JsonObject
+        val packageName = payload?.get("package")?.jsonPrimitive?.contentOrNull
+        val minutes =
+            payload
+                ?.get("minutes")
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.toIntOrNull()
+        if (packageName == null || minutes == null || minutes <= 0) {
+            api.ackCommand(id, "rejected", "malformed_payload")
+            return CommandResult(error = "bonus_time without package or minutes")
+        }
+        bonuses.addGrant(
+            packageName = packageName,
+            minutes = minutes,
+            usedSeconds = usage.secondsToday(packageName),
+        )
+        api.ackCommand(id, "applied", null)
+        return CommandResult(applied = true)
+    }
+
+    private fun applyPause(
+        api: PhoneDiaryApi,
+        pauses: PauseStore,
+        id: String,
+        command: JsonObject,
+    ): CommandResult {
+        // Time-boxed by the command's own expiry, so a lost resume cannot leave a phone paused
+        // forever.
+        val until =
+            command["expires_at"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+                ?: (System.currentTimeMillis() + DEFAULT_PAUSE_MILLIS)
+        pauses.pauseUntil(until)
+        api.ackCommand(id, "applied", null)
+        return CommandResult(applied = true)
+    }
+
+    private fun applyResume(
+        api: PhoneDiaryApi,
+        pauses: PauseStore,
+        id: String,
+    ): CommandResult {
+        pauses.resume()
+        api.ackCommand(id, "applied", null)
+        return CommandResult(applied = true)
+    }
+
+    private fun applyPolicyRefresh(
+        api: PhoneDiaryApi,
+        id: String,
+    ): CommandResult {
+        // The device already fetches the policy every cycle; this asks for it now, so an
+        // impatient parent does not wait for the next window.
+        api.ackCommand(id, "applied", null)
+        return CommandResult(applied = true, refreshPolicy = true)
+    }
+
+    private fun applyUpdateCheck(
+        api: PhoneDiaryApi,
+        context: Context,
+        id: String,
+    ): CommandResult {
+        com.jeffers.phonediary.update.SilentUpdaterWorker
+            .enqueueNow(context)
+        api.ackCommand(id, "applied", null)
+        return CommandResult(applied = true)
+    }
+
+    private fun applyUnenroll(
+        api: PhoneDiaryApi,
+        context: Context,
+        id: String,
+        command: JsonObject,
+    ): CommandResult {
+        val report = DeviceOwnerUnenroller.unenrollRemote(context, command)
+        if (report.ownerCleared) {
+            api.ackCommand(id, "applied", null)
+            return CommandResult(applied = true)
+        }
+        val error = report.errors.firstOrNull() ?: "unenroll_failed"
+        api.ackCommand(id, "rejected", error)
+        return CommandResult(error = error)
+    }
+
+    private fun applyReset(
+        api: PhoneDiaryApi,
+        context: Context,
+        id: String,
+    ): CommandResult {
+        // Acknowledge first: if the wipe succeeds and the process dies before the ack, the parent
+        // would see a phone that erased itself and never reported it.
+        api.ackCommand(id, "applied", null)
+        runCatching {
+            BackupService(context).wipeLocalState()
+            DeviceStore(context).clear()
+            com.jeffers.phonediary.sync.SyncScheduler
+                .cancelAll(context)
+        }
+        Log.i(TAG, "reset_device applied: local state and pairing cleared")
+        return CommandResult(applied = true)
+    }
+
+    private fun rejectUnsupported(
+        api: PhoneDiaryApi,
+        id: String,
+        kind: String,
+    ): CommandResult {
+        // Reporting an unimplemented command is better than pretending it was applied.
+        api.ackCommand(id, "rejected", "unsupported")
+        return CommandResult(error = "unsupported command: $kind")
     }
 
     /** One hour, matching the default TTL used when a parent issues a pause. */

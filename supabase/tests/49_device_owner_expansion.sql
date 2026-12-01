@@ -1,0 +1,76 @@
+-- Device Owner expansion policy contract: additive validation for Phases 1-4.
+begin;
+create extension if not exists pgtap with schema extensions;
+select extensions.plan(10);
+
+insert into auth.users (id, email) values
+  ('91919191-9191-9191-9191-919191919191', 'device-owner-parent@example.test'),
+  ('92929292-9292-9292-9292-929292929292', null);
+insert into public.users (id, display_name) values
+  ('91919191-9191-9191-9191-919191919191', 'Managed Parent'),
+  ('92929292-9292-9292-9292-929292929292', 'Managed Device');
+insert into public.families (id, name, created_by)
+values ('93939393-9393-9393-9393-939393939393', 'Managed Family', '91919191-9191-9191-9191-919191919191');
+insert into public.family_memberships (family_id, user_id, role, status)
+values ('93939393-9393-9393-9393-939393939393', '91919191-9191-9191-9191-919191919191', 'owner', 'active');
+insert into public.devices (id, family_id, user_id, nickname, public_key_pem, key_fingerprint, enrollment_state)
+values ('94949494-9494-9494-9494-949494949494', '93939393-9393-9393-9393-939393939393',
+        '92929292-9292-9292-9292-929292929292', 'Managed Device', 'key-managed', 'fp-managed', 'active');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"91919191-9191-9191-9191-919191919191","role":"authenticated"}';
+
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"auto_update":true,"hardening_profile":"strict","lock_debugging":true,"lock_factory_reset":true,"enforcement_mode":"suspend","system_apps":{"restore":true,"hidden":["com.example.bloat"]},"focus_lock_task":{"enabled":true,"packages":["com.example.study"]},"private_dns_host":"family.example.test","always_on_vpn":{"package":"com.example.vpn","lockdown":true,"allowlist":["com.example.sync"]},"frp_account_ids":["parent@example.test"]}}'::jsonb
+  )) ->> 'valid', 'true', 'complete device owner policy validates');
+
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"hardening_profile":"dangerous"}}'::jsonb
+  )) ->> 'valid', 'false', 'unknown hardening profile is rejected');
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"enforcement_mode":"disable_everything"}}'::jsonb
+  )) ->> 'valid', 'false', 'unknown enforcement mode is rejected');
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"private_dns_host":"https://1.1.1.1/dns-query"}}'::jsonb
+  )) ->> 'valid', 'false', 'DNS URLs and IP literals are rejected');
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"frp_account_ids":["not-an-email"]}}'::jsonb
+  )) ->> 'valid', 'false', 'invalid FRP account identifiers are rejected');
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"always_on_vpn":{"package":"not-a-package","lockdown":true}}}'::jsonb
+  )) ->> 'valid', 'false', 'invalid VPN package names are rejected');
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"focus_lock_task":{"enabled":true,"packages":["bad"]}}}'::jsonb
+  )) ->> 'valid', 'false', 'invalid focus packages are rejected');
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"system_apps":{"hidden":["bad"]}}}'::jsonb
+  )) ->> 'valid', 'false', 'invalid hidden package names are rejected');
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"frp_account_ids":[]}}'::jsonb
+  )) ->> 'valid', 'true', 'empty FRP account list is allowed to clear FRP');
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"auto_update":false,"hardening_profile":"dev","enforcement_mode":"overlay"}}'::jsonb
+  )) ->> 'valid', 'true', 'safe development policy validates');
+
+select * from extensions.finish();
+rollback;

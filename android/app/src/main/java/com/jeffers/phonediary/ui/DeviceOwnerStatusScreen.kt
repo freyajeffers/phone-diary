@@ -1,0 +1,141 @@
+package com.jeffers.phonediary.ui
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.admin.DeviceOwnerFeatureGate
+import com.jeffers.phonediary.admin.DeviceOwnerGuard
+import com.jeffers.phonediary.admin.DeviceOwnerStatusReader
+import com.jeffers.phonediary.admin.DeviceOwnerUnenroller
+
+@Composable
+fun DeviceOwnerStatusScreen(
+    modifier: Modifier = Modifier,
+    onUnenrolled: () -> Unit = {},
+) {
+    val context = LocalContext.current
+    val status = remember { DeviceOwnerStatusReader.read(context) }
+    var pin by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+    var confirming by remember { mutableStateOf(false) }
+    var gatePhrase by remember { mutableStateOf("") }
+
+    Column(
+        modifier = modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("Device management", style = MaterialTheme.typography.titleMedium)
+        Text(
+            if (status.isOwner) {
+                "This phone is managed by Phone Diary. The controls below are visible to you and are recorded in the phone's receipt."
+            } else {
+                "This phone is not managed by Phone Diary. No Device Owner controls are active."
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (status.isOwner) {
+            Text(
+                "Lifecycle safety gate: ${
+                    if (status.phase1Verified) "verified" else "waiting for physical Phase 1 verification"
+                }",
+            )
+            Text("Active restrictions: ${status.restrictions.joinToString().ifBlank { "none" }}")
+            Text("Phone Diary uninstall blocked: ${status.uninstallBlocked}")
+            Text("Phone Diary force-stop/data controls blocked: ${status.userControlDisabled}")
+            Text("Suspended apps: ${status.suspendedPackages.joinToString().ifBlank { "none" }}")
+            Text("Hidden apps: ${status.hiddenPackages.joinToString().ifBlank { "none" }}")
+            Text("Focus allowlist: ${status.lockTaskPackages.joinToString().ifBlank { "not active" }}")
+            Text("Private DNS: ${status.privateDns.ifBlank { "automatic" }}")
+            Text("Always-on VPN: ${status.vpn.ifBlank { "off" }}")
+            Text("Factory reset protection accounts: ${status.frpAccounts} configured")
+
+            OutlinedTextField(
+                value = pin,
+                onValueChange = { pin = it.filter(Char::isDigit).take(12) },
+                label = { Text("Parent PIN") },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Button(
+                onClick = {
+                    runCatching { DeviceOwnerUnenroller.configurePin(context, pin) }
+                        .onSuccess { message = "Offboarding PIN saved on this phone." }
+                        .onFailure { message = it.message ?: "Could not save the PIN." }
+                },
+                enabled = DeviceOwnerGuard.isOwner(context) && pin.length in 4..12,
+            ) { Text("Save or change offboarding PIN") }
+            Button(
+                onClick = { confirming = true },
+                enabled = DeviceOwnerUnenroller.hasConfiguredPin(context) && pin.length in 4..12,
+            ) { Text("Remove Device Owner management") }
+
+            if (!status.phase1Verified) {
+                OutlinedTextField(
+                    value = gatePhrase,
+                    onValueChange = { gatePhrase = it.take(15) },
+                    label = { Text("Type PHASE1-VERIFIED after the physical gate") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    onClick = {
+                        runCatching {
+                            check(gatePhrase == "PHASE1-VERIFIED") { "type the exact confirmation phrase" }
+                            DeviceOwnerFeatureGate.markPhase1Verified(context)
+                            message = "Phase 2-4 controls are now eligible for the signed policy."
+                        }.onFailure { message = it.message ?: "The lifecycle gate remains closed." }
+                    },
+                ) { Text("Open managed-control gate") }
+            }
+        }
+        if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
+    }
+
+    if (confirming) {
+        AlertDialog(
+            onDismissRequest = { confirming = false },
+            title = { Text("Remove device management?") },
+            text = {
+                Text(
+                    "Phone Diary will restore restrictions, apps, DNS, VPN, and " +
+                        "factory-reset protection before removing Device Owner. " +
+                        "The diary stays on the phone.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirming = false
+                    val report = DeviceOwnerUnenroller.unenroll(context, pin)
+                    message =
+                        if (report.ownerCleared) {
+                            "Device management removed. You can uninstall Phone Diary now."
+                        } else {
+                            "Management was not removed: " +
+                                report.errors.joinToString().ifBlank { "check the PIN and device state" }
+                        }
+                    if (report.ownerCleared) onUnenrolled()
+                }) { Text("Confirm removal") }
+            },
+            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Keep management") } },
+        )
+    }
+}

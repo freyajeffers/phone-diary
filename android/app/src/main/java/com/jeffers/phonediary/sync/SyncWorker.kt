@@ -418,7 +418,7 @@ private suspend fun uploadAndApply(
         // trusted once its signature checks out against the pinned key, and the verdict
         // is acknowledged either way.
         val policyOutcome =
-            runCatching { PolicyApplier.apply(api, PolicyStore(context)) }
+            runCatching { PolicyApplier.apply(api, PolicyStore(context), context) }
                 .getOrDefault(null)
 
         // Consent is recorded only after the verified policy categories, native capability
@@ -454,7 +454,7 @@ private suspend fun uploadAndApply(
         // next fifteen-minute window.
         if (commandOutcome is CommandApplier.Outcome.Applied && commandOutcome.refreshPolicy) {
             val refreshed =
-                runCatching { PolicyApplier.apply(api, PolicyStore(context)) }
+                runCatching { PolicyApplier.apply(api, PolicyStore(context), context) }
                     .getOrDefault(null)
             SyncWorker.recordResult("policy_refresh -> $refreshed")
         }

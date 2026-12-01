@@ -5,6 +5,7 @@ import android.content.Context
 import android.provider.Settings
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.ManagedDevicePolicy
 
 /**
  * Puts the time-limit switch back on a phone this app owns.
@@ -35,6 +36,13 @@ object DeviceOwnerGuard {
         isOwner: Boolean,
         guardOn: Boolean,
     ): Boolean = isOwner && !guardOn
+
+    /** Re-applies the signed managed-device controls, never on a normal install. */
+    fun harden(
+        context: Context,
+        policy: ManagedDevicePolicy,
+        requiredCategories: Set<String> = emptySet(),
+    ): DeviceOwnerPolicyController.Outcome = DeviceOwnerPolicyController.apply(context, policy, requiredCategories)
 
     /**
      * Re-adds this app's service to the enabled list and turns the master switch on.

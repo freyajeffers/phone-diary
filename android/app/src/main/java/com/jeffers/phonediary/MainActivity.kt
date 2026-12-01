@@ -66,6 +66,7 @@ import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.device.CapabilityReporter
 import com.jeffers.phonediary.sync.SyncScheduler
+import com.jeffers.phonediary.ui.DeviceOwnerStatusScreen
 import com.jeffers.phonediary.ui.LimitsSection
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import com.jeffers.phonediary.update.SelfUpdatePrompt
@@ -845,6 +846,7 @@ fun PairedScreen(
         // to the child. The section renders nothing at all if no policy is stored.
         LimitsSection()
         GuardSection()
+        DeviceOwnerStatusScreen()
         ConsentAccessSection(enrollment)
         if (blocking) {
             Button(onClick = onPairAgain) { Text("Pair this phone again") }
