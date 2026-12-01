@@ -421,6 +421,23 @@ private suspend fun uploadAndApply(
             runCatching { PolicyApplier.apply(api, PolicyStore(context)) }
                 .getOrDefault(null)
 
+        // Consent is recorded only after the verified policy categories, native capability
+        // report, and the child's explicit category opt-in all agree. A backend that has not
+        // received the forward migration yet is a pending sync, not a reason to drop events.
+        val consentOutcome =
+            runCatching {
+                com.jeffers.phonediary.consent.ConsentCoordinator
+                    .syncRequiredCategories(context, api, PolicyStore(context))
+            }.getOrNull()
+        if (consentOutcome != null &&
+            (consentOutcome.recorded.isNotEmpty() || consentOutcome.pendingPermission.isNotEmpty())
+        ) {
+            Log.i(
+                "PD_CONSENT",
+                "recorded=${consentOutcome.recorded} pending=${consentOutcome.pendingPermission}",
+            )
+        }
+
         // Commands are collected after the policy so a grant issued in the same cycle is
         // stored before the guard next consults it.
         val commandOutcome =

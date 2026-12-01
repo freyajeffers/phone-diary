@@ -1,0 +1,188 @@
+package com.jeffers.phonediary.consent
+
+import android.content.Context
+import com.jeffers.phonediary.admin.DeviceOwnerGuard
+import com.jeffers.phonediary.admin.PhoneDiaryAdmin
+import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.device.CapabilityReporter
+import com.jeffers.phonediary.notifications.ConsentStore
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/** Local copy of the child-facing app-consent decision. */
+class ConsentPreferences(
+    context: Context,
+) {
+    private val prefs =
+        context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+
+    fun globalConsentAccepted(): Boolean = prefs.getBoolean(KEY_GLOBAL, false)
+
+    fun setGlobalConsentAccepted(accepted: Boolean) {
+        prefs.edit().putBoolean(KEY_GLOBAL, accepted).apply()
+    }
+
+    /**
+     * Baseline collection is enabled by the global disclosure. Optional and sensitive
+     * categories require their own visible opt-in; in particular, notification text and
+     * precise location are never enabled by default.
+     */
+    fun categoryOptedIn(category: String): Boolean =
+        prefs.getBoolean(
+            categoryKey(category),
+            category in DEFAULT_CATEGORIES,
+        )
+
+    fun setCategoryOptedIn(
+        category: String,
+        enabled: Boolean,
+        source: String = "settings",
+    ) {
+        prefs
+            .edit()
+            .putBoolean(categoryKey(category), enabled)
+            .putString(sourceKey(category), source)
+            .apply()
+    }
+
+    fun sourceFor(category: String): String = prefs.getString(sourceKey(category), "onboarding") ?: "onboarding"
+
+    private fun categoryKey(category: String) = "category_consent:$category"
+
+    private fun sourceKey(category: String) = "category_source:$category"
+
+    private companion object {
+        const val FILE = "consent"
+        const val KEY_GLOBAL = "global_consent_accepted"
+        val DEFAULT_CATEGORIES = setOf("usage", "screen", "notifications")
+    }
+}
+
+data class ConsentSyncResult(
+    val recorded: List<String>,
+    val pendingPermission: List<String>,
+    val skippedOptIn: List<String>,
+)
+
+/**
+ * The only path that turns the child's app consent into server consent.
+ *
+ * A policy requirement alone is never enough. The category must be explicitly opted in,
+ * the current Android capability report must be granted, and the server must not already
+ * have an enabled row. This makes a stale local preference unable to re-enable collection
+ * after an operating-system permission was revoked.
+ */
+object ConsentCoordinator {
+    fun categoriesReadyForRecording(
+        requiredCategories: Set<String>,
+        optedInCategories: Set<String>,
+        grantedCapabilities: Set<String>,
+        currentConsents: Map<String, Boolean>,
+    ): List<String> =
+        requiredCategories
+            .toList()
+            .sorted()
+            .filter { category ->
+                val capability = ConsentPermissionPlan.forCategory(category).capability
+                category in optedInCategories &&
+                    capability in grantedCapabilities &&
+                    currentConsents[category] != true
+            }
+
+    /** Reports actual native state, then records only categories that satisfy every gate. */
+    fun syncRequiredCategories(
+        context: Context,
+        api: PhoneDiaryApi,
+        policyStore: PolicyStore = PolicyStore(context),
+    ): ConsentSyncResult {
+        val preferences = ConsentPreferences(context)
+        if (!preferences.globalConsentAccepted()) return ConsentSyncResult(emptyList(), emptyList(), emptyList())
+
+        val required = policyStore.requiredCategories()
+        if (required.isEmpty()) return ConsentSyncResult(emptyList(), emptyList(), emptyList())
+
+        val snapshot = CapabilityReporter.snapshot(context)
+        api.rpc(
+            "rpc_report_capabilities_v1",
+            buildJsonObject { put("p_capabilities", snapshot) },
+        )
+        val current = api.currentConsents()
+        val states =
+            snapshot
+                .mapNotNull { element ->
+                    val item = element as? kotlinx.serialization.json.JsonObject ?: return@mapNotNull null
+                    val capability = item["capability"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    val state = item["state"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+                    capability to state
+                }.toMap()
+        val optedIn = required.filterTo(mutableSetOf()) { preferences.categoryOptedIn(it) }
+        val granted = states.filterValues { it == "granted" }.keys
+        val ready = categoriesReadyForRecording(required, optedIn, granted, current)
+        val pending =
+            required
+                .filter { it in optedIn }
+                .filter { category ->
+                    val capability = ConsentPermissionPlan.forCategory(category).capability
+                    capability !in granted
+                }.sorted()
+        val skipped = required.filter { it !in optedIn }.sorted()
+
+        val recorded =
+            ready.mapNotNull { category ->
+                runCatching {
+                    api.recordConsent(
+                        category = category,
+                        enabled = true,
+                        disclosureVersion = DISCLOSURE_VERSION,
+                        source = preferences.sourceFor(category),
+                        nativeState = "granted",
+                    )
+                    applyLocalCollectionConsent(context, category, true)
+                    category
+                }.getOrNull()
+            }
+        return ConsentSyncResult(recorded, pending, skipped)
+    }
+
+    fun applyLocalCollectionConsent(
+        context: Context,
+        category: String,
+        enabled: Boolean,
+    ) {
+        when (category) {
+            "notification_text" -> ConsentStore(context).setNotificationText(enabled)
+            "location_precise" -> ConsentStore(context).setLocationPrecise(enabled)
+        }
+    }
+
+    private const val DISCLOSURE_VERSION = 1
+}
+
+/** Device-owner automation is limited to Android runtime permissions. */
+object ConsentGrantController {
+    fun grantRuntimePermissionsIfOwner(
+        context: Context,
+        categories: Set<String>,
+    ): List<String> {
+        if (!DeviceOwnerGuard.isOwner(context)) return emptyList()
+        val manager =
+            context.getSystemService(android.app.admin.DevicePolicyManager::class.java)
+                ?: return emptyList()
+        val admin = PhoneDiaryAdmin.component(context)
+        return ConsentGrantPolicy
+            .runtimePermissionsToGrant(categories)
+            .filter { permission ->
+                runCatching {
+                    manager.setPermissionGrantState(
+                        admin,
+                        context.packageName,
+                        permission,
+                        android.app.admin.DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
+                    )
+                }.getOrDefault(false)
+            }
+    }
+}

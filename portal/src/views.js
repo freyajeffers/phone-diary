@@ -5,6 +5,7 @@
 import { absoluteTime, duration, escapeHtml, relativeTime, timeUntil } from "./lib/format.js";
 import { prettifyPackage } from "./lib/usage.js";
 import { passkeyConfig } from "./auth.js";
+import { POLICY_COLLECTION_FORM_TOKENS } from "./lib/policy-editor.js";
 
 /**
  * JSON for a <script type="application/json"> block.
@@ -48,6 +49,9 @@ header.bar nav { display: flex; gap: .9rem; font-size: .92rem; }
 header.bar nav a { color: var(--muted); text-decoration: none; }
 header.bar nav a:hover, header.bar nav a[aria-current="page"] { color: var(--fg); }
 header.bar .who { margin-left: auto; color: var(--muted); font-size: .85rem; }
+.subnav { display: flex; flex-wrap: wrap; gap: .65rem; margin: -.35rem 0 1rem; font-size: .9rem; }
+.subnav a { color: var(--muted); }
+.subnav a[aria-current="page"] { color: var(--fg); font-weight: 600; }
 main { max-width: 62rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
 h1 { font-size: 1.4rem; margin: 0 0 1rem; font-weight: 600; }
 h2 { font-size: 1.05rem; margin: 1.75rem 0 .6rem; font-weight: 600; }
@@ -67,6 +71,8 @@ table { width: 100%; border-collapse: collapse; font-size: .92rem; }
 th, td { text-align: left; padding: .45rem .3rem; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 500; }
 form.stack { display: grid; gap: .6rem; max-width: 34rem; }
+fieldset { border: 1px solid var(--line); border-radius: .5rem; padding: .8rem; }
+fieldset legend { padding: 0 .35rem; font-weight: 600; }
 label { font-size: .9rem; color: var(--muted); }
 /* 44px is the smallest target a thumb reliably hits; the theme glyphs were 12x16. */
 
@@ -127,19 +133,34 @@ ${Array.from({ length: 21 }, (_, i) => `.w${i * 5} { width: ${i * 5}%; }`).join(
 .panel.danger { border-color: var(--bad, #b3261e); }
 .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.35rem;
         letter-spacing: .12em; }
+.skip-link { position: absolute; left: .75rem; top: -4rem; z-index: 2; padding: .5rem .7rem;
+  background: var(--card); color: var(--fg); border: 2px solid var(--accent); border-radius: .4rem; }
+.skip-link:focus { top: .75rem; }
 footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text-align: center; }
+@media (max-width: 40rem) {
+  header.bar { align-items: flex-start; padding: .75rem 1rem; }
+  header.bar nav { width: 100%; gap: .7rem; overflow-x: auto; padding-bottom: .15rem; }
+  header.bar .who { margin-left: 0; width: 100%; }
+  main { padding: 1rem .85rem 3rem; }
+  h1 { font-size: 1.25rem; }
+  table { display: block; overflow-x: auto; white-space: nowrap; }
+  .row > input, .row > select, .row > button { max-width: 100%; }
+  .subnav { gap: .5rem; }
+}
 `;
 
 /** @param {{title: string, body: string, email?: string, familyId?: string, current?: string}} opts */
 export function layout({ title, body, email = "", familyId = "", current = "" }) {
   const nav = familyId
-    ? `<nav aria-label="Family">
-         <a href="/f/${familyId}" ${current === "overview" ? 'aria-current="page"' : ""}>Overview</a>
+    ? `<nav aria-label="Family navigation">
+         <a href="/f/${familyId}" ${current === "overview" ? 'aria-current="page"' : ""}>Home</a>
          <a href="/f/${familyId}/requests" ${current === "requests" ? 'aria-current="page"' : ""}>Requests</a>
          <a href="/f/${familyId}/reports" ${current === "reports" ? 'aria-current="page"' : ""}>Reports</a>
-
+         <a href="/account">Account</a>
        </nav>`
-    : "";
+    : email
+      ? `<nav aria-label="Account navigation"><a href="/account">Account</a></nav>`
+      : "";
 
   return `<!doctype html>
 <html lang="en">
@@ -162,6 +183,7 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
 <link rel="stylesheet" href="/assets/portal.css">
 </head>
 <body>
+<a class="skip-link" href="#main-content">Skip to main content</a>
 <header class="bar">
   <strong>Phone Diary</strong>
   ${nav}
@@ -178,10 +200,37 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
     ${email ? `<span class="who-text">${escapeHtml(email)}</span> <a href="/sign-out" class="plain">Sign out</a>` : ""}
   </span>
 </header>
-<main>${body}</main>
+<main id="main-content">${body}</main>
 <footer>Transparent, permission-scoped monitoring. The child can see what is recorded.</footer>
 </body>
 </html>`;
+}
+
+/** @param {{id: string}} family @param {{id: string}} device @param {string} current */
+function deviceNavigation(family, device, current) {
+  const base = `/f/${family.id}/devices/${device.id}`;
+  const links = [
+    ["Home", `/f/${family.id}`, ""],
+    ["Device status", base, "status"],
+    ["Limits", `${base}/policy`, "limits"],
+    ["Stats", `${base}/stats`, "stats"],
+    ["Advanced collection", `${base}/policy/advanced`, "advanced"],
+    ["Diary", `${base}/diary`, "diary"],
+  ];
+  return `<nav class="subnav" aria-label="Phone navigation">${links
+    .map(([label, href, key]) => `<a href="${href}" ${current === key ? 'aria-current="page"' : ""}>${label}</a>`)
+    .join(" · ")}</nav>`;
+}
+
+function accountNavigation(current = "") {
+  const links = [
+    ["Account", "/account", "account"],
+    ["Passkeys", "/account/passkeys", "passkeys"],
+    ["Sessions", "/account/sessions", "sessions"],
+  ];
+  return `<nav class="subnav" aria-label="Account navigation">${links
+    .map(([label, href, key]) => `<a href="${href}" ${current === key ? 'aria-current="page"' : ""}>${label}</a>`)
+    .join(" · ")}</nav>`;
 }
 
 /** @param {{csrf: string, error?: string}} opts */
@@ -279,6 +328,7 @@ export function fragmentCallbackPage({ csrf }) {
 export function managedPhonePage({ device, family, email = "" }) {
   const component = "com.jeffers.phonediary/.admin.PhoneDiaryAdmin";
   return `<h1>Make this phone fully managed</h1>
+${deviceNavigation(family, device, "status")}
 <p class="lede">Optional. ${escapeHtml(device.nickname)} keeps working without this.</p>
 
 <div class="notice bad" role="alert">
@@ -332,6 +382,7 @@ export function accountPage({ email, providers = [], hasEmailIdentity = false, p
       state === "connected" ? "active" : state === "available" ? "active" : "warn"
     }">${escapeHtml(state)}</span></li>`;
   return `<h1>Your account</h1>
+${accountNavigation("account")}
 <p class="lede">${escapeHtml(email)}</p>
 ${notice ? `<div class="notice ok" role="status">${escapeHtml(notice)}</div>` : ""}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
@@ -363,6 +414,7 @@ export function passkeysPage({ csrf, email, passkeys = [] }) {
 
   return `
 <h1>Your account</h1>
+${accountNavigation("passkeys")}
 <p class="lede">${escapeHtml(email)}</p>
 <h2>Passkeys</h2>
 ${rows ? `<table><thead><tr><th>Name</th><th>Added</th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="meta">No passkeys yet.</p>`}
@@ -661,9 +713,9 @@ function homeLine(status, home) {
  * "Where you are signed in" — the list §13.11 asks for, and the only place a parent can
  * end a session they no longer control (a laptop left at work, a shared tablet).
  *
- * @param {{csrf: string, sessions: any[], email?: string}} opts
+ * @param {{csrf: string, sessions: any[], email?: string, unavailable?: boolean}} opts
  */
-export function sessionsPage({ csrf, sessions, email = "" }) {
+export function sessionsPage({ csrf, sessions, email = "", unavailable = false }) {
   const rows = sessions
     .map(
       (s) => `<tr>
@@ -674,13 +726,16 @@ export function sessionsPage({ csrf, sessions, email = "" }) {
     )
     .join("");
   return `<h1>Where you are signed in</h1>
+${accountNavigation("sessions")}
 <p class="lede">Each entry is a browser holding a working sign-in. Ending one here stops
 it on its next click.</p>
 ${
-  sessions.length
-    ? `<table><thead><tr><th>Browser</th><th>Last used</th><th>Ends if unused</th></tr></thead>
+  unavailable
+    ? `<div class="notice bad" role="alert">Could not load signed-in sessions. Reload this page to try again.</div>`
+    : sessions.length
+      ? `<table><thead><tr><th>Browser</th><th>Last used</th><th>Ends if unused</th></tr></thead>
 <tbody>${rows}</tbody></table>`
-    : `<p class="meta">No other browsers are signed in.</p>`
+      : `<p class="meta">No other browsers are signed in.</p>`
 }
 <form method="post" action="/account/sessions/end-all">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
@@ -750,6 +805,7 @@ function namedByPill(device) {
 export function deviceOwnerPage({ device, family, email, isOwner }) {
   if (isOwner) {
     return `<h1>Managed phone · ${escapeHtml(device.nickname)}</h1>
+${deviceNavigation(family, device, "status")}
 <div class="notice ok" role="status">
   <p><strong>This phone is managed by Phone Diary.</strong></p>
   <p class="meta">If the accessibility service is switched off, the app turns it back on and
@@ -760,6 +816,7 @@ export function deviceOwnerPage({ device, family, email, isOwner }) {
 
   const command = "adb shell dpm set-device-owner com.jeffers.phonediary/.admin.PhoneDiaryAdmin";
   return `<h1>Make limits enforceable · ${escapeHtml(device.nickname)}</h1>
+${deviceNavigation(family, device, "status")}
 <p class="lede">This phone has not reported that it is managed. Until it does, anyone holding it
 can switch time limits off in Settings, and the app can only tell you that it happened.
 Managing the phone lets the app switch them back on.</p>
@@ -816,11 +873,13 @@ function guardStanding(device, family) {
 
 // Reason codes the device can report. The parent should never see a bare
 // identifier: "signature_invalid" tells them nothing about what to do.
+/** @type {Record<string, string>} */
 const rejectionReason = {
   hash_mismatch: "the policy that arrived did not match its own hash",
   signature_invalid: "the signature did not verify against the key this phone pinned",
   key_changed: "it was signed with a different key than this phone trusts",
   incomplete_envelope: "it arrived without a signature to check",
+  invalid_policy: "the phone rejected the policy as invalid",
 };
 
 /**
@@ -987,8 +1046,8 @@ function ackNotice(ack) {
   if (ack.result === "applied") {
     return `<p class="meta">This phone accepted revision ${ack.revision} ${escapeHtml(relativeTime(ack.acknowledged_at))}.</p>`;
   }
-  const why = rejectionReason[ack.reason_code] ?? ack.reason_code ?? "no reason given";
-  return `<div class="notice bad">
+  const why = rejectionReason[ack.reason_code] ?? "the phone rejected this policy for an unspecified reason";
+  return `<div class="notice bad" role="alert">
     <strong>This phone refused revision ${ack.revision}</strong> ${escapeHtml(relativeTime(ack.acknowledged_at))}:
     ${escapeHtml(why)}. The limits below are not in force until that is fixed.
   </div>`;
@@ -1191,11 +1250,66 @@ ${location.is_mocked ? `<div class="notice warn">This position is marked as a mo
 ${ageNote}`;
 }
 
-function collectionSection(gaps) {
+/** @type {Readonly<Record<string, string>>} */
+const collectionLabels = Object.freeze({
+  usage: "App usage",
+  screen: "Screen on and off",
+  notifications: "Notification activity",
+  notification_text: "Notification text/content",
+  location: "Approximate location",
+  screen_text: "Text visible on the screen",
+  location_precise: "Precise location (GPS-level detail)",
+});
+
+/** @param {string} category */
+function collectionLabel(category) {
+  return collectionLabels[category] ?? "Other requested collection";
+}
+
+/** @param {string[]} categories */
+function collectionLabelList(categories) {
+  return [...new Set(categories)].map(collectionLabel).join(", ");
+}
+
+/** @type {Readonly<Record<string, string>>} */
+const permissionGapExplanations = Object.freeze({
+  usage: "the Usage access setting is switched off in Android settings",
+  screen: "the accessibility service is switched off",
+  screen_text: "the accessibility service is switched off",
+  notifications: "Android notification access is not enabled for this app",
+  notification_text: "Android notification access is not enabled for this app",
+  location: "the location permission is switched off for this app",
+  location_precise: "the location permission is switched off for this app",
+});
+
+/** @param {string[]} categories */
+function collectionPermissionExplanation(categories) {
+  return [...new Set(categories)]
+    .map((category) => permissionGapExplanations[category] ?? "the required Android permission is not enabled")
+    .join("; ");
+}
+
+/** @param {any} gaps @param {boolean} unavailable */
+function collectionSection(gaps, unavailable = false) {
+  if (unavailable) {
+    return `<div class="notice bad" role="alert">
+  <p><strong>Could not load collection status.</strong></p>
+  <p>Reload this page to try again. The portal could not verify which collection categories
+  the phone has agreed to or delivered.</p>
+</div>`;
+  }
   if (!gaps) return "";
   const required = Array.isArray(gaps.required) ? gaps.required : [];
   if (required.length === 0) return "";
-  const missing = Array.isArray(gaps.unsatisfied) ? gaps.unsatisfied : [];
+
+  // `unsatisfied` is the union retained for compatibility. The two specific arrays are
+  // what a parent needs: a missing consent decision is not the same thing as an Android
+  // permission that the child has not enabled.
+  const consentGaps = Array.isArray(gaps.consent_gaps)
+    ? gaps.consent_gaps
+    : (Array.isArray(gaps.unsatisfied) ? gaps.unsatisfied : []);
+  const permissionGaps = Array.isArray(gaps.permission_gaps) ? gaps.permission_gaps : [];
+  const missing = [...new Set([...consentGaps, ...permissionGaps])];
   // Consented and still silent. Reported separately because the sentence that used to
   // stand here — "Everything required is being collected" — was true of the permission
   // and false of the delivery, so an empty timeline read as a quiet evening.
@@ -1205,16 +1319,23 @@ function collectionSection(gaps) {
 
   return `
 <h2>Collection the policy requires</h2>
-<p class="meta">${required.map((c) => escapeHtml(c)).join(", ")}</p>
-${missing.length > 0
-    ? `<div class="notice warn">Not yet collected, because this phone has not agreed to it:
-       <strong>${missing.map((c) => escapeHtml(c)).join(", ")}</strong>. The limit stays unenforced until it does.</div>`
+<p class="meta">${collectionLabelList(required)}</p>
+${consentGaps.length > 0
+    ? `<div class="notice warn">Not yet available because this phone has not agreed to it in these areas:
+       <strong>${collectionLabelList(consentGaps)}</strong>. The phone must show and accept a consent
+       prompt before it records this.</div>`
+    : ""}
+${permissionGaps.length > 0
+    ? `<div class="notice warn"><p><strong>This phone cannot collect everything your policy asks for.</strong></p>
+       <p>An Android permission is not ready for:
+       <strong>${collectionLabelList(permissionGaps)}</strong>. ${escapeHtml(collectionPermissionExplanation(permissionGaps))}.
+       Ask the child to review Phone Diary's permissions on the phone. Nothing is recorded until
+       the permission is on.</p></div>`
     : ""}
 ${waiting.length > 0
-    ? `<div class="notice warn">Agreed to, but nothing has arrived in the last day:
-       <strong>${waiting.map((c) => escapeHtml(c)).join(", ")}</strong>. That is usually a
-       permission or battery setting on the phone, not a quiet day — the diary below stays
-       empty until it reports.</div>`
+    ? `<div class="notice warn">The phone agreed to <strong>${collectionLabelList(waiting)}</strong>,
+       but nothing arrived in the last day. That is usually a permission or battery setting,
+       not a quiet day — the diary below stays empty until the phone reports.</div>`
     : ""}
 ${missing.length === 0 && waiting.length === 0
     ? `<p class="meta">Everything required is being collected.</p>`
@@ -1260,29 +1381,49 @@ function timeRequestSection(requests, device, family, csrf) {
  * this silence on the test device: location required, nothing ever arriving, and no
  * sentence anywhere to explain it.
  */
+/** @type {Record<string, string>} */
 const capabilitySentence = {
   location: "location — the location permission is switched off for this app",
+  location_precise: "precise location — the location permission is switched off for this app",
   usage_access: "app use — “Usage access” is switched off in Android settings",
   notification_access: "notifications — notification access is switched off",
+  notification_text: "notification text — notification access is switched off",
   accessibility: "which apps are open, and any blocking — the accessibility service is switched off",
+  screen_text: "screen text — the accessibility service is switched off",
 };
 
+/** @type {Record<string, string>} */
 const requiredCapability = {
   location: "location",
-  location_precise: "location",
+  location_precise: "location_precise",
   usage: "usage_access",
   notification_text: "notification_access",
+  notifications: "notification_access",
   screen: "accessibility",
+  screen_text: "accessibility",
 };
 
-function capabilityWarnings(required = [], capabilities = []) {
+/**
+ * @param {string[]} required
+ * @param {any[]} capabilities
+ * @param {any} collectionGaps
+ * @param {boolean} collectionGapsUnavailable
+ */
+function capabilityWarnings(required = [], capabilities = [], collectionGaps = null, collectionGapsUnavailable = false) {
   const denied = new Map(
     capabilities.filter((c) => c.state !== "granted").map((c) => [c.capability, c.state]),
   );
+  // When the gap RPC succeeded, its permission_gaps result is the authoritative
+  // parent-facing explanation for the OS state it covers. Rendering the lower-level
+  // capability sentence as well would tell the parent two different things for one
+  // category.
+  const gapCategories = !collectionGapsUnavailable && collectionGaps
+    ? new Set(Array.isArray(collectionGaps.permission_gaps) ? collectionGaps.permission_gaps : [])
+    : new Set();
   const missing = [...new Set(required)]
-    .map((category) => requiredCapability[category])
-    .filter((capability) => capability && denied.has(capability))
-    .map((capability) => capabilitySentence[capability]);
+    .filter((category) => !gapCategories.has(category))
+    .filter((category) => requiredCapability[category] && denied.has(requiredCapability[category]))
+    .map((category) => capabilitySentence[category] ?? capabilitySentence[requiredCapability[category]]);
 
   if (missing.length === 0) return "";
   return `<div class="notice warn" role="status">
@@ -1307,6 +1448,7 @@ export function devicePage({
   ack = null,
   timeRequests = [],
   collectionGaps = null,
+  collectionGapsUnavailable = false,
   location = null,
   restoreCode = null,
   capture = null,
@@ -1400,13 +1542,14 @@ export function devicePage({
   // came for, and "Start over" sat among ordinary controls.
   return `
 <h1>${escapeHtml(device.nickname)}${namedByPill(device)}</h1>
+${deviceNavigation(family, device, "status")}
 <p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span> · last check-in ${escapeHtml(relativeTime(device.last_seen_at))}</p>
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
-${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
 ${ackNotice(ack)}
 ${enforcementWarning}
-${capabilityWarnings(required, capabilities)}
-${(() => "")()}${collectionSection(collectionGaps)}
+${capabilityWarnings(required, capabilities, collectionGaps, collectionGapsUnavailable)}
+${collectionSection(collectionGaps, collectionGapsUnavailable)}
 
 <h2>${usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today"}</h2>
 ${usage?.basis === "since_pairing"
@@ -1487,13 +1630,17 @@ function policyBody(revision) {
 function inForceSentence(policy, revision, ack) {
   const current = Number(policy?.current_revision ?? revision?.revision ?? 0);
   if (current === 0) return `<p class="meta">No limits have been set for this phone yet.</p>`;
-  if (ack && Number(ack.revision) >= current) {
+  if (ack && Number(ack.revision) >= current && ack.result === "applied") {
     // The human sentence leads; the revision stays in the line because a parent may be
     // asked "which one?" by support, and because the device page's own test reads it.
-    return `<p class="meta"><span class="pill active">in force</span> Her phone confirmed these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}. (Revision ${current}.)</p>`;
+    return `<p class="meta" role="status"><span class="pill active">in force</span> Her phone confirmed these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}. (Revision ${current}.)</p>`;
   }
-  const sent = revision?.published_at ? ` (sent ${escapeHtml(relativeTime(revision.published_at))})` : "";
-  return `<p class="meta"><span class="pill warn">not on the phone yet</span> Saved as revision ${current}${sent}. Her phone picks it up when it next connects — usually within 15 minutes.</p>`;
+  if (ack && Number(ack.revision) >= current && ack.result === "rejected") {
+    const why = rejectionReason[ack.reason_code] ?? "the phone rejected this policy for an unspecified reason";
+    return `<p class="meta" role="status"><span class="pill bad">rejected</span> Her phone refused these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}: ${escapeHtml(why)}. They are not in force.</p>`;
+  }
+  const sent = revision?.published_at ? ` (published ${escapeHtml(relativeTime(revision.published_at))})` : "";
+  return `<p class="meta" role="status"><span class="pill warn">not on the phone yet</span> Published here first as revision ${current}${sent}. Her phone confirms it when it next connects — usually within 15 minutes.</p>`;
 }
 
 function captureFieldsHtml(body) {
@@ -1505,9 +1652,9 @@ function captureFieldsHtml(body) {
     ["capture_sync", "sync_minutes", "Sync every (minutes)", capture.sync_minutes ?? 15, 15, 240],
   ]
     .map(
-      ([name, key, label, value, min, max]) => `<label class="block">
+      ([name, key, label, value, min, max]) => `<label class="block" for="${name}">
         <span class="meta">${escapeHtml(label)}</span>
-        <input name="${name}" type="number" min="${min}" max="${max}" step="1" value="${escapeHtml(String(value))}">
+        <input id="${name}" name="${name}" type="number" min="${min}" max="${max}" step="1" value="${escapeHtml(String(value))}">
       </label>`,
     )
     .join("");
@@ -1516,15 +1663,17 @@ function captureFieldsHtml(body) {
 function collectionBoxesHtml(body) {
   const required = new Set(Array.isArray(body?.rules?.collection?.required) ? body.rules.collection.required : []);
   return [
-    ["usage", "App usage (needed for daily limits)"],
-    ["screen", "Screen on and off"],
-    ["notifications", "Which apps posted notifications"],
-    ["notification_text", "Notification text (needs the child's consent)"],
-    ["location", "Approximate location"],
+    ["usage", POLICY_COLLECTION_FORM_TOKENS.usage, "App usage (needed for daily limits)"],
+    ["screen", POLICY_COLLECTION_FORM_TOKENS.screen, "Screen on and off"],
+    ["notifications", POLICY_COLLECTION_FORM_TOKENS.notifications, "Which apps posted notifications"],
+    ["notification_text", POLICY_COLLECTION_FORM_TOKENS.notification_text, "Notification text (needs the child's consent)"],
+    ["location", POLICY_COLLECTION_FORM_TOKENS.location, "Approximate location"],
+    ["screen_text", POLICY_COLLECTION_FORM_TOKENS.screen_text, "Screen text (needs the child's consent)"],
+    ["location_precise", POLICY_COLLECTION_FORM_TOKENS.location_precise, "Precise location (GPS-level; needs the child's consent)"],
   ]
     .map(
-      ([value, label]) => `<label class="check">
-          <input type="checkbox" name="require_category" value="${value}" ${required.has(value) ? "checked" : ""}>
+      ([category, token, label]) => `<label class="check">
+          <input type="checkbox" name="require_category" value="${token}" ${required.has(category) ? "checked" : ""}>
           <span>${escapeHtml(label)}</span>
         </label>`,
     )
@@ -1550,9 +1699,9 @@ function locationFieldsHtml(body) {
       </label>`,
     )
     .join("");
-  return `<label class="block">
+  return `<label class="block" for="capture_location_minutes">
     <span class="meta">Every how many minutes (1–1440)</span>
-    <input name="capture_location_minutes" type="number" min="1" max="1440" step="1" value="${escapeHtml(String(minutes))}">
+    <input id="capture_location_minutes" name="capture_location_minutes" type="number" min="1" max="1440" step="1" value="${escapeHtml(String(minutes))}">
   </label>
   <div class="stack">${boxes}</div>`;
 }
@@ -1657,6 +1806,7 @@ ${system.length ? `<details><summary class="meta">System apps (${system.length})
 
   return `
 <h1>Limits · ${escapeHtml(device.nickname)}</h1>
+${deviceNavigation(family, device, "limits")}
 ${inForceSentence(policy, revision, ack)}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
@@ -1696,7 +1846,8 @@ export function advancedPolicyPage({
     : [{ kind: "emergency_calling" }];
 
   return `
-<h1>Advanced · ${escapeHtml(device.nickname)}</h1>
+<h1>Advanced collection · ${escapeHtml(device.nickname)}</h1>
+${deviceNavigation(family, device, "advanced")}
 ${inForceSentence(policy, revision, ack)}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
@@ -1709,20 +1860,27 @@ page and are not changed here.</p>
   <input type="hidden" name="section" value="advanced">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
 
-  <h2>How often the phone reports</h2>
-  <p class="meta">Finer is more detail and more data. Bounded so a setting cannot flood the
-  phone or silently stop collection.</p>
-  <div class="stack">${captureFieldsHtml(body)}</div>
+  <fieldset class="stack">
+    <legend>How often the phone reports</legend>
+    <p class="meta">Finer is more detail and more data. Bounded so a setting cannot flood the
+    phone or silently stop collection.</p>
+    <div class="stack">${captureFieldsHtml(body)}</div>
+  </fieldset>
 
-  <h2>What this policy requires collected</h2>
-  <p class="meta">A limit is only enforced if the data behind it exists. A category the child
-  has not consented to shows as a gap — the requirement never overrides consent.</p>
-  <div class="stack">${collectionBoxesHtml(body)}</div>
+  <fieldset class="stack">
+    <legend>What this policy requires collected</legend>
+    <p class="meta">A consent choice on the phone is always required. This policy can ask for a
+    category, but it never overrides the child's consent; the phone reports a gap when consent
+    or an Android permission is missing.</p>
+    <div class="stack">${collectionBoxesHtml(body)}</div>
+  </fieldset>
 
-  <h2>Location</h2>
-  <p class="meta">How often a position is attempted, and from which sources. A position is
-  only taken when this policy requires location and the child has agreed to it.</p>
-  ${locationFieldsHtml(body)}
+  <fieldset class="stack">
+    <legend>Location</legend>
+    <p class="meta">Approximate location is a broad area. Precise location is GPS-level detail.
+    Both require the child's consent and the matching Android permission.</p>
+    ${locationFieldsHtml(body)}
+  </fieldset>
 
   <details>
     <summary class="meta">Edit the policy document directly</summary>
@@ -1803,6 +1961,7 @@ export function reportsPage({ family, devices, totals, dates, email, csrf }) {
   return `
 <h1>Usage reports</h1>
 <p class="lede">Foreground time per device, as reported by the phone. Missing days mean no report, not zero use.</p>
+${devices.length === 0 ? `<div class="notice" role="status"><strong>No phones are connected yet.</strong> Go to <a href="/f/${family.id}">Home</a> to pair a phone and start receiving reports.</div>` : ""}
 <table>
   <thead><tr><th>Device</th>${dates.map((d) => `<th>${escapeHtml(d.slice(5))}</th>`).join("")}</tr></thead>
   <tbody>${rows || `<tr><td colspan="${dates.length + 1}" class="meta">No devices yet.</td></tr>`}</tbody>
@@ -1963,6 +2122,7 @@ export function statsPage({ device, stats, family, email, days = 7 }) {
 
   return `
 <h1>${escapeHtml(device.nickname)} · last ${days} days</h1>
+${deviceNavigation(family, device, "stats")}
 <p class="lede">Counts only. Nothing here is a new capture — it is the diary, added up.</p>
 
 <h2>Capture health</h2>
@@ -2055,12 +2215,11 @@ export function diaryPage({
   if (!entries || entries.length === 0) {
     return `
 <h1>Diary · ${escapeHtml(device.nickname)}</h1>
+${deviceNavigation(family, device, "diary")}
 <h2>What happened</h2>
 ${activityTimeline(activity)}
 ${search ? searchSection({ ...search }).replace("__FAMILY__", family.id).replace("__DEVICE__", device.id) : ""}
-${activity.length === 0 ? `<p class="lede">Nothing recorded yet.</p>` : ""}
-<div class="notice">No notifications yet. They appear here once the policy requires them
-and this phone has been granted notification access.</div>`;
+${activity.length === 0 ? `<div class="notice" role="status"><strong>No diary entries yet.</strong> Check the phone's permissions and <a href="/f/${family.id}/devices/${device.id}/policy/advanced">collection settings</a>; entries appear after the phone consents and syncs.</div>` : ""}`;
   }
 
   const timeline = `<h2>What happened</h2>${activityTimeline(activity)}`;
@@ -2105,18 +2264,30 @@ and this phone has been granted notification access.</div>`;
 
   return `
 <h1>Diary · ${escapeHtml(device.nickname)}</h1>
+${deviceNavigation(family, device, "diary")}
 ${timeline}
 ${searchHtml}
 <p class="lede">One entry per notification, showing the latest content and how many times it changed.</p>
 <div class="cards">${rows}</div>`;
 }
 
-/** @param {{message?: string}} opts */
+/** @param {{message?: string, heading?: string, actionHref?: string, actionLabel?: string, retryHref?: string, retryLabel?: string}} opts */
 /**
  * The heading is a parameter because a 500 that says "Not found" sends whoever
  * is debugging it looking at routing. A fault and a missing thing are different
  * answers and should not share a page.
  */
-export function errorPage({ message = "Something went wrong.", heading = "Not found" }) {
-  return `<h1>${escapeHtml(heading)}</h1><div class="notice bad">${escapeHtml(message)}</div>`;
+export function errorPage({
+  message = "Something went wrong.",
+  heading = "Not found",
+  actionHref = "/",
+  actionLabel = "Return to home",
+  retryHref = "",
+  retryLabel = "Try again",
+}) {
+  const retry = retryHref
+    ? `<a class="button secondary" href="${escapeHtml(retryHref)}">${escapeHtml(retryLabel)}</a> `
+    : "";
+  return `<h1>${escapeHtml(heading)}</h1><div class="notice bad" role="alert">${escapeHtml(message)}</div>
+<p>${retry}<a class="button" href="${escapeHtml(actionHref)}">${escapeHtml(actionLabel)}</a></p>`;
 }

@@ -1,12 +1,14 @@
 package com.jeffers.phonediary.device
 
+import android.Manifest
 import android.app.AppOpsManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Process
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.data.PhoneDiaryApi
-import com.jeffers.phonediary.location.LocationCollector
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
@@ -30,7 +32,8 @@ object CapabilityReporter {
 
     fun snapshot(context: Context): JsonArray =
         describe(
-            location = LocationCollector(context).hasPermission(),
+            location = hasLocationPermission(context),
+            locationPrecise = hasPreciseLocationPermission(context),
             usageAccess = hasUsageAccess(context),
             notificationAccess = hasNotificationAccess(context),
             accessibility = hasAccessibility(context),
@@ -43,12 +46,14 @@ object CapabilityReporter {
      */
     fun describe(
         location: Boolean,
+        locationPrecise: Boolean,
         usageAccess: Boolean,
         notificationAccess: Boolean,
         accessibility: Boolean,
     ): JsonArray =
         buildJsonArray {
             add(capability("location", state(location)))
+            add(capability("location_precise", state(locationPrecise)))
             add(capability("usage_access", state(usageAccess)))
             add(capability("notification_access", state(notificationAccess)))
             add(capability("accessibility", state(accessibility)))
@@ -79,6 +84,19 @@ object CapabilityReporter {
         put("capability", name)
         put("state", state)
     }
+
+    private fun hasLocationPermission(context: Context): Boolean =
+        (
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.ACCESS_COARSE_LOCATION,
+            ) == PackageManager.PERMISSION_GRANTED ||
+                hasPreciseLocationPermission(context)
+        )
+
+    private fun hasPreciseLocationPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
+            PackageManager.PERMISSION_GRANTED
 
     private fun hasUsageAccess(context: Context): Boolean {
         val ops = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false

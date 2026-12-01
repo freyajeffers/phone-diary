@@ -27,6 +27,10 @@ insert into public.permission_consents (family_id, device_id, category, disclosu
 values
   ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'eeeeeeee-0000-0000-0000-000000000041', 'screen', 1, true, 'settings', now()),
   ('dddddddd-dddd-dddd-dddd-dddddddddddd', 'eeeeeeee-0000-0000-0000-000000000041', 'usage', 1, true, 'settings', now());
+insert into public.device_capabilities (device_id, capability, state, checked_at)
+values
+  ('eeeeeeee-0000-0000-0000-000000000041', 'accessibility', 'granted', now()),
+  ('eeeeeeee-0000-0000-0000-000000000041', 'usage_access', 'granted', now());
 
 -- A revision hangs off a policy row, and the policy is per device: that is why a newly
 -- paired phone starts with no policy even when the family published for another one.

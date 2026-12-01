@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.backup.RestoreGate
+import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceExport
@@ -63,6 +64,7 @@ import com.jeffers.phonediary.data.ExportRow
 import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.SyncProblem
+import com.jeffers.phonediary.device.CapabilityReporter
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.ui.LimitsSection
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
@@ -355,7 +357,7 @@ fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
                     val toSend = sendable ?: return@Button
                     state = PairState.Working
                     scope.launch {
-                        val result = withContext(Dispatchers.IO) { pairDevice(context, toSend) }
+                        val result = withContext(Dispatchers.IO) { pairDevice(context, toSend, consented) }
                         state = result
                         // Switch screens immediately; waiting for the next launch is what
                         // made a successful pairing look like a failure.
@@ -843,6 +845,7 @@ fun PairedScreen(
         // to the child. The section renders nothing at all if no policy is stored.
         LimitsSection()
         GuardSection()
+        ConsentAccessSection(enrollment)
         if (blocking) {
             Button(onClick = onPairAgain) { Text("Pair this phone again") }
         }
@@ -1042,9 +1045,19 @@ internal fun defaultDeviceName(model: String? = Build.MODEL): String {
 private fun pairDevice(
     context: Context,
     code: String,
+    globalConsentAccepted: Boolean,
 ): PairState =
     EnrollmentService.pair(context, code, defaultDeviceName()).fold(
         onSuccess = { enrollment ->
+            // The app-level agreement is stored only after enrollment binds this phone to the
+            // family. Native capabilities are reported immediately; category consent itself is
+            // recorded later by ConsentCoordinator only after a policy and a real grant exist.
+            ConsentPreferences(context).setGlobalConsentAccepted(globalConsentAccepted)
+            runCatching {
+                val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                api.restoreSession(enrollment.toSession())
+                CapabilityReporter.report(api, context)
+            }
             // A new pairing means a new device row on the server, which has none of the
             // app list the phone sent to the *old* one. The "already sent" fingerprint
             // lives in shared prefs and would otherwise survive re-pairing, so the

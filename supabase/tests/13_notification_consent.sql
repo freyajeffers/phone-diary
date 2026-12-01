@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(8);
+select extensions.plan(9);
 
 -- ---------------------------------------------------------------------------
 -- fixtures
@@ -31,6 +31,9 @@ grant execute on all functions in schema extensions to authenticated;
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
+select public.rpc_report_capabilities_v1('[
+  {"capability":"notification_access","state":"granted"}
+]'::jsonb);
 
 -- ---------------------------------------------------------------------------
 -- without consent, text never lands
@@ -42,7 +45,8 @@ select extensions.is(
       -- built from now(): a literal timestamp drifts out of the ingest window
       'observed_at', now() - interval '1 minute',
       'payload', jsonb_build_object('package', 'com.example.chat',
-                                    'title', 'Mum', 'text', 'dinner at 7'))))
+                                    'title', 'Mum', 'text', 'dinner at 7',
+                                    'big_text', 'dinner at 7', 'sub_text', 'home'))))
    ) ->> 'notification_text_allowed',
   'false',
   'the server reports that text is not allowed');
@@ -52,6 +56,13 @@ select extensions.is(
     where event_id = '00000000-0000-0000-0000-000000000101'),
   false,
   'text is stripped from the stored event');
+
+select extensions.is(
+  (select payload ?| array['title', 'text', 'big_text', 'sub_text']
+   from public.device_events
+   where event_id = '00000000-0000-0000-0000-000000000101'),
+  false,
+  'all notification text fields are stripped without consent');
 
 select extensions.is(
   (select payload ->> 'package' from public.device_events
@@ -73,7 +84,8 @@ select extensions.is(
       'event_type', 'NOTIFICATION_POSTED',
       'observed_at', now() - interval '1 minute',
       'payload', jsonb_build_object('package', 'com.example.chat',
-                                    'title', 'Mum', 'text', 'dinner at 7'))))
+                                    'title', 'Mum', 'text', 'dinner at 7',
+                                    'big_text', 'dinner at 7', 'sub_text', 'home'))))
    ) ->> 'notification_text_allowed',
   'true',
   'consent flips the gate');

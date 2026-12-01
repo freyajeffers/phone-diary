@@ -103,3 +103,69 @@ test("a phone that has never reported capabilities is not accused", () => {
   const html = devicePage(base({ capabilities: [], required: ["usage", "screen"] }));
   assert.doesNotMatch(html, /cannot collect everything your policy asks for/);
 });
+
+test("collection gaps use parent-facing labels and do not overstate enforcement", () => {
+  const html = devicePage(
+    base({
+      required: ["notification_text", "screen_text", "location_precise"],
+      collectionGaps: {
+        required: ["notification_text", "screen_text", "location_precise"],
+        consent_gaps: ["notification_text"],
+        permission_gaps: [],
+        unsatisfied: ["notification_text"],
+        awaiting: ["screen_text"],
+      },
+    }),
+  );
+  assert.match(html, /Notification text\/content/);
+  assert.match(html, /Text visible on the screen/);
+  assert.match(html, /Precise location \(GPS-level detail/);
+  assert.doesNotMatch(html, /notification_text|screen_text|location_precise/);
+  assert.doesNotMatch(html, /The limit stays unenforced/);
+});
+
+test("permission gaps explain Android permission state rather than missing consent", () => {
+  const html = devicePage(
+    base({
+      required: ["location_precise"],
+      capabilities: [{ capability: "location_precise", state: "denied" }],
+      collectionGaps: {
+        required: ["location_precise"],
+        consent_gaps: [],
+        permission_gaps: ["location_precise"],
+        unsatisfied: ["location_precise"],
+        awaiting: [],
+      },
+    }),
+  );
+  assert.match(html, /Android permission|Phone Diary permissions/i);
+  assert.match(html, /location permission is switched off/i);
+  assert.doesNotMatch(html, /has not agreed|consent prompt/i);
+});
+
+
+test("collection-gap status is visibly unavailable when its RPC fails", () => {
+  const html = devicePage(base({ collectionGapsUnavailable: true }));
+  assert.match(html, /role="alert"/);
+  assert.match(html, /could not load collection status/i);
+  assert.match(html, /reload this page/i);
+  assert.doesNotMatch(html, /Everything required is being collected/);
+});
+
+test("collection gaps suppress duplicate capability warnings", () => {
+  const html = devicePage(
+    base({
+      required: ["notification_text"],
+      capabilities: [{ capability: "notification_access", state: "denied" }],
+      collectionGaps: {
+        required: ["notification_text"],
+        consent_gaps: [],
+        permission_gaps: ["notification_text"],
+        unsatisfied: ["notification_text"],
+        awaiting: [],
+      },
+    }),
+  );
+  assert.match(html, /Notification text\/content/);
+  assert.doesNotMatch(html, /notification access is switched off/);
+});

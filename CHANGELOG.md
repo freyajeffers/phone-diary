@@ -15,6 +15,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - **Concurrent Android session refreshes share one token rotation.** Overlapping API instances now perform one GoTrue refresh request, distribute the rotated session to every caller, and reuse a completed refresh after a 401 instead of invalidating the new token with a second rotation.
+- **Portal collection status tells the three failures apart.** Parent pages now distinguish missing child consent, missing Android permission, and consented categories that have gone quiet, while RPC failures remain visibly unavailable instead of looking like an empty result.
+- **Portal policy editing keeps internal collection contracts server-side.** Advanced collection checkboxes use opaque form tokens that round-trip to the exact Android/RPC category names without exposing identifiers such as `screen_text` or `location_precise` in checkbox values; navigation and session/error states also retain actionable recovery paths.
+- **Android consent now follows the visible permission state.** The child-facing screen pairs each policy category with its native runtime or special-access path, records consent only after a current capability report is granted, resynchronizes on return from Settings, and keeps precise location as a separate opt-in.
+- **Supabase separates consent, capability, and delivery gaps.** The append-only consent RPC refuses enabled rows without a current platform grant, the device projection returns latest consent state, and collection-gap reports distinguish consent gaps, Android permission gaps, and silent delivery.
+- **Supabase event ingress redacts sensitive payloads on every write path.** Notification title/text variants and `screen_text` are removed without the corresponding child consent, including when older clients omit or mislabel `consent_category`; metadata remains available for delivery diagnostics.
 
 ## [0.5.2] — 2026-11-30
 

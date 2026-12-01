@@ -74,6 +74,9 @@ select extensions.is(
 -- ---------------------------------------------------------------------------
 -- with precise consent, coordinates are kept
 -- ---------------------------------------------------------------------------
+select public.rpc_report_capabilities_v1('[
+  {"capability":"location_precise","state":"granted"}
+]'::jsonb);
 select public.rpc_record_consent_v1('location_precise', true, 1, 'onboarding');
 
 select extensions.is(

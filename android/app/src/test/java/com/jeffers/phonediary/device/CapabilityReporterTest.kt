@@ -12,13 +12,13 @@ import org.junit.Test
  */
 class CapabilityReporterTest {
     @Test
-    fun `all four capabilities the portal understands are reported`() {
+    fun `all capabilities the portal understands are reported`() {
         val names =
             CapabilityReporter
-                .describe(true, true, true, true)
+                .describe(true, true, true, true, true)
                 .map { it.jsonObject["capability"]!!.jsonPrimitive.content }
         assertEquals(
-            listOf("location", "usage_access", "notification_access", "accessibility"),
+            listOf("location", "location_precise", "usage_access", "notification_access", "accessibility"),
             names,
         )
     }
@@ -27,14 +27,14 @@ class CapabilityReporterTest {
     fun `each capability carries a state the server accepts`() {
         val granted =
             CapabilityReporter
-                .describe(true, true, true, true)
+                .describe(true, true, true, true, true)
                 .map { it.jsonObject["state"]!!.jsonPrimitive.content }
                 .toSet()
         assertEquals(setOf("granted"), granted)
 
         val denied =
             CapabilityReporter
-                .describe(false, false, false, false)
+                .describe(false, false, false, false, false)
                 .map { it.jsonObject["state"]!!.jsonPrimitive.content }
                 .toSet()
         assertEquals(setOf("denied"), denied)
@@ -44,7 +44,7 @@ class CapabilityReporterTest {
     fun `a mixed phone reports each capability on its own`() {
         val reported =
             CapabilityReporter
-                .describe(true, false, false, true)
+                .describe(true, false, false, true, true)
                 .associate {
                     val obj = it.jsonObject
                     obj["capability"]!!.jsonPrimitive.content to obj["state"]!!.jsonPrimitive.content
@@ -52,8 +52,9 @@ class CapabilityReporterTest {
         assertEquals(
             mapOf(
                 "location" to "granted",
+                "location_precise" to "denied",
                 "usage_access" to "denied",
-                "notification_access" to "denied",
+                "notification_access" to "granted",
                 "accessibility" to "granted",
             ),
             reported,

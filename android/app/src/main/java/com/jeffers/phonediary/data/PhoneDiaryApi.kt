@@ -178,6 +178,41 @@ class PhoneDiaryApi(
             },
         )
 
+    /** Records one append-only consent decision after native state was verified locally. */
+    fun recordConsent(
+        category: String,
+        enabled: Boolean,
+        disclosureVersion: Int = 1,
+        source: String = "settings",
+        nativeState: String? = null,
+    ): JsonObject =
+        rpc(
+            "rpc_record_consent_v1",
+            buildJsonObject {
+                put("p_category", category)
+                put("p_enabled", enabled)
+                put("p_disclosure_version", disclosureVersion)
+                put("p_source", source)
+                if (nativeState != null) put("p_native_state", nativeState)
+            },
+        )
+
+    /** Latest server-side consent state, returned through an authenticated device RPC. */
+    fun currentConsents(): Map<String, Boolean> {
+        val result = rpc("rpc_get_device_consents_v1", buildJsonObject { })
+        return result
+            .mapNotNull { (category, value) ->
+                val enabled =
+                    value
+                        .jsonObject["enabled"]
+                        ?.jsonPrimitive
+                        ?.content
+                        ?.toBooleanStrictOrNull()
+                        ?: return@mapNotNull null
+                category to enabled
+            }.toMap()
+    }
+
     /** Renames this phone. Allowed for the phone itself and for a parent. */
     fun renameDevice(
         deviceId: String,

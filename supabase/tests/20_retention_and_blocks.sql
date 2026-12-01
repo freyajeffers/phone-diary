@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(9);
+select extensions.plan(10);
 
 -- ---------------------------------------------------------------------------
 -- fixtures
@@ -78,6 +78,16 @@ values
    now() + interval '7 days');
 
 set local role authenticated;
+
+select extensions.is(
+  (select payload ? 'screen_text'
+   from public.device_events
+   where device_id = 'dddddddd-0000-0000-0000-0000000000a1'
+     and event_type = 'SCREEN_TEXT'
+   order by received_at desc
+   limit 1),
+  false,
+  'screen text is removed when the device has no screen-text consent');
 
 -- Blocking is forward-only. The first version deleted the app's history, which was
 -- wrong twice: it is not what a block means, and deleting rows out of a hash-chained

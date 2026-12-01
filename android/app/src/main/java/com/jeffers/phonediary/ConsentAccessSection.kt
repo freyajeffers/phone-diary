@@ -1,0 +1,334 @@
+package com.jeffers.phonediary
+
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.consent.ConsentCoordinator
+import com.jeffers.phonediary.consent.ConsentGrantController
+import com.jeffers.phonediary.consent.ConsentPermissionPlan
+import com.jeffers.phonediary.consent.ConsentPreferences
+import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.device.CapabilityReporter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonPrimitive
+
+private data class ConsentRow(
+    val category: String,
+    val label: String,
+    val description: String,
+    val capability: String,
+    val capabilityState: String,
+    val optedIn: Boolean,
+    val serverEnabled: Boolean,
+    val settingsAction: String?,
+)
+
+private data class ConsentRowsState(
+    val rows: List<ConsentRow>,
+    val error: String? = null,
+)
+
+private val CONSENT_LABELS =
+    mapOf(
+        "usage" to ("App usage" to "Which apps are in the foreground and for how long."),
+        "screen" to ("Screen on and off" to "When the screen turns on, off, locks, and unlocks."),
+        "notifications" to ("Notification activity" to "Which apps post notifications, without their words."),
+        "notification_text" to ("Notification text/content" to "Notification words, only with this separate opt-in."),
+        "location" to ("Approximate location" to "A coarse location when the family's policy asks for it."),
+        "location_precise" to
+            ("Precise location (GPS-level detail)" to "More exact location, off until explicitly enabled."),
+        "screen_text" to
+            ("Text visible on the screen" to "A short text excerpt, never password fields or a screen recording."),
+    )
+
+/**
+ * Parent/child-visible capability and consent controls for categories in the current policy.
+ *
+ * Android settings are opened only after the person chooses a category. Returning from the
+ * settings screen re-reads the platform state and then attempts the authenticated consent RPC;
+ * the UI never treats an intent result or a local checkbox as proof of a grant.
+ */
+@Composable
+fun ConsentAccessSection(enrollment: Enrollment) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var state by remember { mutableStateOf(ConsentRowsState(emptyList())) }
+    var busyCategory by remember { mutableStateOf<String?>(null) }
+
+    fun refresh() {
+        scope.launch {
+            val refreshed =
+                withContext(Dispatchers.IO) {
+                    loadConsentRows(context, enrollment)
+                }
+            state = refreshed
+        }
+    }
+
+    val permissionLauncher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            scope.launch {
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        ConsentCoordinator.syncRequiredCategories(
+                            context,
+                            authenticatedApi(enrollment),
+                            PolicyStore(context),
+                        )
+                    }
+                }
+                refresh()
+            }
+        }
+
+    fun enable(category: String) {
+        val plan = runCatching { ConsentPermissionPlan.forCategory(category) }.getOrNull() ?: return
+        val preferences = ConsentPreferences(context)
+        preferences.setCategoryOptedIn(category, true, source = "settings")
+        ConsentGrantController.grantRuntimePermissionsIfOwner(context, setOf(category))
+        val missing =
+            plan.requiredRuntimePermissions.filter { permission ->
+                ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
+            }
+        if (missing.isNotEmpty()) {
+            permissionLauncher.launch(missing.toTypedArray())
+            return
+        }
+        if (plan.settingsAction != null && !isCapabilityGranted(state.rows, category)) {
+            context.startActivity(Intent(plan.settingsAction))
+            return
+        }
+        busyCategory = category
+        scope.launch {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val api = authenticatedApi(enrollment)
+                    ConsentCoordinator.syncRequiredCategories(context, api, PolicyStore(context))
+                }
+            }
+            busyCategory = null
+            refresh()
+        }
+    }
+
+    fun disable(row: ConsentRow) {
+        busyCategory = row.category
+        scope.launch {
+            val result =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val api = authenticatedApi(enrollment)
+                        api.recordConsent(
+                            category = row.category,
+                            enabled = false,
+                            source = "settings",
+                            nativeState = row.capabilityState,
+                        )
+                    }
+                }
+            if (result.isSuccess) {
+                ConsentPreferences(context).setCategoryOptedIn(row.category, false, source = "settings")
+                ConsentCoordinator.applyLocalCollectionConsent(context, row.category, false)
+            }
+            busyCategory = null
+            refresh()
+        }
+    }
+
+    LaunchedEffect(enrollment.deviceId) { refresh() }
+    DisposableEffect(lifecycleOwner, enrollment.deviceId) {
+        val observer =
+            LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    scope.launch {
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                ConsentCoordinator.syncRequiredCategories(
+                                    context,
+                                    authenticatedApi(enrollment),
+                                    PolicyStore(context),
+                                )
+                            }
+                        }
+                        refresh()
+                    }
+                }
+            }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("Collection access", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "A family policy can ask for a category, but this phone records it only after " +
+                "the child opts in and Android reports the matching access as granted. " +
+                "Notification text and precise location are off by default.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        state.error?.let { message ->
+            Text(message, style = MaterialTheme.typography.bodySmall)
+        }
+        if (state.rows.isEmpty() && state.error == null) {
+            Text(
+                "The parent has not asked this phone to collect an optional category yet.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        state.rows.forEach { row ->
+            Surface(
+                tonalElevation = 1.dp,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(row.label, style = MaterialTheme.typography.bodyLarge)
+                    Text(row.description, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        statusText(row),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (row.serverEnabled || row.optedIn) {
+                            TextButton(
+                                onClick = { disable(row) },
+                                enabled = busyCategory == null,
+                            ) { Text("Turn off") }
+                        }
+                        if (!row.serverEnabled || !row.optedIn || row.capabilityState != "granted") {
+                            Button(
+                                onClick = { enable(row.category) },
+                                enabled = busyCategory == null,
+                            ) {
+                                Text(
+                                    when {
+                                        row.capabilityState != "granted" -> "Allow in Android"
+                                        else -> "Enable collection"
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun statusText(row: ConsentRow): String =
+    when {
+        row.serverEnabled && row.capabilityState == "granted" ->
+            "Enabled on this phone and recorded by the server."
+        row.optedIn && row.capabilityState != "granted" ->
+            "Waiting for Android ${capabilitySettingName(row)} access."
+        row.capabilityState == "granted" ->
+            "Android access is granted; collection is not enabled until you choose Enable."
+        else -> "Not enabled."
+    }
+
+private fun capabilitySettingName(row: ConsentRow): String =
+    when (row.capability) {
+        "usage_access" -> "Usage Access"
+        "accessibility" -> "Accessibility"
+        "notification_access" -> "Notification Listener"
+        "location", "location_precise" -> "location"
+        else -> "required"
+    }
+
+private fun isCapabilityGranted(
+    rows: List<ConsentRow>,
+    category: String,
+): Boolean = rows.firstOrNull { it.category == category }?.capabilityState == "granted"
+
+private fun authenticatedApi(enrollment: Enrollment): PhoneDiaryApi =
+    PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY).also {
+        it.restoreSession(enrollment.toSession())
+    }
+
+private fun loadConsentRows(
+    context: Context,
+    enrollment: Enrollment,
+): ConsentRowsState =
+    runCatching {
+        val required = PolicyStore(context).requiredCategories().toList().sorted()
+        if (required.isEmpty()) return ConsentRowsState(emptyList())
+        val api = authenticatedApi(enrollment)
+        val capabilities = CapabilityReporter.snapshot(context)
+        val states = capabilityStates(capabilities)
+        val current = api.currentConsents()
+        val preferences = ConsentPreferences(context)
+        ConsentRowsState(
+            required.mapNotNull { category ->
+                val plan =
+                    runCatching { ConsentPermissionPlan.forCategory(category) }
+                        .getOrNull()
+                        ?: return@mapNotNull null
+                val copy =
+                    CONSENT_LABELS[category]
+                        ?: (category to "This category is not described by this build.")
+                ConsentRow(
+                    category = category,
+                    label = copy.first,
+                    description = copy.second,
+                    capability = plan.capability,
+                    capabilityState = states[plan.capability] ?: "denied",
+                    optedIn = preferences.categoryOptedIn(category),
+                    serverEnabled = current[category] == true,
+                    settingsAction = plan.settingsAction,
+                )
+            },
+        )
+    }.getOrElse {
+        ConsentRowsState(
+            emptyList(),
+            "Collection access is temporarily unavailable. The phone will not treat a failed check as consent; " +
+                "try again after the next sync.",
+        )
+    }
+
+private fun capabilityStates(snapshot: JsonArray): Map<String, String> =
+    snapshot
+        .mapNotNull { element ->
+            val item = element as? JsonObject ?: return@mapNotNull null
+            val capability = item["capability"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            val state = item["state"]?.jsonPrimitive?.contentOrNull ?: return@mapNotNull null
+            capability to state
+        }.toMap()

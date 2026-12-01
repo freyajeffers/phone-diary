@@ -97,6 +97,9 @@ select extensions.is(
 -- consent closes the gap it covers
 -- ---------------------------------------------------------------------------
 set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
+select public.rpc_report_capabilities_v1('[
+  {"capability":"usage_access","state":"granted"}
+]'::jsonb);
 
 select public.rpc_record_consent_v1('usage', true, 1, 'onboarding');
 

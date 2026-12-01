@@ -73,6 +73,7 @@ import { todayInLocalZone } from "./lib/format.js";
 import { magicLinkFailure } from "./lib/magic-link.js";
 import { mailLooksBroken, recordMailFailure, recordMailSuccess } from "./lib/mailHealth.js";
 import { topApps } from "./lib/usage.js";
+import { editorRequiredCategories } from "./lib/policy-editor.js";
 import {
   CSS,
   devicePage,
@@ -788,7 +789,16 @@ app.get("/account/sessions", async (c) => {
   const session = await loadSession(c);
   if (!session) return c.redirect("/sign-in", 303);
   const client = clientFor(session);
-  const { data } = await client.rpc("rpc_portal_sessions_v1");
+  let sessionRows = [];
+  let sessionsUnavailable = false;
+  try {
+    const { data, error } = await client.rpc("rpc_portal_sessions_v1");
+    sessionsUnavailable = Boolean(error);
+    sessionRows = data?.sessions ?? [];
+  } catch (error) {
+    console.error("portal: session list failed:", String(error));
+    sessionsUnavailable = true;
+  }
   return html(
     c,
     layout({
@@ -796,7 +806,8 @@ app.get("/account/sessions", async (c) => {
       email: session.email,
       body: sessionsPage({
         csrf: ensureCsrf(c),
-        sessions: data?.sessions ?? [],
+        sessions: sessionRows,
+        unavailable: sessionsUnavailable,
         email: session.email,
       }),
     }),
@@ -1300,14 +1311,17 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     }
   }
 
-  const [policy, revision, commands, ack, timeRequests, collectionGaps, location, capture, installedApps, capabilities] =
+  const [policy, revision, commands, ack, timeRequests, collectionGapResult, location, capture, installedApps, capabilities] =
     await Promise.all([
     getPolicy(client, device.id),
     latestRevision(client, device.id),
     recentCommands(client, device.id),
     latestAcknowledgement(client, device.id),
     pendingTimeRequests(client, device.id),
-    client.rpc("device_collection_gaps", { p_device: device.id }).then((r) => r.data ?? null),
+    client
+      .rpc("device_collection_gaps", { p_device: device.id })
+      .then((r) => ({ data: r.data ?? null, unavailable: Boolean(r.error) || r.data == null }))
+      .catch(() => ({ data: null, unavailable: true })),
     latestLocation(client, device.id),
     capturePolicy(client, device.id),
     deviceApps(client, device.id),
@@ -1339,13 +1353,14 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         commands,
         ack,
         timeRequests,
-        collectionGaps,
+        collectionGaps: collectionGapResult.data,
+        collectionGapsUnavailable: collectionGapResult.unavailable,
         location,
         restoreCode: c.req.query("restore") ? { code: c.req.query("restore"), expiresAt: c.req.query("expires") ?? "" } : null,
         capture,
         installedApps,
         capabilities,
-        required: collectionGaps?.required ?? [],
+        required: collectionGapResult.data?.required ?? [],
         family,
         email: session.email,
         csrf,
@@ -1511,13 +1526,19 @@ app.post("/f/:familyId/devices/:deviceId/capture", async (c) => {
   }
 
   if (result?.error) {
+    console.error("portal: capture settings RPC failed:", result.error.message);
     return html(
       c,
       layout({
         title: "Capture settings",
         email: c.get("session").email,
         familyId: family.id,
-        body: errorPage({ message: result.error.message }),
+        body: errorPage({
+          heading: "Could not save capture settings",
+          message: "The phone's capture settings could not be saved. Go back and try again.",
+          actionHref: back,
+          actionLabel: "Try again",
+        }),
       }),
       400,
     );
@@ -1637,6 +1658,7 @@ app.post("/f/:familyId/devices/:deviceId/restore-code", async (c) => {
 app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
   const client = c.get("client");
   const session = c.get("session");
+  /** @type {any} */
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
 
@@ -1674,13 +1696,19 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
   });
 
   if (error) {
+    console.error("portal: command RPC failed:", error.message);
     return html(
       c,
       layout({
         title: "Command failed",
         email: session.email,
         familyId: family.id,
-        body: errorPage({ message: error.message }),
+        body: errorPage({
+          heading: "Could not send command",
+          message: "The command could not be sent to the phone. Go back and try again.",
+          actionHref: `/f/${family.id}/devices/${deviceId}`,
+          actionLabel: "Try again",
+        }),
       }),
       400,
     );
@@ -1695,6 +1723,7 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
 app.post("/f/:familyId/time-requests/:requestId", async (c) => {
   const client = c.get("client");
   const session = c.get("session");
+  /** @type {any} */
   const family = c.get("family");
   const requestId = c.req.param("requestId");
 
@@ -1712,13 +1741,19 @@ app.post("/f/:familyId/time-requests/:requestId", async (c) => {
   });
 
   if (error) {
+    console.error("portal: time-request RPC failed:", error.message);
     return html(
       c,
       layout({
         title: "Could not answer",
         email: session.email,
         familyId: family.id,
-        body: errorPage({ message: error.message }),
+        body: errorPage({
+          heading: "Could not answer this request",
+          message: "The request could not be updated. Return to Requests and try again.",
+          actionHref: `/f/${family.id}/requests`,
+          actionLabel: "Try again",
+        }),
       }),
       400,
     );
@@ -1749,12 +1784,15 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
     usagePackages(client, device.id),
   ]);
 
-  // The redirect carries ?ok=published, but the page's own revision line already states it
-  // — the pill ("not on the phone yet"), the revision number and the timing — so a second
-  // banner saying the same thing read as two events. Only the "unchanged" case needs a
-  // line of its own, because nothing about the page changes in that case.
+  // The redirect carries ?ok=published. Keep a short confirmation that names the revision,
+  // while the page's policy line explains whether the phone has confirmed it. The unchanged
+  // case needs its own sentence because no revision line changes in that case.
   const ok = c.req.query("ok");
-  const flash = ok === "unchanged" ? "Nothing changed, so no new revision was published." : "";
+  const flash = ok === "published"
+    ? `Saved as revision ${revision?.revision ?? policy?.current_revision ?? "unknown"}. The phone picks this up on its next check-in.`
+    : ok === "unchanged"
+      ? "Nothing changed, so no new revision was published."
+      : "";
 
   return html(
     c,
@@ -1884,9 +1922,7 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
     const editsApps = section !== "advanced";
     const editsCollection = section !== "limits";
 
-    const required = editsCollection
-      ? (form?.getAll("require_category") ?? []).map((c) => String(c).trim()).filter((c) => c.length > 0)
-      : (Array.isArray(current?.rules?.collection?.required) ? [...current.rules.collection.required] : []);
+    const required = editorRequiredCategories(form, current, editsCollection);
 
     const packages = (form?.getAll("app_package") ?? []).map((p) => String(p).trim());
     const minutes = form?.getAll("app_minutes") ?? [];
@@ -2140,6 +2176,8 @@ app.onError((err, c) => {
   // which is the difference between a report someone can act on and "it broke".
   const requestId = crypto.randomUUID().slice(0, 8);
   console.error(`portal error [${requestId}]:`, err);
+  const requestUrl = new URL(c.req.url);
+  const retryHref = c.req.method === "GET" ? `${requestUrl.pathname}${requestUrl.search}` : "";
   return html(
     c,
     layout({
@@ -2147,6 +2185,8 @@ app.onError((err, c) => {
       body: errorPage({
         heading: "Something went wrong",
         message: `The portal hit an unexpected error. Reference ${requestId}.`,
+        retryHref,
+        retryLabel: "Reload this page",
       }),
     }),
     500,
