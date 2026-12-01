@@ -1485,6 +1485,8 @@ export function devicePage({
 </div>`
       : "";
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
+  const managed = String(device.info?.device_owner ?? "") === "true";
+  const managementLinkLabel = managed ? "Management details" : "Make this phone managed";
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
 
   // The same basis the family card uses. Without it the page said "Today" over
@@ -1562,7 +1564,7 @@ ${usageTable}
 <p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
 <p><a href="/f/${family.id}/devices/${device.id}/policy">Change the limits</a> ·
 <a href="/f/${family.id}/devices/${device.id}/diary">Diary</a> ·
-<a href="/f/${family.id}/devices/${device.id}/owner">Make this phone managed</a> ·
+<a href="/f/${family.id}/devices/${device.id}/owner">${managementLinkLabel}</a> ·
 <a href="/f/${family.id}/devices/${device.id}/stats">Last 7 days</a></p>
 
 <h2>Pause and bonus time</h2>

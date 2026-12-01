@@ -104,6 +104,16 @@ test("a phone that has never reported capabilities is not accused", () => {
   assert.doesNotMatch(html, /cannot collect everything your policy asks for/);
 });
 
+test("a managed phone is not offered a link to become managed again", () => {
+  const html = devicePage(
+    base({
+      device: { ...base().device, info: { device_owner: "true" } },
+    }),
+  );
+  assert.match(html, /href="\/f\/f1\/devices\/d1\/owner">Management details<\/a>/);
+  assert.doesNotMatch(html, /Make this phone managed/);
+});
+
 test("collection gaps use parent-facing labels and do not overstate enforcement", () => {
   const html = devicePage(
     base({
