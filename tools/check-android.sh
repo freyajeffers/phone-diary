@@ -58,7 +58,7 @@ else
   # Point at the reports rather than making the reader re-run the build.
   for report in \
     app/build/reports/ktlint/*/*.txt \
-    app/build/reports/detekt/*.txt \
+    app/build/reports/detekt/*.md \
     app/build/reports/lint-results-*.txt; do
     [ -f "$report" ] && echo "  report: $report" >&2
   done
