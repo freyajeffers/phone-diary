@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(8);
+select extensions.plan(9);
 
 -- ---------------------------------------------------------------------------
 -- fixtures
@@ -44,7 +44,8 @@ select extensions.is(
      "manufacturer": "Google", "model": "Pixel 7a", "sdk_int": "33",
      "release": "13", "locale": "en-US", "timezone": "America/Los_Angeles",
      "screen_width_px": "1080", "screen_height_px": "2400", "density_dpi": "420",
-     "abi": "arm64-v8a", "app_version": "0.1.0", "imei": "000000000000000"
+     "abi": "arm64-v8a", "app_version": "0.1.0", "device_owner": "true",
+     "imei": "000000000000000"
    }'::jsonb)) ->> 'ok',
   'true',
   'the device can report its identity');
@@ -53,6 +54,11 @@ select extensions.is(
   (select info ->> 'model' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
   'Pixel 7a',
   'recognised fields are stored');
+
+select extensions.is(
+  (select info ->> 'device_owner' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
+  'true',
+  'device ownership is retained as auditable metadata');
 
 select extensions.is(
   (select info ? 'imei' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
