@@ -23,6 +23,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Android consent now follows the visible permission state.** The child-facing screen pairs each policy category with its native runtime or special-access path, records consent only after a current capability report is granted, resynchronizes on return from Settings, and keeps precise location as a separate opt-in.
 - **Supabase separates consent, capability, and delivery gaps.** The append-only consent RPC refuses enabled rows without a current platform grant, the device projection returns latest consent state, and collection-gap reports distinguish consent gaps, Android permission gaps, and silent delivery.
 - **Supabase event ingress redacts sensitive payloads on every write path.** Notification title/text variants and `screen_text` are removed without the corresponding child consent, including when older clients omit or mislabel `consent_category`; metadata remains available for delivery diagnostics.
+- **Supabase rejects unknown consent categories.** The consent RPC now validates every category against the shared collection contract, preventing unsupported client strings from creating consent rows that policy and collection-gap projections cannot interpret.
 
 ## [0.5.2] — 2026-11-30
 

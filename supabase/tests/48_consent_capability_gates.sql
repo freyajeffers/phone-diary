@@ -47,6 +47,10 @@ grant execute on all functions in schema extensions to authenticated;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"48484848-4848-4848-4848-484848484848","role":"authenticated","is_anonymous":true,"device_id":"48484848-0000-0000-0000-000000000048"}';
 select extensions.throws_ok(
+  $$select public.rpc_record_consent_v1('not_a_collection_category', false, 1, 'settings')$$,
+  'PT400', 'VALIDATION_FAILED',
+  'consent RPC rejects categories outside the collection contract');
+select extensions.throws_ok(
   $$select public.rpc_record_consent_v1('usage', true, 1, 'onboarding')$$,
   'PT409', 'PERMISSION_REQUIRED',
   'consent cannot be enabled before usage access is granted');
