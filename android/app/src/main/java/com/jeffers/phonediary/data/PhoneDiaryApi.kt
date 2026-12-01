@@ -11,6 +11,7 @@ import kotlinx.serialization.json.put
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.CountDownLatch
 
 /**
  * A failure the caller can branch on. [error] is the mapped enum; the raw
@@ -45,7 +46,25 @@ class PhoneDiaryApi(
     private val anonKey: String,
     private val timeoutMillis: Int = 15_000,
 ) {
+    @Volatile
     var session: Session? = null
+
+    private class RefreshFlight(
+        val refreshToken: String,
+        val accessToken: String,
+    ) {
+        val complete = CountDownLatch(1)
+
+        @Volatile
+        var result: Session? = null
+    }
+
+    private companion object {
+        // GoTrue rotates refresh tokens. Every API instance in this process may have
+        // restored the same persisted token, so the flight must be shared across instances.
+        private val refreshFlightsLock = Any()
+        private val refreshFlights = mutableMapOf<String, RefreshFlight>()
+    }
 
     /**
      * Called when a refresh replaces the session, so the caller can persist it.
@@ -276,23 +295,85 @@ class PhoneDiaryApi(
      * classified it as "re-authenticate" — a verdict that only re-pairing can satisfy.
      * The phone looked paired, the portal showed a policy, and the diary simply stopped.
      *
+     * GoTrue rotates refresh tokens. Calls from overlapping workers or API instances must
+     * therefore share one network request; otherwise the first response invalidates the
+     * token the second request is still trying to rotate.
+     *
      * Returns null when there is nothing to refresh with, or when the server refuses;
      * the caller then keeps the honest REAUTH_REQUIRED verdict.
      */
     fun refreshSession(): Session? {
-        val refresh = session?.refreshToken ?: return null
-        val body = buildJsonObject { put("refresh_token", refresh) }.toString()
-        val raw =
-            runCatching {
-                attempt("POST", "/auth/v1/token?grant_type=refresh_token", body, token = null)
-            }.getOrNull() ?: return null
-        val renewed = parseSession(raw) ?: return null
-        // A refresh answer may omit the refresh token; dropping the old one would make
-        // the *next* expiry unrecoverable.
-        val merged = renewed.copy(refreshToken = renewed.refreshToken ?: refresh)
-        session = merged
-        onSessionChanged?.invoke(merged)
-        return merged
+        val current = session ?: return null
+        val refresh = current.refreshToken ?: return null
+        val flight: RefreshFlight
+        val leader: Boolean
+
+        synchronized(refreshFlightsLock) {
+            val existing = refreshFlights[refresh]
+            if (existing != null) {
+                flight = existing
+                leader = false
+            } else {
+                flight = RefreshFlight(refresh, current.accessToken)
+                refreshFlights[refresh] = flight
+                leader = true
+            }
+        }
+
+        if (!leader) {
+            flight.complete.await()
+            val result = flight.result
+            if (result != null) adoptRefreshedSession(flight, result)
+            return result
+        }
+
+        var result: Session? = null
+        try {
+            val body = buildJsonObject { put("refresh_token", flight.refreshToken) }.toString()
+            val raw =
+                runCatching {
+                    attempt("POST", "/auth/v1/token?grant_type=refresh_token", body, token = null)
+                }.getOrNull()
+            val renewed = raw?.let(::parseSession)
+            if (renewed != null) {
+                // A refresh answer may omit the refresh token; dropping the old one would
+                // make the *next* expiry unrecoverable.
+                val merged = renewed.copy(refreshToken = renewed.refreshToken ?: flight.refreshToken)
+                result = merged
+                adoptRefreshedSession(flight, merged)
+            }
+            return result
+        } finally {
+            // Publish before releasing waiters. Remove only this flight: a newer flight
+            // cannot be allowed to erase it if session restoration raced this request.
+            flight.result = result
+            flight.complete.countDown()
+            synchronized(refreshFlightsLock) {
+                if (refreshFlights[flight.refreshToken] === flight) {
+                    refreshFlights.remove(flight.refreshToken)
+                }
+            }
+        }
+    }
+
+    private fun adoptRefreshedSession(
+        flight: RefreshFlight,
+        renewed: Session,
+    ) {
+        // A waiting caller from another API instance still needs its local session and
+        // persistence callback updated. The access-token check prevents duplicate writes
+        // when callers share the same PhoneDiaryApi instance.
+        val shouldNotify =
+            synchronized(this) {
+                val current = session
+                if (current?.accessToken == flight.accessToken && current.refreshToken == flight.refreshToken) {
+                    session = renewed
+                    true
+                } else {
+                    false
+                }
+            }
+        if (shouldNotify) onSessionChanged?.invoke(renewed)
     }
 
     private fun requireSessionToken(): String =
@@ -325,7 +406,15 @@ class PhoneDiaryApi(
             // One retry, only for an expired session, and only when a refresh token exists.
             // A loop here would hammer the auth endpoint on a genuinely revoked device.
             if (e.error == ApiError.UNAUTHENTICATED && session?.refreshToken != null) {
-                val renewed = refreshSession()
+                // Another request may have completed the rotation between this request's
+                // 401 and its catch block. Reuse that session instead of rotating again.
+                val current = session
+                val renewed =
+                    if (token != null && current?.accessToken != token) {
+                        current
+                    } else {
+                        refreshSession()
+                    }
                 if (renewed != null) attempt(method, path, body, renewed.accessToken) else throw e
             } else {
                 throw e

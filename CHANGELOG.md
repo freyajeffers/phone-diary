@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Concurrent Android session refreshes share one token rotation.** Overlapping API instances now perform one GoTrue refresh request, distribute the rotated session to every caller, and reuse a completed refresh after a 401 instead of invalidating the new token with a second rotation.
+
 ## [0.5.2] — 2026-11-30
 
 ### Added
