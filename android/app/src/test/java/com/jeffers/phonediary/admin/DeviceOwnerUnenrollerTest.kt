@@ -36,14 +36,53 @@ class DeviceOwnerUnenrollerTest {
     }
 
     @Test
-    fun `remote authorization requires the lifecycle kind and an unexpired bound expiry`() {
-        val valid = remoteCommand()
+    fun `remote authorization binds command to device identity and pinned policy`() {
+        val binding = expectedBinding()
 
-        assertNull(DeviceOwnerUnenroller.remoteAuthorizationError(valid, NOW_EPOCH_SECONDS))
+        assertNull(DeviceOwnerUnenroller.remoteAuthorizationError(remoteCommand(), binding, NOW_EPOCH_SECONDS))
+        assertEquals(
+            "authorization_not_bound",
+            DeviceOwnerUnenroller.remoteAuthorizationError(
+                remoteCommand(canonicalDeviceId = "22222222-2222-2222-2222-222222222222"),
+                binding,
+                NOW_EPOCH_SECONDS,
+            ),
+        )
+        assertEquals(
+            "authorization_not_bound",
+            DeviceOwnerUnenroller.remoteAuthorizationError(
+                remoteCommand(canonicalPolicyRevision = 8),
+                binding,
+                NOW_EPOCH_SECONDS,
+            ),
+        )
+        assertEquals(
+            "authorization_not_bound",
+            DeviceOwnerUnenroller.remoteAuthorizationError(
+                remoteCommand(canonicalDeviceKeyFingerprint = "other-device-key"),
+                binding,
+                NOW_EPOCH_SECONDS,
+            ),
+        )
+        assertEquals(
+            "authorization_not_bound",
+            DeviceOwnerUnenroller.remoteAuthorizationError(
+                remoteCommand(canonicalPolicyKeyId = "retired-key"),
+                binding,
+                NOW_EPOCH_SECONDS,
+            ),
+        )
+    }
+
+    @Test
+    fun `remote authorization requires the lifecycle kind and an unexpired bound expiry`() {
+        val binding = expectedBinding()
+
         assertEquals(
             "unsupported_unenroll_kind",
             DeviceOwnerUnenroller.remoteAuthorizationError(
                 remoteCommand(kind = "check_update"),
+                binding,
                 NOW_EPOCH_SECONDS,
             ),
         )
@@ -51,6 +90,7 @@ class DeviceOwnerUnenrollerTest {
             "authorization_expired",
             DeviceOwnerUnenroller.remoteAuthorizationError(
                 remoteCommand(expiresAt = "2026-12-01T18:59:59Z"),
+                binding,
                 NOW_EPOCH_SECONDS,
             ),
         )
@@ -58,19 +98,32 @@ class DeviceOwnerUnenrollerTest {
             "authorization_not_bound",
             DeviceOwnerUnenroller.remoteAuthorizationError(
                 remoteCommand(canonicalExpiresAt = "2026-12-01T21:00:00Z"),
+                binding,
                 NOW_EPOCH_SECONDS,
             ),
         )
     }
 
+    private fun expectedBinding() =
+        RemoteAuthorizationBinding(
+            deviceId = "94949494-9494-9494-9494-949494949494",
+            deviceKeyFingerprint = "fp-managed",
+            policyRevision = 7,
+            policyKeyId = "key-managed",
+        )
+
     private fun remoteCommand(
         kind: String = "unenroll_device_owner",
         expiresAt: String = "2026-12-01T20:00:00Z",
         canonicalExpiresAt: String = expiresAt,
+        canonicalDeviceId: String = "94949494-9494-9494-9494-949494949494",
+        canonicalDeviceKeyFingerprint: String = "fp-managed",
+        canonicalPolicyRevision: Int = 7,
+        canonicalPolicyKeyId: String = "key-managed",
     ): JsonObject {
         val commandId = "11111111-1111-1111-1111-111111111111"
         val canonical =
-            """{"command_id":"$commandId","kind":"$kind","expires_at":"$canonicalExpiresAt"}"""
+            """{"command_id":"$commandId","kind":"$kind","expires_at":"$canonicalExpiresAt","device_id":"$canonicalDeviceId","device_key_fingerprint":"$canonicalDeviceKeyFingerprint","policy_revision":$canonicalPolicyRevision,"policy_key_id":"$canonicalPolicyKeyId"}"""
         val authorization =
             JsonObject(
                 mapOf(
@@ -85,6 +138,7 @@ class DeviceOwnerUnenrollerTest {
         return JsonObject(
             mapOf(
                 "command_id" to JsonPrimitive(commandId),
+                "device_id" to JsonPrimitive(expectedBinding().deviceId),
                 "kind" to JsonPrimitive(kind),
                 "expires_at" to JsonPrimitive(expiresAt),
                 "payload" to JsonObject(mapOf("authorization" to authorization)),

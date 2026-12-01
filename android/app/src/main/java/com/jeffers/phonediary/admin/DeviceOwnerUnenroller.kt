@@ -4,14 +4,24 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.SharedPreferences
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.security.PolicyEnvelopeCheck
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.security.MessageDigest
 import java.time.Instant
+
+/** Identity and pinned policy state that a remote offboarding authorization must name. */
+data class RemoteAuthorizationBinding(
+    val deviceId: String,
+    val deviceKeyFingerprint: String,
+    val policyRevision: Int,
+    val policyKeyId: String,
+)
 
 /** Result of an attempted clean Device Owner teardown. */
 data class UnenrollReport(
@@ -47,9 +57,11 @@ object DeviceOwnerUnenroller {
      */
     fun remoteAuthorizationError(
         command: JsonObject,
+        binding: RemoteAuthorizationBinding,
         nowEpochSeconds: Long = Instant.now().epochSecond,
     ): String? {
         val commandId = command["command_id"]?.jsonPrimitive?.contentOrNull
+        val commandDeviceId = command["device_id"]?.jsonPrimitive?.contentOrNull
         val kind = command["kind"]?.jsonPrimitive?.contentOrNull
         val expiresAt = command["expires_at"]?.jsonPrimitive?.contentOrNull
         val expiry = expiresAt?.let { value -> runCatching { Instant.parse(value) }.getOrNull() }
@@ -57,6 +69,8 @@ object DeviceOwnerUnenroller {
             (command["payload"] as? JsonObject)?.get("authorization") as? JsonObject
         return when {
             commandId.isNullOrBlank() -> "missing_command_id"
+            commandDeviceId.isNullOrBlank() -> "missing_device_id"
+            commandDeviceId != binding.deviceId -> "command_not_for_device"
             kind.isNullOrBlank() -> "missing_command_kind"
             kind !in REMOTE_UNENROLL_KINDS -> "unsupported_unenroll_kind"
             expiresAt.isNullOrBlank() -> "missing_expires_at"
@@ -78,7 +92,12 @@ object DeviceOwnerUnenroller {
                                     .jsonObject
                             objectValue["command_id"]?.jsonPrimitive?.contentOrNull == commandId &&
                                 objectValue["kind"]?.jsonPrimitive?.contentOrNull == kind &&
-                                objectValue["expires_at"]?.jsonPrimitive?.contentOrNull == expiresAt
+                                objectValue["expires_at"]?.jsonPrimitive?.contentOrNull == expiresAt &&
+                                objectValue["device_id"]?.jsonPrimitive?.contentOrNull == binding.deviceId &&
+                                objectValue["device_key_fingerprint"]?.jsonPrimitive?.contentOrNull ==
+                                binding.deviceKeyFingerprint &&
+                                objectValue["policy_revision"]?.jsonPrimitive?.intOrNull == binding.policyRevision &&
+                                objectValue["policy_key_id"]?.jsonPrimitive?.contentOrNull == binding.policyKeyId
                         }.getOrDefault(false)
                     if (bound) null else "authorization_not_bound"
                 }
@@ -115,33 +134,40 @@ object DeviceOwnerUnenroller {
         if (!DeviceOwnerGuard.isOwner(context)) {
             return UnenrollReport(false, false, 0, listOf("not_device_owner"))
         }
-        val authorizationError = remoteAuthorizationError(command)
+        val enrollment =
+            DeviceStore(context)
+                .load()
+                ?: return UnenrollReport(false, false, 0, listOf("no_device_identity"))
+        val stored =
+            PolicyStore(context)
+                .load()
+                ?: return UnenrollReport(false, false, 0, listOf("no_pinned_policy_key"))
+        val binding =
+            RemoteAuthorizationBinding(
+                deviceId = enrollment.deviceId,
+                deviceKeyFingerprint = enrollment.keyFingerprint,
+                policyRevision = stored.revision,
+                policyKeyId = stored.keyId,
+            )
+        val authorizationError = remoteAuthorizationError(command, binding)
         if (authorizationError != null) {
             return UnenrollReport(false, false, 0, listOf(authorizationError))
         }
-        val stored =
-            PolicyStore(context).load()
-                ?: return UnenrollReport(false, false, 0, listOf("no_pinned_policy_key"))
         val payload = command["payload"] as? JsonObject
         val authorization = payload?.get("authorization") as? JsonObject
         val canonical = authorization?.get("canonical")?.jsonPrimitive?.contentOrNull
         val signature = authorization?.get("signature")?.jsonPrimitive?.contentOrNull
         val expectedSha = authorization?.get("sha256")?.jsonPrimitive?.contentOrNull
-        val commandId = command["command_id"]?.jsonPrimitive?.contentOrNull
-        val kind = command["kind"]?.jsonPrimitive?.contentOrNull
-        if (canonical == null || signature == null || expectedSha == null || commandId == null || kind == null) {
-            return UnenrollReport(false, false, 0, listOf("missing_signed_authorization"))
+        val authorizationKeyId = authorization?.get("key_id")?.jsonPrimitive?.contentOrNull
+        if (canonical == null ||
+            signature == null ||
+            expectedSha == null ||
+            authorizationKeyId == null ||
+            authorizationKeyId != stored.keyId
+        ) {
+            return UnenrollReport(false, false, 0, listOf("invalid_signed_authorization"))
         }
-        val bound =
-            runCatching {
-                val objectValue =
-                    kotlinx.serialization.json.Json
-                        .parseToJsonElement(canonical)
-                        .jsonObject
-                objectValue["command_id"]?.jsonPrimitive?.contentOrNull == commandId &&
-                    objectValue["kind"]?.jsonPrimitive?.contentOrNull == kind
-            }.getOrDefault(false)
-        if (!bound ||
+        if (
             !PolicyEnvelopeCheck
                 .verify(
                     stored.signingKeyPem,

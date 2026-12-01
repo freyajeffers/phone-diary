@@ -138,6 +138,20 @@ test("secondary device pages provide the same return path", () => {
   assert.match(stats, /href="\/f\/family-1\/devices\/device-1\/stats"[^>]*aria-current="page"/);
 });
 
+test("managed device status exposes a visible, guarded offboarding action", () => {
+  const html = devicePage({
+    ...common,
+    device: { ...device, info: { device_owner: true } },
+    policy: { current_revision: 1 },
+    revision: { body: { rules: { apps: [] } } },
+    usageRows: [],
+    commands: [],
+  });
+  assert.match(html, /name="kind" value="unenroll_device_owner"/);
+  assert.match(html, /name="confirmation"/);
+  assert.match(html, /restores only settings that Phone Diary recorded/);
+});
+
 test("error states are announced and offer recovery", () => {
   const html = errorPage({
     heading: "Could not load",

@@ -62,7 +62,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json(req, { error: "signing_key_unavailable" }, 503);
   }
 
-  let payload: { device_id?: string; body?: unknown };
+  let payload: {
+    device_id?: string;
+    body?: unknown;
+    operation?: string;
+    command_id?: string;
+    kind?: string;
+    ttl_seconds?: number;
+  };
   try {
     payload = await req.json();
   } catch {
@@ -73,8 +80,17 @@ Deno.serve(async (req: Request): Promise<Response> => {
   if (!deviceId || typeof deviceId !== "string") {
     return json(req, { error: "device_id_required" }, 400);
   }
-  if (payload.body === undefined || payload.body === null) {
+  if (payload.operation !== "unenroll_device_owner" && (payload.body === undefined || payload.body === null)) {
     return json(req, { error: "body_required" }, 400);
+  }
+  if (payload.operation === "unenroll_device_owner") {
+    const validCommandId = typeof payload.command_id === "string"
+      && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.command_id);
+    const validKind = payload.kind === "unenroll_device_owner" || payload.kind === "UNENROLL_DEVICE_OWNER";
+    if (!validCommandId || !validKind || !Number.isInteger(payload.ttl_seconds)
+        || (payload.ttl_seconds as number) < 60 || (payload.ttl_seconds as number) > 86400) {
+      return json(req, { error: "invalid_unenrollment_request" }, 400);
+    }
   }
 
   // Caller-scoped client: RLS and require_family_role decide permission.
@@ -83,10 +99,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
     auth: { persistSession: false },
   });
 
-  const { data: canonical, error: canonError } = await supabase.rpc(
-    "rpc_policy_canonical_v1",
-    { p_device: deviceId, p_body: payload.body },
-  );
+  const { data: canonical, error: canonError } = payload.operation === "unenroll_device_owner"
+    ? await supabase.rpc(
+      "rpc_prepare_unenroll_v1",
+      {
+        p_device: deviceId,
+        p_command_id: payload.command_id,
+        p_kind: payload.kind,
+        p_ttl_seconds: payload.ttl_seconds,
+      },
+    )
+    : await supabase.rpc(
+      "rpc_policy_canonical_v1",
+      { p_device: deviceId, p_body: payload.body },
+    );
 
   if (canonError) {
     const status = canonError.code === "PT404" || canonError.code === "PT403" ? 403 : 400;
@@ -96,6 +122,10 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const canonicalText = (canonical as { canonical: string }).canonical;
   if (typeof canonicalText !== "string" || canonicalText.length === 0) {
     return json(req, { error: "canonical_form_unavailable" }, 500);
+  }
+  if (payload.operation === "unenroll_device_owner"
+      && (canonical as { policy_key_id?: string }).policy_key_id !== keyId) {
+    return json(req, { error: "signing_key_mismatch" }, 503);
   }
 
   let signature: string;

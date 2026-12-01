@@ -1156,18 +1156,40 @@ ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${
  * Remote on purpose: doing it from the device would let whoever holds the phone
  * erase the diary, which is the opposite of the point. The confirmation is typed
  * because it is the only action here with nothing to undo.
+ * @param {any} device
+ * @param {string} csrf
+ * @param {string} familyId
  */
-function resetSection(device) {
+function resetSection(device, csrf, familyId) {
   return `<h2>Start over</h2>
 <p class="meta">Clears the diary and the pairing on this phone, and returns it to setup.
 The phone reports and applies this on its next check-in. Nothing on the portal is
-deleted, so the history already synced stays here.</p>
-<form method="post" action="/f/${device.family_id}/devices/${device.id}/commands" class="stack">
+ deleted, so the history already synced stays here.</p>
+<form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="reset_device">
   <label for="reset-confirm">Type <strong>RESET</strong> to confirm</label>
   <input id="reset-confirm" name="confirm" autocomplete="off" required>
   <button type="submit">Clear this phone and restart setup</button>
 </form>`;
+}
+
+function unenrollSection({ csrf, familyId, device }) {
+  return `<details class="panel danger">
+  <summary>Stop managing this phone</summary>
+  <p class="meta">This sends a one-use, expiring request to remove Device Owner management.
+  The phone restores only settings that Phone Diary recorded. If any restore or read-back
+  check fails, it stays managed so a partial rollback cannot leave the phone less safe.</p>
+  <p class="meta">This does not erase the diary or other apps. The child sees the request and
+  the result on the phone.</p>
+  <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <input type="hidden" name="kind" value="unenroll_device_owner">
+    <label for="unenroll-confirm">Type <strong>UNENROLL</strong> to confirm</label>
+    <input id="unenroll-confirm" name="confirmation" autocomplete="off" required>
+    <button type="submit">Stop managing this phone</button>
+  </form>
+</details>`;
 }
 
 /**
@@ -1202,8 +1224,11 @@ function removeSection({ csrf, familyId, device }) {
  * This is the only thing that lets a phone take its history back after the app is
  * reinstalled, and it is deliberately short-lived: fifteen minutes, one use. It is
  * rendered large because it gets read across a room.
+ * @param {any} device
+ * @param {any} code
+ * @param {string} familyId
  */
-function restoreSection(device, code) {
+function restoreSection(device, code, familyId) {
   return `<h2>Restoring this phone</h2>
 <p class="meta">If the app is reinstalled — including switching between a debug and a
 release build — the phone can take its diary and identity back. It needs a code from
@@ -1213,7 +1238,7 @@ ${code
         ${escapeHtml(code.code)}</p>
       <p class="meta">Expires ${escapeHtml(relativeTime(code.expiresAt))}. It works once.</p></div>`
     : ""}
-<form method="post" action="/f/${device.family_id}/devices/${device.id}/restore-code">
+<form method="post" action="/f/${familyId}/devices/${device.id}/restore-code">
   <button type="submit">Generate a restore code</button>
 </form>`;
 }
@@ -1599,15 +1624,16 @@ ${guardStanding(device, family)}
 
 <details class="panel">
   <summary>Moving to a new phone</summary>
-  ${readOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode)}
+  ${readOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id)}
 </details>
+${managed && !readOnly ? unenrollSection({ csrf, familyId: family.id, device }) : ""}
 
 <details class="panel danger">
   <summary>Start over on this phone</summary>
   <p class="meta">This clears the diary and the pairing on the phone itself. The history
   already synced stays here. It is not undone by pairing again.</p>
-  ${readOnly ? `<p class="meta">In a real family this control would be here, behind a typed confirmation.</p>` : resetSection(device)}
-  ${readOnly ? "" : removeSection({ csrf, familyId: device.family_id, device })}
+  ${readOnly ? `<p class="meta">In a real family this control would be here, behind a typed confirmation.</p>` : resetSection(device, csrf, family.id)}
+  ${readOnly ? "" : removeSection({ csrf, familyId: family.id, device })}
 </details>
 
 <h2>Recent commands</h2>

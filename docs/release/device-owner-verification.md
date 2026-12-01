@@ -14,6 +14,20 @@
 - Ordinary-install paths do not call Device Owner-only APIs.
 - Private DNS policies are rejected when the existing `off` state cannot be restored through the available Android API.
 
+## Package-visibility rationale
+
+`QUERY_ALL_PACKAGES` is the reviewed exception for the Device Owner lifecycle: the app must
+compare managed package targets with the installed package set and restore package state that
+Phone Diary changed before removing Device Owner. The inventory contains package metadata only
+(package name, label, version, and system-app flag); it does not read another app's files,
+database, passwords, screen content, audio, or video. Ordinary package selection also declares
+narrow launcher/home queries, and every Device Owner mutation remains gated by
+`DeviceOwnerGuard.isOwner`.
+
+The release channel is the project's self-hosted F-Droid-compatible repository and direct APK,
+not Google Play. This distribution-specific exception is therefore documented and independently
+reviewed here rather than presented as a general-purpose permission for an ordinary install.
+
 ## Physical gate
 
 The exact test serial is `127.0.0.1:3000`. The repository must not claim these checks until a disposable managed test device is reachable:

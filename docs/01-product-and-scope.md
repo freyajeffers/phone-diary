@@ -18,7 +18,7 @@ Screen text is the one capability that had to be argued for rather than assumed 
 
 - **Local-first:** enforcement continues when the network is unavailable; the backend is for policy distribution, synchronization, alerts, and recovery.
 - **Visible enforcement:** the child device shows its active policy, blocked-app/site explanation, pause state, and recording/privacy indicators.
-- **Least privilege:** request only permissions needed for enabled modules; no `QUERY_ALL_PACKAGES` or All Files Access unless a reviewed requirement survives Play-policy analysis.
+- **Least privilege:** request only permissions needed for enabled modules. `QUERY_ALL_PACKAGES` and All Files Access are not ordinary-install defaults; the reviewed Device Owner mode is the explicit exception for package metadata needed to reconcile managed-package state, and this project distributes through F-Droid/direct APK rather than Google Play.
 - **Onboarding permissions:** explain each enabled capability before launching its native Android permission dialog or special-access Settings page; users may skip, continue with reduced functionality, and retry from Settings.
 - **Parent authority with child transparency:** parent approval is required for policy changes, but the child device receives clear status and event notices.
 - **Evidence over claims:** every event distinguishes observed, inferred, requested, completed, failed, unavailable, and permission-blocked states.

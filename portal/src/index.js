@@ -5,6 +5,7 @@
 
 import { Hono } from "hono";
 import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { serve } from "@hono/node-server";
 import { getCookie, setCookie, deleteCookie } from "hono/cookie";
 
@@ -1658,14 +1659,66 @@ app.post("/f/:familyId/devices/:deviceId/restore-code", async (c) => {
   }
 });
 
+/**
+ * Gets a device-bound offboarding authorization from the signing function. The
+ * command UUID is created here and then reused for the queue RPC; neither side can
+ * silently retarget an authorization to another command.
+ *
+ * @param {any} session
+ * @param {string} deviceId
+ * @param {string} commandId
+ * @param {string} kind
+ * @param {number} ttlSeconds
+ */
+async function signUnenrollment(session, deviceId, commandId, kind, ttlSeconds) {
+  const response = await fetch(`${config.functionsUrl}/sign-policy`, {
+    method: "POST",
+    headers: {
+      apikey: config.anonKey,
+      Authorization: `Bearer ${session.access_token}`,
+      "content-type": "application/json",
+    },
+    body: JSON.stringify({
+      operation: "unenroll_device_owner",
+      device_id: deviceId,
+      command_id: commandId,
+      kind,
+      ttl_seconds: ttlSeconds,
+    }),
+  });
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    // Keep the parent-facing error generic; the function response is not a UI contract.
+  }
+  if (!response.ok || !body || typeof body !== "object") {
+    throw new Error(`signing function returned HTTP ${response.status}`);
+  }
+  for (const field of ["key_id", "canonical", "signature", "sha256"]) {
+    if (typeof body[field] !== "string" || body[field].length === 0) {
+      throw new Error("signing function returned an incomplete authorization");
+    }
+  }
+  return {
+    key_id: body.key_id,
+    canonical: body.canonical,
+    signature: body.signature,
+    sha256: body.sha256,
+  };
+}
+
 app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
+  /** @type {any} */
   const client = c.get("client");
+  /** @type {any} */
   const session = c.get("session");
   /** @type {any} */
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
 
-  if (!(await deviceInFamily(client, family, deviceId))) {
+  const device = await deviceInFamily(client, family, deviceId);
+  if (!device) {
     return html(
       c,
       layout({
@@ -1683,20 +1736,68 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
 
   const kind = String(formValue(c, "kind"));
   const minutes = Number(formValue(c, "minutes") || 15);
+  const ttlSeconds = 600;
 
   // Erasing a phone is the one command that cannot be undone from here, so it asks
   // the parent to type the word. A stray click should not destroy a diary.
   if (kind === "reset_device" && String(formValue(c, "confirm")).trim().toUpperCase() !== "RESET") {
     return c.redirect(`/f/${family.id}/devices/${deviceId}?error=Type+RESET+to+confirm`, 303);
   }
-  const payload = kind === "bonus_time" ? { minutes } : {};
 
-  const { error } = await client.rpc("rpc_issue_command_v1", {
+  const isUnenrollment = kind === "unenroll_device_owner";
+  if (isUnenrollment) {
+    if (String(device.info?.device_owner ?? "") !== "true") {
+      return c.redirect(`/f/${family.id}/devices/${deviceId}?error=This+phone+is+not+managed`, 303);
+    }
+    if (String(formValue(c, "confirmation")).trim().toUpperCase() !== "UNENROLL") {
+      return c.redirect(`/f/${family.id}/devices/${deviceId}?error=Type+UNENROLL+to+confirm`, 303);
+    }
+  }
+
+  /** @type {Record<string, any>} */
+  let rpcArgs = {
     p_device: deviceId,
     p_kind: kind,
-    p_payload: payload,
-    p_ttl_seconds: 3600,
-  });
+    p_payload: kind === "bonus_time" ? { minutes } : {},
+    p_ttl_seconds: isUnenrollment ? ttlSeconds : 3600,
+  };
+
+  try {
+    if (isUnenrollment) {
+      const commandId = randomUUID();
+      const authorization = await signUnenrollment(
+        session,
+        deviceId,
+        commandId,
+        kind,
+        ttlSeconds,
+      );
+      rpcArgs = {
+        ...rpcArgs,
+        p_payload: { authorization },
+        p_command_id: commandId,
+      };
+    }
+  } catch (err) {
+    console.error("portal: unenrollment signing failed:", err.message);
+    return html(
+      c,
+      layout({
+        title: "Command failed",
+        email: session.email,
+        familyId: family.id,
+        body: errorPage({
+          heading: "Could not prepare offboarding",
+          message: "The phone was not changed. Try again after checking that the phone is still managed.",
+          actionHref: `/f/${family.id}/devices/${deviceId}`,
+          actionLabel: "Try again",
+        }),
+      }),
+      400,
+    );
+  }
+
+  const { error } = await client.rpc("rpc_issue_command_v1", rpcArgs);
 
   if (error) {
     console.error("portal: command RPC failed:", error.message);
