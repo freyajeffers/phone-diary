@@ -152,20 +152,18 @@ test("collection-gap status is visibly unavailable when its RPC fails", () => {
   assert.doesNotMatch(html, /Everything required is being collected/);
 });
 
-test("collection gaps suppress duplicate capability warnings", () => {
+test("permission explanations are deduplicated when categories share one Android capability", () => {
   const html = devicePage(
     base({
-      required: ["notification_text"],
-      capabilities: [{ capability: "notification_access", state: "denied" }],
+      required: ["notifications", "notification_text"],
       collectionGaps: {
-        required: ["notification_text"],
+        required: ["notifications", "notification_text"],
         consent_gaps: [],
-        permission_gaps: ["notification_text"],
-        unsatisfied: ["notification_text"],
+        permission_gaps: ["notifications", "notification_text"],
+        unsatisfied: ["notifications", "notification_text"],
         awaiting: [],
       },
     }),
   );
-  assert.match(html, /Notification text\/content/);
-  assert.doesNotMatch(html, /notification access is switched off/);
+  assert.equal((html.match(/Android notification access is not enabled for this app/g) ?? []).length, 1);
 });

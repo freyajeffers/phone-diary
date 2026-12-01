@@ -1284,9 +1284,9 @@ const permissionGapExplanations = Object.freeze({
 
 /** @param {string[]} categories */
 function collectionPermissionExplanation(categories) {
-  return [...new Set(categories)]
-    .map((category) => permissionGapExplanations[category] ?? "the required Android permission is not enabled")
-    .join("; ");
+  const explanations = [...new Set(categories)]
+    .map((category) => permissionGapExplanations[category] ?? "the required Android permission is not enabled");
+  return [...new Set(explanations)].join("; ");
 }
 
 /** @param {any} gaps @param {boolean} unavailable */
