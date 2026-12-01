@@ -21,6 +21,13 @@ Toolchain: AGP 9.5.2, Kotlin 2.4.21, Gradle 9.9.2, JDK 17, compileSdk 37 with
 `android.newDsl=false` must stay in `gradle.properties` — this AGP/Kotlin
 pairing fails with duplicate Kotlin extension registration without them.
 
+`versionCode` is allocated by `versioning.gradle.kts` as `YYYYMMDDNN`: local packaging
+uses a locked counter at `~/.config/phone-diary/build-counter.properties`, resetting to
+`01` each day. CI should provide persistent `PD_BUILD_STATE_FILE`, `PD_BUILD_NUMBER`,
+or `PD_VERSION_CODE` rather than a global run number. Use `-PpdVersionCode=...` for a
+reproducible build or run `../tools/test-version-code.sh` to verify allocation and date
+rollover.
+
 ## What exists
 
 | Area | State |

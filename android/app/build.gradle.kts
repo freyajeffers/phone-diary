@@ -7,6 +7,9 @@ plugins {
     id("io.gitlab.arturbosch.detekt")
 }
 
+apply(from = rootProject.file("versioning.gradle.kts"))
+val phoneDiaryVersionCode = rootProject.extensions.extraProperties["phoneDiaryVersionCode"] as Int
+
 android {
     namespace = "com.jeffers.phonediary"
     compileSdk = 37
@@ -22,7 +25,7 @@ android {
         // the 2.1e9 ceiling around the year 2100. A smaller scheme now would go
         // backwards against published builds, which F-Droid treats as no update at all.
         //noinspection HighAppVersionCode
-        versionCode = 2026113003
+        versionCode = phoneDiaryVersionCode
         versionName = "0.5.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

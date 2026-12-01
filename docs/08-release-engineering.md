@@ -97,6 +97,10 @@ signature from another app as a failure, which is how a gate gets ignored.
 
 `versionCode` = `YYYYMMDDNN` (date + daily counter), strictly increasing, never reused. `versionName` = semantic `major.minor.patch`. A rollback is a *higher* versionCode built from a previous tag, never a lower one.
 
+The Android Gradle build now allocates that code instead of requiring a hand-edited integer. By default it uses the current date in `America/Los_Angeles` and stores the last daily counter in the owner-only state file `~/.config/phone-diary/build-counter.properties`; a filesystem lock and atomic replacement make concurrent Gradle invocations safe. Packaging tasks consume the next `NN`, including a failed build, and the counter resets to `01` when the date changes, so a code is never reused within a date. CI does not substitute a global run number: point `PD_BUILD_STATE_FILE` at persistent CI storage or provide `PD_BUILD_NUMBER`/`PD_VERSION_CODE` explicitly.
+
+For a reproducible or recovery build, set `-PpdVersionCode=2026120101` (full override), or set `-PpdBuildDate=20261201 -PpdBuildNumber=1`. `PD_BUILD_STATE_FILE`/`-PpdBuildStateFile` selects another counter file, `PD_BUILD_TIMEZONE` selects the date zone, and `tools/test-version-code.sh` verifies allocation and date rollover without using the default state file.
+
 **Tag every release `v<versionName>`**, annotated, on the commit the published APK was
 built from — the rule above has nothing to build a rollback from otherwise, and 0.1.0
 through 0.2.1 shipped without one. The tag message records the versionCode, the signer

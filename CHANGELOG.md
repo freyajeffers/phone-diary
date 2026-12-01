@@ -15,6 +15,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - **Concurrent Android session refreshes share one token rotation.** Overlapping API instances now perform one GoTrue refresh request, distribute the rotated session to every caller, and reuse a completed refresh after a 401 instead of invalidating the new token with a second rotation.
+- **Gradle now allocates dated build codes.** Packaging uses the locked `YYYYMMDDNN` counter, resets to `01` each day, and accepts explicit CI/reproducibility overrides; the first December 1 release code is `2026120101` without a hand-edited version integer.
 - **Portal collection status tells the three failures apart.** Parent pages now distinguish missing child consent, missing Android permission, and consented categories that have gone quiet, while RPC failures remain visibly unavailable instead of looking like an empty result.
 - **Portal policy editing keeps internal collection contracts server-side.** Advanced collection checkboxes use opaque form tokens that round-trip to the exact Android/RPC category names without exposing identifiers such as `screen_text` or `location_precise` in checkbox values; navigation and session/error states also retain actionable recovery paths.
 - **Device-owner status now reaches the parent portal.** The phone's auditable `device_owner` metadata is retained by the bounded device-info RPC, so a managed handset is not shown as an ordinary install after its next check-in.
