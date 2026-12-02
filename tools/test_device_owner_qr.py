@@ -68,7 +68,8 @@ class DeviceOwnerQrTest(unittest.TestCase):
             svg = (output_dir / "payload.svg").read_text(encoding="utf-8")
             self.assertTrue(svg.startswith("<?xml"))
             self.assertIn("<svg", svg)
-            self.assertIn("path", svg)
+            self.assertIn('<rect fill="#ffffff"', svg)
+            self.assertLess(svg.index("<rect"), svg.index("<path"))
 
 
 if __name__ == "__main__":

@@ -125,12 +125,6 @@ The exact payloads are preserved as
 and
 [`device-owner-provisioning-system-apps-enabled.json`](docs/assets/device-owner/device-owner-provisioning-system-apps-enabled.json).
 
-For a manually installed APK, the separate QR below is only a convenience for displaying the
-`adb shell dpm set-device-owner` command. It is not an Android Setup Wizard payload and
-still requires the same unprovisioned-device conditions:
-
-<img alt="Phone Diary ADB Device Owner command QR" src="docs/assets/device-owner/device-owner-adb-command.svg" width="320">
-
 The SVGs and their exact JSON payloads are generated from the APK rather than edited by
 hand. After publishing a new APK, regenerate them from the local F-Droid index:
 

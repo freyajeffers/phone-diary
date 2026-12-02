@@ -51,7 +51,7 @@ adb shell dpm list-owners          # expect: Device Owner: com.jeffers.phonediar
 #### Android Enterprise setup QR
 
 For a QR-capable Android setup flow, use one of the generated payloads below instead of
-typing the ADB command. Each downloads the current public APK over HTTPS, verifies the APK's
+the manual provisioning path. Each downloads the current public APK over HTTPS, verifies the APK's
 release certificate checksum, and selects the fully managed-device path through the app's DPC
 callbacks. The only difference is the system-app policy:
 
@@ -78,10 +78,6 @@ uv run --with 'qrcode>=7.4,<9' tools/generate_device_owner_qr.py \\
   --download-base-url https://fdroid.freyajeffers.rocks/repo \\
   --output-dir docs/assets/device-owner
 ```
-
-A separate [ADB command QR](assets/device-owner/device-owner-adb-command.svg) is included
-for operators who already have the APK installed. It only displays the shell command; it
-is not a Setup Wizard provisioning payload.
 
 Constraints, all real:
 

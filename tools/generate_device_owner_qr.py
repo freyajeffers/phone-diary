@@ -3,8 +3,6 @@
 
 The Android Enterprise setup QR carries a JSON payload.  The payload binds the
 DPC download to the APK's signing certificate, not merely to its HTTPS URL.
-The generator also emits a plain-text ADB command QR for manual provisioning;
-that QR is not an Android Setup Wizard payload.
 
 Requires the third-party ``qrcode`` package.  A reproducible invocation is:
 
@@ -34,14 +32,19 @@ except ImportError as exc:  # pragma: no cover - exercised by the CLI guard
         "uv run --with 'qrcode>=7.4,<9' tools/generate_device_owner_qr.py ..."
     ) from exc
 
+
+class WhiteBackgroundSvgPathImage(SvgPathImage):
+    """Render a solid white canvas behind the black QR modules."""
+
+    background = "#ffffff"
+
+
 PACKAGE = "com.jeffers.phonediary"
 ADMIN_COMPONENT = f"{PACKAGE}/.admin.PhoneDiaryAdmin"
 PROVISIONING_VARIANTS = (
     ("system-apps-disabled", False),
     ("system-apps-enabled", True),
 )
-ADB_SVG_FILENAME = "device-owner-adb-command.svg"
-ADB_TEXT_FILENAME = "device-owner-adb-command.txt"
 
 SIGNATURE_DIGEST_RE = re.compile(
     r"certificate SHA-256 digest:\s*([0-9a-fA-F:]+)",
@@ -131,7 +134,7 @@ def write_qr(path: Path, value: str) -> None:
     )
     code.add_data(value)
     code.make(fit=True)
-    image = code.make_image(image_factory=SvgPathImage)
+    image = code.make_image(image_factory=WhiteBackgroundSvgPathImage)
     with path.open("wb") as stream:
         image.save(stream)
 
@@ -214,17 +217,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Wrote: {payload_path}")
         print(f"Wrote: {svg_path}")
 
-    adb_command = (
-        "adb shell dpm set-device-owner "
-        f"{ADMIN_COMPONENT}\nadb shell dpm list-owners"
-    )
-    (output_dir / ADB_TEXT_FILENAME).write_text(adb_command + "\n", encoding="utf-8")
-    write_qr(output_dir / ADB_SVG_FILENAME, adb_command)
-
     print(f"APK: {apk}")
     print(f"Download URL: {download_url}")
     print(f"Signer checksum: {signature_checksum}")
-    print(f"Wrote: {output_dir / ADB_SVG_FILENAME}")
     return 0
 
 

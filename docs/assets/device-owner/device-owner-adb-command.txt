@@ -1,2 +1,0 @@
-adb shell dpm set-device-owner com.jeffers.phonediary/.admin.PhoneDiaryAdmin
-adb shell dpm list-owners
