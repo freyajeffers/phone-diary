@@ -3,7 +3,6 @@ package com.jeffers.phonediary
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,7 +30,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,14 +45,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.backup.RestoreGate
 import com.jeffers.phonediary.consent.ConsentPreferences
-import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceExport
 import com.jeffers.phonediary.data.DeviceStore
@@ -750,63 +744,6 @@ private fun ChildReceipt(active: Boolean) {
 }
 
 /**
- * "Limits cannot stop anything yet."
- *
- * Enforcement runs in the accessibility service, which the parent has to switch on in
- * Android's settings — a toggle the app never mentioned. A published budget therefore did
- * nothing, silently, while this screen said the phone was set up. The card disappears by
- * itself once the service is on, because it re-reads the setting on resume.
- */
-@Composable
-private fun GuardSection() {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    var on by remember { mutableStateOf(readGuardEnabled(context)) }
-
-    DisposableEffect(lifecycleOwner) {
-        val observer =
-            LifecycleEventObserver { _, event ->
-                if (event == Lifecycle.Event.ON_RESUME) on = readGuardEnabled(context)
-            }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
-    }
-
-    if (on) return
-
-    androidx.compose.material3.Surface(
-        color =
-            androidx.compose.ui.graphics
-                .Color(0xFFFFF4E5),
-        shape =
-            androidx.compose.foundation.shape
-                .RoundedCornerShape(12.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Limits cannot stop apps yet", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Time limits only work once they are switched on. Open Settings, turn on " +
-                    "Phone Diary under Accessibility, then come back — this message goes away " +
-                    "when it is on.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Button(onClick = {
-                context.startActivity(android.content.Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }) { Text("Turn on app blocking") }
-        }
-    }
-}
-
-/** Reads both halves of the accessibility setting; off unless both agree. */
-private fun readGuardEnabled(context: android.content.Context): Boolean {
-    val resolver = context.contentResolver
-    val services = Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-    val master = Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
-    return AccessibilityState.isOn(services, master)
-}
-
-/**
  * The screen a paired phone returns to.
  *
  * It exists because the alternative was a lie: the app used to render onboarding
@@ -862,7 +799,7 @@ fun PairedScreen(
         // rules exactly when the phone is detached would hide what is still happening
         // to the child. The section renders nothing at all if no policy is stored.
         LimitsSection()
-        GuardSection()
+        MissingPermissionCards()
         DeviceOwnerStatusScreen()
         ConsentAccessSection(enrollment)
         if (blocking) {

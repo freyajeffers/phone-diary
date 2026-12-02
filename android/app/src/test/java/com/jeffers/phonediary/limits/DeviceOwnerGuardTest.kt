@@ -28,6 +28,12 @@ class DeviceOwnerGuardTest {
     }
 
     @Test
+    fun `platform rejection makes a re-arm attempt safely incomplete`() {
+        assertFalse(DeviceOwnerGuard.safeRearmAttempt { throw SecurityException("denied") })
+        assertTrue(DeviceOwnerGuard.safeRearmAttempt { true })
+    }
+
+    @Test
     fun `rearm completion requires readback when an owner was previously off`() {
         assertTrue(DeviceOwnerGuard.isRearmComplete(true, false, true, true))
         assertFalse(DeviceOwnerGuard.isRearmComplete(true, false, false, false))
