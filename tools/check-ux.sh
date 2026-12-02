@@ -184,6 +184,19 @@ run_gate() {
   rm -f "$log"
 }
 
+echo "== local fixtures =="
+# `supabase test db` recreates the schema and clears development rows. The portal e2e and
+# home checks deliberately use the stable seeded family/device, so restore those fixtures
+# after pgTAP rather than letting nine downstream assertions report misleading failures.
+SEED_LOG=$(mktemp)
+if ./tools/dev-seed.sh >"$SEED_LOG" 2>&1; then
+  echo "  PASS  seeded the local parent, family, device, and signing key"
+else
+  echo "  FAIL  could not seed the local portal fixtures"
+  fail=1
+fi
+rm -f "$SEED_LOG"
+
 echo
 echo "== portal e2e =="
 run_gate "portal e2e" "PORTAL E2E: PASS" portal/test/e2e.sh

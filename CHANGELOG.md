@@ -14,7 +14,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- **Session pages identify the browser holding the sign-in.** New sessions record a bounded user-agent string, existing current sessions use the request browser for display, and Chromium/Chrome/Firefox/Edge/Safari labels replace the misleading empty-agent sentence.
+- **The local remediation gate is repeatable from a clean database.** After pgTAP resets development rows, the UX gate reseeds its local parent/device fixture; the Device Owner SQL test also isolates its single-active-signing-key fixture from ambient development data.
+- **Session pages identify the browser holding the sign-in.** New sessions record a bounded user-agent string, existing current sessions use the request browser for display, and desktop/mobile Chrome/Chromium/Firefox/Safari, Edge, Opera, Samsung Internet, privacy browsers, WebViews, and common in-app browsers receive specific labels instead of the misleading empty-agent sentence.
 - **Passkey registration now reaches the browser ceremony.** The portal CSP permits connections only to the configured Supabase origin, and the registration button shows a waiting state and renders cancellation/provider errors instead of appearing inert.
 - **Concurrent Android session refreshes share one token rotation.** Overlapping API instances now perform one GoTrue refresh request, distribute the rotated session to every caller, and reuse a completed refresh after a 401 instead of invalidating the new token with a second rotation.
 - **Gradle now allocates dated build codes.** Packaging uses the locked `YYYYMMDDNN` counter, resets to `01` each day, and accepts explicit CI/reproducibility overrides; the first December 1 release code is `2026120101` without a hand-edited version integer.

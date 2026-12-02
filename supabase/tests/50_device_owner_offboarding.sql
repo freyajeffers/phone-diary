@@ -23,6 +23,7 @@ insert into public.devices (
   'a2a2a2a2-a2a2-a2a2-a2a2-a2a2a2a2a2a2',
   'Offboard Device', 'device-key', 'fp-offboard', 'active'
 );
+update public.signing_keys set status = 'retired' where status = 'active';
 insert into public.signing_keys (key_id, public_key_pem, status)
 values ('key-offboard', 'public-key', 'active');
 insert into public.policies (family_id, device_id, current_revision, status, created_by)

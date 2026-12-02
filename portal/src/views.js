@@ -721,14 +721,64 @@ function homeLine(status, home) {
 /** @param {string} userAgent */
 export function browserLabel(userAgent) {
   const value = String(userAgent ?? "");
+  const lower = value.toLowerCase();
+  const ios = /iphone|ipad|ipod/.test(lower);
+  const android = /android/.test(lower);
   if (!value) return "Browser not identified";
-  if (/EdgA?\//.test(value) || /EdgiOS\//.test(value)) return "Microsoft Edge";
-  if (/OPR\//.test(value)) return "Opera";
-  if (/SamsungBrowser\//.test(value)) return "Samsung Internet";
-  if (/Firefox\//.test(value)) return "Firefox";
-  if (/HeadlessChrome\//.test(value) || /Chromium\//.test(value)) return "Chromium";
-  if (/Chrome\//.test(value)) return "Chrome";
-  if (/Safari\//.test(value)) return "Safari";
+
+  // Embedded browsers should be named before the engine token they often carry.
+  if (/instagram\s|\binstagram\//i.test(value)) return "Instagram in-app browser";
+  if (/\bFBAN\//i.test(value) || /\bFBAV\//i.test(value) || /\bFB_IAB\//i.test(value)) {
+    return "Facebook in-app browser";
+  }
+  if (/\bLine\//i.test(value)) return "LINE in-app browser";
+  if (/\bTwitter(?: for (?:iPhone|Android)|Android)\b/i.test(value)) {
+    return "X in-app browser";
+  }
+  if (/\bSnapchat\//i.test(value)) return "Snapchat in-app browser";
+  if (/\bTikTok\//i.test(value)) return "TikTok in-app browser";
+  if (/\bLinkedInApp\//i.test(value)) return "LinkedIn in-app browser";
+  if (/\bPinterest\//i.test(value)) return "Pinterest in-app browser";
+  if (/\bGSA\//i.test(value)) return "Google app browser";
+
+  // Android WebView normally includes both Chrome and the standalone `wv` token.
+  if (android && (/(?:;|\s)wv(?:;|\s|\)|$)/i.test(value) || /Version\/4\.0.*\bChrome\//i.test(value))) {
+    return "Android WebView";
+  }
+  if (/\bElectron\//i.test(value)) return "Electron";
+  if (/\bTauri\//i.test(value)) return "Tauri";
+
+  if (/EdgiOS\//i.test(value)) return "Microsoft Edge on iPhone";
+  if (/EdgA\//i.test(value)) return "Microsoft Edge on Android";
+  if (/Edg\//i.test(value) || /Edge\//i.test(value)) return "Microsoft Edge";
+  if (/OPiOS\//i.test(value)) return "Opera on iPhone";
+  if (/OPR\//i.test(value) || /Opera (?:Mini|Mobi)\//i.test(value)) {
+    return android ? "Opera on Android" : "Opera";
+  }
+  if (/SamsungBrowser\//i.test(value)) return "Samsung Internet";
+  if (/YaBrowser\//i.test(value)) return "Yandex Browser";
+  if (/UCBrowser\//i.test(value)) return "UC Browser";
+  if (/HuaweiBrowser\//i.test(value)) return "Huawei Browser";
+  if (/Vivaldi\//i.test(value)) return "Vivaldi";
+  if (/\bBrave\//i.test(value)) return "Brave";
+  if (/DuckDuckGo\//i.test(value)) return "DuckDuckGo";
+  if (/Arc\//i.test(value)) return "Arc";
+  if (/Whale\//i.test(value)) return "Whale";
+  if (/Puffin\//i.test(value)) return "Puffin";
+  if (/Kiwi\//i.test(value)) return "Kiwi Browser";
+  if (/Ecosia\//i.test(value)) return "Ecosia";
+
+  if (/FxiOS\//i.test(value)) return "Firefox on iPhone";
+  if (/Firefox Focus\//i.test(value)) return ios ? "Firefox Focus on iPhone" : "Firefox Focus";
+  if (/Firefox\//i.test(value)) return android ? "Firefox on Android" : "Firefox";
+  if (/HeadlessChrome\//i.test(value) || /Chromium\//i.test(value)) return "Chromium";
+  if (/CriOS\//i.test(value)) return "Chrome on iPhone";
+  if (/Chrome\//i.test(value)) return android ? "Chrome on Android" : "Chrome";
+  if (/Safari\//i.test(value)) {
+    if (/iphone|ipod/i.test(value)) return "Safari on iPhone";
+    if (/ipad/i.test(value)) return "Safari on iPad";
+    return "Safari";
+  }
   return "Other browser";
 }
 
