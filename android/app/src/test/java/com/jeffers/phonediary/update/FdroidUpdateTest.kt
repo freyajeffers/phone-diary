@@ -3,6 +3,7 @@ package com.jeffers.phonediary.update
 import android.content.pm.PackageInstaller
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -153,6 +154,50 @@ class FdroidUpdateTest {
             SelfUpdateInstallReceiver.shouldRetainApk(
                 PackageInstaller.STATUS_FAILURE,
             ),
+        )
+    }
+
+    @Test
+    fun `ordinary install deletes the archive when confirmation cannot be started`() {
+        assertTrue(
+            SelfUpdateInstallReceiver.shouldDeletePendingApk(
+                confirmationIntentPresent = false,
+                activityStarted = false,
+            ),
+        )
+        assertTrue(
+            SelfUpdateInstallReceiver.shouldDeletePendingApk(
+                confirmationIntentPresent = true,
+                activityStarted = false,
+            ),
+        )
+        assertFalse(
+            SelfUpdateInstallReceiver.shouldDeletePendingApk(
+                confirmationIntentPresent = true,
+                activityStarted = false,
+                notificationPosted = true,
+            ),
+        )
+        assertFalse(
+            SelfUpdateInstallReceiver.shouldDeletePendingApk(
+                confirmationIntentPresent = true,
+                activityStarted = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `interrupted partial downloads are classified as stale by age`() {
+        assertTrue(SelfUpdateCache.isStalePartialDownload("update-old.apk.part", 86_401_000, 86_400_000))
+        assertFalse(SelfUpdateCache.isStalePartialDownload("update-new.apk.part", 86_399_000, 86_400_000))
+        assertFalse(SelfUpdateCache.isStalePartialDownload("update-old.apk", 86_401_000, 86_400_000))
+    }
+
+    @Test
+    fun `package installer callbacks use distinct session request codes`() {
+        assertNotEquals(
+            SelfUpdatePackageInstaller.installCallbackRequestCode(100),
+            SelfUpdatePackageInstaller.installCallbackRequestCode(101),
         )
     }
 }

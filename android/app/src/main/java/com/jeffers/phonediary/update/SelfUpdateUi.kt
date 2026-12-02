@@ -58,9 +58,12 @@ internal fun SelfUpdatePrompt(context: Context) {
     LaunchedEffect(lifecycleOwner) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
             if (!SelfUpdateScheduler.APP_OPEN_CHECK_ENABLED) return@repeatOnLifecycle
+            val isOwner =
+                com.jeffers.phonediary.admin.DeviceOwnerGuard
+                    .isOwner(context.applicationContext)
             val isChecking =
                 state is SelfUpdateUiState.Checking || state is SelfUpdateUiState.Installing
-            if (!SelfUpdateScheduler.shouldStartAppOpenCheck(isChecking)) return@repeatOnLifecycle
+            if (!SelfUpdateScheduler.shouldPromptOnAppOpen(isOwner, isChecking)) return@repeatOnLifecycle
 
             state = SelfUpdateUiState.Checking
             val result =

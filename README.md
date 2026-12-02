@@ -100,6 +100,51 @@ npx supabase test db    # pgTAP: grant floor and cross-family isolation
 
 Current local verification: all migrations apply cleanly, the pgTAP suite covers 48 files and 408 tests, `tools/test-functions.sh` covers CORS/WebPush/delivery behavior, and `tools/check-ci.sh` mirrors the repository CI gates. `tools/migrate/run.sh` remains the offline fallback that runs the SQL against a throwaway container.
 
+## Device Owner provisioning
+
+The Android Enterprise setup QR below provisions the current public F-Droid APK as the
+Device Owner during Android's initial setup. It is **not** an ordinary install link:
+scanning it requires a factory-reset, unprovisioned phone, and deliberately makes that
+phone managed by Phone Diary. Use it only on a disposable or explicitly authorized device.
+The payload pins the public HTTPS APK URL to the release signing certificate; it contains
+no account credentials or private keys. Choose the system-app policy before scanning:
+
+**System packages disabled (recommended for a dedicated managed device)** — the payload sets
+`PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED=false`; Android may disable nonessential system
+apps during provisioning.
+
+<img alt="Phone Diary Device Owner QR with system packages disabled" src="docs/assets/device-owner/device-owner-provisioning-system-apps-disabled.svg" width="320">
+
+**System packages enabled** — the payload sets
+`PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED=true`; Android keeps all system apps enabled.
+
+<img alt="Phone Diary Device Owner QR with system packages enabled" src="docs/assets/device-owner/device-owner-provisioning-system-apps-enabled.svg" width="320">
+
+The exact payloads are preserved as
+[`device-owner-provisioning-system-apps-disabled.json`](docs/assets/device-owner/device-owner-provisioning-system-apps-disabled.json)
+and
+[`device-owner-provisioning-system-apps-enabled.json`](docs/assets/device-owner/device-owner-provisioning-system-apps-enabled.json).
+
+For a manually installed APK, the separate QR below is only a convenience for displaying the
+`adb shell dpm set-device-owner` command. It is not an Android Setup Wizard payload and
+still requires the same unprovisioned-device conditions:
+
+<img alt="Phone Diary ADB Device Owner command QR" src="docs/assets/device-owner/device-owner-adb-command.svg" width="320">
+
+The SVGs and their exact JSON payloads are generated from the APK rather than edited by
+hand. After publishing a new APK, regenerate them from the local F-Droid index:
+
+```bash
+uv run --with 'qrcode>=7.4,<9' tools/generate_device_owner_qr.py \\
+  --repo-dir "$HOME/Projects/fdroid-repo-public/repo" \\
+  --download-base-url https://fdroid.freyajeffers.rocks/repo \\
+  --output-dir docs/assets/device-owner
+```
+
+The generator is also usable with any explicitly supplied APK and HTTPS URL; see
+`tools/generate_device_owner_qr.py --help`. The manual provisioning path and its
+limitations are documented in [docs/13-guard-hardening.md](docs/13-guard-hardening.md).
+
 ## Conventions
 
 - `MUST`/`MUST NOT` are requirements; tables of decisions state the choice and the reason.

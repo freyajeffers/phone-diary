@@ -12,8 +12,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Device Owner provisioning now has reproducible QR assets.** The README and guard-hardening guide embed generated Android Enterprise SVGs for both system-app policies plus an ADB-command convenience QR; the generator derives each Setup Wizard payload and release-certificate checksum from the selected APK and preserves the exact JSON beside the images. `tools/build-release.sh` regenerates all variants from every signed release so they stay on the latest public version.
+
 ### Fixed
 
+- **Android update sessions now fail closed and clean up durably.** Ordinary PackageInstaller confirmations use per-session callback identities, abandon immediately when Android provides no usable action path, retain only behind a notification/foreground action, and schedule 24-hour cleanup for abandoned flows. Package replacement cleanup and accessibility re-arm run through retryable WorkManager work, and re-arm success requires secure-setting read-back.
 - **The local remediation gate is repeatable from a clean database.** After pgTAP resets development rows, the UX gate reseeds its local parent/device fixture; the Device Owner SQL test also isolates its single-active-signing-key fixture from ambient development data.
 - **Session pages identify the browser holding the sign-in.** New sessions record a bounded user-agent string, existing current sessions use the request browser for display, and desktop/mobile Chrome/Chromium/Firefox/Safari, Edge, Opera, Samsung Internet, privacy browsers, WebViews, and common in-app browsers receive specific labels instead of the misleading empty-agent sentence.
 - **Passkey registration now reaches the browser ceremony.** The portal CSP permits connections only to the configured Supabase origin, and the registration button shows a waiting state and renders cancellation/provider errors instead of appearing inert.

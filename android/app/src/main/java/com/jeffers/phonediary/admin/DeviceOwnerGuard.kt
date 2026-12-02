@@ -37,6 +37,14 @@ object DeviceOwnerGuard {
         guardOn: Boolean,
     ): Boolean = isOwner && !guardOn
 
+    /** A completed re-arm requires a read-back, not merely a successful API call. */
+    fun isRearmComplete(
+        isOwner: Boolean,
+        guardOnBefore: Boolean,
+        rearmSucceeded: Boolean,
+        guardOnAfter: Boolean,
+    ): Boolean = !isOwner || (guardOnBefore || rearmSucceeded) && guardOnAfter
+
     /** Re-applies the signed managed-device controls, never on a normal install. */
     fun harden(
         context: Context,
@@ -47,8 +55,7 @@ object DeviceOwnerGuard {
     /**
      * Re-adds this app's service to the enabled list and turns the master switch on.
      *
-     * @return true when the write was attempted without error; the caller should re-read the
-     *   setting rather than assume the service bound.
+     * @return true only when the write completed and both secure settings read back as enabled.
      */
     fun rearm(context: Context): Boolean {
         if (!isOwner(context)) return false
@@ -64,6 +71,12 @@ object DeviceOwnerGuard {
             manager.setSecureSetting(admin, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, joined)
         }
         manager.setSecureSetting(admin, Settings.Secure.ACCESSIBILITY_ENABLED, "1")
+
+        val readBackServices = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        val readBackMaster = Settings.Secure.getInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+        if (!AccessibilityState.isOn(readBackServices, readBackMaster)) {
+            return false
+        }
 
         // Leave a receipt. "Not silent" was the intent, but nothing recorded the event, so the
         // only evidence was a switch in Settings the child would have to go and look at. Her

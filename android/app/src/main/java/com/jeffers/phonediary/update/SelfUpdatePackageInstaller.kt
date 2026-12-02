@@ -79,7 +79,7 @@ internal object SelfUpdatePackageInstaller {
             val session = packageInstaller.openSession(sessionId)
             try {
                 writeApk(session, apk)
-                session.commit(callback(context, release, apk).intentSender)
+                session.commit(callback(context, release, apk, sessionId).intentSender)
                 committed = true
             } finally {
                 session.close()
@@ -99,14 +99,22 @@ internal object SelfUpdatePackageInstaller {
         context: Context,
         release: FdroidRelease,
         apk: File,
+        sessionId: Int,
     ): PendingIntent {
         val intent =
             Intent(context, InstallResultReceiver::class.java)
                 .putExtra(INSTALL_APK_PATH, apk.path)
                 .putExtra(INSTALL_VERSION_CODE, release.versionCode)
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-        return PendingIntent.getBroadcast(context, release.versionCode, intent, flags)
+        return PendingIntent.getBroadcast(
+            context,
+            installCallbackRequestCode(sessionId),
+            intent,
+            flags,
+        )
     }
+
+    internal fun installCallbackRequestCode(sessionId: Int): Int = sessionId
 
     private fun writeApk(
         session: PackageInstaller.Session,

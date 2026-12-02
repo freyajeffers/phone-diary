@@ -1,6 +1,6 @@
 # Device Owner verification record
 
-**Date:** 2026-12-01
+**Date:** 2026-12-02
 **Repository:** `/home/freya/Projects/phone-diary`
 **Status:** source and CI gates pass; physical Device Owner gate remains blocked
 
@@ -49,16 +49,16 @@ The shared handset must not be factory-reset or provisioned merely to satisfy th
 Verified release artifact from the current checkout:
 
 - APK: `/home/freya/Projects/phone-diary/android/app/build/outputs/apk/release/app-release.apk`
-- Published copy: `/home/freya/Projects/fdroid-repo-public/repo/com.jeffers.phonediary_2026120114.apk`
+- Published copy: `/home/freya/Projects/fdroid-repo-public/repo/com.jeffers.phonediary_2026120115.apk`
 - Package: `com.jeffers.phonediary`
-- Version: `0.5.2` / version code `2026120114`
+- Version: `0.5.2` / version code `2026120115`
 - Size: `32713731` bytes
-- SHA-256: `5bb94a24e59b980e42d0fcff10971b81f7711be90be3e19a6dcb7b1252ef8553`
+- SHA-256: `554594234e51e2ce8c5110734ec7cf84b9da9537a3a6264dc3f1e3caba8832ef`
 - `tools/build-release.sh --no-daemon`: passed; release signer matched the owner-only keystore and the APK was not debuggable.
 - `tools/verify-published.sh`: passed for every Phone Diary APK in the repository.
 - Local F-Droid index: records the same size, digest, version, and signer.
 - Public F-Droid index: `https://fdroid.freyajeffers.rocks/repo/index-v2.json` returned the same version and digest in the signed-in browser session.
-- Public APK: `https://fdroid.freyajeffers.rocks/repo/com.jeffers.phonediary_2026120114.apk` returned HTTP 200, Android APK content type, `32713731` bytes, and the same SHA-256.
+- Public APK: `https://fdroid.freyajeffers.rocks/repo/com.jeffers.phonediary_2026120115.apk` returned HTTP 200, Android APK content type, `32713731` bytes, and the same SHA-256.
 
 No release credential values are stored in this repository or this record.
 

@@ -11,6 +11,7 @@
 # hard-links it into the repo, and re-indexes it — no manual copy step.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+PROJECT_ROOT=$(pwd)
 
 CFG=${PD_RELEASE_ENV:-$HOME/.config/phone-diary/release.env}
 if [[ ! -f "$CFG" ]]; then
@@ -76,3 +77,29 @@ if "$AAPT2" dump badging "$APK" 2>/dev/null | grep -q application-debuggable; th
 fi
 
 echo "verified: $(basename "$APK") signed by the release key and not debuggable"
+
+# Keep the checked-in Device Owner QR assets bound to the exact release APK just built.
+# The F-Droid watcher publishes this versioned path after the build completes; deriving the
+# URL from the APK prevents the README QR from silently lagging behind a new release.
+BADGING=$("$AAPT2" dump badging "$APK")
+PACKAGE=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<<"$BADGING" | head -1)
+VERSION_CODE=$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<<"$BADGING" | head -1)
+if [[ "$PACKAGE" != "com.jeffers.phonediary" || ! "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
+  echo "error: could not derive Phone Diary package/version from $APK" >&2
+  exit 1
+fi
+QR_BASE_URL=${PD_DEVICE_OWNER_QR_BASE_URL:-https://fdroid.freyajeffers.rocks/repo}
+QR_DOWNLOAD_URL="${QR_BASE_URL%/}/${PACKAGE}_${VERSION_CODE}.apk"
+if command -v uv >/dev/null 2>&1; then
+  uv run --with 'qrcode>=7.4,<9' "$PROJECT_ROOT/tools/generate_device_owner_qr.py" \
+    --apk "$APK" \
+    --download-url "$QR_DOWNLOAD_URL" \
+    --output-dir "$PROJECT_ROOT/docs/assets/device-owner"
+else
+  python3 "$PROJECT_ROOT/tools/generate_device_owner_qr.py" \
+    --apk "$APK" \
+    --download-url "$QR_DOWNLOAD_URL" \
+    --output-dir "$PROJECT_ROOT/docs/assets/device-owner"
+fi
+
+echo "verified: Device Owner QR assets regenerated for $PACKAGE version code $VERSION_CODE"

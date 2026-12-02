@@ -26,4 +26,14 @@ class DeviceOwnerGuardTest {
         assertFalse(DeviceOwnerGuard.shouldRearm(isOwner = false, guardOn = false))
         assertFalse(DeviceOwnerGuard.shouldRearm(isOwner = false, guardOn = true))
     }
+
+    @Test
+    fun `rearm completion requires readback when an owner was previously off`() {
+        assertTrue(DeviceOwnerGuard.isRearmComplete(true, false, true, true))
+        assertFalse(DeviceOwnerGuard.isRearmComplete(true, false, false, false))
+        assertFalse(DeviceOwnerGuard.isRearmComplete(true, false, true, false))
+        assertTrue(DeviceOwnerGuard.isRearmComplete(true, true, false, true))
+        assertFalse(DeviceOwnerGuard.isRearmComplete(true, true, false, false))
+        assertTrue(DeviceOwnerGuard.isRearmComplete(false, false, false, false))
+    }
 }

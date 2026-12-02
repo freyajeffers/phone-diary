@@ -48,6 +48,41 @@ adb shell dpm set-device-owner com.jeffers.phonediary/.admin.PhoneDiaryAdmin
 adb shell dpm list-owners          # expect: Device Owner: com.jeffers.phonediary
 ```
 
+#### Android Enterprise setup QR
+
+For a QR-capable Android setup flow, use one of the generated payloads below instead of
+typing the ADB command. Each downloads the current public APK over HTTPS, verifies the APK's
+release certificate checksum, and selects the fully managed-device path through the app's DPC
+callbacks. The only difference is the system-app policy:
+
+- **System packages disabled:**
+  `PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED=false`; Android may disable nonessential system
+  apps during provisioning.
+
+  <img alt="Phone Diary Device Owner QR with system packages disabled" src="assets/device-owner/device-owner-provisioning-system-apps-disabled.svg" width="320">
+
+- **System packages enabled:**
+  `PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED=true`; Android keeps all system apps enabled.
+
+  <img alt="Phone Diary Device Owner QR with system packages enabled" src="assets/device-owner/device-owner-provisioning-system-apps-enabled.svg" width="320">
+
+The exact JSON payloads scanned by Setup Wizard are preserved in
+[`device-owner-provisioning-system-apps-disabled.json`](assets/device-owner/device-owner-provisioning-system-apps-disabled.json)
+and
+[`device-owner-provisioning-system-apps-enabled.json`](assets/device-owner/device-owner-provisioning-system-apps-enabled.json).
+Regenerate the SVGs and payloads after publishing a new APK; never edit the QR by hand:
+
+```bash
+uv run --with 'qrcode>=7.4,<9' tools/generate_device_owner_qr.py \\
+  --repo-dir "$HOME/Projects/fdroid-repo-public/repo" \\
+  --download-base-url https://fdroid.freyajeffers.rocks/repo \\
+  --output-dir docs/assets/device-owner
+```
+
+A separate [ADB command QR](assets/device-owner/device-owner-adb-command.svg) is included
+for operators who already have the APK installed. It only displays the shell command; it
+is not a Setup Wizard provisioning payload.
+
 Constraints, all real:
 
 - **It needs an unprovisioned device.** With accounts present, or more than one user,

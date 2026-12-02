@@ -3,6 +3,7 @@ package com.jeffers.phonediary.update
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import android.util.Log
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
@@ -15,7 +16,10 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
+import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.sync.SyncScheduler
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -32,6 +36,7 @@ class SilentUpdaterWorker(
         withContext(Dispatchers.IO) {
             val context = applicationContext
             try {
+                SelfUpdateCache.clearStalePartialDownloads(context)
                 val attempt =
                     if (DeviceOwnerGuard.isOwner(context)) {
                         SelfUpdateInstaller.checkAndInstall(context)
@@ -89,7 +94,12 @@ class SilentUpdaterWorker(
         const val IMMEDIATE_WORK = "pd_silent_update_now"
 
         fun enqueuePeriodic(context: Context) {
-            val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+            val constraints =
+                Constraints
+                    .Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresStorageNotLow(true)
+                    .build()
             val request =
                 PeriodicWorkRequestBuilder<SilentUpdaterWorker>(1, TimeUnit.DAYS)
                     .setConstraints(constraints)
@@ -103,9 +113,15 @@ class SilentUpdaterWorker(
         }
 
         fun enqueueNow(context: Context) {
+            val constraints =
+                Constraints
+                    .Builder()
+                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiresStorageNotLow(true)
+                    .build()
             val request =
                 OneTimeWorkRequestBuilder<SilentUpdaterWorker>()
-                    .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                    .setConstraints(constraints)
                     .build()
             WorkManager.getInstance(context).enqueueUniqueWork(
                 IMMEDIATE_WORK,
@@ -121,15 +137,81 @@ class PackageReplacedReceiver : BroadcastReceiver() {
         context: Context,
         intent: Intent,
     ) {
-        if (!DeviceOwnerGuard.isOwner(context)) return
-        CaptureLog.forContext(context).record(
-            "DO_SILENT_UPDATE_INSTALLED",
-            "Phone Diary restarted its managed update check after replacement",
-        )
-        SilentUpdaterWorker.enqueuePeriodic(context)
-        runCatching {
-            com.jeffers.phonediary.sync.SyncScheduler
-                .syncNow(context)
+        PackageReplacedWorker.enqueue(context)
+    }
+}
+
+private const val PACKAGE_REPLACED_WORK = "pd_package_replaced"
+
+/** Completes post-install cleanup and managed accessibility re-arm outside receiver time limits. */
+class PackageReplacedWorker(
+    appContext: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result =
+        withContext(Dispatchers.IO) {
+            val context = applicationContext
+            try {
+                SelfUpdateCache.clearUpdateCache(context)
+                if (!DeviceOwnerGuard.isOwner(context)) return@withContext Result.success()
+
+                CaptureLog.forContext(context).record(
+                    "DO_SILENT_UPDATE_INSTALLED",
+                    "Phone Diary restarted its managed update check after replacement",
+                )
+                SilentUpdaterWorker.enqueuePeriodic(context)
+                runCatching {
+                    SyncScheduler.ensurePeriodic(context)
+                    SyncScheduler.syncNow(context)
+                }
+
+                val guardOnBefore = guardOn(context)
+                val rearmSucceeded =
+                    if (DeviceOwnerGuard.shouldRearm(true, guardOnBefore)) {
+                        DeviceOwnerGuard.rearm(context)
+                    } else {
+                        false
+                    }
+                val guardOnAfter = guardOn(context)
+                if (!DeviceOwnerGuard.isRearmComplete(true, guardOnBefore, rearmSucceeded, guardOnAfter)) {
+                    Log.w(TAG, "managed accessibility guard did not persist after replacement")
+                    return@withContext Result.retry()
+                }
+                Result.success()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: SecurityException) {
+                retryAfterReplacementFailure(error)
+            } catch (error: IllegalArgumentException) {
+                retryAfterReplacementFailure(error)
+            } catch (error: IllegalStateException) {
+                retryAfterReplacementFailure(error)
+            }
+        }
+
+    private fun retryAfterReplacementFailure(error: RuntimeException): Result {
+        Log.w(TAG, "post-replacement work failed; retrying", error)
+        return Result.retry()
+    }
+
+    private fun guardOn(context: Context): Boolean {
+        val cr = context.contentResolver
+        val enabled = Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
+        val master = Settings.Secure.getInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+        return AccessibilityState.isOn(enabled, master)
+    }
+
+    companion object {
+        fun enqueue(context: Context) {
+            val request =
+                OneTimeWorkRequestBuilder<PackageReplacedWorker>()
+                    .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                    .build()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                PACKAGE_REPLACED_WORK,
+                ExistingWorkPolicy.REPLACE,
+                request,
+            )
         }
     }
 }
