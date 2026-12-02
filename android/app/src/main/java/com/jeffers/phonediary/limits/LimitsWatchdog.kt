@@ -9,7 +9,6 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.jeffers.phonediary.MainActivity
 import com.jeffers.phonediary.R
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.data.AccessibilityState
@@ -67,6 +66,10 @@ object LimitsWatchdog {
         master: Int,
     ): Boolean = hasLimits && !AccessibilityState.isOn(services, master)
 
+    internal fun accessibilitySettingsAction(): String = Settings.ACTION_ACCESSIBILITY_SETTINGS
+
+    internal fun accessibilitySettingsIntent(): Intent = Intent(accessibilitySettingsAction())
+
     fun refresh(context: Context) {
         // A Device Owner may put the switch back; a normal install may only report. The
         // attempt happens before the notice, so a phone that re-arms itself does not flash
@@ -87,7 +90,7 @@ object LimitsWatchdog {
             PendingIntent.getActivity(
                 context,
                 0,
-                Intent(context, MainActivity::class.java),
+                accessibilitySettingsIntent(),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
             )
 

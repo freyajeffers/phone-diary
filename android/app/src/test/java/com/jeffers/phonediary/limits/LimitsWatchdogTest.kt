@@ -1,6 +1,8 @@
 package com.jeffers.phonediary.limits
 
+import android.provider.Settings
 import com.jeffers.phonediary.data.AccessibilityState
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -39,5 +41,10 @@ class LimitsWatchdogTest {
         assertTrue(
             LimitsWatchdog.pausedFrom(hasLimits = true, services = "com.other/.Service", master = 1),
         )
+    }
+
+    @Test
+    fun `the notification target opens accessibility settings`() {
+        assertEquals(Settings.ACTION_ACCESSIBILITY_SETTINGS, LimitsWatchdog.accessibilitySettingsAction())
     }
 }
