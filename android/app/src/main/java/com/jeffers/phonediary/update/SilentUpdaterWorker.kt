@@ -137,7 +137,11 @@ class PackageReplacedReceiver : BroadcastReceiver() {
         context: Context,
         intent: Intent,
     ) {
-        PackageReplacedWorker.enqueue(context)
+        runCatching {
+            PackageReplacedWorker.enqueue(context)
+        }.onFailure {
+            Log.e(TAG, "could not enqueue post-replacement work", it)
+        }
     }
 }
 

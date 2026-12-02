@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.data
 
 import android.content.Context
+import android.util.Log
 import com.jeffers.phonediary.security.DeviceKeyVault
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -59,6 +60,8 @@ data class Enrollment(
         )
 }
 
+private const val DEVICE_STORE_TAG = "PD_DEVICE_STORE"
+
 class DeviceStore(
     context: Context,
 ) {
@@ -69,34 +72,33 @@ class DeviceStore(
             prettyPrint = false
         }
 
-    fun load(): Enrollment? =
-        runCatching {
-            if (!file.exists()) return null
-
+    fun load(): Enrollment? {
+        if (!file.exists()) return null
+        return runCatching {
             val stored = json.decodeFromString(Enrollment.serializer(), file.readText())
-
-            // Migrate a pre-KeyStore enrollment the first time it is read: wrap the
-            // private key and drop the plaintext, so no new build leaves it on disk.
-            if (stored.wrappedPrivateKey.isBlank() &&
-                stored.privateKeyPkcs8Base64 != null &&
-                DeviceKeyVault.isAvailable()
-            ) {
-                val migrated =
-                    stored.copy(
-                        wrappedPrivateKey =
-                            DeviceKeyVault.wrap(
-                                java.util.Base64
-                                    .getDecoder()
-                                    .decode(stored.privateKeyPkcs8Base64),
-                            ),
-                        privateKeyPkcs8Base64 = null,
-                    )
-                save(migrated)
-                return migrated
+            val canWrap =
+                stored.wrappedPrivateKey.isBlank() &&
+                    stored.privateKeyPkcs8Base64 != null &&
+                    DeviceKeyVault.isAvailable()
+            val migrated =
+                migrateLegacyEnrollment(
+                    stored = stored,
+                    canWrap = canWrap,
+                    wrap = DeviceKeyVault::wrap,
+                )
+            if (canWrap && migrated === stored) {
+                Log.w(DEVICE_STORE_TAG, "Keystore migration deferred; preserving enrollment")
             }
-
-            stored
+            if (migrated !== stored) {
+                runCatching { save(migrated) }.onFailure {
+                    Log.e(DEVICE_STORE_TAG, "Could not persist Keystore enrollment migration", it)
+                }
+            }
+            migrated
+        }.onFailure {
+            Log.e(DEVICE_STORE_TAG, "Could not read enrollment; treating it as unavailable", it)
         }.getOrNull()
+    }
 
     fun save(enrollment: Enrollment) {
         file.parentFile?.mkdirs()
@@ -153,4 +155,29 @@ class DeviceStore(
     }
 
     fun isEnrolled(): Boolean = load() != null
+}
+
+/**
+ * Attempts the legacy plaintext-key migration without making a temporary Keystore failure look
+ * like an unpaired phone. The original enrollment remains readable and can be retried later.
+ */
+internal fun migrateLegacyEnrollment(
+    stored: Enrollment,
+    canWrap: Boolean,
+    wrap: (ByteArray) -> String,
+): Enrollment {
+    if (!canWrap || stored.wrappedPrivateKey.isNotBlank() || stored.privateKeyPkcs8Base64 == null) {
+        return stored
+    }
+    return runCatching {
+        stored.copy(
+            wrappedPrivateKey =
+                wrap(
+                    java.util.Base64
+                        .getDecoder()
+                        .decode(stored.privateKeyPkcs8Base64),
+                ),
+            privateKeyPkcs8Base64 = null,
+        )
+    }.getOrDefault(stored)
 }

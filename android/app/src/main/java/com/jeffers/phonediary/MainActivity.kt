@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -106,8 +107,15 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // Cheap, and it must not be behind the sync throttle: the child opening the app is
         // exactly when the notice should be right.
-        com.jeffers.phonediary.limits.LimitsWatchdog
-            .refresh(this)
+        val watchdogRefresh =
+            runCatching {
+                com.jeffers.phonediary.limits.LimitsWatchdog
+                    .refresh(this)
+            }
+        val watchdogError = watchdogRefresh.exceptionOrNull()
+        watchdogError?.let { error ->
+            Log.e("PD_LIMITS", "watchdog refresh failed; continuing to UI", error)
+        }
         val now = System.currentTimeMillis()
         if (now - lastForegroundSyncAt < FOREGROUND_SYNC_INTERVAL_MS) return
         if (DeviceStore(applicationContext).load() == null) return
@@ -144,7 +152,16 @@ class MainActivity : ComponentActivity() {
             PhoneDiaryTheme {
                 Surface {
                     val context = applicationContext
-                    LaunchedEffect(Unit) { SelfUpdateScheduler.ensurePeriodic(context) }
+                    LaunchedEffect(Unit) {
+                        val updaterScheduling =
+                            runCatching {
+                                SelfUpdateScheduler.ensurePeriodic(context)
+                            }
+                        val updaterError = updaterScheduling.exceptionOrNull()
+                        updaterError?.let { error ->
+                            Log.e("PD_UPDATE", "periodic updater scheduling failed; continuing to UI", error)
+                        }
+                    }
                     SelfUpdatePrompt(context)
                     // The screen follows what is stored, not what this launch happened to
                     // show. Before this, a paired phone rendered onboarding forever: the
