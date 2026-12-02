@@ -211,7 +211,8 @@ function stableStringify(value) {
  * others.
  */
 async function issueSessionCookie(c, session) {
-  const started = session.sid ? { session } : await startPortalSession(session);
+  const userAgent = c.req.header("user-agent") ?? "";
+  const started = session.sid ? { session } : await startPortalSession(session, userAgent);
   if (started.error) {
     // A portal that cannot record the session must not hand out an unrevocable cookie;
     // say so once, on the sign-in page, rather than failing later at an odd moment.
@@ -256,7 +257,7 @@ async function loadSession(c) {
   if (!session.sid) {
     // A cookie issued before portal_sessions existed: upgrade it rather than signing
     // everyone out at deploy. If the upgrade fails, the request fails open below.
-    const started = await startPortalSession(session).catch(() => null);
+    const started = await startPortalSession(session, c.req.header("user-agent") ?? "").catch(() => null);
     if (started?.session?.sid) {
       session = started.session;
       setCookie(c, config.cookieName, encodeSession(session), cookieAttributes(session));
@@ -818,6 +819,8 @@ app.get("/account/sessions", async (c) => {
         sessions: sessionRows,
         unavailable: sessionsUnavailable,
         email: session.email,
+        currentSessionId: session.sid,
+        currentUserAgent: c.req.header("user-agent") ?? "",
       }),
     }),
   );

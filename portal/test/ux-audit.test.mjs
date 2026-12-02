@@ -5,6 +5,7 @@ import {
   CSS,
   accountPage,
   advancedPolicyPage,
+  browserLabel,
   devicePage,
   deviceOwnerPage,
   diaryPage,
@@ -119,6 +120,20 @@ test("account and session pages keep an obvious account hierarchy", () => {
   assert.match(sessions, /href="\/account"\s*>Account<\/a>/);
   assert.match(sessions, /href="\/account\/passkeys"\s*>Passkeys<\/a>/);
   assert.match(sessions, /No other browsers are signed in.*Sign out everywhere/s);
+});
+
+test("session labels identify the current Chromium browser", () => {
+  const chromium = "Mozilla/5.0 Chrome/131.0.0.0 Safari/537.36 HeadlessChrome/131.0.0.0";
+  assert.equal(browserLabel(chromium), "Chromium");
+  const html = sessionsPage({
+    csrf: "csrf",
+    email: "parent@example.com",
+    currentSessionId: "s1",
+    currentUserAgent: chromium,
+    sessions: [{ id: "s1", user_agent: "" }],
+  });
+  assert.match(html, /Chromium \(this browser\)/);
+  assert.doesNotMatch(html, /a browser that did not say which/);
 });
 
 test("session lookup failure is not rendered as an empty session list", () => {

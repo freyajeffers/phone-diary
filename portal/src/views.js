@@ -718,21 +718,45 @@ function homeLine(status, home) {
     : `<p class="meta"><strong>${escapeHtml(distanceWords(answer.distance_m))} from home</strong> · last seen ${seen}</p>${stale}`;
 }
 
+/** @param {string} userAgent */
+export function browserLabel(userAgent) {
+  const value = String(userAgent ?? "");
+  if (!value) return "Browser not identified";
+  if (/EdgA?\//.test(value) || /EdgiOS\//.test(value)) return "Microsoft Edge";
+  if (/OPR\//.test(value)) return "Opera";
+  if (/SamsungBrowser\//.test(value)) return "Samsung Internet";
+  if (/Firefox\//.test(value)) return "Firefox";
+  if (/HeadlessChrome\//.test(value) || /Chromium\//.test(value)) return "Chromium";
+  if (/Chrome\//.test(value)) return "Chrome";
+  if (/Safari\//.test(value)) return "Safari";
+  return "Other browser";
+}
+
 /**
  * "Where you are signed in" — the list §13.11 asks for, and the only place a parent can
  * end a session they no longer control (a laptop left at work, a shared tablet).
  *
- * @param {{csrf: string, sessions: any[], email?: string, unavailable?: boolean}} opts
+ * @param {{csrf: string, sessions: any[], email?: string, unavailable?: boolean, currentSessionId?: string, currentUserAgent?: string}} opts
  */
-export function sessionsPage({ csrf, sessions, email = "", unavailable = false }) {
+export function sessionsPage({
+  csrf,
+  sessions,
+  email = "",
+  unavailable = false,
+  currentSessionId = "",
+  currentUserAgent = "",
+}) {
   const rows = sessions
-    .map(
-      (s) => `<tr>
-  <td>${escapeHtml(s.user_agent || "a browser that did not say which")}</td>
+    .map((s) => {
+      const current = s.id === currentSessionId;
+      const agent = s.user_agent || (current ? currentUserAgent : "");
+      const label = browserLabel(agent) + (current ? " (this browser)" : "");
+      return `<tr>
+  <td>${escapeHtml(label)}</td>
   <td>${escapeHtml(relativeTime(s.last_seen_at))}</td>
   <td>${escapeHtml(relativeTime(s.idle_expires_at))}</td>
-</tr>`,
-    )
+</tr>`;
+    })
     .join("");
   return `<h1>Where you are signed in</h1>
 ${accountNavigation("sessions")}

@@ -16,6 +16,14 @@ import { config } from "./env.js";
 
 const enc = new TextEncoder();
 
+/** @param {unknown} value */
+export function sessionUserAgent(value) {
+  return String(value ?? "")
+    .replace(/[\u0000-\u001f\u007f]/g, " ")
+    .trim()
+    .slice(0, 200);
+}
+
 /** @param {object} session */
 /**
  * One shape, whoever produced the session.
@@ -128,11 +136,12 @@ export async function signInWithPasswordDev(email, password) {
 /**
  * Creates the server-side record for a freshly signed-in session.
  * @param {object} session
+ * @param {string} [userAgent]
  */
-export async function startPortalSession(session) {
+export async function startPortalSession(session, userAgent = "") {
   const client = clientFor(session);
   const { data, error } = await client.rpc("rpc_portal_session_start_v1", {
-    p_user_agent: "",
+    p_user_agent: sessionUserAgent(userAgent),
   });
   if (error || !data?.session_id) return { session, error: error?.message ?? "no session id" };
   return { session: { ...session, sid: data.session_id }, error: null };

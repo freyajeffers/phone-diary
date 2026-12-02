@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { normaliseSession, encodeSession, decodeSession } from "../src/session.js";
+import { normaliseSession, encodeSession, decodeSession, sessionUserAgent } from "../src/session.js";
+
+test("session user-agent metadata is bounded and normalized", () => {
+  assert.equal(sessionUserAgent("  Chromium/131\n"), "Chromium/131");
+  assert.equal(sessionUserAgent("x".repeat(250)).length, 200);
+  assert.equal(sessionUserAgent(null), "");
+});
 
 // A parent who signs in with Google used to reach the portal with no email and no
 // "Sign out" in the header, because the session was stored in Supabase's nested shape
