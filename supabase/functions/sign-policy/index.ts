@@ -19,6 +19,7 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 
 import { corsHeaders, handleCors } from "../_shared/cors.js";
+import { classifyCanonicalError } from "./contract.js";
 
 function json(req: Request, body: unknown, status = 200): Response {
   const headers = corsHeaders(req);
@@ -115,8 +116,8 @@ Deno.serve(async (req: Request): Promise<Response> => {
     );
 
   if (canonError) {
-    const status = canonError.code === "PT404" || canonError.code === "PT403" ? 403 : 400;
-    return json(req, { error: "not_authorized", code: canonError.code, message: canonError.message }, status);
+    const failure = classifyCanonicalError(canonError);
+    return json(req, { error: failure.error }, failure.status);
   }
 
   const canonicalText = (canonical as { canonical: string }).canonical;

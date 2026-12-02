@@ -22,7 +22,7 @@ export const PORTAL_AUTH_JS = `
   const cfg = JSON.parse(configEl.textContent || "{}");
 
   const showError = (message) => {
-    const box = document.getElementById("pd-auth-error");
+    const box = document.getElementById("pd-auth-error") || document.getElementById("passkey-error");
     if (!box) { console.error(message); return; }
     box.textContent = message;
     box.hidden = false;
@@ -79,6 +79,9 @@ export const PORTAL_AUTH_JS = `
       const button = document.getElementById("passkey-register");
       if (!button) return;
       button.addEventListener("click", async () => {
+        const originalLabel = button.textContent || "Add a passkey";
+        button.disabled = true;
+        button.textContent = "Waiting for passkey confirmation…";
         try {
           const bootstrap = await fetch("/auth/session/token", { headers: { "x-csrf": cfg.csrf } });
           if (!bootstrap.ok) throw new Error("Sign in again before adding a passkey.");
@@ -93,6 +96,8 @@ export const PORTAL_AUTH_JS = `
           location.reload();
         } catch (err) {
           showError(String(err && err.message ? err.message : err));
+          button.disabled = false;
+          button.textContent = originalLabel;
         }
       });
     },

@@ -407,20 +407,26 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 <p><a href="/account/passkeys">Manage passkeys</a> · <a href="/account/sessions">Where you are signed in</a></p>`;
 }
 
-export function passkeysPage({ csrf, email, passkeys = [] }) {
+/** @param {{csrf: string, email: string, passkeys?: any[], unavailable?: boolean}} opts */
+export function passkeysPage({ csrf, email, passkeys = [], unavailable = false }) {
   const rows = passkeys
     .map(
       (k) => `<tr><td>${escapeHtml(k.friendly_name || "Passkey")}</td>
       <td class="meta">${escapeHtml(k.created_at || "")}</td></tr>`,
     )
     .join("");
+  const content = unavailable
+    ? `<div class="notice bad" role="alert"><p><strong>Passkeys are temporarily unavailable.</strong></p><p>Reload this page to try again. Your existing sign-in methods are unchanged.</p></div>`
+    : rows
+      ? `<table><thead><tr><th>Name</th><th>Added</th></tr></thead><tbody>${rows}</tbody></table>`
+      : `<p class="meta">No passkeys yet.</p>`;
 
   return `
 <h1>Your account</h1>
 ${accountNavigation("passkeys")}
 <p class="lede">${escapeHtml(email)}</p>
 <h2>Passkeys</h2>
-${rows ? `<table><thead><tr><th>Name</th><th>Added</th></tr></thead><tbody>${rows}</tbody></table>` : `<p class="meta">No passkeys yet.</p>`}
+${content}
 <p class="meta">A passkey lets you sign in without email, and cannot be reused on another site.</p>
 <button type="button" id="passkey-register">Add a passkey</button>
 <div class="notice bad" id="passkey-error" hidden></div>
@@ -814,6 +820,10 @@ ${deviceNavigation(family, device, "status")}
   <p class="meta">If the accessibility service is switched off, the app turns it back on and
   records that it did — the child sees the entry in her own list.</p>
 </div>
+<p>To stop managing this phone, use the remote offboarding action below. It preserves the diary,
+restores only settings Phone Diary recorded, and waits for the phone to check in before removing
+Device Owner management.</p>
+<p><a class="button" href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}#unenroll">Stop managing this phone</a></p>
 <p><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">Back to the phone</a></p>`;
   }
 
@@ -1175,7 +1185,7 @@ The phone reports and applies this on its next check-in. Nothing on the portal i
 }
 
 function unenrollSection({ csrf, familyId, device }) {
-  return `<details class="panel danger">
+  return `<details id="unenroll" class="panel danger">
   <summary>Stop managing this phone</summary>
   <p class="meta">This sends a one-use, expiring request to remove Device Owner management.
   The phone restores only settings that Phone Diary recorded. If any restore or read-back
@@ -1351,14 +1361,17 @@ function collectionSection(gaps, unavailable = false) {
 ${consentGaps.length > 0
     ? `<div class="notice warn">Not yet available because this phone has not agreed to it in these areas:
        <strong>${collectionLabelList(consentGaps)}</strong>. The phone must show and accept a consent
-       prompt before it records this.</div>`
+       prompt before it records this. Ask the child to open <strong>Phone Diary → Collection access</strong>,
+       choose <strong>Enable collection</strong>, and accept the prompt. Then return here and reload
+       after the phone's next check-in.</div>`
     : ""}
 ${permissionGaps.length > 0
     ? `<div class="notice warn"><p><strong>This phone cannot collect everything your policy asks for.</strong></p>
        <p>An Android permission is not ready for:
        <strong>${collectionLabelList(permissionGaps)}</strong>. ${escapeHtml(collectionPermissionExplanation(permissionGaps))}.
-       Ask the child to review Phone Diary's permissions on the phone. Nothing is recorded until
-       the permission is on.</p></div>`
+       Ask the child to open <strong>Phone Diary → Collection access</strong>, choose <strong>Allow in Android</strong>,
+       complete the Android Settings screen, and return to the app. Nothing is recorded until
+       the permission is on; reload here after the phone's next check-in.</p></div>`
     : ""}
 ${waiting.length > 0
     ? `<div class="notice warn">The phone agreed to <strong>${collectionLabelList(waiting)}</strong>,
@@ -1462,6 +1475,58 @@ function capabilityWarnings(required = [], capabilities = [], collectionGaps = n
 </div>`;
 }
 
+/** @param {any} command @param {number} now */
+export function unenrollCommandStatus(command, now = Date.now()) {
+  const state = String(command?.state ?? "");
+  const expiresAt = Date.parse(command?.expires_at ?? "");
+  if ((state === "queued" || state === "delivered") && Number.isFinite(expiresAt) && expiresAt <= now) {
+    return {
+      label: "Request expired",
+      tone: "bad",
+      detail: "The phone did not check in before the one-use authorization expired. Submit a new request while the phone is online.",
+      retry: true,
+    };
+  }
+  if (state === "queued") {
+    return {
+      label: "Waiting for this phone to check in",
+      tone: "warn",
+      detail: `Management is still active. The phone must connect before this authorization expires ${timeUntil(command.expires_at)}.`,
+      retry: false,
+    };
+  }
+  if (state === "delivered") {
+    return {
+      label: "Request received by the phone",
+      tone: "warn",
+      detail: "Management is still active. The phone is restoring its recorded settings and will report whether removal was safe.",
+      retry: false,
+    };
+  }
+  if (state === "applied") {
+    return {
+      label: "Management removed",
+      tone: "active",
+      detail: "The phone reported that its recorded settings were restored before Device Owner management was removed.",
+      retry: false,
+    };
+  }
+  if (state === "rejected") {
+    return {
+      label: "Management kept in place",
+      tone: "bad",
+      detail: "The phone could not verify a safe restoration, so it stayed managed. Review the phone and submit a new request.",
+      retry: true,
+    };
+  }
+  return {
+    label: "Offboarding needs review",
+    tone: "warn",
+    detail: "The phone has not confirmed a safe change to management. Wait for its next check-in or submit a new request.",
+    retry: false,
+  };
+}
+
 export function devicePage({
   device,
   policy,
@@ -1556,13 +1621,21 @@ export function devicePage({
 
   const commandRows = commands.length
     ? `<table>
-  <thead><tr><th>Command</th><th>State</th><th>Issued</th><th>Result</th></tr></thead>
+  <thead><tr><th>Command</th><th>Status</th><th>Issued</th><th>Result</th></tr></thead>
   <tbody>${commands
-    .map(
-      (c) => `<tr><td>${escapeHtml(c.kind)}</td><td><span class="pill ${c.state === "applied" ? "active" : ""}">${escapeHtml(c.state)}</span></td>
-      <td class="meta">${escapeHtml(relativeTime(c.issued_at))}</td>
-      <td class="meta">${escapeHtml(c.applied_at ? `applied ${relativeTime(c.applied_at)}` : c.rejection_code ?? "—")}</td></tr>`,
-    )
+    .map((/** @type {any} */ command) => {
+      const offboarding = command.kind === "unenroll_device_owner" || command.kind === "UNENROLL_DEVICE_OWNER";
+      const status = offboarding ? unenrollCommandStatus(command) : {
+        label: command.state,
+        tone: command.state === "applied" ? "active" : "",
+        detail: command.applied_at ? `Applied ${relativeTime(command.applied_at)}.` : "The device will report back after its next check-in.",
+        retry: false,
+      };
+      return `<tr><td>${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
+      <td><span class="pill ${escapeHtml(status.tone)}">${escapeHtml(status.label)}</span><br><span class="meta">${escapeHtml(status.detail)}</span></td>
+      <td class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
+      <td class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
+    })
     .join("")}</tbody>
 </table>`
     : `<p class="meta">No commands issued yet.</p>`;
@@ -1740,7 +1813,7 @@ function locationFieldsHtml(body) {
 /**
  * The page a parent actually uses: which apps, how many minutes, and publish.
  *
- * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, installedApps?: any[], ack?: any, error?: string, flash?: string, q?: string}} opts
+ * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, installedApps?: any[], usageOnlyApps?: any[], ack?: any, error?: string, retryHref?: string, flash?: string, q?: string}} opts
  */
 export function policyPage({
   device,
@@ -1755,6 +1828,7 @@ export function policyPage({
   flash = "",
   ack = null,
   q = "",
+  retryHref = "",
 }) {
   const body = policyBody(revision);
   const apps = Array.isArray(body?.rules?.apps) ? body.rules.apps : [];
@@ -1840,7 +1914,7 @@ ${system.length ? `<details><summary class="meta">System apps (${system.length})
 ${deviceNavigation(family, device, "limits")}
 ${inForceSentence(policy, revision, ack)}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
-${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">Return to the policy editor and try again</a>` : ""}</div>` : ""}
 <p class="lede">Tick an app and give it minutes a day. 0 closes it for the day.</p>
 
 ${appSearch}
@@ -1862,7 +1936,8 @@ ${appSearch}
 Emergency calls are always allowed, whatever you set.</p>`;
 }
 
-function deviceOwnerFieldsHtml(body, device) {
+/** @param {any} body @param {any} device @param {any} family */
+function deviceOwnerFieldsHtml(body, device, family) {
   const managed = managedDevicePolicyDefaults(body);
   const checked = (value) => value ? "checked" : "";
   const text = (values) => escapeHtml(values.join("\\n"));
@@ -1880,7 +1955,9 @@ function deviceOwnerFieldsHtml(body, device) {
       <input type="checkbox" name="managed_device_owner" value="on" ${checked(managed.enabled)}>
       <span>Use managed-device controls for this phone</span>
     </label>
-    <p class="meta">Leave this unchecked to remove the managed-device block without changing limits or collection.</p>
+    <p class="meta">${owner
+      ? `Unchecking this changes the policy controls only; it does not remove Android Device Owner management. To stop managing this phone, use <a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}#unenroll">Stop managing this phone</a>. The diary stays intact.`
+      : "Leave this unchecked to remove the managed-device block without changing limits or collection."}</p>
 
     <label class="block" for="device_owner_hardening_profile"><span class="meta">Hardening profile</span>
       <select id="device_owner_hardening_profile" name="device_owner_hardening_profile">
@@ -1979,7 +2056,7 @@ page and are not changed here.</p>
     ${locationFieldsHtml(body)}
   </fieldset>
 
-  ${deviceOwnerFieldsHtml(body, device)}
+  ${deviceOwnerFieldsHtml(body, device, family)}
 
   <details>
     <summary class="meta">Edit the policy document directly</summary>

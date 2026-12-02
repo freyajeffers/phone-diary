@@ -1,7 +1,7 @@
 -- Device Owner remote offboarding must be prepared, signed, and queued for one exact device.
 begin;
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(11);
+select extensions.plan(12);
 
 insert into auth.users (id, email) values
   ('a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1', 'offboard-parent@example.test'),
@@ -47,6 +47,16 @@ grant select, insert on prepared_binding to authenticated;
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1","role":"authenticated"}';
+
+select extensions.is(
+  has_function_privilege(
+    'authenticated',
+    'public.policy_device_owner_package_issues(uuid, jsonb)',
+    'EXECUTE'
+  ),
+  false,
+  'managed package inventory helper is not directly callable by API clients'
+);
 
 insert into prepared_binding
 select public.rpc_prepare_unenroll_v1(

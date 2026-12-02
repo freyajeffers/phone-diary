@@ -6,13 +6,25 @@ import { timingSafeEqual } from "node:crypto";
  * HSTS is emitted only when the portal is configured for secure cookies: a
  * localhost HTTP instance must never ask a browser to pin it to HTTPS.
  *
- * @param {{secureCookies: boolean}} config
+ * @param {{secureCookies: boolean, supabaseUrl?: string}} config
  * @returns {Record<string, string>}
  */
 export function securityHeaders(config) {
+  let supabaseOrigin = "";
+  if (config.supabaseUrl) {
+    try {
+      supabaseOrigin = new URL(config.supabaseUrl).origin;
+    } catch {
+      // Keep the CSP same-origin-only when configuration is malformed.
+    }
+  }
+  const connectSources = supabaseOrigin
+    ? `connect-src 'self' ${supabaseOrigin}; `
+    : "connect-src 'self'; ";
   const headers = {
     "Content-Security-Policy":
       "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; " +
+      connectSources +
       "frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "same-origin",

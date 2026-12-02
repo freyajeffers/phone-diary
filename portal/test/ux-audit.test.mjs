@@ -6,6 +6,7 @@ import {
   accountPage,
   advancedPolicyPage,
   devicePage,
+  deviceOwnerPage,
   diaryPage,
   errorPage,
   layout,
@@ -14,6 +15,7 @@ import {
   reportsPage,
   sessionsPage,
   statsPage,
+  unenrollCommandStatus,
 } from "../src/views.js";
 
 const family = { id: "family-1", name: "Our family" };
@@ -152,6 +154,68 @@ test("managed device status exposes a visible, guarded offboarding action", () =
   assert.match(html, /restores only settings that Phone Diary recorded/);
 });
 
+test("managed offboarding states explain what the parent should do next", () => {
+  const now = Date.parse("2026-12-01T12:00:00Z");
+  const cases = [
+    [
+      { kind: "unenroll_device_owner", state: "queued", expires_at: "2026-12-01T12:10:00Z" },
+      /waiting for this phone to check in/i,
+    ],
+    [{ kind: "unenroll_device_owner", state: "delivered", expires_at: "2026-12-01T12:10:00Z" }, /received by the phone/i],
+    [{ kind: "unenroll_device_owner", state: "applied" }, /management removed/i],
+    [{ kind: "unenroll_device_owner", state: "rejected", rejection_code: "restore_failed" }, /kept in place/i],
+    [{ kind: "unenroll_device_owner", state: "queued", expires_at: "2026-12-01T11:59:00Z" }, /request expired/i],
+  ];
+  for (const [command, expected] of cases) assert.match(unenrollCommandStatus(command, now).label, expected);
+  assert.match(unenrollCommandStatus(cases[0][0], now).detail, /10 minutes|expires/i);
+});
+
+test("policy signing errors preserve a direct retry path without backend text", () => {
+  const html = policyPage({
+    ...common,
+    policy: { current_revision: 1 },
+    revision: { revision: 1, body: { rules: { apps: [] } } },
+    error: "Policy signing is temporarily unavailable. Nothing was published.",
+    retryHref: "/f/family-1/devices/device-1/policy",
+  });
+  assert.match(html, /Nothing was published/);
+  assert.match(html, /href="\/f\/family-1\/devices\/device-1\/policy">Return to the policy editor and try again<\/a>/);
+  assert.doesNotMatch(html, /SQL detail|provider detail|PGRST/);
+});
+
+test("advanced managed controls distinguish policy editing from Device Owner removal", () => {
+  const html = advancedPolicyPage({
+    ...common,
+    device: { ...device, info: { device_owner: true } },
+    policy: { current_revision: 1 },
+    revision: { revision: 1, body: { device_owner: {}, rules: { collection: { required: [] } } } },
+  });
+  assert.match(html, /does not remove Android Device Owner management/i);
+  assert.match(html, /Stop managing this phone/);
+});
+
+test("collection gaps provide phone-side recovery and check-in instructions", () => {
+  const html = devicePage({
+    ...common,
+    device: { ...device, info: { device_owner: false } },
+    policy: { current_revision: 1 },
+    revision: { body: { rules: { apps: [] } } },
+    usageRows: [],
+    commands: [],
+    required: ["notification_text"],
+    collectionGaps: { required: ["notification_text"], consent_gaps: ["notification_text"], permission_gaps: [] },
+  });
+  assert.match(html, /Collection access/);
+  assert.match(html, /Enable collection/);
+  assert.match(html, /return here and reload|next check-in/i);
+});
+
+test("managed status links to remote offboarding and explains that the diary is preserved", () => {
+  const html = deviceOwnerPage({ device: { ...device, info: { device_owner: true } }, family, isOwner: true });
+  assert.match(html, /Stop managing this phone/);
+  assert.match(html, /preserves the diary/i);
+  assert.match(html, /#unenroll/);
+});
 test("error states are announced and offer recovery", () => {
   const html = errorPage({
     heading: "Could not load",

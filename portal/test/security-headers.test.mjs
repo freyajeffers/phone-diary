@@ -16,6 +16,17 @@ test("browser isolation headers are always present", () => {
   assert.match(headers["Permissions-Policy"], /microphone=\(\)/);
 });
 
+test("browser auth may connect to the configured Supabase origin", () => {
+  const headers = securityHeaders({
+    secureCookies: true,
+    supabaseUrl: "https://example.supabase.co/",
+  });
+  assert.match(
+    headers["Content-Security-Policy"],
+    /connect-src 'self' https:\/\/example\.supabase\.co;/,
+  );
+});
+
 test("public health carries status only", () => {
   assert.deepEqual(publicHealth(true), { status: "ok" });
   assert.deepEqual(publicHealth(false), { status: "degraded" });

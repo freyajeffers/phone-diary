@@ -72,8 +72,10 @@ import { DEMO } from "./views.js";
 import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
 import { todayInLocalZone } from "./lib/format.js";
 import { magicLinkFailure } from "./lib/magic-link.js";
+import { loadPasskeys } from "./lib/passkeys.js";
 import { mailLooksBroken, recordMailFailure, recordMailSuccess } from "./lib/mailHealth.js";
 import { topApps } from "./lib/usage.js";
+import { requestPolicySignature } from "./lib/policy-signing.js";
 import {
   editorRequiredCategories,
   managedDevicePolicyFromEditorFields,
@@ -115,7 +117,10 @@ const app = new Hono();
 // ---------------------------------------------------------------------------
 app.use("*", async (c, next) => {
   await next();
-  for (const [name, value] of Object.entries(securityHeaders(config))) c.header(name, value);
+  for (const [name, value] of Object.entries(securityHeaders({
+    secureCookies: config.secureCookies,
+    supabaseUrl: config.supabaseUrl,
+  }))) c.header(name, value);
   if (!c.req.path.startsWith("/assets/")) c.header("Cache-Control", "no-store");
 });
 
@@ -881,13 +886,13 @@ app.get("/account/passkeys", async (c) => {
   if (!session) return c.redirect("/sign-in", 303);
 
   const client = clientFor(session);
-  const { data } = await client.auth.listPasskeys();
+  const { passkeys, unavailable } = await loadPasskeys(client, session);
   return html(
     c,
     layout({
       title: "Your account",
       email: session.user?.email,
-      body: passkeysPage({ csrf: ensureCsrf(c), email: session.email ?? session.user?.email ?? "", passkeys: data ?? [] }),
+      body: passkeysPage({ csrf: ensureCsrf(c), email: session.email ?? session.user?.email ?? "", passkeys, unavailable }),
     }),
   );
 });
@@ -2140,24 +2145,21 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
     parsed = managedDevicePolicyFromEditorFields(parsed, form);
   }
 
-  // 1. Sign the canonical bytes. The function reads the canonical form from
-  //    Postgres, so what is signed is exactly what will be hashed.
-  const signRes = await fetch(`${config.functionsUrl}/sign-policy`, {
-    method: "POST",
+  const signResult = await requestPolicySignature({
+    url: `${config.functionsUrl}/sign-policy`,
     headers: {
-      "Content-Type": "application/json",
       apikey: config.anonKey,
       Authorization: `Bearer ${session.access_token}`,
     },
-    body: JSON.stringify({ device_id: deviceId, body: parsed }),
+    request: { device_id: deviceId, body: parsed },
   });
-
-  const signed = await signRes.json().catch(() => ({}));
-  if (!signRes.ok || !signed.signature) {
-    return render({
-      error: `Signing failed (${signRes.status}): ${signed.error ?? signed.message ?? "unknown error"}`,
-    });
+  if (!signResult.ok) {
+    const message = signResult.reason === "unavailable"
+      ? "Policy signing is temporarily unavailable. Nothing was published. Return to the editor and try again."
+      : "The policy could not be signed. Nothing was published. Return to the editor and try again.";
+    return render({ error: message, retryHref: c.req.path });
   }
+  const { signed } = signResult;
 
   // 2. An unchanged body is not a new revision. Without this an impatient second click
   //    publishes revision N+1 with identical content, and the phone re-applies limits it
