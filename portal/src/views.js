@@ -1311,8 +1311,9 @@ function removeSection({ csrf, familyId, device }) {
  * @param {any} device
  * @param {any} code
  * @param {string} familyId
+ * @param {string} csrf
  */
-function restoreSection(device, code, familyId) {
+function restoreSection(device, code, familyId, csrf) {
   return `<h2>Restoring this phone</h2>
 <p class="meta">If the app is reinstalled — including switching between a debug and a
 release build — the phone can take its diary and identity back. It needs a code from
@@ -1323,6 +1324,7 @@ ${code
       <p class="meta">Expires ${escapeHtml(relativeTime(code.expiresAt))}. It works once.</p></div>`
     : ""}
 <form method="post" action="/f/${familyId}/devices/${device.id}/restore-code">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <button type="submit">Generate a restore code</button>
 </form>`;
 }
@@ -1771,7 +1773,7 @@ ${guardStanding(device, family)}
 
 <details class="panel">
   <summary>Moving to a new phone</summary>
-  ${readOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id)}
+  ${readOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
 </details>
 ${managed && !readOnly ? unenrollSection({ csrf, familyId: family.id, device }) : ""}
 

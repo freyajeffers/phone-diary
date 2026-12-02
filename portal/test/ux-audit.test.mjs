@@ -35,6 +35,19 @@ test("signed-in pages without a family still expose Account navigation", () => {
   assert.match(html, /href="\/account"[^>]*>Account<\/a>/);
 });
 
+test("restore form carries its own CSRF token", () => {
+  const html = devicePage({
+    ...common,
+    policy: { current_revision: 0 },
+    revision: null,
+    usageRows: [],
+    commands: [],
+  });
+  const form = html.match(/<form method="post" action="\/f\/family-1\/devices\/device-1\/restore-code">[^]*?<\/form>/)?.[0];
+  assert.ok(form, "restore form should be rendered");
+  assert.match(form, /<input type="hidden" name="csrf" value="csrf">/);
+});
+
 test("device pages expose a consistent path to status, limits, collection, diary, and home", () => {
   const html = policyPage({
     ...common,
