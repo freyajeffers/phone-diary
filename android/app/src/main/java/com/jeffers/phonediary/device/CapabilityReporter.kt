@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Process
 import android.provider.Settings
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import kotlinx.serialization.json.JsonArray
@@ -28,6 +27,7 @@ import kotlinx.serialization.json.put
  */
 object CapabilityReporter {
     private const val ACCESSIBILITY_SERVICE = "com.jeffers.phonediary/com.jeffers.phonediary.guard.AppGuardService"
+    private const val ENABLED_NOTIFICATION_LISTENERS = "enabled_notification_listeners"
     private const val USAGE_OP = AppOpsManager.OPSTR_GET_USAGE_STATS
 
     fun snapshot(context: Context): JsonArray =
@@ -108,9 +108,29 @@ object CapabilityReporter {
     }
 
     private fun hasNotificationAccess(context: Context): Boolean =
-        runCatching {
-            NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
-        }.getOrDefault(false)
+        hasNotificationListener(
+            context.packageName,
+            Settings.Secure.getString(
+                context.contentResolver,
+                ENABLED_NOTIFICATION_LISTENERS,
+            ),
+        )
+
+    /**
+     * Some Android 16/OEM builds expose an enabled listener through the secure setting and
+     * system service, while NotificationManagerCompat returns an incomplete package set. The
+     * setting is the user-granted source of truth, so parse its component packages directly.
+     */
+    internal fun hasNotificationListener(
+        packageName: String,
+        enabledListeners: String?,
+    ): Boolean =
+        enabledListeners
+            ?.split(':')
+            ?.asSequence()
+            ?.mapNotNull { component -> component.substringBefore('/').takeIf { it.isNotEmpty() } }
+            ?.any { it == packageName }
+            ?: false
 
     private fun hasAccessibility(context: Context): Boolean =
         runCatching {

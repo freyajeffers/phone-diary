@@ -3,6 +3,8 @@ package com.jeffers.phonediary.device
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
@@ -11,6 +13,30 @@ import org.junit.Test
  * reported, and the parent's page would go back to silence.
  */
 class CapabilityReporterTest {
+    @Test
+    fun `notification listener parser accepts a granted service with nested class name`() {
+        val enabled =
+            listOf(
+                "com.google.android.projection.gearhead/com.google.android.gearhead.notifications." +
+                    "SharedNotificationListenerManager\$ListenerService",
+                "com.jeffers.phonediary/com.jeffers.phonediary.notifications.NotificationCollector",
+            ).joinToString(":")
+
+        val app = "com.jeffers.phonediary"
+        assertTrue(CapabilityReporter.hasNotificationListener(app, enabled))
+    }
+
+    @Test
+    fun `notification listener parser rejects absent or unrelated services`() {
+        assertFalse(CapabilityReporter.hasNotificationListener("com.jeffers.phonediary", null))
+        assertFalse(
+            CapabilityReporter.hasNotificationListener(
+                "com.jeffers.phonediary",
+                "com.example.other/com.example.OtherListener",
+            ),
+        )
+    }
+
     @Test
     fun `all capabilities the portal understands are reported`() {
         val names =
