@@ -71,4 +71,10 @@ class ConsentAccessSectionTest {
             ),
         )
     }
+
+    @Test
+    fun `global disclosure card appears only before disclosure acceptance`() {
+        assertEquals(true, shouldShowGlobalConsentCard(globalConsentAccepted = false))
+        assertEquals(false, shouldShowGlobalConsentCard(globalConsentAccepted = true))
+    }
 }

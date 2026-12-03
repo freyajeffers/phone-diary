@@ -64,6 +64,8 @@ private data class ConsentRowsState(
     val error: String? = null,
 )
 
+internal fun shouldShowGlobalConsentCard(globalConsentAccepted: Boolean): Boolean = !globalConsentAccepted
+
 internal fun consentSyncFeedback(
     category: String,
     result: Result<ConsentSyncResult>,
@@ -110,6 +112,9 @@ fun ConsentAccessSection(enrollment: Enrollment) {
     val scope = rememberCoroutineScope()
     val lifecycleOwner = LocalLifecycleOwner.current
     var state by remember { mutableStateOf(ConsentRowsState(emptyList())) }
+    var globalConsentAccepted by
+        remember { mutableStateOf(ConsentPreferences(context).globalConsentAccepted()) }
+    var disclosureBusy by remember { mutableStateOf(false) }
     var busyCategory by remember { mutableStateOf<String?>(null) }
     var actionMessage by remember { mutableStateOf<String?>(null) }
     var pendingPermissionCategory by remember { mutableStateOf<String?>(null) }
@@ -121,6 +126,33 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                     loadConsentRows(context, enrollment)
                 }
             state = refreshed
+        }
+    }
+
+    fun acceptGlobalConsent() {
+        if (disclosureBusy) return
+        ConsentPreferences(context).setGlobalConsentAccepted(true)
+        globalConsentAccepted = true
+        actionMessage = null
+        disclosureBusy = true
+        scope.launch {
+            val result =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        ConsentCoordinator.syncRequiredCategories(
+                            context,
+                            authenticatedApi(enrollment),
+                            PolicyStore(context),
+                        )
+                    }
+                }
+            if (result.isFailure) {
+                actionMessage =
+                    "Disclosure accepted on this phone. Category consent will sync when the connection is available."
+                android.util.Log.e("PD_CONSENT", "disclosure follow-up sync failed", result.exceptionOrNull())
+            }
+            disclosureBusy = false
+            refresh()
         }
     }
 
@@ -251,6 +283,12 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                 "Notification text and precise location are off by default.",
             style = MaterialTheme.typography.bodySmall,
         )
+        if (shouldShowGlobalConsentCard(globalConsentAccepted)) {
+            GlobalConsentCard(
+                busy = disclosureBusy,
+                onAccept = ::acceptGlobalConsent,
+            )
+        }
         state.error?.let { message ->
             Text(message, style = MaterialTheme.typography.bodySmall)
         }
@@ -274,6 +312,33 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                 onEnable = ::enable,
                 onDisable = ::disable,
             )
+        }
+    }
+}
+
+@Composable
+private fun GlobalConsentCard(
+    busy: Boolean,
+    onAccept: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.primaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text("Review collection disclosure", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "This phone will record only the categories shown above and share them with " +
+                    "the family. You can turn each category off later. Nothing is enabled by " +
+                    "this card until you choose the button below.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Button(onClick = onAccept, enabled = !busy) {
+                Text(if (busy) "Saving disclosure…" else "Accept disclosure")
+            }
         }
     }
 }
