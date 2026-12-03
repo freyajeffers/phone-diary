@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.3] — 2026-12-03
+
 ### Added
 
 - **Device Owner provisioning now has reproducible QR assets.** The README and guard-hardening guide embed generated Android Enterprise SVGs for both system-app policies; the generator emits an explicit white background, omits the non-provisioning ADB QR, derives each Setup Wizard payload and release-certificate checksum from the selected APK, and preserves the exact JSON beside the images. `tools/build-release.sh` regenerates all variants from every signed release so they stay on the latest public version.
