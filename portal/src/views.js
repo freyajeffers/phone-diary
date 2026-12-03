@@ -951,6 +951,10 @@ at the reset.</p>
  * warning they can act on and one they cannot.
  */
 function guardStanding(device, family) {
+  const revoked = String(device.enrollment_state ?? "") === "revoked";
+  if (revoked) {
+    return `<p class="meta"><span class="pill bad">removed</span> This phone was removed from the family. Its synced history remains readable, but it no longer receives commands.</p>`;
+  }
   const managed = String(device.info?.device_owner ?? "") === "true";
   const href = `/f/${family.id}/devices/${device.id}/owner`;
   return managed
@@ -1459,25 +1463,33 @@ ${missing.length === 0 && waiting.length === 0
     : ""}`;
 }
 
-function timeRequestSection(requests, device, family, csrf) {
+/**
+ * @param {any[]} requests
+ * @param {any} device
+ * @param {any} family
+ * @param {string} csrf
+ * @param {boolean} readOnly
+ */
+function timeRequestSection(requests, device, family, csrf, readOnly = false) {
   if (!requests || requests.length === 0) return "";
   const rows = requests
-    .map(
-      (r) => `<tr>
-      <td>${escapeHtml(r.package_name)}</td>
-      <td>${escapeHtml(String(r.minutes_requested))} min</td>
-      <td class="meta">${escapeHtml(r.note ?? "")}</td>
-      <td>
-        <form method="post" action="/f/${family.id}/time-requests/${r.id}" class="row">
+    .map((r) => {
+      const answer = readOnly
+        ? `<span class="meta">This phone is no longer active, so this request cannot be answered.</span>`
+        : `<form method="post" action="/f/${family.id}/time-requests/${r.id}" class="row">
           <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
           <input name="minutes" type="number" min="5" max="120" step="5"
                  value="${escapeHtml(String(r.minutes_requested))}" aria-label="Minutes to grant">
           <button type="submit" name="decision" value="approve">Give time</button>
           <button type="submit" name="decision" value="deny" class="secondary">No</button>
-        </form>
-      </td>
-    </tr>`,
-    )
+        </form>`;
+      return `<tr>
+      <td>${escapeHtml(r.package_name)}</td>
+      <td>${escapeHtml(String(r.minutes_requested))} min</td>
+      <td class="meta">${escapeHtml(r.note ?? "")}</td>
+      <td>${answer}</td>
+    </tr>`;
+    })
     .join("");
 
   return `
@@ -1629,6 +1641,11 @@ export function devicePage({
   error = "",
   readOnly = false,
 }) {
+  // A revoked row remains readable for diary continuity, but it must render as a
+  // historical record rather than a live phone with controls that can still target it.
+  const revoked = String(device.enrollment_state ?? "") === "revoked";
+  const viewReadOnly = readOnly || revoked;
+
   // What the parent asked to collect, so a silence can say which kind of silence it is.
   const locationRequired = required.includes("location") || required.includes("location_precise");
 
@@ -1654,7 +1671,7 @@ export function devicePage({
 </div>`
       : "";
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
-  const managed = String(device.info?.device_owner ?? "") === "true";
+  const managed = !revoked && String(device.info?.device_owner ?? "") === "true";
   const managementLinkLabel = managed ? "Management details" : "Make this phone managed";
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
 
@@ -1745,7 +1762,7 @@ ${usageTable}
 <a href="/f/${family.id}/devices/${device.id}/stats">Last 7 days</a></p>
 
 <h2>Pause and bonus time</h2>
-${readOnly
+${viewReadOnly
       ? `<p class="meta">In a real family this is where you would pause the phone, resume it, or grant bonus time.</p>`
       : `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
@@ -1754,35 +1771,37 @@ ${readOnly
     <option value="pause">Pause the device</option>
     <option value="resume">Resume</option>
     <option value="bonus_time">Grant bonus time</option>
+    ${managed ? `<option value="check_update">Check for app update now (signed F-Droid update)</option>` : ""}
   </select>
   <label for="minutes">Minutes (bonus only)</label>
   <input id="minutes" name="minutes" type="number" min="5" max="240" step="5" value="15">
   <button type="submit">Send</button>
 </form>`}
 <p class="meta">The device applies this on its next check-in. It is never assumed applied: the phone reports back.</p>
+${managed ? `<p class="meta">The update check uses the signed F-Droid repository; the phone verifies the index, APK hash, size, and signer before installation.</p>` : ""}
 
 ${locationSection(location, { locationRequired })}
-${timeRequestSection(timeRequests, device, family, csrf)}
+${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
 ${guardStanding(device, family)}
 
 <details class="panel">
   <summary>Phone details</summary>
   ${deviceIdentitySection(device)}
-  ${captureSection(device, family, csrf, capture, installedApps, readOnly)}
+  ${captureSection(device, family, csrf, capture, installedApps, viewReadOnly)}
 </details>
 
 <details class="panel">
   <summary>Moving to a new phone</summary>
-  ${readOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
+  ${viewReadOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
 </details>
-${managed && !readOnly ? unenrollSection({ csrf, familyId: family.id, device }) : ""}
+${managed && !viewReadOnly ? unenrollSection({ csrf, familyId: family.id, device }) : ""}
 
 <details class="panel danger">
   <summary>Start over on this phone</summary>
   <p class="meta">This clears the diary and the pairing on the phone itself. The history
   already synced stays here. It is not undone by pairing again.</p>
-  ${readOnly ? `<p class="meta">In a real family this control would be here, behind a typed confirmation.</p>` : resetSection(device, csrf, family.id)}
-  ${readOnly ? "" : removeSection({ csrf, familyId: family.id, device })}
+  ${viewReadOnly ? `<p class="meta">In a real family this control would be here, behind a typed confirmation.</p>` : resetSection(device, csrf, family.id)}
+  ${viewReadOnly ? "" : removeSection({ csrf, familyId: family.id, device })}
 </details>
 
 <h2>Recent commands</h2>

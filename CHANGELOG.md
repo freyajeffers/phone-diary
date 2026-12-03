@@ -15,6 +15,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - **Device Owner provisioning now has reproducible QR assets.** The README and guard-hardening guide embed generated Android Enterprise SVGs for both system-app policies; the generator emits an explicit white background, omits the non-provisioning ADB QR, derives each Setup Wizard payload and release-certificate checksum from the selected APK, and preserves the exact JSON beside the images. `tools/build-release.sh` regenerates all variants from every signed release so they stay on the latest public version.
+- **Parents can request a managed-phone app update from the portal.** The device page now queues a `check_update` wake command and explains that the phone verifies signed F-Droid metadata and the APK before Android installation; unmanaged and revoked devices do not receive the control.
 
 ### Fixed
 
@@ -41,6 +42,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Device Owner offboarding is bound to the enrolled phone.** The portal obtains a one-use, expiring Ed25519 authorization from the signing function and queues the same command ID; SQL and Android both bind it to the device key fingerprint, policy revision, signing key, and target device before teardown.
 - **Managed package targets fail closed without inventory evidence.** Policy validation rejects absent installed-app inventories and package targets the phone has not reported, while the release record documents the narrowly scoped F-Droid/direct-APK rationale for `QUERY_ALL_PACKAGES`.
 - **Supabase rejects unknown consent categories.** The consent RPC now validates every category against the shared collection contract, preventing unsupported client strings from creating consent rows that policy and collection-gap projections cannot interpret.
+- **Revoked phones stay readable without remaining controllable.** Portal management controls disappear, command issuance/fetching rejects revoked devices, queued work is cancelled, and UnifiedPush due-target selection excludes their endpoints.
+- **Portal offboarding is exercised over HTTP.** The UX harness now checks the visible typed `UNENROLL` guard, refuses an incorrect confirmation without queuing work, and verifies a successful request carries a device-bound signed authorization.
 
 ## [0.5.2] — 2026-11-30
 

@@ -239,6 +239,35 @@ check "command POST redirects" "$CODE" "303"
 QUEUED=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='pause' and state='queued';")
 check "the queued pause count increased by one" "$QUEUED" "$((QUEUED_BEFORE + 1))"
 
+# The app-update and Device Owner controls must never appear for an ordinary phone.
+# This fixture is deliberately promoted only after the ordinary command path above,
+# so the page assertions below prove the managed-device boundary rather than relying
+# on a globally managed seed.
+"${PSQL[@]}" "update public.devices set info = coalesce(info, '{}'::jsonb) || jsonb_build_object('device_owner', 'true') where id='$DEVICE';" >/dev/null
+
+echo "== queue an app-update check =="
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q 'value="check_update"' <<<"$BODY" && pass "the portal offers an app-update check" || bad "app-update check control missing"
+UPDATE_BEFORE=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='check_update' and state='queued';")
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$CSRF" -d "kind=check_update" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/commands")
+check "app-update command POST redirects" "$CODE" "303"
+UPDATE_AFTER=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='check_update' and state='queued';")
+check "the queued app-update count increased by one" "$UPDATE_AFTER" "$((UPDATE_BEFORE + 1))"
+
+echo "== Device Owner unenrollment is guarded =="
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q "Stop managing this phone" <<<"$BODY" && pass "the managed device offers Device Owner removal" || bad "unenrollment control missing"
+grep -q "Type <strong>UNENROLL</strong>" <<<"$BODY" && pass "unenrollment asks for a typed confirmation" || bad "unenrollment confirmation missing"
+UNENROLL_BEFORE=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='unenroll_device_owner' and state='queued';")
+WRONG=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$CSRF" -d "kind=unenroll_device_owner" -d "confirmation=nope" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/commands")
+[[ "$WRONG" == *"error=Type+UNENROLL+to+confirm"* ]] && pass "an untyped unenrollment is refused" || bad "wrong unenrollment confirmation went to $WRONG"
+UNENROLL_AFTER_WRONG=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='unenroll_device_owner' and state='queued';")
+check "a refused unenrollment queues nothing" "$UNENROLL_AFTER_WRONG" "$UNENROLL_BEFORE"
+
 echo "== publish a policy =="
 NEW_BODY='{"rules":{"apps":[{"package":"com.instagram.android","daily_budget_seconds":1800}],"exceptions":[{"kind":"emergency_calling"}]}}'
 # Keep the body: a 400 here is a validation sentence, and discarding it turns "publish is
@@ -287,6 +316,17 @@ echo "== the page says what just happened, and what is in force =="
 PAGE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy?ok=published")
 grep -q "Saved as revision $REV" <<<"$PAGE" && pass "publishing confirms in a sentence, naming the revision" || bad "no confirmation sentence"
 grep -q "not on the phone yet" <<<"$PAGE" && pass "an unconfirmed revision is labelled as not yet on the phone" || bad "in-force state missing"
+
+echo "== a confirmed Device Owner unenrollment is signed and queued =="
+UNENROLL_BEFORE_VALID=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='unenroll_device_owner' and state='queued';")
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$CSRF" -d "kind=unenroll_device_owner" -d "confirmation=UNENROLL" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/commands")
+check "confirmed unenrollment redirects" "$CODE" "303"
+UNENROLL_AFTER_VALID=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='unenroll_device_owner' and state='queued';")
+check "confirmed unenrollment queues one command" "$UNENROLL_AFTER_VALID" "$((UNENROLL_BEFORE_VALID + 1))"
+AUTH_CANONICAL=$("${PSQL[@]}" "select length(payload->'authorization'->>'canonical') from public.commands where device_id='$DEVICE' and kind='unenroll_device_owner' order by issued_at desc limit 1;" | tr -d ' ')
+[ "${AUTH_CANONICAL:-0}" -gt 40 ] && pass "the queued unenrollment carries a bound authorization" || bad "queued unenrollment lacks its authorization"
 
 echo "== invalid policy is rejected =="
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \

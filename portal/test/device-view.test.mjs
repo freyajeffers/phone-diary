@@ -114,6 +114,33 @@ test("a managed phone is not offered a link to become managed again", () => {
   assert.doesNotMatch(html, /Make this phone managed/);
 });
 
+test("a revoked phone remains readable but has no management or command controls", () => {
+  const html = devicePage(
+    base({
+      device: {
+        ...base().device,
+        enrollment_state: "revoked",
+        info: { device_owner: "true" },
+      },
+    }),
+  );
+  assert.match(html, /removed from the family/i);
+  assert.doesNotMatch(html, /name="kind"/);
+  assert.doesNotMatch(html, /name="confirmation"/);
+  assert.equal(html.includes('action="/f/f1/devices/d1/remove"'), false);
+});
+
+test("a revoked phone shows pending requests without an approval form", () => {
+  const html = devicePage(
+    base({
+      device: { ...base().device, enrollment_state: "revoked" },
+      timeRequests: [{ id: "r1", package_name: "com.example.app", minutes_requested: 15, note: "please" }],
+    }),
+  );
+  assert.match(html, /cannot be answered/i);
+  assert.doesNotMatch(html, /action="\/f\/f1\/time-requests\/r1"/);
+});
+
 test("collection gaps use parent-facing labels and do not overstate enforcement", () => {
   const html = devicePage(
     base({

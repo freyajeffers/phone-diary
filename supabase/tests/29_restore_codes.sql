@@ -113,8 +113,9 @@ select extensions.throws_ok(
 reset role;
 
 select extensions.is(
-  (select count(*) from public.restore_authorizations
-   where consumed_at is null and expires_at < now()),
+  (select count(*) from public.restore_authorizations r
+   where r.code_hash = encode(sha256('EXPIREDCODE'::bytea), 'hex')
+     and consumed_at is null and expires_at < now()),
   1::bigint,
   'expiry does not consume the row, so a parent can see it lapsed');
 

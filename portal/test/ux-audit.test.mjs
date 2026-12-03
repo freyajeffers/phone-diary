@@ -182,6 +182,19 @@ test("managed device status exposes a visible, guarded offboarding action", () =
   assert.match(html, /restores only settings that Phone Diary recorded/);
 });
 
+test("device status offers an explicit signed app-update check", () => {
+  const html = devicePage({
+    ...common,
+    device: { ...device, info: { device_owner: "true" } },
+    policy: { current_revision: 1 },
+    revision: { body: { rules: { apps: [] } } },
+    usageRows: [],
+    commands: [],
+  });
+  assert.match(html, /option value="check_update">Check for app update now/);
+  assert.match(html, /signed F-Droid update/i);
+});
+
 test("managed offboarding states explain what the parent should do next", () => {
   const now = Date.parse("2026-12-01T12:00:00Z");
   const cases = [
