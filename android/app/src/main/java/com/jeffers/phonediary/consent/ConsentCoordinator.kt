@@ -65,6 +65,7 @@ data class ConsentSyncResult(
     val recorded: List<String>,
     val pendingPermission: List<String>,
     val skippedOptIn: List<String>,
+    val blockedByGlobalConsent: Boolean = false,
 )
 
 /**
@@ -99,7 +100,14 @@ object ConsentCoordinator {
         policyStore: PolicyStore = PolicyStore(context),
     ): ConsentSyncResult {
         val preferences = ConsentPreferences(context)
-        if (!preferences.globalConsentAccepted()) return ConsentSyncResult(emptyList(), emptyList(), emptyList())
+        if (!preferences.globalConsentAccepted()) {
+            return ConsentSyncResult(
+                recorded = emptyList(),
+                pendingPermission = emptyList(),
+                skippedOptIn = emptyList(),
+                blockedByGlobalConsent = true,
+            )
+        }
 
         val required = policyStore.requiredCategories()
         if (required.isEmpty()) return ConsentSyncResult(emptyList(), emptyList(), emptyList())

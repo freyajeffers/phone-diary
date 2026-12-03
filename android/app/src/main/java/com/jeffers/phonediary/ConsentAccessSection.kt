@@ -35,6 +35,7 @@ import com.jeffers.phonediary.consent.ConsentCoordinator
 import com.jeffers.phonediary.consent.ConsentGrantController
 import com.jeffers.phonediary.consent.ConsentPermissionPlan
 import com.jeffers.phonediary.consent.ConsentPreferences
+import com.jeffers.phonediary.consent.ConsentSyncResult
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
@@ -63,6 +64,26 @@ private data class ConsentRowsState(
     val error: String? = null,
 )
 
+internal fun consentSyncFeedback(
+    category: String,
+    result: Result<ConsentSyncResult>,
+): String? {
+    val sync =
+        result.getOrNull()
+            ?: return "Phone Diary could not enable this category. Check the connection and try again."
+    return when {
+        sync.blockedByGlobalConsent ->
+            "Accept the phone's collection disclosure before enabling categories."
+        category in sync.recorded -> null
+        category in sync.pendingPermission ->
+            "Android access is still required before this category can be enabled."
+        category in sync.skippedOptIn ->
+            "Choose Enable collection to opt in to this category."
+        else ->
+            "Phone Diary could not enable this category. Check the connection and try again."
+    }
+}
+
 private val CONSENT_LABELS =
     mapOf(
         "usage" to ("App usage" to "Which apps are in the foreground and for how long."),
@@ -90,6 +111,8 @@ fun ConsentAccessSection(enrollment: Enrollment) {
     val lifecycleOwner = LocalLifecycleOwner.current
     var state by remember { mutableStateOf(ConsentRowsState(emptyList())) }
     var busyCategory by remember { mutableStateOf<String?>(null) }
+    var actionMessage by remember { mutableStateOf<String?>(null) }
+    var pendingPermissionCategory by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
         scope.launch {
@@ -103,15 +126,24 @@ fun ConsentAccessSection(enrollment: Enrollment) {
 
     val permissionLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            val category = pendingPermissionCategory
+            pendingPermissionCategory = null
             scope.launch {
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        ConsentCoordinator.syncRequiredCategories(
-                            context,
-                            authenticatedApi(enrollment),
-                            PolicyStore(context),
-                        )
+                val result =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            ConsentCoordinator.syncRequiredCategories(
+                                context,
+                                authenticatedApi(enrollment),
+                                PolicyStore(context),
+                            )
+                        }
                     }
+                if (category != null) {
+                    actionMessage = consentSyncFeedback(category, result)
+                }
+                if (result.isFailure) {
+                    android.util.Log.e("PD_CONSENT", "permission follow-up sync failed", result.exceptionOrNull())
                 }
                 refresh()
             }
@@ -119,6 +151,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
 
     fun enable(category: String) {
         val plan = runCatching { ConsentPermissionPlan.forCategory(category) }.getOrNull() ?: return
+        actionMessage = null
         val preferences = ConsentPreferences(context)
         preferences.setCategoryOptedIn(category, true, source = "settings")
         ConsentGrantController.grantRuntimePermissionsIfOwner(context, setOf(category))
@@ -127,20 +160,27 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                 ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
             }
         if (missing.isNotEmpty()) {
+            pendingPermissionCategory = category
             permissionLauncher.launch(missing.toTypedArray())
             return
         }
         if (plan.settingsAction != null && !isCapabilityGranted(state.rows, category)) {
+            pendingPermissionCategory = category
             context.startActivity(Intent(plan.settingsAction))
             return
         }
         busyCategory = category
         scope.launch {
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val api = authenticatedApi(enrollment)
-                    ConsentCoordinator.syncRequiredCategories(context, api, PolicyStore(context))
+            val result =
+                withContext(Dispatchers.IO) {
+                    runCatching {
+                        val api = authenticatedApi(enrollment)
+                        ConsentCoordinator.syncRequiredCategories(context, api, PolicyStore(context))
+                    }
                 }
+            actionMessage = consentSyncFeedback(category, result)
+            if (result.isFailure) {
+                android.util.Log.e("PD_CONSENT", "enable sync failed for $category", result.exceptionOrNull())
             }
             busyCategory = null
             refresh()
@@ -177,14 +217,23 @@ fun ConsentAccessSection(enrollment: Enrollment) {
             LifecycleEventObserver { _, event ->
                 if (event == Lifecycle.Event.ON_RESUME) {
                     scope.launch {
-                        withContext(Dispatchers.IO) {
-                            runCatching {
-                                ConsentCoordinator.syncRequiredCategories(
-                                    context,
-                                    authenticatedApi(enrollment),
-                                    PolicyStore(context),
-                                )
+                        val category = pendingPermissionCategory
+                        val result =
+                            withContext(Dispatchers.IO) {
+                                runCatching {
+                                    ConsentCoordinator.syncRequiredCategories(
+                                        context,
+                                        authenticatedApi(enrollment),
+                                        PolicyStore(context),
+                                    )
+                                }
                             }
+                        pendingPermissionCategory = null
+                        if (category != null) {
+                            actionMessage = consentSyncFeedback(category, result)
+                        }
+                        if (result.isFailure) {
+                            android.util.Log.e("PD_CONSENT", "resume sync failed", result.exceptionOrNull())
                         }
                         refresh()
                     }
@@ -205,6 +254,13 @@ fun ConsentAccessSection(enrollment: Enrollment) {
         state.error?.let { message ->
             Text(message, style = MaterialTheme.typography.bodySmall)
         }
+        actionMessage?.let { message ->
+            Text(
+                message,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
         if (state.rows.isEmpty() && state.error == null) {
             Text(
                 "The parent has not asked this phone to collect an optional category yet.",
@@ -212,40 +268,53 @@ fun ConsentAccessSection(enrollment: Enrollment) {
             )
         }
         state.rows.forEach { row ->
-            Surface(
-                tonalElevation = 1.dp,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(row.label, style = MaterialTheme.typography.bodyLarge)
-                    Text(row.description, style = MaterialTheme.typography.bodySmall)
-                    Text(
-                        statusText(row),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (row.serverEnabled || row.optedIn) {
-                            TextButton(
-                                onClick = { disable(row) },
-                                enabled = busyCategory == null,
-                            ) { Text("Turn off") }
-                        }
-                        if (!row.serverEnabled || !row.optedIn || row.capabilityState != "granted") {
-                            Button(
-                                onClick = { enable(row.category) },
-                                enabled = busyCategory == null,
-                            ) {
-                                Text(
-                                    when {
-                                        row.capabilityState != "granted" -> "Allow in Android"
-                                        else -> "Enable collection"
-                                    },
-                                )
-                            }
-                        }
+            ConsentRowCard(
+                row = row,
+                busy = busyCategory != null,
+                onEnable = ::enable,
+                onDisable = ::disable,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ConsentRowCard(
+    row: ConsentRow,
+    busy: Boolean,
+    onEnable: (String) -> Unit,
+    onDisable: (ConsentRow) -> Unit,
+) {
+    Surface(
+        tonalElevation = 1.dp,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(row.label, style = MaterialTheme.typography.bodyLarge)
+            Text(row.description, style = MaterialTheme.typography.bodySmall)
+            Text(statusText(row), style = MaterialTheme.typography.bodySmall)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (row.serverEnabled || row.optedIn) {
+                    TextButton(
+                        onClick = { onDisable(row) },
+                        enabled = !busy,
+                    ) { Text("Turn off") }
+                }
+                if (!row.serverEnabled || !row.optedIn || row.capabilityState != "granted") {
+                    Button(
+                        onClick = { onEnable(row.category) },
+                        enabled = !busy,
+                    ) {
+                        Text(
+                            if (row.capabilityState != "granted") {
+                                "Allow in Android"
+                            } else {
+                                "Enable collection"
+                            },
+                        )
                     }
                 }
             }
