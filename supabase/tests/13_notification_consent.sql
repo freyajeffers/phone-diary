@@ -97,18 +97,18 @@ select extensions.is(
   'with consent, the text is stored');
 
 -- ---------------------------------------------------------------------------
--- withdrawing consent is append-only and takes effect immediately
+-- consent is enable-only; native permission loss is handled as a capability gap
 -- ---------------------------------------------------------------------------
-select extensions.is(
-  public.rpc_record_consent_v1('notification_text', false, 1, 'settings') ->> 'enabled',
-  'false',
-  'consent can be withdrawn');
+select extensions.throws_ok(
+  $$select public.rpc_record_consent_v1('notification_text', false, 1, 'settings')$$,
+  'PT409', 'CONSENT_REVOCATION_NOT_ALLOWED',
+  'consent cannot be withdrawn through the device RPC');
 
 select extensions.is(
   (select count(*)::int from public.permission_consents
     where device_id = 'dddddddd-0000-0000-0000-000000000031' and category = 'notification_text'),
-  2,
-  'both the grant and the withdrawal are kept, rather than overwriting history');
+  1,
+  'a rejected withdrawal does not append a disabled consent row');
 
 select * from extensions.finish();
 

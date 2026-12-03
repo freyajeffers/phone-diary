@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **Collection consent is enable-only.** The Android app no longer renders a `Turn off` control or exposes a local/API withdrawal path. Once a category is explicitly enabled, loss of the underlying Android access is reported as a capability gap; the consent RPC rejects withdrawal attempts with `CONSENT_REVOCATION_NOT_ALLOWED`.
+
 ## [0.5.5] — 2026-12-03
 
 ### Fixed

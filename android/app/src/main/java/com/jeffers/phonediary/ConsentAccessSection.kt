@@ -14,7 +14,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -185,7 +184,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
         val plan = runCatching { ConsentPermissionPlan.forCategory(category) }.getOrNull() ?: return
         actionMessage = null
         val preferences = ConsentPreferences(context)
-        preferences.setCategoryOptedIn(category, true, source = "settings")
+        preferences.setCategoryOptedIn(category, source = "settings")
         ConsentGrantController.grantRuntimePermissionsIfOwner(context, setOf(category))
         val missing =
             plan.requiredRuntimePermissions.filter { permission ->
@@ -213,30 +212,6 @@ fun ConsentAccessSection(enrollment: Enrollment) {
             actionMessage = consentSyncFeedback(category, result)
             if (result.isFailure) {
                 android.util.Log.e("PD_CONSENT", "enable sync failed for $category", result.exceptionOrNull())
-            }
-            busyCategory = null
-            refresh()
-        }
-    }
-
-    fun disable(row: ConsentRow) {
-        busyCategory = row.category
-        scope.launch {
-            val result =
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        val api = authenticatedApi(enrollment)
-                        api.recordConsent(
-                            category = row.category,
-                            enabled = false,
-                            source = "settings",
-                            nativeState = row.capabilityState,
-                        )
-                    }
-                }
-            if (result.isSuccess) {
-                ConsentPreferences(context).setCategoryOptedIn(row.category, false, source = "settings")
-                ConsentCoordinator.applyLocalCollectionConsent(context, row.category, false)
             }
             busyCategory = null
             refresh()
@@ -310,7 +285,6 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                 row = row,
                 busy = busyCategory != null,
                 onEnable = ::enable,
-                onDisable = ::disable,
             )
         }
     }
@@ -332,7 +306,7 @@ private fun GlobalConsentCard(
             Text("Review collection disclosure", style = MaterialTheme.typography.bodyLarge)
             Text(
                 "This phone will record only the categories shown above and share them with " +
-                    "the family. You can turn each category off later. Nothing is enabled by " +
+                    "the family. Collection consent is one-way in this app. Nothing is enabled by " +
                     "this card until you choose the button below.",
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -348,7 +322,6 @@ private fun ConsentRowCard(
     row: ConsentRow,
     busy: Boolean,
     onEnable: (String) -> Unit,
-    onDisable: (ConsentRow) -> Unit,
 ) {
     Surface(
         tonalElevation = 1.dp,
@@ -362,24 +335,16 @@ private fun ConsentRowCard(
             Text(row.description, style = MaterialTheme.typography.bodySmall)
             Text(statusText(row), style = MaterialTheme.typography.bodySmall)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (row.serverEnabled || row.optedIn) {
-                    TextButton(
-                        onClick = { onDisable(row) },
-                        enabled = !busy,
-                    ) { Text("Turn off") }
-                }
-                if (!row.serverEnabled || !row.optedIn || row.capabilityState != "granted") {
+                consentActionLabels(
+                    serverEnabled = row.serverEnabled,
+                    optedIn = row.optedIn,
+                    capabilityState = row.capabilityState,
+                ).forEach { actionLabel ->
                     Button(
                         onClick = { onEnable(row.category) },
                         enabled = !busy,
                     ) {
-                        Text(
-                            if (row.capabilityState != "granted") {
-                                "Allow in Android"
-                            } else {
-                                "Enable collection"
-                            },
-                        )
+                        Text(actionLabel)
                     }
                 }
             }

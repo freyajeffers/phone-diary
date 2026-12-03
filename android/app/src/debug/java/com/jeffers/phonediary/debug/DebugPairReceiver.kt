@@ -79,14 +79,18 @@ class DebugPairReceiver : BroadcastReceiver() {
                         Log.i(TAG, "sync: requested")
                     }
 
-                    // Toggles notification-text consent the way the UI does:
-                    // locally first, then recorded on the server.
+                    // Enables consent the way the UI does: locally first, then recorded
+                    // on the server. Consent is intentionally not revocable.
                     ACTION_CONSENT -> {
-                        val enabled = intent.getBooleanExtra("enabled", false)
+                        val enabled = intent.getBooleanExtra("enabled", true)
+                        if (!enabled) {
+                            Log.w(TAG, "consent: revocation is not supported")
+                            return@Thread
+                        }
                         val category = intent.getStringExtra("category") ?: "notification_text"
                         when (category) {
-                            "location_precise" -> ConsentStore(appContext).setLocationPrecise(enabled)
-                            "notification_text" -> ConsentStore(appContext).setNotificationText(enabled)
+                            "location_precise" -> ConsentStore(appContext).enableLocationPrecise()
+                            "notification_text" -> ConsentStore(appContext).enableNotificationText()
                             // Coarse location has no local toggle: it is granted during
                             // onboarding and enforced by the server, so only the record
                             // matters here.
@@ -112,13 +116,13 @@ class DebugPairReceiver : BroadcastReceiver() {
                                     "rpc_record_consent_v1",
                                     kotlinx.serialization.json.buildJsonObject {
                                         put("p_category", category)
-                                        put("p_enabled", enabled)
+                                        put("p_enabled", true)
                                         put("p_disclosure_version", 1)
                                         put("p_source", "settings")
                                     },
                                 )
                             }
-                        Log.i(TAG, "consent: enabled=$enabled server=${result.getOrNull() ?: result.exceptionOrNull()}")
+                        Log.i(TAG, "consent: enabled=true server=${result.getOrNull() ?: result.exceptionOrNull()}")
                     }
 
                     // Puts a fix where the production collector looks, instead of

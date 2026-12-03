@@ -14,7 +14,8 @@
 4. **Policy editor:** apps/categories, budgets, schedules, exceptions, domain rules, conflict preview.
 5. **Requests:** bonus time, media/request queue, expiry, reason, approval/deny with audit explanation.
 6. **Reports:** daily/weekly usage, completeness, trends, policy changes, no false precision.
-7. **Data controls:** retention, export, revoke, delete, consent documentation.
+7. **Data controls:** retention, export, delete, and consent documentation. Consent is
+   enable-only; the portal does not offer a withdrawal control.
 8. **Family administration:** adults, roles, invites, ownership transfer, recovery.
 
 #### Dashboard invariants
@@ -148,7 +149,7 @@ Unauthorized family ids return a generic not-found page, not a permission error 
 
 **Overview.** Device cards showing nickname, model, policy state (`active`, `stale`, `revoked`, `never synced`), last check-in relative time with absolute time on hover/focus, today's usage with completeness label, active pause/focus state, and pending requests. Empty state explains enrollment. A stale device shows a distinct banner with the age of the last sync and a "why this matters" link rather than a red alarm.
 
-**Device detail.** Tabs: Overview, Usage, Policy, Permissions, Diary, Audit. The Permissions tab mirrors the device's consent records: category, state, disclosure version, granted timestamp, native state, and what data stops flowing if revoked. It must not offer a control that implies the parent can grant a native permission remotely.
+**Device detail.** Tabs: Overview, Usage, Policy, Permissions, Diary, Audit. The Permissions tab mirrors the device's consent records: category, state, disclosure version, granted timestamp, and native state. Consent is enable-only; a lost Android grant appears as a capability gap rather than a parent-side withdrawal. It must not offer a control that implies the parent can grant a native permission remotely.
 
 **Policy editor.** Sections: Apps and categories, Daily budgets, Schedules, Focus and bedtime, Exceptions, Domains (feature-flagged). Behaviors:
 

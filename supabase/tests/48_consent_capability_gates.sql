@@ -99,14 +99,12 @@ select extensions.is(
   '["usage", "notifications", "notification_text"]'::jsonb,
   'a stale granted report does not satisfy the usage capability');
 
--- Withdrawal remains safe without a capability report.
-select public.rpc_record_consent_v1('usage', false, 1, 'settings');
-select extensions.is(
-  (select enabled from public.permission_consents
-   where device_id = '48484848-0000-0000-0000-000000000048'
-     and category = 'usage' order by created_at desc, id desc limit 1),
-  false,
-  'withdrawing consent still succeeds without a capability grant');
+-- Consent is enable-only; Android permission loss is reported as a capability
+-- gap rather than represented as a child-side consent withdrawal.
+select extensions.throws_ok(
+  $$select public.rpc_record_consent_v1('usage', false, 1, 'settings')$$,
+  'PT409', 'CONSENT_REVOCATION_NOT_ALLOWED',
+  'consent cannot be revoked through the device RPC');
 
 select * from extensions.finish();
 rollback;

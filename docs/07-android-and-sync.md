@@ -81,7 +81,7 @@ Transitions are persisted transactionally. `POLICY_STALE` has a maximum age and 
 Use encrypted Room with migrations and no destructive fallback. Core tables:
 
 - `device_identity`: generated key id, device nickname, family id, enrollment state, last server cursor.
-- `consent_records`: category, disclosure version, enabled, granted timestamp, revoked timestamp, native state, source (`onboarding`/`settings`), legal/policy version.
+- `consent_records`: category, disclosure version, enabled, granted timestamp, native state, source (`onboarding`/`settings`), legal/policy version. Consent is enable-only; Android access loss is represented by the capability state and collection-gap projection, not a consent withdrawal.
 - `policy_revisions`: revision id, parent revision, signed envelope, effective interval, applied state, rejection reason, checksum.
 - `app_rules`, `schedule_rules`, `domain_rules`, `bonus_grants`, `pause_commands`.
 - `usage_intervals`: package, start/end, confidence, source, upload state.

@@ -152,8 +152,8 @@ class ConsentStore(
 
     fun notificationTextEnabled(): Boolean = prefs.getBoolean(KEY_TEXT, false)
 
-    fun setNotificationText(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_TEXT, enabled).apply()
+    fun enableNotificationText() {
+        prefs.edit().putBoolean(KEY_TEXT, true).apply()
     }
 
     /**
@@ -162,8 +162,8 @@ class ConsentStore(
      */
     fun locationPreciseEnabled(): Boolean = prefs.getBoolean(KEY_LOCATION, false)
 
-    fun setLocationPrecise(enabled: Boolean) {
-        prefs.edit().putBoolean(KEY_LOCATION, enabled).apply()
+    fun enableLocationPrecise() {
+        prefs.edit().putBoolean(KEY_LOCATION, true).apply()
     }
 
     private companion object {

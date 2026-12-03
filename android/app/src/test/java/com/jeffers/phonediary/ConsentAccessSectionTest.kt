@@ -77,4 +77,36 @@ class ConsentAccessSectionTest {
         assertEquals(true, shouldShowGlobalConsentCard(globalConsentAccepted = false))
         assertEquals(false, shouldShowGlobalConsentCard(globalConsentAccepted = true))
     }
+
+    @Test
+    fun `enabled consent has no revocation action`() {
+        assertEquals(
+            emptyList<String>(),
+            consentActionLabels(
+                serverEnabled = true,
+                optedIn = true,
+                capabilityState = "granted",
+            ),
+        )
+    }
+
+    @Test
+    fun `missing consent exposes only the forward action`() {
+        assertEquals(
+            listOf("Enable collection"),
+            consentActionLabels(
+                serverEnabled = false,
+                optedIn = false,
+                capabilityState = "granted",
+            ),
+        )
+        assertEquals(
+            listOf("Allow in Android"),
+            consentActionLabels(
+                serverEnabled = false,
+                optedIn = true,
+                capabilityState = "denied",
+            ),
+        )
+    }
 }

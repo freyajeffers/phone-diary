@@ -38,12 +38,11 @@ class ConsentPreferences(
 
     fun setCategoryOptedIn(
         category: String,
-        enabled: Boolean,
         source: String = "settings",
     ) {
         prefs
             .edit()
-            .putBoolean(categoryKey(category), enabled)
+            .putBoolean(categoryKey(category), true)
             .putString(sourceKey(category), source)
             .apply()
     }
@@ -148,7 +147,7 @@ object ConsentCoordinator {
                         source = preferences.sourceFor(category),
                         nativeState = "granted",
                     )
-                    applyLocalCollectionConsent(context, category, true)
+                    applyLocalCollectionConsent(context, category)
                     category
                 }.getOrNull()
             }
@@ -158,11 +157,10 @@ object ConsentCoordinator {
     fun applyLocalCollectionConsent(
         context: Context,
         category: String,
-        enabled: Boolean,
     ) {
         when (category) {
-            "notification_text" -> ConsentStore(context).setNotificationText(enabled)
-            "location_precise" -> ConsentStore(context).setLocationPrecise(enabled)
+            "notification_text" -> ConsentStore(context).enableNotificationText()
+            "location_precise" -> ConsentStore(context).enableLocationPrecise()
         }
     }
 
