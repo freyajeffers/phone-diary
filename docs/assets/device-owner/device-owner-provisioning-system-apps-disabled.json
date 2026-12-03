@@ -1,6 +1,6 @@
 {
   "android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME": "com.jeffers.phonediary/.admin.PhoneDiaryAdmin",
-  "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION": "https://fdroid.freyajeffers.rocks/repo/com.jeffers.phonediary_2026120304.apk",
+  "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION": "https://fdroid.freyajeffers.rocks/repo/com.jeffers.phonediary_2026120305.apk",
   "android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM": "T3vcIJLEhW_sRl-Xw2r-cD--okc9YyjgiH5QpAuNdyM",
   "android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED": false,
   "android.app.extra.PROVISIONING_SKIP_ENCRYPTION": false
