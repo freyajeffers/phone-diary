@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.5] — 2026-12-03
+
 ### Fixed
 
 - **Notification-listener access now reflects Android's granted setting.** On Android 16/OEM builds where the compatibility package query can omit an enabled listener, the phone now parses the system's user-granted listener setting directly, so capability reporting and the paired-screen guidance no longer show a false missing-access warning.

@@ -1,6 +1,6 @@
 {
   "name": "phone-diary-portal",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "private": true,
   "type": "module",
   "description": "Self-hosted parent portal for Phone Diary (docs/04-parent-portal.md \u00a713.10)",
