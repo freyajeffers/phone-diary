@@ -75,6 +75,25 @@ data class RestrictionRestorePlan(
     val restore: Set<String>,
 )
 
+internal fun policyBaselineState(
+    state: DeviceOwnerManagedState,
+    observedRestrictions: Set<String>,
+    requestedManagedRestrictions: Set<String>,
+): DeviceOwnerManagedState {
+    val newlyManaged = requestedManagedRestrictions - state.managedRestrictions
+    val baselineRestrictions =
+        if (state.restrictionsCaptured) {
+            state.baselineRestrictions + observedRestrictions.intersect(newlyManaged)
+        } else {
+            observedRestrictions
+        }
+    return state.copy(
+        baselineRestrictions = baselineRestrictions,
+        managedRestrictions = state.managedRestrictions + requestedManagedRestrictions,
+        restrictionsCaptured = true,
+    )
+}
+
 /** Captures managed-device state before Phone Diary applies a policy. */
 object DeviceOwnerStateLedger {
     private const val PREFS = "device_owner_managed_state"
@@ -188,13 +207,18 @@ object DeviceOwnerStateLedger {
         ) {
             return false
         }
+        val updatedPolicy =
+            policyBaselineState(
+                state,
+                observedRestrictions,
+                managedRestrictions,
+            )
         write(
             context,
             state.copy(
-                baselineRestrictions = observedRestrictions,
-                managedRestrictions =
-                    if (state.restrictionsCaptured) state.managedRestrictions else managedRestrictions,
-                restrictionsCaptured = true,
+                baselineRestrictions = updatedPolicy.baselineRestrictions,
+                managedRestrictions = updatedPolicy.managedRestrictions,
+                restrictionsCaptured = updatedPolicy.restrictionsCaptured,
                 baselineUserControlDisabledPackages = observedUserControl,
                 userControlCaptured = true,
                 baselineLockTaskPackages = observedLockTaskPackages,

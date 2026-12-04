@@ -24,6 +24,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **Configured managed-device fields no longer disappear in the portal editor.** The pinned updater repository, curated package list, and allowed system-app list now round-trip through the canonical `device_owner` policy contract.
 - **Device Owner offboarding now restores captured managed state instead of clearing or replaying stale policy.** Private DNS, always-on VPN, FRP, Lock Task, restrictions, and package controls require read-back before ownership removal; stripped system apps are restored with per-package fault isolation.
+- **Existing managed-state ledgers now migrate newly managed restrictions safely.** A newly introduced restriction captures its current baseline exactly once, joins the managed inventory, and is restored on offboarding without changing previously captured controls.
 - **Focus unlock commands now reach an active Lock Task activity immediately.** A signed policy transition or schedule boundary can override a stale local focus decision, while unknown commands remain inert.
 
 ### Changed

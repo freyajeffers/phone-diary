@@ -83,6 +83,37 @@ class DeviceOwnerStateLedgerTest {
     }
 
     @Test
+    fun `legacy restriction baseline expands for newly managed controls`() {
+        val migrated =
+            policyBaselineState(
+                DeviceOwnerManagedState(
+                    baselineRestrictions = setOf("old_restriction"),
+                    managedRestrictions = setOf("old_restriction"),
+                    restrictionsCaptured = true,
+                ),
+                observedRestrictions = setOf("new_restriction"),
+                requestedManagedRestrictions = setOf("old_restriction", "new_restriction"),
+            )
+
+        assertEquals(
+            setOf("old_restriction", "new_restriction"),
+            migrated.baselineRestrictions,
+        )
+        assertEquals(
+            setOf("old_restriction", "new_restriction"),
+            migrated.managedRestrictions,
+        )
+        val plan =
+            DeviceOwnerStateLedger.restrictionRestorePlan(
+                current = setOf("old_restriction"),
+                baseline = migrated.baselineRestrictions,
+                managed = migrated.managedRestrictions,
+            )
+        assertEquals(setOf("new_restriction"), plan.restore)
+        assertTrue(plan.clear.isEmpty())
+    }
+
+    @Test
     fun `empty package target capture records a complete empty baseline`() {
         val captured =
             packageBaselineCaptureState(
