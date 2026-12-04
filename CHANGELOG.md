@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.7] — 2026-12-04
+
 ### Added
 
 - **F-Droid self-updates now require one trusted signing identity.** The index must declare a valid signer digest, and the downloaded APK must match both that index signer and the app's pinned release certificate before installation.
