@@ -24,18 +24,19 @@ class SystemAppPolicyTest {
     }
 
     @Test
-    fun `system app restore targets enabled baselines that are disabled or missing`() {
+    fun `system app restore targets every disabled system baseline and skips controller`() {
         assertEquals(
-            setOf("com.android.camera", "com.android.contacts"),
+            setOf("com.android.camera"),
             SystemAppPolicy
                 .restoreTargets(
                     baselines =
                         listOf(
                             DeviceOwnerSystemAppBaseline("com.android.camera", enabled = true),
-                            DeviceOwnerSystemAppBaseline("com.android.contacts", enabled = true),
                             DeviceOwnerSystemAppBaseline("com.android.clock", enabled = false),
+                            DeviceOwnerSystemAppBaseline("com.jeffers.phonediary", enabled = true),
                         ),
                     currentEnabled = mapOf("com.android.camera" to false, "com.android.clock" to false),
+                    excludedPackages = setOf("com.jeffers.phonediary"),
                 ).toSet(),
         )
     }

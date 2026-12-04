@@ -85,6 +85,18 @@ class GovernancePolicyTest {
     }
 
     @Test
+    fun `explicit parent unlock overrides a stale policy action`() {
+        assertEquals(
+            DeviceOwnerRuntimePolicy.FocusAction.EXIT,
+            DeviceOwnerRuntimePolicy.applyFocusCommand("exit", DeviceOwnerRuntimePolicy.FocusAction.NONE),
+        )
+        assertEquals(
+            DeviceOwnerRuntimePolicy.FocusAction.ENTER,
+            DeviceOwnerRuntimePolicy.applyFocusCommand(null, DeviceOwnerRuntimePolicy.FocusAction.ENTER),
+        )
+    }
+
+    @Test
     fun `policy removal clears native suspension even when no budget remains`() {
         assertTrue(
             DeviceOwnerRuntimePolicy.shouldClearNativeSuspension(

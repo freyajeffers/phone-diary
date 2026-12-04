@@ -18,10 +18,14 @@ object SystemAppPolicy {
     fun restoreTargets(
         baselines: List<DeviceOwnerSystemAppBaseline>,
         currentEnabled: Map<String, Boolean>,
+        excludedPackages: Set<String> = emptySet(),
     ): List<String> =
         baselines
             .asSequence()
-            .filter { baseline -> baseline.enabled && currentEnabled[baseline.packageName] != true }
-            .map(DeviceOwnerSystemAppBaseline::packageName)
+            .filter { baseline ->
+                baseline.enabled &&
+                    baseline.packageName !in excludedPackages &&
+                    currentEnabled[baseline.packageName] != true
+            }.map(DeviceOwnerSystemAppBaseline::packageName)
             .toList()
 }

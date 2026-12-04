@@ -14,7 +14,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- **Device Owner restoration and update helpers now pass the configured static-analysis gate.** Network, system-app, and repository transport responsibilities are split into focused owners without changing the fail-closed restoration order or trusted update boundaries; the complete Android quality gate is green under JDK 17.
+- **Device Owner offboarding now clears managed network controls instead of restoring stale capture state.** Private DNS returns to opportunistic mode, always-on VPN and lockdown allowlists are removed, FRP is nullified, and Lock Task packages/features are emptied with read-back checks; disabled system-app baselines are restored except for the controller package.
+- **Focus unlock commands now reach an active Lock Task activity immediately.** A signed policy transition or schedule boundary can override a stale local focus decision, while unknown commands remain inert.
 
 ### Changed
 

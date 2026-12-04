@@ -1161,8 +1161,13 @@ const deviceInfoLabels = [
   ["abi", "ABI"],
   ["app_version", "App version"],
   ["device_owner_hardening_profile", "Device Owner hardening"],
+  ["device_owner_affiliation_ids", "Device Owner affiliation IDs"],
+  ["device_owner_expected_affiliation_id", "Expected affiliation ID"],
   ["device_owner_affiliation_verified", "Device Owner affiliation"],
+  ["device_owner_restrictions", "Device Owner restrictions"],
   ["device_owner_update_outcome", "Device Owner update"],
+  ["device_owner_update_checked_at", "Device Owner update checked"],
+  ["device_owner_update_candidate_version", "Device Owner candidate version"],
 ];
 
 /** What the phone says it is — enough to confirm it is the right phone. */

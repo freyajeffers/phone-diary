@@ -49,6 +49,11 @@ object DeviceOwnerRuntimePolicy {
         policy.focusLockTask &&
             (policy.focusSchedule == null || isWindowActive(now, policy.focusSchedule))
 
+    fun applyFocusCommand(
+        command: String?,
+        policyAction: FocusAction,
+    ): FocusAction = if (command == "exit") FocusAction.EXIT else policyAction
+
     enum class FocusAction {
         NONE,
         ENTER,

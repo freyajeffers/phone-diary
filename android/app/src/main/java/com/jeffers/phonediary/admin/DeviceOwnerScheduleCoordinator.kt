@@ -96,14 +96,19 @@ object DeviceOwnerScheduleCoordinator {
             DeviceOwnerGuard.isOwner(activity) &&
                 DeviceOwnerFeatureGate.isPhase1Verified(activity) &&
                 DeviceOwnerRuntimePolicy.focusIsActive(now, policy)
-        when (
+        val policyAction =
             DeviceOwnerRuntimePolicy.focusAction(
                 isOwner = DeviceOwnerGuard.isOwner(activity),
                 phase1Verified = DeviceOwnerFeatureGate.isPhase1Verified(activity),
                 enabled = enabled,
                 inLockTask = activity.isInLockTaskModeCompat(),
             )
-        ) {
+        val action =
+            DeviceOwnerRuntimePolicy.applyFocusCommand(
+                activity.intent.getStringExtra(EXTRA_FOCUS_ACTION),
+                policyAction,
+            )
+        when (action) {
             DeviceOwnerRuntimePolicy.FocusAction.ENTER -> {
                 activity.startLockTask()
                 markFocusRequested(activity, true)
@@ -114,6 +119,7 @@ object DeviceOwnerScheduleCoordinator {
             }
             DeviceOwnerRuntimePolicy.FocusAction.NONE -> Unit
         }
+        activity.intent.removeExtra(EXTRA_FOCUS_ACTION)
     }
 
     internal fun nextBoundary(

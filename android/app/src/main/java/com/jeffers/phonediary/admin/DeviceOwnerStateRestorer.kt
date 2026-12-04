@@ -99,15 +99,14 @@ object DeviceOwnerStateRestorer {
     fun restoreLockTaskPackages(context: Context): Boolean {
         if (!DeviceOwnerGuard.isOwner(context)) return false
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
-        val state = DeviceOwnerStateLedger.read(context)
-        if (!state.lockTaskCaptured) return true
         return runCatching {
             val admin = PhoneDiaryAdmin.component(context)
-            manager.setLockTaskPackages(admin, state.baselineLockTaskPackages.toTypedArray())
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && state.lockTaskFeaturesCaptured) {
-                manager.setLockTaskFeatures(admin, state.baselineLockTaskFeatures)
-                check(manager.getLockTaskFeatures(admin) == state.baselineLockTaskFeatures)
+            manager.setLockTaskPackages(admin, emptyArray())
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                manager.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
+                check(manager.getLockTaskFeatures(admin) == DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
             }
+            check(manager.getLockTaskPackages(admin).isEmpty())
             true
         }.getOrDefault(false)
     }

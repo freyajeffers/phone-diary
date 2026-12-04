@@ -194,7 +194,7 @@ fun DeviceOwnerStatusScreen(
             title = { Text("Remove device management?") },
             text = {
                 Text(
-                    "Phone Diary will restore restrictions, apps, DNS, VPN, and " +
+                    "Phone Diary will clear restrictions, restore apps, and clear DNS, VPN, and " +
                         "factory-reset protection before removing Device Owner. " +
                         "The diary stays on the phone.",
                 )

@@ -4,6 +4,8 @@
 **Repository:** `/home/freya/Projects/phone-diary`
 **Status:** source, local/hosted migrations, CI gates, and public 0.5.8 artifact verified; physical Device Owner gate remains blocked
 
+The published `0.5.8` artifact is unchanged; the current offboarding/focus/evidence fixes are unreleased working-tree changes and require a later release before distribution.
+
 ## Verified without device mutation
 
 - Android quality gate: `./tools/check-android.sh`.
@@ -11,9 +13,10 @@
 - Portal Node tests and Supabase pgTAP tests pass; the full local pgTAP suite covers 54 files and 477 tests.
 - The four Device Owner remediation migrations are applied and read back in the linked hosted project: `20261204070000`, `20261204080000`, `20261204081000`, and `20261204082000`.
 - Device Owner writes are gated by `DeviceOwnerGuard.isOwner` and the Phase 1 lifecycle gate.
-- Offboarding is fail-closed: it restores captured package, restriction, time, Lock Task, Private DNS, VPN, FRP, and system-app state with read-back checks before removing Device Owner.
+- Offboarding is fail-closed: it clears managed restrictions, package controls, time settings, Lock Task, Private DNS, VPN, and FRP; it restores system apps with read-back checks before removing Device Owner.
+- Offboarding network teardown is deliberately neutral rather than a replay of captured state: Private DNS becomes opportunistic, always-on VPN is removed, FRP is cleared, and Lock Task packages/features are emptied.
+- Device Owner evidence includes bounded affiliation IDs, expected affiliation, restrictions, and updater check metadata in the parent-facing device identity.
 - Ordinary-install paths do not call Device Owner-only APIs.
-- Private DNS policies are rejected when the existing `off` state cannot be restored through the available Android API.
 
 ## Package-visibility rationale
 

@@ -31,6 +31,27 @@ private const val RESTORE_WORK = "pd_private_dns_restore"
 private val privateDnsCallbackLock = Any()
 private var privateDnsCallback: ConnectivityManager.NetworkCallback? = null
 
+data class NetworkTeardownState(
+    val privateDnsMode: Int,
+    val vpnPackage: String?,
+    val vpnLockdown: Boolean,
+    val vpnAllowlist: Set<String>,
+    val frpEnabled: Boolean,
+    val frpAccounts: List<String>,
+)
+
+object NetworkTeardownPolicy {
+    fun neutral(): NetworkTeardownState =
+        NetworkTeardownState(
+            privateDnsMode = DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC,
+            vpnPackage = null,
+            vpnLockdown = false,
+            vpnAllowlist = emptySet(),
+            frpEnabled = false,
+            frpAccounts = emptyList(),
+        )
+}
+
 object PrivateDnsManager {
     const val FALLBACK_DELAY_MS = 15L * 60L * 1000L
 

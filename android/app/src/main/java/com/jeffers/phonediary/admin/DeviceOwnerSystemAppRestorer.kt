@@ -32,6 +32,7 @@ object DeviceOwnerSystemAppRestorer {
             SystemAppPolicy.restoreTargets(
                 DeviceOwnerStateLedger.read(context).systemAppBaselines,
                 currentEnabled,
+                excludedPackages = setOf(context.packageName),
             )
         targets.forEach { packageName ->
             runCatching {

@@ -59,4 +59,16 @@ class NetworkPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun `offboarding network plan clears every managed transport control`() {
+        val plan = NetworkTeardownPolicy.neutral()
+
+        assertEquals(android.app.admin.DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC, plan.privateDnsMode)
+        assertEquals(null, plan.vpnPackage)
+        assertFalse(plan.vpnLockdown)
+        assertTrue(plan.vpnAllowlist.isEmpty())
+        assertFalse(plan.frpEnabled)
+        assertTrue(plan.frpAccounts.isEmpty())
+    }
 }

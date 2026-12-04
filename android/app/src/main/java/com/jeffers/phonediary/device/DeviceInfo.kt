@@ -53,6 +53,8 @@ object DeviceInfo {
             ownerStatus?.let { status ->
                 put("device_owner_hardening_profile", status.hardeningProfile?.name?.lowercase() ?: "unknown")
                 put("device_owner_affiliation_verified", status.affiliationVerified.toString())
+                put("device_owner_affiliation_ids", status.affiliationIds.sorted().joinToString(","))
+                put("device_owner_expected_affiliation_id", status.expectedAffiliationId.orEmpty())
                 put("device_owner_restrictions", status.restrictions.joinToString(","))
                 put(
                     "device_owner_update_outcome",
@@ -61,6 +63,8 @@ object DeviceInfo {
                         .name
                         .lowercase(),
                 )
+                put("device_owner_update_checked_at", status.updateStatus.checkedAtEpochMillis.toString())
+                put("device_owner_update_candidate_version", status.updateStatus.versionCode.toString())
             }
         }.filterValues { it.isNotBlank() }
     }

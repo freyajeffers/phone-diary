@@ -45,9 +45,9 @@ object DeviceOwnerUnenroller {
             UnenrollStep.RESTORE_SYSTEM_APPS,
             UnenrollStep.CLEAR_PACKAGES,
             UnenrollStep.CLEAR_LOCK_TASK,
-            UnenrollStep.RESTORE_PRIVATE_DNS,
-            UnenrollStep.RESTORE_VPN,
-            UnenrollStep.RESTORE_FRP,
+            UnenrollStep.CLEAR_PRIVATE_DNS,
+            UnenrollStep.CLEAR_VPN,
+            UnenrollStep.CLEAR_FRP,
             UnenrollStep.CLEAR_DEVICE_OWNER,
         )
 
@@ -264,7 +264,7 @@ object DeviceOwnerUnenroller {
         if (errors.isNotEmpty()) {
             CaptureLog.forContext(context).record(
                 "DO_UNENROLL_BLOCKED",
-                "Device Owner retained because owned state could not be restored",
+                "Device Owner retained because owned state could not be cleared",
             )
             return UnenrollReport(true, false, restored, errors)
         }
@@ -286,7 +286,7 @@ object DeviceOwnerUnenroller {
                 .apply()
             CaptureLog.forContext(context).record(
                 "DO_UNENROLLED",
-                "Device Owner cleared after restrictions, packages, DNS, VPN, and FRP were restored",
+                "Device Owner cleared after restrictions, packages, DNS, VPN, and FRP were cleared",
             )
         }
         return UnenrollReport(true, ownerCleared, restored, errors)
