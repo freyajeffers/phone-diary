@@ -133,6 +133,28 @@ test("managed-device defaults keep the policy block additive", () => {
   assert.deepEqual(updated.rules.apps, body.rules.apps);
 });
 
+test("partial managed-device edits preserve updater and system-app policy fields", () => {
+  const body = {
+    device_owner: {
+      auto_update: {
+        enabled: true,
+        repo_url: "https://fdroid.freyajeffers.rocks/repo/",
+        curated_pkgs: ["com.jeffers.pantrycraft"],
+      },
+      system_apps: { restore: true, allow: ["com.android.camera"] },
+    },
+  };
+  const form = new URLSearchParams([
+    ["managed_device_owner", "on"],
+    ["device_owner_hardening_profile", "strict"],
+    ["device_owner_enforcement_mode", "hybrid"],
+  ]);
+
+  const updated = managedDevicePolicyFromEditorFields(body, form);
+
+  assert.deepEqual(updated.device_owner.auto_update, body.device_owner.auto_update);
+  assert.deepEqual(updated.device_owner.system_apps, body.device_owner.system_apps);
+});
 test("managed-device defaults read the roadmap aliases without changing signed data", () => {
   const defaults = managedDevicePolicyDefaults({
     device_owner: {

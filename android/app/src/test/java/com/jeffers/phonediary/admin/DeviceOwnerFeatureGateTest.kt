@@ -6,10 +6,46 @@ import org.junit.Test
 
 class DeviceOwnerFeatureGateTest {
     @Test
-    fun `phase gate evidence requires owner and a successful post-replacement observation`() {
-        assertFalse(DeviceOwnerGateEvidence.isSufficient(isOwner = false, ownerObservedAfterReplacement = true, versionCode = 12))
-        assertFalse(DeviceOwnerGateEvidence.isSufficient(isOwner = true, ownerObservedAfterReplacement = false, versionCode = 12))
-        assertFalse(DeviceOwnerGateEvidence.isSufficient(isOwner = true, ownerObservedAfterReplacement = true, versionCode = 0))
-        assertTrue(DeviceOwnerGateEvidence.isSufficient(isOwner = true, ownerObservedAfterReplacement = true, versionCode = 12))
+    fun `phase gate evidence requires owner replacement and configured offboarding PIN`() {
+        assertFalse(
+            DeviceOwnerGateEvidence.isSufficient(
+                isOwner = false,
+                ownerObservedAfterReplacement = true,
+                versionCode = 12,
+                offboardingPinConfigured = true,
+            ),
+        )
+        assertFalse(
+            DeviceOwnerGateEvidence.isSufficient(
+                isOwner = true,
+                ownerObservedAfterReplacement = false,
+                versionCode = 12,
+                offboardingPinConfigured = true,
+            ),
+        )
+        assertFalse(
+            DeviceOwnerGateEvidence.isSufficient(
+                isOwner = true,
+                ownerObservedAfterReplacement = true,
+                versionCode = 0,
+                offboardingPinConfigured = true,
+            ),
+        )
+        assertFalse(
+            DeviceOwnerGateEvidence.isSufficient(
+                isOwner = true,
+                ownerObservedAfterReplacement = true,
+                versionCode = 12,
+                offboardingPinConfigured = false,
+            ),
+        )
+        assertTrue(
+            DeviceOwnerGateEvidence.isSufficient(
+                isOwner = true,
+                ownerObservedAfterReplacement = true,
+                versionCode = 12,
+                offboardingPinConfigured = true,
+            ),
+        )
     }
 }

@@ -30,6 +30,16 @@ object FdroidIndexVerifier {
         return certificateDigests.any { it.equals(trusted, ignoreCase = true) }
     }
 
+    fun verifyIndexEntry(
+        release: FdroidRelease,
+        packageName: String,
+        installedVersionCode: Long,
+    ): Boolean =
+        release.size in 1..MAX_APK_BYTES &&
+            release.versionCode.toLong() > installedVersionCode &&
+            FdroidUpdateVerifier.matchesShape(release.sha256) &&
+            verifySigner(packageName, release.signerDigests)
+
     fun verifyRelease(
         release: FdroidRelease,
         packageName: String,

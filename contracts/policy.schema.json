@@ -96,8 +96,7 @@
               "type": "array",
               "uniqueItems": true,
               "items": {
-                "type": "string",
-                "minLength": 1
+                "$ref": "#/$defs/packageName"
               }
             },
             "hide": {

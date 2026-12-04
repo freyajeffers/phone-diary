@@ -6,6 +6,11 @@ import android.os.Build
 
 /** Restores only state captured before Phone Diary applied a managed-device policy. */
 object DeviceOwnerStateRestorer {
+    internal fun suspensionStateMatches(
+        expected: Boolean,
+        actual: Boolean,
+    ): Boolean = expected == actual
+
     fun restore(context: Context): List<String> = restorePackages(context) + restoreRestrictions(context)
 
     fun restorePackages(context: Context): List<String> {
@@ -15,6 +20,7 @@ object DeviceOwnerStateRestorer {
                 ?: return listOf("device_policy_unavailable")
         val admin = PhoneDiaryAdmin.component(context)
         val state = DeviceOwnerStateLedger.read(context)
+        if (!state.packageBaselinesCaptured) return listOf("package_baseline_unavailable")
         val errors = mutableListOf<String>()
 
         state.packageBaselines.forEach { baseline ->
@@ -31,6 +37,20 @@ object DeviceOwnerStateRestorer {
                     )
                 if (refused.contains(baseline.packageName)) error("package_refused")
             }.onFailure { errors += "restore_suspended:${baseline.packageName}" }
+            runCatching {
+                check(manager.isApplicationHidden(admin, baseline.packageName) == baseline.hidden)
+            }.onFailure { errors += "restore_hidden_readback:${baseline.packageName}" }
+            runCatching {
+                check(manager.isUninstallBlocked(admin, baseline.packageName) == baseline.uninstallBlocked)
+            }.onFailure { errors += "restore_uninstall_readback:${baseline.packageName}" }
+            runCatching {
+                check(
+                    suspensionStateMatches(
+                        expected = baseline.suspended,
+                        actual = context.packageManager.isPackageSuspended(baseline.packageName),
+                    ),
+                )
+            }.onFailure { errors += "restore_suspended_readback:${baseline.packageName}" }
         }
 
         if (state.userControlCaptured && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -38,6 +58,11 @@ object DeviceOwnerStateRestorer {
                 manager.setUserControlDisabledPackages(
                     admin,
                     state.baselineUserControlDisabledPackages.toList(),
+                )
+                check(
+                    manager
+                        .getUserControlDisabledPackages(admin)
+                        .toSet() == state.baselineUserControlDisabledPackages,
                 )
             }.onFailure { errors += "restore_user_control" }
         }
@@ -51,10 +76,10 @@ object DeviceOwnerStateRestorer {
                 ?: return listOf("device_policy_unavailable")
         val admin = PhoneDiaryAdmin.component(context)
         val state = DeviceOwnerStateLedger.read(context)
-        if (!state.restrictionsCaptured) return emptyList()
+        if (!state.restrictionsCaptured) return listOf("restriction_baseline_unavailable")
         val current =
             runCatching { manager.getUserRestrictions(admin).keySet() }
-                .getOrDefault(emptySet())
+                .getOrElse { return listOf("read_restrictions") }
         val plan =
             DeviceOwnerStateLedger.restrictionRestorePlan(
                 current,
@@ -70,6 +95,10 @@ object DeviceOwnerStateRestorer {
             runCatching { manager.addUserRestriction(admin, restriction) }
                 .onFailure { errors += "restore_restriction:$restriction" }
         }
+        runCatching {
+            val actual = manager.getUserRestrictions(admin).keySet()
+            check(actual.intersect(state.managedRestrictions) == state.baselineRestrictions)
+        }.onFailure { errors += "restriction_readback" }
         return errors
     }
 
@@ -81,6 +110,8 @@ object DeviceOwnerStateRestorer {
         val state = DeviceOwnerStateLedger.read(context)
         val admin = PhoneDiaryAdmin.component(context)
         val errors = mutableListOf<String>()
+        if (!state.autoTimeCaptured) errors += "auto_time_baseline_unavailable"
+        if (!state.autoTimeZoneCaptured) errors += "auto_time_zone_baseline_unavailable"
         if (state.autoTimeCaptured) {
             runCatching {
                 manager.setAutoTimeEnabled(admin, state.baselineAutoTimeEnabled)
@@ -99,14 +130,16 @@ object DeviceOwnerStateRestorer {
     fun restoreLockTaskPackages(context: Context): Boolean {
         if (!DeviceOwnerGuard.isOwner(context)) return false
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
+        val state = DeviceOwnerStateLedger.read(context)
+        if (!state.lockTaskCaptured || !state.lockTaskFeaturesCaptured) return false
         return runCatching {
             val admin = PhoneDiaryAdmin.component(context)
-            manager.setLockTaskPackages(admin, emptyArray())
+            manager.setLockTaskPackages(admin, state.baselineLockTaskPackages.toTypedArray())
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                manager.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
-                check(manager.getLockTaskFeatures(admin) == DevicePolicyManager.LOCK_TASK_FEATURE_NONE)
+                manager.setLockTaskFeatures(admin, state.baselineLockTaskFeatures)
+                check(manager.getLockTaskFeatures(admin) == state.baselineLockTaskFeatures)
             }
-            check(manager.getLockTaskPackages(admin).isEmpty())
+            check(manager.getLockTaskPackages(admin).toSet() == state.baselineLockTaskPackages)
             true
         }.getOrDefault(false)
     }

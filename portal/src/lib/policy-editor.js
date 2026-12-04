@@ -149,23 +149,37 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     return next;
   }
   const get = (name) => String(form.get(name) ?? "").trim();
+  const existingOwner = body?.device_owner;
+  const hasAutoUpdateEditorFields = [
+    "device_owner_auto_update",
+    "device_owner_update_repository_url",
+    "device_owner_curated_update_packages",
+  ].some((name) => form.has(name));
+  const hasSystemAppEditorFields = [
+    "device_owner_restore_system_apps",
+    "device_owner_allowed_system_apps",
+    "device_owner_hidden_system_apps",
+  ].some((name) => form.has(name));
   const curatedUpdatePackages = lines(form.get("device_owner_curated_update_packages"));
   const updateRepositoryUrl = get("device_owner_update_repository_url");
   const autoUpdateEnabled = form.has("device_owner_auto_update");
-  const autoUpdate =
-    updateRepositoryUrl || curatedUpdatePackages.length > 0
+  const autoUpdate = hasAutoUpdateEditorFields
+    ? updateRepositoryUrl || curatedUpdatePackages.length > 0
       ? {
           enabled: autoUpdateEnabled,
           ...(updateRepositoryUrl ? { repo_url: updateRepositoryUrl } : {}),
           ...(curatedUpdatePackages.length > 0 ? { curated_pkgs: curatedUpdatePackages } : {}),
         }
-      : autoUpdateEnabled;
+      : autoUpdateEnabled
+    : existingOwner?.auto_update;
   const allowedSystemApps = lines(form.get("device_owner_allowed_system_apps"));
-  const systemApps = {
-    restore: form.has("device_owner_restore_system_apps"),
-    ...(allowedSystemApps.length > 0 ? { allow: allowedSystemApps } : {}),
-    hidden: lines(form.get("device_owner_hidden_system_apps")),
-  };
+  const systemApps = hasSystemAppEditorFields
+    ? {
+        restore: form.has("device_owner_restore_system_apps"),
+        ...(allowedSystemApps.length > 0 ? { allow: allowedSystemApps } : {}),
+        hidden: lines(form.get("device_owner_hidden_system_apps")),
+      }
+    : existingOwner?.system_apps;
   const managed = {
     auto_update: autoUpdate,
     hardening_profile: ["dev", "standard", "strict"].includes(get("device_owner_hardening_profile"))

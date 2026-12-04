@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.jeffers.phonediary.MainActivity
+import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.DeviceOwnerRuntimePolicy
@@ -147,8 +148,15 @@ object DeviceOwnerScheduleCoordinator {
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra(EXTRA_FOCUS_ACTION, action)
-        context.startActivity(intent)
-        markFocusRequested(context, shouldBeActive)
+        val started = attemptFocusActivityStart { context.startActivity(intent) }
+        if (started) {
+            markFocusRequested(context, shouldBeActive)
+        } else {
+            CaptureLog.forContext(context).record(
+                "DO_FOCUS_ACTIVITY_REQUEST_FAILED",
+                "Android rejected the background Focus Mode activity handoff; the next boundary will retry",
+            )
+        }
     }
 
     private fun markFocusRequested(
@@ -179,6 +187,8 @@ object DeviceOwnerScheduleCoordinator {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 }
+
+internal fun attemptFocusActivityStart(start: () -> Unit): Boolean = runCatching { start() }.isSuccess
 
 private fun MainActivity.isInLockTaskModeCompat(): Boolean =
     getSystemService(android.app.ActivityManager::class.java)?.isInLockTaskMode == true

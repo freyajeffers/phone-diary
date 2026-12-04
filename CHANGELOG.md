@@ -18,9 +18,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- **Offboarding now restores stripped system packages discovered from the live package inventory.** System packages reported with `FLAG_SYSTEM` but not `FLAG_INSTALLED` are independently passed to `enableSystemApp()`, while Phone Diary remains excluded and one package failure does not erase the rest of the fail-closed teardown.
+- **Managed policy application now fails closed on incomplete state capture or failed read-back.** Restrictions, affiliation, uninstall blocking, user-control packages, clock controls, permissions, system-app targets, hidden packages, Focus Lock Task, suspension restoration, and the ledger-owned baselines now return explicit results before an applied acknowledgement is possible.
+- **Managed policy editing preserves untouched updater and system-app fields.** Partial form submissions no longer discard the canonical repository, curated packages, or allowed system-app list; package-name validation now applies consistently in the JSON Schema and server validator.
+- **Scheduled Focus Mode now records background Activity handoff failures and retries at the next boundary.** It does not claim Lock Task entry until the Activity lifecycle can perform it.
+
 - **Configured managed-device fields no longer disappear in the portal editor.** The pinned updater repository, curated package list, and allowed system-app list now round-trip through the canonical `device_owner` policy contract.
-- **Device Owner offboarding now clears managed network controls instead of restoring stale capture state.** Private DNS returns to opportunistic mode, always-on VPN and lockdown allowlists are removed, FRP is nullified, and Lock Task packages/features are emptied with read-back checks.
+- **Device Owner offboarding now restores captured managed state instead of clearing or replaying stale policy.** Private DNS, always-on VPN, FRP, Lock Task, restrictions, and package controls require read-back before ownership removal; stripped system apps are restored with per-package fault isolation.
 - **Focus unlock commands now reach an active Lock Task activity immediately.** A signed policy transition or schedule boundary can override a stale local focus decision, while unknown commands remain inert.
 
 ### Changed

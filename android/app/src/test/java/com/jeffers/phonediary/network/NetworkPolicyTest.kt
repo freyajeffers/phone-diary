@@ -61,14 +61,33 @@ class NetworkPolicyTest {
     }
 
     @Test
-    fun `offboarding network plan clears every managed transport control`() {
-        val plan = NetworkTeardownPolicy.neutral()
+    fun `offboarding network plan preserves captured transport controls`() {
+        val plan =
+            NetworkTeardownPolicy.fromBaselines(
+                privateDns =
+                    com.jeffers.phonediary.admin.DeviceOwnerPrivateDnsBaseline(
+                        mode = android.app.admin.DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME,
+                        host = "dns.family.example",
+                    ),
+                vpn =
+                    com.jeffers.phonediary.admin.DeviceOwnerVpnBaseline(
+                        packageName = "com.example.vpn",
+                        lockdown = true,
+                        lockdownAllowlist = setOf("com.example.sync"),
+                    ),
+                frp =
+                    com.jeffers.phonediary.admin.DeviceOwnerFrpBaseline(
+                        enabled = true,
+                        accountIds = listOf("parent@example.test"),
+                    ),
+            )
 
-        assertEquals(android.app.admin.DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC, plan.privateDnsMode)
-        assertEquals(null, plan.vpnPackage)
-        assertFalse(plan.vpnLockdown)
-        assertTrue(plan.vpnAllowlist.isEmpty())
-        assertFalse(plan.frpEnabled)
-        assertTrue(plan.frpAccounts.isEmpty())
+        assertEquals(android.app.admin.DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME, plan.privateDnsMode)
+        assertEquals("dns.family.example", plan.privateDnsHost)
+        assertEquals("com.example.vpn", plan.vpnPackage)
+        assertTrue(plan.vpnLockdown)
+        assertEquals(setOf("com.example.sync"), plan.vpnAllowlist)
+        assertTrue(plan.frpEnabled)
+        assertEquals(listOf("parent@example.test"), plan.frpAccounts)
     }
 }

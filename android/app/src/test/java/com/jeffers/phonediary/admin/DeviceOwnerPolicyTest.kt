@@ -159,4 +159,10 @@ class DeviceOwnerPolicyTest {
                 ).contains(DeviceOwnerRestrictions.CONFIG_TETHERING),
         )
     }
+
+    @Test
+    fun `required mutation aggregation fails closed on any failed control`() {
+        assertTrue(DeviceOwnerPolicyController.allRequiredMutationsApplied(listOf(true, true, true)))
+        assertFalse(DeviceOwnerPolicyController.allRequiredMutationsApplied(listOf(true, false, true)))
+    }
 }

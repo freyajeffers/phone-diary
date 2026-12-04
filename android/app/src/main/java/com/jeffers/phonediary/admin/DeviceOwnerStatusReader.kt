@@ -12,6 +12,14 @@ import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.update.UpdateStatusState
 import com.jeffers.phonediary.update.UpdateStatusStore
 
+/** Distinguishes confirmed ownership from unavailable or partially readable platform state. */
+enum class DeviceOwnerStatusReadState {
+    CONFIRMED_OWNER,
+    CONFIRMED_UNMANAGED,
+    OWNER_STATUS_UNAVAILABLE,
+    OWNER_STATUS_PARTIAL,
+}
+
 /** Snapshot used by the child's transparency screen; it contains state, not captured content. */
 data class DeviceOwnerStatus(
     val isOwner: Boolean,
@@ -30,12 +38,37 @@ data class DeviceOwnerStatus(
     val expectedAffiliationId: String? = null,
     val updateStatus: UpdateStatusState = UpdateStatusState(),
     val phase1Evidence: Boolean = false,
+    val readState: DeviceOwnerStatusReadState =
+        if (isOwner) DeviceOwnerStatusReadState.CONFIRMED_OWNER else DeviceOwnerStatusReadState.CONFIRMED_UNMANAGED,
+    val readErrors: List<String> = emptyList(),
 ) {
+    val isConfirmedOwner: Boolean
+        get() = isOwner && readState == DeviceOwnerStatusReadState.CONFIRMED_OWNER
+
     val affiliationVerified: Boolean
         get() =
             isOwner &&
                 !expectedAffiliationId.isNullOrBlank() &&
                 expectedAffiliationId in affiliationIds
+
+    companion object {
+        fun loading(): DeviceOwnerStatus =
+            DeviceOwnerStatus(
+                isOwner = false,
+                phase1Verified = false,
+                restrictions = emptyList(),
+                uninstallBlocked = false,
+                userControlDisabled = false,
+                suspendedPackages = emptyList(),
+                hiddenPackages = emptyList(),
+                lockTaskPackages = emptyList(),
+                privateDns = "",
+                vpn = "",
+                frpAccounts = 0,
+                readState = DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE,
+                readErrors = listOf("status_loading"),
+            )
+    }
 }
 
 object DeviceOwnerStatusRefresh {
@@ -44,10 +77,13 @@ object DeviceOwnerStatusRefresh {
 
 object DeviceOwnerStatusReader {
     fun read(context: Context): DeviceOwnerStatus {
-        if (!DeviceOwnerGuard.isOwner(context)) return unmanagedStatus()
         val manager =
             context.getSystemService(DevicePolicyManager::class.java)
                 ?: return unavailableStatus()
+        val isOwner =
+            runCatching { manager.isDeviceOwnerApp(context.packageName) }
+                .getOrElse { return unavailableStatus() }
+        if (!isOwner) return unmanagedStatus()
         return managedStatus(context, manager)
     }
 
@@ -79,16 +115,43 @@ object DeviceOwnerStatusReader {
             privateDns = "",
             vpn = "",
             frpAccounts = 0,
+            readState = DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE,
+            readErrors = listOf("device_policy_service"),
         )
 
-    private fun managedStatus(
+    private data class PackageState(
+        val suspended: List<String>,
+        val hidden: List<String>,
+        val userControlDisabled: Boolean,
+    )
+
+    private data class NetworkState(
+        val privateDns: String,
+        val vpn: String,
+        val frpAccounts: Int,
+    )
+
+    private data class PolicyState(
+        val restrictions: List<String>,
+        val uninstallBlocked: Boolean,
+        val lockTaskPackages: List<String>,
+        val hardeningProfile: ManagedDevicePolicy.HardeningProfile?,
+        val affiliationIds: Set<String>,
+        val updateStatus: UpdateStatusState,
+    )
+
+    private fun readPackageState(
         context: Context,
         manager: DevicePolicyManager,
-    ): DeviceOwnerStatus {
-        val admin = PhoneDiaryAdmin.component(context)
+        admin: android.content.ComponentName,
+        readErrors: MutableList<String>,
+    ): PackageState {
         val packageManager = context.packageManager
         val flags = PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS
-        val packages = runCatching { packageManager.getInstalledApplications(flags) }.getOrDefault(emptyList())
+        val packages =
+            runCatching { packageManager.getInstalledApplications(flags) }
+                .onFailure { readErrors += "package_inventory" }
+                .getOrDefault(emptyList())
         val suspended =
             packages.mapNotNull { info ->
                 if (info.packageName == BuildConfig.APPLICATION_ID) {
@@ -96,7 +159,7 @@ object DeviceOwnerStatusReader {
                 } else {
                     runCatching {
                         if (packageManager.isPackageSuspended(info.packageName)) info.packageName else null
-                    }.getOrNull()
+                    }.onFailure { readErrors += "suspended:${info.packageName}" }.getOrNull()
                 }
             }
         val hidden =
@@ -106,7 +169,7 @@ object DeviceOwnerStatusReader {
                 } else {
                     runCatching {
                         if (manager.isApplicationHidden(admin, info.packageName)) info.packageName else null
-                    }.getOrNull()
+                    }.onFailure { readErrors += "hidden:${info.packageName}" }.getOrNull()
                 }
             }
         val userControlDisabled =
@@ -115,36 +178,42 @@ object DeviceOwnerStatusReader {
                     manager
                         .getUserControlDisabledPackages(admin)
                         .contains(BuildConfig.APPLICATION_ID)
-                }.getOrDefault(false)
+                }.onFailure { readErrors += "user_control" }.getOrDefault(false)
             } else {
                 false
             }
-        val privateDnsMode = Settings.Global.getString(context.contentResolver, "private_dns_mode").orEmpty()
-        val privateDnsHost = Settings.Global.getString(context.contentResolver, "private_dns_specifier").orEmpty()
-        val vpnPackage = runCatching { manager.getAlwaysOnVpnPackage(admin) }.getOrNull().orEmpty()
-        val vpnLockdown = runCatching { manager.isAlwaysOnVpnLockdownEnabled(admin) }.getOrDefault(false)
-        val frpAccounts = readFrpAccountCount(manager, admin)
-        val affiliationIds = runCatching { manager.getAffiliationIds(admin) }.getOrDefault(emptySet())
-        val hardeningProfile =
-            runCatching {
-                PolicyStore(context).load()?.let { ManagedDevicePolicy.fromBody(it.body).hardeningProfile }
-            }.getOrNull()
-        val updateStatus = runCatching { UpdateStatusStore(context).state() }.getOrDefault(UpdateStatusState())
-        return DeviceOwnerStatus(
-            isOwner = true,
-            phase1Verified = DeviceOwnerFeatureGate.isPhase1Verified(context),
-            restrictions = manager.getUserRestrictions(admin).keySet().sorted(),
-            uninstallBlocked =
-                runCatching {
-                    manager.isUninstallBlocked(admin, BuildConfig.APPLICATION_ID)
-                }.getOrDefault(false),
-            userControlDisabled = userControlDisabled,
-            suspendedPackages = suspended.sorted(),
-            hiddenPackages = hidden.sorted(),
-            lockTaskPackages =
-                runCatching {
-                    manager.getLockTaskPackages(admin).toList().sorted()
-                }.getOrDefault(emptyList()),
+        return PackageState(suspended.sorted(), hidden.sorted(), userControlDisabled)
+    }
+
+    private fun readNetworkState(
+        context: Context,
+        manager: DevicePolicyManager,
+        admin: android.content.ComponentName,
+        readErrors: MutableList<String>,
+    ): NetworkState {
+        val privateDnsMode =
+            runCatching { Settings.Global.getString(context.contentResolver, "private_dns_mode").orEmpty() }
+                .onFailure { readErrors += "private_dns" }
+                .getOrDefault("")
+        val privateDnsHost =
+            runCatching { Settings.Global.getString(context.contentResolver, "private_dns_specifier").orEmpty() }
+                .onFailure { readErrors += "private_dns" }
+                .getOrDefault("")
+        val vpnPackage =
+            runCatching { manager.getAlwaysOnVpnPackage(admin).orEmpty() }
+                .onFailure { readErrors += "vpn" }
+                .getOrDefault("")
+        val vpnLockdown =
+            runCatching { manager.isAlwaysOnVpnLockdownEnabled(admin) }
+                .onFailure { readErrors += "vpn" }
+                .getOrDefault(false)
+        val frpAccounts =
+            readFrpAccountCount(manager, admin)
+                ?: run {
+                    readErrors += "frp"
+                    0
+                }
+        return NetworkState(
             privateDns =
                 when {
                     privateDnsHost.isNotBlank() -> "locked to $privateDnsHost"
@@ -153,25 +222,97 @@ object DeviceOwnerStatusReader {
                 },
             vpn = if (vpnPackage.isBlank()) "" else "$vpnPackage (lockdown=$vpnLockdown)",
             frpAccounts = frpAccounts,
-            hardeningProfile = hardeningProfile,
-            affiliationIds = affiliationIds,
+        )
+    }
+
+    private fun readPolicyState(
+        context: Context,
+        manager: DevicePolicyManager,
+        admin: android.content.ComponentName,
+        readErrors: MutableList<String>,
+    ): PolicyState {
+        val affiliationIds =
+            runCatching { manager.getAffiliationIds(admin) }
+                .onFailure { readErrors += "affiliation" }
+                .getOrDefault(emptySet())
+        val hardeningProfile =
+            runCatching {
+                PolicyStore(context).load()?.let { ManagedDevicePolicy.fromBody(it.body).hardeningProfile }
+            }.onFailure { readErrors += "policy" }.getOrNull()
+        val updateStatus =
+            runCatching { UpdateStatusStore(context).state() }
+                .onFailure { readErrors += "update_status" }
+                .getOrDefault(UpdateStatusState())
+        val restrictions =
+            runCatching { manager.getUserRestrictions(admin).keySet().sorted() }
+                .onFailure { readErrors += "restrictions" }
+                .getOrDefault(emptyList())
+        val uninstallBlocked =
+            runCatching { manager.isUninstallBlocked(admin, BuildConfig.APPLICATION_ID) }
+                .onFailure { readErrors += "uninstall_block" }
+                .getOrDefault(false)
+        val lockTaskPackages =
+            runCatching { manager.getLockTaskPackages(admin).toList().sorted() }
+                .onFailure { readErrors += "lock_task" }
+                .getOrDefault(emptyList())
+        return PolicyState(
+            restrictions,
+            uninstallBlocked,
+            lockTaskPackages,
+            hardeningProfile,
+            affiliationIds,
+            updateStatus,
+        )
+    }
+
+    private fun managedStatus(
+        context: Context,
+        manager: DevicePolicyManager,
+    ): DeviceOwnerStatus {
+        val readErrors = mutableListOf<String>()
+        val admin = PhoneDiaryAdmin.component(context)
+        val packageState = readPackageState(context, manager, admin, readErrors)
+        val networkState = readNetworkState(context, manager, admin, readErrors)
+        val policyState = readPolicyState(context, manager, admin, readErrors)
+        val distinctErrors = readErrors.distinct()
+        return DeviceOwnerStatus(
+            isOwner = true,
+            phase1Verified = DeviceOwnerFeatureGate.isPhase1Verified(context),
+            restrictions = policyState.restrictions,
+            uninstallBlocked = policyState.uninstallBlocked,
+            userControlDisabled = packageState.userControlDisabled,
+            suspendedPackages = packageState.suspended,
+            hiddenPackages = packageState.hidden,
+            lockTaskPackages = policyState.lockTaskPackages,
+            privateDns = networkState.privateDns,
+            vpn = networkState.vpn,
+            frpAccounts = networkState.frpAccounts,
+            hardeningProfile = policyState.hardeningProfile,
+            affiliationIds = policyState.affiliationIds,
             expectedAffiliationId = DeviceOwnerDecision.AFFILIATION_ID,
-            updateStatus = updateStatus,
+            updateStatus = policyState.updateStatus,
             phase1Evidence = DeviceOwnerFeatureGate.hasPhase1Evidence(context),
+            readState =
+                if (distinctErrors.isEmpty()) {
+                    DeviceOwnerStatusReadState.CONFIRMED_OWNER
+                } else {
+                    DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL
+                },
+            readErrors = distinctErrors,
         )
     }
 
     private fun readFrpAccountCount(
         manager: DevicePolicyManager,
         admin: android.content.ComponentName,
-    ): Int =
+    ): Int? =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             runCatching {
                 manager
                     .getFactoryResetProtectionPolicy(admin)
                     ?.factoryResetProtectionAccounts
                     ?.size ?: 0
-            }.getOrDefault(0)
+            }.getOrNull()
         } else {
             0
         }

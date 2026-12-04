@@ -19,89 +19,71 @@ import com.jeffers.phonediary.guard.UsageLedger
 
 /** Best-effort restoration of system packages stripped by QR provisioning. */
 object SystemAppController {
-    private val baselineUtilityIntents =
-        listOf(
-            Intent(Intent.ACTION_DIAL),
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING),
-            Intent("android.media.action.STILL_IMAGE_CAMERA"),
-            Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CONTACTS),
-            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR),
-        )
-
     fun restoreStrippedSystemApps(context: Context): Int = DeviceOwnerSystemAppRestorer.restoreSystemApps(context)
 
-    /** Re-enables baseline utility apps when QR provisioning stripped system packages. */
-    fun restoreBaselineUtilityApps(context: Context): Int {
-        if (!DeviceOwnerGuard.isOwner(context)) return 0
-        val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return 0
-        val admin = PhoneDiaryAdmin.component(context)
-        var enabled = 0
-        baselineUtilityIntents.forEach { intent ->
-            runCatching {
-                enabled += manager.enableSystemApp(admin, intent)
-            }
-        }
-        if (enabled > 0) {
-            CaptureLog.forContext(context).record(
-                "DO_SYSTEM_APPS_RESTORED",
-                "$enabled baseline utility app(s) enabled",
-            )
-        }
-        return enabled
-    }
+    fun restoreStrippedSystemAppsResult(context: Context): DeviceOwnerSystemAppRestorer.Result =
+        DeviceOwnerSystemAppRestorer.restoreSystemAppsResult(context)
 
     /** Re-enables explicitly configured system packages and verifies their effective state. */
     fun enableConfiguredSystemApps(
         context: Context,
         packages: Set<String>,
-    ): Int {
-        if (!DeviceOwnerGuard.isOwner(context)) return 0
-        val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return 0
+    ): Boolean {
+        if (!DeviceOwnerGuard.isOwner(context)) return false
+        val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
         val admin = PhoneDiaryAdmin.component(context)
         val targets = SystemAppPolicy.enableTargets(packages, BuildConfig.APPLICATION_ID)
-        val enabled =
-            targets.count { packageName ->
+        val failed =
+            targets.any { packageName ->
                 runCatching {
                     manager.enableSystemApp(admin, packageName)
                     context.packageManager
                         .getApplicationInfo(packageName, PackageManager.MATCH_DISABLED_COMPONENTS)
                         .enabled
-                }.getOrDefault(false)
+                }.getOrDefault(false).not()
             }
-        if (enabled > 0) {
+        if (!failed && targets.isNotEmpty()) {
             CaptureLog.forContext(context).record(
                 "DO_CONFIGURED_SYSTEM_APPS_ENABLED",
-                "$enabled configured system app(s) enabled",
+                "${targets.size} configured system app(s) enabled",
             )
         }
-        return enabled
+        return !failed
     }
 
     fun applyHiddenPackages(
         context: Context,
         packages: Set<String>,
-    ): Int {
-        if (!DeviceOwnerGuard.isOwner(context)) return 0
-        val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return 0
+    ): Boolean {
+        if (!DeviceOwnerGuard.isOwner(context)) return false
+        val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
         val admin = PhoneDiaryAdmin.component(context)
         val targets = packages.filter { it != BuildConfig.APPLICATION_ID }.toSet()
         val before = DeviceOwnerStateLedger.read(context).packageBaselines.associateBy { it.packageName }
-        DeviceOwnerStateLedger.capturePackageBaselines(context, manager, admin, targets)
-        var changed = 0
+        if (!DeviceOwnerStateLedger.capturePackageBaselines(context, manager, admin, targets)) return false
+        var failed = false
         before.values
             .filter { it.packageName != BuildConfig.APPLICATION_ID && it.packageName !in targets }
             .forEach { baseline ->
-                runCatching {
-                    if (manager.setApplicationHidden(admin, baseline.packageName, baseline.hidden)) changed++
-                }
+                runCatching { manager.setApplicationHidden(admin, baseline.packageName, baseline.hidden) }
+                    .onFailure { failed = true }
             }
         targets.forEach { packageName ->
-            runCatching {
-                if (manager.setApplicationHidden(admin, packageName, true)) changed++
-            }
+            runCatching { manager.setApplicationHidden(admin, packageName, true) }
+                .onFailure { failed = true }
         }
-        return changed
+        val readBack =
+            before.values
+                .filter { it.packageName != BuildConfig.APPLICATION_ID && it.packageName !in targets }
+                .all { baseline ->
+                    runCatching {
+                        manager.isApplicationHidden(admin, baseline.packageName) == baseline.hidden
+                    }.getOrDefault(false)
+                } &&
+                targets.all { packageName ->
+                    runCatching { manager.isApplicationHidden(admin, packageName) }.getOrDefault(false)
+                }
+        return !failed && readBack
     }
 
     fun clearPackageVisibility(context: Context) {
@@ -419,8 +401,8 @@ object DeviceOwnerFocusController {
         return true
     }
 
-    fun clear(context: Context) {
-        if (!DeviceOwnerGuard.isOwner(context)) return
-        DeviceOwnerStateRestorer.restoreLockTaskPackages(context)
+    fun clear(context: Context): Boolean {
+        if (!DeviceOwnerGuard.isOwner(context)) return false
+        return DeviceOwnerStateRestorer.restoreLockTaskPackages(context)
     }
 }

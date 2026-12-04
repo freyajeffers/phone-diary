@@ -17,19 +17,33 @@ object DeviceOwnerNetworkStateRestorer {
     fun restorePrivateDns(context: Context): List<String> {
         if (!DeviceOwnerGuard.isOwner(context)) return listOf("not_device_owner")
         val state = DeviceOwnerStateLedger.read(context)
-        if (!state.privateDnsCaptured) return emptyList()
-        return if (PrivateDnsManager.clearForOffboarding(context)) {
+        val baseline = state.privateDnsBaseline
+        if (!state.privateDnsCaptured || baseline == null) return listOf("private_dns_baseline_unavailable")
+        return if (
+            PrivateDnsManager.restoreBaseline(
+                context,
+                baseline.mode,
+                baseline.host,
+            )
+        ) {
+            PrivateDnsManager.clearLocalState(context)
             emptyList()
         } else {
-            listOf("clear_private_dns")
+            listOf("restore_private_dns")
         }
     }
 
     fun restoreVpn(context: Context): List<String> {
         if (!DeviceOwnerGuard.isOwner(context)) return listOf("not_device_owner")
         val state = DeviceOwnerStateLedger.read(context)
-        if (!state.vpnCaptured) return emptyList()
-        val plan = NetworkTeardownPolicy.neutral()
+        val baseline = state.vpnBaseline
+        if (!state.vpnCaptured || baseline == null) return listOf("vpn_baseline_unavailable")
+        val plan =
+            NetworkTeardownPolicy.fromBaselines(
+                privateDns = state.privateDnsBaseline ?: return listOf("private_dns_baseline_unavailable"),
+                vpn = baseline,
+                frp = state.frpBaseline ?: return listOf("frp_baseline_unavailable"),
+            )
         val manager =
             context.getSystemService(DevicePolicyManager::class.java)
                 ?: return listOf("device_policy_unavailable")
@@ -41,33 +55,42 @@ object DeviceOwnerNetworkStateRestorer {
                 plan.vpnLockdown,
                 plan.vpnAllowlist,
             )
-            check(manager.getAlwaysOnVpnPackage(admin) == plan.vpnPackage) { "package_readback_mismatch" }
-            check(manager.isAlwaysOnVpnLockdownEnabled(admin) == plan.vpnLockdown) {
+            check(manager.getAlwaysOnVpnPackage(admin) == baseline.packageName) {
+                "package_readback_mismatch"
+            }
+            check(manager.isAlwaysOnVpnLockdownEnabled(admin) == baseline.lockdown) {
                 "lockdown_readback_mismatch"
             }
-            check(manager.getAlwaysOnVpnLockdownWhitelist(admin).orEmpty().isEmpty()) {
+            check(manager.getAlwaysOnVpnLockdownWhitelist(admin).orEmpty() == baseline.lockdownAllowlist) {
                 "allowlist_readback_mismatch"
             }
-        }.fold({ emptyList() }, { listOf("clear_vpn") })
+        }.fold({ emptyList() }, { listOf("restore_vpn") })
     }
 
     fun restoreFrp(context: Context): List<String> {
         if (!DeviceOwnerGuard.isOwner(context)) return listOf("not_device_owner")
         val state = DeviceOwnerStateLedger.read(context)
-        if (!state.frpCaptured) return emptyList()
-        val plan = NetworkTeardownPolicy.neutral()
+        val baseline = state.frpBaseline
+        if (!state.frpCaptured || baseline == null) return listOf("frp_baseline_unavailable")
         val manager =
             context.getSystemService(DevicePolicyManager::class.java)
                 ?: return listOf("device_policy_unavailable")
         val admin = PhoneDiaryAdmin.component(context)
         return runCatching {
-            manager.setFactoryResetProtectionPolicy(admin, null)
-            val cleared = manager.getFactoryResetProtectionPolicy(admin)
-            check(
-                cleared == null ||
-                    (!cleared.isFactoryResetProtectionEnabled && cleared.factoryResetProtectionAccounts.isEmpty()),
-            ) { "factory_reset_protection_readback_mismatch" }
-            check(!plan.frpEnabled && plan.frpAccounts.isEmpty())
-        }.fold({ emptyList() }, { listOf("clear_frp") })
+            val policy =
+                android.app.admin.FactoryResetProtectionPolicy
+                    .Builder()
+                    .setFactoryResetProtectionAccounts(baseline.accountIds)
+                    .setFactoryResetProtectionEnabled(baseline.enabled)
+                    .build()
+            manager.setFactoryResetProtectionPolicy(admin, policy)
+            val restored = checkNotNull(manager.getFactoryResetProtectionPolicy(admin))
+            check(restored.isFactoryResetProtectionEnabled == baseline.enabled) {
+                "factory_reset_protection_enabled_readback_mismatch"
+            }
+            check(restored.factoryResetProtectionAccounts == baseline.accountIds) {
+                "factory_reset_protection_accounts_readback_mismatch"
+            }
+        }.fold({ emptyList() }, { listOf("restore_frp") })
     }
 }

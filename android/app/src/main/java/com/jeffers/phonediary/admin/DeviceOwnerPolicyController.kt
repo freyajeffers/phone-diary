@@ -43,6 +43,8 @@ object DeviceOwnerPolicyController {
         ) : Outcome
     }
 
+    internal fun allRequiredMutationsApplied(results: List<Boolean>): Boolean = results.all { it }
+
     fun apply(
         context: Context,
         policy: ManagedDevicePolicy,
@@ -86,25 +88,45 @@ object DeviceOwnerPolicyController {
                 vpnEnabled = policy.vpnPackage != null,
                 tetheringLocked = policy.lockTethering,
             )
-        applyRestrictions(manager, admin, restrictions, baselineRestrictions)
+        check(applyRestrictions(manager, admin, restrictions, baselineRestrictions)) { "restriction_readback_failed" }
+        val ownerMutationChecks = mutableListOf<Boolean>()
         manager.setAffiliationIds(admin, setOf(DeviceOwnerDecision.AFFILIATION_ID))
+        ownerMutationChecks += manager.getAffiliationIds(admin).contains(DeviceOwnerDecision.AFFILIATION_ID)
         manager.setUninstallBlocked(admin, BuildConfig.APPLICATION_ID, true)
+        ownerMutationChecks += manager.isUninstallBlocked(admin, BuildConfig.APPLICATION_ID)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            manager.setUserControlDisabledPackages(
-                admin,
-                DeviceOwnerDecision.userControlDisabledPackages(BuildConfig.APPLICATION_ID).toList(),
-            )
+            val expectedUserControl =
+                DeviceOwnerDecision.userControlDisabledPackages(BuildConfig.APPLICATION_ID).toSet()
+            manager.setUserControlDisabledPackages(admin, expectedUserControl.toList())
+            ownerMutationChecks +=
+                manager
+                    .getUserControlDisabledPackages(admin)
+                    .toSet()
+                    .containsAll(expectedUserControl)
         }
         manager.setAutoTimeEnabled(admin, true)
+        ownerMutationChecks += manager.getAutoTimeEnabled(admin)
         manager.setAutoTimeZoneEnabled(admin, true)
-        applyPermissionGrants(manager, admin, context, requiredCategories)
-        if (policy.restoreSystemApps) SystemAppController.restoreStrippedSystemApps(context)
-        SystemAppController.enableConfiguredSystemApps(context, policy.allowedSystemApps)
-        SystemAppController.applyHiddenPackages(context, policy.hiddenSystemApps)
+        ownerMutationChecks += manager.getAutoTimeZoneEnabled(admin)
+        check(allRequiredMutationsApplied(ownerMutationChecks)) { "device_owner_mutation_readback_failed" }
+        check(applyPermissionGrants(manager, admin, context, requiredCategories)) { "permission_grant_failed" }
+        if (policy.restoreSystemApps) {
+            check(SystemAppController.restoreStrippedSystemAppsResult(context).errors.isEmpty()) {
+                "system_app_restore_failed"
+            }
+        }
+        check(SystemAppController.enableConfiguredSystemApps(context, policy.allowedSystemApps)) {
+            "configured_system_app_failed"
+        }
+        check(SystemAppController.applyHiddenPackages(context, policy.hiddenSystemApps)) {
+            "hidden_system_app_failed"
+        }
         if (policy.focusLockTask) {
-            DeviceOwnerFocusController.apply(context, policy.focusPackages, emergencyPackages(context))
+            check(DeviceOwnerFocusController.apply(context, policy.focusPackages, emergencyPackages(context))) {
+                "focus_lock_task_failed"
+            }
         } else {
-            DeviceOwnerFocusController.clear(context)
+            check(DeviceOwnerFocusController.clear(context)) { "focus_lock_task_clear_failed" }
         }
         applyNetworkPolicy(context, policy)
         DeviceOwnerScheduleCoordinator.schedule(context, policy)
@@ -121,15 +143,21 @@ object DeviceOwnerPolicyController {
         admin: android.content.ComponentName,
         policy: ManagedDevicePolicy,
     ) {
-        DeviceOwnerStateLedger.capturePolicyBaseline(context, manager, admin, managedRestrictions)
-        DeviceOwnerStateLedger.captureNetworkBaselines(context, manager, admin)
-        DeviceOwnerStateLedger.captureSystemAppBaselines(context)
-        DeviceOwnerStateLedger.capturePackageBaselines(
-            context,
-            manager,
-            admin,
-            policy.hiddenSystemApps + policy.allowedSystemApps + BuildConfig.APPLICATION_ID,
-        )
+        check(
+            DeviceOwnerStateLedger.capturePolicyBaseline(context, manager, admin, managedRestrictions) &&
+                DeviceOwnerStateLedger.captureNetworkBaselines(context, manager, admin) &&
+                DeviceOwnerStateLedger.captureSystemAppBaselines(context) &&
+                DeviceOwnerStateLedger.capturePackageBaselines(
+                    context,
+                    manager,
+                    admin,
+                    policy.hiddenSystemApps + policy.allowedSystemApps + BuildConfig.APPLICATION_ID,
+                ) &&
+                DeviceOwnerStateLedger.baselinesReady(
+                    DeviceOwnerStateLedger.read(context),
+                    requireUserControl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                ),
+        ) { "device_owner_baseline_unavailable" }
     }
 
     private fun applyRestrictions(
@@ -137,7 +165,7 @@ object DeviceOwnerPolicyController {
         admin: android.content.ComponentName,
         restrictions: Set<String>,
         baseline: Set<String>,
-    ) {
+    ): Boolean {
         managedRestrictions.forEach { restriction ->
             if (restriction in restrictions) {
                 manager.addUserRestriction(admin, restriction)
@@ -145,6 +173,10 @@ object DeviceOwnerPolicyController {
                 manager.clearUserRestriction(admin, restriction)
             }
         }
+        return runCatching {
+            val actual = manager.getUserRestrictions(admin).keySet()
+            restrictions.all { it in actual } && baseline.intersect(managedRestrictions).all { it in actual }
+        }.getOrDefault(false)
     }
 
     private fun applyNetworkPolicy(
@@ -152,11 +184,11 @@ object DeviceOwnerPolicyController {
         policy: ManagedDevicePolicy,
     ) {
         if (policy.privateDnsHost != null) {
-            val baseline = DeviceOwnerStateQueries.baselinePrivateDns(context)
-            check(baseline != null) { "private_dns_baseline_unavailable" }
             check(PrivateDnsManager.apply(context, policy.privateDnsHost)) { "private_dns_apply_failed" }
         } else {
-            check(PrivateDnsManager.apply(context, null)) { "private_dns_clear_failed" }
+            check(DeviceOwnerNetworkStateRestorer.restorePrivateDns(context).isEmpty()) {
+                "private_dns_baseline_restore_failed"
+            }
         }
         if (policy.vpnPackage != null) {
             check(
@@ -168,12 +200,16 @@ object DeviceOwnerPolicyController {
                 ),
             ) { "vpn_apply_failed" }
         } else {
-            check(AlwaysOnVpnCoordinator.apply(context, null, false, emptySet())) { "vpn_clear_failed" }
+            check(DeviceOwnerNetworkStateRestorer.restoreVpn(context).isEmpty()) {
+                "vpn_baseline_restore_failed"
+            }
         }
         if (policy.frpAccountIds.isNotEmpty()) {
             check(FrpPolicyManager.apply(context, policy.frpAccountIds)) { "frp_apply_failed" }
         } else {
-            check(FrpPolicyManager.apply(context, emptyList())) { "frp_clear_failed" }
+            check(DeviceOwnerNetworkStateRestorer.restoreFrp(context).isEmpty()) {
+                "frp_baseline_restore_failed"
+            }
         }
     }
 
@@ -182,7 +218,7 @@ object DeviceOwnerPolicyController {
         admin: android.content.ComponentName,
         context: Context,
         requiredCategories: Set<String>,
-    ) {
+    ): Boolean {
         val permissions =
             buildList {
                 if ("notifications" in requiredCategories || "notification_text" in requiredCategories) {
@@ -195,6 +231,7 @@ object DeviceOwnerPolicyController {
                     if ("location_precise" in requiredCategories) add(Manifest.permission.ACCESS_FINE_LOCATION)
                 }
             }
+        var allGranted = true
         permissions.forEach { permission ->
             val result =
                 runCatching {
@@ -205,11 +242,13 @@ object DeviceOwnerPolicyController {
                         DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED,
                     )
                 }.getOrDefault(false)
+            allGranted = allGranted && result
             CaptureLog.forContext(context).record(
                 "DO_PERMISSION_GRANT_RESULT",
                 "$permission: ${if (result) "granted" else "not granted; explicit setup may be required"}",
             )
         }
+        return allGranted
     }
 
     private fun emergencyPackages(context: Context): Set<String> =

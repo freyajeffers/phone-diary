@@ -1,7 +1,7 @@
 -- Device Owner expansion policy contract: additive validation for Phases 1-4.
 begin;
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(18);
+select extensions.plan(19);
 
 insert into auth.users (id, email) values
   ('91919191-9191-9191-9191-919191919191', 'device-owner-parent@example.test'),
@@ -123,5 +123,11 @@ select extensions.is(
     '94949494-9494-9494-9494-949494949494',
     '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"auto_update":{"enabled":false,"repo_url":"https://fdroid.freyajeffers.rocks/repo/","curated_pkgs":["com.example.study"]},"enforcement_mode":"hybrid","system_apps":{"allow":["com.example.sync"],"hide":["com.example.bloat"]},"focus_lock_task":{"enabled":true,"allow_packages":["com.example.study"]},"always_on_vpn":{"package":"com.example.vpn","lockdown":true,"exempt":["com.example.sync"]}}}'::jsonb
   )) ->> 'valid', 'true', 'roadmap aliases and hybrid enforcement validate');
+
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"system_apps":{"allow":["bad"]}}}'::jsonb
+  )) ->> 'valid', 'false', 'invalid allowed system package names are rejected');
 
 rollback;

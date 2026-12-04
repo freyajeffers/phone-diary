@@ -14,7 +14,10 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.jeffers.phonediary.admin.DeviceOwnerFrpBaseline
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
+import com.jeffers.phonediary.admin.DeviceOwnerPrivateDnsBaseline
+import com.jeffers.phonediary.admin.DeviceOwnerVpnBaseline
 import com.jeffers.phonediary.admin.PhoneDiaryAdmin
 import com.jeffers.phonediary.data.CaptureLog
 import kotlinx.coroutines.Dispatchers
@@ -33,6 +36,7 @@ private var privateDnsCallback: ConnectivityManager.NetworkCallback? = null
 
 data class NetworkTeardownState(
     val privateDnsMode: Int,
+    val privateDnsHost: String?,
     val vpnPackage: String?,
     val vpnLockdown: Boolean,
     val vpnAllowlist: Set<String>,
@@ -44,11 +48,27 @@ object NetworkTeardownPolicy {
     fun neutral(): NetworkTeardownState =
         NetworkTeardownState(
             privateDnsMode = DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC,
+            privateDnsHost = null,
             vpnPackage = null,
             vpnLockdown = false,
             vpnAllowlist = emptySet(),
             frpEnabled = false,
             frpAccounts = emptyList(),
+        )
+
+    fun fromBaselines(
+        privateDns: DeviceOwnerPrivateDnsBaseline,
+        vpn: DeviceOwnerVpnBaseline,
+        frp: DeviceOwnerFrpBaseline,
+    ): NetworkTeardownState =
+        NetworkTeardownState(
+            privateDnsMode = privateDns.mode,
+            privateDnsHost = privateDns.host,
+            vpnPackage = vpn.packageName,
+            vpnLockdown = vpn.lockdown,
+            vpnAllowlist = vpn.lockdownAllowlist,
+            frpEnabled = frp.enabled,
+            frpAccounts = frp.accountIds,
         )
 }
 
@@ -91,6 +111,19 @@ object PrivateDnsManager {
         context: Context,
         host: String?,
     ): Boolean = runBlocking(Dispatchers.IO) { applyPrivateDnsOnIo(context, host, preserveFallbackHost = false) }
+
+    /** Restores a captured public DPM mode; unsupported modes remain a blocking error. */
+    fun restoreBaseline(
+        context: Context,
+        mode: Int,
+        host: String?,
+    ): Boolean =
+        when (mode) {
+            DevicePolicyManager.PRIVATE_DNS_MODE_OPPORTUNISTIC -> apply(context, null)
+            DevicePolicyManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME ->
+                host?.takeIf(::isValidHostname)?.let { apply(context, it) } == true
+            else -> false
+        }
 
     /** Clears Device Owner DNS state to opportunistic mode and removes retry state. */
     fun clearForOffboarding(context: Context): Boolean =

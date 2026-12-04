@@ -8,7 +8,8 @@ object DeviceOwnerGateEvidence {
         isOwner: Boolean,
         ownerObservedAfterReplacement: Boolean,
         versionCode: Int,
-    ): Boolean = isOwner && ownerObservedAfterReplacement && versionCode > 0
+        offboardingPinConfigured: Boolean,
+    ): Boolean = isOwner && ownerObservedAfterReplacement && versionCode > 0 && offboardingPinConfigured
 }
 
 /**
@@ -33,6 +34,7 @@ object DeviceOwnerFeatureGate {
             isOwner = DeviceOwnerGuard.isOwner(context),
             ownerObservedAfterReplacement = preferences.getBoolean(OWNER_UPDATE_OBSERVED, false),
             versionCode = preferences.getInt(OWNER_UPDATE_VERSION, 0),
+            offboardingPinConfigured = DeviceOwnerUnenroller.hasConfiguredPin(context),
         )
     }
 
@@ -59,8 +61,9 @@ object DeviceOwnerFeatureGate {
                 isOwner = true,
                 ownerObservedAfterReplacement = preferences.getBoolean(OWNER_UPDATE_OBSERVED, false),
                 versionCode = preferences.getInt(OWNER_UPDATE_VERSION, 0),
+                offboardingPinConfigured = DeviceOwnerUnenroller.hasConfiguredPin(context),
             ),
-        ) { "a successful managed package replacement must be observed before opening the gate" }
+        ) { "managed replacement and offboarding PIN evidence are required before opening the local gate" }
         preferences.edit().putBoolean(PHASE1_VERIFIED, true).apply()
     }
 

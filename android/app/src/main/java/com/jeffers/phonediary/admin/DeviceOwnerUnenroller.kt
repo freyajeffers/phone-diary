@@ -3,10 +3,10 @@ package com.jeffers.phonediary.admin
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PolicyStore
-import com.jeffers.phonediary.network.PrivateDnsManager
 import com.jeffers.phonediary.security.PolicyEnvelopeCheck
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -41,13 +41,14 @@ object DeviceOwnerUnenroller {
 
     fun teardownPlan(): List<UnenrollStep> =
         listOf(
-            UnenrollStep.CLEAR_RESTRICTIONS,
+            UnenrollStep.RESTORE_RESTRICTIONS,
             UnenrollStep.RESTORE_SYSTEM_APPS,
-            UnenrollStep.CLEAR_PACKAGES,
-            UnenrollStep.CLEAR_LOCK_TASK,
-            UnenrollStep.CLEAR_PRIVATE_DNS,
-            UnenrollStep.CLEAR_VPN,
-            UnenrollStep.CLEAR_FRP,
+            UnenrollStep.RESTORE_PACKAGES,
+            UnenrollStep.RESTORE_POLICY_SETTINGS,
+            UnenrollStep.RESTORE_LOCK_TASK,
+            UnenrollStep.RESTORE_PRIVATE_DNS,
+            UnenrollStep.RESTORE_VPN,
+            UnenrollStep.RESTORE_FRP,
             UnenrollStep.CLEAR_DEVICE_OWNER,
         )
 
@@ -227,32 +228,38 @@ object DeviceOwnerUnenroller {
         val manager =
             context.getSystemService(DevicePolicyManager::class.java)
                 ?: return UnenrollReport(true, false, 0, listOf("device_policy_unavailable"))
-        val admin = PhoneDiaryAdmin.component(context)
+        val state = DeviceOwnerStateLedger.read(context)
+        if (
+            !DeviceOwnerStateLedger.baselinesReady(
+                state,
+                requireUserControl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+            )
+        ) {
+            return UnenrollReport(true, false, 0, listOf("device_owner_baseline_unavailable"))
+        }
         val errors = mutableListOf<String>()
         var restored = 0
 
-        runStep(errors, "clear_active_restrictions") {
-            errors += DeviceOwnerStateCleaner.clearAllRestrictions(context)
+        runStep(errors, "restore_restrictions") {
+            errors += DeviceOwnerStateRestorer.restoreRestrictions(context)
         }
         runStep(errors, "restore_system_apps") {
             val result = DeviceOwnerSystemAppRestorer.restoreSystemAppsResult(context)
             restored = result.restored
             errors += result.errors
         }
-        runStep(errors, "clear_packages") {
-            errors += DeviceOwnerStateCleaner.clearAllPackageControls(context)
+        runStep(errors, "restore_packages") {
+            errors += DeviceOwnerStateRestorer.restorePackages(context)
         }
         runStep(errors, "restore_policy_settings") {
             errors += DeviceOwnerStateRestorer.restorePolicySettings(context)
         }
-        runStep(errors, "clear_lock_task") {
+        runStep(errors, "restore_lock_task") {
             DeviceOwnerScheduleCoordinator.cancel(context)
             check(DeviceOwnerStateRestorer.restoreLockTaskPackages(context)) { "restore_lock_task_failed" }
         }
         runStep(errors, "restore_private_dns") {
-            val restoreErrors = DeviceOwnerNetworkStateRestorer.restorePrivateDns(context)
-            errors += restoreErrors
-            if (restoreErrors.isEmpty()) PrivateDnsManager.clearLocalState(context)
+            errors += DeviceOwnerNetworkStateRestorer.restorePrivateDns(context)
         }
         runStep(errors, "restore_vpn") {
             errors += DeviceOwnerNetworkStateRestorer.restoreVpn(context)
@@ -264,7 +271,7 @@ object DeviceOwnerUnenroller {
         if (errors.isNotEmpty()) {
             CaptureLog.forContext(context).record(
                 "DO_UNENROLL_BLOCKED",
-                "Device Owner retained because owned state could not be cleared",
+                "Device Owner retained because owned state could not be restored",
             )
             return UnenrollReport(true, false, restored, errors)
         }
@@ -286,7 +293,7 @@ object DeviceOwnerUnenroller {
                 .apply()
             CaptureLog.forContext(context).record(
                 "DO_UNENROLLED",
-                "Device Owner cleared after restrictions, packages, DNS, VPN, and FRP were cleared",
+                "Device Owner cleared after captured state was restored",
             )
         }
         return UnenrollReport(true, ownerCleared, restored, errors)

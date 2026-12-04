@@ -45,9 +45,17 @@ object FdroidUpdateIndex {
                     ?.jsonObject
                     ?: return@runCatching null
 
-            versions.values
-                .mapNotNull { value -> parseRelease(value.jsonObject, currentVersionCode, currentVersionName) }
-                .maxByOrNull(FdroidRelease::versionCode)
+            val trustedReleases =
+                versions.values
+                    .mapNotNull { value -> parseRelease(value.jsonObject, currentVersionCode, currentVersionName) }
+                    .filter { release ->
+                        FdroidIndexVerifier.verifyIndexEntry(
+                            release,
+                            packageName,
+                            currentVersionCode.toLong(),
+                        )
+                    }
+            trustedReleases.maxByOrNull(FdroidRelease::versionCode)
         }.getOrNull()
 
     private fun parseRelease(

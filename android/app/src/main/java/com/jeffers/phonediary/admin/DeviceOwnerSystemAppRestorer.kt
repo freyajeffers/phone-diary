@@ -19,6 +19,8 @@ object DeviceOwnerSystemAppRestorer {
             context.getSystemService(DevicePolicyManager::class.java)
                 ?: return Result(0, listOf("device_policy_unavailable"))
         val admin = PhoneDiaryAdmin.component(context)
+        val state = DeviceOwnerStateLedger.read(context)
+        if (!state.systemAppsCaptured) return Result(0, listOf("system_app_baseline_unavailable"))
         val currentApplications =
             runCatching {
                 context.packageManager
@@ -36,12 +38,17 @@ object DeviceOwnerSystemAppRestorer {
                 }.map { it.packageName }
                 .toSet()
         var restored = 0
-        val errors = mutableListOf<String>()
+        val excludedPackages = setOf(context.packageName)
+        val errors =
+            SystemAppPolicy
+                .missingBaselinePackages(state.systemAppBaselines, currentEnabled, excludedPackages)
+                .map { "system_app_inventory_missing:$it" }
+                .toMutableList()
         val targets =
             SystemAppPolicy.restoreTargets(
-                DeviceOwnerStateLedger.read(context).systemAppBaselines,
+                state.systemAppBaselines,
                 currentEnabled,
-                excludedPackages = setOf(context.packageName),
+                excludedPackages = excludedPackages,
                 strippedSystemApps = strippedSystemApps,
             )
         targets.forEach { packageName ->

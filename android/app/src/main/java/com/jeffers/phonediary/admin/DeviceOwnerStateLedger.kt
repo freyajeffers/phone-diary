@@ -67,6 +67,7 @@ data class DeviceOwnerManagedState(
     val frpCaptured: Boolean = false,
     val systemAppBaselines: List<DeviceOwnerSystemAppBaseline> = emptyList(),
     val systemAppsCaptured: Boolean = false,
+    val packageBaselinesCaptured: Boolean = false,
 )
 
 data class RestrictionRestorePlan(
@@ -97,7 +98,7 @@ object DeviceOwnerStateLedger {
         installedPackages: Set<String>,
         baselinePackages: Set<String>,
         applicationId: String,
-    ): Set<String> = (installedPackages + baselinePackages) - applicationId
+    ): Set<String> = baselinePackages - applicationId
 
     fun restrictionRestorePlan(
         current: Set<String>,
@@ -108,6 +109,22 @@ object DeviceOwnerStateLedger {
             clear = current.intersect(managed).subtract(baseline),
             restore = baseline.intersect(managed).subtract(current),
         )
+
+    fun baselinesReady(
+        state: DeviceOwnerManagedState,
+        requireUserControl: Boolean,
+    ): Boolean =
+        state.restrictionsCaptured &&
+            (!requireUserControl || state.userControlCaptured) &&
+            state.lockTaskCaptured &&
+            state.lockTaskFeaturesCaptured &&
+            state.autoTimeCaptured &&
+            state.autoTimeZoneCaptured &&
+            state.privateDnsCaptured &&
+            state.vpnCaptured &&
+            state.frpCaptured &&
+            state.systemAppsCaptured &&
+            state.packageBaselinesCaptured
 
     fun read(context: Context): DeviceOwnerManagedState =
         context
@@ -121,7 +138,7 @@ object DeviceOwnerStateLedger {
         manager: DevicePolicyManager,
         admin: ComponentName,
         managedRestrictions: Set<String>,
-    ) {
+    ): Boolean {
         val state = read(context)
         val observedRestrictions =
             if (state.restrictionsCaptured) {
@@ -161,34 +178,43 @@ object DeviceOwnerStateLedger {
             } else {
                 runCatching { manager.getAutoTimeZoneEnabled(admin) }.getOrNull()
             }
+        if (
+            observedRestrictions == null ||
+            observedUserControl == null ||
+            observedLockTaskPackages == null ||
+            observedLockTaskFeatures == null ||
+            observedAutoTime == null ||
+            observedAutoTimeZone == null
+        ) {
+            return false
+        }
         write(
             context,
             state.copy(
-                baselineRestrictions = observedRestrictions ?: state.baselineRestrictions,
+                baselineRestrictions = observedRestrictions,
                 managedRestrictions =
                     if (state.restrictionsCaptured) state.managedRestrictions else managedRestrictions,
-                restrictionsCaptured = state.restrictionsCaptured || observedRestrictions != null,
-                baselineUserControlDisabledPackages = observedUserControl ?: state.baselineUserControlDisabledPackages,
-                userControlCaptured =
-                    state.userControlCaptured ||
-                        (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE || observedUserControl != null),
-                baselineLockTaskPackages = observedLockTaskPackages ?: state.baselineLockTaskPackages,
-                lockTaskCaptured = state.lockTaskCaptured || observedLockTaskPackages != null,
-                baselineLockTaskFeatures = observedLockTaskFeatures ?: state.baselineLockTaskFeatures,
-                lockTaskFeaturesCaptured = state.lockTaskFeaturesCaptured || observedLockTaskFeatures != null,
-                baselineAutoTimeEnabled = observedAutoTime ?: state.baselineAutoTimeEnabled,
-                autoTimeCaptured = state.autoTimeCaptured || observedAutoTime != null,
-                baselineAutoTimeZoneEnabled = observedAutoTimeZone ?: state.baselineAutoTimeZoneEnabled,
-                autoTimeZoneCaptured = state.autoTimeZoneCaptured || observedAutoTimeZone != null,
+                restrictionsCaptured = true,
+                baselineUserControlDisabledPackages = observedUserControl,
+                userControlCaptured = true,
+                baselineLockTaskPackages = observedLockTaskPackages,
+                lockTaskCaptured = true,
+                baselineLockTaskFeatures = observedLockTaskFeatures,
+                lockTaskFeaturesCaptured = true,
+                baselineAutoTimeEnabled = observedAutoTime,
+                autoTimeCaptured = true,
+                baselineAutoTimeZoneEnabled = observedAutoTimeZone,
+                autoTimeZoneCaptured = true,
             ),
         )
+        return true
     }
 
     fun captureNetworkBaselines(
         context: Context,
         manager: DevicePolicyManager,
         admin: ComponentName,
-    ) {
+    ): Boolean {
         val state = read(context)
         val privateDns =
             if (state.privateDnsCaptured) {
@@ -225,22 +251,24 @@ object DeviceOwnerStateLedger {
                     )
                 }.getOrNull()
             }
+        if (privateDns == null || vpn == null || frp == null) return false
         write(
             context,
             state.copy(
                 privateDnsBaseline = privateDns,
-                privateDnsCaptured = state.privateDnsCaptured || privateDns != null,
+                privateDnsCaptured = true,
                 vpnBaseline = vpn,
-                vpnCaptured = state.vpnCaptured || vpn != null,
+                vpnCaptured = true,
                 frpBaseline = frp,
-                frpCaptured = state.frpCaptured || frp != null,
+                frpCaptured = true,
             ),
         )
+        return true
     }
 
-    fun captureSystemAppBaselines(context: Context) {
+    fun captureSystemAppBaselines(context: Context): Boolean {
         val state = read(context)
-        if (state.systemAppsCaptured) return
+        if (state.systemAppsCaptured) return true
         val baselines =
             runCatching {
                 context.packageManager
@@ -250,8 +278,9 @@ object DeviceOwnerStateLedger {
                     ).filter { info ->
                         (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
                     }.map { info -> DeviceOwnerSystemAppBaseline(info.packageName, info.enabled) }
-            }.getOrNull() ?: return
+            }.getOrNull() ?: return false
         write(context, state.copy(systemAppBaselines = baselines, systemAppsCaptured = true))
+        return true
     }
 
     fun capturePackageBaselines(
@@ -259,34 +288,67 @@ object DeviceOwnerStateLedger {
         manager: DevicePolicyManager,
         admin: ComponentName,
         packageNames: Set<String>,
-    ) {
-        if (packageNames.isEmpty()) return
+    ): Boolean {
         val state = read(context)
-        val existingNames = state.packageBaselines.map { it.packageName }.toSet()
+        if (packageNames.isEmpty()) {
+            if (!state.packageBaselinesCaptured) {
+                write(context, packageBaselineCaptureState(state, packageNames))
+            }
+            return true
+        }
+        val previous = if (state.packageBaselinesCaptured) state.packageBaselines else emptyList()
+        val existingNames = previous.map { it.packageName }.toSet()
+        val userControlDisabled =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                runCatching { manager.getUserControlDisabledPackages(admin).toSet() }.getOrNull() ?: return false
+            } else {
+                emptySet()
+            }
+        var captureFailed = false
         val incoming =
-            packageNames
-                .asSequence()
-                .filter { it !in existingNames }
-                .map { packageName ->
-                    DeviceOwnerPackageBaseline(
-                        packageName = packageName,
-                        hidden = runCatching { manager.isApplicationHidden(admin, packageName) }.getOrDefault(false),
-                        uninstallBlocked =
-                            runCatching { manager.isUninstallBlocked(admin, packageName) }
-                                .getOrDefault(false),
-                        suspended =
-                            runCatching { context.packageManager.isPackageSuspended(packageName) }
-                                .getOrDefault(false),
-                        userControlDisabled =
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                                runCatching { manager.getUserControlDisabledPackages(admin).contains(packageName) }
-                                    .getOrDefault(false)
-                            } else {
-                                false
-                            },
-                    )
-                }.toList()
-        write(context, state.copy(packageBaselines = mergePackageBaselines(state.packageBaselines, incoming)))
+            buildList {
+                packageNames
+                    .asSequence()
+                    .filter { it !in existingNames }
+                    .forEach { packageName ->
+                        val present =
+                            runCatching {
+                                context.packageManager.getApplicationInfo(
+                                    packageName,
+                                    android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES or
+                                        android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS,
+                                )
+                            }.isSuccess
+                        val hidden =
+                            runCatching { manager.isApplicationHidden(admin, packageName) }.getOrNull()
+                        val uninstallBlocked =
+                            runCatching { manager.isUninstallBlocked(admin, packageName) }.getOrNull()
+                        val suspended =
+                            runCatching { context.packageManager.isPackageSuspended(packageName) }.getOrNull()
+                        if (!present || hidden == null || uninstallBlocked == null || suspended == null) {
+                            captureFailed = true
+                            return@forEach
+                        }
+                        add(
+                            DeviceOwnerPackageBaseline(
+                                packageName = packageName,
+                                hidden = hidden,
+                                uninstallBlocked = uninstallBlocked,
+                                suspended = suspended,
+                                userControlDisabled = packageName in userControlDisabled,
+                            ),
+                        )
+                    }
+            }
+        if (captureFailed) return false
+        write(
+            context,
+            state.copy(
+                packageBaselines = mergePackageBaselines(previous, incoming),
+                packageBaselinesCaptured = true,
+            ),
+        )
+        return true
     }
 
     fun clear(context: Context) {
@@ -308,3 +370,11 @@ object DeviceOwnerStateLedger {
             .apply()
     }
 }
+
+internal fun packageBaselineCaptureState(
+    state: DeviceOwnerManagedState,
+    packageNames: Set<String>,
+): DeviceOwnerManagedState =
+    state.copy(
+        packageBaselinesCaptured = state.packageBaselinesCaptured || packageNames.isEmpty(),
+    )

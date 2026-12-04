@@ -4,6 +4,7 @@ import android.app.admin.DeviceAdminReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.update.SilentUpdaterWorker
@@ -38,13 +39,33 @@ class PhoneDiaryAdmin : DeviceAdminReceiver() {
 
     private fun applyBaseline(context: Context) {
         if (!DeviceOwnerGuard.isOwner(context)) return
+        if (!prepareSystemAppBaseline(context)) return
         val stored = PolicyStore(context).load()
         val policy = stored?.let { ManagedDevicePolicy.fromBody(it.body) } ?: ManagedDevicePolicy()
         DeviceOwnerGuard.harden(context, policy, PolicyStore(context).requiredCategories())
-        SystemAppController.restoreBaselineUtilityApps(context)
         DeviceOwnerPackageController.reconcile(context)
         DeviceOwnerScheduleCoordinator.refresh(context)
         SilentUpdaterWorker.enqueuePeriodic(context)
+    }
+
+    /** Capture the post-provisioning inventory before any policy mutation, then restore it. */
+    private fun prepareSystemAppBaseline(context: Context): Boolean {
+        if (!DeviceOwnerStateLedger.captureSystemAppBaselines(context)) {
+            CaptureLog.forContext(context).record(
+                "DO_SYSTEM_APP_BASELINE_FAILED",
+                "System-app inventory could not be captured before hardening",
+            )
+            return false
+        }
+        val result = DeviceOwnerSystemAppRestorer.restoreSystemAppsResult(context)
+        if (result.errors.isNotEmpty()) {
+            CaptureLog.forContext(context).record(
+                "DO_SYSTEM_APP_RESTORE_FAILED",
+                result.errors.joinToString(","),
+            )
+            return false
+        }
+        return true
     }
 
     companion object {

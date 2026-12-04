@@ -8,6 +8,30 @@ import org.junit.Test
 
 class DeviceOwnerStatusEvidenceTest {
     @Test
+    fun `unavailable ownership status is not confirmed unmanaged or owner`() {
+        val status =
+            DeviceOwnerStatus(
+                isOwner = false,
+                phase1Verified = false,
+                restrictions = emptyList(),
+                uninstallBlocked = false,
+                userControlDisabled = false,
+                suspendedPackages = emptyList(),
+                hiddenPackages = emptyList(),
+                lockTaskPackages = emptyList(),
+                privateDns = "",
+                vpn = "",
+                frpAccounts = 0,
+                readState = DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE,
+                readErrors = listOf("device_policy_service"),
+            )
+
+        assertFalse(status.isConfirmedOwner)
+        assertEquals(DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE, status.readState)
+        assertEquals(listOf("device_policy_service"), status.readErrors)
+    }
+
+    @Test
     fun `management status exposes hardening tier and verified affiliation`() {
         val status =
             DeviceOwnerStatus(

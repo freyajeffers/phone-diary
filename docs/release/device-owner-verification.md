@@ -10,13 +10,13 @@ The published `0.5.8` artifact is unchanged; the current offboarding/focus/evide
 
 - Android quality gate: `./tools/check-android.sh`.
 - Android unit tests include policy planning, baseline ledger restoration, signed updater verification, package-installer outcomes, remote unenrollment authorization, Device Owner status evidence, and configured system-app target filtering.
-- Portal Node tests and Supabase pgTAP tests pass; the full local pgTAP suite covers 54 files and 477 tests.
+- Portal Node tests and Supabase pgTAP tests pass; the full local pgTAP suite covers 54 files and 478 tests.
 - The four Device Owner remediation migrations are applied and read back in the linked hosted project: `20261204070000`, `20261204080000`, `20261204081000`, and `20261204082000`.
 - Device Owner writes are gated by `DeviceOwnerGuard.isOwner` and the Phase 1 lifecycle gate.
-- Offboarding is fail-closed: it clears managed restrictions, package controls, time settings, Lock Task, Private DNS, VPN, and FRP; it restores baseline system apps plus currently stripped `FLAG_SYSTEM`/not-`FLAG_INSTALLED` system packages with read-back checks before removing Device Owner.
+- Offboarding is fail-closed: it restores captured managed restrictions, package controls, time settings, Lock Task, Private DNS, VPN, and FRP baselines; it also restores baseline system apps plus currently stripped `FLAG_SYSTEM`/not-`FLAG_INSTALLED` system packages with read-back checks before removing Device Owner.
 - Curated update packages are optional but not a separate trust path: the portal emits the pinned repository and allowlist, and Android accepts only packages with a compiled trusted signer, a newer versionCode, bounded size, matching SHA-256, and a verified APK identity.
 - The public `DevicePolicyManager.setPackagesSuspended()` API has no public `SuspendDialogInfo` overload. Native suspension therefore cannot be documented as showing a custom Phone Diary reason dialog; the child status/receipt remains the available transparency surface, and actual OEM suspension UX is a physical gate.
-- Offboarding network teardown is deliberately neutral rather than a replay of captured state: Private DNS becomes opportunistic, always-on VPN is removed, FRP is cleared, and Lock Task packages/features are emptied.
+- Offboarding network restoration is baseline-aware rather than a replay of stale policy: it restores the captured Private DNS, always-on VPN, FRP, and Lock Task state and blocks owner removal when read-back fails.
 - Device Owner evidence includes bounded affiliation IDs, expected affiliation, restrictions, and updater check metadata in the parent-facing device identity.
 - Ordinary-install paths do not call Device Owner-only APIs.
 

@@ -118,6 +118,27 @@ class FdroidUpdateTest {
     }
 
     @Test
+    fun `higher version with an untrusted signer is rejected before download`() {
+        val digest = "f".repeat(64)
+        val untrustedSigner = "0".repeat(64)
+        val raw =
+            """
+            {"packages":{"com.jeffers.phonediary":{"versions":{
+              "untrusted":{"file":{"name":"/untrusted.apk","sha256":"$digest","size":1},"manifest":{"signer":{"sha256":["$untrustedSigner"]},"versionCode":99,"versionName":"9.9.9"}}
+            }}}}
+            """.trimIndent()
+
+        assertNull(
+            FdroidUpdateIndex.newestAvailable(
+                raw,
+                "com.jeffers.phonediary",
+                1,
+                "0.1.0",
+            ),
+        )
+    }
+
+    @Test
     fun `index and archive signer checks require the pinned package certificate`() {
         val trusted = "4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723"
         assertTrue(FdroidIndexVerifier.verifySigner("com.jeffers.phonediary", setOf(trusted.uppercase())))

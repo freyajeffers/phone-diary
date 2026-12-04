@@ -31,6 +31,7 @@ test("policy contract declares every managed-device field used by all clients", 
   }
   assert.equal(owner.properties.hardening_profile.enum.join(","), "dev,standard,strict");
   assert.equal(owner.properties.enforcement_mode.enum.join(","), "overlay,suspend,hybrid");
+  assert.equal(owner.properties.system_apps.properties.allow.items.$ref, "#/$defs/packageName");
 
   const focus = owner.properties.focus_lock_task.oneOf.find((entry) => entry.type === "object");
   assert.ok(focus?.properties.schedule, "focus schedule is not in the contract");

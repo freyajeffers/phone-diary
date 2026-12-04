@@ -22,13 +22,14 @@ class DeviceOwnerUnenrollerTest {
     fun `teardown plan clears downstream controls before owner`() {
         assertEquals(
             listOf(
-                UnenrollStep.CLEAR_RESTRICTIONS,
+                UnenrollStep.RESTORE_RESTRICTIONS,
                 UnenrollStep.RESTORE_SYSTEM_APPS,
-                UnenrollStep.CLEAR_PACKAGES,
-                UnenrollStep.CLEAR_LOCK_TASK,
-                UnenrollStep.CLEAR_PRIVATE_DNS,
-                UnenrollStep.CLEAR_VPN,
-                UnenrollStep.CLEAR_FRP,
+                UnenrollStep.RESTORE_PACKAGES,
+                UnenrollStep.RESTORE_POLICY_SETTINGS,
+                UnenrollStep.RESTORE_LOCK_TASK,
+                UnenrollStep.RESTORE_PRIVATE_DNS,
+                UnenrollStep.RESTORE_VPN,
+                UnenrollStep.RESTORE_FRP,
                 UnenrollStep.CLEAR_DEVICE_OWNER,
             ),
             DeviceOwnerUnenroller.teardownPlan(),

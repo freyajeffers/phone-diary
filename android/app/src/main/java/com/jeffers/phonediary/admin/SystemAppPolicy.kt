@@ -15,6 +15,18 @@ object SystemAppPolicy {
             .filter { it.isNotEmpty() && it != applicationId }
             .toSet()
 
+    fun missingBaselinePackages(
+        baselines: List<DeviceOwnerSystemAppBaseline>,
+        currentEnabled: Map<String, Boolean>,
+        excludedPackages: Set<String> = emptySet(),
+    ): Set<String> =
+        baselines
+            .asSequence()
+            .filter { baseline -> baseline.enabled && baseline.packageName !in excludedPackages }
+            .map(DeviceOwnerSystemAppBaseline::packageName)
+            .filter { it !in currentEnabled }
+            .toSet()
+
     fun restoreTargets(
         baselines: List<DeviceOwnerSystemAppBaseline>,
         currentEnabled: Map<String, Boolean>,

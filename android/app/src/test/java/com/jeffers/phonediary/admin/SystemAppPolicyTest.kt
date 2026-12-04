@@ -24,6 +24,22 @@ class SystemAppPolicyTest {
     }
 
     @Test
+    fun `enabled baseline missing from inventory is reported explicitly`() {
+        assertEquals(
+            setOf("com.android.camera"),
+            SystemAppPolicy.missingBaselinePackages(
+                baselines =
+                    listOf(
+                        DeviceOwnerSystemAppBaseline("com.android.camera", enabled = true),
+                        DeviceOwnerSystemAppBaseline("com.android.clock", enabled = false),
+                    ),
+                currentEnabled = mapOf("com.android.clock" to false),
+                excludedPackages = emptySet(),
+            ),
+        )
+    }
+
+    @Test
     fun `system app restore includes stripped system packages not installed for this user`() {
         assertEquals(
             setOf("com.android.camera", "com.android.settings"),
