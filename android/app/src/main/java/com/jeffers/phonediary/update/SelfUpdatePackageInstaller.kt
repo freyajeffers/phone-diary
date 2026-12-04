@@ -121,6 +121,7 @@ internal object SelfUpdatePackageInstaller {
         release: FdroidRelease,
         apk: File,
     ) {
+        UpdateInstallPolicy.requireAllowed(context, packageName)
         val isOwner = DeviceOwnerGuard.isOwner(context)
         val packageInstaller = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)

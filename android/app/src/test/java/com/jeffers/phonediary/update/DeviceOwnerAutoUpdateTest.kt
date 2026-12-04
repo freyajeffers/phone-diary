@@ -63,6 +63,13 @@ class DeviceOwnerAutoUpdateTest {
             linkedSetOf("com.jeffers.phonediary", "com.jeffers.pantrycraft"),
             SelfUpdatePolicy.packages(curatedOnlyPolicy),
         )
+        assertTrue(UpdateInstallPolicy.managedPolicyAllows(curatedOnlyPolicy, "com.jeffers.phonediary"))
+        assertFalse(
+            UpdateInstallPolicy.managedPolicyAllows(
+                curatedOnlyPolicy.copy(autoUpdate = false),
+                "com.jeffers.phonediary",
+            ),
+        )
         assertNull(
             SelfUpdatePolicy.repositoryBaseUrl(
                 policy.copy(updateRepositoryUrl = "https://evil.example/repo/"),

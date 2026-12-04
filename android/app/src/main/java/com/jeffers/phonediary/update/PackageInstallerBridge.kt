@@ -4,48 +4,33 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.jeffers.phonediary.BuildConfig
-import com.jeffers.phonediary.admin.DeviceOwnerGuard
-import com.jeffers.phonediary.data.ManagedDevicePolicy
-import com.jeffers.phonediary.data.PolicyStore
 import java.io.File
 
 /** Publicly named boundary for the only code path allowed to commit an APK install. */
 internal object PackageInstallerBridge {
-    fun verifyArchive(
+    @Suppress("DEPRECATION")
+    fun installVerified(
         context: Context,
-        apk: File,
         release: FdroidRelease,
+        apk: File,
     ) {
-        requirePolicyAllowsInstall(context)
+        val packageName = BuildConfig.APPLICATION_ID
+        UpdateInstallPolicy.requireAllowed(context, packageName)
+        val installedVersionCode =
+            context.packageManager
+                .getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
+                .longVersionCode
+        check(FdroidIndexVerifier.verifyIndexEntry(release, packageName, installedVersionCode)) {
+            "F-Droid release metadata is not trusted"
+        }
+        check(FdroidUpdateVerifier.matches(apk, release.sha256, release.size)) {
+            "downloaded APK does not match the trusted F-Droid release"
+        }
         SelfUpdatePackageInstaller.verifyArchiveIdentity(context, apk, release)
-    }
-
-    fun submit(
-        context: Context,
-        release: FdroidRelease,
-        apk: File,
-    ) {
-        requirePolicyAllowsInstall(context)
         SelfUpdatePackageInstaller.submit(context, release, apk)
     }
 
     fun requiredUserAction(isOwner: Boolean): Int = SelfUpdatePackageInstaller.requiredUserAction(isOwner)
-
-    private fun requirePolicyAllowsInstall(context: Context) {
-        if (!DeviceOwnerGuard.isOwner(context)) return
-        val policy =
-            PolicyStore(context)
-                .load()
-                ?.let { ManagedDevicePolicy.fromBody(it.body) }
-                ?: ManagedDevicePolicy()
-        check(policy.autoUpdate) { "managed updates are disabled by policy" }
-        check(SelfUpdatePolicy.repositoryBaseUrl(policy) != null) {
-            "managed update repository is not trusted"
-        }
-        check(SelfUpdatePolicy.allowsPackage(policy, BuildConfig.APPLICATION_ID)) {
-            "managed package is not allowlisted"
-        }
-    }
 }
 
 /** Explicit receiver used by PackageInstaller's mutable status PendingIntent. */
