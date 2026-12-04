@@ -115,6 +115,7 @@ internal object SelfUpdatePackageInstaller {
         apk: File,
     ) = submit(context, BuildConfig.APPLICATION_ID, release, apk)
 
+    @Suppress("DEPRECATION")
     fun submit(
         context: Context,
         packageName: String,
@@ -122,6 +123,17 @@ internal object SelfUpdatePackageInstaller {
         apk: File,
     ) {
         UpdateInstallPolicy.requireAllowed(context, packageName)
+        val installedVersionCode =
+            runCatching {
+                context.packageManager.getPackageInfo(packageName, 0).longVersionCode
+            }.getOrDefault(0L)
+        check(FdroidIndexVerifier.verifyIndexEntry(release, packageName, installedVersionCode)) {
+            "F-Droid release metadata is not trusted"
+        }
+        check(FdroidUpdateVerifier.matches(apk, release.sha256, release.size)) {
+            "downloaded APK does not match the trusted F-Droid release"
+        }
+        verifyArchiveIdentity(context, apk, release, packageName)
         val isOwner = DeviceOwnerGuard.isOwner(context)
         val packageInstaller = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
