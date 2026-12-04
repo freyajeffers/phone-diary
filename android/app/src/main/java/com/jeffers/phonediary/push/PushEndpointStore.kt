@@ -1,0 +1,74 @@
+package com.jeffers.phonediary.push
+
+import android.content.Context
+import android.util.Log
+import com.jeffers.phonediary.security.DeviceKeyVault
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.nio.charset.StandardCharsets
+
+/**
+ * Stores the current distributor endpoint only as Keystore-wrapped ciphertext.
+ *
+ * The endpoint is a delivery capability, so WorkManager never receives it as
+ * plain input data. The file is in no-backup storage and can be read only by
+ * this app while its device wrapping key remains available.
+ */
+object PushEndpointStore {
+    private const val TAG = "PD_PUSH_STORE"
+    private const val FILE_NAME = "push-endpoint.json"
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Synchronized
+    fun save(
+        context: Context,
+        registration: PushRegistration,
+    ) {
+        val file = file(context)
+        file.parentFile?.mkdirs()
+        val plaintext = json.encodeToString(PushRegistration.serializer(), registration)
+        val ciphertext = DeviceKeyVault.wrap(plaintext.toByteArray(StandardCharsets.UTF_8))
+        file.writeText(ciphertext, StandardCharsets.UTF_8)
+        file.setReadable(false, false)
+        file.setReadable(true, true)
+        file.setWritable(true, true)
+    }
+
+    @Synchronized
+    fun load(context: Context): PushRegistration? =
+        runCatching {
+            val file = file(context)
+            if (!file.exists()) return null
+            val plaintext = DeviceKeyVault.unwrap(file.readText(StandardCharsets.UTF_8))
+            json.decodeFromString(
+                PushRegistration.serializer(),
+                plaintext.toString(StandardCharsets.UTF_8),
+            )
+        }.onFailure { error ->
+            Log.w(TAG, "Could not read the wrapped push endpoint", error)
+        }.getOrNull()
+
+    @Synchronized
+    fun markPendingUnregistration(context: Context) {
+        val current = load(context) ?: return
+        save(context, current.copy(pendingUnregistrationId = current.registrationId))
+    }
+
+    @Synchronized
+    fun clearPendingUnregistrationIfMatches(
+        context: Context,
+        registrationId: String,
+    ): Boolean {
+        val current = load(context) ?: return false
+        if (current.pendingUnregistrationId != registrationId) return false
+        save(context, current.copy(pendingUnregistrationId = null))
+        return true
+    }
+
+    @Synchronized
+    fun clear(context: Context) {
+        file(context).delete()
+    }
+
+    private fun file(context: Context): File = File(context.noBackupFilesDir, FILE_NAME)
+}

@@ -4,6 +4,7 @@ import android.content.Context
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.UsageLedger
+import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.DeviceKeys
 import com.jeffers.phonediary.security.Ed25519
@@ -67,6 +68,8 @@ object EnrollmentService {
                 )
 
             DeviceStore(context).save(enrollment)
+            // Registration is optional and now has a durable enrollment to authenticate with.
+            UnifiedPushRegistrar.registerIfAvailable(context)
 
             // Pairing binds this phone to a (possibly different) account, so any
             // policy, granted bonus, or usage ledger left from a previous

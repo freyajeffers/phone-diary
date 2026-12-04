@@ -178,6 +178,28 @@ class PhoneDiaryApi(
             },
         )
 
+    /** Registers exactly one content-free wake endpoint for this device. */
+    fun registerPush(
+        distributor: String,
+        endpoint: String,
+        authSecret: String? = null,
+        p256dh: String? = null,
+        auth: String? = null,
+    ): JsonObject =
+        rpc(
+            "rpc_register_push_v1",
+            buildJsonObject {
+                put("p_distributor", distributor)
+                put("p_endpoint", endpoint)
+                authSecret?.let { put("p_auth_secret", it) }
+                p256dh?.let { put("p_p256dh", it) }
+                auth?.let { put("p_auth", it) }
+            },
+        )
+
+    /** Removes this device's current wake endpoint; safe to call repeatedly. */
+    fun unregisterPush(): JsonObject = rpc("rpc_unregister_push_v1", buildJsonObject {})
+
     /** Records one append-only consent decision after native state was verified locally. */
     fun recordConsent(
         category: String,

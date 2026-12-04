@@ -152,6 +152,7 @@ dependencies {
 
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation("org.unifiedpush.android:connector:3.3.6")
 
     // Ed25519 verification below API 33. The platform provider only gained
     // Ed25519 in Android 13, and minSdk stays 31, so the policy verifier needs

@@ -1,5 +1,6 @@
 package com.jeffers.phonediary
 
+import android.app.Activity
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
@@ -60,6 +61,8 @@ import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.device.CapabilityReporter
+import com.jeffers.phonediary.push.PushEndpointCleanup
+import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.ui.DeviceOwnerStatusScreen
 import com.jeffers.phonediary.ui.LimitsSection
@@ -111,8 +114,12 @@ class MainActivity : ComponentActivity() {
             Log.e("PD_LIMITS", "watchdog refresh failed; continuing to UI", error)
         }
         val now = System.currentTimeMillis()
+        val enrollment = DeviceStore(applicationContext).load()
+        if (enrollment == null) return
+        // Re-registration is a cheap accelerator check and never replaces the
+        // periodic or foreground sync paths.
+        UnifiedPushRegistrar.registerIfAvailable(applicationContext)
         if (now - lastForegroundSyncAt < FOREGROUND_SYNC_INTERVAL_MS) return
-        if (DeviceStore(applicationContext).load() == null) return
         lastForegroundSyncAt = now
         android.util.Log.i("PD_SYNC", "foreground sync on resume")
         lifecycleScope.launch {
@@ -187,21 +194,33 @@ class MainActivity : ComponentActivity() {
                         PairedScreen(
                             enrollment = paired,
                             onPairAgain = {
-                                // Everything keyed to this device belongs to a family
-                                // that may no longer exist; pairing already clears the
-                                // same state, and leaving it would make a new family
-                                // inherit a stranger's policy and ledger.
-                                DeviceStore(context).clear()
-                                com.jeffers.phonediary.data
-                                    .PolicyStore(context)
-                                    .clear()
-                                com.jeffers.phonediary.guard
-                                    .BonusStore(context)
-                                    .clear()
-                                com.jeffers.phonediary.guard
-                                    .UsageLedger(context)
-                                    .clear()
-                                enrollment = null
+                                val previousEnrollment = paired
+                                lifecycleScope.launch(Dispatchers.IO) {
+                                    // Bind cleanup to the old enrollment before clearing it.
+                                    // A delayed worker must never read a future pairing.
+                                    if (!PushEndpointCleanup.prepareForIdentityClear(
+                                            applicationContext,
+                                            previousEnrollment,
+                                        )
+                                    ) {
+                                        return@launch
+                                    }
+                                    // Everything keyed to this device belongs to a family
+                                    // that may no longer exist; pairing already clears the
+                                    // same state, and leaving it would make a new family
+                                    // inherit a stranger's policy and ledger.
+                                    DeviceStore(context).clear()
+                                    com.jeffers.phonediary.data
+                                        .PolicyStore(context)
+                                        .clear()
+                                    com.jeffers.phonediary.guard
+                                        .BonusStore(context)
+                                        .clear()
+                                    com.jeffers.phonediary.guard
+                                        .UsageLedger(context)
+                                        .clear()
+                                    withContext(Dispatchers.Main) { enrollment = null }
+                                }
                             },
                         )
                     }
@@ -792,6 +811,41 @@ fun PairedScreen(
             ),
             style = MaterialTheme.typography.bodyMedium,
         )
+        Text(
+            "Optional push wake-ups never contain diary data; this phone still uses periodic and " +
+                "foreground sync when push is unavailable.",
+            style = MaterialTheme.typography.bodyMedium,
+        )
+        var pushConfigured by remember { mutableStateOf(UnifiedPushRegistrar.hasSavedDistributor(context)) }
+        var pushMessage by
+            remember(pushConfigured) {
+                mutableStateOf(
+                    if (pushConfigured) {
+                        "Push wake-ups are configured."
+                    } else {
+                        "Push wake-ups are not configured; polling remains active."
+                    },
+                )
+            }
+        Text(pushMessage, style = MaterialTheme.typography.bodySmall)
+        Button(
+            enabled = !blocking && context is Activity,
+            onClick = {
+                val activity = context as? Activity ?: return@Button
+                pushMessage = "Selecting a push service…"
+                UnifiedPushRegistrar.chooseDistributor(activity) { available ->
+                    pushConfigured = available
+                    pushMessage =
+                        if (available) {
+                            "Push wake-ups are configured."
+                        } else {
+                            "No push service was selected; polling remains active."
+                        }
+                }
+            },
+        ) {
+            Text(if (pushConfigured) "Refresh push registration" else "Enable push wake-ups")
+        }
         // The child's own view of the rules, directly under the status sentence:
         // "what am I allowed?" is the first question this screen should answer, and a
         // budget that only appears as a wall is a trap. Shown even when sync is failing,

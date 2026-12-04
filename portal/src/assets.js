@@ -112,3 +112,81 @@ export const PORTAL_AUTH_JS = `
   }
 })();
 `;
+
+/**
+ * Same-origin, visibility-aware refresh for the inert device status fragment.
+ * The session remains in the HttpOnly cookie; this asset never receives a token.
+ */
+export const PORTAL_REFRESH_JS = `
+(() => {
+  const initial = document.querySelector("[data-refresh-url]");
+  if (!initial) return;
+  const status = document.querySelector("[data-refresh-status]");
+  const intervalMs = 15000;
+  let timer = null;
+  let busy = false;
+  let stopped = false;
+  let failures = 0;
+
+  const say = (message) => {
+    if (status) status.textContent = message;
+  };
+
+  const schedule = (delay = intervalMs) => {
+    if (stopped) return;
+    clearTimeout(timer);
+    timer = setTimeout(refresh, delay);
+  };
+
+  const replaceInertFragment = (markup) => {
+    const parsed = new DOMParser().parseFromString(markup, "text/html");
+    for (const current of document.querySelectorAll("[data-refresh-target]")) {
+      if (current.contains(document.activeElement)) continue;
+      const id = current.getAttribute("data-refresh-target");
+      const next = parsed.querySelector(\`[data-refresh-target="\${CSS.escape(id)}"]\`);
+      if (next) current.replaceWith(next);
+    }
+  };
+
+  const refresh = async () => {
+    if (busy || stopped || document.hidden) {
+      schedule();
+      return;
+    }
+    busy = true;
+    try {
+      const root = document.querySelector("[data-refresh-url]");
+      const url = root?.getAttribute("data-refresh-url");
+      if (!url) {
+        stopped = true;
+        return;
+      }
+      const response = await fetch(url, {
+        credentials: "same-origin",
+        headers: { accept: "text/html" },
+        cache: "no-store",
+      });
+      if (response.status === 401 || response.status === 403) {
+        stopped = true;
+        say("Your session expired; reload this page to sign in again.");
+        return;
+      }
+      if (!response.ok) throw new Error(\`refresh \${response.status}\`);
+      replaceInertFragment(await response.text());
+      failures = 0;
+      say(\`Updated just now at \${new Date().toLocaleTimeString()}.\`);
+    } catch (_) {
+      failures += 1;
+      say(failures >= 3 ? "Unable to refresh; reload to retry." : "Refresh delayed; will retry.");
+    } finally {
+      busy = false;
+      if (!stopped) schedule(Math.min(intervalMs * 4, intervalMs * 2 ** failures));
+    }
+  };
+
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) schedule(0);
+  });
+  schedule(intervalMs);
+})();
+`;

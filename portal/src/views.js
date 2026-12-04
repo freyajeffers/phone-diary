@@ -152,8 +152,8 @@ footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text
 }
 `;
 
-/** @param {{title: string, body: string, email?: string, familyId?: string, current?: string}} opts */
-export function layout({ title, body, email = "", familyId = "", current = "" }) {
+/** @param {{title: string, body: string, email?: string, familyId?: string, current?: string, scripts?: string}} opts */
+export function layout({ title, body, email = "", familyId = "", current = "", scripts = "" }) {
   const nav = familyId
     ? `<nav aria-label="Family navigation">
          <a href="/f/${familyId}" ${current === "overview" ? 'aria-current="page"' : ""}>Home</a>
@@ -205,6 +205,7 @@ export function layout({ title, body, email = "", familyId = "", current = "" })
 </header>
 <main id="main-content">${body}</main>
 <footer>Transparent, permission-scoped monitoring. The child can see what is recorded.</footer>
+${scripts}
 </body>
 </html>`;
 }
@@ -1615,6 +1616,95 @@ export function unenrollCommandStatus(command, now = Date.now()) {
   };
 }
 
+/** @param {{device: any, family: any, usageRows?: any[], usageDate?: string, usageIsToday?: boolean, usageStatus?: string, usage?: any, commands?: any[], installedApps?: any[], refreshUrl?: string}} options */
+export function deviceLiveFragment({
+  device,
+  family,
+  usageRows = [],
+  usageDate = "",
+  usageIsToday = true,
+  usageStatus = usageRows.length ? "available" : "empty",
+  usage = null,
+  commands = [],
+  installedApps = [],
+  refreshUrl = "",
+}) {
+  const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
+  const target = (id) => ` id="${id}" data-refresh-target="${id}"`;
+  const refresh = refreshUrl ? ` data-refresh-url="${escapeHtml(refreshUrl)}"` : "";
+  const appLabels = new Map((installedApps ?? []).map((/** @type {any} */ a) => [a.package_name, a.label]));
+  const prettyName = (pkg) => appLabels.get(pkg) || humanPackage(pkg);
+  const rows = [...(usageRows ?? [])].sort(
+    (a, b) => Number(b.foreground_seconds) - Number(a.foreground_seconds),
+  );
+  const hasCategory = rows.some((r) => r.category);
+  const total = rows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
+  const usageTable = rows.length
+    ? `<table>
+  <thead><tr><th>App</th>${hasCategory ? "<th>Category</th>" : ""}<th>Foreground</th><th>Reported</th></tr></thead>
+  <tbody>${rows
+    .map(
+      (r) => `<tr><td>${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td>${hasCategory ? `<td class="meta">${escapeHtml(r.category ?? "—")}</td>` : ""}
+      <td>${escapeHtml(duration(r.foreground_seconds))}</td><td class="meta">${escapeHtml(r.completeness ?? "—")}</td></tr>`,
+    )
+    .join("")}</tbody>
+</table>
+<p class="meta">Total ${escapeHtml(duration(total))} ${usageIsToday ? "today" : `on ${escapeHtml(dayLabel(usageDate))}`}.</p>`
+    : "";
+
+  let usageState;
+  if (usageStatus === "unavailable") {
+    usageState = `<div class="notice bad" role="alert"><strong>Usage data is temporarily unavailable.</strong>
+  Reload this page to try again. The portal is not treating this failure as zero activity.</div>`;
+  } else if (usageStatus === "failed") {
+    usageState = `<div class="notice bad" role="alert"><strong>Usage data could not be refreshed.</strong>
+  Reload this page to try again. Existing data is not being replaced with an empty report.</div>`;
+  } else if (usageStatus === "empty") {
+    usageState = `<p class="meta">No usage reported for today yet.</p>`;
+  } else {
+    usageState = `${!usageIsToday ? `<p class="meta">This phone has not reported since ${escapeHtml(dayLabel(usageDate))}, so these are that day's numbers.</p>` : ""}${usageTable}`;
+  }
+
+  const usageHeading = usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today";
+  const usageAge = usage?.paired_at ? `Set up ${escapeHtml(duration(Math.max(0, (Date.now() - Date.parse(usage.paired_at)) / 1000)))} ago. ` : "";
+  const usageBasis = usage?.basis === "since_pairing"
+    ? `<p class="meta">${usageAge}Android keeps these totals itself, so some of them may be use from before this app was installed.</p>`
+    : "";
+
+  const commandRows = (commands ?? []).length
+    ? `<table>
+  <thead><tr><th>Command</th><th>Status</th><th>Issued</th><th>Result</th></tr></thead>
+  <tbody>${commands
+    .map((command) => {
+      const offboarding = command.kind === "unenroll_device_owner" || command.kind === "UNENROLL_DEVICE_OWNER";
+      const status = offboarding ? unenrollCommandStatus(command) : {
+        label: command.state,
+        tone: command.state === "applied" ? "active" : "",
+        detail: command.applied_at ? `Applied ${relativeTime(command.applied_at)}.` : "The device will report back after its next check-in.",
+        retry: false,
+      };
+      return `<tr><td>${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
+      <td><span class="pill ${escapeHtml(status.tone)}">${escapeHtml(status.label)}</span><br><span class="meta">${escapeHtml(status.detail)}</span></td>
+      <td class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
+      <td class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
+    })
+    .join("")}</tbody>
+</table>`
+    : `<p class="meta">No commands issued yet.</p>`;
+
+  return `<section${target("device-live-summary")}${refresh}>
+  <p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span> · last check-in ${escapeHtml(relativeTime(device.last_seen_at))}</p>
+  <h2>${usageHeading}</h2>
+  ${usageBasis}
+  ${usageState}
+</section>
+<section${target("device-live-commands")}>
+  <h2>Recent commands</h2>
+  ${commandRows}
+</section>`;
+}
+
+/** @param {any} opts */
 export function devicePage({
   device,
   policy,
@@ -1640,6 +1730,7 @@ export function devicePage({
   flash = "",
   error = "",
   readOnly = false,
+  liveRefreshUrl = "",
 }) {
   // A revoked row remains readable for diary continuity, but it must render as a
   // historical record rather than a live phone with controls that can still target it.
@@ -1659,7 +1750,7 @@ export function devicePage({
   ).length;
   const enforcementWarning =
     limitedApps > 0 &&
-    capabilities.some((c) => c.capability === "accessibility" && c.state !== "granted")
+    capabilities.some((/** @type {any} */ c) => c.capability === "accessibility" && c.state !== "granted")
       ? `<div class="notice bad" role="alert">
   <p><strong>These limits are not being enforced.</strong></p>
   <p>The accessibility service is switched off on this phone, so nothing stops a limited
@@ -1689,7 +1780,7 @@ export function devicePage({
   // A column of em dashes is noise, but dropping the column would lose the data on the
   // day a phone starts reporting categories. Show it when there is something to show.
   const hasCategory = usageRows.some((r) => r.category);
-  const appLabels = new Map((installedApps ?? []).map((a) => [a.package_name, a.label]));
+  const appLabels = new Map((installedApps ?? []).map((/** @type {any} */ a) => [a.package_name, a.label]));
   const prettyName = (pkg) => appLabels.get(pkg) || humanPackage(pkg);
 
   const usageTable = usageRows.length
@@ -1739,6 +1830,8 @@ export function devicePage({
   return `
 <h1>${escapeHtml(device.nickname)}${namedByPill(device)}</h1>
 ${deviceNavigation(family, device, "status")}
+<p id="device-refresh-status" data-refresh-status class="meta" role="status" aria-live="polite">Live data refresh is active while this page is visible.</p>
+<section id="device-live-summary" data-refresh-target="device-live-summary"${liveRefreshUrl ? ` data-refresh-url="${escapeHtml(liveRefreshUrl)}"` : ""}>
 <p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span> · last check-in ${escapeHtml(relativeTime(device.last_seen_at))}</p>
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
@@ -1753,6 +1846,17 @@ ${usage?.basis === "since_pairing"
       : ""}
 ${usageDayNotice}
 ${usageTable}
+</section>
+
+${readOnly ? "" : `<section class="panel" aria-labelledby="manual-sync-heading">
+  <h2 id="manual-sync-heading">Check in now</h2>
+  <p>Ask this phone to sync as soon as it can. The request contains no diary data; the phone fetches its data through its normal authenticated connection.</p>
+  <form method="post" action="/f/${family.id}/devices/${device.id}/sync">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <button type="submit">Request a sync now</button>
+  </form>
+  <p class="meta">This is a request, not proof that the phone received or applied it. Periodic and foreground sync remain active.</p>
+</section>`}
 
 <h2>Limits</h2>
 <p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
@@ -1804,8 +1908,10 @@ ${managed && !viewReadOnly ? unenrollSection({ csrf, familyId: family.id, device
   ${viewReadOnly ? "" : removeSection({ csrf, familyId: family.id, device })}
 </details>
 
+<section id="device-live-commands" data-refresh-target="device-live-commands">
 <h2>Recent commands</h2>
-${commandRows}`;
+${commandRows}
+</section>`;
 }
 
 // ---------------------------------------------------------------------------

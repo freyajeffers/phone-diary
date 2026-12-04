@@ -12,6 +12,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **UnifiedPush wake delivery is optional and content-free.** The Android app registers one device-only endpoint through the authenticated RPC boundary, accepts only the exact `{ "v": 1, "t": "sync" }` wake marker, and routes a valid wake into the existing authenticated WorkManager sync path; periodic and foreground synchronization remain the reliability floor. Re-pairing and distributor unregistration best-effort remove the old endpoint without making push availability a pairing prerequisite.
+- **UnifiedPush endpoint transitions are race-safe.** Each distributor registration uses a unique connector instance and wrapped local endpoint record; stale endpoint/unregistration callbacks are ignored, re-pair cleanup is retried durably, and a newer endpoint is re-registered if an old-device deletion races with rotation.
+- **UnifiedPush registration retries in the background.** Distributor selection and endpoint refresh use constrained, backoff-based WorkManager retries after temporary distributor/network failures; the app does not require a permanent foreground notification or service to keep polling reliable.
+- **Parents can request a phone check-in from the portal.** The device page uses a CSRF-protected, authenticated, deduplicated sync-request RPC and clearly reports that the request is queued, not proof of delivery or application.
+- **Visible device pages refresh their inert status data automatically.** While the page is visible, the portal re-reads device status, usage, recent commands, and installed-app data with same-origin cookies, no-store responses, bounded backoff, and no endpoint or token exposure; focused interactive content is left untouched.
+
 ### Changed
 
 - **Collection consent is enable-only.** The Android app no longer renders a `Turn off` control or exposes a local/API withdrawal path. Once a category is explicitly enabled, loss of the underlying Android access is reported as a capability gap; the consent RPC rejects withdrawal attempts with `CONSENT_REVOCATION_NOT_ALLOWED`.

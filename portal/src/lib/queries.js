@@ -283,7 +283,14 @@ export async function clearHome(client, familyId) {
   return { data, error };
 }
 
-/** Issues a one-time code a parent reads to a phone that is being restored. */
+/** Requests a short-lived, idempotent phone wake; no endpoint data is returned. */
+/** @param {any} client @param {string} deviceId */
+export async function requestManualSync(client, deviceId) {
+  const { data, error } = await client.rpc("rpc_request_sync_v1", { p_device: deviceId });
+  if (error) throw new Error(error.message);
+  return data ?? {};
+}
+
 /** @param {any} client @param {string} familyId @param {string} deviceId */
 export async function createRestoreCode(client, familyId, deviceId) {
   const { data, error } = await client.rpc("rpc_create_restore_code_v1", {

@@ -1,0 +1,73 @@
+package com.jeffers.phonediary.push
+
+import android.content.Context
+import android.util.Log
+import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.security.DeviceKeyVault
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.nio.charset.StandardCharsets
+
+/**
+ * Keeps the old enrollment needed to remove an endpoint after re-pair/reset.
+ * It is separate from the current endpoint and current enrollment so delayed
+ * cleanup cannot authenticate as a newly paired device.
+ */
+object PendingPushCleanupStore {
+    private const val TAG = "PD_PUSH_CLEANUP"
+    private const val FILE_NAME = "push-endpoint-cleanup.json"
+    private val json = Json { ignoreUnknownKeys = true }
+
+    @Synchronized
+    fun save(
+        context: Context,
+        enrollment: Enrollment,
+        connectorInstance: String? = null,
+    ) {
+        val file = file(context)
+        file.parentFile?.mkdirs()
+        val plaintext =
+            json.encodeToString(
+                PendingCleanup.serializer(),
+                PendingCleanup(enrollment, connectorInstance),
+            )
+        val ciphertext = DeviceKeyVault.wrap(plaintext.toByteArray(StandardCharsets.UTF_8))
+        file.writeText(ciphertext, StandardCharsets.UTF_8)
+        file.setReadable(false, false)
+        file.setReadable(true, true)
+        file.setWritable(true, true)
+    }
+
+    @Synchronized
+    fun load(context: Context): Enrollment? = loadPending(context)?.enrollment
+
+    @Synchronized
+    fun loadConnectorInstance(context: Context): String? = loadPending(context)?.connectorInstance
+
+    private fun loadPending(context: Context): PendingCleanup? =
+        runCatching {
+            val file = file(context)
+            if (!file.exists()) return null
+            val plaintext = DeviceKeyVault.unwrap(file.readText(StandardCharsets.UTF_8))
+            json.decodeFromString(
+                PendingCleanup.serializer(),
+                plaintext.toString(StandardCharsets.UTF_8),
+            )
+        }.onFailure { error ->
+            Log.w(TAG, "Could not read the wrapped push cleanup enrollment", error)
+        }.getOrNull()
+
+    @Synchronized
+    fun clear(context: Context) {
+        file(context).delete()
+    }
+
+    @Serializable
+    private data class PendingCleanup(
+        val enrollment: Enrollment,
+        val connectorInstance: String? = null,
+    )
+
+    private fun file(context: Context): File = File(context.noBackupFilesDir, FILE_NAME)
+}

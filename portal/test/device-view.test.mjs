@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { devicePage } from "../src/views.js";
+import { deviceLiveFragment, devicePage } from "../src/views.js";
 
 // The bug this file exists for: a family published a one-minute limit, the portal said
 // "policy active" and "in force", and the browser opened normally because the

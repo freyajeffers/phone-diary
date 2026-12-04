@@ -34,6 +34,7 @@ import {
   deviceStats,
   deviceUsage,
   createRestoreCode,
+  requestManualSync,
   searchEvents,
   capturePolicy,
   deviceApps,
@@ -58,7 +59,7 @@ import {
   usageTotalsByDate,
 } from "./lib/queries.js";
 import { describeQuery, parseQuery } from "./lib/search.js";
-import { PORTAL_AUTH_JS } from "./assets.js";
+import { PORTAL_AUTH_JS, PORTAL_REFRESH_JS } from "./assets.js";
 import {
   exchangeCode,
   googleAuthorizeUrl,
@@ -83,6 +84,7 @@ import {
 import {
   CSS,
   devicePage,
+  deviceLiveFragment,
   statsPage,
   diaryPage,
   errorPage,
@@ -457,6 +459,10 @@ function deviceErrorSentence(code) {
       return "That phone is not in this family any more.";
     case "failed":
       return "That phone could not be removed just now. Try again.";
+    case "sync-request-expired":
+      return "That sync form expired. Reload the page and try again.";
+    case "sync-request-failed":
+      return "The sync request could not be queued. The phone was not changed; try again.";
     default:
       return "";
   }
@@ -909,6 +915,12 @@ app.get("/assets/portal-auth.js", (c) => {
   return c.body(PORTAL_AUTH_JS);
 });
 
+app.get("/assets/device-refresh.js", (c) => {
+  c.header("content-type", "text/javascript; charset=utf-8");
+  c.header("cache-control", "no-store");
+  return c.body(PORTAL_REFRESH_JS);
+});
+
 app.get("/assets/supabase.js", (c) => {
   c.header("content-type", "text/javascript; charset=utf-8");
   c.header("cache-control", "public, max-age=3600");
@@ -1297,9 +1309,69 @@ app.get("/f/:familyId/devices/:deviceId/managed", async (c) => {
   );
 });
 
+app.get("/f/:familyId/devices/:deviceId/live", async (c) => {
+  /** @type {any} */
+  const client = c.get("client");
+  /** @type {any} */
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+  const device = await deviceInFamily(client, family, deviceId);
+  if (!device) return c.notFound();
+
+  const deviceZone = device.timezone || undefined;
+  const todayHere = todayInLocalZone(undefined, deviceZone);
+  /** @type {any[]} */
+  let usageRows = [];
+  let usageDate = todayHere;
+  let usageStatus = "available";
+  /** @type {any} */
+  let usage = null;
+  /** @type {any[]} */
+  let commands = [];
+  /** @type {any[]} */
+  let installedApps = [];
+  try {
+    usageRows = await usageForDate(client, device.id, todayHere);
+    if (usageRows.length === 0) {
+      const lastDay = await latestUsageDate(client, device.id);
+      if (lastDay && lastDay !== todayHere) {
+        usageRows = await usageForDate(client, device.id, lastDay);
+        usageDate = lastDay;
+      }
+    }
+    usageStatus = usageRows.length === 0 ? "empty" : "available";
+    usage = await deviceUsage(client, device.id);
+    commands = await recentCommands(client, device.id);
+    installedApps = await deviceApps(client, device.id);
+  } catch (error) {
+    console.error("portal: live device refresh failed:", String(error));
+    c.header("Cache-Control", "no-store");
+    return c.body("live data unavailable", 503);
+  }
+
+  c.header("content-type", "text/html; charset=utf-8");
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  return c.body(
+    deviceLiveFragment({
+      device,
+      family,
+      usageRows,
+      usageDate,
+      usageIsToday: usageDate === todayHere,
+      usageStatus,
+      usage,
+      commands,
+      installedApps,
+      refreshUrl: `/f/${family.id}/devices/${device.id}/live`,
+    }),
+  );
+});
+
 app.get("/f/:familyId/devices/:deviceId", async (c) => {
   const client = c.get("client");
   const session = c.get("session");
+  /** @type {any} */
   const family = c.get("family");
   const csrf = ensureCsrf(c);
 
@@ -1348,8 +1420,11 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
       title: device.nickname,
       email: session.email,
       familyId: family.id,
+      current: "overview",
+      scripts: '<script src="/assets/device-refresh.js" defer></script>',
       body: devicePage({
         device,
+        liveRefreshUrl: `/f/${family.id}/devices/${device.id}/live`,
         policy,
         revision,
         error: deviceErrorSentence(c.req.query("error")),
@@ -1376,7 +1451,12 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         family,
         email: session.email,
         csrf,
-        flash: c.req.query("ok") === "command" ? "Command queued. The device applies it on its next check-in." : "",
+        flash:
+          c.req.query("ok") === "command"
+            ? "Command queued. The device applies it on its next check-in."
+            : c.req.query("ok") === "sync-requested"
+              ? "Sync requested. Waiting for the phone to check in; this page will update automatically."
+              : "",
       }),
     }),
   );
@@ -1715,6 +1795,27 @@ async function signUnenrollment(session, deviceId, commandId, kind, ttlSeconds) 
     sha256: body.sha256,
   };
 }
+
+app.post("/f/:familyId/devices/:deviceId/sync", async (c) => {
+  /** @type {any} */
+  const client = c.get("client");
+  /** @type {any} */
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+  const back = `/f/${family.id}/devices/${deviceId}`;
+  if (!(await deviceInFamily(client, family, deviceId))) return c.redirect(back, 303);
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect(`${back}?error=sync-request-expired`, 303);
+  }
+
+  try {
+    await requestManualSync(client, deviceId);
+  } catch (error) {
+    console.error("portal: manual sync request failed:", String(error));
+    return c.redirect(`${back}?error=sync-request-failed`, 303);
+  }
+  return c.redirect(`${back}?ok=sync-requested`, 303);
+});
 
 app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
   /** @type {any} */

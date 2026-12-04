@@ -46,6 +46,65 @@ class PhoneDiaryApiTest {
     }
 
     @Test
+    fun `registerPush sends the authenticated five-field RPC contract`() {
+        ServerSocket(0).use { server ->
+            val requestLine = arrayOfNulls<String>(1)
+            val headers = mutableListOf<String>()
+            val body = arrayOfNulls<String>(1)
+            val worker =
+                thread(start = true) {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                        requestLine[0] = reader.readLine()
+                        var contentLength = 0
+                        while (true) {
+                            val line = reader.readLine() ?: break
+                            if (line.isEmpty()) break
+                            headers += line
+                            if (line.startsWith("Content-Length:", ignoreCase = true)) {
+                                contentLength = line.substringAfter(':').trim().toInt()
+                            }
+                        }
+                        body[0] = CharArray(contentLength) { reader.read().toChar() }.concatToString()
+                        val response = "{}"
+                        socket.getOutputStream().bufferedWriter(StandardCharsets.UTF_8).use { writer ->
+                            writer.write("HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\n{}")
+                        }
+                    }
+                }
+
+            val api = PhoneDiaryApi("http://127.0.0.1:${server.localPort}", "test-key")
+            api.restoreSession(Session("test-token", null, "device-user", 0L))
+            api.registerPush(
+                distributor = "org.example.distributor",
+                endpoint = "https://push.example.test/endpoint",
+                authSecret = "T".repeat(12),
+                p256dh = "B".repeat(87),
+                auth = "A".repeat(22),
+            )
+            worker.join(2_000)
+
+            assertEquals("POST /rest/v1/rpc/rpc_register_push_v1 HTTP/1.1", requestLine[0])
+            assertTrue(headers.any { it.equals("Authorization: Bearer test-token", ignoreCase = true) })
+            val expectedAuthSecret = "T".repeat(12)
+            val expectedP256dh = "B".repeat(87)
+            val expectedAuth = "A".repeat(22)
+            val expectedBody =
+                """{"p_distributor":"org.example.distributor","p_endpoint":"https://push.example.test/endpoint","p_auth_secret":"$expectedAuthSecret","p_p256dh":"$expectedP256dh","p_auth":"$expectedAuth"}"""
+            assertEquals(expectedBody, body[0])
+        }
+    }
+
+    @Test
+    fun `unregisterPush uses the authenticated device RPC`() {
+        withHttpResponse(status = 200, body = "{\"ok\":true}") { baseUrl ->
+            val api = PhoneDiaryApi(baseUrl, "test-key")
+            api.restoreSession(Session("test-token", null, "device-user", 0L))
+            api.unregisterPush()
+        }
+    }
+
+    @Test
     fun `concurrent refresh calls share one GoTrue rotation`() {
         ServerSocket(0).use { server ->
             val requests = AtomicInteger()

@@ -7,6 +7,7 @@ import android.util.Log
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.security.DeviceKeyVault
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -77,6 +78,9 @@ class BackupService(
 
         val result = out.use { exportTo(it, key, api) }
 
+        check(PushEndpointCleanup.prepareForIdentityClear(context, enrollment)) {
+            "could not schedule push endpoint cleanup"
+        }
         val cleared = clearLocalState()
         // The identity goes too: a phone that has been exported is either about to be
         // uninstalled or is being handed on, and either way a leftover pairing would
@@ -227,6 +231,13 @@ class BackupService(
      * @return how many preference files were cleared.
      */
     private fun clearLocalState(): Int {
+        val enrollment = DeviceStore(context).load()
+        if (enrollment != null &&
+            !PushEndpointCleanup.prepareForIdentityClear(context, enrollment)
+        ) {
+            return 0
+        }
+        if (enrollment == null) PushEndpointCleanup.clearLocalEndpoint(context)
         val prefDir = File(context.applicationInfo.dataDir, "shared_prefs")
         val names =
             prefDir
