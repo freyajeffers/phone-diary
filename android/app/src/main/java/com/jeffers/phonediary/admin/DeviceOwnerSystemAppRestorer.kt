@@ -19,13 +19,22 @@ object DeviceOwnerSystemAppRestorer {
             context.getSystemService(DevicePolicyManager::class.java)
                 ?: return Result(0, listOf("device_policy_unavailable"))
         val admin = PhoneDiaryAdmin.component(context)
-        val currentEnabled =
+        val currentApplications =
             runCatching {
                 context.packageManager
                     .getInstalledApplications(
                         PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS,
-                    ).associate { info -> info.packageName to info.enabled }
+                    )
             }.getOrElse { return Result(0, listOf("system_app_inventory_unavailable")) }
+        val currentEnabled = currentApplications.associate { info -> info.packageName to info.enabled }
+        val strippedSystemApps =
+            currentApplications
+                .asSequence()
+                .filter { info ->
+                    (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0 &&
+                        (info.flags and android.content.pm.ApplicationInfo.FLAG_INSTALLED) == 0
+                }.map { it.packageName }
+                .toSet()
         var restored = 0
         val errors = mutableListOf<String>()
         val targets =
@@ -33,6 +42,7 @@ object DeviceOwnerSystemAppRestorer {
                 DeviceOwnerStateLedger.read(context).systemAppBaselines,
                 currentEnabled,
                 excludedPackages = setOf(context.packageName),
+                strippedSystemApps = strippedSystemApps,
             )
         targets.forEach { packageName ->
             runCatching {

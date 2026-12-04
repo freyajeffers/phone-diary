@@ -12,14 +12,22 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **Curated managed updates now use the same trust boundary as self-updates.** The portal preserves the pinned repository, allowlisted package names, and allowed system-app targets; Device Owner update work resolves newer curated releases, verifies the package identity, trusted signer, version, size, and SHA-256, and submits them through the same full-install PackageInstaller path. Curated install results remain content-free local receipts.
+
 ### Fixed
 
-- **Device Owner offboarding now clears managed network controls instead of restoring stale capture state.** Private DNS returns to opportunistic mode, always-on VPN and lockdown allowlists are removed, FRP is nullified, and Lock Task packages/features are emptied with read-back checks; disabled system-app baselines are restored except for the controller package.
+- **Offboarding now restores stripped system packages discovered from the live package inventory.** System packages reported with `FLAG_SYSTEM` but not `FLAG_INSTALLED` are independently passed to `enableSystemApp()`, while Phone Diary remains excluded and one package failure does not erase the rest of the fail-closed teardown.
+- **Configured managed-device fields no longer disappear in the portal editor.** The pinned updater repository, curated package list, and allowed system-app list now round-trip through the canonical `device_owner` policy contract.
+- **Device Owner offboarding now clears managed network controls instead of restoring stale capture state.** Private DNS returns to opportunistic mode, always-on VPN and lockdown allowlists are removed, FRP is nullified, and Lock Task packages/features are emptied with read-back checks.
 - **Focus unlock commands now reach an active Lock Task activity immediately.** A signed policy transition or schedule boundary can override a stale local focus decision, while unknown commands remain inert.
 
 ### Changed
 
+- **Native suspension remains explicitly platform-bound.** Android's public `DevicePolicyManager.setPackagesSuspended()` API does not expose the framework-internal `SuspendDialogInfo` overload; the source therefore does not claim a custom Phone Diary dialog for natively suspended apps. The child-facing status/receipt surfaces remain the transparency path, and OEM/API-level suspension UX is still a physical acceptance item.
 - **Supabase CLI development tooling is pinned to `3.5.0`.** The upgraded CLI passes the complete local pgTAP and portal UX assertions.
+
 
 ## [0.5.8] — 2026-12-04
 

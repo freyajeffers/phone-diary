@@ -2176,6 +2176,12 @@ function deviceOwnerFieldsHtml(body, device, family) {
       </select>
     </label>
     <label class="check"><input type="checkbox" name="device_owner_auto_update" value="on" ${checked(managed.auto_update)}><span>Allow signed F-Droid self-updates</span></label>
+    <label class="block" for="device_owner_update_repository_url"><span class="meta">Trusted update repository (fixed)</span>
+      <input id="device_owner_update_repository_url" name="device_owner_update_repository_url" type="url" value="${escapeHtml(managed.update_repository_url || "https://fdroid.freyajeffers.rocks/repo/")}" readonly>
+    </label>
+    <label class="block" for="device_owner_curated_update_packages"><span class="meta">Additional signed app packages to keep curated, one per line</span>
+      <textarea id="device_owner_curated_update_packages" name="device_owner_curated_update_packages" rows="2" placeholder="com.jeffers.pantrycraft">${text(managed.curated_update_packages)}</textarea>
+    </label>
     <label class="check"><input type="checkbox" name="device_owner_lock_debugging" value="on" ${checked(managed.lock_debugging)}><span>Block debugging features</span></label>
     <label class="check"><input type="checkbox" name="device_owner_lock_factory_reset" value="on" ${checked(managed.lock_factory_reset)}><span>Block factory reset from the child-facing settings</span></label>
     <label class="check"><input type="checkbox" name="device_owner_lock_tethering" value="on" ${checked(managed.lock_tethering)}><span>Block changes to tethering settings</span></label>
@@ -2189,6 +2195,9 @@ function deviceOwnerFieldsHtml(body, device, family) {
 
     <h3>System apps and Focus Mode</h3>
     <label class="check"><input type="checkbox" name="device_owner_restore_system_apps" value="on" ${checked(managed.restore_system_apps)}><span>Restore system apps during managed-policy application and offboarding</span></label>
+    <label class="block" for="device_owner_allowed_system_apps"><span class="meta">Allowed system-app packages to enable, one per line</span>
+      <textarea id="device_owner_allowed_system_apps" name="device_owner_allowed_system_apps" rows="3" placeholder="com.android.camera">${text(managed.allowed_system_apps)}</textarea>
+    </label>
     <label class="block" for="device_owner_hidden_system_apps"><span class="meta">Packages to hide or suspend, one per line</span>
       <textarea id="device_owner_hidden_system_apps" name="device_owner_hidden_system_apps" rows="3" placeholder="com.example.package">${text(managed.hidden_system_apps)}</textarea>
     </label>

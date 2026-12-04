@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
 import android.content.pm.PackageInstaller
 import android.content.pm.PackageManager
 import android.os.Build
@@ -36,6 +37,7 @@ import java.util.concurrent.TimeUnit
 private const val TAG = "PD_UPDATE"
 internal const val INSTALL_APK_PATH = "apk_path"
 internal const val INSTALL_VERSION_CODE = "version_code"
+internal const val INSTALL_PACKAGE_NAME = "package_name"
 
 /** Periodically checks the project's public F-Droid-compatible repository. */
 class SelfUpdateWorker(
@@ -117,6 +119,8 @@ internal object SelfUpdateInstaller {
         synchronized(updateLock) {
             DeviceOwnerLifecycleCoordinator.withLock {
                 if (!DeviceOwnerGuard.isOwner(context)) return@withLock UpdateAttempt.SKIPPED
+                val managedPolicy = currentUpdatePolicy(context)
+                CuratedUpdateInstaller.install(context, managedPolicy)
                 val release = findAvailableAndRecord(context) ?: return@withLock UpdateAttempt.NO_UPDATE
                 installIfAllowed(context, release)
             }
@@ -285,6 +289,90 @@ internal object SelfUpdateInstaller {
         context.packageManager.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
 }
 
+private object CuratedUpdateInstaller {
+    fun install(
+        context: Context,
+        managedPolicy: ManagedDevicePolicy,
+    ) {
+        if (!managedPolicy.autoUpdate) return
+        val repositoryBaseUrl = SelfUpdatePolicy.repositoryBaseUrl(managedPolicy) ?: return
+        val curatedPackages =
+            SelfUpdatePolicy
+                .packages(managedPolicy)
+                .filterNot { it == BuildConfig.APPLICATION_ID }
+        if (curatedPackages.isEmpty()) return
+        val rawIndex = SelfUpdateRepository.fetchIndex(repositoryBaseUrl)
+        curatedPackages.forEach { packageName ->
+            val installed = installedPackage(context, packageName)
+            val currentVersionCode =
+                installed
+                    ?.longVersionCode
+                    ?.takeIf { it <= Int.MAX_VALUE }
+                    ?.toInt()
+                    ?: 0
+            val currentVersionName = installed?.versionName ?: "0"
+            val release =
+                FdroidUpdateIndex.newestAvailable(
+                    raw = rawIndex,
+                    packageName = packageName,
+                    currentVersionCode = currentVersionCode,
+                    currentVersionName = currentVersionName,
+                ) ?: return@forEach
+            var apk: File? = null
+            var submitted = false
+            try {
+                apk = SelfUpdateRepository.downloadAndVerify(context, release, repositoryBaseUrl)
+                SelfUpdatePackageInstaller.verifyArchiveIdentity(context, apk, release, packageName)
+                SelfUpdatePackageInstaller.submit(context, packageName, release, apk)
+                submitted = true
+                CaptureLog.forContext(context).record(
+                    "DO_CURATED_UPDATE_SUBMITTED",
+                    "Submitted curated package $packageName version ${release.versionCode}",
+                )
+            } catch (error: IOException) {
+                recordFailure(context, packageName, release, error)
+            } catch (error: SecurityException) {
+                recordFailure(context, packageName, release, error)
+            } catch (error: PackageManager.NameNotFoundException) {
+                recordFailure(context, packageName, release, error)
+            } catch (error: IllegalArgumentException) {
+                recordFailure(context, packageName, release, error)
+            } catch (error: IllegalStateException) {
+                recordFailure(context, packageName, release, error)
+            } finally {
+                if (!submitted) apk?.delete()
+            }
+        }
+    }
+
+    private fun recordFailure(
+        context: Context,
+        packageName: String,
+        release: FdroidRelease,
+        error: Throwable,
+    ) {
+        Log.w(TAG, "curated package update rejected: $packageName ${release.versionCode}", error)
+        runCatching {
+            CaptureLog.forContext(context).record(
+                "DO_CURATED_UPDATE_FAILED",
+                "package=$packageName version=${release.versionCode} reason=${error.javaClass.simpleName}",
+            )
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun installedPackage(
+        context: Context,
+        packageName: String,
+    ): PackageInfo? {
+        val result =
+            runCatching {
+                context.packageManager.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            }
+        return result.getOrNull()
+    }
+}
+
 /** Receives PackageInstaller's result and removes the verified temporary APK. */
 class SelfUpdateInstallReceiver : BroadcastReceiver() {
     override fun onReceive(
@@ -299,6 +387,11 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
         val versionCode = intent.getIntExtra(INSTALL_VERSION_CODE, 0)
         val path = intent.getStringExtra(INSTALL_APK_PATH)
         val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        val packageName = intent.getStringExtra(INSTALL_PACKAGE_NAME).orEmpty().ifBlank { context.packageName }
+        if (packageName != context.packageName) {
+            handleCuratedResult(context, packageName, status, versionCode, intent, path, sessionId)
+            return
+        }
         val statusStore = UpdateStatusStore(context)
         if (shouldRetainApk(status)) {
             @Suppress("DEPRECATION")
@@ -368,6 +461,33 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
                 CaptureLog.forContext(context).record("DO_SILENT_UPDATE_FAILED", detail)
             }
         }
+        PendingUpdateCleanupWorker.cancel(context, sessionId)
+        path?.let { File(it).delete() }
+    }
+
+    private fun handleCuratedResult(
+        context: Context,
+        packageName: String,
+        status: Int,
+        versionCode: Int,
+        intent: Intent,
+        path: String?,
+        sessionId: Int,
+    ) {
+        val rawMessage = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
+        val event =
+            if (status == PackageInstaller.STATUS_SUCCESS) {
+                "DO_CURATED_UPDATE_INSTALLED"
+            } else {
+                "DO_CURATED_UPDATE_FAILED"
+            }
+        val detail =
+            if (status == PackageInstaller.STATUS_SUCCESS) {
+                "Installed curated package $packageName version $versionCode"
+            } else {
+                "package=$packageName version=$versionCode status=$status message=$rawMessage"
+            }
+        runCatching { CaptureLog.forContext(context).record(event, detail) }
         PendingUpdateCleanupWorker.cancel(context, sessionId)
         path?.let { File(it).delete() }
     }

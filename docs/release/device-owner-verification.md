@@ -13,7 +13,9 @@ The published `0.5.8` artifact is unchanged; the current offboarding/focus/evide
 - Portal Node tests and Supabase pgTAP tests pass; the full local pgTAP suite covers 54 files and 477 tests.
 - The four Device Owner remediation migrations are applied and read back in the linked hosted project: `20261204070000`, `20261204080000`, `20261204081000`, and `20261204082000`.
 - Device Owner writes are gated by `DeviceOwnerGuard.isOwner` and the Phase 1 lifecycle gate.
-- Offboarding is fail-closed: it clears managed restrictions, package controls, time settings, Lock Task, Private DNS, VPN, and FRP; it restores system apps with read-back checks before removing Device Owner.
+- Offboarding is fail-closed: it clears managed restrictions, package controls, time settings, Lock Task, Private DNS, VPN, and FRP; it restores baseline system apps plus currently stripped `FLAG_SYSTEM`/not-`FLAG_INSTALLED` system packages with read-back checks before removing Device Owner.
+- Curated update packages are optional but not a separate trust path: the portal emits the pinned repository and allowlist, and Android accepts only packages with a compiled trusted signer, a newer versionCode, bounded size, matching SHA-256, and a verified APK identity.
+- The public `DevicePolicyManager.setPackagesSuspended()` API has no public `SuspendDialogInfo` overload. Native suspension therefore cannot be documented as showing a custom Phone Diary reason dialog; the child status/receipt remains the available transparency surface, and actual OEM suspension UX is a physical gate.
 - Offboarding network teardown is deliberately neutral rather than a replay of captured state: Private DNS becomes opportunistic, always-on VPN is removed, FRP is cleared, and Lock Task packages/features are emptied.
 - Device Owner evidence includes bounded affiliation IDs, expected affiliation, restrictions, and updater check metadata in the parent-facing device identity.
 - Ordinary-install paths do not call Device Owner-only APIs.
@@ -43,7 +45,11 @@ The exact test serial is `127.0.0.1:3000`. The repository must not claim these c
 - [ ] A failed or unavailable restoration blocks owner removal.
 - [ ] A real reboot/process restart reconciles policy state.
 - [ ] Ordinary-install behavior retains Android's visible permission and install confirmation UI.
-- [ ] Silent updater behavior is verified only on the disposable Device Owner device.
+- [ ] Silent updater behavior is verified only on the disposable Device Owner device, including one curated package if configured and the no-prompt path under `DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY`.
+- [ ] Native suspension behavior is verified on the target OEM/API level: launch blocking, Recents/split-screen/PiP behavior, notifications, exemptions, and the platform's visible suspension explanation. The source does not claim a custom Phone Diary `SuspendDialogInfo` because that public API is unavailable.
+- [ ] Private DNS is verified on Wi-Fi and cellular, including captive-portal fallback and restoration after validated connectivity returns.
+- [ ] Always-on VPN lockdown, Phone Diary exemption, tunnel drop behavior, tethering enforcement, and read-back are verified with the target VPN package.
+- [ ] FRP recovery behavior is verified on the target OEM/API level using authorized parent Google identities; email-shaped policy input alone is not proof of Recovery Mode authentication.
 - [ ] Remote offboarding requires a valid signed, unexpired, device-bound command and does not wipe the device.
 
 The shared handset must not be factory-reset or provisioned merely to satisfy this record. If ADB is offline or times out, record the blocker and leave the device unchanged.

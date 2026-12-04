@@ -55,6 +55,14 @@ class DeviceOwnerAutoUpdateTest {
         )
         assertTrue(SelfUpdatePolicy.allowsPackage(policy, "com.jeffers.phonediary"))
         assertFalse(SelfUpdatePolicy.allowsPackage(policy, "com.jeffers.pantrycraft"))
+
+        val curatedOnlyPolicy = policy.copy(curatedUpdatePackages = setOf("com.jeffers.pantrycraft"))
+        assertTrue(SelfUpdatePolicy.allowsPackage(curatedOnlyPolicy, "com.jeffers.phonediary"))
+        assertTrue(SelfUpdatePolicy.allowsPackage(curatedOnlyPolicy, "com.jeffers.pantrycraft"))
+        assertEquals(
+            linkedSetOf("com.jeffers.phonediary", "com.jeffers.pantrycraft"),
+            SelfUpdatePolicy.packages(curatedOnlyPolicy),
+        )
         assertNull(
             SelfUpdatePolicy.repositoryBaseUrl(
                 policy.copy(updateRepositoryUrl = "https://evil.example/repo/"),

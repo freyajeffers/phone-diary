@@ -88,6 +88,9 @@ test("managed-device defaults keep the policy block additive", () => {
   form.set("device_owner_enforcement_mode", "suspend");
   form.set("device_owner_private_dns_host", "family.example.test");
   form.set("device_owner_vpn_package", "com.example.vpn");
+  form.set("device_owner_update_repository_url", "https://fdroid.freyajeffers.rocks/repo/");
+  form.set("device_owner_curated_update_packages", "com.jeffers.pantrycraft");
+  form.set("device_owner_allowed_system_apps", "com.android.camera\ncom.android.dialer");
   form.set("device_owner_hidden_system_apps", "com.example.bloat\ncom.example.store");
   form.set("device_owner_focus_packages", "com.example.study\ncom.android.dialer");
   form.set("device_owner_vpn_allowlist", "com.example.sync");
@@ -106,13 +109,21 @@ test("managed-device defaults keep the policy block additive", () => {
 
   const updated = managedDevicePolicyFromEditorFields(body, form);
   assert.deepEqual(updated.device_owner, {
-    auto_update: true,
+    auto_update: {
+      enabled: true,
+      repo_url: "https://fdroid.freyajeffers.rocks/repo/",
+      curated_pkgs: ["com.jeffers.pantrycraft"],
+    },
     hardening_profile: "standard",
     lock_debugging: true,
     lock_factory_reset: true,
     lock_tethering: true,
     enforcement_mode: "suspend",
-    system_apps: { restore: true, hidden: ["com.example.bloat", "com.example.store"] },
+    system_apps: {
+      restore: true,
+      allow: ["com.android.camera", "com.android.dialer"],
+      hidden: ["com.example.bloat", "com.example.store"],
+    },
     focus_lock_task: { enabled: true, packages: ["com.example.study", "com.android.dialer"], schedule: { start: "08:30", end: "10:15" } },
     bedtime: { start: "22:00", end: "07:00" },
     private_dns_host: "family.example.test",

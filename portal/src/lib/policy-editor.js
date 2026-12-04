@@ -54,7 +54,6 @@ const DEFAULT_MANAGED_DEVICE = Object.freeze({
   lock_factory_reset: false,
   lock_tethering: false,
   enforcement_mode: "overlay",
-  curated_update_packages: [],
   restore_system_apps: true,
   allowed_system_apps: [],
   hidden_system_apps: [],
@@ -150,8 +149,25 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     return next;
   }
   const get = (name) => String(form.get(name) ?? "").trim();
+  const curatedUpdatePackages = lines(form.get("device_owner_curated_update_packages"));
+  const updateRepositoryUrl = get("device_owner_update_repository_url");
+  const autoUpdateEnabled = form.has("device_owner_auto_update");
+  const autoUpdate =
+    updateRepositoryUrl || curatedUpdatePackages.length > 0
+      ? {
+          enabled: autoUpdateEnabled,
+          ...(updateRepositoryUrl ? { repo_url: updateRepositoryUrl } : {}),
+          ...(curatedUpdatePackages.length > 0 ? { curated_pkgs: curatedUpdatePackages } : {}),
+        }
+      : autoUpdateEnabled;
+  const allowedSystemApps = lines(form.get("device_owner_allowed_system_apps"));
+  const systemApps = {
+    restore: form.has("device_owner_restore_system_apps"),
+    ...(allowedSystemApps.length > 0 ? { allow: allowedSystemApps } : {}),
+    hidden: lines(form.get("device_owner_hidden_system_apps")),
+  };
   const managed = {
-    auto_update: form.has("device_owner_auto_update"),
+    auto_update: autoUpdate,
     hardening_profile: ["dev", "standard", "strict"].includes(get("device_owner_hardening_profile"))
       ? get("device_owner_hardening_profile")
       : "standard",
@@ -161,10 +177,7 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     enforcement_mode: ["overlay", "suspend", "hybrid"].includes(get("device_owner_enforcement_mode"))
       ? get("device_owner_enforcement_mode")
       : "overlay",
-    system_apps: {
-      restore: form.has("device_owner_restore_system_apps"),
-      hidden: lines(form.get("device_owner_hidden_system_apps")),
-    },
+    system_apps: systemApps,
     focus_lock_task: {
       enabled: form.has("device_owner_focus_enabled"),
       packages: lines(form.get("device_owner_focus_packages")),

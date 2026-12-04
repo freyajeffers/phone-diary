@@ -24,9 +24,9 @@ class SystemAppPolicyTest {
     }
 
     @Test
-    fun `system app restore targets every disabled system baseline and skips controller`() {
+    fun `system app restore includes stripped system packages not installed for this user`() {
         assertEquals(
-            setOf("com.android.camera"),
+            setOf("com.android.camera", "com.android.settings"),
             SystemAppPolicy
                 .restoreTargets(
                     baselines =
@@ -35,8 +35,9 @@ class SystemAppPolicyTest {
                             DeviceOwnerSystemAppBaseline("com.android.clock", enabled = false),
                             DeviceOwnerSystemAppBaseline("com.jeffers.phonediary", enabled = true),
                         ),
-                    currentEnabled = mapOf("com.android.camera" to false, "com.android.clock" to false),
+                    currentEnabled = mapOf("com.android.camera" to false, "com.android.settings" to false),
                     excludedPackages = setOf("com.jeffers.phonediary"),
+                    strippedSystemApps = setOf("com.android.settings"),
                 ).toSet(),
         )
     }

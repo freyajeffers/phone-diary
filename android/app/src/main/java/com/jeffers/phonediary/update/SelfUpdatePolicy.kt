@@ -15,5 +15,16 @@ internal object SelfUpdatePolicy {
     fun allowsPackage(
         policy: ManagedDevicePolicy,
         packageName: String,
-    ): Boolean = policy.curatedUpdatePackages.isEmpty() || packageName in policy.curatedUpdatePackages
+    ): Boolean =
+        packageName == com.jeffers.phonediary.BuildConfig.APPLICATION_ID ||
+            policy.curatedUpdatePackages.isEmpty() ||
+            packageName in policy.curatedUpdatePackages
+
+    fun packages(policy: ManagedDevicePolicy): Set<String> =
+        linkedSetOf(com.jeffers.phonediary.BuildConfig.APPLICATION_ID).apply {
+            addAll(
+                policy.curatedUpdatePackages
+                    .filter { FdroidIndexVerifier.trustedSigner(it) != null },
+            )
+        }
 }
