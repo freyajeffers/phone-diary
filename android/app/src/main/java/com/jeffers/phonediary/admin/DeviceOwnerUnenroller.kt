@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.network.PrivateDnsManager
 import com.jeffers.phonediary.security.PolicyEnvelopeCheck
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -42,11 +43,11 @@ object DeviceOwnerUnenroller {
         listOf(
             UnenrollStep.CLEAR_RESTRICTIONS,
             UnenrollStep.RESTORE_SYSTEM_APPS,
-            UnenrollStep.RESTORE_PACKAGES,
+            UnenrollStep.CLEAR_PACKAGES,
             UnenrollStep.CLEAR_LOCK_TASK,
-            UnenrollStep.CLEAR_PRIVATE_DNS,
-            UnenrollStep.CLEAR_VPN,
-            UnenrollStep.CLEAR_FRP,
+            UnenrollStep.RESTORE_PRIVATE_DNS,
+            UnenrollStep.RESTORE_VPN,
+            UnenrollStep.RESTORE_FRP,
             UnenrollStep.CLEAR_DEVICE_OWNER,
         )
 
@@ -230,12 +231,16 @@ object DeviceOwnerUnenroller {
         val errors = mutableListOf<String>()
         var restored = 0
 
-        runStep(errors, "restore_owned_restrictions") {
-            errors += DeviceOwnerStateRestorer.restoreRestrictions(context)
+        runStep(errors, "clear_active_restrictions") {
+            errors += DeviceOwnerStateCleaner.clearAllRestrictions(context)
         }
-        runStep(errors, "restore_system_apps") { restored = DeviceOwnerStateRestorer.restoreSystemApps(context) }
-        runStep(errors, "restore_packages") {
-            errors += DeviceOwnerStateRestorer.restorePackages(context)
+        runStep(errors, "restore_system_apps") {
+            val result = DeviceOwnerSystemAppRestorer.restoreSystemAppsResult(context)
+            restored = result.restored
+            errors += result.errors
+        }
+        runStep(errors, "clear_packages") {
+            errors += DeviceOwnerStateCleaner.clearAllPackageControls(context)
         }
         runStep(errors, "restore_policy_settings") {
             errors += DeviceOwnerStateRestorer.restorePolicySettings(context)
@@ -245,13 +250,15 @@ object DeviceOwnerUnenroller {
             check(DeviceOwnerStateRestorer.restoreLockTaskPackages(context)) { "restore_lock_task_failed" }
         }
         runStep(errors, "restore_private_dns") {
-            errors += DeviceOwnerStateRestorer.restorePrivateDns(context)
+            val restoreErrors = DeviceOwnerNetworkStateRestorer.restorePrivateDns(context)
+            errors += restoreErrors
+            if (restoreErrors.isEmpty()) PrivateDnsManager.clearLocalState(context)
         }
         runStep(errors, "restore_vpn") {
-            errors += DeviceOwnerStateRestorer.restoreVpn(context)
+            errors += DeviceOwnerNetworkStateRestorer.restoreVpn(context)
         }
         runStep(errors, "restore_frp") {
-            errors += DeviceOwnerStateRestorer.restoreFrp(context)
+            errors += DeviceOwnerNetworkStateRestorer.restoreFrp(context)
         }
 
         if (errors.isNotEmpty()) {

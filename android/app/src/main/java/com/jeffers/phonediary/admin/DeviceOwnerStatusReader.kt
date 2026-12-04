@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
+import androidx.lifecycle.Lifecycle
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
@@ -28,12 +29,17 @@ data class DeviceOwnerStatus(
     val affiliationIds: Set<String> = emptySet(),
     val expectedAffiliationId: String? = null,
     val updateStatus: UpdateStatusState = UpdateStatusState(),
+    val phase1Evidence: Boolean = false,
 ) {
     val affiliationVerified: Boolean
         get() =
             isOwner &&
                 !expectedAffiliationId.isNullOrBlank() &&
                 expectedAffiliationId in affiliationIds
+}
+
+object DeviceOwnerStatusRefresh {
+    fun shouldRefresh(event: Lifecycle.Event): Boolean = event == Lifecycle.Event.ON_RESUME
 }
 
 object DeviceOwnerStatusReader {
@@ -151,6 +157,7 @@ object DeviceOwnerStatusReader {
             affiliationIds = affiliationIds,
             expectedAffiliationId = DeviceOwnerDecision.AFFILIATION_ID,
             updateStatus = updateStatus,
+            phase1Evidence = DeviceOwnerFeatureGate.hasPhase1Evidence(context),
         )
     }
 

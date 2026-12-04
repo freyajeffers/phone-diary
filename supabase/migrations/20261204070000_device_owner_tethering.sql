@@ -84,7 +84,12 @@ begin
        or v_value #>> '{}' ~ '^[0-9]+(\.[0-9]+){3}$'
        or v_value #>> '{}' !~ '^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+$'
        or v_value #>> '{}' ~ '(^|\.)-'
-       or v_value #>> '{}' ~ '-(\.|$)' then
+       or v_value #>> '{}' ~ '-(\.|$)'
+       or exists (
+         select 1
+         from regexp_split_to_table(v_value #>> '{}', '\.') as dns_label
+         where length(dns_label) > 63
+       ) then
       v_issues := v_issues || jsonb_build_object(
         'path', 'device_owner.private_dns_host', 'code', 'INVALID_HOSTNAME', 'severity', 'error');
     end if;

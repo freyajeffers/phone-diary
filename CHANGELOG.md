@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Device Owner restoration and update helpers now pass the configured static-analysis gate.** Network, system-app, and repository transport responsibilities are split into focused owners without changing the fail-closed restoration order or trusted update boundaries; the complete Android quality gate is green under JDK 17.
+
 ## [0.5.8] — 2026-12-04
 
 ### Added

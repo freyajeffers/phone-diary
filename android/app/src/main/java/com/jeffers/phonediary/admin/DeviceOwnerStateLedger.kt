@@ -93,6 +93,12 @@ object DeviceOwnerStateLedger {
         return merged.values.toList()
     }
 
+    fun packageControlTargets(
+        installedPackages: Set<String>,
+        baselinePackages: Set<String>,
+        applicationId: String,
+    ): Set<String> = (installedPackages + baselinePackages) - applicationId
+
     fun restrictionRestorePlan(
         current: Set<String>,
         baseline: Set<String>,

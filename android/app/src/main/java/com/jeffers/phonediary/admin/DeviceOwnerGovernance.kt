@@ -24,11 +24,12 @@ object SystemAppController {
             Intent(Intent.ACTION_DIAL),
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_MESSAGING),
             Intent("android.media.action.STILL_IMAGE_CAMERA"),
+            Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS),
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CONTACTS),
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_APP_CALENDAR),
         )
 
-    fun restoreStrippedSystemApps(context: Context): Int = DeviceOwnerStateRestorer.restoreSystemApps(context)
+    fun restoreStrippedSystemApps(context: Context): Int = DeviceOwnerSystemAppRestorer.restoreSystemApps(context)
 
     /** Re-enables baseline utility apps when QR provisioning stripped system packages. */
     fun restoreBaselineUtilityApps(context: Context): Int {

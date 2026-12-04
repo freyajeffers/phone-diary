@@ -25,6 +25,44 @@ class DeviceOwnerAutoUpdateTest {
     }
 
     @Test
+    fun `download files are restricted to owner read and write permissions`() {
+        val file = Files.createTempFile("pd-upd-private", ".apk.part").toFile()
+        try {
+            SelfUpdateRepository.restrictToOwner(file)
+            assertEquals(
+                setOf(
+                    java.nio.file.attribute.PosixFilePermission.OWNER_READ,
+                    java.nio.file.attribute.PosixFilePermission.OWNER_WRITE,
+                ),
+                Files.getPosixFilePermissions(file.toPath()),
+            )
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `update policy accepts only the pinned repository and curated package`() {
+        val policy =
+            com.jeffers.phonediary.data.ManagedDevicePolicy(
+                autoUpdate = true,
+                updateRepositoryUrl = "https://fdroid.freyajeffers.rocks/repo/",
+                curatedUpdatePackages = setOf("com.jeffers.phonediary"),
+            )
+        assertEquals(
+            "https://fdroid.freyajeffers.rocks/repo/",
+            SelfUpdatePolicy.repositoryBaseUrl(policy),
+        )
+        assertTrue(SelfUpdatePolicy.allowsPackage(policy, "com.jeffers.phonediary"))
+        assertFalse(SelfUpdatePolicy.allowsPackage(policy, "com.jeffers.pantrycraft"))
+        assertNull(
+            SelfUpdatePolicy.repositoryBaseUrl(
+                policy.copy(updateRepositoryUrl = "https://evil.example/repo/"),
+            ),
+        )
+    }
+
+    @Test
     fun `promoteVerifiedApk renames part file to apk and removes part file`() {
         val dir = Files.createTempDirectory("pd-upd-promote").toFile()
         try {

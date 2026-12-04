@@ -34,6 +34,14 @@ test("policy contract declares every managed-device field used by all clients", 
 
   const focus = owner.properties.focus_lock_task.oneOf.find((entry) => entry.type === "object");
   assert.ok(focus?.properties.schedule, "focus schedule is not in the contract");
-  assert.equal(owner.properties.bedtime.$ref, "#/$defs/dailyWindow");
-  assert.equal(owner.properties.always_on_vpn.properties.allowlist.type, "array");
+  const bedtime = owner.properties.bedtime;
+  assert.equal(bedtime.oneOf[0].$ref, "#/$defs/dailyWindow");
+  assert.equal(bedtime.oneOf[1].type, "null");
+  assert.equal(typeof owner.properties.private_dns_host.oneOf[1].pattern, "string");
+  assert.equal(owner.properties.always_on_vpn.oneOf[0].type, "null");
+  assert.equal(owner.properties.always_on_vpn.oneOf[1].required[0], "package");
+  assert.equal(owner.properties.frp_account_ids.maxItems, 10);
+  const vpn = owner.properties.always_on_vpn.oneOf.find((entry) => entry.type === "object");
+  assert.ok(vpn, "always-on VPN object is not in the contract");
+  assert.equal(vpn.properties.allowlist.type, "array");
 });

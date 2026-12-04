@@ -25,6 +25,8 @@ import com.jeffers.phonediary.R
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.admin.DeviceOwnerLifecycleCoordinator
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.ManagedDevicePolicy
+import com.jeffers.phonediary.data.PolicyStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -214,6 +216,13 @@ internal object SelfUpdateInstaller {
 
     @Suppress("DEPRECATION")
     private fun findAvailable(context: Context): FdroidRelease? {
+        val managedPolicy = currentUpdatePolicy(context)
+        if (!managedPolicy.autoUpdate ||
+            !SelfUpdatePolicy.allowsPackage(managedPolicy, BuildConfig.APPLICATION_ID)
+        ) {
+            return null
+        }
+        val repositoryBaseUrl = SelfUpdatePolicy.repositoryBaseUrl(managedPolicy) ?: return null
         val installed = installedPackage(context)
         val currentVersionCode =
             installed.longVersionCode
@@ -222,7 +231,7 @@ internal object SelfUpdateInstaller {
                 ?: return null
         val currentVersionName = installed.versionName ?: return null
         return FdroidUpdateIndex.newestAvailable(
-            raw = SelfUpdateRepository.fetchIndex(),
+            raw = SelfUpdateRepository.fetchIndex(repositoryBaseUrl),
             packageName = BuildConfig.APPLICATION_ID,
             currentVersionCode = currentVersionCode,
             currentVersionName = currentVersionName,
@@ -234,13 +243,21 @@ internal object SelfUpdateInstaller {
         context: Context,
         release: FdroidRelease,
     ): UpdateAttempt {
+        val managedPolicy = currentUpdatePolicy(context)
+        if (!managedPolicy.autoUpdate ||
+            !SelfUpdatePolicy.allowsPackage(managedPolicy, BuildConfig.APPLICATION_ID)
+        ) {
+            return UpdateAttempt.NO_UPDATE
+        }
+        val repositoryBaseUrl =
+            SelfUpdatePolicy.repositoryBaseUrl(managedPolicy) ?: return UpdateAttempt.NO_UPDATE
         val installed = installedPackage(context)
         if (release.versionCode <= installed.longVersionCode) {
             Log.i(TAG, "version name is newer but Android versionCode is not installable")
             return UpdateAttempt.NO_UPDATE
         }
 
-        val apk = SelfUpdateRepository.downloadAndVerify(context, release)
+        val apk = SelfUpdateRepository.downloadAndVerify(context, release, repositoryBaseUrl)
         var submitted = false
         try {
             SelfUpdatePackageInstaller.verifyArchiveIdentity(context, apk, release)
@@ -252,6 +269,16 @@ internal object SelfUpdateInstaller {
             if (!submitted) apk.delete()
         }
     }
+
+    private fun currentUpdatePolicy(context: Context): ManagedDevicePolicy =
+        if (!DeviceOwnerGuard.isOwner(context)) {
+            ManagedDevicePolicy()
+        } else {
+            PolicyStore(context)
+                .load()
+                ?.let { ManagedDevicePolicy.fromBody(it.body) }
+                ?: ManagedDevicePolicy()
+        }
 
     @Suppress("DEPRECATION")
     private fun installedPackage(context: Context) =

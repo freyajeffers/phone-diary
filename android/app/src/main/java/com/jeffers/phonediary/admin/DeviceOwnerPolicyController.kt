@@ -3,6 +3,7 @@ package com.jeffers.phonediary.admin
 import android.Manifest
 import android.app.admin.DevicePolicyManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import com.jeffers.phonediary.BuildConfig
@@ -153,14 +154,9 @@ object DeviceOwnerPolicyController {
         if (policy.privateDnsHost != null) {
             val baseline = DeviceOwnerStateQueries.baselinePrivateDns(context)
             check(baseline != null) { "private_dns_baseline_unavailable" }
-            check(baseline.mode != DevicePolicyManager.PRIVATE_DNS_MODE_OFF) {
-                "private_dns_off_baseline_not_restorable"
-            }
             check(PrivateDnsManager.apply(context, policy.privateDnsHost)) { "private_dns_apply_failed" }
         } else {
-            check(DeviceOwnerStateRestorer.restorePrivateDns(context).isEmpty()) {
-                "private_dns_restore_failed"
-            }
+            check(PrivateDnsManager.apply(context, null)) { "private_dns_clear_failed" }
         }
         if (policy.vpnPackage != null) {
             check(
@@ -172,12 +168,12 @@ object DeviceOwnerPolicyController {
                 ),
             ) { "vpn_apply_failed" }
         } else {
-            check(DeviceOwnerStateRestorer.restoreVpn(context).isEmpty()) { "vpn_restore_failed" }
+            check(AlwaysOnVpnCoordinator.apply(context, null, false, emptySet())) { "vpn_clear_failed" }
         }
         if (policy.frpAccountIds.isNotEmpty()) {
             check(FrpPolicyManager.apply(context, policy.frpAccountIds)) { "frp_apply_failed" }
         } else {
-            check(DeviceOwnerStateRestorer.restoreFrp(context).isEmpty()) { "frp_restore_failed" }
+            check(FrpPolicyManager.apply(context, emptyList())) { "frp_clear_failed" }
         }
     }
 
@@ -217,11 +213,18 @@ object DeviceOwnerPolicyController {
     }
 
     private fun emergencyPackages(context: Context): Set<String> =
-        runCatching {
-            val intent = android.content.Intent(android.content.Intent.ACTION_DIAL)
-            context.packageManager
-                .queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
-                .mapNotNull { it.activityInfo?.packageName }
-                .toSet()
-        }.getOrDefault(emptySet())
+        emergencyIntentActions()
+            .flatMap { action ->
+                runCatching {
+                    context.packageManager
+                        .queryIntentActivities(Intent(action), PackageManager.MATCH_DEFAULT_ONLY)
+                        .mapNotNull { it.activityInfo?.packageName }
+                }.getOrDefault(emptyList())
+            }.toSet()
+
+    internal fun emergencyIntentActions(): Set<String> =
+        setOf(
+            Intent.ACTION_DIAL,
+            "android.intent.action.CALL_EMERGENCY",
+        )
 }

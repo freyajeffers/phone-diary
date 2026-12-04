@@ -48,6 +48,18 @@ class DeviceOwnerStateLedgerTest {
     }
 
     @Test
+    fun `offboarding targets all known packages except Phone Diary`() {
+        assertEquals(
+            setOf("com.example.hidden", "com.example.suspended"),
+            DeviceOwnerStateLedger.packageControlTargets(
+                installedPackages = setOf("com.example.hidden", "com.example.suspended", "com.jeffers.phonediary"),
+                baselinePackages = setOf("com.example.suspended"),
+                applicationId = "com.jeffers.phonediary",
+            ),
+        )
+    }
+
+    @Test
     fun `restriction restore plan touches only restrictions owned by Phone Diary`() {
         val managed =
             setOf(

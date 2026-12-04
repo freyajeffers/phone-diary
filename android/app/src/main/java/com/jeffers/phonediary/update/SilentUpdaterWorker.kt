@@ -15,6 +15,8 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.admin.DeviceOwnerFeatureGate
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.CaptureLog
@@ -181,6 +183,7 @@ class PackageReplacedWorker(
                     Log.w(TAG, "managed accessibility guard did not persist after replacement")
                     return@withContext Result.retry()
                 }
+                DeviceOwnerFeatureGate.recordOwnerUpdateEvidence(context, BuildConfig.VERSION_CODE)
                 Result.success()
             } catch (error: CancellationException) {
                 throw error

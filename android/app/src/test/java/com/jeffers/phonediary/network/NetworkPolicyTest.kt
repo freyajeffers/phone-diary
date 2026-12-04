@@ -32,6 +32,25 @@ class NetworkPolicyTest {
     }
 
     @Test
+    fun `private DNS fallback only activates for captive portals`() {
+        assertTrue(PrivateDnsManager.shouldFallback(captivePortal = true, validated = false))
+        assertFalse(PrivateDnsManager.shouldFallback(captivePortal = false, validated = false))
+        assertFalse(PrivateDnsManager.shouldFallback(captivePortal = true, validated = true))
+    }
+
+    @Test
+    fun `private DNS restore waits for validated connectivity`() {
+        assertTrue(PrivateDnsManager.shouldRestore(fallbackActive = true, validated = true))
+        assertFalse(PrivateDnsManager.shouldRestore(fallbackActive = true, validated = false))
+        assertFalse(PrivateDnsManager.shouldRestore(fallbackActive = false, validated = true))
+    }
+
+    @Test
+    fun `private DNS fallback duration is fixed at fifteen minutes`() {
+        assertEquals(15L * 60L * 1000L, PrivateDnsManager.FALLBACK_DELAY_MS)
+    }
+
+    @Test
     fun `FRP accounts are normalized without inventing identifiers`() {
         assertEquals(
             listOf("parent@example.test", "second@example.test"),

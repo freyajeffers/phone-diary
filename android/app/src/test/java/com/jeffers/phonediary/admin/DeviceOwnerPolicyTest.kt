@@ -10,6 +10,14 @@ import org.junit.Test
 
 class DeviceOwnerPolicyTest {
     @Test
+    fun `emergency package resolution includes dial and emergency call actions`() {
+        assertEquals(
+            setOf(android.content.Intent.ACTION_DIAL, "android.intent.action.CALL_EMERGENCY"),
+            DeviceOwnerPolicyController.emergencyIntentActions(),
+        )
+    }
+
+    @Test
     fun `parses roadmap device owner controls without enabling unknown fields`() {
         val policy =
             ManagedDevicePolicy.fromBody(
