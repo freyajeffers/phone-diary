@@ -39,5 +39,6 @@ object FdroidIndexVerifier {
         release.size in 1..MAX_APK_BYTES &&
             release.versionCode.toLong() > installedVersionCode &&
             FdroidUpdateVerifier.matchesShape(release.sha256) &&
+            verifySigner(packageName, release.signerDigests) &&
             verifySigner(packageName, certificateDigests)
 }

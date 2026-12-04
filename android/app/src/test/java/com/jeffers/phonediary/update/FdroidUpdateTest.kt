@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.file.Files
@@ -22,15 +23,15 @@ class FdroidUpdateTest {
                   "versions": {
                     "old": {
                       "file": {"name":"/com.jeffers.phonediary_10.apk","sha256":"$oldDigest","size":10},
-                      "manifest": {"versionCode":10,"versionName":"0.1.0"}
+                      "manifest":{"signer":{"sha256":["4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723"]},"versionCode":10,"versionName":"0.1.0"}
                     },
                     "new": {
                       "file": {"name":"/com.jeffers.phonediary_30.apk","sha256":"$newDigest","size":30},
-                      "manifest": {"versionCode":30,"versionName":"0.3.0"}
+                      "manifest":{"signer":{"sha256":["4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723"]},"versionCode":30,"versionName":"0.3.0"}
                     },
                     "malformed": {
                       "file": {"name":"../payload.apk","sha256":"$newDigest","size":40},
-                      "manifest": {"versionCode":40,"versionName":"0.4.0"}
+                      "manifest":{"signer":{"sha256":["4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723"]},"versionCode":40,"versionName":"0.4.0"}
                     }
                   }
                 }
@@ -58,8 +59,8 @@ class FdroidUpdateTest {
         val raw =
             """
             {"packages":{"com.jeffers.phonediary":{"versions":{
-              "current":{"file":{"name":"/current.apk","sha256":"$digest","size":1},"manifest":{"versionCode":20,"versionName":"0.2.0"}},
-              "older":{"file":{"name":"/older.apk","sha256":"$digest","size":1},"manifest":{"versionCode":19,"versionName":"0.1.0"}}
+              "current":{"file":{"name":"/current.apk","sha256":"$digest","size":1},"manifest":{"signer":{"sha256":["4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723"]},"versionCode":20,"versionName":"0.2.0"}},
+              "older":{"file":{"name":"/older.apk","sha256":"$digest","size":1},"manifest":{"signer":{"sha256":["4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723"]},"versionCode":19,"versionName":"0.1.0"}}
             }}}}
             """.trimIndent()
 
@@ -80,7 +81,7 @@ class FdroidUpdateTest {
         val raw =
             """
             {"packages":{"com.jeffers.phonediary":{"versions":{
-              "bad":{"file":{"name":"/bad.apk","sha256":"$digest","size":1},"manifest":{"versionCode":21,"versionName":"0.5.0"}}
+              "bad":{"file":{"name":"/bad.apk","sha256":"$digest","size":1},"manifest":{"signer":{"sha256":["4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723"]},"versionCode":21,"versionName":"0.5.0"}}
             }}}}
             """.trimIndent()
 
@@ -94,6 +95,34 @@ class FdroidUpdateTest {
 
         assertEquals(21, release?.versionCode)
         assertEquals("0.5.0", release?.versionName)
+    }
+
+    @Test
+    fun `index entry without a signer is rejected`() {
+        val digest = "e".repeat(64)
+        val raw =
+            """
+            {"packages":{"com.jeffers.phonediary":{"versions":{
+              "unsigned":{"file":{"name":"/unsigned.apk","sha256":"$digest","size":1},"manifest":{"versionCode":99,"versionName":"9.9.9"}}
+            }}}}
+            """.trimIndent()
+
+        assertNull(
+            FdroidUpdateIndex.newestAvailable(
+                raw,
+                "com.jeffers.phonediary",
+                1,
+                "0.1.0",
+            ),
+        )
+    }
+
+    @Test
+    fun `index and archive signer checks require the pinned package certificate`() {
+        val trusted = "4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723"
+        assertTrue(FdroidIndexVerifier.verifySigner("com.jeffers.phonediary", setOf(trusted.uppercase())))
+        assertFalse(FdroidIndexVerifier.verifySigner("com.jeffers.phonediary", setOf("f".repeat(64))))
+        assertFalse(FdroidIndexVerifier.verifySigner("com.unknown", setOf(trusted)))
     }
 
     @Test

@@ -6,6 +6,7 @@ import android.content.Intent
 import android.util.Log
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.limits.LimitsWatchdog
 import com.jeffers.phonediary.notifications.EventStore
 import com.jeffers.phonediary.update.SelfUpdateScheduler
 import kotlinx.serialization.json.buildJsonObject
@@ -48,9 +49,14 @@ class ScreenStateReceiver(
                 else -> return
             }
 
-        // Runs before the collection gate: ending a foreground interval is not
-        // collecting anything, and skipping it when the policy has no `screen`
-        // category would keep counting time while the screen is off.
+        // Unlock is the first reliable foreground boundary after a reboot or a
+        // user disabling Accessibility in Settings. Reconcile before app usage
+        // resumes so the paused state cannot remain stale for another sync cycle.
+        if (intent.action == Intent.ACTION_USER_PRESENT) {
+            runCatching { LimitsWatchdog.refresh(context.applicationContext) }
+                .onFailure { error -> Log.w("PD_LIMITS", "could not refresh after unlock", error) }
+        }
+
         onAction(intent.action ?: "")
 
         // Boot is device lifecycle rather than screen state; it is useful whenever

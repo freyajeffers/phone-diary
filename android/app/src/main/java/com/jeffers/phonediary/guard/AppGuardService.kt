@@ -10,6 +10,10 @@ import android.view.accessibility.AccessibilityEvent
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.UsageCollector
+import com.jeffers.phonediary.limits.AccessibilitySettingsObserver
+import com.jeffers.phonediary.limits.AccessibilitySettingsRegistration
+import com.jeffers.phonediary.limits.AndroidContentObserverRegistrar
+import com.jeffers.phonediary.limits.LimitsWatchdog
 import com.jeffers.phonediary.notifications.EventStore
 import com.jeffers.phonediary.screen.ScreenText
 import kotlinx.serialization.json.buildJsonObject
@@ -85,6 +89,22 @@ class AppGuardService : AccessibilityService() {
 
     private var screenReceiverRegistered = false
 
+    private val accessibilitySettingsObserver by lazy {
+        AccessibilitySettingsObserver(Handler(Looper.getMainLooper())) {
+            runCatching { LimitsWatchdog.refresh(applicationContext) }
+                .onFailure { error -> Log.w(TAG, "could not refresh after Accessibility setting change", error) }
+        }
+    }
+
+    private val accessibilitySettingsRegistration by lazy {
+        AccessibilitySettingsRegistration(
+            AndroidContentObserverRegistrar(contentResolver),
+            accessibilitySettingsObserver,
+        )
+    }
+
+    private var accessibilitySettingsObserverRegistered = false
+
     /**
      * A child staying in one app never produces another window event, so an
      * event-only guard cannot stop at the budget: it stops whenever the app
@@ -127,6 +147,7 @@ class AppGuardService : AccessibilityService() {
         pauses = PauseStore(applicationContext)
         exemptPackages = resolveExemptPackages()
         registerScreenReceiver()
+        registerAccessibilitySettingsObserver()
         scheduleBudgetTick()
         Log.i(
             TAG,
@@ -609,8 +630,29 @@ class AppGuardService : AccessibilityService() {
     override fun onDestroy() {
         if (this::policy.isInitialized) endCurrent()
         tickHandler.removeCallbacks(budgetTick)
+        unregisterAccessibilitySettingsObserver()
         runCatching { unregisterReceiver(screenReceiver) }
         super.onDestroy()
+    }
+
+    private fun registerAccessibilitySettingsObserver() {
+        if (accessibilitySettingsObserverRegistered) return
+        val result =
+            runCatching {
+                accessibilitySettingsRegistration.register()
+                accessibilitySettingsObserverRegistered = true
+            }
+        Log.i(
+            TAG,
+            "accessibility settings observer registered=${result.isSuccess} ${result.exceptionOrNull() ?: ""}",
+        )
+    }
+
+    private fun unregisterAccessibilitySettingsObserver() {
+        if (!accessibilitySettingsObserverRegistered) return
+        runCatching { accessibilitySettingsRegistration.unregister() }
+            .onFailure { error -> Log.w(TAG, "could not unregister Accessibility observer", error) }
+        accessibilitySettingsObserverRegistered = false
     }
 
     /**

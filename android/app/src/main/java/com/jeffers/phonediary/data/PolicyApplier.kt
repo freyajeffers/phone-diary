@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.data
 
 import android.content.Context
+import com.jeffers.phonediary.admin.DeviceOwnerPolicyController
 import com.jeffers.phonediary.security.PolicyEnvelopeCheck
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -97,20 +98,27 @@ class PolicyStore(
      * rather than a silent backlog.
      */
     fun requiredCategories(): Set<String> =
-        runCatching {
-            val stored = load() ?: return emptySet()
-            val required =
-                Json
-                    .parseToJsonElement(stored.body)
-                    .jsonObject["rules"]
-                    ?.jsonObject
-                    ?.get("collection")
-                    ?.jsonObject
-                    ?.get("required")
-                    ?.jsonArray
-                    ?: return emptySet()
-            required.mapNotNull { it.jsonPrimitive.contentOrNull }.toSet()
-        }.getOrDefault(emptySet())
+        requiredCategoriesFromBody(
+            load()?.body,
+        )
+
+    companion object {
+        fun requiredCategoriesFromBody(body: String?): Set<String> =
+            runCatching {
+                if (body == null) return emptySet()
+                val required =
+                    Json
+                        .parseToJsonElement(body)
+                        .jsonObject["rules"]
+                        ?.jsonObject
+                        ?.get("collection")
+                        ?.jsonObject
+                        ?.get("required")
+                        ?.jsonArray
+                        ?: return emptySet()
+                required.mapNotNull { it.jsonPrimitive.contentOrNull }.toSet()
+            }.getOrDefault(emptySet())
+    }
 
     /**
      * What a pause covers, as the policy states it: "managed" (only apps with a
@@ -172,6 +180,8 @@ object PolicyApplier {
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
 
+    internal fun requiredCategories(s: String): Set<String> = PolicyStore.requiredCategoriesFromBody(s)
+
     /**
      * Fetches the current revision, verifies it, and acknowledges the result.
      *
@@ -180,9 +190,10 @@ object PolicyApplier {
      * phone never accepted.
      */
     fun apply(
-        api: PhoneDiaryApi,
+        api: PolicyApi,
         store: PolicyStore,
         context: Context? = null,
+        hardener: ((ManagedDevicePolicy, Set<String>) -> DeviceOwnerPolicyController.Outcome)? = null,
     ): Outcome {
         val fetched = api.fetchPolicy()
         val revision = fetched["revision"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
@@ -226,25 +237,46 @@ object PolicyApplier {
                 )
         ) {
             is PolicyEnvelopeCheck.Result.Valid -> {
-                store.save(
-                    StoredPolicy(
-                        revision = revision,
-                        keyId = keyId,
-                        signingKeyPem = signingKey,
-                        canonical = canonical,
-                        body = canonical,
-                        appliedAtEpochMillis = System.currentTimeMillis(),
-                    ),
-                )
-                context?.let { deviceContext ->
-                    com.jeffers.phonediary.admin.DeviceOwnerGuard.harden(
-                        deviceContext,
+                val managementOutcome =
+                    hardener?.invoke(
                         ManagedDevicePolicy.fromBody(canonical),
-                        store.requiredCategories(),
-                    )
+                        requiredCategories(canonical),
+                    ) ?: context?.let { deviceContext ->
+                        com.jeffers.phonediary.admin.DeviceOwnerGuard.harden(
+                            deviceContext,
+                            ManagedDevicePolicy.fromBody(canonical),
+                            requiredCategories(canonical),
+                        )
+                    }
+                when (managementOutcome) {
+                    is DeviceOwnerPolicyController.Outcome.Failed -> {
+                        api.ackPolicy(revision, "rejected", managementOutcome.reason)
+                        Outcome.Rejected(revision, managementOutcome.reason)
+                    }
+
+                    DeviceOwnerPolicyController.Outcome.Phase1GateClosed -> {
+                        api.ackPolicy(revision, "rejected", "phase1_gate_closed")
+                        Outcome.Rejected(revision, "phase1_gate_closed")
+                    }
+
+                    DeviceOwnerPolicyController.Outcome.NotOwner,
+                    is DeviceOwnerPolicyController.Outcome.Applied,
+                    null,
+                    -> {
+                        store.save(
+                            StoredPolicy(
+                                revision = revision,
+                                keyId = keyId,
+                                signingKeyPem = signingKey,
+                                canonical = canonical,
+                                body = canonical,
+                                appliedAtEpochMillis = System.currentTimeMillis(),
+                            ),
+                        )
+                        api.ackPolicy(revision, "applied", null)
+                        Outcome.Applied(revision)
+                    }
                 }
-                api.ackPolicy(revision, "applied", null)
-                Outcome.Applied(revision)
             }
 
             is PolicyEnvelopeCheck.Result.Invalid -> {

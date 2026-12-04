@@ -1,6 +1,8 @@
 package com.jeffers.phonediary.update
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
@@ -16,6 +18,7 @@ data class FdroidRelease(
     val fileName: String,
     val sha256: String,
     val size: Long,
+    val signerDigests: Set<String>,
 )
 
 /** Parser for the small portion of F-Droid index-v2 needed by the self-updater. */
@@ -55,6 +58,12 @@ object FdroidUpdateIndex {
         runCatching {
             val manifest = requireNotNull(version["manifest"]?.jsonObject)
             val file = requireNotNull(version["file"]?.jsonObject)
+            val signerDigests =
+                requireNotNull(manifest["signer"]?.jsonObject?.get("sha256")?.jsonArray)
+                    .mapNotNull { it.jsonPrimitive.contentOrNull?.lowercase() }
+                    .toSet()
+            require(signerDigests.isNotEmpty())
+            require(signerDigests.all(sha256Pattern::matches))
             val versionCode = requireNotNull(manifest["versionCode"]?.jsonPrimitive?.longOrNull)
             require(versionCode <= Int.MAX_VALUE)
 
@@ -76,6 +85,7 @@ object FdroidUpdateIndex {
                 fileName = fileName,
                 sha256 = sha256.lowercase(),
                 size = size,
+                signerDigests = signerDigests,
             )
         }.getOrNull()
 

@@ -23,6 +23,7 @@ import androidx.work.workDataOf
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.R
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
+import com.jeffers.phonediary.admin.DeviceOwnerLifecycleCoordinator
 import com.jeffers.phonediary.data.CaptureLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -106,16 +107,34 @@ internal object SelfUpdateInstaller {
         release: FdroidRelease,
     ): UpdateAttempt =
         synchronized(updateLock) {
-            installRelease(context, release)
+            DeviceOwnerLifecycleCoordinator.withLock { installIfAllowed(context, release) }
         }
 
     @Suppress("DEPRECATION")
     fun checkAndInstall(context: Context): UpdateAttempt =
         synchronized(updateLock) {
-            if (!DeviceOwnerGuard.isOwner(context)) return@synchronized UpdateAttempt.SKIPPED
-            val release = findAvailable(context) ?: return@synchronized UpdateAttempt.NO_UPDATE
-            installRelease(context, release)
+            DeviceOwnerLifecycleCoordinator.withLock {
+                if (!DeviceOwnerGuard.isOwner(context)) return@withLock UpdateAttempt.SKIPPED
+                val release = findAvailable(context) ?: return@withLock UpdateAttempt.NO_UPDATE
+                installIfAllowed(context, release)
+            }
         }
+
+    private fun installIfAllowed(
+        context: Context,
+        release: FdroidRelease,
+    ): UpdateAttempt {
+        val attemptStore = UpdateAttemptStore(context)
+        if (!attemptStore.canAttempt(release.versionCode)) {
+            Log.w(TAG, "candidate ${release.versionCode} is halted after repeated install failures")
+            return UpdateAttempt.SKIPPED
+        }
+        val result = installRelease(context, release)
+        if (result == UpdateAttempt.SUBMITTED || result == UpdateAttempt.USER_ACTION_REQUIRED) {
+            attemptStore.recordSubmitted(release.versionCode)
+        }
+        return result
+    }
 
     @Suppress("DEPRECATION")
     private fun findAvailable(context: Context): FdroidRelease? {
@@ -203,6 +222,7 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
         }
 
         if (status == PackageInstaller.STATUS_SUCCESS) {
+            UpdateAttemptStore(context).recordSuccess(versionCode)
             Log.i(TAG, "update installed: versionCode=$versionCode")
             runCatching {
                 CaptureLog.forContext(context).record(
@@ -211,6 +231,7 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
                 )
             }
         } else {
+            UpdateAttemptStore(context).recordFailure(versionCode)
             val rawMessage =
                 intent
                     .getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE)

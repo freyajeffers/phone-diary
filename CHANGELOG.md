@@ -10,6 +10,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ---
 
+## [Unreleased]
+
+### Added
+
+- **F-Droid self-updates now require one trusted signing identity.** The index must declare a valid signer digest, and the downloaded APK must match both that index signer and the app's pinned release certificate before installation.
+- **Managed update retries are bounded.** A candidate that fails two PackageInstaller commits is halted until a different version is advertised, while update submission and Device Owner teardown are serialized.
+
+### Fixed
+
+- **Managed policy application now fails closed.** Device Owner hardening runs before a policy is stored or acknowledged as applied, and required collection categories are taken from the newly verified policy rather than stale state.
+- **Accessibility enforcement reconciles at runtime.** The guard refreshes after unlock and observes the secure Accessibility-services setting for the lifetime of the service, with safe registration and teardown.
+
 ## [0.5.6] — 2026-12-03
 
 ### Added

@@ -37,7 +37,6 @@ object DeviceOwnerUnenroller {
     private const val SALT = "pin_salt"
     private const val DIGEST = "pin_digest"
     private const val ITERATIONS = "pin_iterations"
-    private val teardownLock = Any()
 
     fun teardownPlan(): List<UnenrollStep> =
         listOf(
@@ -179,7 +178,7 @@ object DeviceOwnerUnenroller {
         ) {
             return UnenrollReport(false, false, 0, listOf("invalid_signed_authorization"))
         }
-        return synchronized(teardownLock) { teardown(context) }
+        return DeviceOwnerLifecycleCoordinator.withLock { teardown(context) }
     }
 
     private fun sha256Hex(bytes: ByteArray): String =
@@ -193,9 +192,9 @@ object DeviceOwnerUnenroller {
         context: Context,
         pin: String,
     ): UnenrollReport =
-        synchronized(teardownLock) {
+        DeviceOwnerLifecycleCoordinator.withLock {
             if (!DeviceOwnerGuard.isOwner(context)) {
-                return@synchronized UnenrollReport(
+                return@withLock UnenrollReport(
                     false,
                     ownerCleared = false,
                     restoredSystemApps = 0,
@@ -205,7 +204,7 @@ object DeviceOwnerUnenroller {
             val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             val stored =
                 storedPin(preferences)
-                    ?: return@synchronized UnenrollReport(
+                    ?: return@withLock UnenrollReport(
                         false,
                         ownerCleared = false,
                         restoredSystemApps = 0,
@@ -213,7 +212,7 @@ object DeviceOwnerUnenroller {
                     )
             if (!DeviceOwnerPin.verify(pin, stored)) {
                 CaptureLog.forContext(context).record("DO_UNENROLL_REJECTED", "The offboarding PIN did not match")
-                return@synchronized UnenrollReport(
+                return@withLock UnenrollReport(
                     false,
                     ownerCleared = false,
                     restoredSystemApps = 0,

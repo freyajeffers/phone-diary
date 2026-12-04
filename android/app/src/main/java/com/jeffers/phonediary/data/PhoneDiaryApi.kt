@@ -31,6 +31,16 @@ data class Session(
     val expiresAtEpochSeconds: Long,
 )
 
+interface PolicyApi {
+    fun fetchPolicy(): JsonObject
+
+    fun ackPolicy(
+        revision: Int,
+        result: String,
+        reasonCode: String?,
+    ): JsonObject
+}
+
 /**
  * The backend client. Deliberately thin: PostgREST and GoTrue over HTTPS with
  * the caller's own token, so RLS and the RPCs decide everything. No service
@@ -45,7 +55,7 @@ class PhoneDiaryApi(
     private val baseUrl: String,
     private val anonKey: String,
     private val timeoutMillis: Int = 15_000,
-) {
+) : PolicyApi {
     @Volatile
     var session: Session? = null
 
@@ -266,7 +276,7 @@ class PhoneDiaryApi(
         return rpc("rpc_sync_v1", body)
     }
 
-    fun fetchPolicy(): JsonObject = rpc("rpc_fetch_policy_v1", buildJsonObject { })
+    override fun fetchPolicy(): JsonObject = rpc("rpc_fetch_policy_v1", buildJsonObject { })
 
     /** Commands queued for this device: pauses, resumes, granted bonus time. */
     fun fetchCommands(): List<JsonObject> {
@@ -318,10 +328,10 @@ class PhoneDiaryApi(
      * Reports the device's verdict on a revision: `applied` or `rejected`.
      * The parameter names must match the RPC exactly — `p_result`, not `p_state`.
      */
-    fun ackPolicy(
+    override fun ackPolicy(
         revision: Int,
         result: String,
-        reasonCode: String? = null,
+        reasonCode: String?,
     ): JsonObject =
         rpc(
             "rpc_ack_policy_v1",

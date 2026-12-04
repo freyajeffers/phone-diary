@@ -35,8 +35,17 @@ internal object SelfUpdatePackageInstaller {
         requireSecurity(archive.longVersionCode == release.versionCode.toLong(), "downloaded APK versionCode differs")
         requireSecurity(archive.versionName == release.versionName, "downloaded APK versionName differs")
 
+        val archiveSigners = signingCertificateDigests(archive)
         requireSecurity(
-            FdroidIndexVerifier.verifySigner(archive.packageName, signingCertificateDigests(archive)),
+            FdroidIndexVerifier.verifySigner(archive.packageName, release.signerDigests),
+            "F-Droid index does not pin the trusted repository release key",
+        )
+        requireSecurity(
+            archiveSigners.any { signer -> release.signerDigests.any { it.equals(signer, ignoreCase = true) } },
+            "downloaded APK signer differs from the F-Droid index signer",
+        )
+        requireSecurity(
+            FdroidIndexVerifier.verifySigner(archive.packageName, archiveSigners),
             "downloaded APK signing certificate is not pinned to the repository release key",
         )
 
