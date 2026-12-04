@@ -1,0 +1,199 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://phone-diary.example/contracts/policy.schema.json",
+  "title": "Phone Diary signed policy",
+  "description": "The additive policy contract shared by the portal, Supabase validator, and Android client. Unknown keys remain inert until a client version explicitly supports them.",
+  "type": "object",
+  "additionalProperties": true,
+  "properties": {
+    "rules": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "device_owner": {
+          "$ref": "#/$defs/deviceOwner"
+        }
+      }
+    },
+    "device_owner": {
+      "$ref": "#/$defs/deviceOwner"
+    }
+  },
+  "$defs": {
+    "packageName": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+$"
+    },
+    "dailyWindow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start", "end"],
+      "properties": {
+        "start": {
+          "type": "string",
+          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+        },
+        "end": {
+          "type": "string",
+          "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+        }
+      }
+    },
+    "deviceOwner": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "auto_update": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "repo_url": {
+                  "type": "string",
+                  "format": "uri",
+                  "pattern": "^https://fdroid\\.freyajeffers\\.rocks/repo/?$"
+                },
+                "curated_pkgs": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "$ref": "#/$defs/packageName"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "hardening_profile": {
+          "type": "string",
+          "enum": ["dev", "standard", "strict"]
+        },
+        "lock_debugging": {
+          "type": "boolean"
+        },
+        "lock_factory_reset": {
+          "type": "boolean"
+        },
+        "lock_tethering": {
+          "type": "boolean"
+        },
+        "enforcement_mode": {
+          "type": "string",
+          "enum": ["overlay", "suspend", "hybrid"]
+        },
+        "system_apps": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "allow": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "hide": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/packageName"
+              }
+            },
+            "restore": {
+              "type": "boolean"
+            },
+            "hidden": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/packageName"
+              }
+            }
+          }
+        },
+        "focus_lock_task": {
+          "oneOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean"
+                },
+                "allow_packages": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "$ref": "#/$defs/packageName"
+                  }
+                },
+                "packages": {
+                  "type": "array",
+                  "uniqueItems": true,
+                  "items": {
+                    "$ref": "#/$defs/packageName"
+                  }
+                },
+                "schedule": {
+                  "$ref": "#/$defs/dailyWindow"
+                }
+              }
+            }
+          ]
+        },
+        "bedtime": {
+          "type": ["object", "null"],
+          "$ref": "#/$defs/dailyWindow"
+        },
+        "private_dns_host": {
+          "type": ["string", "null"]
+        },
+        "always_on_vpn": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "package": {
+              "$ref": "#/$defs/packageName"
+            },
+            "lockdown": {
+              "type": "boolean"
+            },
+            "exempt": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/packageName"
+              }
+            },
+            "allowlist": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {
+                "$ref": "#/$defs/packageName"
+              }
+            }
+          }
+        },
+        "frp_account_ids": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "format": "email"
+          }
+        }
+      }
+    }
+  }
+}

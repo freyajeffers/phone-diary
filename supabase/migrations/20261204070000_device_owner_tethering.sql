@@ -1,0 +1,232 @@
+-- Additive validation for the Phase 4 tethering restriction.
+-- Keep the original device_owner_expansion migration immutable: hosted history may already
+-- contain it, so this forward migration replaces only the helper it introduced.
+begin;
+
+create or replace function public.policy_device_owner_issues(p_body jsonb)
+returns jsonb
+language plpgsql
+immutable
+as $$
+declare
+  v_owner jsonb := p_body -> 'device_owner';
+  v_issues jsonb := '[]'::jsonb;
+  v_value jsonb;
+  v_item text;
+  v_pattern constant text := '^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$';
+begin
+  if v_owner is null then
+    return v_issues;
+  end if;
+  if jsonb_typeof(v_owner) <> 'object' then
+    return jsonb_build_array(jsonb_build_object(
+      'path', 'device_owner', 'code', 'NOT_OBJECT', 'severity', 'error'));
+  end if;
+
+  v_value := v_owner -> 'auto_update';
+  if v_value is not null then
+    if jsonb_typeof(v_value) = 'boolean' then
+      null;
+    elsif jsonb_typeof(v_value) = 'object' then
+      if v_value -> 'enabled' is not null and jsonb_typeof(v_value -> 'enabled') <> 'boolean' then
+        v_issues := v_issues || jsonb_build_object(
+          'path', 'device_owner.auto_update.enabled', 'code', 'NOT_BOOLEAN', 'severity', 'error');
+      end if;
+      if v_value -> 'repo_url' is not null and (
+        jsonb_typeof(v_value -> 'repo_url') <> 'string'
+        or v_value ->> 'repo_url' !~ '^https://fdroid\.freyajeffers\.rocks/repo/?$'
+      ) then
+        v_issues := v_issues || jsonb_build_object(
+          'path', 'device_owner.auto_update.repo_url', 'code', 'INVALID_REPOSITORY', 'severity', 'error');
+      end if;
+      if v_value -> 'curated_pkgs' is not null and jsonb_typeof(v_value -> 'curated_pkgs') <> 'array' then
+        v_issues := v_issues || jsonb_build_object(
+          'path', 'device_owner.auto_update.curated_pkgs', 'code', 'NOT_ARRAY', 'severity', 'error');
+      elsif v_value -> 'curated_pkgs' is not null and exists (
+        select 1 from jsonb_array_elements_text(v_value -> 'curated_pkgs') p where p !~ v_pattern
+      ) then
+        v_issues := v_issues || jsonb_build_object(
+          'path', 'device_owner.auto_update.curated_pkgs', 'code', 'INVALID_PACKAGE', 'severity', 'error');
+      end if;
+    else
+      v_issues := v_issues || jsonb_build_object(
+        'path', 'device_owner.auto_update', 'code', 'NOT_BOOLEAN_OR_OBJECT', 'severity', 'error');
+    end if;
+  end if;
+
+  v_value := v_owner -> 'hardening_profile';
+  if v_value is not null and (jsonb_typeof(v_value) <> 'string'
+      or v_value #>> '{}' not in ('dev', 'standard', 'strict')) then
+    v_issues := v_issues || jsonb_build_object(
+      'path', 'device_owner.hardening_profile', 'code', 'UNKNOWN_PROFILE', 'severity', 'error');
+  end if;
+
+  foreach v_item in array array['lock_debugging', 'lock_factory_reset', 'lock_tethering'] loop
+    v_value := v_owner -> v_item;
+    if v_value is not null and jsonb_typeof(v_value) <> 'boolean' then
+      v_issues := v_issues || jsonb_build_object(
+        'path', 'device_owner.' || v_item, 'code', 'NOT_BOOLEAN', 'severity', 'error');
+    end if;
+  end loop;
+
+  v_value := v_owner -> 'enforcement_mode';
+  if v_value is not null and (jsonb_typeof(v_value) <> 'string'
+      or v_value #>> '{}' not in ('overlay', 'suspend', 'hybrid')) then
+    v_issues := v_issues || jsonb_build_object(
+      'path', 'device_owner.enforcement_mode', 'code', 'UNKNOWN_ENFORCEMENT_MODE', 'severity', 'error');
+  end if;
+
+  v_value := v_owner -> 'private_dns_host';
+  if v_value is not null and v_value <> 'null'::jsonb then
+    if jsonb_typeof(v_value) <> 'string'
+       or length(v_value #>> '{}') not between 1 and 253
+       or v_value #>> '{}' ~ '[[:space:]/:]'
+       or v_value #>> '{}' ~ '^[0-9]+(\.[0-9]+){3}$'
+       or v_value #>> '{}' !~ '^[A-Za-z0-9][A-Za-z0-9-]*(\.[A-Za-z0-9][A-Za-z0-9-]*)+$'
+       or v_value #>> '{}' ~ '(^|\.)-'
+       or v_value #>> '{}' ~ '-(\.|$)' then
+      v_issues := v_issues || jsonb_build_object(
+        'path', 'device_owner.private_dns_host', 'code', 'INVALID_HOSTNAME', 'severity', 'error');
+    end if;
+  end if;
+
+  v_value := v_owner -> 'system_apps';
+  if v_value is not null then
+    if jsonb_typeof(v_value) <> 'object' then
+      v_issues := v_issues || jsonb_build_object(
+        'path', 'device_owner.system_apps', 'code', 'NOT_OBJECT', 'severity', 'error');
+    else
+      if v_value -> 'restore' is not null and jsonb_typeof(v_value -> 'restore') <> 'boolean' then
+        v_issues := v_issues || jsonb_build_object(
+          'path', 'device_owner.system_apps.restore', 'code', 'NOT_BOOLEAN', 'severity', 'error');
+      end if;
+      foreach v_item in array array['hidden', 'hide'] loop
+        if v_value -> v_item is not null and jsonb_typeof(v_value -> v_item) <> 'array' then
+          v_issues := v_issues || jsonb_build_object(
+            'path', 'device_owner.system_apps.' || v_item, 'code', 'NOT_ARRAY', 'severity', 'error');
+        elsif v_value -> v_item is not null and exists (
+          select 1 from jsonb_array_elements_text(v_value -> v_item) p
+          where p !~ v_pattern
+        ) then
+          v_issues := v_issues || jsonb_build_object(
+            'path', 'device_owner.system_apps.' || v_item, 'code', 'INVALID_PACKAGE', 'severity', 'error');
+        end if;
+      end loop;
+      if v_value -> 'allow' is not null and jsonb_typeof(v_value -> 'allow') <> 'array' then
+        v_issues := v_issues || jsonb_build_object(
+          'path', 'device_owner.system_apps.allow', 'code', 'NOT_ARRAY', 'severity', 'error');
+      elsif v_value -> 'allow' is not null and exists (
+        select 1 from jsonb_array_elements_text(v_value -> 'allow') p where length(trim(p)) = 0
+      ) then
+        v_issues := v_issues || jsonb_build_object(
+          'path', 'device_owner.system_apps.allow', 'code', 'INVALID_PACKAGE', 'severity', 'error');
+      end if;
+    end if;
+  end if;
+
+  v_value := v_owner -> 'focus_lock_task';
+  if v_value is not null then
+    if jsonb_typeof(v_value) = 'boolean' then
+      null;
+    elsif jsonb_typeof(v_value) = 'object' then
+      if v_value -> 'enabled' is not null and jsonb_typeof(v_value -> 'enabled') <> 'boolean' then
+        v_issues := v_issues || jsonb_build_object(
+          'path', 'device_owner.focus_lock_task.enabled', 'code', 'NOT_BOOLEAN', 'severity', 'error');
+      end if;
+      foreach v_item in array array['packages', 'allow_packages'] loop
+        if v_value -> v_item is not null and jsonb_typeof(v_value -> v_item) <> 'array' then
+          v_issues := v_issues || jsonb_build_object(
+            'path', 'device_owner.focus_lock_task.' || v_item, 'code', 'NOT_ARRAY', 'severity', 'error');
+        elsif v_value -> v_item is not null and exists (
+          select 1 from jsonb_array_elements_text(v_value -> v_item) p where p !~ v_pattern
+        ) then
+          v_issues := v_issues || jsonb_build_object(
+            'path', 'device_owner.focus_lock_task.' || v_item, 'code', 'INVALID_PACKAGE', 'severity', 'error');
+        end if;
+      end loop;
+    else
+      v_issues := v_issues || jsonb_build_object(
+        'path', 'device_owner.focus_lock_task', 'code', 'NOT_BOOLEAN_OR_OBJECT', 'severity', 'error');
+    end if;
+  end if;
+
+  v_value := v_owner -> 'bedtime';
+  if v_value is not null and (
+    jsonb_typeof(v_value) <> 'object'
+    or jsonb_typeof(v_value -> 'start') <> 'string'
+    or jsonb_typeof(v_value -> 'end') <> 'string'
+    or v_value ->> 'start' !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    or v_value ->> 'end' !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    or v_value ->> 'start' = v_value ->> 'end'
+  ) then
+    v_issues := v_issues || jsonb_build_object(
+      'path', 'device_owner.bedtime', 'code', 'INVALID_WINDOW', 'severity', 'error');
+  end if;
+
+  v_value := null;
+  if jsonb_typeof(v_owner -> 'focus_lock_task') = 'object' then
+    v_value := v_owner #> '{focus_lock_task,schedule}';
+  end if;
+  if v_value is not null and (
+    jsonb_typeof(v_value) <> 'object'
+    or jsonb_typeof(v_value -> 'start') <> 'string'
+    or jsonb_typeof(v_value -> 'end') <> 'string'
+    or v_value ->> 'start' !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    or v_value ->> 'end' !~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+    or v_value ->> 'start' = v_value ->> 'end'
+  ) then
+    v_issues := v_issues || jsonb_build_object(
+      'path', 'device_owner.focus_lock_task.schedule', 'code', 'INVALID_WINDOW', 'severity', 'error');
+  end if;
+
+  v_value := v_owner -> 'always_on_vpn';
+  if v_value is not null and v_value <> 'null'::jsonb then
+    if jsonb_typeof(v_value) <> 'object' then
+      v_issues := v_issues || jsonb_build_object(
+        'path', 'device_owner.always_on_vpn', 'code', 'NOT_OBJECT', 'severity', 'error');
+    else
+      if v_value -> 'package' is null or jsonb_typeof(v_value -> 'package') <> 'string'
+         or v_value ->> 'package' !~ v_pattern then
+        v_issues := v_issues || jsonb_build_object(
+          'path', 'device_owner.always_on_vpn.package', 'code', 'INVALID_PACKAGE', 'severity', 'error');
+      end if;
+      if v_value -> 'lockdown' is not null and jsonb_typeof(v_value -> 'lockdown') <> 'boolean' then
+        v_issues := v_issues || jsonb_build_object(
+          'path', 'device_owner.always_on_vpn.lockdown', 'code', 'NOT_BOOLEAN', 'severity', 'error');
+      end if;
+      foreach v_item in array array['allowlist', 'exempt'] loop
+        if v_value -> v_item is not null and jsonb_typeof(v_value -> v_item) <> 'array' then
+          v_issues := v_issues || jsonb_build_object(
+            'path', 'device_owner.always_on_vpn.' || v_item, 'code', 'NOT_ARRAY', 'severity', 'error');
+        elsif v_value -> v_item is not null and exists (
+          select 1 from jsonb_array_elements_text(v_value -> v_item) p where p !~ v_pattern
+        ) then
+          v_issues := v_issues || jsonb_build_object(
+            'path', 'device_owner.always_on_vpn.' || v_item, 'code', 'INVALID_PACKAGE', 'severity', 'error');
+        end if;
+      end loop;
+    end if;
+  end if;
+
+  v_value := v_owner -> 'frp_account_ids';
+  if v_value is not null then
+    if jsonb_typeof(v_value) <> 'array' then
+      v_issues := v_issues || jsonb_build_object(
+        'path', 'device_owner.frp_account_ids', 'code', 'NOT_ARRAY', 'severity', 'error');
+    elsif jsonb_array_length(v_value) > 10 or exists (
+      select 1 from jsonb_array_elements_text(v_value) account_id
+      where account_id !~ '^[^@[:space:]]+@[^@[:space:]]+\.[^@[:space:]]+$'
+    ) then
+      v_issues := v_issues || jsonb_build_object(
+        'path', 'device_owner.frp_account_ids', 'code', 'INVALID_ACCOUNT_ID', 'severity', 'error');
+    end if;
+  end if;
+
+  return v_issues;
+end;
+$$;
+
+revoke all on function public.policy_device_owner_issues(jsonb) from public, anon;
+grant execute on function public.policy_device_owner_issues(jsonb) to authenticated;
+
+commit;

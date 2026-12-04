@@ -47,14 +47,23 @@ const DEFAULT_CAPTURE = Object.freeze({
 const DEFAULT_MANAGED_DEVICE = Object.freeze({
   enabled: false,
   auto_update: true,
+  update_repository_url: "",
+  curated_update_packages: [],
   hardening_profile: "standard",
   lock_debugging: false,
   lock_factory_reset: false,
+  lock_tethering: false,
   enforcement_mode: "overlay",
+  curated_update_packages: [],
   restore_system_apps: true,
+  allowed_system_apps: [],
   hidden_system_apps: [],
   focus_enabled: false,
   focus_packages: [],
+  bedtime_start: "",
+  bedtime_end: "",
+  focus_start: "",
+  focus_end: "",
   private_dns_host: "",
   vpn_package: "",
   vpn_lockdown: false,
@@ -80,24 +89,49 @@ export function managedDevicePolicyDefaults(body = {}) {
   const systemApps = owner?.system_apps && typeof owner.system_apps === "object" ? owner.system_apps : {};
   const focus = owner?.focus_lock_task && typeof owner.focus_lock_task === "object" ? owner.focus_lock_task : {};
   const vpn = owner?.always_on_vpn && typeof owner.always_on_vpn === "object" ? owner.always_on_vpn : {};
+  const autoUpdate = owner?.auto_update;
+  const updateRepositoryUrl = typeof owner?.update_repository_url === "string"
+    ? owner.update_repository_url
+    : typeof autoUpdate?.repo_url === "string" ? autoUpdate.repo_url : "";
+  const curatedUpdatePackages = Array.isArray(owner?.curated_update_packages)
+    ? [...owner.curated_update_packages]
+    : Array.isArray(autoUpdate?.curated_pkgs) ? [...autoUpdate.curated_pkgs] : [];
   return {
     ...DEFAULT_MANAGED_DEVICE,
     enabled: Boolean(owner),
-    auto_update: owner?.auto_update !== false,
+    auto_update: typeof autoUpdate === "object" && autoUpdate !== null ? autoUpdate.enabled !== false : autoUpdate !== false,
+    update_repository_url: updateRepositoryUrl,
+    curated_update_packages: curatedUpdatePackages,
     hardening_profile: ["dev", "standard", "strict"].includes(owner?.hardening_profile)
       ? owner.hardening_profile
       : DEFAULT_MANAGED_DEVICE.hardening_profile,
     lock_debugging: owner?.lock_debugging === true,
     lock_factory_reset: owner?.lock_factory_reset === true,
-    enforcement_mode: owner?.enforcement_mode === "suspend" ? "suspend" : "overlay",
+    lock_tethering: owner?.lock_tethering === true,
+    enforcement_mode: ["overlay", "suspend", "hybrid"].includes(owner?.enforcement_mode)
+      ? owner.enforcement_mode
+      : DEFAULT_MANAGED_DEVICE.enforcement_mode,
     restore_system_apps: systemApps.restore !== false,
-    hidden_system_apps: Array.isArray(systemApps.hidden) ? [...systemApps.hidden] : [],
+    allowed_system_apps: Array.isArray(systemApps.allowed)
+      ? [...systemApps.allowed]
+      : Array.isArray(systemApps.allow) ? [...systemApps.allow] : [],
+    hidden_system_apps: Array.isArray(systemApps.hidden)
+      ? [...systemApps.hidden]
+      : Array.isArray(systemApps.hide) ? [...systemApps.hide] : [],
     focus_enabled: owner?.focus_lock_task === true || focus.enabled === true,
-    focus_packages: Array.isArray(focus.packages) ? [...focus.packages] : [],
+    focus_packages: Array.isArray(focus.packages)
+      ? [...focus.packages]
+      : Array.isArray(focus.allow_packages) ? [...focus.allow_packages] : [],
+    bedtime_start: typeof owner?.bedtime?.start === "string" ? owner.bedtime.start : "",
+    bedtime_end: typeof owner?.bedtime?.end === "string" ? owner.bedtime.end : "",
+    focus_start: typeof focus.schedule?.start === "string" ? focus.schedule.start : "",
+    focus_end: typeof focus.schedule?.end === "string" ? focus.schedule.end : "",
     private_dns_host: typeof owner?.private_dns_host === "string" ? owner.private_dns_host : "",
     vpn_package: typeof vpn.package === "string" ? vpn.package : "",
     vpn_lockdown: vpn.lockdown === true,
-    vpn_allowlist: Array.isArray(vpn.allowlist) ? [...vpn.allowlist] : [],
+    vpn_allowlist: Array.isArray(vpn.allowlist)
+      ? [...vpn.allowlist]
+      : Array.isArray(vpn.exempt) ? [...vpn.exempt] : [],
     frp_account_ids: Array.isArray(owner?.frp_account_ids) ? [...owner.frp_account_ids] : [],
   };
 }
@@ -123,7 +157,10 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
       : "standard",
     lock_debugging: form.has("device_owner_lock_debugging"),
     lock_factory_reset: form.has("device_owner_lock_factory_reset"),
-    enforcement_mode: get("device_owner_enforcement_mode") === "suspend" ? "suspend" : "overlay",
+    lock_tethering: form.has("device_owner_lock_tethering"),
+    enforcement_mode: ["overlay", "suspend", "hybrid"].includes(get("device_owner_enforcement_mode"))
+      ? get("device_owner_enforcement_mode")
+      : "overlay",
     system_apps: {
       restore: form.has("device_owner_restore_system_apps"),
       hidden: lines(form.get("device_owner_hidden_system_apps")),
@@ -131,6 +168,14 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     focus_lock_task: {
       enabled: form.has("device_owner_focus_enabled"),
       packages: lines(form.get("device_owner_focus_packages")),
+      schedule: {
+        start: get("device_owner_focus_start"),
+        end: get("device_owner_focus_end"),
+      },
+    },
+    bedtime: {
+      start: get("device_owner_bedtime_start"),
+      end: get("device_owner_bedtime_end"),
     },
     private_dns_host: get("device_owner_private_dns_host") || null,
     always_on_vpn: {
@@ -140,6 +185,10 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     },
     frp_account_ids: lines(form.get("device_owner_frp_accounts")),
   };
+  if (!managed.focus_lock_task.schedule.start || !managed.focus_lock_task.schedule.end) {
+    delete managed.focus_lock_task.schedule;
+  }
+  if (!managed.bedtime.start || !managed.bedtime.end) delete managed.bedtime;
   if (!managed.always_on_vpn.package) delete managed.always_on_vpn;
   next.device_owner = managed;
   return next;

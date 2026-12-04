@@ -241,6 +241,7 @@ object DeviceOwnerUnenroller {
             errors += DeviceOwnerStateRestorer.restorePolicySettings(context)
         }
         runStep(errors, "clear_lock_task") {
+            DeviceOwnerScheduleCoordinator.cancel(context)
             check(DeviceOwnerStateRestorer.restoreLockTaskPackages(context)) { "restore_lock_task_failed" }
         }
         runStep(errors, "restore_private_dns") {

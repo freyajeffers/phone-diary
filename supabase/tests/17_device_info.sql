@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(9);
+select extensions.plan(13);
 
 -- ---------------------------------------------------------------------------
 -- fixtures
@@ -45,6 +45,10 @@ select extensions.is(
      "release": "13", "locale": "en-US", "timezone": "America/Los_Angeles",
      "screen_width_px": "1080", "screen_height_px": "2400", "density_dpi": "420",
      "abi": "arm64-v8a", "app_version": "0.1.0", "device_owner": "true",
+     "device_owner_hardening_profile": "strict",
+     "device_owner_affiliation_verified": "true",
+     "device_owner_restrictions": "no_debugging,no_factory_reset",
+     "device_owner_update_outcome": "installed",
      "imei": "000000000000000"
    }'::jsonb)) ->> 'ok',
   'true',
@@ -61,9 +65,30 @@ select extensions.is(
   'device ownership is retained as auditable metadata');
 
 select extensions.is(
+  (select info ->> 'device_owner_hardening_profile' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
+  'strict',
+  'hardening profile is retained as bounded status evidence');
+
+select extensions.is(
+  (select info ->> 'device_owner_affiliation_verified' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
+  'true',
+  'affiliation verification is retained as bounded status evidence');
+
+select extensions.is(
+  (select info ->> 'device_owner_restrictions' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
+  'no_debugging,no_factory_reset',
+  'managed restrictions are retained as bounded status evidence');
+
+select extensions.is(
   (select info ? 'imei' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
   false,
   'an identifier nobody needs is dropped by the whitelist');
+
+select extensions.is(
+  (select info ->> 'device_owner_update_outcome' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
+  'installed',
+  'update outcome is retained as bounded status evidence');
+
 
 select extensions.is(
   (select os_version from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),

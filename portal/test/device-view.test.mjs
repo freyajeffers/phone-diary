@@ -114,6 +114,26 @@ test("a managed phone is not offered a link to become managed again", () => {
   assert.doesNotMatch(html, /Make this phone managed/);
 });
 
+test("a managed phone exposes hardening, affiliation, and update state in its identity section", () => {
+  const html = devicePage(
+    base({
+      device: {
+        ...base().device,
+        info: {
+          device_owner: "true",
+          device_owner_hardening_profile: "strict",
+          device_owner_affiliation_verified: "true",
+          device_owner_update_outcome: "installed",
+        },
+      },
+    }),
+  );
+  assert.match(html, /Device Owner hardening/);
+  assert.match(html, /strict/);
+  assert.match(html, /Device Owner affiliation/);
+  assert.match(html, /Device Owner update/);
+});
+
 test("a revoked phone remains readable but has no management or command controls", () => {
   const html = devicePage(
     base({

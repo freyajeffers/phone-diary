@@ -273,6 +273,12 @@ object PolicyApplier {
                                 appliedAtEpochMillis = System.currentTimeMillis(),
                             ),
                         )
+                        context?.let { deviceContext ->
+                            runCatching {
+                                com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
+                                    .refresh(deviceContext)
+                            }
+                        }
                         api.ackPolicy(revision, "applied", null)
                         Outcome.Applied(revision)
                     }

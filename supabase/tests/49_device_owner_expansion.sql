@@ -1,7 +1,7 @@
 -- Device Owner expansion policy contract: additive validation for Phases 1-4.
 begin;
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(12);
+select extensions.plan(18);
 
 insert into auth.users (id, email) values
   ('91919191-9191-9191-9191-919191919191', 'device-owner-parent@example.test'),
@@ -33,8 +33,28 @@ set local request.jwt.claims = '{"sub":"91919191-9191-9191-9191-919191919191","r
 select extensions.is(
   (public.rpc_validate_policy_v1(
     '94949494-9494-9494-9494-949494949494',
-    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"auto_update":true,"hardening_profile":"strict","lock_debugging":true,"lock_factory_reset":true,"enforcement_mode":"suspend","system_apps":{"restore":true,"hidden":["com.example.bloat"]},"focus_lock_task":{"enabled":true,"packages":["com.example.study"]},"private_dns_host":"family.example.test","always_on_vpn":{"package":"com.example.vpn","lockdown":true,"allowlist":["com.example.sync"]},"frp_account_ids":["parent@example.test"]}}'::jsonb
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"auto_update":true,"hardening_profile":"strict","lock_debugging":true,"lock_factory_reset":true,"lock_tethering":true,"enforcement_mode":"suspend","system_apps":{"restore":true,"hidden":["com.example.bloat"]},"focus_lock_task":{"enabled":true,"packages":["com.example.study"],"schedule":{"start":"08:30","end":"10:15"}},"bedtime":{"start":"22:00","end":"07:00"},"private_dns_host":"family.example.test","always_on_vpn":{"package":"com.example.vpn","lockdown":true,"allowlist":["com.example.sync"]},"frp_account_ids":["parent@example.test"]}}'::jsonb
   )) ->> 'valid', 'true', 'complete device owner policy validates');
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}],"device_owner":{"system_apps":{"hidden":["com.example.bloat"]},"focus_lock_task":{"packages":["com.example.study"]},"always_on_vpn":{"package":"com.example.vpn","allowlist":["com.example.sync"]}}}}'::jsonb
+  )) ->> 'valid', 'true', 'nested rules device owner policy validates');
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}],"device_owner":{"system_apps":{"hidden":["com.example.absent"]}}}}'::jsonb
+  )) ->> 'valid', 'false', 'nested rules device owner targets use installed inventory validation');
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"bedtime":{"start":"22:00","end":"7pm"}}}'::jsonb
+  )) ->> 'valid', 'false', 'bedtime must use strict local HH:MM values');
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"focus_lock_task":{"enabled":true,"schedule":{"start":"08:00","end":"08:00"}}}}'::jsonb
+  )) ->> 'valid', 'false', 'focus schedule cannot have an empty window');
 select extensions.is(
   (public.rpc_validate_policy_v1(
     '94949494-9494-9494-9494-949494949494',
@@ -92,5 +112,16 @@ select extensions.is(
     '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"auto_update":false,"hardening_profile":"dev","enforcement_mode":"overlay"}}'::jsonb
   )) ->> 'valid', 'true', 'safe development policy validates');
 
-select * from extensions.finish();
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"lock_tethering":"yes"}}'::jsonb
+  )) ->> 'valid', 'false', 'tethering lock must be boolean');
+
+select extensions.is(
+  (public.rpc_validate_policy_v1(
+    '94949494-9494-9494-9494-949494949494',
+    '{"rules":{"apps":[],"exceptions":[{"kind":"emergency_calling"}]},"device_owner":{"auto_update":{"enabled":false,"repo_url":"https://fdroid.freyajeffers.rocks/repo/","curated_pkgs":["com.example.study"]},"enforcement_mode":"hybrid","system_apps":{"allow":["com.example.sync"],"hide":["com.example.bloat"]},"focus_lock_task":{"enabled":true,"allow_packages":["com.example.study"]},"always_on_vpn":{"package":"com.example.vpn","lockdown":true,"exempt":["com.example.sync"]}}}'::jsonb
+  )) ->> 'valid', 'true', 'roadmap aliases and hybrid enforcement validate');
+
 rollback;

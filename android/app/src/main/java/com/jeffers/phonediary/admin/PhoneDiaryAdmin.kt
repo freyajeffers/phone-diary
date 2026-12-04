@@ -41,6 +41,9 @@ class PhoneDiaryAdmin : DeviceAdminReceiver() {
         val stored = PolicyStore(context).load()
         val policy = stored?.let { ManagedDevicePolicy.fromBody(it.body) } ?: ManagedDevicePolicy()
         DeviceOwnerGuard.harden(context, policy, PolicyStore(context).requiredCategories())
+        SystemAppController.restoreBaselineUtilityApps(context)
+        DeviceOwnerPackageController.reconcile(context)
+        DeviceOwnerScheduleCoordinator.refresh(context)
         SilentUpdaterWorker.enqueuePeriodic(context)
     }
 

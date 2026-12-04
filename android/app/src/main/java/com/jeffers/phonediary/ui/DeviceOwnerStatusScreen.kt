@@ -23,6 +23,40 @@ import com.jeffers.phonediary.admin.DeviceOwnerFeatureGate
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReader
 import com.jeffers.phonediary.admin.DeviceOwnerUnenroller
+import com.jeffers.phonediary.update.UpdateStatusOutcome
+import com.jeffers.phonediary.update.UpdateStatusState
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private fun formatUpdateStatus(status: UpdateStatusState): String {
+    val outcome =
+        when (status.outcome) {
+            UpdateStatusOutcome.NEVER_CHECKED -> "never checked"
+            UpdateStatusOutcome.NO_UPDATE -> "no update available"
+            UpdateStatusOutcome.AVAILABLE -> "update available"
+            UpdateStatusOutcome.SUBMITTED -> "submitted to Android"
+            UpdateStatusOutcome.USER_ACTION_REQUIRED -> "waiting for user confirmation"
+            UpdateStatusOutcome.INSTALLED -> "installed"
+            UpdateStatusOutcome.FAILED ->
+                "failed${
+                    status.detail.takeIf(String::isNotBlank)?.let { " ($it)" }.orEmpty()
+                }"
+            UpdateStatusOutcome.HALTED -> "halted after repeated failures"
+        }
+    if (status.checkedAtEpochMillis <= 0L) return outcome
+    val at =
+        Instant
+            .ofEpochMilli(status.checkedAtEpochMillis)
+            .atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ISO_LOCAL_DATE_TIME)
+    val version =
+        status.versionCode
+            .takeIf { it > 0 }
+            ?.let { "; version $it" }
+            .orEmpty()
+    return "$outcome at $at$version"
+}
 
 @Composable
 fun DeviceOwnerStatusScreen(
@@ -64,6 +98,13 @@ fun DeviceOwnerStatusScreen(
             Text("Private DNS: ${status.privateDns.ifBlank { "automatic" }}")
             Text("Always-on VPN: ${status.vpn.ifBlank { "off" }}")
             Text("Factory reset protection accounts: ${status.frpAccounts} configured")
+            Text("Hardening profile: ${status.hardeningProfile?.name?.lowercase() ?: "unknown"}")
+            Text(
+                "Affiliation: ${
+                    if (status.affiliationVerified) "verified" else "not verified"
+                }",
+            )
+            Text("Last update check: ${formatUpdateStatus(status.updateStatus)}")
 
             OutlinedTextField(
                 value = pin,

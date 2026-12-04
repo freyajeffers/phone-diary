@@ -42,4 +42,34 @@ class UpdateAttemptLedgerTest {
 
         assertEquals(UpdateAttemptState(), state)
     }
+
+    @Test
+    fun `update status records no update and then an available candidate`() {
+        val checked = UpdateStatusLedger.recordCheck(UpdateStatusState(), 1_000L, null)
+        val available = UpdateStatusLedger.recordCheck(checked, 2_000L, 43)
+
+        assertEquals(UpdateStatusOutcome.NO_UPDATE, checked.outcome)
+        assertEquals(1_000L, checked.checkedAtEpochMillis)
+        assertEquals(UpdateStatusOutcome.AVAILABLE, available.outcome)
+        assertEquals(43, available.versionCode)
+        assertEquals(2_000L, available.checkedAtEpochMillis)
+    }
+
+    @Test
+    fun `update status records bounded outcome without storing raw failure text`() {
+        val available = UpdateStatusLedger.recordCheck(UpdateStatusState(), 1_000L, 43)
+        val failed =
+            UpdateStatusLedger.recordOutcome(
+                available,
+                checkedAtEpochMillis = 3_000L,
+                outcome = UpdateStatusOutcome.FAILED,
+                candidateVersionCode = 43,
+                detail = "IOException",
+            )
+
+        assertEquals(UpdateStatusOutcome.FAILED, failed.outcome)
+        assertEquals(43, failed.versionCode)
+        assertEquals("IOException", failed.detail)
+        assertEquals("failure", UpdateStatusLedger.safeDetail("token=secret"))
+    }
 }

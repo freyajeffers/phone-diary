@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.time.LocalTime
 
 /**
  * The signed `device_owner` portion of a policy.
@@ -14,14 +15,20 @@ import kotlinx.serialization.json.contentOrNull
  */
 data class ManagedDevicePolicy(
     val autoUpdate: Boolean = true,
+    val updateRepositoryUrl: String? = null,
+    val curatedUpdatePackages: Set<String> = emptySet(),
     val hardeningProfile: HardeningProfile = HardeningProfile.STANDARD,
     val lockDebugging: Boolean = false,
     val lockFactoryReset: Boolean = false,
+    val lockTethering: Boolean = false,
     val enforcementMode: EnforcementMode = EnforcementMode.OVERLAY,
     val restoreSystemApps: Boolean = true,
+    val allowedSystemApps: Set<String> = emptySet(),
     val hiddenSystemApps: Set<String> = emptySet(),
     val focusLockTask: Boolean = false,
     val focusPackages: Set<String> = emptySet(),
+    val bedtime: DailyWindow? = null,
+    val focusSchedule: DailyWindow? = null,
     val privateDnsHost: String? = null,
     val vpnPackage: String? = null,
     val vpnLockdown: Boolean = false,
@@ -30,7 +37,16 @@ data class ManagedDevicePolicy(
 ) {
     enum class HardeningProfile { DEV, STANDARD, STRICT }
 
-    enum class EnforcementMode { OVERLAY, SUSPEND }
+    enum class EnforcementMode {
+        OVERLAY,
+        SUSPEND,
+        HYBRID,
+    }
+
+    data class DailyWindow(
+        val start: LocalTime,
+        val end: LocalTime,
+    )
 
     companion object {
         private val packagePattern = Regex("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z0-9_]+)+")
@@ -42,17 +58,55 @@ data class ManagedDevicePolicy(
 
         fun fromElement(root: kotlinx.serialization.json.JsonElement): ManagedDevicePolicy {
             val rootObject = root as? JsonObject ?: return ManagedDevicePolicy()
-            val owner =
-                (rootObject["device_owner"] as? JsonObject)
-                    ?: ((rootObject["rules"] as? JsonObject)?.get("device_owner") as? JsonObject)
-                    ?: JsonObject(emptyMap())
+            val owner = ownerFrom(rootObject)
             val systemApps = owner["system_apps"] as? JsonObject
             val focus = owner["focus_lock_task"]
             val focusObject = focus as? JsonObject
             val vpn = owner["always_on_vpn"] as? JsonObject
+            val update = owner["auto_update"] as? JsonObject
+            val autoUpdate =
+                if (update != null) {
+                    update.boolean("enabled") ?: true
+                } else {
+                    owner.boolean("auto_update") ?: true
+                }
+            val hiddenSystemApps =
+                systemApps
+                    ?.strings("hidden")
+                    ?.ifEmpty { systemApps.strings("hide") }
+                    ?.filter(::validPackage)
+                    ?.toSet()
+                    .orEmpty()
+            val allowedSystemApps =
+                systemApps
+                    ?.strings("allow")
+                    ?.filter(String::isNotBlank)
+                    ?.toSet()
+                    .orEmpty()
+            val focusPackages =
+                focusObject
+                    ?.strings("packages")
+                    ?.ifEmpty { focusObject.strings("allow_packages") }
+                    ?.filter(::validPackage)
+                    ?.toSet()
+                    .orEmpty()
+            val vpnAllowlist =
+                vpn
+                    ?.strings("allowlist")
+                    ?.ifEmpty { vpn.strings("exempt") }
+                    ?.filter(::validPackage)
+                    ?.toSet()
+                    .orEmpty()
 
             return ManagedDevicePolicy(
-                autoUpdate = owner.boolean("auto_update") ?: true,
+                autoUpdate = autoUpdate,
+                updateRepositoryUrl = update?.string("repo_url")?.takeIf(String::isNotBlank),
+                curatedUpdatePackages =
+                    update
+                        ?.strings("curated_pkgs")
+                        ?.filter(::validPackage)
+                        ?.toSet()
+                        .orEmpty(),
                 hardeningProfile =
                     owner
                         .string("hardening_profile")
@@ -61,6 +115,7 @@ data class ManagedDevicePolicy(
                         ?: HardeningProfile.STANDARD,
                 lockDebugging = owner.boolean("lock_debugging") ?: false,
                 lockFactoryReset = owner.boolean("lock_factory_reset") ?: false,
+                lockTethering = owner.boolean("lock_tethering") ?: false,
                 enforcementMode =
                     owner
                         .string("enforcement_mode")
@@ -68,33 +123,21 @@ data class ManagedDevicePolicy(
                         ?.let { value -> runCatching { EnforcementMode.valueOf(value) }.getOrNull() }
                         ?: EnforcementMode.OVERLAY,
                 restoreSystemApps = systemApps?.boolean("restore") ?: true,
-                hiddenSystemApps =
-                    systemApps
-                        ?.strings("hidden")
-                        ?.filter(::validPackage)
-                        ?.toSet()
-                        .orEmpty(),
+                allowedSystemApps = allowedSystemApps,
+                hiddenSystemApps = hiddenSystemApps,
                 focusLockTask =
                     when {
                         focusObject != null -> focusObject.boolean("enabled") ?: false
                         focus is JsonPrimitive -> focus.booleanValue()
                         else -> false
                     },
-                focusPackages =
-                    focusObject
-                        ?.strings("packages")
-                        ?.filter(::validPackage)
-                        ?.toSet()
-                        .orEmpty(),
+                focusPackages = focusPackages,
+                bedtime = owner.dailyWindow("bedtime"),
+                focusSchedule = focusObject?.dailyWindow("schedule"),
                 privateDnsHost = owner.string("private_dns_host")?.takeIf { it.isNotBlank() },
                 vpnPackage = vpn?.string("package")?.takeIf(::validPackage),
                 vpnLockdown = vpn?.boolean("lockdown") ?: false,
-                vpnAllowlist =
-                    vpn
-                        ?.strings("allowlist")
-                        ?.filter(::validPackage)
-                        ?.toSet()
-                        .orEmpty(),
+                vpnAllowlist = vpnAllowlist,
                 frpAccountIds =
                     owner
                         .strings("frp_account_ids")
@@ -103,6 +146,11 @@ data class ManagedDevicePolicy(
                         .distinct(),
             )
         }
+
+        private fun ownerFrom(rootObject: JsonObject): JsonObject =
+            (rootObject["device_owner"] as? JsonObject)
+                ?: ((rootObject["rules"] as? JsonObject)?.get("device_owner") as? JsonObject)
+                ?: JsonObject(emptyMap())
 
         private fun validPackage(value: String): Boolean = packagePattern.matches(value)
 
@@ -116,6 +164,13 @@ data class ManagedDevicePolicy(
                     else -> null
                 }
             }
+
+        private fun JsonObject.dailyWindow(key: String): DailyWindow? {
+            val window = this[key] as? JsonObject ?: return null
+            val start = window.string("start")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+            val end = window.string("end")?.let { runCatching { LocalTime.parse(it) }.getOrNull() }
+            return if (start != null && end != null && start != end) DailyWindow(start, end) else null
+        }
 
         private fun JsonPrimitive.booleanValue(): Boolean = contentOrNull?.equals("true", ignoreCase = true) == true
 

@@ -27,6 +27,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.admin.DeviceOwnerPackageController
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
@@ -190,7 +191,11 @@ class BlockActivity : ComponentActivity() {
                     bonusMinutes = bonuses.bonusToday(pkg),
                     floorSeconds = bonuses.floorToday(pkg),
                 )
-            UsageLedger(applicationContext).secondsToday(pkg) >= budget
+            BlockReleasePolicy.shouldRemainBlocked(
+                paused = PauseStore(applicationContext).isPaused(),
+                usedSeconds = UsageLedger(applicationContext).secondsToday(pkg),
+                budgetSeconds = budget,
+            )
         }.getOrDefault(true)
 
     /**
@@ -209,7 +214,10 @@ class BlockActivity : ComponentActivity() {
             lastCheckAt = now
             withContext(Dispatchers.IO) { runCatching { SyncWorker.runNow(applicationContext) } }
         }
-        if (!stillBlocked(pkg)) finish()
+        if (!stillBlocked(pkg)) {
+            DeviceOwnerPackageController.unsuspend(applicationContext, setOf(pkg))
+            finish()
+        }
     }
 
     override fun onPause() {

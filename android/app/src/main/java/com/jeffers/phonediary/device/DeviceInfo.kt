@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Build
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
+import com.jeffers.phonediary.admin.DeviceOwnerStatusReader
 import java.util.Locale
 import java.util.TimeZone
 
@@ -21,6 +22,12 @@ import java.util.TimeZone
 object DeviceInfo {
     fun collect(context: Context): Map<String, String> {
         val metrics = context.resources.displayMetrics
+        val ownerStatus =
+            if (DeviceOwnerGuard.isOwner(context)) {
+                runCatching { DeviceOwnerStatusReader.read(context) }.getOrNull()
+            } else {
+                null
+            }
 
         return buildMap {
             put("manufacturer", Build.MANUFACTURER.orEmpty())
@@ -43,6 +50,18 @@ object DeviceInfo {
             // capability claim: the portal needs it to tell a parent whether the switch
             // they are looking at can be put back by the app or only by a person.
             put("device_owner", DeviceOwnerGuard.isOwner(context).toString())
+            ownerStatus?.let { status ->
+                put("device_owner_hardening_profile", status.hardeningProfile?.name?.lowercase() ?: "unknown")
+                put("device_owner_affiliation_verified", status.affiliationVerified.toString())
+                put("device_owner_restrictions", status.restrictions.joinToString(","))
+                put(
+                    "device_owner_update_outcome",
+                    status.updateStatus
+                        .outcome
+                        .name
+                        .lowercase(),
+                )
+            }
         }.filterValues { it.isNotBlank() }
     }
 }

@@ -67,6 +67,14 @@ object CommandApplier {
 
         commands.forEach { command ->
             val result = applyOne(api, bonuses, pauses, usage, context, command)
+            if (result.applied && requiresGovernanceReconcile(command["kind"]?.jsonPrimitive?.contentOrNull)) {
+                runCatching {
+                    com.jeffers.phonediary.admin.DeviceOwnerPackageController
+                        .reconcile(context)
+                }.onFailure { error ->
+                    Log.w(TAG, "native governance reconciliation failed after command", error)
+                }
+            }
             if (result.applied) applied++
             if (result.refreshPolicy) refreshPolicy = true
             if (result.error != null) lastError = result.error
@@ -224,6 +232,11 @@ object CommandApplier {
         api.ackCommand(id, "rejected", "unsupported")
         return CommandResult(error = "unsupported command: $kind")
     }
+
+    internal fun requiresGovernanceReconcile(kind: String?): Boolean =
+        kind == "bonus_time" ||
+            kind == "pause" ||
+            kind == "resume"
 
     /** One hour, matching the default TTL used when a parent issues a pause. */
     private const val DEFAULT_PAUSE_MILLIS = 60 * 60 * 1000L

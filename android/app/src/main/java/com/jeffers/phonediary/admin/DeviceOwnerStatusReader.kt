@@ -6,6 +6,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.data.ManagedDevicePolicy
+import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.update.UpdateStatusState
+import com.jeffers.phonediary.update.UpdateStatusStore
 
 /** Snapshot used by the child's transparency screen; it contains state, not captured content. */
 data class DeviceOwnerStatus(
@@ -20,7 +24,17 @@ data class DeviceOwnerStatus(
     val privateDns: String,
     val vpn: String,
     val frpAccounts: Int,
-)
+    val hardeningProfile: ManagedDevicePolicy.HardeningProfile? = null,
+    val affiliationIds: Set<String> = emptySet(),
+    val expectedAffiliationId: String? = null,
+    val updateStatus: UpdateStatusState = UpdateStatusState(),
+) {
+    val affiliationVerified: Boolean
+        get() =
+            isOwner &&
+                !expectedAffiliationId.isNullOrBlank() &&
+                expectedAffiliationId in affiliationIds
+}
 
 object DeviceOwnerStatusReader {
     fun read(context: Context): DeviceOwnerStatus {
@@ -104,6 +118,12 @@ object DeviceOwnerStatusReader {
         val vpnPackage = runCatching { manager.getAlwaysOnVpnPackage(admin) }.getOrNull().orEmpty()
         val vpnLockdown = runCatching { manager.isAlwaysOnVpnLockdownEnabled(admin) }.getOrDefault(false)
         val frpAccounts = readFrpAccountCount(manager, admin)
+        val affiliationIds = runCatching { manager.getAffiliationIds(admin) }.getOrDefault(emptySet())
+        val hardeningProfile =
+            runCatching {
+                PolicyStore(context).load()?.let { ManagedDevicePolicy.fromBody(it.body).hardeningProfile }
+            }.getOrNull()
+        val updateStatus = runCatching { UpdateStatusStore(context).state() }.getOrDefault(UpdateStatusState())
         return DeviceOwnerStatus(
             isOwner = true,
             phase1Verified = DeviceOwnerFeatureGate.isPhase1Verified(context),
@@ -127,6 +147,10 @@ object DeviceOwnerStatusReader {
                 },
             vpn = if (vpnPackage.isBlank()) "" else "$vpnPackage (lockdown=$vpnLockdown)",
             frpAccounts = frpAccounts,
+            hardeningProfile = hardeningProfile,
+            affiliationIds = affiliationIds,
+            expectedAffiliationId = DeviceOwnerDecision.AFFILIATION_ID,
+            updateStatus = updateStatus,
         )
     }
 

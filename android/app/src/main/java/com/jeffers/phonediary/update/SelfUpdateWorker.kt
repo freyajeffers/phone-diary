@@ -99,7 +99,7 @@ internal object SelfUpdateInstaller {
     @Suppress("DEPRECATION")
     fun checkForUpdate(context: Context): FdroidRelease? =
         synchronized(updateLock) {
-            findAvailable(context)
+            findAvailableAndRecord(context)
         }
 
     fun install(
@@ -115,7 +115,7 @@ internal object SelfUpdateInstaller {
         synchronized(updateLock) {
             DeviceOwnerLifecycleCoordinator.withLock {
                 if (!DeviceOwnerGuard.isOwner(context)) return@withLock UpdateAttempt.SKIPPED
-                val release = findAvailable(context) ?: return@withLock UpdateAttempt.NO_UPDATE
+                val release = findAvailableAndRecord(context) ?: return@withLock UpdateAttempt.NO_UPDATE
                 installIfAllowed(context, release)
             }
         }
@@ -125,15 +125,91 @@ internal object SelfUpdateInstaller {
         release: FdroidRelease,
     ): UpdateAttempt {
         val attemptStore = UpdateAttemptStore(context)
+        val statusStore = UpdateStatusStore(context)
         if (!attemptStore.canAttempt(release.versionCode)) {
             Log.w(TAG, "candidate ${release.versionCode} is halted after repeated install failures")
+            statusStore.recordOutcome(
+                checkedAtEpochMillis = System.currentTimeMillis(),
+                outcome = UpdateStatusOutcome.HALTED,
+                candidateVersionCode = release.versionCode,
+            )
             return UpdateAttempt.SKIPPED
         }
-        val result = installRelease(context, release)
+        val result =
+            try {
+                installRelease(context, release)
+            } catch (error: IOException) {
+                recordInstallFailure(statusStore, release, error)
+            } catch (error: SecurityException) {
+                recordInstallFailure(statusStore, release, error)
+            } catch (error: PackageManager.NameNotFoundException) {
+                recordInstallFailure(statusStore, release, error)
+            } catch (error: IllegalArgumentException) {
+                recordInstallFailure(statusStore, release, error)
+            } catch (error: IllegalStateException) {
+                recordInstallFailure(statusStore, release, error)
+            }
+        val outcome =
+            when (result) {
+                UpdateAttempt.SUBMITTED -> UpdateStatusOutcome.SUBMITTED
+                UpdateAttempt.USER_ACTION_REQUIRED -> UpdateStatusOutcome.USER_ACTION_REQUIRED
+                UpdateAttempt.NO_UPDATE -> UpdateStatusOutcome.NO_UPDATE
+                UpdateAttempt.SKIPPED -> UpdateStatusOutcome.HALTED
+            }
+        statusStore.recordOutcome(
+            checkedAtEpochMillis = System.currentTimeMillis(),
+            outcome = outcome,
+            candidateVersionCode = release.versionCode,
+        )
         if (result == UpdateAttempt.SUBMITTED || result == UpdateAttempt.USER_ACTION_REQUIRED) {
             attemptStore.recordSubmitted(release.versionCode)
         }
         return result
+    }
+
+    private fun recordInstallFailure(
+        statusStore: UpdateStatusStore,
+        release: FdroidRelease,
+        error: Throwable,
+    ): Nothing {
+        statusStore.recordOutcome(
+            checkedAtEpochMillis = System.currentTimeMillis(),
+            outcome = UpdateStatusOutcome.FAILED,
+            candidateVersionCode = release.versionCode,
+            detail = error.javaClass.simpleName,
+        )
+        throw error
+    }
+
+    private fun findAvailableAndRecord(context: Context): FdroidRelease? {
+        val statusStore = UpdateStatusStore(context)
+        return try {
+            val release = findAvailable(context)
+            statusStore.recordCheck(System.currentTimeMillis(), release?.versionCode)
+            release
+        } catch (error: IOException) {
+            recordCheckFailure(statusStore, error)
+        } catch (error: SecurityException) {
+            recordCheckFailure(statusStore, error)
+        } catch (error: PackageManager.NameNotFoundException) {
+            recordCheckFailure(statusStore, error)
+        } catch (error: IllegalArgumentException) {
+            recordCheckFailure(statusStore, error)
+        } catch (error: IllegalStateException) {
+            recordCheckFailure(statusStore, error)
+        }
+    }
+
+    private fun recordCheckFailure(
+        statusStore: UpdateStatusStore,
+        error: Throwable,
+    ): Nothing {
+        statusStore.recordOutcome(
+            checkedAtEpochMillis = System.currentTimeMillis(),
+            outcome = UpdateStatusOutcome.FAILED,
+            detail = error.javaClass.simpleName,
+        )
+        throw error
     }
 
     @Suppress("DEPRECATION")
@@ -196,15 +272,27 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
         val versionCode = intent.getIntExtra(INSTALL_VERSION_CODE, 0)
         val path = intent.getStringExtra(INSTALL_APK_PATH)
         val sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
+        val statusStore = UpdateStatusStore(context)
         if (shouldRetainApk(status)) {
             @Suppress("DEPRECATION")
             val confirmationIntent =
                 intent.getParcelableExtra(Intent.EXTRA_INTENT) as? Intent
             if (confirmationIntent == null) {
+                statusStore.recordOutcome(
+                    checkedAtEpochMillis = System.currentTimeMillis(),
+                    outcome = UpdateStatusOutcome.FAILED,
+                    candidateVersionCode = versionCode,
+                    detail = "missing_confirmation_intent",
+                )
                 Log.e(TAG, "user confirmation was requested without a system intent")
                 cleanupPendingInstall(context, path, sessionId)
                 return
             }
+            statusStore.recordOutcome(
+                checkedAtEpochMillis = System.currentTimeMillis(),
+                outcome = UpdateStatusOutcome.USER_ACTION_REQUIRED,
+                candidateVersionCode = versionCode,
+            )
             val notificationPosted =
                 postConfirmationNotification(context, versionCode, sessionId, confirmationIntent)
             val activityStarted = handlePendingUserAction(context, versionCode, confirmationIntent)
@@ -222,6 +310,11 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
         }
 
         if (status == PackageInstaller.STATUS_SUCCESS) {
+            statusStore.recordOutcome(
+                checkedAtEpochMillis = System.currentTimeMillis(),
+                outcome = UpdateStatusOutcome.INSTALLED,
+                candidateVersionCode = versionCode,
+            )
             UpdateAttemptStore(context).recordSuccess(versionCode)
             Log.i(TAG, "update installed: versionCode=$versionCode")
             runCatching {
@@ -231,6 +324,12 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
                 )
             }
         } else {
+            statusStore.recordOutcome(
+                checkedAtEpochMillis = System.currentTimeMillis(),
+                outcome = UpdateStatusOutcome.FAILED,
+                candidateVersionCode = versionCode,
+                detail = "package_installer_status_$status",
+            )
             UpdateAttemptStore(context).recordFailure(versionCode)
             val rawMessage =
                 intent

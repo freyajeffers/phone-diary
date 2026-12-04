@@ -4,6 +4,8 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import com.jeffers.phonediary.admin.DeviceOwnerPackageController
+import com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.limits.LimitsWatchdog
@@ -36,6 +38,12 @@ class ScreenStateReceiver(
         if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
             runCatching { SelfUpdateScheduler.ensurePeriodic(context) }
                 .onFailure { error -> Log.w("PD_UPDATE", "could not schedule owner update", error) }
+        }
+        if (intent.action == Intent.ACTION_USER_PRESENT || intent.action == Intent.ACTION_BOOT_COMPLETED) {
+            runCatching { DeviceOwnerPackageController.reconcile(context.applicationContext) }
+                .onFailure { error -> Log.w("PD_DEVICE_OWNER", "could not reconcile package governance", error) }
+            runCatching { DeviceOwnerScheduleCoordinator.refresh(context.applicationContext) }
+                .onFailure { error -> Log.w("PD_DEVICE_OWNER", "could not refresh schedule governance", error) }
         }
         val settings = PolicyStore(context)
         val required = settings.requiredCategories()

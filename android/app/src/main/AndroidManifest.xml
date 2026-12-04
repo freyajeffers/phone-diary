@@ -12,6 +12,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- For the BOOT event only: it is what explains a diary's gap after a restart. -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Used for Doze-safe bedtime and Focus Mode boundaries; the coordinator falls back to
+         an allow-while-idle alarm on images that do not grant exact-alarm access. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <!-- Device Owner offboarding must be able to find stripped system packages and restore them. -->
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
@@ -171,6 +174,11 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".admin.DeviceOwnerScheduleReceiver"
+            android:enabled="true"
+            android:exported="false" />
 
         <receiver
             android:name=".apps.ScreenStateReceiver"

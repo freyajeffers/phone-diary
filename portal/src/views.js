@@ -1160,6 +1160,9 @@ const deviceInfoLabels = [
   ["density_dpi", "Density"],
   ["abi", "ABI"],
   ["app_version", "App version"],
+  ["device_owner_hardening_profile", "Device Owner hardening"],
+  ["device_owner_affiliation_verified", "Device Owner affiliation"],
+  ["device_owner_update_outcome", "Device Owner update"],
 ];
 
 /** What the phone says it is — enough to confirm it is the right phone. */
@@ -2170,10 +2173,12 @@ function deviceOwnerFieldsHtml(body, device, family) {
     <label class="check"><input type="checkbox" name="device_owner_auto_update" value="on" ${checked(managed.auto_update)}><span>Allow signed F-Droid self-updates</span></label>
     <label class="check"><input type="checkbox" name="device_owner_lock_debugging" value="on" ${checked(managed.lock_debugging)}><span>Block debugging features</span></label>
     <label class="check"><input type="checkbox" name="device_owner_lock_factory_reset" value="on" ${checked(managed.lock_factory_reset)}><span>Block factory reset from the child-facing settings</span></label>
+    <label class="check"><input type="checkbox" name="device_owner_lock_tethering" value="on" ${checked(managed.lock_tethering)}><span>Block changes to tethering settings</span></label>
     <label class="block" for="device_owner_enforcement_mode"><span class="meta">App enforcement mode</span>
       <select id="device_owner_enforcement_mode" name="device_owner_enforcement_mode">
         <option value="overlay" ${managed.enforcement_mode === "overlay" ? "selected" : ""}>Visible Phone Diary block screen</option>
         <option value="suspend" ${managed.enforcement_mode === "suspend" ? "selected" : ""}>Android package suspension</option>
+        <option value="hybrid" ${managed.enforcement_mode === "hybrid" ? "selected" : ""}>Hybrid native suspension with visible fallback</option>
       </select>
     </label>
 
@@ -2186,6 +2191,22 @@ function deviceOwnerFieldsHtml(body, device, family) {
     <label class="block" for="device_owner_focus_packages"><span class="meta">Focus Mode allowlist packages, one per line (dialer remains available)</span>
       <textarea id="device_owner_focus_packages" name="device_owner_focus_packages" rows="3" placeholder="com.example.study">${text(managed.focus_packages)}</textarea>
     </label>
+    <div class="row">
+      <label class="block" for="device_owner_focus_start"><span class="meta">Focus starts (local time)</span>
+        <input id="device_owner_focus_start" name="device_owner_focus_start" type="time" value="${escapeHtml(managed.focus_start)}">
+      </label>
+      <label class="block" for="device_owner_focus_end"><span class="meta">Focus ends (local time)</span>
+        <input id="device_owner_focus_end" name="device_owner_focus_end" type="time" value="${escapeHtml(managed.focus_end)}">
+      </label>
+    </div>
+    <div class="row">
+      <label class="block" for="device_owner_bedtime_start"><span class="meta">Bedtime starts (local time)</span>
+        <input id="device_owner_bedtime_start" name="device_owner_bedtime_start" type="time" value="${escapeHtml(managed.bedtime_start)}">
+      </label>
+      <label class="block" for="device_owner_bedtime_end"><span class="meta">Bedtime ends (local time)</span>
+        <input id="device_owner_bedtime_end" name="device_owner_bedtime_end" type="time" value="${escapeHtml(managed.bedtime_end)}">
+      </label>
+    </div>
 
     <h3>Network and recovery</h3>
     <label class="block" for="device_owner_private_dns_host"><span class="meta">Private DNS hostname only (blank returns to automatic)</span>

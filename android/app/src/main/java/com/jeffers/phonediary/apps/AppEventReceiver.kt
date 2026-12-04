@@ -3,6 +3,7 @@ package com.jeffers.phonediary.apps
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.jeffers.phonediary.admin.DeviceOwnerPackageController
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.notifications.EventStore
@@ -39,6 +40,10 @@ class AppEventReceiver : BroadcastReceiver() {
             }
 
         val packageName = intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: return
+
+        if (eventType == "APP_INSTALLED" || eventType == "APP_UPDATED") {
+            runCatching { DeviceOwnerPackageController.reapplyIfNeeded(context.applicationContext, packageName) }
+        }
 
         // Nothing is generated that the policy does not ask for. An install event
         // is usage: if the policy does not require usage, this is not collected at

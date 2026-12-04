@@ -83,6 +83,7 @@ object DeviceOwnerPolicyController {
                 updaterReady = policy.autoUpdate,
                 privateDnsEnabled = policy.privateDnsHost != null,
                 vpnEnabled = policy.vpnPackage != null,
+                tetheringLocked = policy.lockTethering,
             )
         applyRestrictions(manager, admin, restrictions, baselineRestrictions)
         manager.setAffiliationIds(admin, setOf(DeviceOwnerDecision.AFFILIATION_ID))
@@ -97,6 +98,7 @@ object DeviceOwnerPolicyController {
         manager.setAutoTimeZoneEnabled(admin, true)
         applyPermissionGrants(manager, admin, context, requiredCategories)
         if (policy.restoreSystemApps) SystemAppController.restoreStrippedSystemApps(context)
+        SystemAppController.enableConfiguredSystemApps(context, policy.allowedSystemApps)
         SystemAppController.applyHiddenPackages(context, policy.hiddenSystemApps)
         if (policy.focusLockTask) {
             DeviceOwnerFocusController.apply(context, policy.focusPackages, emergencyPackages(context))
@@ -104,6 +106,7 @@ object DeviceOwnerPolicyController {
             DeviceOwnerFocusController.clear(context)
         }
         applyNetworkPolicy(context, policy)
+        DeviceOwnerScheduleCoordinator.schedule(context, policy)
         CaptureLog.forContext(context).record(
             "DO_HARDENING_APPLIED",
             "Device Owner profile ${policy.hardeningProfile.name.lowercase()}; ${restrictions.size} restriction(s)",
@@ -124,7 +127,7 @@ object DeviceOwnerPolicyController {
             context,
             manager,
             admin,
-            policy.hiddenSystemApps + BuildConfig.APPLICATION_ID,
+            policy.hiddenSystemApps + policy.allowedSystemApps + BuildConfig.APPLICATION_ID,
         )
     }
 

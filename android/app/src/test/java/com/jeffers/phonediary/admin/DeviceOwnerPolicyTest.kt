@@ -20,6 +20,7 @@ class DeviceOwnerPolicyTest {
                     "hardening_profile": "strict",
                     "lock_debugging": false,
                     "lock_factory_reset": true,
+                    "lock_tethering": true,
                     "enforcement_mode": "suspend",
                     "system_apps": {"restore": true, "hidden": ["com.example.bloat"]},
                     "focus_lock_task": {"enabled": true, "packages": ["com.example.study"]},
@@ -34,6 +35,7 @@ class DeviceOwnerPolicyTest {
         assertTrue(policy.autoUpdate)
         assertEquals(HardeningProfile.STRICT, policy.hardeningProfile)
         assertTrue(policy.lockFactoryReset)
+        assertTrue(policy.lockTethering)
         assertEquals(EnforcementMode.SUSPEND, policy.enforcementMode)
         assertEquals(setOf("com.example.bloat"), policy.hiddenSystemApps)
         assertTrue(policy.focusLockTask)
@@ -42,6 +44,33 @@ class DeviceOwnerPolicyTest {
         assertEquals("com.example.vpn", policy.vpnPackage)
         assertTrue(policy.vpnLockdown)
         assertEquals(listOf("parent@example.test"), policy.frpAccountIds)
+    }
+
+    @Test
+    fun `accepts roadmap aliases for updater, system apps, focus, VPN, and hybrid enforcement`() {
+        val policy =
+            ManagedDevicePolicy.fromBody(
+                """
+                {
+                  "device_owner": {
+                    "auto_update": {"enabled": false, "repo_url": "https://fdroid.freyajeffers.rocks/repo/", "curated_pkgs": ["com.jeffers.pantrycraft"]},
+                    "enforcement_mode": "hybrid",
+                    "system_apps": {"allow": ["com.android.camera"], "hide": ["com.example.bloat"]},
+                    "focus_lock_task": {"enabled": true, "allow_packages": ["com.example.study"]},
+                    "always_on_vpn": {"package": "com.example.vpn", "lockdown": true, "exempt": ["com.example.sync"]}
+                  }
+                }
+                """.trimIndent(),
+            )
+
+        assertFalse(policy.autoUpdate)
+        assertEquals("https://fdroid.freyajeffers.rocks/repo/", policy.updateRepositoryUrl)
+        assertEquals(setOf("com.jeffers.pantrycraft"), policy.curatedUpdatePackages)
+        assertEquals(EnforcementMode.HYBRID, policy.enforcementMode)
+        assertEquals(setOf("com.android.camera"), policy.allowedSystemApps)
+        assertEquals(setOf("com.example.bloat"), policy.hiddenSystemApps)
+        assertEquals(setOf("com.example.study"), policy.focusPackages)
+        assertEquals(setOf("com.example.sync"), policy.vpnAllowlist)
     }
 
     @Test
@@ -55,6 +84,45 @@ class DeviceOwnerPolicyTest {
         assertTrue(policy.hiddenSystemApps.isEmpty())
         assertTrue(policy.privateDnsHost == null)
         assertTrue(policy.frpAccountIds.isEmpty())
+        assertEquals(null, policy.bedtime)
+        assertEquals(null, policy.focusSchedule)
+    }
+
+    @Test
+    fun `parses bedtime and focus schedules without enabling either by default`() {
+        val policy =
+            ManagedDevicePolicy.fromBody(
+                """
+                {
+                  "device_owner": {
+                    "bedtime": {"start": "22:00", "end": "07:00"},
+                    "focus_lock_task": {
+                      "enabled": true,
+                      "packages": ["com.example.study"],
+                      "schedule": {"start": "08:30", "end": "10:15"}
+                    }
+                  }
+                }
+                """.trimIndent(),
+            )
+
+        assertEquals(java.time.LocalTime.of(22, 0), policy.bedtime?.start)
+        assertEquals(java.time.LocalTime.of(7, 0), policy.bedtime?.end)
+        assertEquals(java.time.LocalTime.of(8, 30), policy.focusSchedule?.start)
+        assertEquals(java.time.LocalTime.of(10, 15), policy.focusSchedule?.end)
+    }
+
+    @Test
+    fun `invalid schedules are ignored rather than becoming an unsafe all-day lock`() {
+        val policy =
+            ManagedDevicePolicy.fromBody(
+                """
+                {"device_owner":{"bedtime":{"start":"not-time","end":"07:00"},"focus_lock_task":{"schedule":{"start":"08:00"}}}}
+                """.trimIndent(),
+            )
+
+        assertEquals(null, policy.bedtime)
+        assertEquals(null, policy.focusSchedule)
     }
 
     @Test
@@ -72,5 +140,15 @@ class DeviceOwnerPolicyTest {
         assertTrue(strict.contains(DeviceOwnerRestrictions.DEBUGGING_FEATURES))
         assertTrue(strict.contains(DeviceOwnerRestrictions.FACTORY_RESET))
         assertFalse(strictOptOut.contains(DeviceOwnerRestrictions.INSTALL_UNKNOWN_SOURCES_GLOBALLY))
+        assertTrue(
+            DeviceOwnerDecision
+                .restrictions(
+                    profile = HardeningProfile.DEV,
+                    lockDebugging = false,
+                    lockFactoryReset = false,
+                    updaterReady = false,
+                    tetheringLocked = true,
+                ).contains(DeviceOwnerRestrictions.CONFIG_TETHERING),
+        )
     }
 }

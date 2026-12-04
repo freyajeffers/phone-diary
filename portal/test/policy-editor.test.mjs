@@ -70,7 +70,8 @@ test("managed-device defaults keep the policy block additive", () => {
       hardening_profile: "strict",
       hidden_system_apps: ["ignored-by-unknown-shape"],
       system_apps: { restore: false, hidden: ["com.example.bloat"] },
-      focus_lock_task: { enabled: true, packages: ["com.example.study"] },
+      focus_lock_task: { enabled: true, packages: ["com.example.study"], schedule: { start: "08:30", end: "10:15" } },
+      bedtime: { start: "22:00", end: "07:00" },
       always_on_vpn: { package: "com.example.vpn", lockdown: true, allowlist: ["com.example.sync"] },
       frp_account_ids: ["parent@example.test"],
     },
@@ -94,8 +95,13 @@ test("managed-device defaults keep the policy block additive", () => {
   form.set("device_owner_auto_update", "on");
   form.set("device_owner_restore_system_apps", "on");
   form.set("device_owner_focus_enabled", "on");
+  form.set("device_owner_focus_start", "08:30");
+  form.set("device_owner_focus_end", "10:15");
+  form.set("device_owner_bedtime_start", "22:00");
+  form.set("device_owner_bedtime_end", "07:00");
   form.set("device_owner_lock_debugging", "on");
   form.set("device_owner_lock_factory_reset", "on");
+  form.set("device_owner_lock_tethering", "on");
   form.set("device_owner_vpn_lockdown", "on");
 
   const updated = managedDevicePolicyFromEditorFields(body, form);
@@ -104,14 +110,45 @@ test("managed-device defaults keep the policy block additive", () => {
     hardening_profile: "standard",
     lock_debugging: true,
     lock_factory_reset: true,
+    lock_tethering: true,
     enforcement_mode: "suspend",
     system_apps: { restore: true, hidden: ["com.example.bloat", "com.example.store"] },
-    focus_lock_task: { enabled: true, packages: ["com.example.study", "com.android.dialer"] },
+    focus_lock_task: { enabled: true, packages: ["com.example.study", "com.android.dialer"], schedule: { start: "08:30", end: "10:15" } },
+    bedtime: { start: "22:00", end: "07:00" },
     private_dns_host: "family.example.test",
     always_on_vpn: { package: "com.example.vpn", lockdown: true, allowlist: ["com.example.sync"] },
     frp_account_ids: ["parent@example.test"],
   });
   assert.deepEqual(updated.rules.apps, body.rules.apps);
+});
+
+test("managed-device defaults read the roadmap aliases without changing signed data", () => {
+  const defaults = managedDevicePolicyDefaults({
+    device_owner: {
+      auto_update: { enabled: false, repo_url: "https://fdroid.freyajeffers.rocks/repo/", curated_pkgs: ["com.jeffers.pantrycraft"] },
+      enforcement_mode: "hybrid",
+      system_apps: { allow: ["com.android.camera"], hide: ["com.example.bloat"] },
+      focus_lock_task: { enabled: true, allow_packages: ["com.example.study"] },
+      always_on_vpn: { package: "com.example.vpn", lockdown: true, exempt: ["com.example.sync"] },
+    },
+  });
+  assert.equal(defaults.auto_update, false);
+  assert.equal(defaults.update_repository_url, "https://fdroid.freyajeffers.rocks/repo/");
+  assert.deepEqual(defaults.curated_update_packages, ["com.jeffers.pantrycraft"]);
+  assert.equal(defaults.enforcement_mode, "hybrid");
+  assert.deepEqual(defaults.allowed_system_apps, ["com.android.camera"]);
+  assert.deepEqual(defaults.hidden_system_apps, ["com.example.bloat"]);
+  assert.deepEqual(defaults.focus_packages, ["com.example.study"]);
+  assert.deepEqual(defaults.vpn_allowlist, ["com.example.sync"]);
+});
+
+test("managed-device editor preserves hybrid enforcement as an explicit choice", () => {
+  const form = new URLSearchParams([
+    ["managed_device_owner", "on"],
+    ["device_owner_enforcement_mode", "hybrid"],
+  ]);
+  const updated = managedDevicePolicyFromEditorFields({ rules: { apps: [] } }, form);
+  assert.equal(updated.device_owner.enforcement_mode, "hybrid");
 });
 
 test("unchecked managed-device controls remove only the managed block", () => {
@@ -137,6 +174,7 @@ test("managed-device controls are visible without exposing the JSON field vocabu
   assert.match(html, /Private DNS/);
   assert.match(html, /Always-on VPN/);
   assert.match(html, /Factory-reset protection/);
+  assert.match(html, /name="device_owner_lock_tethering"/);
   assert.match(html, /name="managed_device_owner"/);
   assert.doesNotMatch(html, /name="device_owner_hardening_profile" value="device_owner/);
 });

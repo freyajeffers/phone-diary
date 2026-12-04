@@ -511,6 +511,17 @@ class AppGuardService : AccessibilityService() {
         allowWhileShowing: Boolean,
     ) {
         seedFromPlatformStats()
+        if (com.jeffers.phonediary.admin.DeviceOwnerPackageController
+                .isNativeEnforcement(applicationContext)
+        ) {
+            // Device Owner suspension is the authoritative path: unlike an overlay it also
+            // closes split-screen, PiP, notification, and background-launch bypasses.
+            com.jeffers.phonediary.admin.DeviceOwnerPackageController.reapplyIfNeeded(
+                applicationContext,
+                pkg,
+            )
+            return
+        }
         val rules = policy.rules()
 
         // A pause is checked before the managed-app lookup, because "all" means

@@ -47,6 +47,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
+import com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
 import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.backup.RestoreGate
 import com.jeffers.phonediary.consent.ConsentPreferences
@@ -102,6 +103,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        runCatching { DeviceOwnerScheduleCoordinator.applyToActivity(this) }
+            .onFailure { error -> Log.w("PD_DEVICE_OWNER", "focus lifecycle reconciliation failed", error) }
         // Cheap, and it must not be behind the sync throttle: the child opening the app is
         // exactly when the notice should be right.
         val watchdogRefresh =
@@ -128,6 +131,13 @@ class MainActivity : ComponentActivity() {
                     .runNow(applicationContext)
             }
         }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        runCatching { DeviceOwnerScheduleCoordinator.applyToActivity(this) }
+            .onFailure { error -> Log.w("PD_DEVICE_OWNER", "focus command reconciliation failed", error) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
