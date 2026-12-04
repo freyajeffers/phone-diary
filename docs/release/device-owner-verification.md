@@ -1,14 +1,15 @@
 # Device Owner verification record
 
-**Date:** 2026-12-02
+**Date:** 2026-12-04
 **Repository:** `/home/freya/Projects/phone-diary`
-**Status:** source and CI gates pass; physical Device Owner gate remains blocked
+**Status:** source, local/hosted migrations, CI gates, and public 0.5.8 artifact verified; physical Device Owner gate remains blocked
 
 ## Verified without device mutation
 
 - Android quality gate: `./tools/check-android.sh`.
-- Android unit tests include policy planning, baseline ledger restoration, signed updater verification, package-installer outcomes, and remote unenrollment authorization.
-- Portal Node tests and Supabase pgTAP tests pass.
+- Android unit tests include policy planning, baseline ledger restoration, signed updater verification, package-installer outcomes, remote unenrollment authorization, Device Owner status evidence, and configured system-app target filtering.
+- Portal Node tests and Supabase pgTAP tests pass; the full local pgTAP suite covers 54 files and 477 tests.
+- The four Device Owner remediation migrations are applied and read back in the linked hosted project: `20261204070000`, `20261204080000`, `20261204081000`, and `20261204082000`.
 - Device Owner writes are gated by `DeviceOwnerGuard.isOwner` and the Phase 1 lifecycle gate.
 - Offboarding is fail-closed: it restores captured package, restriction, time, Lock Task, Private DNS, VPN, FRP, and system-app state with read-back checks before removing Device Owner.
 - Ordinary-install paths do not call Device Owner-only APIs.
@@ -49,17 +50,16 @@ The shared handset must not be factory-reset or provisioned merely to satisfy th
 Verified release artifact from the current checkout:
 
 - APK: `/home/freya/Projects/phone-diary/android/app/build/outputs/apk/release/app-release.apk`
-- Published copy: `/home/freya/Projects/fdroid-repo-public/repo/com.jeffers.phonediary_2026120115.apk`
+- Published copy: `/home/freya/Projects/fdroid-repo-public/repo/com.jeffers.phonediary_2026120411.apk`
 - Package: `com.jeffers.phonediary`
-- Version: `0.5.2` / version code `2026120115`
-- Size: `32713731` bytes
-- SHA-256: `554594234e51e2ce8c5110734ec7cf84b9da9537a3a6264dc3f1e3caba8832ef`
-- `tools/build-release.sh --no-daemon`: passed; release signer matched the owner-only keystore and the APK was not debuggable.
-- `tools/verify-published.sh`: passed for every Phone Diary APK in the repository.
-- Local F-Droid index: records the same size, digest, version, and signer.
-- Public F-Droid index: `https://fdroid.freyajeffers.rocks/repo/index-v2.json` returned the same version and digest in the signed-in browser session.
-- Public APK: `https://fdroid.freyajeffers.rocks/repo/com.jeffers.phonediary_2026120115.apk` returned HTTP 200, Android APK content type, `32713731` bytes, and the same SHA-256.
+- Version: `0.5.8` / version code `2026120411`
+- Size: `37523282` bytes
+- SHA-256: `f02b20a8e02e77a5b4e0b752a9a4f160e69bea2042de1fbd66f5c41dd6efe9fb`
+- `tools/build-release.sh`: passed; release signer matched the owner-only keystore and the APK was not debuggable.
+- F-Droid watcher: indexed the APK with the same digest and size.
+- Public F-Droid index: `https://fdroid.freyajeffers.rocks/repo/index-v2.json` records version `0.5.8`, code `2026120411`, and the same digest.
+- Public APK: `https://fdroid.freyajeffers.rocks/repo/com.jeffers.phonediary_2026120411.apk` returned HTTP 200 and the same SHA-256.
 
 No release credential values are stored in this repository or this record.
 
-No production migration, policy mutation, consent write, factory reset, Device Owner removal, or VPN lockdown is authorized by this document.
+No consent write, factory reset, Device Owner removal, or VPN lockdown was performed as part of this verification. The four forward-only schema migrations were applied to the linked hosted Supabase project and verified by remote migration history.

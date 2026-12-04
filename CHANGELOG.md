@@ -12,6 +12,20 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.8] — 2026-12-04
+
+### Added
+
+- **Device Owner lifecycle controls are now symmetric and auditable.** The managed phone records bounded policy, package, network, FRP, Lock Task, and updater baselines; offboarding restores them in a fail-closed order and clears Device Owner only after read-back succeeds.
+- **Tamper resistance and app governance are enforced natively when enabled.** The policy can lock debugging, Safe Mode, factory reset, unknown-source installation, uninstall/user control, hidden packages, native suspension, and configured system-app restoration while preserving launcher, dialer, IME, and emergency exemptions.
+- **Focus Mode and schedule boundaries work offline.** Signed local bedtime/focus windows schedule Doze-safe reconciliation, native Lock Task allowlists, and transparent child-facing status without depending on a live network connection.
+- **Network and reset protections are policy-driven.** Private DNS, always-on VPN lockdown, tethering restrictions, FRP accounts, affiliation, and bounded Device Owner status evidence are validated server-side and shown in the child and parent surfaces.
+- **Managed updates expose bounded status.** Signed F-Droid metadata and APK identity checks, anti-rollback, serialized installation/offboarding, and halted retry state are recorded without persisting provider responses or APK contents.
+
+### Fixed
+
+- **Policy contracts now normalize both accepted Device Owner locations.** Server validation and the Android parser agree on root-level `device_owner` and nested `rules.device_owner`, including installed-package checks and configured system-app handling.
+
 ## [0.5.7] — 2026-12-04
 
 ### Added

@@ -98,7 +98,7 @@ npx supabase db reset   # apply migrations + seed
 npx supabase test db    # pgTAP: grant floor and cross-family isolation
 ```
 
-Current local verification: all migrations apply cleanly, the pgTAP suite covers 48 files and 408 tests, `tools/test-functions.sh` covers CORS/WebPush/delivery behavior, and `tools/check-ci.sh` mirrors the repository CI gates. `tools/migrate/run.sh` remains the offline fallback that runs the SQL against a throwaway container.
+Current local verification: all migrations apply cleanly, the pgTAP suite covers 54 files and 477 tests, `tools/test-functions.sh` covers CORS/WebPush/delivery behavior, and `tools/check-ci.sh` mirrors the repository CI gates. `tools/migrate/run.sh` remains the offline fallback that runs the SQL against a throwaway container.
 
 ## Device Owner provisioning
 
