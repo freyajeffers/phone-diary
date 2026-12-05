@@ -12,17 +12,18 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-- **Curated update retries are now package-scoped and bounded.** Each curated package/version has its own two-failure halt ledger, so one broken package cannot be retried forever or consume the self-update candidate budget.
 ### Added
 
 - **Curated managed updates now use the same trust boundary as self-updates.** The portal preserves the pinned repository, allowlisted package names, and allowed system-app targets; Device Owner update work resolves newer curated releases, verifies the package identity, trusted signer, version, size, and SHA-256, and submits them through the same full-install PackageInstaller path. Curated install results remain content-free local receipts.
+- **Curated update retries are now package-scoped and bounded.** Each curated package/version has its own two-failure halt ledger, so one broken package cannot be retried forever or consume the self-update candidate budget.
+- **Disposable Device Owner lifecycle evidence now has a real-device harness.** The opt-in Waydroid test applies the production policy, verifies managed controls, rejects a retargeted authorization, and confirms restoration before signed parent-authorized offboarding. Waydroid evidence remains separate from physical/OEM acceptance.
 
 ### Fixed
 
-- **Portal family labels and passkey sessions are hardened.** Family names are escaped and IDs encoded before rendering, while passkey pages use the normal server-side session lifecycle and flattened session identity.
-- **Push delivery no longer reports success when outcome persistence fails.** A wake whose job outcome cannot be recorded is returned as a retryable persistence failure instead of being counted as sent.
-- **Destructive reset commands now acknowledge only verified completion.** Local wipe, pairing-store clearing, and sync cancellation run before an `applied` receipt; failures stop the sequence and produce a bounded `reset_failed` rejection.
 - **Managed policy application now fails closed on incomplete state capture or failed read-back.** Restrictions, affiliation, uninstall blocking, user-control packages, clock controls, permissions, system-app targets, hidden packages, Focus Lock Task, suspension restoration, and the ledger-owned baselines now return explicit results before an applied acknowledgement is possible.
+- **Destructive reset commands now acknowledge only verified completion.** Local wipe, pairing-store clearing, and sync cancellation run before an `applied` receipt; failures stop the sequence and produce a bounded `reset_failed` rejection.
+- **Push delivery no longer reports success when outcome persistence fails.** A wake whose job outcome cannot be recorded is returned as a retryable persistence failure instead of being counted as sent.
+- **Portal family labels and passkey sessions are hardened.** Family names are escaped and IDs encoded before rendering, while passkey pages use the normal server-side session lifecycle and flattened session identity.
 - **Managed policy editing preserves untouched updater and system-app fields.** Partial form submissions no longer discard the canonical repository, curated packages, or allowed system-app list; package-name validation now applies consistently in the JSON Schema and server validator.
 - **Scheduled Focus Mode now records background Activity handoff failures and retries at the next boundary.** It does not claim Lock Task entry until the Activity lifecycle can perform it.
 
@@ -32,13 +33,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Focus unlock commands now reach an active Lock Task activity immediately.** A signed policy transition or schedule boundary can override a stale local focus decision, while unknown commands remain inert.
 
 ### Changed
-- **Release publication no longer shares APK inodes.** The watcher uses atomic, hash-verified copies, and the release wrapper refuses dirty source revisions before packaging.
-- **Policy contracts now bound collection categories and capture cadence.** Client-visible collection fields, timing limits, and location-provider values are validated as one shared JSON Schema contract.
 
+- **Device Owner offboarding is now parent-authorized only.** The local removal PIN and obsolete Phase 1 acknowledgement gate are gone; the phone accepts only a signed, device-bound parent-portal command, and physical/OEM acceptance remains a separate release gate.
 - **Native suspension remains explicitly platform-bound.** Android's public `DevicePolicyManager.setPackagesSuspended()` API does not expose the framework-internal `SuspendDialogInfo` overload; the source therefore does not claim a custom Phone Diary dialog for natively suspended apps. The child-facing status/receipt surfaces remain the transparency path, and OEM/API-level suspension UX is still a physical acceptance item.
-- **Collection consent now defaults every category to disabled.** Categories remain visible until the child explicitly enables each one; accepting the global disclosure no longer silently starts baseline collection.
 - **Supabase CLI development tooling is pinned to `3.5.0`.** The upgraded CLI passes the complete local pgTAP and portal UX assertions.
 - **CI now installs the locked Supabase CLI from the root lockfile.** GitHub Actions uses the same CLI version as local gates instead of floating to `latest`.
+- **Collection consent now defaults every category to disabled.** Categories remain visible until the child explicitly enables each one; accepting the global disclosure no longer silently starts baseline collection.
+- **Release publication no longer shares APK inodes.** The watcher uses atomic, hash-verified copies, and the release wrapper refuses dirty source revisions before packaging.
 
 
 ## [0.5.8] — 2026-12-04
