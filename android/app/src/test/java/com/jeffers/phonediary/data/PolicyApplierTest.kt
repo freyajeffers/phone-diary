@@ -37,25 +37,6 @@ class PolicyApplierTest {
     }
 
     @Test
-    fun `phase one gate failure is rejected and remains retryable`() {
-        val file = Files.createTempFile("policy-applier", ".json").toFile()
-        try {
-            val api = FakePolicyApi(signedPolicy())
-            val outcome =
-                PolicyApplier.apply(
-                    api = api,
-                    store = PolicyStore(file),
-                    hardener = { _, _ -> DeviceOwnerPolicyController.Outcome.Phase1GateClosed },
-                )
-
-            assertEquals(PolicyApplier.Outcome.Rejected(7, "phase1_gate_closed"), outcome)
-            assertNull(PolicyStore(file).load())
-        } finally {
-            file.delete()
-        }
-    }
-
-    @Test
     fun `hardening categories come from the incoming policy body`() {
         val canonical =
             """

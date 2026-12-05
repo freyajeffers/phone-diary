@@ -3,21 +3,10 @@ package com.jeffers.phonediary.admin
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DeviceOwnerUnenrollerTest {
-    @Test
-    fun `PIN verifier accepts only the configured PIN`() {
-        val stored = DeviceOwnerPin.hash("4826", byteArrayOf(1, 2, 3, 4))
-
-        assertTrue(DeviceOwnerPin.verify("4826", stored))
-        assertFalse(DeviceOwnerPin.verify("4827", stored))
-        assertFalse(DeviceOwnerPin.verify("4826 ", stored))
-    }
-
     @Test
     fun `teardown plan clears downstream controls before owner`() {
         assertEquals(

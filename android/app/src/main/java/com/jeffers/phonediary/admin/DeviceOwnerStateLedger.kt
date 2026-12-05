@@ -65,10 +65,13 @@ data class DeviceOwnerManagedState(
     val vpnCaptured: Boolean = false,
     val frpBaseline: DeviceOwnerFrpBaseline? = null,
     val frpCaptured: Boolean = false,
+    val frpSupported: Boolean = true,
     val systemAppBaselines: List<DeviceOwnerSystemAppBaseline> = emptyList(),
     val systemAppsCaptured: Boolean = false,
     val packageBaselinesCaptured: Boolean = false,
 )
+
+internal fun DeviceOwnerManagedState.requiresFrpRestore(): Boolean = frpCaptured && frpSupported
 
 data class RestrictionRestorePlan(
     val clear: Set<String>,
@@ -263,18 +266,26 @@ object DeviceOwnerStateLedger {
                     )
                 }.getOrNull()
             }
-        val frp =
+        val frpCapture =
             if (state.frpCaptured) {
-                state.frpBaseline
+                state.frpBaseline?.let { it to state.frpSupported }
             } else {
                 runCatching {
                     val policy = manager.getFactoryResetProtectionPolicy(admin)
                     DeviceOwnerFrpBaseline(
                         enabled = policy?.isFactoryResetProtectionEnabled == true,
                         accountIds = policy?.factoryResetProtectionAccounts.orEmpty(),
-                    )
-                }.getOrNull()
+                    ) to true
+                }.getOrElse { error ->
+                    if (error is UnsupportedOperationException) {
+                        DeviceOwnerFrpBaseline() to false
+                    } else {
+                        null
+                    }
+                }
             }
+        val frp = frpCapture?.first
+        val frpSupported = frpCapture?.second ?: return false
         if (privateDns == null || vpn == null || frp == null) return false
         write(
             context,
@@ -285,6 +296,7 @@ object DeviceOwnerStateLedger {
                 vpnCaptured = true,
                 frpBaseline = frp,
                 frpCaptured = true,
+                frpSupported = frpSupported,
             ),
         )
         return true

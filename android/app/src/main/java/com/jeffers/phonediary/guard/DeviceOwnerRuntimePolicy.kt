@@ -12,13 +12,11 @@ object DeviceOwnerRuntimePolicy {
 
     fun enforcement(
         isOwner: Boolean,
-        phase1Verified: Boolean,
         mode: ManagedDevicePolicy.EnforcementMode,
         blocked: Boolean,
     ): Enforcement =
         if (
             isOwner &&
-            phase1Verified &&
             mode in
             setOf(
                 ManagedDevicePolicy.EnforcementMode.SUSPEND,
@@ -62,12 +60,11 @@ object DeviceOwnerRuntimePolicy {
 
     fun focusAction(
         isOwner: Boolean,
-        phase1Verified: Boolean,
         enabled: Boolean,
         inLockTask: Boolean,
     ): FocusAction =
         when {
-            !isOwner || !phase1Verified -> FocusAction.NONE
+            !isOwner -> FocusAction.NONE
             enabled && !inLockTask -> FocusAction.ENTER
             !enabled && inLockTask -> FocusAction.EXIT
             else -> FocusAction.NONE

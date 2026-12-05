@@ -32,8 +32,6 @@ object DeviceOwnerPolicyController {
     sealed interface Outcome {
         data object NotOwner : Outcome
 
-        data object Phase1GateClosed : Outcome
-
         data class Applied(
             val restrictions: Set<String>,
         ) : Outcome
@@ -52,13 +50,6 @@ object DeviceOwnerPolicyController {
     ): Outcome =
         synchronized(applyLock) {
             if (!DeviceOwnerGuard.isOwner(context)) return@synchronized Outcome.NotOwner
-            if (!DeviceOwnerFeatureGate.isPhase1Verified(context)) {
-                CaptureLog.forContext(context).record(
-                    "DO_POLICY_WAITING_FOR_PHASE1",
-                    "Managed restrictions remain off until lifecycle verification is complete",
-                )
-                return@synchronized Outcome.Phase1GateClosed
-            }
             runCatching { applyManagedPolicy(context, policy, requiredCategories) }
                 .getOrElse { error ->
                     CaptureLog.forContext(context).record(
@@ -205,6 +196,7 @@ object DeviceOwnerPolicyController {
             }
         }
         if (policy.frpAccountIds.isNotEmpty()) {
+            check(DeviceOwnerStateLedger.read(context).frpSupported) { "frp_unsupported" }
             check(FrpPolicyManager.apply(context, policy.frpAccountIds)) { "frp_apply_failed" }
         } else {
             check(DeviceOwnerNetworkStateRestorer.restoreFrp(context).isEmpty()) {

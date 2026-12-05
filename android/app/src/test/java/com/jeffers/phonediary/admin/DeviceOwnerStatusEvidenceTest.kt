@@ -12,7 +12,6 @@ class DeviceOwnerStatusEvidenceTest {
         val status =
             DeviceOwnerStatus(
                 isOwner = false,
-                phase1Verified = false,
                 restrictions = emptyList(),
                 uninstallBlocked = false,
                 userControlDisabled = false,
@@ -36,7 +35,6 @@ class DeviceOwnerStatusEvidenceTest {
         val status =
             DeviceOwnerStatus(
                 isOwner = true,
-                phase1Verified = true,
                 restrictions = emptyList(),
                 uninstallBlocked = true,
                 userControlDisabled = true,

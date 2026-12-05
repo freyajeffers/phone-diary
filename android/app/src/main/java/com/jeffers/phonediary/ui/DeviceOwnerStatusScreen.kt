@@ -3,13 +3,8 @@ package com.jeffers.phonediary.ui
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -20,19 +15,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import com.jeffers.phonediary.admin.DeviceOwnerFeatureGate
-import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.admin.DeviceOwnerStatus
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReadState
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReader
 import com.jeffers.phonediary.admin.DeviceOwnerStatusRefresh
-import com.jeffers.phonediary.admin.DeviceOwnerUnenroller
 import com.jeffers.phonediary.update.UpdateStatusOutcome
 import com.jeffers.phonediary.update.UpdateStatusState
 import kotlinx.coroutines.Dispatchers
@@ -103,16 +94,6 @@ private fun verifiedList(
 @Composable
 private fun OwnerStatusDetails(status: DeviceOwnerStatus) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
-            "Local lifecycle gate: ${
-                if (status.phase1Verified) "open after local updater/PIN evidence" else "closed"
-            }",
-        )
-        Text(
-            "Managed replacement evidence: ${
-                if (status.phase1Evidence) "recorded" else "not recorded"
-            }. Physical Device Owner acceptance is a separate release check.",
-        )
         Text(
             "Active restrictions: ${
                 verifiedList(status, setOf("restrictions"), status.restrictions, "none")
@@ -188,82 +169,20 @@ private fun OwnerStatusDetails(status: DeviceOwnerStatus) {
 }
 
 @Composable
-private fun OwnerLifecycleControls(
-    context: android.content.Context,
-    status: DeviceOwnerStatus,
-    pin: String,
-    onPinChange: (String) -> Unit,
-    gatePhrase: String,
-    onGatePhraseChange: (String) -> Unit,
-    onRefresh: () -> Unit,
-    onMessage: (String) -> Unit,
-    onRequestRemoval: () -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        OutlinedTextField(
-            value = pin,
-            onValueChange = { onPinChange(it.filter(Char::isDigit).take(12)) },
-            label = { Text("Parent PIN") },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
-            singleLine = true,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Button(
-            onClick = {
-                runCatching { DeviceOwnerUnenroller.configurePin(context, pin) }
-                    .onSuccess {
-                        onMessage("Offboarding PIN saved on this phone.")
-                        onRefresh()
-                    }.onFailure { onMessage(it.message ?: "Could not save the PIN.") }
-            },
-            enabled = DeviceOwnerGuard.isOwner(context) && pin.length in 4..12,
-        ) { Text("Save or change offboarding PIN") }
-        Button(
-            onClick = onRequestRemoval,
-            enabled = DeviceOwnerUnenroller.hasConfiguredPin(context) && pin.length in 4..12,
-        ) { Text("Remove Device Owner management") }
-
-        if (!status.phase1Verified) {
-            OutlinedTextField(
-                value = gatePhrase,
-                onValueChange = { onGatePhraseChange(it.take(15)) },
-                label = { Text("Type LOCAL-PHASE1-ACK after updater and PIN evidence is recorded") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            TextButton(
-                onClick = {
-                    runCatching {
-                        check(gatePhrase == "LOCAL-PHASE1-ACK") {
-                            "type the exact local acknowledgement phrase"
-                        }
-                        DeviceOwnerFeatureGate.markPhase1Verified(context)
-                        onMessage(
-                            "Local Phase 1 evidence acknowledged; physical Device Owner " +
-                                "acceptance remains a release check.",
-                        )
-                        onRefresh()
-                    }.onFailure { onMessage(it.message ?: "The lifecycle gate remains closed.") }
-                },
-                enabled = status.phase1Evidence && status.isConfirmedOwner,
-            ) { Text("Acknowledge local lifecycle evidence") }
-        }
-    }
+private fun OwnerLifecycleControls() {
+    Text(
+        "Only the parent portal can stop managing this phone. It sends a signed, " +
+            "device-bound command; there is no local removal PIN.",
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable
-fun DeviceOwnerStatusScreen(
-    modifier: Modifier = Modifier,
-    onUnenrolled: () -> Unit = {},
-) {
+fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf(DeviceOwnerStatus.loading()) }
-    var pin by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
-    var confirming by remember { mutableStateOf(false) }
-    var gatePhrase by remember { mutableStateOf("") }
 
     fun refreshStatus() {
         scope.launch {
@@ -315,55 +234,12 @@ fun DeviceOwnerStatusScreen(
         )
         if (status.isConfirmedOwner) {
             OwnerStatusDetails(status)
-            OwnerLifecycleControls(
-                context = context,
-                status = status,
-                pin = pin,
-                onPinChange = { pin = it },
-                gatePhrase = gatePhrase,
-                onGatePhraseChange = { gatePhrase = it },
-                onRefresh = { refreshStatus() },
-                onMessage = { message = it },
-                onRequestRemoval = { confirming = true },
-            )
+            OwnerLifecycleControls()
         } else if (status.readState == DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL) {
             Text(
                 "Unavailable checks: ${status.readErrors.joinToString().ifBlank { "unknown" }}",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        if (message.isNotBlank()) Text(message, style = MaterialTheme.typography.bodySmall)
-    }
-
-    if (confirming) {
-        AlertDialog(
-            onDismissRequest = { confirming = false },
-            title = { Text("Remove device management?") },
-            text = {
-                Text(
-                    "Phone Diary will restore captured restrictions, package state, apps, DNS, VPN, and " +
-                        "factory-reset protection before removing Device Owner. " +
-                        "The diary stays on the phone.",
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirming = false
-                    val report = DeviceOwnerUnenroller.unenroll(context, pin)
-                    message =
-                        if (report.ownerCleared) {
-                            "Device management removed. You can uninstall Phone Diary now."
-                        } else {
-                            "Management was not removed: " +
-                                report.errors.joinToString().ifBlank { "check the PIN and device state" }
-                        }
-                    if (report.ownerCleared) {
-                        refreshStatus()
-                        onUnenrolled()
-                    }
-                }) { Text("Confirm removal") }
-            },
-            dismissButton = { TextButton(onClick = { confirming = false }) { Text("Keep management") } },
-        )
     }
 }

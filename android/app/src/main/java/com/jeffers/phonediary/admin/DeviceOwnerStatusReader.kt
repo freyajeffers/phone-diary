@@ -23,7 +23,6 @@ enum class DeviceOwnerStatusReadState {
 /** Snapshot used by the child's transparency screen; it contains state, not captured content. */
 data class DeviceOwnerStatus(
     val isOwner: Boolean,
-    val phase1Verified: Boolean,
     val restrictions: List<String>,
     val uninstallBlocked: Boolean,
     val userControlDisabled: Boolean,
@@ -37,7 +36,6 @@ data class DeviceOwnerStatus(
     val affiliationIds: Set<String> = emptySet(),
     val expectedAffiliationId: String? = null,
     val updateStatus: UpdateStatusState = UpdateStatusState(),
-    val phase1Evidence: Boolean = false,
     val readState: DeviceOwnerStatusReadState =
         if (isOwner) DeviceOwnerStatusReadState.CONFIRMED_OWNER else DeviceOwnerStatusReadState.CONFIRMED_UNMANAGED,
     val readErrors: List<String> = emptyList(),
@@ -55,7 +53,6 @@ data class DeviceOwnerStatus(
         fun loading(): DeviceOwnerStatus =
             DeviceOwnerStatus(
                 isOwner = false,
-                phase1Verified = false,
                 restrictions = emptyList(),
                 uninstallBlocked = false,
                 userControlDisabled = false,
@@ -90,7 +87,6 @@ object DeviceOwnerStatusReader {
     private fun unmanagedStatus() =
         DeviceOwnerStatus(
             isOwner = false,
-            phase1Verified = false,
             restrictions = emptyList(),
             uninstallBlocked = false,
             userControlDisabled = false,
@@ -105,7 +101,6 @@ object DeviceOwnerStatusReader {
     private fun unavailableStatus() =
         DeviceOwnerStatus(
             isOwner = false,
-            phase1Verified = false,
             restrictions = emptyList(),
             uninstallBlocked = false,
             userControlDisabled = false,
@@ -277,7 +272,6 @@ object DeviceOwnerStatusReader {
         val distinctErrors = readErrors.distinct()
         return DeviceOwnerStatus(
             isOwner = true,
-            phase1Verified = DeviceOwnerFeatureGate.isPhase1Verified(context),
             restrictions = policyState.restrictions,
             uninstallBlocked = policyState.uninstallBlocked,
             userControlDisabled = packageState.userControlDisabled,
@@ -291,7 +285,6 @@ object DeviceOwnerStatusReader {
             affiliationIds = policyState.affiliationIds,
             expectedAffiliationId = DeviceOwnerDecision.AFFILIATION_ID,
             updateStatus = policyState.updateStatus,
-            phase1Evidence = DeviceOwnerFeatureGate.hasPhase1Evidence(context),
             readState =
                 if (distinctErrors.isEmpty()) {
                     DeviceOwnerStatusReadState.CONFIRMED_OWNER

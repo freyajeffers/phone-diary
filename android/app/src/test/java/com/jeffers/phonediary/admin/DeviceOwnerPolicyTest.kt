@@ -134,7 +134,7 @@ class DeviceOwnerPolicyTest {
     }
 
     @Test
-    fun `hardening tiers are symmetric and phase one updater is required for sideload lock`() {
+    fun `hardening tiers are symmetric and sideload lock depends on updater readiness`() {
         val dev = DeviceOwnerDecision.restrictions(HardeningProfile.DEV, false, false, updaterReady = true)
         val standard = DeviceOwnerDecision.restrictions(HardeningProfile.STANDARD, false, false, updaterReady = true)
         val strict = DeviceOwnerDecision.restrictions(HardeningProfile.STRICT, false, false, updaterReady = true)

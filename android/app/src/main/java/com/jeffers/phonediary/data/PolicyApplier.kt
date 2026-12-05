@@ -254,11 +254,6 @@ object PolicyApplier {
                         Outcome.Rejected(revision, managementOutcome.reason)
                     }
 
-                    DeviceOwnerPolicyController.Outcome.Phase1GateClosed -> {
-                        api.ackPolicy(revision, "rejected", "phase1_gate_closed")
-                        Outcome.Rejected(revision, "phase1_gate_closed")
-                    }
-
                     DeviceOwnerPolicyController.Outcome.NotOwner,
                     is DeviceOwnerPolicyController.Outcome.Applied,
                     null,

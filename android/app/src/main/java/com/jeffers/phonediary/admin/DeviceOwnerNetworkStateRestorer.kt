@@ -70,6 +70,7 @@ object DeviceOwnerNetworkStateRestorer {
     fun restoreFrp(context: Context): List<String> {
         if (!DeviceOwnerGuard.isOwner(context)) return listOf("not_device_owner")
         val state = DeviceOwnerStateLedger.read(context)
+        if (!state.requiresFrpRestore()) return emptyList()
         val baseline = state.frpBaseline
         if (!state.frpCaptured || baseline == null) return listOf("frp_baseline_unavailable")
         val manager =

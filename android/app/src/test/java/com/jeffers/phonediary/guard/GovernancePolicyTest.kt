@@ -38,12 +38,11 @@ class GovernancePolicyTest {
     }
 
     @Test
-    fun `device owner enforcement selects native suspension only after lifecycle gate`() {
+    fun `device owner enforcement selects native suspension for an eligible managed owner`() {
         assertEquals(
             DeviceOwnerRuntimePolicy.Enforcement.NATIVE_SUSPEND,
             DeviceOwnerRuntimePolicy.enforcement(
                 isOwner = true,
-                phase1Verified = true,
                 mode = com.jeffers.phonediary.data.ManagedDevicePolicy.EnforcementMode.SUSPEND,
                 blocked = true,
             ),
@@ -52,7 +51,6 @@ class GovernancePolicyTest {
             DeviceOwnerRuntimePolicy.Enforcement.NATIVE_SUSPEND,
             DeviceOwnerRuntimePolicy.enforcement(
                 isOwner = true,
-                phase1Verified = true,
                 mode = com.jeffers.phonediary.data.ManagedDevicePolicy.EnforcementMode.HYBRID,
                 blocked = true,
             ),
@@ -61,9 +59,8 @@ class GovernancePolicyTest {
             DeviceOwnerRuntimePolicy.Enforcement.OVERLAY,
             DeviceOwnerRuntimePolicy.enforcement(
                 isOwner = true,
-                phase1Verified = false,
                 mode = com.jeffers.phonediary.data.ManagedDevicePolicy.EnforcementMode.SUSPEND,
-                blocked = true,
+                blocked = false,
             ),
         )
     }
@@ -72,15 +69,15 @@ class GovernancePolicyTest {
     fun `focus runtime enters and exits only for an eligible managed activity`() {
         assertEquals(
             DeviceOwnerRuntimePolicy.FocusAction.ENTER,
-            DeviceOwnerRuntimePolicy.focusAction(true, true, true, false),
+            DeviceOwnerRuntimePolicy.focusAction(true, true, false),
         )
         assertEquals(
             DeviceOwnerRuntimePolicy.FocusAction.EXIT,
-            DeviceOwnerRuntimePolicy.focusAction(true, true, false, true),
+            DeviceOwnerRuntimePolicy.focusAction(true, false, true),
         )
         assertEquals(
             DeviceOwnerRuntimePolicy.FocusAction.NONE,
-            DeviceOwnerRuntimePolicy.focusAction(false, true, true, false),
+            DeviceOwnerRuntimePolicy.focusAction(false, true, false),
         )
     }
 

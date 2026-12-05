@@ -94,13 +94,10 @@ object DeviceOwnerScheduleCoordinator {
         val policy = loadPolicy(activity) ?: return
         val now = now(activity)
         val enabled =
-            DeviceOwnerGuard.isOwner(activity) &&
-                DeviceOwnerFeatureGate.isPhase1Verified(activity) &&
-                DeviceOwnerRuntimePolicy.focusIsActive(now, policy)
+            DeviceOwnerRuntimePolicy.focusIsActive(now, policy)
         val policyAction =
             DeviceOwnerRuntimePolicy.focusAction(
                 isOwner = DeviceOwnerGuard.isOwner(activity),
-                phase1Verified = DeviceOwnerFeatureGate.isPhase1Verified(activity),
                 enabled = enabled,
                 inLockTask = activity.isInLockTaskModeCompat(),
             )
@@ -139,8 +136,7 @@ object DeviceOwnerScheduleCoordinator {
     ) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val shouldBeActive =
-            DeviceOwnerFeatureGate.isPhase1Verified(context) &&
-                DeviceOwnerRuntimePolicy.focusIsActive(now(context), policy)
+            DeviceOwnerRuntimePolicy.focusIsActive(now(context), policy)
         val wasRequested = prefs.getBoolean(FOCUS_REQUESTED, false)
         if (!shouldBeActive && !wasRequested) return
         val action = if (shouldBeActive) FOCUS_ENTER else FOCUS_EXIT

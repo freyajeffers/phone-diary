@@ -171,4 +171,14 @@ class DeviceOwnerStateLedgerTest {
             ),
         )
     }
+
+    @Test
+    fun `unsupported FRP is not treated as a required restoration mutation`() {
+        assertFalse(
+            DeviceOwnerManagedState(frpCaptured = true, frpSupported = false).requiresFrpRestore(),
+        )
+        assertTrue(
+            DeviceOwnerManagedState(frpCaptured = true, frpSupported = true).requiresFrpRestore(),
+        )
+    }
 }

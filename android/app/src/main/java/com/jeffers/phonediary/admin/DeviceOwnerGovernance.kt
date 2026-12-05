@@ -166,7 +166,6 @@ object DeviceOwnerPackageController {
                 ?: return false
         return DeviceOwnerRuntimePolicy.enforcement(
             isOwner = true,
-            phase1Verified = DeviceOwnerFeatureGate.isPhase1Verified(context),
             mode = managed.enforcementMode,
             blocked = true,
         ) == DeviceOwnerRuntimePolicy.Enforcement.NATIVE_SUSPEND
@@ -189,7 +188,6 @@ object DeviceOwnerPackageController {
         val native =
             DeviceOwnerRuntimePolicy.enforcement(
                 isOwner = true,
-                phase1Verified = DeviceOwnerFeatureGate.isPhase1Verified(context),
                 mode = managed.enforcementMode,
                 blocked = true,
             ) == DeviceOwnerRuntimePolicy.Enforcement.NATIVE_SUSPEND

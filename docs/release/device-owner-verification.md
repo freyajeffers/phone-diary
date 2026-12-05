@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-04
 **Repository:** `/home/freya/Projects/phone-diary`
-**Status:** source, local/hosted migrations, CI gates, and public 0.5.8 artifact verified; physical Device Owner gate remains blocked
+**Status:** source, local/hosted migrations, CI gates, and public 0.5.8 artifact verified; disposable Waydroid Device Owner lifecycle passes; physical/OEM Device Owner gate remains blocked
 
 The published `0.5.8` artifact is unchanged; the current offboarding/focus/evidence fixes are unreleased working-tree changes and require a later release before distribution.
 
@@ -12,7 +12,7 @@ The published `0.5.8` artifact is unchanged; the current offboarding/focus/evide
 - Android unit tests include policy planning, baseline ledger restoration, signed updater verification, package-installer outcomes, remote unenrollment authorization, Device Owner status evidence, and configured system-app target filtering.
 - Portal Node tests and Supabase pgTAP tests pass; the full local pgTAP suite covers 54 files and 478 tests.
 - The four Device Owner remediation migrations are applied and read back in the linked hosted project: `20261204070000`, `20261204080000`, `20261204081000`, and `20261204082000`.
-- Device Owner writes are gated by `DeviceOwnerGuard.isOwner` and the Phase 1 lifecycle gate.
+- Device Owner writes are gated by `DeviceOwnerGuard.isOwner`; policy application and offboarding never bypass the Android owner check.
 - Offboarding is fail-closed: it restores captured managed restrictions, package controls, time settings, Lock Task, Private DNS, VPN, and FRP baselines; it also restores baseline system apps plus currently stripped `FLAG_SYSTEM`/not-`FLAG_INSTALLED` system packages with read-back checks before removing Device Owner.
 - Curated update packages are optional but not a separate trust path: the portal emits the pinned repository and allowlist, and Android accepts only packages with a compiled trusted signer, a newer versionCode, bounded size, matching SHA-256, and a verified APK identity.
 - The public `DevicePolicyManager.setPackagesSuspended()` API has no public `SuspendDialogInfo` overload. Native suspension therefore cannot be documented as showing a custom Phone Diary reason dialog; the child status/receipt remains the available transparency surface, and actual OEM suspension UX is a physical gate.
@@ -33,6 +33,32 @@ narrow launcher/home queries, and every Device Owner mutation remains gated by
 The release channel is the project's self-hosted F-Droid-compatible repository and direct APK,
 not Google Play. This distribution-specific exception is therefore documented and independently
 reviewed here rather than presented as a general-purpose permission for an ordinary install.
+
+## Disposable Waydroid evidence (not physical/OEM acceptance)
+
+The final disposable image was `waydroid/lineage_waydroid_arm64` on Android 13/API 33. The exact final application and instrumentation APKs were rebuilt from this checkout, installed without uninstalling or clearing data, provisioned as Device Owner, and exercised with:
+
+```text
+sudo waydroid shell -- am instrument -w -r \
+  -e device_owner_e2e true \
+  -e class com.jeffers.phonediary.DeviceOwnerOnDeviceTest \
+  com.jeffers.phonediary.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The final run returned `OK (1 test)` in `/home/freya/.hermes/cache/scratch/phone-diary-waydroid-device-owner-final-20261205T0900Z.txt`.
+
+The harness exercised and read back the supported Waydroid paths: managed restrictions, uninstall/user-control protection, automatic time/time-zone, Lock Task allowlisting, system-app/package restoration, policy reapplication, native package suspension, Private DNS manager application, an instrumentation-APK `VpnService` with always-on lockdown and allowlist, retargeted-command rejection, and valid signed parent-authorization offboarding. Offboarding restored state before owner removal. Independent postconditions showed `dpm list-owners: no owners`, Calculator `hidden=false suspended=false enabled=1`, and Private DNS `opportunistic` with no host.
+
+Waydroid capability limits are explicit: requesting `no_config_private_dns` does not survive DPM read-back on this image, so the harness tests the Private DNS manager separately and does not claim that restriction as verified. Waydroid also reports FRP unsupported; a non-empty FRP policy returns `Failed("frp_unsupported")` and no FRP recovery/reset was attempted. These results do not prove OEM suspension UI, captive-portal behavior, VPN/tethering firmware enforcement, FRP recovery authentication, reboot behavior, or distributor acceptance.
+
+Artifacts and source:
+
+- Harness: `android/app/src/androidTest/java/com/jeffers/phonediary/DeviceOwnerOnDeviceTest.kt`
+- VPN fixture: `android/app/src/androidTest/java/com/jeffers/phonediary/TestVpnService.kt`
+- Final debug APK: `android/app/build/outputs/apk/debug/app-debug.apk`
+- Final instrumentation APK: `android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk`
+- APK build log: `/home/freya/.hermes/cache/scratch/phone-diary-device-owner-final-artifacts-build11.txt`
+- Final Android gate log: `/home/freya/.hermes/cache/scratch/phone-diary-final-check-android-20261205c.txt`
 
 ## Physical gate
 

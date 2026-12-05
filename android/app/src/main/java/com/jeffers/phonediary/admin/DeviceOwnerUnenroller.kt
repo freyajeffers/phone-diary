@@ -2,7 +2,6 @@ package com.jeffers.phonediary.admin
 
 import android.app.admin.DevicePolicyManager
 import android.content.Context
-import android.content.SharedPreferences
 import android.os.Build
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceStore
@@ -32,12 +31,21 @@ data class UnenrollReport(
     val errors: List<String>,
 )
 
-/** PIN-gated, idempotent teardown. Every downstream control is cleared before owner removal. */
+enum class UnenrollStep {
+    RESTORE_RESTRICTIONS,
+    RESTORE_SYSTEM_APPS,
+    RESTORE_PACKAGES,
+    RESTORE_POLICY_SETTINGS,
+    RESTORE_LOCK_TASK,
+    RESTORE_PRIVATE_DNS,
+    RESTORE_VPN,
+    RESTORE_FRP,
+    CLEAR_DEVICE_OWNER,
+}
+
+/** Parent-portal-authorized, idempotent teardown. Every downstream control is cleared before owner removal. */
 object DeviceOwnerUnenroller {
-    private const val PREFS = "device_owner_offboarding"
-    private const val SALT = "pin_salt"
-    private const val DIGEST = "pin_digest"
-    private const val ITERATIONS = "pin_iterations"
+    private const val LEGACY_LOCAL_OFFBOARDING_PREFS = "device_owner_offboarding"
 
     fun teardownPlan(): List<UnenrollStep> =
         listOf(
@@ -108,19 +116,17 @@ object DeviceOwnerUnenroller {
 
     private val REMOTE_UNENROLL_KINDS = setOf("unenroll_device_owner", "UNENROLL_DEVICE_OWNER")
 
-    fun configurePin(
-        context: Context,
-        pin: String,
-    ) {
-        check(DeviceOwnerGuard.isOwner(context)) { "only the Device Owner may configure offboarding" }
-        val hash = DeviceOwnerPin.hash(pin)
-        context
-            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(SALT, hash.saltHex)
-            .putString(DIGEST, hash.digestHex)
-            .putInt(ITERATIONS, hash.iterations)
-            .apply()
+    /** True only when the parent portal can issue a bound, signed offboarding command. */
+    fun hasRemoteOffboardingBinding(context: Context): Boolean {
+        context.deleteSharedPreferences(LEGACY_LOCAL_OFFBOARDING_PREFS)
+        return runCatching {
+            val enrollment = DeviceStore(context).load() ?: return@runCatching false
+            val policy = PolicyStore(context).load() ?: return@runCatching false
+            enrollment.deviceId.isNotBlank() &&
+                enrollment.keyFingerprint.isNotBlank() &&
+                policy.keyId.isNotBlank() &&
+                policy.signingKeyPem.isNotBlank()
+        }.getOrDefault(false)
     }
 
     /**
@@ -132,6 +138,7 @@ object DeviceOwnerUnenroller {
         context: Context,
         command: JsonObject,
     ): UnenrollReport {
+        context.deleteSharedPreferences(LEGACY_LOCAL_OFFBOARDING_PREFS)
         if (!DeviceOwnerGuard.isOwner(context)) {
             return UnenrollReport(false, false, 0, listOf("not_device_owner"))
         }
@@ -185,44 +192,6 @@ object DeviceOwnerUnenroller {
 
     private fun sha256Hex(bytes: ByteArray): String =
         MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-
-    fun hasConfiguredPin(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(SALT) &&
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).contains(DIGEST)
-
-    fun unenroll(
-        context: Context,
-        pin: String,
-    ): UnenrollReport =
-        DeviceOwnerLifecycleCoordinator.withLock {
-            if (!DeviceOwnerGuard.isOwner(context)) {
-                return@withLock UnenrollReport(
-                    false,
-                    ownerCleared = false,
-                    restoredSystemApps = 0,
-                    errors = listOf("not_device_owner"),
-                )
-            }
-            val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val stored =
-                storedPin(preferences)
-                    ?: return@withLock UnenrollReport(
-                        false,
-                        ownerCleared = false,
-                        restoredSystemApps = 0,
-                        errors = listOf("offboarding_pin_not_configured"),
-                    )
-            if (!DeviceOwnerPin.verify(pin, stored)) {
-                CaptureLog.forContext(context).record("DO_UNENROLL_REJECTED", "The offboarding PIN did not match")
-                return@withLock UnenrollReport(
-                    false,
-                    ownerCleared = false,
-                    restoredSystemApps = 0,
-                    errors = listOf("invalid_pin"),
-                )
-            }
-            teardown(context)
-        }
 
     private fun teardown(context: Context): UnenrollReport {
         val manager =
@@ -285,12 +254,6 @@ object DeviceOwnerUnenroller {
         }
         if (ownerCleared) {
             DeviceOwnerStateLedger.clear(context)
-            DeviceOwnerFeatureGate.clear(context)
-            context
-                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit()
-                .clear()
-                .apply()
             CaptureLog.forContext(context).record(
                 "DO_UNENROLLED",
                 "Device Owner cleared after captured state was restored",
@@ -305,12 +268,5 @@ object DeviceOwnerUnenroller {
         block: () -> Unit,
     ) {
         runCatching(block).onFailure { errors += "$name:${it.message ?: "failed"}" }
-    }
-
-    private fun storedPin(preferences: SharedPreferences): DeviceOwnerPinHash? {
-        val salt = preferences.getString(SALT, null) ?: return null
-        val digest = preferences.getString(DIGEST, null) ?: return null
-        val iterations = preferences.getInt(ITERATIONS, DeviceOwnerPin.ITERATIONS)
-        return DeviceOwnerPinHash(salt, digest, iterations)
     }
 }
