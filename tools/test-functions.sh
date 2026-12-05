@@ -21,5 +21,11 @@ echo "== SSRF endpoint policy tests =="
 node supabase/functions/_shared/ssrf_test.mjs
 
 echo
+
 echo "== delivery test (injected fetch) =="
 node supabase/functions/_shared/deliver_test.mjs
+
+echo
+
+echo "== push outcome persistence tests =="
+node supabase/functions/notify-push/dispatch.test.mjs

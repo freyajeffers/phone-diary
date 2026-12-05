@@ -17,6 +17,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 import { deliverWake } from "../_shared/deliver.js";
+import { classifyPushOutcome } from "./dispatch.js";
 
 import { corsHeaders, handleCors } from "../_shared/cors.js";
 
@@ -76,6 +77,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
   let sent = 0;
   let failed = 0;
+  let persistenceFailed = 0;
   const errors: Array<{ device_id: string; status: number; detail: string; disabled: boolean }> = [];
 
   for (const t of targets) {
@@ -86,24 +88,26 @@ Deno.serve(async (req: Request): Promise<Response> => {
       auth: t.auth,
     });
 
-    const { data: outcome } = await admin.rpc("job_push_outcome_v1", {
+    const { data: outcome, error: outcomeError } = await admin.rpc("job_push_outcome_v1", {
       p_device: t.device_id,
       p_ok: result.ok,
       p_detail: result.detail,
     });
-
-    if (result.ok) {
-      sent++;
-    } else {
-      failed++;
-      errors.push({
-        device_id: t.device_id,
-        status: result.status,
-        detail: result.detail,
-        disabled: (outcome as { status?: string } | null)?.status === "disabled",
-      });
-    }
+    const classified = classifyPushOutcome({
+      deviceId: t.device_id,
+      delivery: result,
+      outcome: outcome as { status?: string } | null,
+      outcomeError,
+    });
+    sent += classified.sent;
+    failed += classified.failed;
+    persistenceFailed += classified.persistenceFailed;
+    if (classified.error) errors.push(classified.error);
   }
 
-  return json(req, { sent, failed, skipped: 0, errors });
+  return json(
+    req,
+    { sent, failed, persistence_failed: persistenceFailed, skipped: 0, errors },
+    persistenceFailed > 0 ? 500 : 200,
+  );
 });

@@ -18,6 +18,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Push delivery no longer reports success when outcome persistence fails.** A wake whose job outcome cannot be recorded is returned as a retryable persistence failure instead of being counted as sent.
 - **Destructive reset commands now acknowledge only verified completion.** Local wipe, pairing-store clearing, and sync cancellation run before an `applied` receipt; failures stop the sequence and produce a bounded `reset_failed` rejection.
 - **Managed policy application now fails closed on incomplete state capture or failed read-back.** Restrictions, affiliation, uninstall blocking, user-control packages, clock controls, permissions, system-app targets, hidden packages, Focus Lock Task, suspension restoration, and the ledger-owned baselines now return explicit results before an applied acknowledgement is possible.
 - **Managed policy editing preserves untouched updater and system-app fields.** Partial form submissions no longer discard the canonical repository, curated packages, or allowed system-app list; package-name validation now applies consistently in the JSON Schema and server validator.
