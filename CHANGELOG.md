@@ -18,6 +18,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Destructive reset commands now acknowledge only verified completion.** Local wipe, pairing-store clearing, and sync cancellation run before an `applied` receipt; failures stop the sequence and produce a bounded `reset_failed` rejection.
 - **Managed policy application now fails closed on incomplete state capture or failed read-back.** Restrictions, affiliation, uninstall blocking, user-control packages, clock controls, permissions, system-app targets, hidden packages, Focus Lock Task, suspension restoration, and the ledger-owned baselines now return explicit results before an applied acknowledgement is possible.
 - **Managed policy editing preserves untouched updater and system-app fields.** Partial form submissions no longer discard the canonical repository, curated packages, or allowed system-app list; package-name validation now applies consistently in the JSON Schema and server validator.
 - **Scheduled Focus Mode now records background Activity handoff failures and retries at the next boundary.** It does not claim Lock Task entry until the Activity lifecycle can perform it.
@@ -30,6 +31,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - **Native suspension remains explicitly platform-bound.** Android's public `DevicePolicyManager.setPackagesSuspended()` API does not expose the framework-internal `SuspendDialogInfo` overload; the source therefore does not claim a custom Phone Diary dialog for natively suspended apps. The child-facing status/receipt surfaces remain the transparency path, and OEM/API-level suspension UX is still a physical acceptance item.
+- **Collection consent now defaults every category to disabled.** Categories remain visible until the child explicitly enables each one; accepting the global disclosure no longer silently starts baseline collection.
 - **Supabase CLI development tooling is pinned to `3.5.0`.** The upgraded CLI passes the complete local pgTAP and portal UX assertions.
 - **CI now installs the locked Supabase CLI from the root lockfile.** GitHub Actions uses the same CLI version as local gates instead of floating to `latest`.
 

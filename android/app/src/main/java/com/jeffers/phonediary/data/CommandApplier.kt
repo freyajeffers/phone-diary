@@ -210,17 +210,26 @@ object CommandApplier {
         context: Context,
         id: String,
     ): CommandResult {
-        // Acknowledge first: if the wipe succeeds and the process dies before the ack, the parent
-        // would see a phone that erased itself and never reported it.
-        api.ackCommand(id, "applied", null)
-        runCatching {
-            BackupService(context).wipeLocalState()
-            DeviceStore(context).clear()
-            com.jeffers.phonediary.sync.SyncScheduler
-                .cancelAll(context)
+        val succeeded =
+            resetDevice(
+                commandId = id,
+                acknowledge = { commandId, state, reason -> api.ackCommand(commandId, state, reason) },
+                wipeLocalState = { BackupService(context).wipeLocalState() },
+                clearDeviceStore = {
+                    DeviceStore(context).clear()
+                    check(DeviceStore(context).load() == null) { "device store still paired after reset" }
+                },
+                cancelSync = {
+                    com.jeffers.phonediary.sync.SyncScheduler
+                        .cancelAll(context)
+                },
+            )
+        if (succeeded) {
+            Log.i(TAG, "reset_device applied: local state and pairing cleared")
+            return CommandResult(applied = true)
         }
-        Log.i(TAG, "reset_device applied: local state and pairing cleared")
-        return CommandResult(applied = true)
+        Log.w(TAG, "reset_device rejected: local reset did not complete")
+        return CommandResult(error = "reset_failed")
     }
 
     private fun rejectUnsupported(
@@ -242,4 +251,34 @@ object CommandApplier {
     private const val DEFAULT_PAUSE_MILLIS = 60 * 60 * 1000L
 
     private const val TAG = "PD_COMMANDS"
+}
+
+internal fun resetDevice(
+    commandId: String,
+    acknowledge: (String, String, String?) -> Unit,
+    wipeLocalState: () -> Unit,
+    clearDeviceStore: () -> Unit,
+    cancelSync: () -> Unit,
+): Boolean {
+    val cleanup =
+        runCatching {
+            wipeLocalState()
+            clearDeviceStore()
+            cancelSync()
+        }
+    cleanup.exceptionOrNull()?.let { error ->
+        Log.w("PD_COMMANDS", "reset_device local cleanup failed", error)
+        runCatching { acknowledge(commandId, "rejected", "reset_failed") }
+            .onFailure { ackError ->
+                Log.w("PD_COMMANDS", "reset_device rejection acknowledgement failed", ackError)
+            }
+        return false
+    }
+
+    val acknowledgement = runCatching { acknowledge(commandId, "applied", null) }
+    acknowledgement.exceptionOrNull()?.let { error ->
+        Log.w("PD_COMMANDS", "reset_device applied acknowledgement failed", error)
+        return false
+    }
+    return true
 }

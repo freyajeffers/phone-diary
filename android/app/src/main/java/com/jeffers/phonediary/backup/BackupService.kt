@@ -232,10 +232,10 @@ class BackupService(
      */
     private fun clearLocalState(): Int {
         val enrollment = DeviceStore(context).load()
-        if (enrollment != null &&
-            !PushEndpointCleanup.prepareForIdentityClear(context, enrollment)
-        ) {
-            return 0
+        if (enrollment != null) {
+            check(PushEndpointCleanup.prepareForIdentityClear(context, enrollment)) {
+                "could not schedule push endpoint cleanup"
+            }
         }
         if (enrollment == null) PushEndpointCleanup.clearLocalEndpoint(context)
         val prefDir = File(context.applicationInfo.dataDir, "shared_prefs")
@@ -251,13 +251,21 @@ class BackupService(
                 .edit()
                 .clear()
                 .commit()
+                .also { committed ->
+                    check(committed) { "could not clear preferences $name" }
+                }
+        }
+        check(names.all { name -> context.getSharedPreferences(name, Context.MODE_PRIVATE).all.isEmpty() }) {
+            "preferences remained after local wipe"
         }
 
         // Databases and files this build wrote, but the backup did not carry: an old
         // queue or cache surviving a "restore" would contradict the restored state.
         listOf("databases", "files").forEach { dirName ->
             File(context.applicationInfo.dataDir, dirName).listFiles()?.forEach { file ->
-                runCatching { file.deleteRecursively() }
+                check(file.deleteRecursively() || !file.exists()) {
+                    "could not delete local $dirName entry ${file.name}"
+                }
             }
         }
 

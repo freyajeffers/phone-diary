@@ -26,14 +26,13 @@ class ConsentPreferences(
     }
 
     /**
-     * Baseline collection is enabled by the global disclosure. Optional and sensitive
-     * categories require their own visible opt-in; in particular, notification text and
-     * precise location are never enabled by default.
+     * Collection categories remain visible but disabled until the child explicitly enables each
+     * one. Accepting the global disclosure never acts as category consent.
      */
     fun categoryOptedIn(category: String): Boolean =
         prefs.getBoolean(
             categoryKey(category),
-            category in DEFAULT_CATEGORIES,
+            ConsentDefaults.CATEGORY_OPTED_IN_BY_DEFAULT,
         )
 
     fun setCategoryOptedIn(
@@ -56,7 +55,6 @@ class ConsentPreferences(
     private companion object {
         const val FILE = "consent"
         const val KEY_GLOBAL = "global_consent_accepted"
-        val DEFAULT_CATEGORIES = setOf("usage", "screen", "notifications")
     }
 }
 
