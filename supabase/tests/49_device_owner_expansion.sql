@@ -25,7 +25,8 @@ values
   ('94949494-9494-9494-9494-949494949494', 'com.example.bloat', 'Bloat'),
   ('94949494-9494-9494-9494-949494949494', 'com.example.study', 'Study'),
   ('94949494-9494-9494-9494-949494949494', 'com.example.vpn', 'VPN'),
-  ('94949494-9494-9494-9494-949494949494', 'com.example.sync', 'Sync');
+  ('94949494-9494-9494-9494-949494949494', 'com.example.sync', 'Sync'),
+  ('94949494-9494-9494-9494-949494949494', 'bad', 'Malformed package');
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"91919191-9191-9191-9191-919191919191","role":"authenticated"}';
