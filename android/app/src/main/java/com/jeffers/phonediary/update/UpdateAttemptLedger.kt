@@ -58,9 +58,10 @@ object UpdateAttemptLedger {
 /** SharedPreferences adapter for UpdateAttemptLedger; never stores APK bytes or credentials. */
 class UpdateAttemptStore(
     context: Context,
+    scope: String = "",
 ) {
     private val preferences =
-        context.applicationContext.getSharedPreferences(PREFERENCES_NAME, Context.MODE_PRIVATE)
+        context.applicationContext.getSharedPreferences(preferenceName(scope), Context.MODE_PRIVATE)
 
     @Synchronized
     fun state(): UpdateAttemptState =
@@ -97,10 +98,13 @@ class UpdateAttemptStore(
             .apply()
     }
 
-    private companion object {
+    internal companion object {
         const val PREFERENCES_NAME = "phone_diary_update_attempts"
         const val KEY_VERSION_CODE = "candidate_version_code"
         const val KEY_FAILED_COMMITS = "failed_commits"
         const val KEY_HALTED = "halted"
+
+        fun preferenceName(scope: String): String =
+            scope.trim().takeIf(String::isNotEmpty)?.let { "$PREFERENCES_NAME:$it" } ?: PREFERENCES_NAME
     }
 }

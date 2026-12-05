@@ -37,6 +37,18 @@ class UpdateAttemptLedgerTest {
     }
 
     @Test
+    fun `attempt stores use independent scopes for curated packages`() {
+        assertEquals(
+            "phone_diary_update_attempts",
+            UpdateAttemptStore.preferenceName(""),
+        )
+        assertEquals(
+            "phone_diary_update_attempts:curated:com.example.reader",
+            UpdateAttemptStore.preferenceName("curated:com.example.reader"),
+        )
+    }
+
+    @Test
     fun `failed commit with no candidate does not create a halt record`() {
         val state = UpdateAttemptLedger.recordFailure(UpdateAttemptState(), 0)
 

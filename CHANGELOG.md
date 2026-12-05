@@ -12,6 +12,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+- **Curated update retries are now package-scoped and bounded.** Each curated package/version has its own two-failure halt ledger, so one broken package cannot be retried forever or consume the self-update candidate budget.
 ### Added
 
 - **Curated managed updates now use the same trust boundary as self-updates.** The portal preserves the pinned repository, allowlisted package names, and allowed system-app targets; Device Owner update work resolves newer curated releases, verifies the package identity, trusted signer, version, size, and SHA-256, and submits them through the same full-install PackageInstaller path. Curated install results remain content-free local receipts.
