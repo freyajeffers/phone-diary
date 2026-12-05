@@ -6,7 +6,8 @@
   "description": "Self-hosted parent portal for Phone Diary (docs/04-parent-portal.md \u00a713.10)",
   "scripts": {
     "start": "node src/index.js",
-    "dev": "node --watch src/index.js"
+    "dev": "node --watch src/index.js",
+    "test": "node --test test/*.test.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

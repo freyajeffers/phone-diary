@@ -35,6 +35,22 @@ cd "$(dirname "$0")/.."
 # 8091 is the test target. The target check below fails closed if that is not true.
 BASE=${BASE:-http://127.0.0.1:8091}
 fail=0
+portal_pid=""
+
+cleanup() {
+  local status=$?
+  if [ -n "$portal_pid" ] && kill -0 "$portal_pid" 2>/dev/null; then
+    kill "$portal_pid" 2>/dev/null || true
+    for _ in $(seq 1 20); do
+      kill -0 "$portal_pid" 2>/dev/null || break
+      sleep 0.2
+    done
+    kill -KILL "$portal_pid" 2>/dev/null || true
+  fi
+  flock -u 9 2>/dev/null || true
+  exit "$status"
+}
+trap cleanup EXIT
 
 # Nothing listening is not a failure: this script can start the build in this tree, and
 # refusing here meant a clean checkout could not run its own gate — it printed the very
@@ -46,9 +62,14 @@ health_target() {
   python3 -c 'import json,sys;print(json.load(sys.stdin).get("target",""))' <<<"$1" 2>/dev/null || echo ""
 }
 start_portal() {
-  # 9>&- matters: without it the long-lived server inherits the flock descriptor, so the
-  # lock stays held after this script exits and every later gate blocks with no output.
-  ( cd portal && PORT="$port" setsid ./run.sh </dev/null >/tmp/check-ux-portal.log 2>&1 9>&- & )
+  # Keep the server as a direct child so cleanup can terminate exactly the process this
+  # gate started. Closing every inherited descriptor prevents a pipe or flock from
+  # surviving after the gate reports its verdict.
+  (
+    cd portal
+    exec env PORT="$port" setsid ./run.sh </dev/null >/tmp/check-ux-portal.log 2>&1 9>&-
+  ) &
+  portal_pid=$!
 }
 # A portal that is restarting answers nothing, a half-written body, or a health document
 # without a target for a second or two. Waiting briefly turns that into a normal start
@@ -113,12 +134,7 @@ health_commit=$(python3 -c 'import json,sys;print(json.load(sys.stdin).get("comm
 
 if [ "$health_commit" != "$head_commit" ]; then
   echo "note: $BASE serves ${health_commit:-an unknown build}; HEAD is $head_commit — restarting it"
-  # Detached from every standard stream: a backgrounded server that inherits the
-  # caller's stdout keeps a pipe open, so `check-ux.sh | tail` never returns even
-  # though every gate inside has long finished.
-  # 9>&- matters: without it the long-lived server inherits the flock descriptor, so the
-  # lock stays held after this script exits and every later gate blocks with no output.
-  ( cd portal && PORT="$port" setsid ./run.sh </dev/null >/tmp/check-ux-portal.log 2>&1 9>&- & )
+  start_portal
   for _ in $(seq 1 40); do
     sleep 0.5
     health_commit=$(curl -s "$BASE/health/detail" 2>/dev/null |
