@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# Verify CI uses the repository-locked Supabase CLI rather than a floating install.
+set -euo pipefail
+
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+WORKFLOW="$ROOT/.github/workflows/ci.yml"
+
+python3 - "$WORKFLOW" <<'PY'
+from pathlib import Path
+import sys
+
+workflow = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+
+
+def block_for_job(name: str) -> list[str]:
+    marker = f"  {name}:"
+    try:
+        start = next(i for i, line in enumerate(workflow) if line == marker)
+    except StopIteration as exc:
+        raise SystemExit(f"missing CI job: {name}") from exc
+    end = len(workflow)
+    for i in range(start + 1, len(workflow)):
+        line = workflow[i]
+        if line.startswith("  ") and not line.startswith("   "):
+            end = i
+            break
+    return workflow[start:end]
+
+
+def steps_for_job(lines: list[str]) -> list[list[str]]:
+    steps: list[list[str]] = []
+    current: list[str] | None = None
+    for line in lines:
+        if line.startswith("      - "):
+            if current is not None:
+                steps.append(current)
+            current = [line]
+        elif current is not None:
+            current.append(line)
+    if current is not None:
+        steps.append(current)
+    return steps
+
+
+portal_steps = steps_for_job(block_for_job("portal"))
+
+
+def step_named(name: str) -> list[str]:
+    prefix = f"      - name: {name}"
+    for step in portal_steps:
+        if step[0] == prefix:
+            return step
+    raise SystemExit(f"missing CI step: {name}")
+
+
+cache_step = next(
+    step for step in portal_steps if step[0].startswith("      - uses: actions/setup-node@")
+)
+if "          cache: npm" not in cache_step:
+    raise SystemExit("setup-node must enable npm caching")
+cache_index = next(i for i, line in enumerate(cache_step) if "cache-dependency-path:" in line)
+if cache_step[cache_index].strip() != "cache-dependency-path: |":
+    raise SystemExit("CI cache dependency path must list both lockfiles")
+cache_paths = {
+    line.strip() for line in cache_step[cache_index + 1 :] if line.startswith("          ")
+}
+if not {"package-lock.json", "portal/package-lock.json"} <= cache_paths:
+    raise SystemExit(f"CI cache must track both lockfiles, got: {sorted(cache_paths)}")
+
+install_step = step_named("Install the locked Supabase CLI")
+if any(line.strip().startswith("working-directory:") for line in install_step):
+    raise SystemExit("locked Supabase CLI must install from the repository root")
+if "        run: npm ci --ignore-scripts" not in install_step:
+    raise SystemExit("locked Supabase CLI step must run npm ci --ignore-scripts")
+
+start_step = step_named("Start the local stack")
+if "        run: npx supabase start" not in start_step:
+    raise SystemExit("local stack must use the locked npx Supabase binary")
+
+pgtap_step = step_named("pgTAP")
+if "        run: npx supabase test db" not in pgtap_step:
+    raise SystemExit("pgTAP must use the locked npx Supabase binary")
+
+run_values = [line.strip() for line in block_for_job("portal") if line.strip().startswith("run:")]
+if any("supabase@latest" in value or "npm install --global supabase" in value for value in run_values):
+    raise SystemExit("CI must not install a floating or global Supabase CLI")
+
+print("CI config: PASS")
+PY

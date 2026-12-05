@@ -27,20 +27,21 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-          cache-dependency-path: portal/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            portal/package-lock.json
 
-      # The CLI through npm rather than an action: one fewer pin to audit, and the npm
-      # package is what the Makefile and the docs already assume.
-      - name: Install the Supabase CLI
-        run: npm install --global supabase@latest
+      # Install from the repository lockfile so CI exercises the same CLI as local gates.
+      - name: Install the locked Supabase CLI
+        run: npm ci --ignore-scripts
 
       - name: Start the local stack
-        run: supabase start
+        run: npx supabase start
 
       # The data guarantees behind every sentence the portal shows: consent enforcement,
       # RLS, the usage basis, revocation, the pairing rules.
       - name: pgTAP
-        run: supabase test db
+        run: npx supabase test db
 
       - name: Portal dependencies
         working-directory: portal
