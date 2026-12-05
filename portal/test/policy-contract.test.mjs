@@ -11,6 +11,37 @@ test("policy contract declares every managed-device field used by all clients", 
   assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
   assert.equal(schema.type, "object");
   assert.equal(schema.properties.device_owner.$ref, "#/$defs/deviceOwner");
+  assert.equal(schema.properties.rules.properties.collection.$ref, "#/$defs/collection");
+  assert.equal(schema.properties.rules.properties.capture.$ref, "#/$defs/capture");
+
+  const collection = schema.$defs.collection;
+  assert.deepEqual(collection.properties.required.items.enum, [
+    "usage",
+    "screen",
+    "notifications",
+    "notification_text",
+    "location",
+    "location_precise",
+    "screen_text",
+  ]);
+
+  const capture = schema.$defs.capture;
+  assert.equal(capture.properties.screen_text_seconds.minimum, 5);
+  assert.equal(capture.properties.screen_text_seconds.maximum, 600);
+  assert.equal(capture.properties.app_open_seconds.minimum, 1);
+  assert.equal(capture.properties.app_open_seconds.maximum, 3600);
+  assert.equal(capture.properties.usage_reseed_seconds.minimum, 60);
+  assert.equal(capture.properties.usage_reseed_seconds.maximum, 3600);
+  assert.equal(capture.properties.sync_minutes.minimum, 15);
+  assert.equal(capture.properties.sync_minutes.maximum, 240);
+  assert.equal(capture.properties.location_seconds.minimum, 60);
+  assert.equal(capture.properties.location_seconds.maximum, 86400);
+  assert.deepEqual(capture.properties.location_providers.items.enum, [
+    "gps",
+    "network",
+    "passive",
+    "fused",
+  ]);
 
   const owner = schema.$defs.deviceOwner;
   for (const key of [

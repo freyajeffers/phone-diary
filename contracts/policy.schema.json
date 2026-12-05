@@ -12,6 +12,12 @@
       "properties": {
         "device_owner": {
           "$ref": "#/$defs/deviceOwner"
+        },
+        "collection": {
+          "$ref": "#/$defs/collection"
+        },
+        "capture": {
+          "$ref": "#/$defs/capture"
         }
       }
     },
@@ -36,6 +42,67 @@
         "end": {
           "type": "string",
           "pattern": "^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"
+        }
+      }
+    },
+    "collection": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "required": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": [
+              "usage",
+              "screen",
+              "notifications",
+              "notification_text",
+              "location",
+              "location_precise",
+              "screen_text"
+            ]
+          }
+        }
+      }
+    },
+    "capture": {
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "screen_text_seconds": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 600
+        },
+        "app_open_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3600
+        },
+        "usage_reseed_seconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 3600
+        },
+        "sync_minutes": {
+          "type": "integer",
+          "minimum": 15,
+          "maximum": 240
+        },
+        "location_seconds": {
+          "type": "integer",
+          "minimum": 60,
+          "maximum": 86400
+        },
+        "location_providers": {
+          "type": "array",
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "enum": ["gps", "network", "passive", "fused"]
+          }
         }
       }
     },
