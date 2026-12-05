@@ -1,17 +1,17 @@
 # Device Owner verification record
 
-**Date:** 2026-12-04
+**Date:** 2026-12-05
 **Repository:** `/home/freya/Projects/phone-diary`
-**Status:** source, local/hosted migrations, CI gates, and public 0.5.8 artifact verified; disposable Waydroid Device Owner lifecycle passes; physical/OEM Device Owner gate remains blocked
+**Status:** source, local/hosted migrations, CI gates, and signed 0.6.0 artifact verified; disposable Waydroid Device Owner lifecycle passes; real-handset update and inventory checks pass; destructive lifecycle/OEM acceptance remains separate
 
-The published `0.5.8` artifact is unchanged; the current offboarding/focus/evidence fixes are unreleased working-tree changes and require a later release before distribution.
+The previously published `0.5.8` artifact remains unchanged publicly. The signed `0.6.0` artifact was installed in place on the real Device Owner handset without clearing data, and the owner state survived; public F-Droid publication is recorded separately below.
 
 ## Verified without device mutation
 
 - Android quality gate: `./tools/check-android.sh`.
 - Android unit tests include policy planning, baseline ledger restoration, signed updater verification, package-installer outcomes, remote unenrollment authorization, Device Owner status evidence, and configured system-app target filtering.
 - Portal Node tests and Supabase pgTAP tests pass; the full local pgTAP suite covers 54 files and 478 tests.
-- The four Device Owner remediation migrations are applied and read back in the linked hosted project: `20261204070000`, `20261204080000`, `20261204081000`, and `20261204082000`.
+- The four Device Owner remediation migrations plus the package-validation migration are applied and read back in the linked hosted project: `20261204070000`, `20261204080000`, `20261204081000`, `20261204082000`, and `20261204133539`.
 - Device Owner writes are gated by `DeviceOwnerGuard.isOwner`; policy application and offboarding never bypass the Android owner check.
 - Offboarding is fail-closed: it restores captured managed restrictions, package controls, time settings, Lock Task, Private DNS, VPN, and FRP baselines; it also restores baseline system apps plus currently stripped `FLAG_SYSTEM`/not-`FLAG_INSTALLED` system packages with read-back checks before removing Device Owner.
 - Curated update packages are optional but not a separate trust path: the portal emits the pinned repository and allowlist, and Android accepts only packages with a compiled trusted signer, a newer versionCode, bounded size, matching SHA-256, and a verified APK identity.
@@ -62,39 +62,46 @@ Artifacts and source:
 
 ## Physical gate
 
-The exact test serial is `127.0.0.1:3000`. The repository must not claim these checks until a disposable managed test device is reachable:
+The exact real test handset used for the current acceptance slice is `192.168.1.48:35849` (`moto g stylus - 2025`). It already had Phone Diary provisioned as an affiliated Device Owner. The signed `0.6.0` APK was installed in place with `adb install --no-streaming -r`; the app remained `versionCode=2026120505`, `versionName=0.6.0`, and `dpm list-owners` still reported `com.jeffers.phonediary/.admin.PhoneDiaryAdmin,DeviceOwner,Affiliated`. The release-signed instrumentation APK was then run against the updated app; `AppInventoryVisibilityTest` returned `OK (2 tests)`, and launching `MainActivity` returned `Status: ok` with `TotalTime: 504` ms.
 
-- [ ] `dumpsys device_policy` proves `com.jeffers.phonediary` is Device Owner.
-- [ ] Managed policy applies and reads back restrictions, package governance, Lock Task, DNS, VPN, and FRP state.
-- [ ] Reapplying the same policy is idempotent.
+The full lifecycle harness is intentionally **not** run on this shared real handset: `DeviceOwnerOnDeviceTest` is explicitly disposable and ends by clearing Device Owner. It remains valid evidence only on the disposable Waydroid image. The real-handset evidence is therefore limited to the non-destructive checks below:
+
+- [x] `dumpsys device_policy`/`dpm list-owners` proves `com.jeffers.phonediary` is Device Owner and affiliated.
+- [x] A higher-version, release-signed `0.6.0` update preserved the existing installation and Device Owner state without uninstall, data clear, or owner removal.
+- [x] Release instrumentation APK, re-signed with the release certificate, ran the non-destructive app-inventory tests: `OK (2 tests)`.
+- [x] `MainActivity` launched successfully from the updated release APK.
+- [ ] Managed policy applies and reads back restrictions, package governance, Lock Task, DNS, VPN, and FRP state on this OEM.
+- [ ] Reapplying the same policy is idempotent on this OEM.
 - [ ] Removing a policy restores only Phone Diary-owned state.
 - [ ] A failed or unavailable restoration blocks owner removal.
 - [ ] A real reboot/process restart reconciles policy state.
 - [ ] Ordinary-install behavior retains Android's visible permission and install confirmation UI.
-- [ ] Silent updater behavior is verified only on the disposable Device Owner device, including one curated package if configured and the no-prompt path under `DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY`.
-- [ ] Native suspension behavior is verified on the target OEM/API level: launch blocking, Recents/split-screen/PiP behavior, notifications, exemptions, and the platform's visible suspension explanation. The source does not claim a custom Phone Diary `SuspendDialogInfo` because that public API is unavailable.
-- [ ] Private DNS is verified on Wi-Fi and cellular, including captive-portal fallback and restoration after validated connectivity returns.
-- [ ] Always-on VPN lockdown, Phone Diary exemption, tunnel drop behavior, tethering enforcement, and read-back are verified with the target VPN package.
-- [ ] FRP recovery behavior is verified on the target OEM/API level using authorized parent Google identities; email-shaped policy input alone is not proof of Recovery Mode authentication.
-- [ ] Remote offboarding requires a valid signed, unexpired, device-bound command and does not wipe the device.
+- [ ] Silent updater behavior is verified on this physical Device Owner device.
+- [ ] Native suspension behavior is verified on this OEM/API level, including the platform's visible suspension explanation.
+- [ ] Private DNS is verified on Wi-Fi and cellular, including captive-portal fallback and restoration.
+- [ ] Always-on VPN lockdown, tunnel-drop behavior, tethering enforcement, and read-back are verified with the target VPN package.
+- [ ] FRP recovery behavior is verified on this OEM/API level using authorized parent identities.
+- [ ] Remote offboarding is exercised on the shared handset; the disposable Waydroid harness already covers the signed, device-bound command path.
 
-The shared handset must not be factory-reset or provisioned merely to satisfy this record. If ADB is offline or times out, record the blocker and leave the device unchanged.
+The shared handset must not be factory-reset or provisioned merely to satisfy the remaining items. If ADB is offline or times out, record the blocker and leave the device unchanged.
 
 ## Release evidence
 
-Verified release artifact from the current checkout:
+Verified release artifact and public read-back from commit `05fc427`:
 
 - APK: `/home/freya/Projects/phone-diary/android/app/build/outputs/apk/release/app-release.apk`
-- Published copy: `/home/freya/Projects/fdroid-repo-public/repo/com.jeffers.phonediary_2026120411.apk`
+- Published copy: `/home/freya/Projects/fdroid-repo-public/repo/com.jeffers.phonediary_2026120505.apk`
 - Package: `com.jeffers.phonediary`
-- Version: `0.5.8` / version code `2026120411`
-- Size: `37523282` bytes
-- SHA-256: `f02b20a8e02e77a5b4e0b752a9a4f160e69bea2042de1fbd66f5c41dd6efe9fb`
+- Version: `0.6.0` / version code `2026120505`
+- Size: `37572430` bytes
+- SHA-256: `20ba78a25e3c1c5802549f925ee143c833ae3805fd959fca2d0b73d453c1818c`
 - `tools/build-release.sh`: passed; release signer matched the owner-only keystore and the APK was not debuggable.
-- F-Droid watcher: indexed the APK with the same digest and size.
-- Public F-Droid index: `https://fdroid.freyajeffers.rocks/repo/index-v2.json` records version `0.5.8`, code `2026120411`, and the same digest.
-- Public APK: `https://fdroid.freyajeffers.rocks/repo/com.jeffers.phonediary_2026120411.apk` returned HTTP 200 and the same SHA-256.
+- Device Owner QR assets were regenerated from this exact APK and point to `com.jeffers.phonediary_2026120505.apk`.
+- The signed APK was installed in place on `192.168.1.48:35849` without uninstalling or clearing data; package and owner state were read back successfully.
+- Local F-Droid verification: `PUBLISHED APKS OK`, including the new APK’s signer and manifest identity.
+- Public F-Droid index: `https://fdroid.freyajeffers.rocks/repo/index-v2.json` returned HTTP 200 and records version `0.6.0`, code `2026120505`, the same size/digest, and signer SHA-256 `4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723`.
+- Public APK: `https://fdroid.freyajeffers.rocks/repo/com.jeffers.phonediary_2026120505.apk` returned HTTP 200; downloaded bytes matched the local APK SHA-256 and size, and `apksigner` read back the expected release certificate.
 
 No release credential values are stored in this repository or this record.
 
-No consent write, factory reset, Device Owner removal, or VPN lockdown was performed as part of this verification. The four forward-only schema migrations were applied to the linked hosted Supabase project and verified by remote migration history.
+No consent write, factory reset, Device Owner removal, or VPN lockdown was performed as part of this verification. The five forward-only schema migrations were applied to the linked hosted Supabase project and verified by remote migration history.
