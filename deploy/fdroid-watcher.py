@@ -3,8 +3,8 @@
 # Source of truth is this file; copy it there, do not edit the installed copy in place.
 """
 fdroid-watcher.py
-Watches project build output dirs for new or rebuilt *.apk files, hard-links them
-directly into /home/freya/Projects/fdroid-repo-public/repo, and runs fdroid update.
+Watches project build output dirs for new or rebuilt *.apk files, copies them
+atomically into /home/freya/Projects/fdroid-repo-public/repo, and runs fdroid update.
 
 How rebuilds/updates work:
 - Uses inotifywait on close_write,create,moved_to under /home/freya/Projects.
@@ -94,38 +94,39 @@ def derive_dest_name(path: Path) -> str:
     return f"{path.parent.name.lower()}-{path.name.lower()}"
 
 
-def make_hardlink(src: Path, dest_dir: Path, dest_name: str) -> tuple[Path | None, bool]:
+def publish_apk(src: Path, dest_dir: Path, dest_name: str) -> tuple[Path | None, bool]:
+    """Publish an APK as an independently owned file using an atomic replacement."""
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / dest_name
     src_hash = sha256_file(src)
     if dest.exists():
         try:
-            if src.stat().st_ino == dest.stat().st_ino and sha256_file(dest) == src_hash:
+            if sha256_file(dest) == src_hash and dest.stat().st_ino != src.stat().st_ino:
                 log("ALREADY-CURRENT", dest)
-                return dest, False
-            if sha256_file(dest) == src_hash:
-                # Re-link so they share an inode even if previously copied
-                dest.unlink()
-                os.link(src, dest)
-                log("RELINKED-SAME-HASH", src, "->", dest)
                 return dest, False
         except FileNotFoundError:
             pass
-        dest.unlink()
-        log("REPLACED", dest)
+
+    temporary = dest_dir / f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
-        os.link(src, dest)
-        log("LINKED", src, "->", dest)
+        with src.open("rb") as source, temporary.open("wb") as target:
+            shutil.copyfileobj(source, target, length=1024 * 1024)
+            target.flush()
+            os.fsync(target.fileno())
+        if sha256_file(temporary) != src_hash:
+            raise OSError("temporary APK hash changed before publication")
+        os.replace(temporary, dest)
+        if dest.stat().st_ino == src.stat().st_ino or sha256_file(dest) != src_hash:
+            raise OSError("published APK failed independent-copy verification")
+        log("PUBLISHED-COPY", src, "->", dest)
         return dest, True
-    except Exception as e:
-        log("LINK-ERROR", e)
+    except Exception as error:
+        log("PUBLISH-ERROR", error)
         try:
-            shutil.copy2(src, dest)
-            log("COPIED", src, "->", dest)
-            return dest, True
-        except Exception as e2:
-            log("COPY-ERROR", e2)
-            return None, False
+            temporary.unlink()
+        except FileNotFoundError:
+            pass
+        return None, False
 
 
 def apk_identity(path: Path) -> tuple[str, int] | None:
@@ -196,7 +197,7 @@ def handle_apk(path: Path):
     _last_processed[str(resolved)] = (now, apk_hash)
 
     dest_name = f"{package_name}_{version_code}.apk"
-    dest, changed = make_hardlink(resolved, REPO_DIR, dest_name)
+    dest, changed = publish_apk(resolved, REPO_DIR, dest_name)
     if dest and changed:
         ok = index_repo(FDROID_ROOT)
         if ok:

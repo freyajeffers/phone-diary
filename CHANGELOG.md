@@ -31,6 +31,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Focus unlock commands now reach an active Lock Task activity immediately.** A signed policy transition or schedule boundary can override a stale local focus decision, while unknown commands remain inert.
 
 ### Changed
+- **Release publication no longer shares APK inodes.** The watcher uses atomic, hash-verified copies, and the release wrapper refuses dirty source revisions before packaging.
 - **Policy contracts now bound collection categories and capture cadence.** Client-visible collection fields, timing limits, and location-provider values are validated as one shared JSON Schema contract.
 
 - **Native suspension remains explicitly platform-bound.** Android's public `DevicePolicyManager.setPackagesSuspended()` API does not expose the framework-internal `SuspendDialogInfo` overload; the source therefore does not claim a custom Phone Diary dialog for natively suspended apps. The child-facing status/receipt surfaces remain the transparency path, and OEM/API-level suspension UX is still a physical acceptance item.

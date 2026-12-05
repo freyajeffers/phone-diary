@@ -7,11 +7,15 @@
 #
 #   tools/build-release.sh
 #
-# The watcher (fdroid-watcher.service) picks the APK out of the build directory,
-# hard-links it into the repo, and re-indexes it — no manual copy step.
+# The watcher (fdroid-watcher.service) copies the verified APK into the repo
+# atomically and re-indexes it — no manual copy step.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 PROJECT_ROOT=$(pwd)
+# Refuse to package uncommitted source. The public watcher must never ingest a dirty build.
+# shellcheck disable=SC1091
+source "$PROJECT_ROOT/tools/release-guard.sh"
+require_clean_release_tree
 
 CFG=${PD_RELEASE_ENV:-$HOME/.config/phone-diary/release.env}
 if [[ ! -f "$CFG" ]]; then
@@ -47,6 +51,7 @@ cd android
   -PpdSupabaseUrl="$PD_SUPABASE_URL" \
   -PpdAnonKey="$PD_SUPABASE_ANON_KEY" \
   --console=plain "$@"
+assert_release_revision_unchanged
 
 # Prove the artifact before the watcher can publish it. The gradle guard above stops a
 # keystore-less build, but a guard that only exists in one place is how 0.2.0 shipped
