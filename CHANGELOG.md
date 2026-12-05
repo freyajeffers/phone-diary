@@ -18,6 +18,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Portal family labels and passkey sessions are hardened.** Family names are escaped and IDs encoded before rendering, while passkey pages use the normal server-side session lifecycle and flattened session identity.
 - **Push delivery no longer reports success when outcome persistence fails.** A wake whose job outcome cannot be recorded is returned as a retryable persistence failure instead of being counted as sent.
 - **Destructive reset commands now acknowledge only verified completion.** Local wipe, pairing-store clearing, and sync cancellation run before an `applied` receipt; failures stop the sequence and produce a bounded `reset_failed` rejection.
 - **Managed policy application now fails closed on incomplete state capture or failed read-back.** Restrictions, affiliation, uninstall blocking, user-control packages, clock controls, permissions, system-app targets, hidden packages, Focus Lock Task, suspension restoration, and the ledger-owned baselines now return explicit results before an applied acknowledgement is possible.

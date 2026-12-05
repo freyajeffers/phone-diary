@@ -72,6 +72,7 @@ import { buildManifest, exportFileName, toCsv, toJson } from "./lib/export.js";
 import { DEMO } from "./views.js";
 import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
 import { todayInLocalZone } from "./lib/format.js";
+import { familyChooserPage } from "./lib/family-chooser.js";
 import { magicLinkFailure } from "./lib/magic-link.js";
 import { loadPasskeys } from "./lib/passkeys.js";
 import { mailLooksBroken, recordMailFailure, recordMailSuccess } from "./lib/mailHealth.js";
@@ -891,7 +892,7 @@ app.get("/account", async (c) => {
 });
 
 app.get("/account/passkeys", async (c) => {
-  const session = readSessionCookie(c.req.raw);
+  const session = await loadSession(c);
   if (!session) return c.redirect("/sign-in", 303);
 
   const client = clientFor(session);
@@ -900,8 +901,8 @@ app.get("/account/passkeys", async (c) => {
     c,
     layout({
       title: "Your account",
-      email: session.user?.email,
-      body: passkeysPage({ csrf: ensureCsrf(c), email: session.email ?? session.user?.email ?? "", passkeys, unavailable }),
+      email: session.email,
+      body: passkeysPage({ csrf: ensureCsrf(c), email: session.email, passkeys, unavailable }),
     }),
   );
 });
@@ -961,11 +962,10 @@ app.get("/", async (c) => {
     layout({
       title: "Families",
       email: session.email,
-      body: families.length > 1
-        ? `<h1>Families</h1><ul>${families
-            .map((f) => `<li><a href="/f/${f.id}">${f.name}</a></li>`)
-            .join("")}</ul>`
-        : noFamilyPage({ families, email: session.email }),
+      body:
+        families.length > 1
+          ? familyChooserPage(families)
+          : noFamilyPage({ families, email: session.email }),
     }),
   );
 });
