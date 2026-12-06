@@ -51,11 +51,22 @@ class DeviceExportTest {
     }
 
     @Test
+    fun `a formula in a notification is neutralised, not executed`() {
+        // The child's own copy is opened in the same spreadsheet the parent's is, so the
+        // portal's formula rule has to hold here too.
+        assertEquals("'=1+1", DeviceExport.neutralise("=1+1"))
+        assertTrue(DeviceExport.body(listOf(row("=HYPERLINK(\"http://evil\")"))).contains("'=HYPERLINK"))
+    }
+
+    @Test
     fun `the manifest hashes the body it precedes`() {
         val rows = listOf(row("home by six"))
         val text = DeviceExport.build(rows, "device-1", "from", "to")
-        val manifest = text.substringBefore("\r\n")
-        val body = text.substringAfter("\r\n")
+        // The byte-order mark belongs to the first line, so a reader who strips that line
+        // is left with exactly the bytes the manifest hashed.
+        val file = text.removePrefix(DeviceExport.CSV_BOM)
+        val manifest = file.substringBefore("\r\n")
+        val body = file.substringAfter("\r\n")
         assertTrue(manifest.startsWith("# phone-diary export v1 device=device-1"))
         assertTrue(manifest.contains("rows=1"))
         assertEquals(DeviceExport.sha256Hex(body), manifest.substringAfter("sha256="))
@@ -65,8 +76,9 @@ class DeviceExportTest {
     fun `editing the body invalidates the manifest`() {
         val text = DeviceExport.build(listOf(row("home by six")), "d", "f", "t")
         val tampered = text.replace("home by six", "home by nine")
-        val manifest = tampered.substringBefore("\r\n")
-        val body = tampered.substringAfter("\r\n")
+        val file = tampered.removePrefix(DeviceExport.CSV_BOM)
+        val manifest = file.substringBefore("\r\n")
+        val body = file.substringAfter("\r\n")
         assertTrue(!manifest.contains("sha256=${DeviceExport.sha256Hex(body)}"))
     }
 }
