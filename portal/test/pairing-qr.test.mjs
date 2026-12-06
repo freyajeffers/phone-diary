@@ -449,3 +449,39 @@ test("the stylesheet sizes the square and keeps forced colours out of it", () =>
   assert.match(rule[0], /forced-color-adjust: none/);
   assert.match(CSS, /\.pair \{[^}]*flex-wrap: wrap/, "the square and the code cannot wrap on a phone");
 });
+
+// --- The panel around the code -------------------------------------------------------
+
+test("the code expires at a machine-readable time, and can be replaced without a reload", () => {
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  const html = pairingPanel({ csrf: "csrf", familyId: "family-1", code: "7NTA9PM2", expiresAt, firstPhone: false });
+
+  // A phrase is not a time: a reader that can use a timestamp is given one.
+  assert.match(html, new RegExp(`<time datetime="${expiresAt}">in 15 minutes</time>`));
+  // The refresh lives in the panel. Once a code is on screen the button that issued it is
+  // gone from the page, so replacing a lapsed code meant reloading and hoping the
+  // one-time cookie handed the button back.
+  assert.match(html, /<form method="post" action="\/f\/family-1\/pairing-code" class="inline">/);
+  assert.match(html, /<button type="submit" class="secondary">Get a new code<\/button>/);
+  assert.match(html, /Asking again replaces this one/);
+});
+
+test("the panel knows whether this is the family's first phone", () => {
+  const first = pairingPanel({ csrf: "c", familyId: "f1" });
+  assert.match(first, /No phone is reporting to this family yet/);
+
+  // The overview shows this same body inside "Add another phone" while listing a phone
+  // directly above it, so the sentence has to be the caller's fact rather than a default.
+  const another = pairingPanel({ csrf: "c", familyId: "f1", firstPhone: false });
+  assert.doesNotMatch(another, /No phone is reporting to this family yet/);
+  assert.match(another, /Each phone needs its own/);
+
+  // A body, not a panel: the page supplies the one frame and the one name.
+  for (const html of [first, another]) assert.doesNotMatch(html, /class="panel"/);
+});
+
+test("a failure keeps the way to try again", () => {
+  const html = pairingPanel({ csrf: "c", familyId: "f1", error: "A code could not be issued just now. Try again." });
+  assert.match(html, /class="notice bad" role="alert"/);
+  assert.match(html, /Get a pairing code/, "an error that takes the button away is a dead end");
+});

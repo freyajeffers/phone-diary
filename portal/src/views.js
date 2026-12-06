@@ -519,6 +519,12 @@ export const CSS = `
   .pill.active { color: var(--accent); border-color: currentColor; }
   .pill.stale, .pill.warn { color: var(--warn); border-color: currentColor; }
   .pill.bad { color: var(--bad); border-color: currentColor; }
+  /* The child's own words, as a chip: it is the reason for the ask, so it sits beside the
+     app and the amount it is about. A pill never breaks inside itself, and that rule had to
+     give way here — a note is up to 200 characters, and one unbroken run of them widened the
+     ask table past a 360px phone. */
+  .pill.reason { white-space: normal; text-align: left; color: var(--fg);
+    max-width: 24rem; }
   /* A pill that explains itself on activation rather than on hover: a title tooltip is
      reachable by a mouse and by nothing else. */
   .pill-note { display: block; margin: .2rem 0 .4rem; }
@@ -720,6 +726,12 @@ export const CSS = `
            container: panel / inline-size; }
   .panel h2 { margin-top: 0; font-size: 1.1rem; }
   .panel form { display: grid; gap: .5rem; margin: .75rem 0 0; }
+  /* A form in a panel that is one press beside a sentence — asking for a fresh pairing
+     code — rather than a column of fields. It lives in this layer and not in the layout
+     layer because the panel form rule above is in this layer too: a layer boundary beats
+     specificity, so a .row class on the same form would lose to that grid however specific
+     it looks. */
+  .panel form.inline { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
   .panel label { font-weight: 600; }
   .panel input { padding: .6rem .7rem; font-size: var(--text-base); border: 1px solid var(--rule);
                  border-radius: var(--radius-sm); }
@@ -1681,50 +1693,78 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 }
 
 /**
- * Shown on a family with no devices: the parent has a family but no phone reporting to
- * it, which is the exact moment the product used to leave them with the sentence
- * "Open the app on the child's phone and enter a pairing code" and no code.
+ * "Set up your child's phone": the code, or the way to ask for one.
  *
- * @param {{csrf: string, familyId: string, code?: string, expiresAt?: string, error?: string}} opts
+ * This is the body of the first screen a parent meets when the family has no phone
+ * reporting to it — the exact moment the product used to leave them with "Open the app on
+ * the child's phone and enter a pairing code" and no code.
+ *
+ * This is a body rather than a panel of its own. It used to render `<div class="panel">`
+ * and the overview wrapped it in `<details class="panel">`, so a parent with a paired phone
+ * saw two borders for one section, two names for it ("Add another phone" and "Set up your
+ * child's phone"), and — the sentence that made this a defect rather than untidiness —
+ * "No phone is reporting to this family yet" printed directly above a card listing that
+ * phone. `firstPhone` is that fact, passed by the page that knows it.
+ *
+ * With a code in hand the same eight characters are shown three ways: grouped the way they
+ * are typed, spelled out for the ear (the visible code is `aria-hidden`, so a screen reader
+ * hears "B 8 C 4 B A C 2" once rather than a word that sounds like "bate"), and as a square
+ * a camera reads. The expiry is a `<time datetime>`, not a phrase, and asking again is a
+ * form in the panel: a lapsed code used to be replaced only by reloading the page and
+ * hoping the one-time cookie handed the button back.
+ *
+ * @param {{csrf: string, familyId: string, code?: string, expiresAt?: string,
+ *   error?: string, firstPhone?: boolean}} opts
  */
-export function pairingPanel({ csrf, familyId, code = "", expiresAt = "", error = "" }) {
-  if (error) {
-    return `<div class="notice bad" role="alert">${escapeHtml(error)}</div>`;
+export function pairingPanel({
+  csrf,
+  familyId,
+  code = "",
+  expiresAt = "",
+  error = "",
+  firstPhone = true,
+}) {
+  const failure = error ? badNotice(error) : "";
+  const action = `/f/${escapeHtml(familyId)}/pairing-code`;
+  const csrfField = `<input type="hidden" name="csrf" value="${escapeHtml(csrf)}">`;
+
+  if (!code) {
+    return `${failure}<p>${firstPhone
+      ? "No phone is reporting to this family yet. Get a code, then type it into the app on your child's phone."
+      : "Get a code, then type it into the app on your child's phone. Each phone needs its own."}</p>
+<form method="post" action="${action}">
+  ${csrfField}
+  <button type="submit">Get a pairing code</button>
+</form>`;
   }
-  if (code) {
-    // Grouped the way it will be typed. The server ignores separators
-    // (normalise_pairing_code), so this is cosmetic — but "7NTA9PM2" in one run is a
-    // transcription error waiting to happen for someone reading it in drugstore glasses.
-    const shown = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
-    // The same eight characters as a picture. A camera does in one press what reading a
-    // code aloud does in eight, so the square and the letters sit beside each other and
-    // say the same thing; the letters stay, because a phone with a cracked lens or a
-    // parent on the other end of a phone call cannot use a photograph.
-    const qr = pairingQrSvg(code);
-    const how = qr
-      ? `Point your child's phone camera at the square, or type it into the Phone Diary app,
+
+  // Grouped the way it will be typed. The server ignores separators
+  // (normalise_pairing_code), so this is cosmetic — but "7NTA9PM2" in one run is a
+  // transcription error waiting to happen for someone reading it in drugstore glasses.
+  const shown = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+  // The same eight characters as a picture. A camera does in one press what reading a
+  // code aloud does in eight, so the square and the letters sit beside each other and
+  // say the same thing; the letters stay, because a phone with a cracked lens or a
+  // parent on the other end of a phone call cannot use a photograph.
+  const qr = pairingQrSvg(code);
+  const how = qr
+    ? `Point your child's phone camera at the square, or type it into the Phone Diary app,
       where it says "Pairing code from the parent".`
-      : `Type it into the Phone Diary app, where it says "Pairing code from the parent".`;
-    return `<div class="notice ok" role="status">
+    : `Type it into the Phone Diary app, where it says "Pairing code from the parent".`;
+  return `${failure}<div class="notice ok" role="status">
   <div class="pair">
     ${qr ? `<div class="pair-qr">${qr}</div>` : ""}
     <div class="pair-words">
       <p><strong aria-hidden="true">Pairing code: <span class="code">${escapeHtml(shown)}</span></strong><span class="sr-only">Pairing code: ${escapeHtml(spokenCode(code))}.</span></p>
-      <p class="meta">${how} It works once and expires ${escapeHtml(timeUntil(expiresAt))}.</p>
-      <p class="meta">Asking for a code again replaces this one; the phone can only use the
-      newest.</p>
+      <p class="meta">${how}</p>
+      <p class="meta">It works once and expires ${timeElement(expiresAt, timeUntil(expiresAt))}.</p>
+      <form method="post" action="${action}" class="inline">
+        ${csrfField}
+        <button type="submit" class="secondary">Get a new code</button>
+      </form>
+      <p class="meta">Asking again replaces this one; the phone can only use the newest.</p>
     </div>
   </div>
-</div>`;
-  }
-  return `<div class="panel">
-  <h2>Set up your child's phone</h2>
-  <p>No phone is reporting to this family yet. Get a code, then type it into the app on
-  your child's phone.</p>
-  <form method="post" action="/f/${escapeHtml(familyId)}/pairing-code">
-    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <button type="submit">Get a pairing code</button>
-  </form>
 </div>`;
 }
 
@@ -1852,20 +1892,30 @@ export function formErrorSentence(code) {
  * "Add the other parent." The invite RPC has always existed; without this the join half
  * of the first screen had nothing to join.
  *
+ * Two states, one name. A link in hand is a panel with a heading, because what is on
+ * screen is the invitation itself; before that the form sits behind a disclosure, because
+ * a family with one parent should not be asked to invite someone on every visit. The
+ * expiry is a `<time datetime>` in both, so a reader that can use a timestamp is given one
+ * rather than a phrase.
+ *
  * @param {{csrf: string, familyId: string, link?: string, expiresAt?: string, error?: string}} opts
  */
 export function invitePanel({ csrf, familyId, link = "", expiresAt = "", error = "" }) {
-  if (error) return `<div class="notice bad" role="alert">${escapeHtml(error)}</div>`;
+  const failure = error ? badNotice(error) : "";
+  const expires = timeElement(expiresAt, timeUntil(expiresAt));
   if (link) {
-    return `<div class="notice ok" role="status">
-  <p><strong>Invite link — send this to the other parent:</strong></p>
+    return `<section class="panel" id="invite">
+  <h2>Add the other parent</h2>
+  ${failure}
+  <p>Send this to the other parent. They sign in — or create an account — and the link fills
+  in the form for them.</p>
   <p><code class="invite">${escapeHtml(link)}</code></p>
-  <p class="meta">They sign in (or create an account) and the link fills in the form for
-  them. It works once and expires ${escapeHtml(timeUntil(expiresAt))}.</p>
-</div>`;
+  <p class="meta">It works once and expires ${expires}.</p>
+</section>`;
   }
-  return `<details class="panel">
+  return `<details class="panel" id="invite">
   <summary>Add the other parent</summary>
+  ${failure}
   <p>If another adult helps look after your child — the other parent, a grandparent —
   send them a link. They will see the same screens you do.</p>
   <form method="post" action="/f/${escapeHtml(familyId)}/invite">
@@ -1901,12 +1951,13 @@ export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
     return `<section class="panel" id="home">
   <h2>Home</h2>
   <p class="lede">A phone counts as home when it is within ${escapeHtml(String(home.radius_m))} m
-  of the place you set, ${escapeHtml(relativeTime(home.set_at))}.</p>
+  of the place you set, ${timeElement(home.set_at)}.</p>
   <details class="confirm">
   <summary>Forget where home is</summary>
-  <p class="meta">This deletes the place you set, so this page stops answering whether she is
-  home. Nothing else goes with it: the places already in the diary stay, and nothing is
-  guessed to take its place. You can set home again from the last place the phone reports.</p>
+  <p class="meta">This deletes the place you set, so this page stops answering whether your
+  child is home. Nothing else goes with it: the places already in the diary stay, and nothing
+  is guessed to take its place. You can set home again from the last place the phone
+  reports.</p>
   <form method="post" action="/f/${escapeHtml(familyId)}/home/clear">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <button type="submit" class="secondary">Forget where home is</button>
@@ -1917,17 +1968,17 @@ export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
   if (!newestFix) {
     return `<section class="panel" id="home">
   <h2>Home</h2>
-  <p>To answer "is she home", the portal needs two things: a place you call home, and a
-  location from the phone. Neither is here yet${notice ? ` — ${escapeHtml(notice)}` : ""}.</p>
+  <p>To answer "is your child home", the portal needs two things: a place you call home, and
+  a location from the phone. Neither is here yet${notice ? ` — ${escapeHtml(notice)}` : ""}.</p>
   <p class="meta">Location is only recorded when it is switched on for this phone.</p>
 </section>`;
   }
   return `<section class="panel" id="home">
   <h2>Home</h2>
   <p>Set home and this page will tell you whether the phone is there. This uses the last
-  place the phone was seen — ${escapeHtml(relativeTime(newestFix.observed_at))}${
+  place the phone was seen — ${timeElement(newestFix.observed_at)}${
     newestFix.accuracy_m ? `, accurate to about ${escapeHtml(distanceWords(newestFix.accuracy_m))}` : ""
-  }. If she is not home right now, set this another time, from home.</p>
+  }. If your child is not home right now, set this another time, from home.</p>
   <form method="post" action="/f/${escapeHtml(familyId)}/home">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="source" value="last_seen">
@@ -1989,13 +2040,15 @@ function homeLine(status, home) {
   // about where the child is — the one question this product exists to answer — and the
   // control that fixes it sat unmentioned at the bottom of the same page.
   if (!home) {
-    return `<p class="meta"><strong>No home set.</strong> <a href="#home">Choose the place that counts as home</a> and this card will answer whether she is there.</p>`;
+    return `<p class="meta"><strong>No home set.</strong> <a href="#home">Choose the place that counts as home</a> and this card will answer whether your child is there.</p>`;
   }
   if (!status) return `<p class="meta">No location reported yet.</p>`;
   if (status.observed_at === null || status.observed_at === undefined) {
     return `<p class="meta">No location reported yet.</p>`;
   }
-  const seen = escapeHtml(relativeTime(status.observed_at));
+  // `<time datetime>` rather than a phrase: every "last seen" on the page is the same kind
+  // of fact, and a reader that can use a timestamp should get one.
+  const seen = timeElement(status.observed_at);
   const answer = homeAnswer({ ...status, radius_m: home.radius_m });
 
   // A position from hours ago is a fact about then. Saying so once, plainly, is the
@@ -2010,7 +2063,7 @@ function homeLine(status, home) {
     const why = answer.reason === "coarse"
       ? "location is only approximate — to about a kilometre"
       : `the phone is accurate to about ${escapeHtml(distanceWords(answer.accuracy_m))} and the circle is ${escapeHtml(String(home.radius_m))} m`;
-    return `<p class="meta"><strong>Can't tell</strong> whether she is home: ${escapeHtml(why)}. Last seen ${seen}.</p>${stale}`;
+    return `<p class="meta"><strong>Can't tell</strong> whether your child is home: ${escapeHtml(why)}. Last seen ${seen}.</p>${stale}`;
   }
   return answer.kind === "home"
     ? `<p class="meta"><strong>At home</strong> · last seen ${seen}</p>${stale}`
@@ -2380,6 +2433,27 @@ const policyLabel = {
  */
 const fieldKey = (pkg) => String(pkg).replace(/[^A-Za-z0-9]/g, "_");
 
+/** The one-click grants the queue offers, in bonus minutes: a quarter hour and half an hour. */
+const ASK_GRANTS = Object.freeze([15, 30]);
+
+/**
+ * One answer on an ask: a submit that names the minutes it grants.
+ *
+ * The visible words are the accessible name's first words — WCAG 2.5.3, so a speech-input
+ * user can say what she reads — and the rest of the name lives in a `sr-only` span that
+ * says which app on which phone. Six rows of `+15m` are six identical buttons to a screen
+ * reader otherwise, and the row's own cells are not part of a button's name.
+ *
+ * `value` is what the route reads: a number of minutes, or `asked` for "the amount the
+ * child asked for", which is a number only the database knows.
+ *
+ * @param {{value: string|number, label: string, spoken?: string, app: string, on: string}} opts
+ */
+function answerButton({ value, label, spoken = "", app, on }) {
+  const middle = spoken ? `: ${spoken}` : "";
+  return `<button type="submit" name="grant" value="${escapeHtml(String(value))}">${escapeHtml(label)}<span class="sr-only">${escapeHtml(middle)} for ${escapeHtml(app)}${escapeHtml(on)}</span></button>`;
+}
+
 /**
  * The asks a child is still waiting on, as one landmark both pages can show.
  *
@@ -2399,6 +2473,12 @@ const fieldKey = (pkg) => String(pkg).replace(/[^A-Za-z0-9]/g, "_");
  * because five buttons called "Approve 15 minutes" are a list a screen-reader user
  * cannot navigate.
  *
+ * The answers are one click each — the phone asks for a quarter of an hour
+ * (`BLOCK_REQUEST_MINUTES`), so a quarter hour and half an hour are the two a parent
+ * actually gives — and the ask's own size gets a button of its own whenever it is neither,
+ * because a request for an hour has to be answerable at an hour. The rows are oldest
+ * first: the child who has been waiting longest is the one to answer first.
+ *
  * @param {{asks?: any[], devices: any[], appLabels?: Map<string, string>, family: any,
  *   csrf: string, returnTo: string}} opts
  */
@@ -2406,7 +2486,15 @@ function timeRequestTriage({ asks = [], devices, appLabels = new Map(), family, 
   if (asks.length === 0) return "";
 
   const names = new Map(devices.map((d) => [d.id, d.nickname]));
-  const rows = asks
+  // Oldest first, across phones: the per-device query is already ordered, but the overview
+  // flattens one list per phone, so the queue's own order is the only one a parent reads
+  // top-down. A row whose timestamp cannot be read goes last rather than first.
+  const when = (/** @type {any} */ ask) => {
+    const at = Date.parse(ask.created_at);
+    return Number.isNaN(at) ? Number.POSITIVE_INFINITY : at;
+  };
+  const rows = [...asks]
+    .sort((a, b) => when(a) - when(b))
     .map((a) => {
       const app = appLabels.get(a.package_name) || humanPackage(a.package_name);
       const phone = names.get(a.device_id) ?? "";
@@ -2418,19 +2506,40 @@ function timeRequestTriage({ asks = [], devices, appLabels = new Map(), family, 
       // `label`, not `text`: "15 minutes" is what the button says and what is spoken,
       // and it is the same string the amount column shows, so they cannot disagree.
       const spoken = accessibleDuration(minutes * 60).label;
+      // The child's own words, as a chip rather than a paragraph in a cell: it is the
+      // reason for the ask, so it sits beside the app and the amount it is about.
+      const reason = a.note
+        ? `<span class="pill reason">${escapeHtml(a.note)}</span>`
+        : `<span class="meta">—</span>`;
+      // The two presets are absolute bonus minutes, not steps on top of the ask: the phone
+      // asks for fifteen (`BLOCK_REQUEST_MINUTES`), so "+30m" on that ask is double, and
+      // "Approve 15 minutes" is the ask itself. An ask at another size keeps a button of
+      // its own, because the one number a parent may want to give is the one asked for.
+      const grants = ASK_GRANTS.map((preset) =>
+        answerButton({
+          value: preset,
+          label: `+${preset}m`,
+          spoken: `give ${preset} more minutes`,
+          app,
+          on,
+        }),
+      );
+      if (!ASK_GRANTS.includes(minutes) && minutes >= 5 && minutes <= 120) {
+        grants.push(answerButton({ value: "asked", label: `Approve ${spoken}`, app, on }));
+      }
       return `<tr>
     <td data-label="Phone">${escapeHtml(phone || "This phone")}</td>
     <td data-label="App" title="${escapeHtml(a.package_name)}">${escapeHtml(app)}</td>
     <td data-label="Asked for">${escapeHtml(spoken)}</td>
-    <td data-label="They said" class="meta">${a.note ? escapeHtml(a.note) : "—"}</td>
+    <td data-label="They said" class="meta">${reason}</td>
     <td data-label="When" class="meta">${timeElement(a.created_at)}</td>
     <td data-label="Answer">
       <form method="post" action="/f/${escapeHtml(family.id)}/time-requests/${escapeHtml(a.id)}">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
         <input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">
         <input type="hidden" name="minutes" value="${escapeHtml(String(minutes))}">
-        <button type="submit" name="decision" value="approve" aria-label="Approve ${escapeHtml(spoken)} for ${escapeHtml(app)}${escapeHtml(on)}">Approve ${escapeHtml(spoken)}</button>
-        <button type="submit" name="decision" value="deny" class="secondary" aria-label="Deny the request for ${escapeHtml(app)}${escapeHtml(on)}">Deny</button>
+        ${grants.join("\n        ")}
+        <button type="submit" name="decision" value="deny" class="secondary">Decline<span class="sr-only"> the request for ${escapeHtml(app)}${escapeHtml(on)}</span></button>
       </form>
     </td>
   </tr>`;
@@ -2440,7 +2549,8 @@ function timeRequestTriage({ asks = [], devices, appLabels = new Map(), family, 
   const heading = asks.length === 1 ? "1 ask waiting for an answer" : `${asks.length} asks waiting for an answer`;
   return `<section class="card asks" aria-labelledby="asks-waiting">
 <h2 id="asks-waiting">${escapeHtml(heading)}</h2>
-<p class="meta">A yes adds the minutes on top of today's limit for that app, on that phone.</p>
+<p class="meta">A yes adds the minutes on top of today's limit for that app, on that phone.
+The ask that has waited longest is first.</p>
 <table class="table-cards">
   <thead><tr><th scope="col">Phone</th><th scope="col">App</th><th scope="col">Asked for</th><th scope="col">They said</th><th scope="col">When</th><th scope="col">Answer</th></tr></thead>
   <tbody>${rows}</tbody>
@@ -2586,11 +2696,14 @@ ${noticeSentence(notice)}
 ${timeRequestTriage({ asks, devices, appLabels, family, csrf, returnTo: `/f/${family.id}` })}
 <p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>
 ${devices.length === 0
-    ? pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError })
-    : `<div class="cards dashboard-grid">${cards}</div>
-<details class="panel" ${pairingCode || pairingError ? "open" : ""}>
-  <summary>Add another phone</summary>
+    ? `<section class="panel" id="pairing">
+  <h2>Set up your child's phone</h2>
   ${pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError })}
+</section>`
+    : `<div class="cards dashboard-grid">${cards}</div>
+<details class="panel" id="pairing"${pairingCode || pairingError ? " open" : ""}>
+  <summary>Add another phone</summary>
+  ${pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError, firstPhone: false })}
 </details>`}
 ${homePanel({ csrf, familyId: family.id, home, newestFix, notice: homeNotice })}
 ${invitePanel({ csrf, familyId: family.id, link: inviteLink, expiresAt: inviteExpiresAt, error: inviteError })}`;
@@ -4299,11 +4412,11 @@ export function requestsPage({ family, commands, devices, email, csrf, asks = []
   const name = new Map(devices.map((d) => [d.id, d.nickname]));
   const rows = commands.length
     ? `<table class="table-cards">
-  <thead><tr><th>Device</th><th>Command</th><th>State</th><th>Issued</th></tr></thead>
+  <thead><tr><th scope="col">Device</th><th scope="col">Command</th><th scope="col">State</th><th scope="col">Issued</th></tr></thead>
   <tbody>${commands
     .map(
       (c) => `<tr><td data-label="Device">${escapeHtml(name.get(c.device_id) ?? c.device_id)}</td><td data-label="Command">${escapeHtml(c.kind)}</td>
-      <td data-label="State"><span class="pill">${escapeHtml(c.state)}</span></td><td data-label="Issued" class="meta">${escapeHtml(relativeTime(c.issued_at))}</td></tr>`,
+      <td data-label="State"><span class="pill">${escapeHtml(c.state)}</span></td><td data-label="Issued" class="meta">${timeElement(c.issued_at)}</td></tr>`,
     )
     .join("")}</tbody></table>`
     : emptyState({

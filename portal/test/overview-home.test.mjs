@@ -59,3 +59,31 @@ test("a coarse fix is not turned into an answer about being home", () => {
   assert.match(html, /Can&#39;t tell|Can't tell/);
   assert.doesNotMatch(html, /<strong>At home<\/strong>/);
 });
+
+// ---------------------------------------------------------------------------
+// One frame and one name for the pairing panel
+// ---------------------------------------------------------------------------
+
+test("the pairing panel is one panel with one name, and never says the family has no phone", () => {
+  const withPhone = page({ pairingCode: "", pairingError: "" });
+  assert.match(withPhone, /<details class="panel" id="pairing">\s*<summary>Add another phone<\/summary>/);
+  // The defect this pins: the body used to render its own <div class="panel"> and say
+  // "No phone is reporting to this family yet" directly above a card listing that phone.
+  assert.doesNotMatch(withPhone, /No phone is reporting to this family yet/);
+  assert.doesNotMatch(withPhone, /<div class="panel">/, "a panel inside a panel is two borders for one section");
+
+  const empty = overviewPage({ devices: [], usage: {}, family, email: "parent@example.com", csrf: "c" });
+  assert.match(empty, /<section class="panel" id="pairing">\s*<h2>Set up your child's phone<\/h2>/);
+  assert.match(empty, /No phone is reporting to this family yet/);
+  assert.doesNotMatch(empty, /<details class="panel" id="pairing"/);
+});
+
+test("a code opens the panel it is in, and travels with its spoken characters", () => {
+  const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+  const html = page({ pairingCode: "7NTA9PM2", pairingExpiresAt: expiresAt });
+
+  assert.match(html, /<details class="panel" id="pairing" open>/);
+  assert.match(html, /<span class="sr-only">Pairing code: 7 N T A 9 P M 2\.<\/span>/);
+  assert.match(html, new RegExp(`<time datetime="${expiresAt}">`));
+  assert.match(html, /class="code">7NTA-9PM2</);
+});

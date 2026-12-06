@@ -84,3 +84,15 @@ test("the confirmation says what goes and what stays before it offers the button
   // "Forget" sounds like it erases the diary. It does not, and the sentence says so.
   assert.match(disclosure, /diary/i);
 });
+
+test("the home panel talks about a child, not a daughter", () => {
+  // "whether she is home" is a sentence about someone else's family. The panel that
+  // withdraws the only place a family ever declared is not the place to guess a pronoun.
+  const html = withHome();
+  assert.doesNotMatch(html, /\b(she|her|hers)\b/i);
+  assert.match(html, /whether your\s+child is home/);
+});
+
+test("when home was set is a timestamp, not only a phrase", () => {
+  assert.match(withHome(), /<time datetime="2026-12-06T10:00:00\.000Z">/);
+});

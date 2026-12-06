@@ -39,6 +39,7 @@ import {
   advancedPolicyPage,
   devicePage,
   formErrorSentence,
+  invitePanel,
   overviewPage,
   requestsPage,
 } from "../src/views.js";
@@ -424,4 +425,32 @@ test("the restore POST still redirects to the bare device page", () => {
   assert.match(post, /setCookie\(c, RESTORE_CODE_COOKIE/);
   assert.match(post, /return c\.redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}`, 303\)/);
   assert.doesNotMatch(post, /restore=\$\{/, "a code in the query string is a code in the history");
+});
+
+// ---------------------------------------------------------------------------
+// One name for one section: the invite panel
+// ---------------------------------------------------------------------------
+
+test("an invite link is a panel with a heading and a timestamp", () => {
+  const expiresAt = new Date(Date.now() + 7 * 86400 * 1000).toISOString();
+  const html = invitePanel({ csrf: "c", familyId: "f1", link: "https://portal.test/join/tok", expiresAt });
+
+  assert.match(html, /<section class="panel" id="invite">\s*<h2>Add the other parent<\/h2>/);
+  assert.match(html, new RegExp(`<time datetime="${expiresAt}">in 7 days</time>`));
+  assert.match(html, /<code class="invite">https:\/\/portal\.test\/join\/tok<\/code>/);
+  // The link is a bearer credential: it is in the page a signed-in parent asked for, and
+  // nowhere else. A copy button would need a script, so the code element is the control.
+  assert.doesNotMatch(html, /<script/);
+});
+
+test("before there is a link, the same section is a closed disclosure under the same name", () => {
+  const idle = invitePanel({ csrf: "c", familyId: "f1" });
+  assert.match(idle, /<details class="panel" id="invite">\s*<summary>Add the other parent<\/summary>/);
+  assert.doesNotMatch(idle, /<details class="panel" id="invite"[^>]*\sopen/);
+  assert.doesNotMatch(idle, /<h2>/, "one name for one section, not two");
+  assert.match(idle, /<button type="submit">Create an invite link<\/button>/);
+  // A refusal comes back to the same section rather than replacing the panel with a notice.
+  const failed = invitePanel({ csrf: "c", familyId: "f1", error: "An invite could not be created just now. Try again." });
+  assert.match(failed, /class="notice bad" role="alert"/);
+  assert.match(failed, /Create an invite link/, "the form is still there to retry");
 });
