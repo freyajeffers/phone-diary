@@ -73,6 +73,7 @@ import com.jeffers.phonediary.ui.BulletLine
 import com.jeffers.phonediary.ui.DeviceOwnerStatusScreen
 import com.jeffers.phonediary.ui.LimitsSection
 import com.jeffers.phonediary.ui.PairedNoticeCards
+import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdDangerButton
 import com.jeffers.phonediary.ui.PdStatusBanner
@@ -479,10 +480,10 @@ fun OnboardingScreen(
                 )
             }
 
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
+            // Two controls that only fit side by side on a phone at the default text size:
+            // the flow measures them and puts the spinner on its own line rather than
+            // clipping the button's label at 200% font scale.
+            PdActionFlow {
                 PrimaryAction(
                     label = "Pair this phone",
                     enabled = consented && sendable != null && state !is PairState.Working && configured,
@@ -731,10 +732,9 @@ private fun BackupSection() {
         style = MaterialTheme.typography.bodySmall,
     )
 
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    // Export and import are a pair of full-width actions, and a pair is what stops fitting
+    // first: at 200% font scale the second label would be cut off rather than wrapped.
+    PdActionFlow {
         PrimaryAction(label = "Export backup", enabled = !busy, onClick = { confirmClear = true })
         if (!paired) {
             PrimaryAction(

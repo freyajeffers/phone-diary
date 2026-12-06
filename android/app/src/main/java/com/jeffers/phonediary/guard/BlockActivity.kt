@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,6 +36,7 @@ import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.sync.SyncWorker
+import com.jeffers.phonediary.ui.AppSurface
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdReasonChipGroup
 import com.jeffers.phonediary.ui.PdSecondaryButton
@@ -161,7 +161,11 @@ class BlockActivity : ComponentActivity() {
 
         setContent {
             PhoneDiaryTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
+                // The same window as the app's own screen: edge to edge, clear of the
+                // status bar and the gesture area, and a 600dp column in the middle of a
+                // tablet rather than one sentence stretched across it. Blocking is still
+                // the whole screen — the paper fills the window, only the words are capped.
+                AppSurface {
                     BlockScreen(
                         state =
                             blockUiState(
