@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      The colour the window is painted before Compose draws anything.
+
+      It is the same value as PhoneDiaryLightColors.background (PhoneDiaryPalette.Paper),
+      so a cold start is one surface instead of the platform's sterile white sheet
+      followed by warm paper. WindowThemeTest compares this file to the Kotlin scheme, so
+      the two cannot drift apart; the night value lives in values-night/colors.xml.
+    -->
+    <color name="window_background">#F7F4EE</color>
+</resources>

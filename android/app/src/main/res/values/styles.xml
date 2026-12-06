@@ -1,4 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="PhoneDiaryTheme" parent="@android:style/Theme.Material.Light.NoActionBar" />
+    <!--
+      The launch window (light).
+
+      Compose paints nothing until the activity exists; before that the window shows this
+      theme's background, and until now that was the platform's default white sheet — a
+      sterile flash in front of an app drawn on warm paper. Every surface here is
+      @color/window_background, the same token PhoneDiaryLightColors.background uses, so
+      the first frame and the first composed frame are one colour.
+
+      windowLightStatusBar is on because those bars are paper: their default appearance
+      assumes a dark bar and would draw white icons on it. windowSplashScreenBackground is
+      set too, because on Android 12 and later the splash screen — not windowBackground —
+      is what a parent actually sees during a cold start; it would otherwise take its
+      colour from colorBackground, which is the same token here rather than a coincidence.
+
+      forceDarkAllowed is off on purpose. This app has a real dark theme of its own, and
+      the platform's auto-dark would invert the window background of a light-mode phone
+      into a grey-brown that belongs to neither scheme.
+    -->
+    <style name="PhoneDiaryTheme" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:windowSplashScreenBackground">@color/window_background</item>
+        <item name="android:colorBackground">@color/window_background</item>
+        <item name="android:statusBarColor">@color/window_background</item>
+        <item name="android:navigationBarColor">@color/window_background</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
 </resources>

@@ -1,4 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="PhoneDiaryTheme" parent="@android:style/Theme.Material.NoActionBar" />
+    <!--
+      The launch window (night). The same declarations as values/styles.xml, pointed at the
+      night token, with the system bars' icons left light because the window is charcoal —
+      a dark bar with dark icons is a bar nobody can read.
+    -->
+    <style name="PhoneDiaryTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:windowSplashScreenBackground">@color/window_background</item>
+        <item name="android:colorBackground">@color/window_background</item>
+        <item name="android:statusBarColor">@color/window_background</item>
+        <item name="android:navigationBarColor">@color/window_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+        <item name="android:forceDarkAllowed">false</item>
+    </style>
 </resources>
