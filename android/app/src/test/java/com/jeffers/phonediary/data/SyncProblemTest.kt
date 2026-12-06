@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.data
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -136,5 +137,61 @@ class SyncProblemTest {
                 policyRevision = 0,
             )
         assertTrue(problem == SyncProblem.DEVICE_UNKNOWN)
+    }
+
+    /**
+     * The refusal is acknowledged to the server, so the parent's page can explain it. This
+     * is the other half: the child's screen said nothing at all, and a policy the phone
+     * refused every fifteen minutes looked exactly like a healthy phone.
+     */
+    @Test
+    fun `a refused policy is reported without claiming the old rules are gone`() {
+        val problem = SyncProblem.rejection("signature_invalid")
+
+        assertEquals(SyncProblem.POLICY_REJECTED, SyncProblem.kind(problem))
+        assertEquals("signature_invalid", SyncProblem.rejectionKind(problem))
+        assertFalse("a refusal is not a blocking sync problem", SyncProblem.isBlocking(problem))
+
+        val text = SyncProblem.sentence(problem, "Winslow House", now, now)
+        assertTrue(text, text.contains("would not accept it"))
+        assertTrue(text, text.contains("so it was not applied"))
+        // The rules already stored still decide what the phone does. Saying otherwise
+        // would let the next block screen read as a crash.
+        assertTrue(text, text.contains("limits already on this phone still apply"))
+        assertTrue(text, text.contains("Winslow House can see this on their page"))
+        assertFalse("the child must not read the machine code", text.contains("signature_invalid"))
+    }
+
+    @Test
+    fun `a changed signing key tells the family that pairing is the fix`() {
+        val text = SyncProblem.sentence(SyncProblem.rejection("key_changed"), "Winslow House", now, now)
+        assertTrue(text, text.contains("has to be paired again"))
+        assertFalse(text, text.contains("key_changed"))
+    }
+
+    @Test
+    fun `a hardening failure keeps its code but the child reads a sentence`() {
+        val problem = SyncProblem.rejection("hardening_failed: private_dns_apply_failed")
+
+        assertEquals("hardening_failed", SyncProblem.rejectionKind(problem))
+        assertEquals(SyncProblem.POLICY_REJECTED, SyncProblem.kind(problem))
+        val text = SyncProblem.sentence(problem, "Winslow House", now, now)
+        assertTrue(text, text.contains("still apply"))
+        assertFalse(text.contains("hardening_failed"))
+        assertFalse(text.contains("private_dns_apply_failed"))
+    }
+
+    @Test
+    fun `a rejection with no reason still reads as a sentence`() {
+        val text = SyncProblem.sentence(SyncProblem.rejection(""), "", now, now)
+        assertEquals(SyncProblem.POLICY_REJECTED, SyncProblem.kind(SyncProblem.rejection("")))
+        assertTrue(text, text.contains("your family"))
+        assertFalse(text.contains("POLICY_REJECTED"))
+    }
+
+    @Test
+    fun `a stored rejection outranks the no-policy state`() {
+        val stored = SyncProblem.rejection("hash_mismatch")
+        assertEquals(stored, SyncProblem.effective(stored, lastSyncAtEpochMillis = now, policyRevision = 0))
     }
 }

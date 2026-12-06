@@ -428,7 +428,7 @@ private suspend fun uploadAndApply(
         // Verification happens on the device, after the upload: the policy is only
         // trusted once its signature checks out against the pinned key, and the verdict
         // is acknowledged either way.
-        val policyOutcome =
+        var policyOutcome =
             runCatching { PolicyApplier.apply(api, PolicyStore(context), context) }
                 .getOrDefault(null)
 
@@ -467,8 +467,14 @@ private suspend fun uploadAndApply(
             val refreshed =
                 runCatching { PolicyApplier.apply(api, PolicyStore(context), context) }
                     .getOrDefault(null)
+            policyOutcome = refreshed
             SyncWorker.recordResult("policy_refresh -> $refreshed")
         }
+
+        // The last verdict is the one that stands: the refresh above can replace an
+        // earlier refusal with an acceptance, and the setup screen must not keep
+        // claiming the phone refused something it has since applied.
+        recordPolicyRefusal(store, policyOutcome)
 
         SyncWorker.recordResult("$result policy=$policyOutcome commands=$commandOutcome")
         ListenableWorker.Result.success()
@@ -482,6 +488,24 @@ private suspend fun uploadAndApply(
         Log.w("PD_SYNC", "sync failed: ${e.message}", e)
         ListenableWorker.Result.retry()
     }
+
+/**
+ * Turns a refused policy into something the phone's owner can see.
+ *
+ * PolicyApplier already acknowledges the refusal to the server, so the parent's page can
+ * say why. This is the other half: without it the phone's own screen said nothing, and a
+ * policy the phone refuses every fifteen minutes looked exactly like a healthy one. The
+ * problem is recorded, not thrown — the sync itself completed, the events were accepted,
+ * and the rules already stored still apply.
+ */
+private fun recordPolicyRefusal(
+    store: DeviceStore,
+    outcome: PolicyApplier.Outcome?,
+) {
+    if (outcome !is PolicyApplier.Outcome.Rejected) return
+    Log.w("PD_SYNC", "policy refused: revision ${outcome.revision} (${outcome.reason})")
+    store.markSyncProblem(SyncProblem.rejection(outcome.reason))
+}
 
 /** The refusal, turned into the one thing the worker can do about it. */
 private fun classifyFailure(

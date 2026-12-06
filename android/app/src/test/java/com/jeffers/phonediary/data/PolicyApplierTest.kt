@@ -28,8 +28,13 @@ class PolicyApplierTest {
                     hardener = { _, _ -> DeviceOwnerPolicyController.Outcome.Failed("private_dns_apply_failed") },
                 )
 
-            assertEquals(PolicyApplier.Outcome.Rejected(7, "private_dns_apply_failed"), outcome)
-            assertEquals(listOf(Ack(7, "rejected", "private_dns_apply_failed")), api.acks)
+            // The stable code comes first so the portal can explain it; the platform's
+            // own message follows after the colon for the log and the ack row.
+            assertEquals(
+                PolicyApplier.Outcome.Rejected(7, "hardening_failed: private_dns_apply_failed"),
+                outcome,
+            )
+            assertEquals(listOf(Ack(7, "rejected", "hardening_failed: private_dns_apply_failed")), api.acks)
             assertNull(PolicyStore(file).load())
         } finally {
             file.delete()
