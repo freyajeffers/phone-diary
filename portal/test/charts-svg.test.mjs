@@ -106,7 +106,10 @@ test("a day the phone did not report is a gap, not a short bar", () => {
   const html = screen();
   assert.equal([...html.matchAll(/<rect class="chart-bar"/g)].length, 2, "two reported days, two bars");
   assert.equal([...html.matchAll(/<line class="chart-gap"/g)].length, 1, "one unreported day, one dashed mark");
-  assert.match(html, /<time datetime="2026-11-18">Wed 18 Nov<\/time><\/th><td><span class="meta">No report<\/span>/);
+  assert.match(
+    html,
+    /<time datetime="2026-11-18">Wed 18 Nov<\/time><\/th><td data-label="Screen time"><span class="meta">No report<\/span>/,
+  );
   // The distinction the page's lede promises: no report is not zero, and the table says so.
   assert.doesNotMatch(html, /Wed 18 Nov<\/time><\/th><td><span aria-hidden="true">0m/);
 });
@@ -205,13 +208,18 @@ test("the by-day table states the numbers its columns are made of", () => {
   for (const column of ["Day", "App opens", "Notifications", "Locations and screen text", "Events"]) {
     assert.match(html, new RegExp(`<th scope="col">${column}</th>`));
   }
-  assert.match(html, /<time datetime="2026-11-16">Mon 16 Nov<\/time><\/th><td>18<\/td><td>21<\/td>/);
-  assert.match(html, /<td>41<div class="meter w70" aria-hidden="true"><\/div><\/td>/);
+  assert.match(
+    html,
+    /<time datetime="2026-11-16">Mon 16 Nov<\/time><\/th><td data-label="App opens">18<\/td><td data-label="Notifications">21<\/td>/,
+  );
+  // Each cell names its column, because on a phone this table becomes one card per day
+  // (`.table-cards`); the label is what stands in for the header row there.
+  assert.match(html, /<td data-label="Events">41<div class="meter w70" aria-hidden="true"><\/div><\/td>/);
 });
 
 test("every chart is paired with a semantic table", () => {
   for (const [name, html] of [["screen", screen()], ["rhythm", rhythm()], ["apps", apps()]]) {
-    assert.match(html, /<table class="chart-data">/, `${name}: a table beside the drawing`);
+    assert.match(html, /<table class="chart-data table-cards">/, `${name}: a table beside the drawing`);
     assert.match(html, /<caption>[^<]+<\/caption>/, `${name}: a caption that says what the numbers are`);
     assert.match(html, /<th scope="col">/, `${name}: column headers with a scope`);
     assert.match(html, /<th scope="row">/, `${name}: a row header per day or app`);

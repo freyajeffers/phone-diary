@@ -1857,11 +1857,24 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
   const entriesPage = searching ? 1 : page;
   const digestLimit = Math.min(entriesPage * DIARY_PAGE_SIZE + 1, DIARY_PAGE_MAX_ROWS);
 
-  const [digest, activity, installed] = await Promise.all([
+  // The seven-day shape above the list. It is a separate read because the activity feed is
+  // the last hundred events, not a week: grouping those by day would show a quiet Tuesday
+  // whenever Monday was busy enough to fill the window. A failing stats RPC costs the strip
+  // and not the diary, which is the record — so the page still renders.
+  const [digest, activity, installed, weekStats] = await Promise.all([
     notificationDigest(client, device.id, digestLimit),
     activityFeed(client, device.id, 100),
     deviceApps(client, device.id),
+    deviceStats(client, device.id, 7).catch(() => null),
   ]);
+  // reportDates() walks back from today, and a chart is read left to right: the oldest day
+  // is the leftmost bar, exactly as the screen-time chart reverses its own list.
+  const week = weekStats
+    ? [...reportDates(7, deviceTimezone(device))].reverse().map((date) => {
+        const row = (weekStats.daily ?? []).find((day) => String(day.local_date) === date);
+        return { date, events: Number(row?.events ?? 0) };
+      })
+    : [];
   const entries = digest.slice((entriesPage - 1) * DIARY_PAGE_SIZE, entriesPage * DIARY_PAGE_SIZE);
 
   const parsed = parseQuery(rawQuery, installed.filter((a) => !a.removed), deviceTimezone(device));
@@ -1928,6 +1941,7 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
         device,
         entries,
         activity,
+        week,
         search,
         page,
         // The same zone the query was parsed in, so the badge cannot claim a different
@@ -2013,7 +2027,14 @@ app.get("/f/:familyId/devices/:deviceId/stats", async (c) => {
   }
 
   const days = Math.min(Math.max(Number(c.req.query("days") ?? 7) || 7, 1), 90);
-  const stats = await deviceStats(client, device.id, days);
+  // The charts compare against what the parent allowed, so the page reads the policy it
+  // published: the revision, not the acknowledgement — a phone that has not picked the
+  // policy up yet is still held to the limits the parent set, and the page says so on the
+  // device's own page.
+  const [stats, revision] = await Promise.all([
+    deviceStats(client, device.id, days),
+    latestRevision(client, device.id),
+  ]);
 
   // The screen-time chart's series. `rpc_device_stats_v1` counts events; a day's foreground
   // minutes live in `usage_buckets`, one row per app, on the phone's own calendar day. The
@@ -2036,7 +2057,7 @@ app.get("/f/:familyId/devices/:deviceId/stats", async (c) => {
       email: session.email,
       familyId: family.id,
       current: "stats",
-      body: statsPage({ device, stats, family, email: session.email, days, screenTime }),
+      body: statsPage({ device, stats, family, email: session.email, days, screenTime, revision }),
     }),
   );
 });
