@@ -39,3 +39,15 @@ test("a managed phone says what that buys", () => {
   assert.match(html, /is managed by Phone Diary/);
   assert.match(html, /records that it did/);
 });
+
+// The command is retyped on another computer, from a page read on this one. A <pre> that
+// wraps breaks it into something the shell refuses, and one that scrolls without taking
+// focus cannot be scrolled by a keyboard at all.
+test("the command is a focusable code block, not a wrapped line", () => {
+  const html = render(false);
+  assert.match(
+    html,
+    /<pre class="command" tabindex="0"><code>adb shell dpm set-device-owner [^<]*<\/code><\/pre>/,
+  );
+  assert.doesNotMatch(html, /<pre><code>adb/, "an unclassed <pre> is the box with no scroll or focus");
+});

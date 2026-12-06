@@ -27,3 +27,10 @@ test("it is offered as optional and names the family it is joining", () => {
   assert.match(html, /Winslow household/);
   assert.match(html, /keeps working without this/);
 });
+
+test("the command is a focusable code block a parent can retype", () => {
+  assert.match(
+    html,
+    /<pre class="command" tabindex="0"><code>adb shell dpm set-device-owner [^<]*<\/code><\/pre>/,
+  );
+});
