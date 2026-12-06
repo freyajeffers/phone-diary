@@ -110,6 +110,10 @@ button.secondary { background: transparent; color: var(--fg); border: 1px solid 
 .notice.warn { border-color: var(--warn); }
 .notice.bad { border-color: var(--bad); }
 .notice.ok { border-color: var(--ok, #3f9a5a); }
+/* A sentence beside the input it is about, not only at the top of the form: a page with
+   twenty interval and device-owner fields puts the summary an eye-line away from the one
+   number that is wrong. */
+.field-error { display: block; margin-top: .25rem; color: var(--bad); font-size: .87rem; }
 /* Arriving from an app name on the family card: the row that answers it should be
    visible without hunting, and without a colour that reads as a warning. */
 tr:target { background: var(--highlight, #eef6ff); outline: 2px solid var(--accent);
@@ -666,6 +670,13 @@ function noticeSentence(notice) {
     // back as a sentence on the overview, because the POST response is no longer a page.
     "form-expired": { text: "That form expired. Try again.", tone: "bad" },
     "invite-failed": { text: "An invite could not be created just now. Try again.", tone: "bad" },
+    // A command, an answered request and a capture setting are all POSTs that redirect.
+    // Each one used to land on a page that said nothing about what had just happened —
+    // the answer was recorded and the parent could not tell, so she answered again.
+    "command-sent": { text: "Command queued. The device applies it on its next check-in." },
+    "time-request-approved": { text: "Time granted. Her phone adds the minutes on its next check-in." },
+    "time-request-denied": { text: "No time added. Her phone keeps today's limit for that app." },
+    "capture-saved": { text: "Capture settings saved. The phone applies them on its next check-in." },
   };
   const entry = sentences[notice];
   if (!entry) return "";
@@ -712,6 +723,11 @@ export function formErrorSentence(code) {
       return "That sync form expired. Reload the page and try again.";
     case "sync-request-failed":
       return "The sync request could not be queued. The phone was not changed; try again.";
+    // A capture toggle is its own POST, so its refusal has to be a sentence on the page
+    // it came back to: the old 400 page left the parent on a dead end with no way back
+    // to the control she was using.
+    case "capture-failed":
+      return "That capture setting was not saved. Nothing changed; try again.";
     default:
       return "";
   }
@@ -1735,6 +1751,7 @@ function timeRequestSection(requests, device, family, csrf, readOnly = false) {
         ? `<span class="meta">This phone is no longer active, so this request cannot be answered.</span>`
         : `<form method="post" action="/f/${family.id}/time-requests/${r.id}" class="row">
           <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+          <input type="hidden" name="return_to" value="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">
           <input name="minutes" type="number" inputmode="numeric" min="5" max="120" step="5"
                  value="${escapeHtml(String(r.minutes_requested))}" aria-label="Minutes to grant">
           <button type="submit" name="decision" value="approve">Give time</button>
@@ -2025,6 +2042,7 @@ export function devicePage({
   required = [],
   usage = null,
   flash = "",
+  notice = "",
   error = "",
   readOnly = false,
   liveRefreshUrl = "",
@@ -2131,6 +2149,7 @@ ${deviceNavigation(family, device, "status")}
 <section id="device-live-summary" data-refresh-target="device-live-summary"${liveRefreshUrl ? ` data-refresh-url="${escapeHtml(liveRefreshUrl)}"` : ""}>
 <p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span> · last check-in ${escapeHtml(relativeTime(device.last_seen_at))}</p>
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
+${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
 ${ackNotice(ack)}
 ${enforcementWarning}
@@ -2265,7 +2284,67 @@ function inForceSentence(policy, revision, ack) {
   return `<p class="meta" role="status"><span class="pill warn">not on the phone yet</span> Published here first as revision ${current}${sent}. Her phone confirms it when it next connects — usually within 15 minutes.</p>`;
 }
 
-function captureFieldsHtml(body) {
+/**
+ * One field as the form posted it, or `null` when the form did not carry it.
+ *
+ * `draft` is the body of a refused publish (`c.get("formBody")`). Rendering from it is
+ * what keeps a parent's typed number on the page after the server refused it: the policy
+ * document does not contain a value that failed its range, so reading only the document
+ * would show the old number beside the sentence complaining about the new one.
+ *
+ * @param {{get?: (name: string) => unknown} | null | undefined} draft
+ * @param {string} name
+ * @returns {string | null}
+ */
+function draftValue(draft, name) {
+  if (!draft || typeof draft.get !== "function") return null;
+  const value = draft.get(name);
+  return value === null || value === undefined ? null : String(value);
+}
+
+/**
+ * Every value the form posted under `name`.
+ *
+ * @param {{getAll?: (name: string) => unknown[]} | null | undefined} draft
+ * @param {string} name
+ * @returns {string[]}
+ */
+function draftValues(draft, name) {
+  if (!draft || typeof draft.getAll !== "function") return [];
+  return (draft.getAll(name) ?? []).map((value) => String(value));
+}
+
+/**
+ * The problem a field has, if any.
+ *
+ * @param {ReadonlyArray<any>} problems
+ * @param {string} field
+ * @returns {{field: string, message: string} | null}
+ */
+function fieldProblem(problems, field) {
+  if (!Array.isArray(problems)) return null;
+  return problems.find((problem) => problem && typeof problem === "object" && problem.field === field) ?? null;
+}
+
+/** @param {{field: string, message: string} | null} problem @param {string} field */
+function fieldErrorHtml(problem, field) {
+  return problem
+    ? `<span class="field-error" id="${field}-error">${escapeHtml(problem.message)}</span>`
+    : "";
+}
+
+/** @param {{field: string, message: string} | null} problem @param {string} field */
+function fieldInvalid(problem, field) {
+  return problem ? ` aria-invalid="true" aria-describedby="${field}-error"` : "";
+}
+
+/**
+ * The intervals the advanced page edits.
+ *
+ * @param {any} body
+ * @param {{draft?: any, problems?: ReadonlyArray<any>}} [opts]
+ */
+function captureFieldsHtml(body, { draft = null, problems = [] } = {}) {
   const capture = body?.rules?.capture ?? {};
   return [
     ["capture_screen_text", "screen_text_seconds", "Screen text every (seconds)", capture.screen_text_seconds ?? 10, 5, 600],
@@ -2274,10 +2353,15 @@ function captureFieldsHtml(body) {
     ["capture_sync", "sync_minutes", "Sync every (minutes)", capture.sync_minutes ?? 15, 15, 240],
   ]
     .map(
-      ([name, key, label, value, min, max]) => `<label class="block" for="${name}">
+      ([name, key, label, value, min, max]) => {
+        const problem = fieldProblem(problems, name);
+        const shown = draftValue(draft, name) ?? String(value);
+        return `<label class="block" for="${name}">
         <span class="meta">${escapeHtml(label)}</span>
-        <input id="${name}" name="${name}" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${escapeHtml(String(value))}">
-      </label>`,
+        <input id="${name}" name="${name}" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${escapeHtml(shown)}"${fieldInvalid(problem, name)}>
+        ${fieldErrorHtml(problem, name)}
+      </label>`;
+      },
     )
     .join("");
 }
@@ -2302,11 +2386,21 @@ function collectionBoxesHtml(body) {
     .join("");
 }
 
-function locationFieldsHtml(body) {
+/**
+ * @param {any} body
+ * @param {{draft?: any, problems?: ReadonlyArray<any>}} [opts]
+ */
+function locationFieldsHtml(body, { draft = null, problems = [] } = {}) {
   const capture = body?.rules?.capture ?? {};
   const minutes = Math.round(Number(capture.location_seconds ?? 900) / 60);
+  // A posted form carries every checkbox it showed and none it did not, so an empty
+  // list is a real answer ("collect from no provider") and must not fall back to the
+  // document's list — that would silently re-tick a box she had just cleared.
+  const postedProviders = draftValues(draft, "location_provider");
   const chosen = new Set(
-    Array.isArray(capture.location_providers) ? capture.location_providers : ["gps", "network"],
+    draft
+      ? postedProviders
+      : Array.isArray(capture.location_providers) ? capture.location_providers : ["gps", "network"],
   );
   const boxes = [
     ["gps", "GPS — accurate, costs battery"],
@@ -2321,9 +2415,12 @@ function locationFieldsHtml(body) {
       </label>`,
     )
     .join("");
+  const problem = fieldProblem(problems, "capture_location_minutes");
+  const shown = draftValue(draft, "capture_location_minutes") ?? String(minutes);
   return `<label class="block" for="capture_location_minutes">
     <span class="meta">Every how many minutes (1–1440)</span>
-    <input id="capture_location_minutes" name="capture_location_minutes" type="number" inputmode="numeric" min="1" max="1440" step="1" value="${escapeHtml(String(minutes))}">
+    <input id="capture_location_minutes" name="capture_location_minutes" type="number" inputmode="numeric" min="1" max="1440" step="1" value="${escapeHtml(shown)}"${fieldInvalid(problem, "capture_location_minutes")}>
+    ${fieldErrorHtml(problem, "capture_location_minutes")}
   </label>
   <div class="stack">${boxes}</div>`;
 }
@@ -2331,7 +2428,12 @@ function locationFieldsHtml(body) {
 /**
  * The page a parent actually uses: which apps, how many minutes, and publish.
  *
- * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, installedApps?: any[], usageOnlyApps?: any[], ack?: any, error?: string, retryHref?: string, flash?: string, q?: string}} opts
+ * `draftBody` and `draft` are a refused publish: the document as the form built it, and
+ * the body it posted. Both are optional — a GET renders from the revision alone — but
+ * without them a refused app limit re-renders as the *old* limit, with a sentence about
+ * the new one somewhere above it.
+ *
+ * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, installedApps?: any[], usageOnlyApps?: any[], ack?: any, error?: string, retryHref?: string, flash?: string, notice?: string, q?: string, draftBody?: any, draft?: any, problems?: ReadonlyArray<any>}} opts
  */
 export function policyPage({
   device,
@@ -2344,11 +2446,15 @@ export function policyPage({
   usageOnlyApps = [],
   error = "",
   flash = "",
+  notice = "",
   ack = null,
   q = "",
   retryHref = "",
+  draftBody = null,
+  draft = null,
+  problems = [],
 }) {
-  const body = policyBody(revision);
+  const body = draftBody ?? policyBody(revision);
   const apps = Array.isArray(body?.rules?.apps) ? body.rules.apps : [];
   const exceptions = Array.isArray(body?.rules?.exceptions) && body.rules.exceptions.length
     ? body.rules.exceptions
@@ -2386,13 +2492,18 @@ export function policyPage({
 
   const row = (a) => {
     const k = key(a.package);
-    const minutes = budgets.get(a.package) ?? 60;
+    const posted = draftValue(draft, `minutes_${k}`);
+    const minutes = posted ?? budgets.get(a.package) ?? 60;
+    // A posted form says which boxes were ticked by which boxes it carried; with no
+    // draft, the document's own budget list is the answer.
+    const ticked = draft ? Boolean(draft.get(`pick_${k}`)) : budgets.has(a.package);
+    const problem = fieldProblem(problems, `minutes_${k}`);
     return `<tr id="app-${escapeHtml(k)}">
-      <td><label class="check"><input type="checkbox" name="pick_${k}" ${budgets.has(a.package) ? "checked" : ""}>
+      <td><label class="check"><input type="checkbox" name="pick_${k}" ${ticked ? "checked" : ""}>
         <span>${escapeHtml(a.label || a.package)}</span></label></td>
       <td class="meta">${escapeHtml(a.package)}${a.usedOnly ? `<br><span class="pill warn" title="The phone reports which apps are installed; this one appears only in its usage totals, which happens when the phone cannot see it as installed. It can still be limited.">used, not listed</span>` : ""}</td>
-      <td><input name="minutes_${k}" type="number" inputmode="numeric" min="0" max="1440" step="5" value="${minutes}"
-        aria-label="Minutes per day for ${escapeHtml(a.label || a.package)}"></td>
+      <td><input name="minutes_${k}" type="number" inputmode="numeric" min="0" max="1440" step="5" value="${escapeHtml(String(minutes))}"${fieldInvalid(problem, `minutes_${k}`)}
+        aria-label="Minutes per day for ${escapeHtml(a.label || a.package)}">${fieldErrorHtml(problem, `minutes_${k}`)}</td>
     </tr>`;
   };
 
@@ -2432,6 +2543,7 @@ ${system.length ? `<details><summary class="meta">System apps (${system.length})
 ${deviceNavigation(family, device, "limits")}
 ${inForceSentence(policy, revision, ack)}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
+${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">Return to the policy editor and try again</a>` : ""}</div>` : ""}
 <p class="lede">Tick an app and give it minutes a day. 0 closes it for the day.</p>
 
@@ -2554,12 +2666,18 @@ function deviceOwnerFieldsHtml(body, device, family) {
  * Everything that tunes collection rather than limits. A parent should not arrive here
  * by accident; an engineer should not have to scroll past limits to reach it.
  *
- * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, ack?: any, flash?: string, error?: string}} opts
+ * `draftBody`/`draft`/`problems` are a refused publish from this page: the document the
+ * form built (so the device-owner block shows what she chose), the posted body (so the
+ * one number that was refused keeps the text she typed), and the sentences to put
+ * beside their fields. On a GET all three are absent and the revision is the source.
+ *
+ * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, ack?: any, flash?: string, notice?: string, error?: string, retryHref?: string, draftBody?: any, draft?: any, problems?: ReadonlyArray<any>}} opts
  */
 export function advancedPolicyPage({
-  device, policy, revision, family, email, csrf, ack = null, flash = "", error = "",
+  device, policy, revision, family, email, csrf, ack = null, flash = "", notice = "", error = "",
+  retryHref = "", draftBody = null, draft = null, problems = [],
 }) {
-  const body = policyBody(revision);
+  const body = draftBody ?? policyBody(revision);
   const exceptions = Array.isArray(body?.rules?.exceptions) && body.rules.exceptions.length
     ? body.rules.exceptions
     : [{ kind: "emergency_calling" }];
@@ -2569,7 +2687,8 @@ export function advancedPolicyPage({
 ${deviceNavigation(family, device, "advanced")}
 ${inForceSentence(policy, revision, ack)}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
-${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+${noticeSentence(notice)}
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">Return to the policy editor and try again</a>` : ""}</div>` : ""}
 <p class="lede">How the phone collects, and what it must collect. Limits live on their own
 page and are not changed here.</p>
 
@@ -2583,7 +2702,7 @@ page and are not changed here.</p>
     <legend>How often the phone reports</legend>
     <p class="meta">Finer is more detail and more data. Bounded so a setting cannot flood the
     phone or silently stop collection.</p>
-    <div class="stack">${captureFieldsHtml(body)}</div>
+    <div class="stack">${captureFieldsHtml(body, { draft, problems })}</div>
   </fieldset>
 
   <fieldset class="stack">
@@ -2598,7 +2717,7 @@ page and are not changed here.</p>
     <legend>Location</legend>
     <p class="meta">Approximate location is a broad area. Precise location is GPS-level detail.
     Both require the child's consent and the matching Android permission.</p>
-    ${locationFieldsHtml(body)}
+    ${locationFieldsHtml(body, { draft, problems })}
   </fieldset>
 
   ${deviceOwnerFieldsHtml(body, device, family)}
@@ -2606,7 +2725,7 @@ page and are not changed here.</p>
   <details>
     <summary class="meta">Edit the policy document directly</summary>
     <p class="meta">If this is filled in, it replaces everything above.</p>
-    <textarea name="raw_body" spellcheck="false" placeholder="Leave blank to use the fields above"></textarea>
+    <textarea name="raw_body" spellcheck="false" placeholder="Leave blank to use the fields above">${escapeHtml(draftValue(draft, "raw_body") ?? "")}</textarea>
     <p class="meta">Current document:</p>
     <pre class="meta pre">${escapeHtml(JSON.stringify(body, null, 2))}</pre>
   </details>
@@ -2618,8 +2737,8 @@ page and are not changed here.</p>
 </form>`;
 }
 
-/** @param {{family: any, commands: any[], devices: any[], email: string, csrf: string, asks?: any[], appLabels?: Map<string, string>, error?: string}} opts */
-export function requestsPage({ family, commands, devices, email, csrf, asks = [], appLabels = new Map(), error = "" }) {
+/** @param {{family: any, commands: any[], devices: any[], email: string, csrf: string, asks?: any[], appLabels?: Map<string, string>, error?: string, notice?: string}} opts */
+export function requestsPage({ family, commands, devices, email, csrf, asks = [], appLabels = new Map(), error = "", notice = "" }) {
   const name = new Map(devices.map((d) => [d.id, d.nickname]));
   const rows = commands.length
     ? `<table>
@@ -2649,6 +2768,7 @@ export function requestsPage({ family, commands, devices, email, csrf, asks = []
     <td>
       <form method="post" action="/f/${escapeHtml(family.id)}/time-requests/${escapeHtml(a.id)}" class="inline">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+        <input type="hidden" name="return_to" value="/f/${escapeHtml(family.id)}/requests">
         <input type="hidden" name="minutes" value="${escapeHtml(String(a.minutes_requested))}">
         <button type="submit" name="decision" value="approve">Give ${escapeHtml(String(a.minutes_requested))} min</button>
         <button type="submit" name="decision" value="deny" class="secondary">No</button>
@@ -2661,6 +2781,7 @@ export function requestsPage({ family, commands, devices, email, csrf, asks = []
 
   return `
 <h1>Requests</h1>
+${noticeSentence(notice)}
 ${error ? badNotice(error) : ""}
 ${askRows ? `<h2>Asks waiting for an answer</h2>${askRows}` : ""}
 <h2>Commands</h2>

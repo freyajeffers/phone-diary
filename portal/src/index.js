@@ -100,6 +100,7 @@ import {
   themeBackTarget,
 } from "./lib/portal-controls.js";
 import { signInFlash } from "./lib/sign-in-flash.js";
+import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "./lib/ux-helpers.js";
 import { loadPasskeys } from "./lib/passkeys.js";
 import { mailLooksBroken, recordMailFailure, recordMailSuccess } from "./lib/mailHealth.js";
 import { topApps } from "./lib/usage.js";
@@ -1644,12 +1645,14 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         family,
         email: session.email,
         csrf,
+        // `?notice=` is the flash a POST writes (`flashPath`); `?ok=` is what the older
+        // redirects still carry, kept so a bookmark or a stale tab lands on its sentence
+        // instead of a page that says nothing.
+        notice: c.req.query("notice") || (c.req.query("ok") === "command" ? FLASH_KEYS.commandSent : ""),
         flash:
-          c.req.query("ok") === "command"
-            ? "Command queued. The device applies it on its next check-in."
-            : c.req.query("ok") === "sync-requested"
-              ? "Sync requested. Waiting for the phone to check in; this page will update automatically."
-              : "",
+          c.req.query("ok") === "sync-requested"
+            ? "Sync requested. Waiting for the phone to check in; this page will update automatically."
+            : "",
       }),
     }),
   );
@@ -1855,25 +1858,14 @@ app.post("/f/:familyId/devices/:deviceId/capture", async (c) => {
   }
 
   if (result?.error) {
+    // Back to the phone's page with its own sentence. A capture toggle used to answer a
+    // refused RPC with a 400 page: the parent lost the page, the controls, and any way
+    // to tell which of the three toggles had failed.
     console.error("portal: capture settings RPC failed:", result.error.message);
-    return html(
-      c,
-      layout({
-        title: "Capture settings",
-        email: c.get("session").email,
-        familyId: family.id,
-        body: errorPage({
-          heading: "Could not save capture settings",
-          message: "The phone's capture settings could not be saved. Go back and try again.",
-          actionHref: back,
-          actionLabel: "Try again",
-        }),
-      }),
-      400,
-    );
+    return c.redirect(flashPath(back, { error: FLASH_KEYS.captureFailed }), 303);
   }
 
-  return c.redirect(back, 303);
+  return c.redirect(flashPath(back, { notice: FLASH_KEYS.captureSaved }), 303);
 });
 
 // ---------------------------------------------------------------------------
@@ -2182,7 +2174,7 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
     );
   }
 
-  return c.redirect(`/f/${family.id}/devices/${deviceId}?ok=command`, 303);
+  return c.redirect(flashPath(`/f/${family.id}/devices/${deviceId}`, { notice: FLASH_KEYS.commandSent }), 303);
 });
 
 // ---------------------------------------------------------------------------
@@ -2195,11 +2187,22 @@ app.post("/f/:familyId/time-requests/:requestId", async (c) => {
   const family = c.get("family");
   const requestId = c.req.param("requestId");
 
+  // The same ask is answered from two pages — the phone's own page and Requests — and a
+  // parent who answered it on one of them was sent to the family overview, which shows
+  // neither the request nor what happened to it. The form says where it came from; the
+  // path is checked against this origin and against the two pages that can carry the
+  // answer, and the confirmation rides back with it.
+  const target = timeRequestReturnTarget({
+    returnTo: String(formValue(c, "return_to") ?? ""),
+    referer: c.req.header("referer") ?? "",
+    familyId: family.id,
+    baseUrl: publicBaseUrl(c.req.raw),
+  });
+
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    // The same ask is answered from two pages — the phone's page and Requests — and
-    // Requests is the one that lists every ask, so it is the page that can say nothing
-    // was answered.
-    return c.redirect(formErrorPath(`/f/${family.id}/requests`), 303);
+    // Back to the page she answered from, with the expired-form sentence, rather than to
+    // Requests: the request is still listed there and she can answer it again.
+    return c.redirect(formErrorPath(target), 303);
   }
   const approve = String(formValue(c, "decision")) === "approve";
   const minutes = Number(formValue(c, "minutes"));
@@ -2220,8 +2223,8 @@ app.post("/f/:familyId/time-requests/:requestId", async (c) => {
         familyId: family.id,
         body: errorPage({
           heading: "Could not answer this request",
-          message: "The request could not be updated. Return to Requests and try again.",
-          actionHref: `/f/${family.id}/requests`,
+          message: "The request could not be updated. Return to the page you answered it on and try again.",
+          actionHref: target,
           actionLabel: "Try again",
         }),
       }),
@@ -2229,7 +2232,10 @@ app.post("/f/:familyId/time-requests/:requestId", async (c) => {
     );
   }
 
-  return c.redirect(`/f/${family.id}`, 303);
+  return c.redirect(
+    flashPath(target, { notice: approve ? FLASH_KEYS.timeRequestApproved : FLASH_KEYS.timeRequestDenied }),
+    303,
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -2308,7 +2314,11 @@ app.get("/f/:familyId/devices/:deviceId/policy/advanced", async (c) => {
       body: advancedPolicyPage({
         device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), ack,
         error: c.req.query("error") === "invalid" ? "The server rejected that managed-device policy. Check the package names, DNS hostname, account addresses, and required fields." : formErrorSentence(c.req.query("error")),
-        flash: c.req.query("ok") === "published" ? "Saved. The phone picks this up on its next check-in." : "",
+        flash: c.req.query("ok") === "published"
+          ? "Saved. The phone picks this up on its next check-in."
+          : c.req.query("ok") === "unchanged"
+            ? "Nothing changed, so no new revision was published."
+            : "",
       }),
     }),
   );
@@ -2332,30 +2342,6 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
     );
   }
 
-  const render = async (opts) => {
-    const [device, policy, revision, installedApps, usedPackages] = await Promise.all([
-      getDevice(client, deviceId),
-      getPolicy(client, deviceId),
-      latestRevision(client, deviceId),
-      deviceApps(client, deviceId),
-    usagePackages(client, c.req.param("deviceId")),
-  ]);
-    return html(
-      c,
-      layout({
-        title: "Policy",
-        email: session.email,
-        familyId: family.id,
-        body: policyPage({ device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), installedApps, usageOnlyApps: usedPackages, ...opts }),
-      }),
-      400,
-    );
-  };
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(`/f/${family.id}/devices/${deviceId}/policy`), 303);
-  }
-
   /**
    * Two ways in: the structured editor (the normal path) and the raw JSON box
    * (for anything the editor does not model). The raw box wins when filled,
@@ -2364,6 +2350,42 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
   const form = c.get("formBody");
   const rawBody = String(formValue(c, "raw_body") ?? "").trim();
 
+  // Which half of the policy this form edits, read before anything is validated or the
+  // token is checked: every refusal has to go back to the page the parent was using. A
+  // limits-only form re-rendered as the advanced editor (or the reverse) is a page she
+  // never opened, and a CSRF bounce to /policy drops an advanced edit on the floor.
+  // The raw box only exists on the advanced page, so a raw publish is an advanced edit.
+  const section = String(formValue(c, "section") ?? "").trim();
+  const advanced = section === "advanced" || rawBody.length > 0;
+  const pagePath = advanced
+    ? `/f/${family.id}/devices/${deviceId}/policy/advanced`
+    : `/f/${family.id}/devices/${deviceId}/policy`;
+
+  const render = async (opts) => {
+    const [device, policy, revision, installedApps, usedPackages, ack] = await Promise.all([
+      getDevice(client, deviceId),
+      getPolicy(client, deviceId),
+      latestRevision(client, deviceId),
+      deviceApps(client, deviceId),
+      usagePackages(client, c.req.param("deviceId")),
+      latestAcknowledgement(client, deviceId),
+    ]);
+    const shared = { device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), ack, ...opts };
+    const body = advanced
+      ? advancedPolicyPage(shared)
+      : policyPage({ ...shared, installedApps, usageOnlyApps: usedPackages });
+    return html(
+      c,
+      layout({ title: "Policy", email: session.email, familyId: family.id, body }),
+      400,
+    );
+  };
+
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    // The same page she posted from, with a fresh token and the expired-form sentence.
+    return c.redirect(formErrorPath(pagePath), 303);
+  }
+
   /** @type {any} */
   let parsed;
 
@@ -2371,7 +2393,9 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
     try {
       parsed = JSON.parse(rawBody);
     } catch (err) {
-      return render({ error: `That is not valid JSON: ${String(err).slice(0, 120)}` });
+      // The text she pasted goes back into the box: a JSON syntax error is fixed by
+      // editing the text, and retyping the document is not an editing strategy.
+      return render({ error: `That is not valid JSON: ${String(err).slice(0, 120)}`, draft: form });
     }
   } else {
     const current = (await latestRevision(client, deviceId))?.body ?? {};
@@ -2386,11 +2410,11 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       exceptions.push({ kind: "emergency_calling" });
     }
 
-    // Which half of the policy this form is editing. A page that edits limits must not
-    // blank the collection requirements, and the advanced page must not reset limits to
-    // an empty list — either would silently loosen a rule the parent never touched.
-    // No `section` means the old combined editor (harnesses and bookmarks still post it).
-    const section = String(formValue(c, "section") ?? "").trim();
+    // Which half of the policy this form is editing, from the `section` read above. A
+    // page that edits limits must not blank the collection requirements, and the advanced
+    // page must not reset limits to an empty list — either would silently loosen a rule
+    // the parent never touched. No `section` means the old combined editor (harnesses and
+    // bookmarks still post it).
     const editsApps = section !== "advanced";
     const editsCollection = section !== "limits";
 
@@ -2399,6 +2423,7 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
     const packages = (form?.getAll("app_package") ?? []).map((p) => String(p).trim());
     const minutes = form?.getAll("app_minutes") ?? [];
     const apps = editsApps && Array.isArray(current?.rules?.apps) ? [] : [...(Array.isArray(current?.rules?.apps) ? current.rules.apps : [])];
+    /** @type {import("./lib/policy-errors.js").PolicyFieldProblem[]} */
     const problems = [];
 
     // Ticked apps from the phone's own list. The package name is taken from the
@@ -2412,7 +2437,7 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
 
       const value = Number(form?.get(`minutes_${key}`));
       if (!Number.isFinite(value) || value < 0 || value > 1440) {
-        problems.push(`minutes for ${app.package} must be between 0 and 1440`);
+        problems.push({ field: `minutes_${key}`, message: `minutes for ${app.package} must be between 0 and 1440` });
         continue;
       }
       apps.push({ package: app.package, daily_budget_seconds: Math.round(value * 60) });
@@ -2422,12 +2447,12 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       if (!editsApps) return; // the advanced page has no per-app rows
       if (pkg.length === 0) return; // blank row means "not used"
       if (!/^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(pkg)) {
-        problems.push(`${pkg} is not a valid package name`);
+        problems.push({ field: "", message: `${pkg} is not a valid package name` });
         return;
       }
       const value = Number(minutes[index]);
       if (!Number.isFinite(value) || value < 0 || value > 1440) {
-        problems.push(`minutes for ${pkg} must be between 0 and 1440`);
+        problems.push({ field: "", message: `minutes for ${pkg} must be between 0 and 1440` });
         return;
       }
       // A manual row replaces the ticked value for the same package.
@@ -2457,12 +2482,12 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
     if (editsCollection) {
       const intervals = readCaptureIntervals(form);
       Object.assign(capture, intervals.values);
-      for (const problem of intervals.problems) problems.push(problem.message);
+      problems.push(...intervals.problems);
 
       // Location is entered in minutes because that is how a parent thinks about it,
       // and stored in seconds because that is what the device reads.
       const location = readLocationInterval(form);
-      if (location.problem) problems.push(location.problem.message);
+      if (location.problem) problems.push(location.problem);
       if (location.seconds !== null) capture.location_seconds = location.seconds;
 
       /** @type {unknown[]} */
@@ -2473,14 +2498,11 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       }
     }
 
-    // Answered before anything is signed or published, and after every field has been
-    // read. The old order checked the app rows, stopped on their problems, and only then
-    // read the capture fields — so an out-of-range interval never reached this check, was
-    // dropped from the policy, and the page said the policy had been saved.
-    if (problems.length > 0) {
-      return render({ error: policyProblemsSentence(problems) });
-    }
-
+    // The document this form describes, built *before* the refusal check: the page that
+    // shows a problem has to show the rest of the form as she filled it in. `problems`
+    // still wins — nothing is signed or published while one is outstanding — but the
+    // draft is what the page renders, and a refused interval is not in it, which is why
+    // the input itself reads from the posted body.
     parsed = {
       ...current,
       rules: {
@@ -2494,6 +2516,14 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       },
     };
     parsed = managedDevicePolicyFromEditorFields(parsed, form);
+
+    // Answered before anything is signed or published, and after every field has been
+    // read. The old order checked the app rows, stopped on their problems, and only then
+    // read the capture fields — so an out-of-range interval never reached this check, was
+    // dropped from the policy, and the page said the policy had been saved.
+    if (problems.length > 0) {
+      return render({ error: policyProblemsSentence(problems), draftBody: parsed, draft: form, problems });
+    }
   }
 
   const signResult = await requestPolicySignature({
@@ -2507,8 +2537,10 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
   if (!signResult.ok) {
     // One sentence per reason, from policy-errors.js: the same failure described two ways
     // in two places is how "nothing was published" starts reading like "try again and it
-    // might have worked".
-    return render({ error: policySignFailureMessage(signResult.reason), retryHref: c.req.path });
+    // might have worked". The page it returns to is the form she submitted, re-rendered
+    // with the body she posted: a link back to the same URL would reload the stored
+    // revision and lose every value she had typed.
+    return render({ error: policySignFailureMessage(signResult.reason), draftBody: parsed, draft: form });
   }
   const { signed } = signResult;
 
@@ -2517,7 +2549,7 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
   //    already has — which reads to a parent as "it did something" when nothing changed.
   const latest = await latestRevision(client, deviceId);
   if (latest?.body && stableStringify(latest.body) === stableStringify(parsed)) {
-    return c.redirect(`/f/${family.id}/devices/${deviceId}/policy?ok=unchanged`, 303);
+    return c.redirect(`${pagePath}?ok=unchanged`, 303);
   }
 
   // 3. Publish the signed revision. The RPC revalidates and refuses a stale
@@ -2540,10 +2572,12 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
         : error.code === "PT422"
           ? `The server rejected this policy: ${error.details ?? error.message}`
           : error.message;
-    return render({ error: friendly });
+    // The form comes back with her values: a rejected body is still the body she spent
+    // ten minutes writing, and the sentence says which part the server refused.
+    return render({ error: friendly, draftBody: parsed, draft: form });
   }
 
-  return c.redirect(`/f/${family.id}/devices/${deviceId}/policy?ok=published`, 303);
+  return c.redirect(`${pagePath}?ok=published`, 303);
 });
 
 // ---------------------------------------------------------------------------
@@ -2582,6 +2616,7 @@ app.get("/f/:familyId/requests", async (c) => {
       body: requestsPage({
         family, commands, devices, email: session.email, csrf, asks, appLabels,
         error: formErrorSentence(c.req.query("error")),
+        notice: c.req.query("notice") ?? "",
       }),
     }),
   );

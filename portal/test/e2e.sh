@@ -525,6 +525,13 @@ echo "== a child's request can be answered =="
 REQ=$("${PSQL[@]}" "insert into public.time_requests (family_id, device_id, package_name, minutes_requested, note) values ('$FAMILY','$DEVICE','com.android.chrome',15,'one more video') returning id;" | head -1 | tr -d '[:space:]')
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "Asks waiting for an answer" <<<"$BODY" && pass "the request appears on the device page" || bad "request not shown"
+# The same ask is answerable from two pages, so each form says which page it is on: the
+# answer has to come back there, with the sentence that says what happened.
+grep -q "name=\"return_to\" value=\"/f/$FAMILY/devices/$DEVICE\"" <<<"$BODY" \
+  && pass "the ask on the phone's page remembers that page" || bad "the device-page ask carries no return_to"
+REQS=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/requests")
+grep -q "name=\"return_to\" value=\"/f/$FAMILY/requests\"" <<<"$REQS" \
+  && pass "the ask on Requests remembers Requests" || bad "the Requests form carries no return_to"
 
 echo "== a phone can be removed from the family, and only deliberately =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
@@ -540,13 +547,34 @@ STATE=$("${PSQL[@]}" "select enrollment_state from public.devices where id='$DEV
 [ "$STATE" = "active" ] && pass "the phone is untouched after a refused removal" || bad "state became $STATE"
 grep -q "one more video" <<<"$BODY" && pass "the child's note is shown" || bad "note missing"
 
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+ANSWER=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
   --data-urlencode "csrf=$CSRF" --data-urlencode "decision=approve" --data-urlencode "minutes=20" \
+  --data-urlencode "return_to=/f/$FAMILY/requests" \
   "$BASE/f/$FAMILY/time-requests/$REQ")
-check "approving redirects" "$CODE" "303"
+check "approving redirects" "${ANSWER%% *}" "303"
+check "the answer returns to the page it was given on" "${ANSWER#* }" \
+  "$BASE/f/$FAMILY/requests?notice=time-request-approved"
 
 STATE=$("${PSQL[@]}" "select state from public.time_requests where id='$REQ';")
 check "the request is approved" "$STATE" "approved"
+
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/requests?notice=time-request-approved")
+grep -q "Time granted" <<<"$BODY" && pass "Requests confirms the grant" || bad "no confirmation on Requests"
+
+# Denying from the phone's page must come back to the phone's page, not to Requests: the
+# parent is looking at the phone, and the confirmation belongs where the control was.
+REQ2=$("${PSQL[@]}" "insert into public.time_requests (family_id, device_id, package_name, minutes_requested, note) values ('$FAMILY','$DEVICE','com.android.chrome',15,'again') returning id;" | head -1 | tr -d '[:space:]')
+DENIED=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "decision=deny" --data-urlencode "minutes=15" \
+  --data-urlencode "return_to=/f/$FAMILY/devices/$DEVICE" \
+  "$BASE/f/$FAMILY/time-requests/$REQ2")
+check "denying redirects" "${DENIED%% *}" "303"
+check "and returns to the phone's own page" "${DENIED#* }" \
+  "$BASE/f/$FAMILY/devices/$DEVICE?notice=time-request-denied"
+STATE=$("${PSQL[@]}" "select state from public.time_requests where id='$REQ2';")
+check "the denied request is denied" "$STATE" "denied"
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE?notice=time-request-denied")
+grep -q "No time added" <<<"$BODY" && pass "the phone's page says no time was added" || bad "no denial sentence"
 
 GRANTED=$("${PSQL[@]}" "select payload->>'minutes' from public.commands where device_id='$DEVICE' and kind='bonus_time' order by issued_at desc limit 1;")
 check "approval issued a bonus the device can act on" "$GRANTED" "20"
@@ -554,6 +582,33 @@ check "approval issued a bonus the device can act on" "$GRANTED" "20"
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "Asks waiting for an answer" <<<"$BODY" && bad "answered request still listed" || pass "the answered request leaves the queue"
 "${PSQL[@]}" "delete from public.time_requests where device_id='$DEVICE';" >/dev/null
+
+echo "== capture settings say whether they saved =="
+# A capture toggle is its own POST with its own sentence: the old route answered a
+# refused RPC with a 400 page, which lost the controls the parent was using.
+CAP=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "action=retention" --data-urlencode "days=14" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/capture")
+check "saving retention redirects" "${CAP%% *}" "303"
+check "and names the confirmation" "${CAP#* }" "$BASE/f/$FAMILY/devices/$DEVICE?notice=capture-saved"
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE?notice=capture-saved")
+grep -q "Capture settings saved" <<<"$BODY" && pass "the phone's page confirms the setting" || bad "no capture confirmation"
+DAYS=$("${PSQL[@]}" "select default_days from public.retention_settings where device_id='$DEVICE';" | tr -d ' ')
+check "the retention window was stored" "$DAYS" "14"
+
+# 365 days is outside the RPC's own 1..90 range, so this is the refusal path a real
+# parent hits by typing: it must not be a dead end, and it must not have saved anything.
+BAD_CAP=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "action=retention" --data-urlencode "days=365" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/capture")
+check "a refused retention still redirects" "${BAD_CAP%% *}" "303"
+check "with the failure flash" "${BAD_CAP#* }" "$BASE/f/$FAMILY/devices/$DEVICE?error=capture-failed"
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE?error=capture-failed")
+grep -q "That capture setting was not saved" <<<"$BODY" && pass "the refusal is explained in place" || bad "no capture failure sentence"
+DAYS=$("${PSQL[@]}" "select default_days from public.retention_settings where device_id='$DEVICE';" | tr -d ' ')
+check "the refused change stored nothing" "$DAYS" "14"
+# Leave the seeded window behind for whatever runs next.
+"${PSQL[@]}" "update public.retention_settings set default_days = 7 where device_id='$DEVICE';" >/dev/null
 
 echo "== the diary groups a conversation =="
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='NOTIFICATION_POSTED';" >/dev/null
@@ -757,6 +812,29 @@ if [ -n "$PKG" ]; then
 else
   pass "no reported apps to limit (inventory empty) - skipped the clobber check"
 fi
+
+echo "== a refused interval comes back as the page it was posted from =="
+# The old route dropped the out-of-range interval, published the rest, and said the
+# policy was saved. A refusal now re-renders the advanced editor with the number she
+# typed and a sentence beside the field — and publishes nothing.
+REV_BEFORE_REFUSAL=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+REFUSED=$(curl -s -w '\n%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=editor" --data-urlencode "section=advanced" \
+  --data-urlencode "capture_screen_text=4" --data-urlencode "capture_sync=20" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+REFUSED_CODE=$(tail -1 <<<"$REFUSED")
+REFUSED_BODY=$(sed '$d' <<<"$REFUSED")
+check "an out-of-range interval is refused" "$REFUSED_CODE" "400"
+grep -q "Screen text interval must be between 5 and 600 seconds" <<<"$REFUSED_BODY" \
+  && pass "the sentence names the field and its range" || bad "no field sentence"
+grep -q 'name="capture_screen_text"[^>]*value="4"' <<<"$REFUSED_BODY" \
+  && pass "the number she typed is still in the box" || bad "the refused value was replaced"
+grep -q "How often the phone reports" <<<"$REFUSED_BODY" \
+  && pass "the page is the advanced editor she posted from" || bad "the refusal rendered another page"
+grep -q "Publish these limits" <<<"$REFUSED_BODY" \
+  && bad "the refusal rendered the limits page" || pass "and not the limits page"
+REV_AFTER_REFUSAL=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+check "nothing was published" "$REV_AFTER_REFUSAL" "$REV_BEFORE_REFUSAL"
 
 echo "== nothing depends on inline styles, which the CSP drops =="
 # style-src 'self' means any style="…" is silently discarded: the page renders, just
