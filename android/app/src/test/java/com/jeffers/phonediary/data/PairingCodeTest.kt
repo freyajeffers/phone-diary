@@ -80,6 +80,17 @@ class PairingCodeTest {
     }
 
     @Test
+    fun `a whole paragraph is too long, not wrong at some character`() {
+        // The glyph scan runs only over something the length of a code, so the position in
+        // the sentence is always a position a code has. A pasted sentence that happens to
+        // contain an O is a line that is too long; naming its ninth character would be a
+        // true sentence about the wrong problem.
+        val diagnosis = PairingCode.diagnose("send the O code to my phone please")
+
+        assertEquals("That is longer than a pairing code — 8 characters, like ABCD-EFGH.", diagnosis.sentence)
+    }
+
+    @Test
     fun `a digit one names the character and the letter it probably was`() {
         // The alphabet has no 1, and the letter in that position is nearly always L.
         // Naming the position is the difference between a sentence a parent can act on

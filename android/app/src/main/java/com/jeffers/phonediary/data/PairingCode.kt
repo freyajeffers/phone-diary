@@ -79,14 +79,18 @@ object PairingCode {
         if (code.isEmpty()) {
             return PairingDiagnosis(sentence = "That isn't a pairing code — $SHAPE.")
         }
+        // Length before the glyph scan, so the position in the sentence is always one of
+        // the eight positions a code has. A pasted paragraph that happens to contain an O
+        // is too long, not "wrong at the twenty-first character".
+        if (code.length > LENGTH) {
+            return PairingDiagnosis(sentence = "That is longer than a pairing code — $SHAPE.")
+        }
         val wrong = code.indexOfFirst { it !in ALPHABET }
         if (wrong >= 0) return PairingDiagnosis(sentence = misread(code[wrong], wrong))
         val fromLink = insideLink != null
         return when {
             code.length < LENGTH ->
                 PairingDiagnosis(sentence = "That code is not complete yet — $SHAPE.")
-            code.length > LENGTH ->
-                PairingDiagnosis(sentence = "That is longer than a pairing code — $SHAPE.")
             else ->
                 PairingDiagnosis(
                     code = code,
