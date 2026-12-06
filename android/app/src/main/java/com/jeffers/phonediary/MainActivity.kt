@@ -1015,15 +1015,16 @@ fun PairedScreen(
                         onSuccess = { rows ->
                             pendingRows = rows
                             exportState = ""
-                            // Minutes in the name: two saves on one day otherwise collide
-                            // and the second arrives as "… (1).csv".
-                            val stamp =
-                                java.time.LocalDateTime
-                                    .now()
-                                    .toString()
-                                    .take(16)
-                                    .replace(":", "")
-                            saveCopy.launch("phone-diary-$stamp.csv")
+                            // The name the portal would give the same file, so a copy kept on
+                            // the phone and one downloaded from the portal sort together;
+                            // seconds rather than minutes keep two saves out of the same name.
+                            saveCopy.launch(
+                                DeviceExport.fileName(
+                                    enrollment.deviceName,
+                                    "csv",
+                                    java.time.Instant.now(),
+                                ),
+                            )
                         },
                         onFailure = { exportState = ErrorText.forExport(it) },
                     )

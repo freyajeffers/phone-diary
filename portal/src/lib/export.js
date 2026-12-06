@@ -67,11 +67,25 @@ export function sanitizeCell(value) {
   return text;
 }
 
-function csvCell(value) {
+/**
+ * One finished cell: neutralised, then RFC 4180 quoted. Exported because the phone
+ * writes the same two steps in `DeviceExport.cell`, and one set of vectors has to be
+ * able to name both.
+ */
+export function csvCell(value) {
   const text = sanitizeCell(value);
   if (/[",\n\r]/.test(text)) return `"${text.replaceAll('"', '""')}"`;
   return text;
 }
+
+/**
+ * Three bytes at the head of the file that say "this is UTF-8".
+ *
+ * Without it Excel reads a CSV in the machine's legacy encoding, so a phone called
+ * "Zoë" arrives as "ZoÃ«" — the export is the one place a parent opens the diary in
+ * a spreadsheet, and mojibake is a report that the file is corrupted.
+ */
+export const CSV_BOM = "\uFEFF";
 
 /** @param {any[]} rows */
 export function toCsv(rows) {
@@ -81,6 +95,19 @@ export function toCsv(rows) {
     lines.push(COLUMNS.map((c) => csvCell(flat[c])).join(","));
   }
   return `${lines.join("\r\n")}\r\n`;
+}
+
+/**
+ * The CSV as the parent downloads it: the body plus the mark Excel needs.
+ *
+ * The mark travels with the body rather than being added by the response, because the
+ * manifest hashes what is served. A hash that covered the text but not the first three
+ * bytes would disagree with `sha256sum` on the very file the parent saved.
+ *
+ * @param {any[]} rows
+ */
+export function toCsvFile(rows) {
+  return `${CSV_BOM}${toCsv(rows)}`;
 }
 
 /** @param {any[]} rows */
@@ -105,9 +132,51 @@ export function buildManifest({ device, rows, format, body, from = null, to = nu
   };
 }
 
-/** A filename that cannot smuggle a path or a shell metacharacter. */
-export function exportFileName(device, format) {
-  const safe = String(device.nickname ?? "device").replace(/[^A-Za-z0-9_-]+/g, "-").slice(0, 40);
-  const stamp = new Date().toISOString().slice(0, 19).replaceAll(":", "");
-  return `phone-diary-${safe}-${stamp}.${format}`;
+/** Long enough to read at a glance, short enough that a filesystem will not truncate it. */
+const MAX_SLUG = 40;
+
+/**
+ * A nickname reduced to something that can sit in a header and in a filename.
+ *
+ * Accents are folded rather than deleted ("Zoë" is "Zoe", not "Zo"), every run of
+ * anything else — a slash, a quote, a control character, a script this file cannot
+ * spell — becomes one dash, and the dashes at either end are removed so a name cannot
+ * begin with "-" and be read as an option. A nickname of "../../etc/passwd" therefore
+ * names the file "etc-passwd", and one that is nothing but punctuation falls back to
+ * "device" instead of producing "phone-diary--.csv".
+ *
+ * ASCII is a requirement, not tidiness: Content-Disposition has no encoding for a
+ * quoted filename, so a non-ASCII byte in the header is the bug RFC 5987 exists for.
+ * `DeviceExport.fileName` on the phone applies the same rules, and the shared vectors
+ * in `android/app/src/test/resources/export-parity-vectors.json` keep them together.
+ *
+ * @param {unknown} value
+ */
+function slug(value) {
+  const folded = String(value ?? "")
+    .normalize("NFD")
+    .replace(/\p{M}+/gu, "");
+  const dashed = folded
+    .replace(/[^A-Za-z0-9_-]+/gu, "-")
+    .replace(/^-+|-+$/gu, "")
+    .slice(0, MAX_SLUG)
+    .replace(/-+$/u, "");
+  return dashed || "device";
+}
+
+/** UTC to the second: 2026-12-06T09:22:11Z becomes 2026-12-06T092211. */
+function stamp(at) {
+  return at.toISOString().slice(0, 19).replaceAll(":", "");
+}
+
+/**
+ * A filename that cannot smuggle a path or a shell metacharacter.
+ *
+ * @param {{nickname?: string|null}} device
+ * @param {string} format
+ * @param {Date} [at] — the moment in the name; a test passes one instead of now.
+ */
+export function exportFileName(device, format, at = new Date()) {
+  const extension = String(format).toLowerCase().replace(/[^a-z0-9]+/gu, "") || "txt";
+  return `phone-diary-${slug(device?.nickname)}-${stamp(at)}.${extension}`;
 }

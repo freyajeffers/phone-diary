@@ -70,7 +70,7 @@ import {
   userFromAccessToken,
   verifyTokenHash,
 } from "./auth.js";
-import { buildManifest, exportFileName, toCsv, toJson } from "./lib/export.js";
+import { buildManifest, exportFileName, toCsvFile, toJson } from "./lib/export.js";
 import { DEMO } from "./views.js";
 import { embed, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
 import {
@@ -1922,7 +1922,9 @@ app.get("/f/:familyId/devices/:deviceId/export", async (c) => {
 
   const format = c.req.query("format") === "csv" ? "csv" : "json";
   const rows = await allEvents(client, device.id);
-  const body = format === "csv" ? toCsv(rows) : toJson(rows);
+  // toCsvFile carries the UTF-8 byte-order mark: the mark is part of the file, so it is
+  // part of the hash the manifest publishes.
+  const body = format === "csv" ? toCsvFile(rows) : toJson(rows);
   const manifest = buildManifest({ device, rows, format, body });
 
   // A manifest-only request is how a parent checks a file they already have.
