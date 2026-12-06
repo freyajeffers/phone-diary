@@ -303,7 +303,7 @@ const COLLECTION_CATEGORIES = Object.freeze([
   ["location", POLICY_COLLECTION_FORM_TOKENS.location, "Approximate location",
     "roughly where the phone is"],
   ["screen_text", POLICY_COLLECTION_FORM_TOKENS.screen_text, "Screen text (needs the child's consent)",
-    "the words on the screen she is looking at"],
+    "the words on the screen"],
   ["location_precise", POLICY_COLLECTION_FORM_TOKENS.location_precise, "Precise location (GPS-level; needs the child's consent)",
     "exactly where the phone is"],
 ]);
@@ -1825,8 +1825,8 @@ function noticeSentence(notice) {
     // Ending one browser is a POST that redirects back to the list it acted on, so the
     // row it removed is gone by the time the page renders and the page has to say so.
     "session-ended": { text: "That browser is signed out. It stops on its next click." },
-    "time-request-approved": { text: "Time granted. Her phone adds the minutes on its next check-in." },
-    "time-request-denied": { text: "No time added. Her phone keeps today's limit for that app." },
+    "time-request-approved": { text: "Time granted. The phone adds the minutes on its next check-in." },
+    "time-request-denied": { text: "No time added. The phone keeps today's limit for that app." },
     "capture-saved": { text: "Capture settings saved. The phone applies them on its next check-in." },
   };
   // `Object.hasOwn`, not a plain lookup: the key arrives in a URL, and `?notice=constructor`
@@ -2301,7 +2301,7 @@ ${deviceNavigation(family, device, "status")}
 <div class="notice ok" role="status">
   <p><strong>This phone is managed by Phone Diary.</strong></p>
   <p class="meta">If the accessibility service is switched off, the app turns it back on and
-  records that it did — the child sees the entry in her own list.</p>
+  records that it did — the child sees the entry in their own list.</p>
 </div>
 <p>To stop managing this phone, use the remote offboarding action below. It preserves the diary,
 restores only settings Phone Diary recorded, and waits for the phone to check in before removing
@@ -3793,14 +3793,14 @@ function inForceSentence(policy, revision, ack) {
   if (ack && Number(ack.revision) >= current && ack.result === "applied") {
     // The human sentence leads; the revision stays in the line because a parent may be
     // asked "which one?" by support, and because the device page's own test reads it.
-    return `<p class="meta" role="status">${statusBadge({ tone: "ok", label: "in force" })} Her phone confirmed these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}. (Revision ${current}.)</p>`;
+    return `<p class="meta" role="status">${statusBadge({ tone: "ok", label: "in force" })} The phone confirmed these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}. (Revision ${current}.)</p>`;
   }
   if (ack && Number(ack.revision) >= current && ack.result === "rejected") {
     const why = rejectionSentence(ack.reason_code);
-    return `<p class="meta" role="status">${statusBadge({ tone: "bad", label: "rejected" })} Her phone refused these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}: ${escapeHtml(why)}. They are not in force.</p>`;
+    return `<p class="meta" role="status">${statusBadge({ tone: "bad", label: "rejected" })} The phone refused these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}: ${escapeHtml(why)}. They are not in force.</p>`;
   }
   const sent = revision?.published_at ? ` (published ${escapeHtml(relativeTime(revision.published_at))})` : "";
-  return `<p class="meta" role="status">${statusBadge({ tone: "warn", label: "not on the phone yet" })} Published here first as revision ${current}${sent}. Her phone confirms it when it next connects — usually within 15 minutes.</p>`;
+  return `<p class="meta" role="status">${statusBadge({ tone: "warn", label: "not on the phone yet" })} Published here first as revision ${current}${sent}. The phone confirms it when it next connects — usually within 15 minutes.</p>`;
 }
 
 /**
@@ -3942,8 +3942,8 @@ function collectionBoxesHtml(body) {
   return `<div class="collection-editor">
       <div class="stack">${switches}</div>
       <aside class="mirror" aria-labelledby="mirror-heading">
-        <h3 id="mirror-heading">On her phone</h3>
-        <ul>${mirrorLines}<li class="mirror-none">Nothing yet. Her phone collects only what she has consented to on the phone itself.</li></ul>
+        <h3 id="mirror-heading">On the phone</h3>
+        <ul>${mirrorLines}<li class="mirror-none">Nothing yet. The phone collects only what has been consented to on the phone itself.</li></ul>
       </aside>
     </div>`;
 }
@@ -4167,7 +4167,7 @@ ${appSearch}
   </div>
 </form>
 
-<p class="meta">Saving here first; her phone gets these limits the next time it connects.
+<p class="meta">Saving here first; the phone gets these limits the next time it connects.
 Emergency calls are always allowed, whatever you set.</p>`;
 }
 

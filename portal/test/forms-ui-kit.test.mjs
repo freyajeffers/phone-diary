@@ -257,8 +257,9 @@ test("the mirror is the phone's side of the same seven facts, not a second copy"
   }
   assert.equal(count(mirror, /data-mirror="/g), 7, "every category has a line in the mirror");
   // The card is a labelled region, so a screen reader says what it is before reading it.
+  // "The phone", not "her phone": the portal is sold to any household.
   assert.match(html, /<aside class="mirror" aria-labelledby="mirror-heading">/);
-  assert.match(html, /<h3 id="mirror-heading">On her phone<\/h3>/);
+  assert.match(html, /<h3 id="mirror-heading">On the phone<\/h3>/);
 });
 
 // ---------------------------------------------------------------------------

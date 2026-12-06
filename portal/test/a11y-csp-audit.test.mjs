@@ -9,7 +9,7 @@ import * as views from "../src/views.js";
 // Every page this product shows a parent is rendered here, from `views.js`, with fixtures
 // that exercise its populated branches — the pairing square, a rejected revision, a child's
 // waiting ask, a home with a fix, an empty family, a refused publish — and the result is
-// audited against five rules that a screenshot cannot check and nobody remembers to check
+// audited against six rules that a screenshot cannot check and nobody remembers to check
 // by hand:
 //
 //   1. no inline `style=` and no `on…=` handler, because the CSP is `default-src 'self'`
@@ -21,7 +21,9 @@ import * as views from "../src/views.js";
 //   4. every `<form method="post">` carries a `csrf` input, because a mutation without the
 //      double-submit token is a request the server must refuse;
 //   5. every inline `<svg>` is either decorative (`aria-hidden="true"`) or an image with a
-//      name (`role="img"` and a `<title>`).
+//      name (`role="img"` and a `<title>`);
+//   6. the copy talks about "your child", never about "she" — a portal sold to any
+//      household that addresses a daughter is a portal writing over half its readers.
 //
 // It is deliberately offline: the renderers are pure functions over plain data, so this
 // runs in the same `node --test test/*.test.mjs` sweep as the rest of the portal units and
@@ -883,6 +885,34 @@ function excerpt(html, index) {
   return JSON.stringify(html.slice(start, Math.min(html.length, index + 90)).replace(/\s+/g, " "));
 }
 
+/**
+ * Rule 6: the copy addresses the reader's child, not a daughter.
+ *
+ * The portal was written about one imaginary child and it leaked into the sentences: a
+ * phone confirmed "her" limits, a mirror said what was collected "on her phone", a mirror
+ * line said the child had consented "herself". A parent of a son reads every one of those
+ * as a page written for someone else — and the audience this product is for is any
+ * household, not the one the first draft pictured. The rule is the pronoun list, scanned
+ * over the whole render (visible text *and* the names in `aria-label`/`title`, because a
+ * screen reader hears those too), with `<style>`, `<script>` and HTML comments removed:
+ * the stylesheet's comments talk about a hypothetical parent, and that is not copy.
+ *
+ * @param {string} html
+ * @returns {string[]}
+ */
+function genderedCopy(html) {
+  const text = html
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ");
+  /** @type {string[]} */
+  const found = [];
+  for (const match of text.matchAll(/\b(she|her|hers|herself)\b/gi)) {
+    found.push(`${match[0]} in ${excerpt(text, match.index ?? 0)}`);
+  }
+  return found;
+}
+
 /** @param {(html: string) => string[]} rule */
 function auditPages(rule) {
   /** @type {string[]} */
@@ -931,6 +961,10 @@ test("every inline SVG is hidden or a named image", () => {
   const drawings = RENDERS.reduce((total, render) => total + countOf(render.html, "svg"), 0);
   assert.ok(drawings >= 4, `expected the audit to render the inline drawings, found ${drawings}`);
   assert.deepEqual(failures, []);
+});
+
+test("the copy talks about your child, never about her", () => {
+  assert.deepEqual(auditPages(genderedCopy), [], "a portal for any household cannot address a daughter");
 });
 
 // ---------------------------------------------------------------------------
@@ -1010,4 +1044,17 @@ test("negative control: the SVG rule bites", () => {
   assert.equal(unnamedSvgs(broken.svgNoTitle).length, 1);
   assert.deepEqual(unnamedSvgs('<svg aria-hidden="true"><rect/></svg>'), []);
   assert.deepEqual(unnamedSvgs('<svg role="img"><title>Screen time</title><rect/></svg>'), []);
+});
+
+test("negative control: the gendered-copy rule bites", () => {
+  assert.equal(genderedCopy("<main><h1>t</h1><p>Her phone confirmed it.</p></main>").length, 1);
+  // A name a screen reader reads out of an attribute is copy too.
+  assert.equal(genderedCopy('<main><h1>t</h1><p aria-label="her limits">x</p></main>').length, 1);
+  assert.equal(genderedCopy("<main><h1>t</h1><p>The child consented herself.</p></main>").length, 1);
+  // A stylesheet's comments are not copy, and a word that merely contains the letters is
+  // not a pronoun: rule 6 has to be quiet on the stylesheet and on "there"/"other".
+  assert.deepEqual(
+    genderedCopy("<style>/* she answered the ask */</style><main><h1>t</h1><p>Other phones are there.</p></main>"),
+    [],
+  );
 });
