@@ -1,6 +1,9 @@
 package com.jeffers.phonediary.data
 
+import android.content.Intent
+import com.jeffers.phonediary.apps.AppBroadcast
 import com.jeffers.phonediary.apps.AppInventory
+import com.jeffers.phonediary.apps.AppLabels
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -262,5 +265,88 @@ class CapabilitiesUsageAndBackupUxTest {
         assertNotEquals(base, AppInventory.fingerprint(listOf(entry(packageName = "com.example.other"))))
         assertNotEquals(base, AppInventory.fingerprint(listOf(entry(versionName = "2.0"))))
         assertNotEquals(base, AppInventory.fingerprint(listOf(entry(isSystem = true))))
+    }
+
+    // ------------------------------------------------------- package broadcasts (T59)
+
+    private fun kinds(vararg broadcasts: Pair<String, Boolean>): List<AppBroadcast.Kind> =
+        broadcasts.mapNotNull { (action, replacing) -> AppBroadcast.kindOf(action, replacing) }
+
+    @Test
+    fun `an update is one event, not three`() {
+        // The system sends an update as removal + addition + replacement, all flagged
+        // as replacing. Recording the halves produced two APP_UPDATED rows and one
+        // APP_UNINSTALLED for an app that never left the phone.
+        val replaced =
+            kinds(
+                Intent.ACTION_PACKAGE_REMOVED to true,
+                Intent.ACTION_PACKAGE_ADDED to true,
+                Intent.ACTION_PACKAGE_REPLACED to true,
+            )
+
+        assertEquals(listOf(AppBroadcast.Kind.UPDATED), replaced)
+        assertEquals("APP_UPDATED", replaced.single().eventType)
+    }
+
+    @Test
+    fun `a fresh install is an install`() {
+        assertEquals(listOf(AppBroadcast.Kind.INSTALLED), kinds(Intent.ACTION_PACKAGE_ADDED to false))
+        assertEquals("APP_INSTALLED", AppBroadcast.Kind.INSTALLED.eventType)
+    }
+
+    @Test
+    fun `a real uninstall is an uninstall`() {
+        assertEquals(listOf(AppBroadcast.Kind.UNINSTALLED), kinds(Intent.ACTION_PACKAGE_REMOVED to false))
+        assertEquals("APP_UNINSTALLED", AppBroadcast.Kind.UNINSTALLED.eventType)
+    }
+
+    @Test
+    fun `a replacement broadcast is an update whether or not the flag is set`() {
+        assertEquals(listOf(AppBroadcast.Kind.UPDATED), kinds(Intent.ACTION_PACKAGE_REPLACED to false))
+        assertEquals(listOf(AppBroadcast.Kind.UPDATED), kinds(Intent.ACTION_PACKAGE_REPLACED to true))
+    }
+
+    @Test
+    fun `a broadcast about something else is not an app event`() {
+        assertEquals(emptyList<AppBroadcast.Kind>(), kinds("android.intent.action.SCREEN_ON" to false))
+        assertEquals(emptyList<AppBroadcast.Kind>(), kinds("" to false))
+    }
+
+    // ------------------------------------------------------------ app labels (T59)
+
+    @Test
+    fun `an uninstall keeps the name the app had`() {
+        // After the removal the package manager has nothing to answer with, so the
+        // label has to come from the inventory that was uploaded earlier.
+        assertEquals(
+            "Photos",
+            AppLabels.resolve("com.google.android.apps.photos", null, "Photos"),
+        )
+    }
+
+    @Test
+    fun `an installed app is named by the package manager, not by memory`() {
+        assertEquals("Photos (beta)", AppLabels.resolve("com.example.app", "Photos (beta)", "Photos"))
+    }
+
+    @Test
+    fun `a package never inventoried is at least named truthfully`() {
+        assertEquals("com.example.app", AppLabels.resolve("com.example.app", null, null))
+    }
+
+    @Test
+    fun `a blank label is not a name`() {
+        assertEquals("com.example.app", AppLabels.resolve("com.example.app", "  ", ""))
+    }
+
+    @Test
+    fun `remembered labels cannot collide with the inventory's own bookkeeping`() {
+        val remembered = AppLabels.remembered(listOf(entry("com.example.app", "Example")))
+
+        assertEquals(setOf("label:com.example.app"), remembered.keys)
+        assertFalse(
+            "the cache shares a preferences file with the upload bookkeeping",
+            remembered.keys.any { it == "fingerprint" || it == "sent_at" },
+        )
     }
 }
