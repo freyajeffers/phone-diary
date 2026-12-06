@@ -9,6 +9,7 @@ import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.security.DeviceKeyVault
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -50,6 +51,18 @@ class BackupService(
         val prefEntries: Int,
         val extras: Int,
     )
+
+    /**
+     * The key the server released does not open this file, or what it opens is not a
+     * payload this build can read.
+     *
+     * Deliberately distinct from [BackupCrypto.NotBackup]: by the time this can be
+     * thrown the one-time code has been spent, so the message must not suggest that
+     * retrying with the same code is possible.
+     */
+    class Unreadable(
+        cause: Throwable,
+    ) : Exception("The key the server holds for this phone does not open that file.", cause)
 
     /**
      * Writes the backup, registers it with the server, then **clears this phone**.
@@ -141,24 +154,71 @@ class BackupService(
         return input.use { importFrom(it, authorization, clearExisting) }
     }
 
+    /**
+     * Reads the file, proves it is a payload this build can apply, and only then
+     * writes anything.
+     *
+     * Blocking: file, crypto and `SharedPreferences.commit` work, so it belongs on a
+     * background dispatcher ([com.jeffers.phonediary.backup.restoreBackup] is the
+     * restore entry point that guarantees that).
+     */
     fun importFrom(
         input: InputStream,
         authorization: RestoreGate.Authorization,
         clearExisting: Boolean = true,
-    ): Result {
+    ): Result = apply(verify(input.readBytes(), authorization), clearExisting)
+
+    /**
+     * A payload that has been opened and checked, but not yet written anywhere.
+     *
+     * Constructible only here, so `apply` cannot receive a payload nobody decrypted.
+     */
+    class Verified internal constructor(
+        val prefFiles: Int,
+        val prefEntries: Int,
+        val extras: Int,
+        internal val payload: BackupPayload,
+    )
+
+    /**
+     * The first half of a restore: everything that can fail before this phone's state
+     * is touched.
+     *
+     * Nothing is cleared, nothing is written. A file that does not decrypt with the key
+     * the server released, was written by a newer schema, belongs to another package,
+     * or names another device is refused here — which is what makes the order in
+     * [RestoreFlow] worth having: the code is already spent by this point, but the
+     * diary on this phone is not.
+     */
+    fun verify(
+        bytes: ByteArray,
+        authorization: RestoreGate.Authorization,
+    ): Verified {
         // Restore is an onboarding step. A phone that is already paired has live state
         // — a queue, a ledger, a running guard — and overwriting it mid-life is how a
         // device ends up half one thing and half another.
         require(DeviceStore(context).load() == null) {
             "This phone is already set up. Restore is only available before pairing."
         }
-
-        val sealed = input.readBytes()
+        require(bytes.size <= RestoreFlow.MAX_BACKUP_BYTES) {
+            "that backup is larger than a phone backup can be (${bytes.size} bytes)"
+        }
 
         // Provenance is already settled: the server refused a file this device did not
         // write, and the key only opens a file sealed for this device.
-        val plain = BackupCrypto.openWithKey(sealed, authorization.backupKey)
-        val payload = json.decodeFromString(BackupPayload.serializer(), plain.decodeToString())
+        val plain =
+            try {
+                BackupCrypto.openWithKey(bytes, authorization.backupKey)
+            } catch (e: BackupCrypto.WrongPassphrase) {
+                throw Unreadable(e)
+            }
+
+        val payload =
+            try {
+                json.decodeFromString(BackupPayload.serializer(), plain.decodeToString())
+            } catch (e: SerializationException) {
+                throw Unreadable(e)
+            }
 
         require(payload.schema <= BackupPayload.SCHEMA) {
             "this backup was written by a newer version (schema ${payload.schema})"
@@ -172,6 +232,24 @@ class BackupService(
         require(backupDeviceId == authorization.deviceId) {
             "that backup belongs to a different phone; the code was issued for this one"
         }
+
+        return Verified(
+            prefFiles = payload.prefs.size,
+            prefEntries = payload.prefs.values.sumOf { it.size },
+            extras = payload.extras.size,
+            payload = payload,
+        )
+    }
+
+    /**
+     * The second half: the only step that destroys local state, and it runs after
+     * [verify] has already agreed the file is this device's.
+     */
+    fun apply(
+        verified: Verified,
+        clearExisting: Boolean = true,
+    ): Result {
+        val payload = verified.payload
 
         // Clear first, then write what the backup holds — unless the caller explicitly
         // asked to keep this phone's data, which the UI offers but does not default to.
@@ -209,7 +287,7 @@ class BackupService(
         val deviceRestored = payload.device?.let { restoreDevice(it) } ?: false
 
         Log.i(TAG, "imported prefs=$entries extras=$extras device=$deviceRestored cleared=$cleared")
-        return Result(deviceRestored, payload.prefs.size, entries, extras)
+        return Result(deviceRestored, verified.prefFiles, entries, verified.extras)
     }
 
     /**

@@ -12,6 +12,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A restore can no longer burn a parent's one-time code for free.** The code is spent the moment the server releases this phone's backup key, so everything the file itself declares — that it is a Phone Diary backup, which format it uses, which mode it is sealed in, how large it is — is now checked before the code is named to the server. A text file, a backup from a newer format, a passphrase-locked backup or a truncated download is refused with a sentence that says nothing was used.
+- **A restore reads the backup once.** The digest the server checks and the bytes that are decrypted are now the same read, so a document provider that swaps the file between two reads cannot have a registered hash compared against different content.
+- **A backup that fails verification leaves the phone exactly as it was, and says so.** Decryption, schema, package-name and device-identity checks all run before a single preference is cleared; when one fails, the message states plainly that nothing on the phone changed and that the restore code has been used, instead of inviting a retry with a spent code.
+- **Every teardown now runs on the IO dispatcher, not on whatever thread happened to call it.** Clearing every preference file, deleting the databases and files directories, and dropping the pairing are blocking file work: a reset's teardown was running on a worker's compute dispatcher, and export/restore relied on their caller having chosen a background dispatcher at all. Export, restore and the `reset_device` command now each dispatch their own teardown to `Dispatchers.IO`.
+- **The restore code field is masked, and the keyboard cannot rewrite it.** A restore code is a one-time credential a parent reads aloud, so it is typed as a password: masked on screen, with suggestions and autocorrect off — the two things that would otherwise replace characters behind the mask — and cleared from the field after a successful restore so a second tap cannot read as a bug.
+
 ## [0.6.3] — 2026-12-06
 
 ### Added

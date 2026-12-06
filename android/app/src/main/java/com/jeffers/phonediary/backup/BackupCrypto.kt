@@ -35,6 +35,58 @@ object BackupCrypto {
     private const val VERSION: Byte = 1
     private const val MODE_PASSPHRASE: Byte = 0
     private const val MODE_KEY: Byte = 1
+
+    /** Which key a container is sealed under. The byte is in the header, not a guess. */
+    enum class Mode {
+        PASSPHRASE,
+        KEY,
+    }
+
+    /** What a container says about itself, read without any key being involved. */
+    data class Envelope(
+        val version: Int,
+        val mode: Mode,
+        /** Ciphertext and GCM tag, in bytes. */
+        val bodyBytes: Int,
+    )
+
+    /**
+     * A file that cannot be a backup this app wrote or can read.
+     *
+     * Separate from [WrongPassphrase] on purpose: this one is decided before a key is
+     * used, so it is the one refusal that can happen without spending anything.
+     */
+    class NotBackup(
+        message: String,
+    ) : Exception(message)
+
+    /**
+     * Reads the header only.
+     *
+     * The restore path calls this before it asks the server for the device's backup
+     * key, because that request spends a parent's one-time code and a code spent on a
+     * foreign or truncated file is a code a parent has to issue again. Everything the
+     * header declares — the magic, the format version, the mode, the size — is
+     * checkable for free.
+     */
+    fun inspect(container: ByteArray): Envelope {
+        val header = MAGIC.size + 2 + SALT_BYTES + IV_BYTES
+        if (container.size <= header || !container.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) {
+            throw NotBackup("That file is not a Phone Diary backup.")
+        }
+        val version = container[MAGIC.size].toInt() and 0xFF
+        if (version != VERSION.toInt()) {
+            throw NotBackup("That backup uses format $version; this build reads format ${VERSION.toInt()}.")
+        }
+        val mode =
+            when (container[MAGIC.size + 1]) {
+                MODE_KEY -> Mode.KEY
+                MODE_PASSPHRASE -> Mode.PASSPHRASE
+                else -> throw NotBackup("That file is not a Phone Diary backup.")
+            }
+        return Envelope(version = version, mode = mode, bodyBytes = container.size - header)
+    }
+
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128

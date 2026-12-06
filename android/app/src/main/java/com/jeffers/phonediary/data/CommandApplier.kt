@@ -7,6 +7,8 @@ import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -49,7 +51,7 @@ object CommandApplier {
         val error: String? = null,
     )
 
-    fun apply(
+    suspend fun apply(
         api: PhoneDiaryApi,
         bonuses: BonusStore,
         pauses: PauseStore,
@@ -87,7 +89,7 @@ object CommandApplier {
         }
     }
 
-    private fun applyOne(
+    private suspend fun applyOne(
         api: PhoneDiaryApi,
         bonuses: BonusStore,
         pauses: PauseStore,
@@ -205,25 +207,31 @@ object CommandApplier {
         return CommandResult(error = error)
     }
 
-    private fun applyReset(
+    private suspend fun applyReset(
         api: PhoneDiaryApi,
         context: Context,
         id: String,
     ): CommandResult {
+        // The teardown behind this command clears every preference file, deletes the
+        // database and files directories, and drops the pairing — blocking file work that
+        // must not run on the caller's dispatcher. A reset is not urgent enough to take
+        // the main thread for a second, so it happens on IO.
         val succeeded =
-            resetDevice(
-                commandId = id,
-                acknowledge = { commandId, state, reason -> api.ackCommand(commandId, state, reason) },
-                wipeLocalState = { BackupService(context).wipeLocalState() },
-                clearDeviceStore = {
-                    DeviceStore(context).clear()
-                    check(DeviceStore(context).load() == null) { "device store still paired after reset" }
-                },
-                cancelSync = {
-                    com.jeffers.phonediary.sync.SyncScheduler
-                        .cancelAll(context)
-                },
-            )
+            withContext(Dispatchers.IO) {
+                resetDevice(
+                    commandId = id,
+                    acknowledge = { commandId, state, reason -> api.ackCommand(commandId, state, reason) },
+                    wipeLocalState = { BackupService(context).wipeLocalState() },
+                    clearDeviceStore = {
+                        DeviceStore(context).clear()
+                        check(DeviceStore(context).load() == null) { "device store still paired after reset" }
+                    },
+                    cancelSync = {
+                        com.jeffers.phonediary.sync.SyncScheduler
+                            .cancelAll(context)
+                    },
+                )
+            }
         if (succeeded) {
             Log.i(TAG, "reset_device applied: local state and pairing cleared")
             return CommandResult(applied = true)

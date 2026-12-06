@@ -45,11 +45,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
-import com.jeffers.phonediary.backup.BackupService
-import com.jeffers.phonediary.backup.RestoreGate
+import com.jeffers.phonediary.backup.exportBackup
+import com.jeffers.phonediary.backup.restoreBackup
 import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceExport
@@ -515,12 +517,16 @@ private fun BackupSection() {
             if (uri != null) {
                 busy = true
                 scope.launch {
+                    // Dispatched inside exportBackup: the write, the registration and the
+                    // teardown that erases this phone are all blocking work and none of
+                    // them belongs on the thread drawing the screen.
                     val outcome =
-                        withContext(Dispatchers.IO) {
-                            runCatching {
-                                val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
-                                BackupService(context).export(uri, api)
-                            }
+                        runCatching {
+                            exportBackup(
+                                context = context,
+                                uri = uri,
+                                api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY),
+                            )
                         }
                     busy = false
                     status =
@@ -546,26 +552,28 @@ private fun BackupSection() {
                 val code = restoreCode
                 busy = true
                 scope.launch {
+                    // The order lives in restoreBackup: the file's own header is checked
+                    // before the code is named to the server, and nothing local is
+                    // cleared until the payload has been opened and verified. It also
+                    // reads the file once, so the bytes the server hashed are the bytes
+                    // that get restored rather than a second read of the same document.
                     val outcome =
-                        withContext(Dispatchers.IO) {
-                            runCatching {
-                                // Name the file before spending the code: the server checks it
-                                // against what this device actually wrote, so a doctored copy
-                                // is refused before anything is touched.
-                                val digest =
-                                    context.contentResolver.openInputStream(uri)?.use {
-                                        BackupService.sha256Hex(it.readBytes())
-                                    } ?: error("could not read that file")
-
-                                val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
-                                val authorization = RestoreGate(api).consume(code, digest).getOrThrow()
-                                BackupService(context).import(uri, authorization, clearExisting = !keepExisting)
-                            }
+                        runCatching {
+                            restoreBackup(
+                                context = context,
+                                uri = uri,
+                                code = code,
+                                api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY),
+                                clearExisting = !keepExisting,
+                            )
                         }
                     busy = false
                     status =
                         outcome.fold(
                             onSuccess = { result ->
+                                // A spent code left in the field invites a second tap
+                                // that fails as "not valid", which reads like a bug.
+                                restoreCode = ""
                                 if (result.deviceRestored) {
                                     "Restored. This phone keeps its identity — sync will resume."
                                 } else {
@@ -617,6 +625,19 @@ private fun BackupSection() {
             label = { Text("Restore code from the parent portal") },
             singleLine = true,
             enabled = !busy,
+            // A restore code is a one-time credential read aloud by a parent: masked so
+            // the next person looking at the screen does not get it, and typed on a
+            // keyboard that cannot silently rewrite it. Password-type input turns off
+            // the IME's suggestions and autocorrect, which is what would otherwise
+            // replace characters in a code nobody can proof-read through the mask.
+            visualTransformation = PasswordVisualTransformation(),
+            keyboardOptions =
+                KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    capitalization = KeyboardCapitalization.Characters,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Done,
+                ),
             modifier = Modifier.fillMaxWidth(),
         )
         Text(

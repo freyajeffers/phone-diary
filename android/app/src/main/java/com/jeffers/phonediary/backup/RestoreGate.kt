@@ -18,6 +18,13 @@ import kotlinx.serialization.json.put
  * The code does not authorise *any* backup: [Authorization.deviceId] must match the
  * identity inside the file, so a code issued for this phone cannot restore a
  * different phone's history over it.
+ *
+ * Call order matters and is enforced by [RestoreFlow]: the file's header is inspected
+ * before [consume] is called, so a file that is not a key-sealed backup of this app
+ * never costs a parent a code. What cannot be checked before [consume] is the payload
+ * itself — the key this call releases is the only thing that opens it — so the steps
+ * after it ([BackupService.verify] then [BackupService.apply]) are ordered to leave the
+ * phone untouched if the payload turns out not to be this device's.
  */
 class RestoreGate(
     private val api: PhoneDiaryApi,
