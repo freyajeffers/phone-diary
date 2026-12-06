@@ -592,9 +592,11 @@ echo "== a phone can be removed from the family, and only deliberately =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "Remove this phone" <<<"$BODY" && pass "the device page offers removal" || bad "no removal control"
 # The confirmation is the phone's own name: two handsets a scroll apart can share a word
-# (REMOVE fits both) but cannot share a name.
+# (REMOVE fits both) but cannot share a name. The expected label is HTML-escaped, because
+# the page escapes it and a name is whatever the child typed.
 NICKNAME=$("${PSQL[@]}" "select nickname from public.devices where id='$DEVICE';" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
-grep -qF "Type <strong>$NICKNAME</strong> to confirm" <<<"$BODY" \
+NICKNAME_HTML=$(python3 -c 'import html,sys;print(html.escape(sys.argv[1], quote=True))' "$NICKNAME")
+grep -qF "Type <strong>$NICKNAME_HTML</strong> to confirm" <<<"$BODY" \
   && pass "removal asks for this phone's name" || bad "removal does not ask for '$NICKNAME'"
 grep -q "Type <strong>UNENROLL</strong>" <<<"$BODY" \
   && pass "offboarding still asks for the v0.5.3 word" || bad "the UNENROLL guard went missing"
