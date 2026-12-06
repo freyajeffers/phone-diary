@@ -19,6 +19,10 @@ object ScreenText {
         val isEmpty: Boolean get() = text.count { !it.isWhitespace() } < 8
     }
 
+    /**
+     * Collapses whitespace, then cuts to [limit] characters without splitting a
+     * surrogate pair.
+     */
     fun normalise(
         raw: String,
         limit: Int = DEFAULT_LIMIT,
@@ -30,8 +34,27 @@ object ScreenText {
         return if (collapsed.length <= limit) {
             Result(collapsed, false)
         } else {
-            Result(collapsed.take(limit), true)
+            Result(cutAt(collapsed, limit), true)
         }
+    }
+
+    /**
+     * The first [limit] characters of [text] — or one fewer when the last one is the
+     * first half of a pair.
+     *
+     * Emoji, flags and much of the world's writing sit outside the BMP and take two
+     * UTF-16 chars. Cutting between them leaves a lone high surrogate: JSON encoders
+     * replace it with U+FFFD, and a reader that does not is handed a string that is not
+     * valid UTF-16 at all. Losing one character at the boundary is invisible; half an
+     * emoji is a corrupt capture.
+     */
+    private fun cutAt(
+        text: String,
+        limit: Int,
+    ): String {
+        if (limit <= 0) return ""
+        val end = if (Character.isHighSurrogate(text[limit - 1])) limit - 1 else limit
+        return text.substring(0, end)
     }
 
     /**
