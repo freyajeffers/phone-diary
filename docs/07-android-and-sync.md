@@ -149,6 +149,8 @@ foreground/periodic
 Rules:
 
 - Enforcement never blocks on the network; the queue drains opportunistically.
+- Every pass — foreground, periodic, push wake, or the phone's own **Check in now** — runs
+  inside one process-wide gate, so two envelopes can never interleave.
 - A failed RPC never deletes queued data.
 - `409`/`412` are terminal for that item: log, drop, surface a diagnostic.
 - `429` is retryable with `Retry-After` or exponential backoff.

@@ -157,8 +157,13 @@ object SyncScheduler {
  * upload before applying the policy that comes back (the verdict is acknowledged
  * against it). Extracting the steps blind would reorder those side effects silently,
  * which is why the order is written down here as well as enforced there.
+ *
+ * The gate is the other half of that promise: the steps only hold their order if no second
+ * pass is interleaved with them.
  */
-internal suspend fun performSync(context: Context): ListenableWorker.Result {
+internal suspend fun performSync(context: Context): ListenableWorker.Result = SyncGate.run { performSyncOnce(context) }
+
+private suspend fun performSyncOnce(context: Context): ListenableWorker.Result {
     val store = DeviceStore(context)
     // Not paired: nothing to send. The screens read this same store, so this is a
     // correct silence rather than a swallowed error.

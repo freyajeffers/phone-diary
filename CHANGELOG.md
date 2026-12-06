@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Two sync passes can no longer run at the same time.** Resuming the app, the periodic worker, the guarded block screen and an explicit check-in each started a pass directly. The queue is read with `EventStore.peek()` and advanced by the accepted count, so two overlapping passes uploaded the same events twice and the second trim removed events it had never sent — diary rows disappearing with no error on either side. Every pass now goes through `SyncGate`, which is what §16.6 of the sync protocol already required.
+
 ## [0.6.2] — 2026-12-06
 
 ### Added
