@@ -246,6 +246,44 @@ BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "com.android.chrome" <<<"$BODY" && pass "usage table lists the package" || bad "package row missing"
 grep -q "Revision $REV_BEFORE" <<<"$BODY" && pass "current revision shown ($REV_BEFORE)" || bad "revision missing"
 
+echo "== a restore code is shown once, and never in the URL =="
+# A restore code takes a phone's diary back, so it must not appear in a Location header,
+# in the address bar, or in the browser history of a shared device. It travels in a
+# two-minute HttpOnly cookie scoped to this device's page, and the page expires it as it
+# reads it.
+CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
+RESTORE_JAR=$(mktemp)
+cp "$JAR" "$RESTORE_JAR"
+RESTORE_HEAD=$(mktemp)
+RESTORE_STATUS=$(curl -s -o /dev/null -D "$RESTORE_HEAD" -w '%{http_code}' -b "$RESTORE_JAR" -c "$RESTORE_JAR" \
+  -d "csrf=$CSRF" "$BASE/f/$FAMILY/devices/$DEVICE/restore-code")
+check "the restore-code POST redirects" "$RESTORE_STATUS" "303"
+RESTORE_LOC=$(sed -n 's/^[Ll]ocation: *//p' "$RESTORE_HEAD" | tr -d '\r' | head -1)
+check "the redirect names the device page and nothing else" "$RESTORE_LOC" "/f/$FAMILY/devices/$DEVICE"
+RESTORE_COOKIE=$(sed -n 's/^[Ss]et-[Cc]ookie: *//p' "$RESTORE_HEAD" | tr -d '\r' | grep 'pd_restore_code' || true)
+[ -n "$RESTORE_COOKIE" ] && pass "the code arrives in a cookie" || bad "no pd_restore_code cookie"
+[[ "$RESTORE_COOKIE" == *"HttpOnly"* ]] && pass "the restore cookie is HttpOnly" || bad "restore cookie readable by script"
+[[ "$RESTORE_COOKIE" == *"Path=/f/$FAMILY/devices/$DEVICE"* ]] && pass "the restore cookie is scoped to that one device" || bad "restore cookie path: ${RESTORE_COOKIE%%;*}"
+[[ "$RESTORE_COOKIE" == *"Max-Age=120"* ]] && pass "and expires in two minutes" || bad "restore cookie lifetime: ${RESTORE_COOKIE##*;}"
+rm -f "$RESTORE_HEAD"
+RESTORE_PAGE=$(curl -s -b "$RESTORE_JAR" -c "$RESTORE_JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+RESTORE_CODE=$(python3 -c '
+import re, sys
+m = re.search(r"class=\"restore-code\">\s*([A-Z0-9]+)", sys.stdin.read())
+print(m.group(1) if m else "")
+' <<<"$RESTORE_PAGE")
+[ -n "$RESTORE_CODE" ] && pass "the device page shows the code once (${RESTORE_CODE:0:2}…)" || bad "no restore code on the device page"
+RESTORE_AGAIN=$(curl -s -b "$RESTORE_JAR" -c "$RESTORE_JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q 'class="restore-code"' <<<"$RESTORE_AGAIN" && bad "a reload showed the restore code again" || pass "a reload shows no restore code"
+RESTORE_HASH=$(printf '%s' "$RESTORE_CODE" | sha256sum | cut -d' ' -f1)
+RESTORE_ROWS=$("${PSQL[@]}" "select count(*) from public.restore_authorizations where device_id='$DEVICE' and code_hash='$RESTORE_HASH'")
+check "the code the parent read is the row the backend created" "$RESTORE_ROWS" "1"
+RESTORE_QUERYCODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$RESTORE_JAR" "$BASE/f/$FAMILY/devices/$DEVICE?restore=AAAAAAAAAA&expires=2030-01-01T00:00:00Z")
+check "a code in the query string is ignored, not rendered" "$RESTORE_QUERYCODE" "200"
+curl -s -b "$RESTORE_JAR" "$BASE/f/$FAMILY/devices/$DEVICE?restore=AAAAAAAAAA" | grep -q 'class="restore-code"' \
+  && bad "the query-string code was rendered" || pass "nothing from ?restore= reached the page"
+rm -f "$RESTORE_JAR"
+
 echo "== issue a pause command =="
 CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
 QUEUED_BEFORE=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='pause' and state='queued';")

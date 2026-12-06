@@ -76,6 +76,19 @@ import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./l
 import { deviceTimezone, familyTimezone, reportDates, todayInLocalZone } from "./lib/format.js";
 import { familyChooserPage } from "./lib/family-chooser.js";
 import { magicLinkFailure, callbackErrorKey } from "./lib/magic-link.js";
+import {
+  CONTROL_COOKIE_TTL_SECONDS,
+  INVITE_CREATED_COOKIE,
+  RESTORE_CODE_COOKIE,
+  decodeInviteCreated,
+  decodeRestoreCode,
+  encodeInviteCreated,
+  encodeRestoreCode,
+  inviteCreatedPath,
+  inviteLink,
+  inviteToken,
+  restoreCodePath,
+} from "./lib/portal-controls.js";
 import { signInFlash } from "./lib/sign-in-flash.js";
 import { loadPasskeys } from "./lib/passkeys.js";
 import { mailLooksBroken, recordMailFailure, recordMailSuccess } from "./lib/mailHealth.js";
@@ -98,6 +111,7 @@ import {
   pairingPanel,
   sessionsPage,
   invitePanel,
+  joinPage,
   startPage,
   policyPage,
   advancedPolicyPage,
@@ -616,22 +630,31 @@ app.post("/start/join", async (c) => {
     );
   }
 
-  // A pasted link is the common case; take the token off the end of it.
+  // A pasted link is the common case; take the token off the end of it. An invite link
+  // itself is also the only thing a parent can be handed, so a value that is not a token
+  // is refused here rather than sent to the backend to fail obscurely.
   const raw = formValue(c, "token").trim();
-  const token = raw.includes("/") ? raw.split("/").filter(Boolean).pop() : raw;
-  const { data, error } = await clientFor(session).rpc("rpc_accept_invite_v1", { p_token: token });
+  const token = inviteToken(raw);
+  const client = clientFor(session);
+  const { data, error } = token
+    ? await client.rpc("rpc_accept_invite_v1", { p_token: token })
+    : { data: null, error: { code: "PT404", message: "NOT_FOUND" } };
 
   if (error) {
+    // An account with a family of its own never sees /start again, so its failure has to
+    // be shown on the page it came from — otherwise the invite is refused by a page it
+    // was never on.
+    const families = await listFamilies(client);
+    const message = inviteErrorSentence(error);
+    const body = families.length > 0
+      ? joinPage({ csrf: ensureCsrf(c), token: raw, email: session.email ?? "", error: message })
+      : startPage({ csrf: ensureCsrf(c), error: message, pendingToken: raw });
     return html(
       c,
       layout({
-        title: "Set up Phone Diary",
+        title: families.length > 0 ? "Join a family" : "Set up Phone Diary",
         email: session.email,
-        body: startPage({
-          csrf: ensureCsrf(c),
-          error: inviteErrorSentence(error),
-          pendingToken: raw,
-        }),
+        body,
       }),
       400,
     );
@@ -644,7 +667,21 @@ app.post("/start/join", async (c) => {
 // The invite arrives as a link. Park it, sign in, then /start offers it prefilled —
 // so a parent who has no account yet does not lose the token at the sign-in wall.
 app.get("/join/:token", async (c) => {
-  const token = c.req.param("token");
+  const token = inviteToken(c.req.param("token"));
+  if (!token) {
+    return html(
+      c,
+      layout({
+        title: "Invite link",
+        body: errorPage({
+          message:
+            "That invite link is not complete. Ask for a new one — or paste the whole link into the join form.",
+        }),
+      }),
+      400,
+    );
+  }
+
   setCookie(c, "pd_invite", token, {
     httpOnly: true,
     sameSite: "Lax",
@@ -654,6 +691,22 @@ app.get("/join/:token", async (c) => {
   });
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
+
+  // A parent who already belongs to a family is sent to that family by /start, so the
+  // parked token was never offered again and the link looked like it did nothing. Ask
+  // here instead; the button that joins is a POST, because a GET that adds an account to
+  // another family is a link anyone can make a parent follow.
+  const families = await listFamilies(clientFor(session));
+  if (families.length > 0) {
+    return html(
+      c,
+      layout({
+        title: "Join a family",
+        email: session.email,
+        body: joinPage({ csrf: ensureCsrf(c), token, email: session.email ?? "" }),
+      }),
+    );
+  }
   return c.redirect("/start", 303);
 });
 
@@ -1141,6 +1194,7 @@ app.use("/f/*", async (c, next) => {
 app.get("/f/:familyId", async (c) => {
   const client = c.get("client");
   const session = c.get("session");
+  /** @type {any} */
   const family = c.get("family");
   const csrf = ensureCsrf(c);
 
@@ -1216,6 +1270,22 @@ app.get("/f/:familyId", async (c) => {
           const [code, expiresAt] = issued.split("|");
           deleteCookie(c, "pd_pair_code", { path: "/" });
           return { pairingCode: code ?? "", pairingExpiresAt: expiresAt ?? "" };
+        })(),
+        // An invite link is a bearer credential: the POST parks the token in a one-time
+        // cookie scoped to this family's page, this page reads it once and expires it, and
+        // the bar never sees it. Rebuilt from the current public base rather than stored as
+        // a URL, so a portal that moved cannot hand out a link to where it used to be.
+        ...(() => {
+          const raw = getCookie(c, INVITE_CREATED_COOKIE);
+          if (!raw) return { inviteLink: "", inviteExpiresAt: "" };
+          const path = inviteCreatedPath(family.id);
+          if (path) deleteCookie(c, INVITE_CREATED_COOKIE, { path });
+          const issued = decodeInviteCreated(raw);
+          if (!issued) return { inviteLink: "", inviteExpiresAt: "" };
+          return {
+            inviteLink: inviteLink(publicBaseUrl(c.req.raw), issued.token),
+            inviteExpiresAt: issued.expiresAt,
+          };
         })(),
         notice: c.req.query("notice") ?? "",
         ...(await homePicture(client, family.id, devices)),
@@ -1295,23 +1365,20 @@ app.post("/f/:familyId/home/clear", async (c) => {
 
 // The join half of the first screen needs someone able to send an invite; until now
 // nothing in the product could, so "join a family" pointed at nothing.
+//
+// The link is not rendered in this response. A POST that renders a page is a page a
+// reload will POST again — issuing a second invite and cancelling the first while the
+// parent is still copying it — and the overview needs device usage it does not have here,
+// so it rendered every phone as having no data. Issue, park the token in a one-time
+// cookie, and redirect: the GET is the page.
 app.post("/f/:familyId/invite", async (c) => {
   const client = c.get("client");
-  const session = c.get("session");
+  /** @type {any} */
   const family = c.get("family");
+  const back = `/f/${family.id}`;
 
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return html(
-      c,
-      layout({
-        title: family.name, email: session.email, familyId: family.id, current: "overview",
-        body: overviewPage({
-          devices: [], usage: {}, family, email: session.email, csrf: ensureCsrf(c),
-          inviteError: "That form expired. Try again.",
-        }),
-      }),
-      400,
-    );
+    return c.redirect(`${back}?notice=form-expired`, 303);
   }
 
   const { data, error } = await client.rpc("rpc_create_invite_v1", {
@@ -1319,21 +1386,21 @@ app.post("/f/:familyId/invite", async (c) => {
     p_role: "parent",
   });
 
-  const [devices, usage] = await Promise.all([listDevices(client, family.id), Promise.resolve({})]);
-  const link = error ? "" : `${publicBaseUrl(c.req.raw)}/join/${data.token}`;
+  if (error || !data?.token) {
+    return c.redirect(`${back}?notice=invite-failed`, 303);
+  }
 
-  return html(
-    c,
-    layout({
-      title: family.name, email: session.email, familyId: family.id, current: "overview",
-      body: overviewPage({
-        devices, usage, family, email: session.email, csrf: ensureCsrf(c),
-        inviteLink: link,
-        inviteExpiresAt: error ? "" : data.expires_at,
-        inviteError: error ? "An invite could not be created just now. Try again." : "",
-      }),
-    }),
-  );
+  const path = inviteCreatedPath(family.id);
+  if (path) {
+    setCookie(c, INVITE_CREATED_COOKIE, encodeInviteCreated({ token: data.token, expiresAt: data.expires_at }), {
+      httpOnly: true,
+      sameSite: "Lax",
+      path,
+      secure: config.secureCookies,
+      maxAge: CONTROL_COOKIE_TTL_SECONDS,
+    });
+  }
+  return c.redirect(back, 303);
 });
 
 // Removing a phone, as opposed to resetting it: see views.removeSection for why both
@@ -1505,6 +1572,17 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
     return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
+  // Issued by the POST into a two-minute cookie scoped to this device's page: read once,
+  // then expired. The query string is deliberately not consulted — a code in the URL is
+  // the leak this replaces.
+  const restoreCode = (() => {
+    const raw = getCookie(c, RESTORE_CODE_COOKIE);
+    if (!raw) return null;
+    const path = restoreCodePath(family.id, device.id);
+    if (path) deleteCookie(c, RESTORE_CODE_COOKIE, { path });
+    return decodeRestoreCode(raw);
+  })();
+
   // "Today" means today where the phone is, not where the server is. A phone that has
   // not synced since its midnight has nothing for today; show its last reported day and
   // say which day it is, rather than an empty table that reads as "nothing happened".
@@ -1568,7 +1646,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         collectionGaps: collectionGapResult.data,
         collectionGapsUnavailable: collectionGapResult.unavailable,
         location,
-        restoreCode: c.req.query("restore") ? { code: c.req.query("restore"), expiresAt: c.req.query("expires") ?? "" } : null,
+        restoreCode,
         capture,
         installedApps,
         capabilities,
@@ -1844,14 +1922,17 @@ app.get("/f/:familyId/devices/:deviceId/export", async (c) => {
 // Commands
 // ---------------------------------------------------------------------------
 /**
- * A restore code is short-lived and shown once, so it is returned in the redirect
- * rather than stored: a page reload shows nothing, and nothing is left in the
- * database for someone else to read later.
+ * A restore code is short-lived and shown once. It used to be returned in the redirect
+ * (`?restore=<code>`), which put a live credential in the Location header, in the
+ * browser's address bar, and in the history of whatever device the parent used — and a
+ * restore code is enough to take a phone's diary back. It now travels in a two-minute
+ * `HttpOnly` cookie scoped to this one device's page, which expires it as it reads it:
+ * a page reload shows nothing, and nothing is left in the database for later.
  */
 app.post("/f/:familyId/devices/:deviceId/restore-code", async (c) => {
   const client = c.get("client");
+  /** @type {any} */
   const family = c.get("family");
-  const csrf = ensureCsrf(c);
 
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
     return c.redirect(`/f/${family.id}?error=session`, 303);
@@ -1860,13 +1941,19 @@ app.post("/f/:familyId/devices/:deviceId/restore-code", async (c) => {
   const device = await deviceInFamily(client, family, c.req.param("deviceId"));
   if (!device) return c.notFound();
 
+  const path = restoreCodePath(family.id, device.id);
+  if (!path) return c.notFound();
+
   try {
     const issued = await createRestoreCode(client, family.id, device.id);
-    return c.redirect(
-      `/f/${family.id}/devices/${device.id}?restore=${encodeURIComponent(issued.code)}` +
-        `&expires=${encodeURIComponent(issued.expiresAt)}`,
-      303,
-    );
+    setCookie(c, RESTORE_CODE_COOKIE, encodeRestoreCode(issued), {
+      httpOnly: true,
+      sameSite: "Lax",
+      path,
+      secure: config.secureCookies,
+      maxAge: CONTROL_COOKIE_TTL_SECONDS,
+    });
+    return c.redirect(`/f/${family.id}/devices/${device.id}`, 303);
   } catch (err) {
     return c.redirect(`/f/${family.id}/devices/${device.id}?error=${encodeURIComponent(String(err.message).slice(0, 80))}`, 303);
   }

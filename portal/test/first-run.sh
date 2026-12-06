@@ -147,10 +147,25 @@ LIVE2=$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
 [ "$LIVE2" = "1" ] && pass "the code from before the reload is still the only live one ($LIVE2)" || bad "live codes after reload: $LIVE2"
 
 echo "== the other parent can be invited, and can join =="
-INVPAGE=$(curl -s -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/invite")
+# The invite POST redirects (Post-Redirect-Get): the link is rendered by the overview the
+# redirect lands on, carried in a one-time cookie. Rendering it in the POST response meant
+# a reload re-posted and issued a second invite — cancelling the one being copied.
+INVHEAD=$(mktemp)
+INVSTATUS=$(curl -s -o /dev/null -D "$INVHEAD" -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$CSRF" "$BASE/f/${F1}/invite")
+[ "$INVSTATUS" = "303" ] && pass "creating an invite redirects (303)" || bad "invite POST returned $INVSTATUS"
+INVLOC=$(sed -n 's/^[Ll]ocation: *//p' "$INVHEAD" | tr -d '\r' | head -1)
+[ "$INVLOC" = "/f/${F1}" ] && pass "…to the family overview, with no token in the URL" || bad "invite redirect went to $INVLOC"
+INVCOOKIE=$(sed -n 's/^[Ss]et-[Cc]ookie: *//p' "$INVHEAD" | tr -d '\r' | grep 'pd_invite_created' || true)
+[ -n "$INVCOOKIE" ] && pass "the token is handed over in a cookie" || bad "no pd_invite_created cookie"
+[[ "$INVCOOKIE" == *"HttpOnly"* ]] && pass "the invite cookie is HttpOnly" || bad "invite cookie readable by script"
+rm -f "$INVHEAD"
+INVPAGE=$(curl -s -b "$JAR" -c "$JAR" "$BASE/f/${F1}")
 LINKFOUND=$(sed -n 's/.*class="invite">\([^<]*\)<.*/\1/p' <<<"$INVPAGE" | head -1)
 [ -n "$LINKFOUND" ] && pass "an invite link is produced" || bad "no invite link in the page"
 g "$INVPAGE" "send this to the other parent" && pass "the link says what to do with it" || bad "no instruction"
+INVAGAIN=$(curl -s -b "$JAR" -c "$JAR" "$BASE/f/${F1}")
+grep -q 'class="invite"' <<<"$INVAGAIN" && bad "a reload showed the invite link again" || pass "a reload shows no invite link (it was read once)"
 
 # A second adult: new account, clicks the link, lands on the chooser with it filled in.
 EMAIL2="doreen.coparent.$(date +%s)@example.com"
@@ -178,6 +193,14 @@ JOINED=$(curl -s -b "$JAR2" -c "$JAR2" -o /dev/null -w '%{redirect_url}' \
 PARENTS=$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
   "select count(*) from public.family_memberships where family_id='$F1' and role in ('owner','parent') and status='active'" | tr -d ' ')
 [ "$PARENTS" = "2" ] && pass "the family now has two active parents" || bad "active parents: $PARENTS"
+
+# An invite link is also what a parent with a family of her own clicks — and /start sent
+# her straight back to her own overview, so the link looked like it did nothing. It now
+# asks, on a page whose button is a POST.
+ASK=$(curl -s -b "$JAR2" -c "$JAR2" "$BASE/join/${TOKEN}")
+g "$ASK" "Join this family" && pass "an existing parent is asked before an invite is accepted" || bad "no confirmation page for an existing parent"
+g "$ASK" "name=\"token\"" && pass "…and the page carries the token forward" || bad "the ask page lost the token"
+g "$ASK" "Start a new family" && bad "an existing parent was shown the first-run chooser" || pass "the ask page is not the first-run chooser"
 
 REUSE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR2" -c "$JAR2" \
   -d "csrf=$CSRF2" --data-urlencode "token=$TOKEN" "$BASE/start/join")
