@@ -25,23 +25,23 @@ export const CSS = `
 :root {
   color-scheme: light dark;
   --bg: #fbfaf8; --fg: #1c1b19; --muted: #6b6862; --line: #e2ded7;
-  --card: #ffffff; --accent: #2f6f5e; --warn: #8a5a1a; --bad: #8c2f2f;
+  --card: #ffffff; --accent: #2f6f5e; --accent-fg: #ffffff; --warn: #8a5a1a; --bad: #8c2f2f;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #16171a; --fg: #ecebee; --muted: #9a978f; --line: #2b2d31;
-          --card: #1d1f23; --accent: #7fc3ac; --warn: #d8a75c; --bad: #e08585; }
+          --card: #1d1f23; --accent: #7fc3ac; --accent-fg: #0b1f19; --warn: #d8a75c; --bad: #e08585; }
 }
 /* An explicit choice wins over the system, in both directions. */
 html.theme-light { color-scheme: light;
   --bg: #fbfaf8; --fg: #1c1b19; --muted: #6b6862; --line: #e2ded7;
-  --card: #ffffff; --accent: #2f6f5e; --warn: #8a5a1a; --bad: #8c2f2f; }
+  --card: #ffffff; --accent: #2f6f5e; --accent-fg: #ffffff; --warn: #8a5a1a; --bad: #8c2f2f; }
 html.theme-dark { color-scheme: dark;
   --bg: #16171a; --fg: #ecebee; --muted: #9a978f; --line: #2b2d31;
-  --card: #1d1f23; --accent: #7fc3ac; --warn: #d8a75c; --bad: #e08585; }
+  --card: #1d1f23; --accent: #7fc3ac; --accent-fg: #0b1f19; --warn: #d8a75c; --bad: #e08585; }
 /* OLED: true black, for screens that are the only light in the room. */
 html.theme-oled { color-scheme: dark;
   --bg: #000000; --fg: #f2f1ee; --muted: #9a978f; --line: #1a1a1a;
-  --card: #0b0b0c; --accent: #8fd4bb; --warn: #d8a75c; --bad: #e08585; }
+  --card: #0b0b0c; --accent: #8fd4bb; --accent-fg: #0b1f19; --warn: #d8a75c; --bad: #e08585; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg);
   font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -93,7 +93,10 @@ input, textarea, select, button { font: inherit; padding: .5rem .6rem; border-ra
   min-height: 44px;
   border: 1px solid var(--line); background: var(--card); color: var(--fg); }
 textarea { min-height: 14rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }
-button { background: var(--accent); color: #fff; border: none; cursor: pointer; }
+/* The accent is a fill, and what sits on it is --accent-fg: white on the deep
+   light-theme green, near-black on the pale dark-theme one. A literal #fff was
+   2:1 in dark mode — legible to nobody. */
+button { background: var(--accent); color: var(--accent-fg); border: none; cursor: pointer; }
 button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--line); }
 .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
 .notice { border-left: 3px solid var(--accent); padding: .6rem .8rem; background: var(--card);
@@ -116,7 +119,7 @@ tr:target { background: var(--highlight, #eef6ff); outline: 2px solid var(--acce
 /* A link that has to look like the action it is. */
 .panel button.secondary { background: transparent; color: inherit; border: 1px solid var(--rule, #ddd); }
 .button { display: inline-block; padding: .6rem .9rem; border-radius: 6px;
-          background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
+          background: var(--accent); color: var(--accent-fg); text-decoration: none; font-weight: 600; }
 /* A pairing code is read aloud and typed on another device: space it, keep it legible. */
 .plain { color: inherit; }
 /* The sign-out control is a form, not a link: a GET can be fired by a prefetcher, by a
