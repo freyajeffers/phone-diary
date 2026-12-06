@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A release build now refuses a versionCode that is not newer than the last published one.** The daily counter is a file, but its default path used to follow `XDG_STATE_HOME`, so an interactive shell and a service could keep two counters for the same day. A build that took the lower one produced a code the phone rejects as a downgrade (`INSTALL_FAILED_VERSION_DOWNGRADE`) and F-Droid offers no update for. `versioning.gradle.kts` now always uses `~/.config/phone-diary/build-counter.properties`, and `tools/build-release.sh` refuses to publish when the built code is at or below the highest published code, read from the APKs in the F-Droid repository. `tools/test-version-order.sh` covers the refusal and `tools/test-version-code.sh` covers the single path.
+
 ## [0.13.0] — 2026-12-06
 
 ### Added
