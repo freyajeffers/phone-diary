@@ -357,6 +357,15 @@ export function fragmentCallbackPage({ csrf }) {
 <h1>Signing you in…</h1>
 <p class="meta">Finishing sign-in with Google.</p>
 <div class="notice bad" id="pd-auth-error" hidden></div>
+<noscript>
+  <div class="notice warn" role="alert">
+    <p><strong>This last step needs JavaScript.</strong> Google hands the sign-in back to
+    this page, and the page cannot read it with scripts switched off.</p>
+    <p>Turn JavaScript on for this site and reload, or <a href="/sign-in">go back and ask
+    for an email link</a> — the link in that email finishes sign-in on the server, so it
+    works without scripts.</p>
+  </div>
+</noscript>
 <script type="application/json" id="pd-auth-config">${config}</script>
 <script src="/assets/portal-auth.js"></script>`;
 }
