@@ -154,6 +154,12 @@ Rules:
   family can silence one without the other. The notice follows the local effect, not the
   acknowledgement: if it cannot be posted (notifications denied) the command is still applied and
   acked, and a pause whose deadline already passed posts nothing.
+- A limit announces itself five minutes before it closes an app, on every enforcement path
+  (overlay and Device Owner suspension alike): one silent notice per app per day on the
+  `pd_limit_heads_up` channel, spent against the same usage day the ledger counts into so a clock
+  change cannot buy a second warning, and retired when a pause or a removed limit takes the
+  countdown away. The block screen names a pause's end in the phone's own timezone rather than
+  saying "for now".
 - Every pass — foreground, periodic, push wake, or the phone's own **Check in now** — runs
   inside one process-wide gate, so two envelopes can never interleave.
 - A failed RPC never deletes queued data.
