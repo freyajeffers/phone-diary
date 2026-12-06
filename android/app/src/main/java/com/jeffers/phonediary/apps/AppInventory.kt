@@ -80,11 +80,17 @@ object AppInventory {
     /**
      * A fingerprint of the inventory, so an unchanged list is not re-uploaded on
      * every 15-minute cycle. Order is normalised by [collect].
+     *
+     * The label is part of it because the label is what a parent reads: an app can be
+     * renamed (a locale change, a Play listing rename, or a package that renames itself
+     * on update) with the package name, version and system flag all unchanged, and the
+     * parent's list would have gone on showing the old name indefinitely. Everything the
+     * upload sends is therefore in the hash.
      */
     fun fingerprint(entries: List<Entry>): String {
         val material =
             entries.joinToString("\n") {
-                "${it.packageName}|${it.versionName}|${it.isSystem}"
+                "${it.packageName}|${it.label}|${it.versionName}|${it.isSystem}"
             }
         val digest = MessageDigest.getInstance("SHA-256").digest(material.toByteArray())
         return digest.joinToString("") { "%02x".format(it) }

@@ -6,6 +6,7 @@ import android.util.Base64
 import android.util.Log
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.data.PersonFacing
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.security.DeviceKeyVault
@@ -62,13 +63,18 @@ class BackupService(
      */
     class Unreadable(
         cause: Throwable,
-    ) : Exception("The key the server holds for this phone does not open that file.", cause)
+    ) : Exception("The key the server holds for this phone does not open that file.", cause),
+        PersonFacing
 
     /**
      * Writes the backup, registers it with the server, then **clears this phone**.
      *
      * Registration is what makes the file verifiable later: without it, "restore a
      * backup" would mean "restore whatever file is presented".
+     *
+     * The destination is opened only once the container is complete (see [BackupScratch]):
+     * the chosen document is truncated by opening it for writing, so a failure while
+     * sealing has to happen before that, not after.
      *
      * The clearing is not optional. An export exists to move a device between builds,
      * and a phone that keeps recording after its diary was copied becomes a second,
@@ -85,11 +91,24 @@ class BackupService(
         api.restoreSession(enrollment.toSession())
 
         val key = fetchBackupKey(api)
-        val out =
-            context.contentResolver.openOutputStream(uri, "wt")
-                ?: error("could not open $uri for writing")
+        val scratchDir = BackupScratch.directory(context.cacheDir)
+        val startedAt = System.currentTimeMillis()
+        // One that is still here is debris from a write that was killed before its
+        // `finally` could run; it is not anybody's backup and nothing can read it.
+        val swept = BackupScratch.sweep(scratchDir, startedAt)
+        if (swept > 0) Log.i(TAG, "discarded $swept orphaned scratch files")
 
-        val result = out.use { exportTo(it, key, api) }
+        val result =
+            BackupScratch.withFile(scratchDir, "export", startedAt) { scratch ->
+                val sealed = seal(key)
+                scratch.writeBytes(sealed.bytes)
+                val out =
+                    context.contentResolver.openOutputStream(uri, "wt")
+                        ?: error("could not open $uri for writing")
+                out.use { target -> scratch.inputStream().use { it.copyTo(target) } }
+                register(api, sealed.bytes)
+                summary(sealed)
+            }
 
         check(PushEndpointCleanup.prepareForIdentityClear(context, enrollment)) {
             "could not schedule push endpoint cleanup"
@@ -110,29 +129,61 @@ class BackupService(
         key: ByteArray,
         api: PhoneDiaryApi? = null,
     ): Result {
-        val payload = buildPayload()
-        val bytes = json.encodeToString(BackupPayload.serializer(), payload).toByteArray()
-        val sealed = BackupCrypto.sealWithKey(bytes, key)
-
-        out.write(sealed)
+        val sealed = seal(key)
+        out.write(sealed.bytes)
         out.flush()
 
-        api?.rpc(
+        api?.let { register(it, sealed.bytes) }
+
+        Log.i(
+            TAG,
+            "exported schema=${sealed.payload.schema} prefs=${sealed.payload.prefs.size} " +
+                "bytes=${sealed.bytes.size}",
+        )
+        return summary(sealed)
+    }
+
+    /**
+     * The container, before anything has been written anywhere.
+     *
+     * Separate from [exportTo] because sealing is the step that can refuse — no identity
+     * to carry, a key that does not fit the algorithm, a payload that will not encode —
+     * and every one of those must happen while the destination is still untouched.
+     */
+    private class Sealed(
+        val payload: BackupPayload,
+        val bytes: ByteArray,
+    )
+
+    private fun seal(key: ByteArray): Sealed {
+        val payload = buildPayload()
+        val bytes = json.encodeToString(BackupPayload.serializer(), payload).toByteArray()
+        return Sealed(payload, BackupCrypto.sealWithKey(bytes, key))
+    }
+
+    /** Names the file to the server, which is what makes it verifiable on restore. */
+    private fun register(
+        api: PhoneDiaryApi,
+        sealed: ByteArray,
+    ) {
+        api.rpc(
             "rpc_register_backup_v1",
             buildJsonObject {
                 put("p_sha256", sha256Hex(sealed))
                 put("p_size", sealed.size)
             },
         )
-
-        Log.i(TAG, "exported schema=${payload.schema} prefs=${payload.prefs.size} bytes=${sealed.size}")
-        return Result(
-            deviceRestored = payload.device != null,
-            prefFiles = payload.prefs.size,
-            prefEntries = payload.prefs.values.sumOf { it.size },
-            extras = payload.extras.size,
-        )
     }
+
+    private fun summary(sealed: Sealed): Result =
+        Result(
+            deviceRestored = sealed.payload.device != null,
+            prefFiles = sealed.payload.prefs.size,
+            prefEntries =
+                sealed.payload.prefs.values
+                    .sumOf { it.size },
+            extras = sealed.payload.extras.size,
+        )
 
     /**
      * Restores over whatever this install has. Preferences are cleared first: a merge

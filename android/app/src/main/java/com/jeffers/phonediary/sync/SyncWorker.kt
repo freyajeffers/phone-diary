@@ -14,6 +14,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.apps.AppInventory
+import com.jeffers.phonediary.apps.AppLabelCache
 import com.jeffers.phonediary.data.ApiException
 import com.jeffers.phonediary.data.CommandApplier
 import com.jeffers.phonediary.data.DeviceEvent
@@ -229,12 +230,19 @@ private suspend fun uploadInventory(
     runCatching {
         val apps = AppInventory.collect(context)
         val fingerprint = AppInventory.fingerprint(apps)
+        // Remembered whether or not this pass uploads. The cache is what makes a later
+        // uninstall readable, and that has nothing to do with the fingerprint being
+        // unchanged — the removal may happen on a day the inventory was never re-sent.
+        val remembered = AppLabelCache(context).remember(apps)
         // Silent by design until now: a device whose package visibility returned
         // nothing simply never called the RPC, and the parent's app list stayed
         // empty with no error anywhere. One line per sync answers "did it collect,
         // did it send, and if not why" without a debug build.
-        Log.i("PD_INVENTORY", "collected ${apps.size} apps (fingerprint ${fingerprint.take(8)})")
-        val prefs = context.getSharedPreferences("inventory", 0)
+        Log.i(
+            "PD_INVENTORY",
+            "collected ${apps.size} apps, remembered $remembered labels (fingerprint ${fingerprint.take(8)})",
+        )
+        val prefs = context.getSharedPreferences(AppLabelCache.PREFS, 0)
         // Two reasons to send, not one. The fingerprint catches "the apps changed".
         // A daily refresh catches "the server no longer has what we sent" — after a
         // database reset the phone's prefs still say "sent", so the parent's app list

@@ -20,9 +20,11 @@ import java.util.UUID
  * Nothing about the app's contents is involved, and no permission beyond the
  * system broadcast is needed.
  *
- * `ACTION_PACKAGE_REMOVED` also fires for an update in progress (`EXTRA_REPLACING`);
- * recording that as an uninstall would show a parent a removal that never
- * happened, so it is filtered out rather than reported twice.
+ * One update is one event. The system sends an update as a removal, an addition and a
+ * replacement, all marked `EXTRA_REPLACING` except the last; [AppBroadcast] decides
+ * which of those is the update and the other two stop here. A removal that is part of an
+ * update is not an uninstall either, so a parent no longer sees an app leave and come
+ * back every time it patches itself.
  */
 class AppEventReceiver : BroadcastReceiver() {
     override fun onReceive(
@@ -31,17 +33,10 @@ class AppEventReceiver : BroadcastReceiver() {
     ) {
         val replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
 
-        val eventType =
-            when (intent.action) {
-                Intent.ACTION_PACKAGE_ADDED -> if (replacing) "APP_UPDATED" else "APP_INSTALLED"
-                Intent.ACTION_PACKAGE_REPLACED -> "APP_UPDATED"
-                Intent.ACTION_PACKAGE_REMOVED -> if (replacing) return else "APP_UNINSTALLED"
-                else -> return
-            }
-
+        val kind = AppBroadcast.kindOf(intent.action, replacing) ?: return
         val packageName = intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() } ?: return
 
-        if (eventType == "APP_INSTALLED" || eventType == "APP_UPDATED") {
+        if (kind != AppBroadcast.Kind.UNINSTALLED) {
             runCatching { DeviceOwnerPackageController.reapplyIfNeeded(context.applicationContext, packageName) }
         }
 
@@ -61,8 +56,6 @@ class AppEventReceiver : BroadcastReceiver() {
             buildJsonObject {
                 put("package_name", packageName)
                 put("label", label)
-                // The app is only readable while installed; on removal this is the
-                // last chance to know what it was called.
                 put("replacing", replacing)
             }
 
@@ -70,7 +63,7 @@ class AppEventReceiver : BroadcastReceiver() {
             EventStore(context).append(
                 DeviceEvent(
                     eventId = UUID.randomUUID().toString(),
-                    eventType = eventType,
+                    eventType = kind.eventType,
                     observedAt = now,
                     recordedAt = now,
                     payload = payload,
@@ -79,12 +72,22 @@ class AppEventReceiver : BroadcastReceiver() {
         }
     }
 
+    /**
+     * The app's name, falling back to what the last inventory called it.
+     *
+     * On a removal the package manager has nothing left to answer with, and the label
+     * captured by [SyncWorker][com.jeffers.phonediary.sync.SyncWorker] is the only
+     * readable name that remains.
+     */
     private fun labelFor(
         context: Context,
         packageName: String,
-    ): String =
-        runCatching {
-            val pm = context.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-        }.getOrDefault(packageName)
+    ): String {
+        val installed =
+            runCatching {
+                val pm = context.packageManager
+                pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
+            }.getOrNull()
+        return AppLabels.resolve(packageName, installed, AppLabelCache(context).labelFor(packageName))
+    }
 }

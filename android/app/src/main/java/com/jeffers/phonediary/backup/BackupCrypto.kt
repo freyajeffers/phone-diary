@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.backup
 
+import com.jeffers.phonediary.data.PersonFacing
 import java.security.SecureRandom
 import javax.crypto.Cipher
 import javax.crypto.SecretKeyFactory
@@ -58,7 +59,8 @@ object BackupCrypto {
      */
     class NotBackup(
         message: String,
-    ) : Exception(message)
+    ) : Exception(message),
+        PersonFacing
 
     /**
      * Reads the header only.
