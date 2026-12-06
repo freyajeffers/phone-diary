@@ -23,6 +23,52 @@ const TYPE_ALIASES = {
   location: "LOCATION_SAMPLE",
 };
 
+/**
+ * The inventory entry a needle means, or null.
+ *
+ * Ordered from most to least literal, first hit wins: an exact package name, an
+ * exact label, then a label that contains the needle. `in:` and `app:` are two
+ * spellings of one question, so they share this order — "app:chat" resolving to
+ * a different phone than "in:chat" would be two answers to the same question.
+ *
+ * @param {string} needle what the parent typed after `in:` or `app:`
+ * @param {{package?: string, label?: string}[]} installed
+ */
+function appMatch(needle, installed) {
+  const wanted = needle.trim().toLowerCase();
+  if (!wanted) return null;
+  const exact = (pick) =>
+    installed.find((app) => String(pick(app) ?? "").toLowerCase() === wanted) ?? null;
+  return (
+    exact((app) => app.package) ??
+    exact((app) => app.label) ??
+    installed.find((app) => String(app.label ?? "").toLowerCase().includes(wanted)) ??
+    null
+  );
+}
+
+/**
+ * Record what an app filter resolved to, under the text the parent typed.
+ *
+ * `resolved` is keyed by the needle exactly as typed (quotes peeled, case kept),
+ * so the page can say "in Chat" back without re-running the lookup, and two
+ * filters in one query keep their own entries instead of one overwriting the
+ * other. `packageLabel` is the same answer for the one package the query now
+ * filters on, because `describeQuery` knows the package and not the words that
+ * produced it: keying the map by needle and then reading it by package is what
+ * made every `in:` clause print the package name instead of the app's label.
+ *
+ * @param {any} out
+ * @param {string} needle
+ * @param {{package?: string, label?: string}} match
+ */
+function rememberApp(out, needle, match) {
+  const label = match.label || match.package || "";
+  out.resolved[needle] = label;
+  out.package = match.package ?? null;
+  out.packageLabel = label;
+}
+
 /** Milliseconds by which `tz` is ahead of UTC at `date`. */
 function tzOffsetMs(date, timeZone) {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -78,11 +124,12 @@ export function startOfDay(date, timeZone) {
 export function parseQuery(raw, installed = [], timeZone = "America/Los_Angeles") {
   const words = String(raw ?? "").trim().split(/\s+/).filter(Boolean);
 
-  /** @type {{terms: string[], package: string|null, type: string|null, from: Date|null, to: Date|null, unknown: string[], resolved: Record<string,string>}} */
+  /** @type {{terms: string[], package: string|null, packageLabel: string|null, type: string|null, from: Date|null, to: Date|null, unknown: string[], resolved: Record<string,string>}} */
   const out = {
     terms: [],
     negate: [],
     package: null,
+    packageLabel: null,
     type: null,
     channel: null,
     hasText: null,
@@ -105,17 +152,9 @@ export function parseQuery(raw, installed = [], timeZone = "America/Los_Angeles"
 
     if (lower.startsWith("in:")) {
       const needle = word.slice(3).replace(/^["']|["']$/g, "");
-      const match =
-        installed.find((a) => (a.package ?? "").toLowerCase() === needle.toLowerCase()) ??
-        installed.find((a) => (a.label ?? "").toLowerCase() === needle.toLowerCase()) ??
-        installed.find((a) => (a.label ?? "").toLowerCase().includes(needle.toLowerCase()));
-
-      if (match) {
-        out.package = match.package;
-        out.resolved[needle] = match.label || match.package;
-      } else {
-        out.unknown.push(`in:${needle}`);
-      }
+      const match = appMatch(needle, installed);
+      if (match) rememberApp(out, needle, match);
+      else out.unknown.push(`in:${needle}`);
       continue;
     }
 
@@ -149,16 +188,10 @@ export function parseQuery(raw, installed = [], timeZone = "America/Los_Angeles"
 
     if (lower.startsWith("app:")) {
       // Alias for in:, because "app" is the word people reach for.
-      const needle = word.slice(4);
-      const match =
-        installed.find((a) => (a.package ?? "").toLowerCase() === needle.toLowerCase()) ??
-        installed.find((a) => (a.label ?? "").toLowerCase().includes(needle.toLowerCase()));
-      if (match) {
-        out.package = match.package;
-        out.resolved[needle] = match.label || match.package;
-      } else {
-        out.unknown.push(`app:${needle}`);
-      }
+      const needle = word.slice(4).replace(/^["']|["']$/g, "");
+      const match = appMatch(needle, installed);
+      if (match) rememberApp(out, needle, match);
+      else out.unknown.push(`app:${needle}`);
       continue;
     }
 
@@ -236,7 +269,12 @@ export function parseQuery(raw, installed = [], timeZone = "America/Los_Angeles"
 export function describeQuery(parsed) {
   const bits = [];
   if (parsed.terms.length) bits.push(`“${parsed.terms.join(" ")}”`);
-  if (parsed.package) bits.push(`in ${parsed.resolved[parsed.package] ?? parsed.package}`);
+  if (parsed.package) {
+    // The label the needle resolved to, never the package the query filters on:
+    // "in com.example.chat" is what this printed before, and it is not a name
+    // any parent typed or could recognise.
+    bits.push(`in ${parsed.packageLabel ?? parsed.package}`);
+  }
   if (parsed.type) bits.push(`type ${parsed.type.toLowerCase()}`);
   if (parsed.channel) bits.push(`channel ${parsed.channel}`);
   if (parsed.negate.length) bits.push(`not ${parsed.negate.join(", ")}`);
@@ -250,4 +288,82 @@ export function describeQuery(parsed) {
     bits.push(`to ${new Date(parsed.to.getTime() - 86400000).toISOString().slice(0, 10)}`);
   }
   return bits.join(" · ");
+}
+
+/** Words that narrow a search rather than being searched for. */
+const FACET_PREFIXES = [
+  "in:",
+  "app:",
+  "type:",
+  "channel:",
+  "after:",
+  "since:",
+  "before:",
+  "until:",
+  "on:",
+  "not:",
+  "has:",
+  "mode:",
+];
+const DAY_WORDS = new Set(["today", "yesterday"]);
+
+/** Is this word a filter (`in:chat`, `-mum`, `yesterday`) rather than a term? */
+function isFacet(word) {
+  const lower = word.toLowerCase();
+  return FACET_PREFIXES.some((prefix) => lower.startsWith(prefix)) ||
+    DAY_WORDS.has(lower) ||
+    (word.startsWith("-") && word.length > 1);
+}
+
+/**
+ * The smaller questions to offer when a search matched nothing.
+ *
+ * "No matches" is true and is a dead end: the next move is to retype the query
+ * with one word fewer, which is guessing. These links do the guessing out loud
+ * — the same words without the filters narrowing them, one word of a two-word
+ * query on its own, the words instead of the meaning model, and always the
+ * whole diary. Nothing here is offered twice, and a query that is already empty
+ * cannot be offered at all.
+ *
+ * Returns `{label, q}` pairs in the order they should be offered. `q` is the
+ * query to run next; `q === ""` means the diary with no search. The view builds
+ * the href, because the view owns `pageHref()`.
+ *
+ * @param {string} rawQuery the text in the box, exactly as typed
+ * @param {ReturnType<typeof parseQuery>} parsed
+ * @param {{degraded?: boolean}} [options] true when a semantic search already
+ *   fell back to words, so offering "search by words" would repeat it
+ * @returns {{label: string, q: string}[]}
+ */
+export function zeroResultRecovery(rawQuery, parsed, { degraded = false } = {}) {
+  const words = String(rawQuery ?? "").trim().split(/\s+/).filter(Boolean);
+  const offers = [];
+  const taken = new Set([""]);
+  const offer = (label, q) => {
+    const query = String(q ?? "").trim();
+    if (!query || taken.has(query) || offers.length >= 3) return;
+    taken.add(query);
+    offers.push({ label, q: query });
+  };
+
+  const terms = parsed.terms;
+  // The words were probably right and a filter was wrong. `mode:` is not one of those
+  // filters: dropping it changes nothing about which words are looked for, so it is
+  // only ever offered by the line below, and only when it was not already degraded.
+  const narrowing = words.some((word) => isFacet(word) && !word.toLowerCase().startsWith("mode:"));
+  if (narrowing && terms.length) {
+    offer(`Search for “${terms.join(" ")}” without the filters`, terms.join(" "));
+  }
+  // Two words are both required; one of them is usually why nothing matched.
+  if (terms.length === 2) {
+    for (const term of terms) offer(`Search for “${term}” on its own`, term);
+  }
+  // Meaning ranking that found nothing may still be beaten by words.
+  if (parsed.mode !== "all" && !degraded) {
+    const withoutMode = words.filter((word) => !word.toLowerCase().startsWith("mode:"));
+    offer("Search by words instead of meaning", withoutMode.join(" "));
+  }
+  // Always somewhere to stand: the diary with no search at all.
+  offers.push({ label: "Show every diary entry", q: "" });
+  return offers;
 }

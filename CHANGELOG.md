@@ -12,6 +12,12 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A search says the app's name, and a search that found nothing says what to try next.** Typing `in:chat` narrowed the diary correctly, but the line above the results read `in com.example.chat`: the parser recorded the name it had resolved under the word that was typed (`resolved[needle]`), the summary looked it up under the package, and the lookup missed every time. `parseQuery` now records both halves of that answer — the needle exactly as typed, case and all, so two filters in one query keep their own entries, and `packageLabel`, the label belonging to the package the query actually filters on — while `in:` and `app:` go through one resolver ordered exact package, exact label, then a label that contains the needle, so the two spellings cannot disagree about which phone they mean. A search that matched nothing used to end at "No matches." and leave a parent to guess which word to remove; it now offers the smaller questions as plain links — the same words without the filters that were narrowing them, one word of a two-word query on its own, the words instead of `mode:semantic`, and always the whole diary — built by the same URL builder the pager uses, skipped when a degraded semantic search already ran as words, and deduplicated so no two links lead to the same search. `portal/test/diary-search-ux.test.mjs` pins the resolution, the offers, their percent-encoding and HTML escaping, and that a page link still carries a query like `in:Signal & "Mum"` verbatim.
+
+- **A session in the diary says how long it actually lasted.** The timeline computed each event's `duration_seconds`, rounded it to the nearest minute — and then never drew it, so an app session left no figure on the row at all, and had the value been drawn it would have claimed two minutes for ninety seconds and "60 min" for an hour. The row now renders the duration through `accessibleDuration()` (floored, never rounded, counted in hours and days rather than a hundred minutes), pairs the compact `1h 5m` with a screen-reader-only `1 hour 5 minutes` because "one h five m" is not a duration anyone speaks, and draws nothing when there is no duration to state.
+
 ## [0.11.0] — 2026-12-06
 
 ### Changed

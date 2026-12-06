@@ -102,6 +102,10 @@ p.lede { color: var(--muted); margin: -.4rem 0 1.2rem; }
    the overview and on Requests, so a fix to one is a fix to both. */
 .asks form { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0; }
 .meta { color: var(--muted); font-size: .87rem; }
+/* Text that belongs to a screen reader and not to the page: the compact form and the
+   spoken form of the same duration cannot both be read aloud without saying it twice. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .pill { display: inline-block; font-size: .78rem; padding: .1rem .45rem; border-radius: 999px;
   border: 1px solid var(--line); color: var(--muted); }
 .pill.active { color: var(--accent); border-color: currentColor; }
@@ -3364,6 +3368,16 @@ function pager({ label, page, hasPrev, hasNext, prevHref, nextHref, prevLabel = 
 }
 
 /**
+ * "a, b or c" — links read as one sentence rather than as a stack.
+ *
+ * @param {string[]} items already-escaped HTML
+ */
+function orList(items) {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}
+
+/**
  * The diary's search box and its results.
  *
  * The box is rendered whether or not anything was searched for. It used to
@@ -3375,6 +3389,7 @@ function pager({ label, page, hasPrev, hasNext, prevHref, nextHref, prevLabel = 
  * @param {{
  *   action: string, q?: string, results?: any[], total?: number, described?: string,
  *   unknown?: string[], mode?: string, degraded?: boolean, page?: number, pageSize?: number,
+ *   recovery?: {label: string, q: string}[],
  * }} opts
  */
 function searchSection({
@@ -3388,6 +3403,7 @@ function searchSection({
   degraded = false,
   page = 1,
   pageSize = 25,
+  recovery = [],
 }) {
   const rows = results
     .map((r) => {
@@ -3419,13 +3435,24 @@ function searchSection({
   const pastEnd = q && total > 0 && shown === 0 && page > 1;
   const summary = q
     ? `<p class="meta">${total === 0
-        ? "No matches."
+        ? `No matches.${described ? ` Searched ${escapeHtml(described)}.` : ""}`
         : pastEnd
           ? `${total} match${total === 1 ? "" : "es"} · this page is past the end`
           : `${total} match${total === 1 ? "" : "es"}${range}${described ? ` · ${escapeHtml(described)}` : ""}`}</p>`
     : "";
   const pastEndNote = pastEnd
     ? `<div class="notice" role="status"><strong>No results on page ${page}.</strong> <a href="${escapeHtml(pageHref(action, { q, page: lastPage }))}">Go to the last page</a>.</div>`
+    : "";
+
+  // "No matches" is a dead end unless it offers the next question. The offers come from
+  // zeroResultRecovery(), which knows which filters were narrowing the query; the view
+  // only turns its {label, q} pairs into links built by the same pageHref() the pager
+  // uses, so a recovery link and a page link cannot encode a query two different ways.
+  const recoveryLinks = q && total === 0 && !pastEnd
+    ? recovery.map((offer) => `<a href="${escapeHtml(pageHref(action, { q: offer.q }))}">${escapeHtml(offer.label)}</a>`)
+    : [];
+  const recoveryNote = recoveryLinks.length
+    ? `<div class="notice"><strong>Try a smaller search.</strong> ${orList(recoveryLinks)}.</div>`
     : "";
 
   const unknownNote = unknown.length
@@ -3456,6 +3483,7 @@ ${degradedNote}
 ${modeNote}
 ${pastEndNote}
 ${summary}
+${recoveryNote}
 ${rows ? `<ul class="timeline">${rows}</ul>` : ""}
 ${searchPager}`;
 }
@@ -3606,6 +3634,22 @@ const activityLabels = {
   GUARD_ENABLED: "time limits switched back on",
 };
 
+/**
+ * A duration as the figure a parent scans, with its spoken twin beside it.
+ *
+ * Floored, never rounded (see `accessibleDuration`): this number is a claim about a
+ * child's session, and overstating it is worse than understating it. Nothing is
+ * drawn when there is no duration to state, which is different from drawing "0m".
+ *
+ * @param {number|string|null|undefined} seconds
+ */
+function durationSpan(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const shown = accessibleDuration(value);
+  return ` · <span class="meta"><span aria-hidden="true">${escapeHtml(shown.text)}</span><span class="sr-only">${escapeHtml(shown.label)}</span></span>`;
+}
+
 function activityTimeline(activity) {
   if (!activity || activity.length === 0) {
     return `<p class="meta">No app activity recorded yet. Installs, removals and opens appear here once the phone has synced.</p>`;
@@ -3615,9 +3659,10 @@ function activityTimeline(activity) {
     .map((e) => {
       const what = activityLabels[e.event_type] ?? e.event_type;
       const app = e.label || e.package || e.title || (e.event_type?.startsWith("SCREEN") || e.event_type === "UNLOCK" || e.event_type === "LOCK" || e.event_type === "BOOT" ? "Phone" : "—");
-      const length = Number(e.duration_seconds) > 0
-        ? ` · ${Math.round(Number(e.duration_seconds) / 60)} min`
-        : "";
+      // The row used to say "· 2 min" for anything between 90 and 149 seconds: the
+      // number was rounded to the nearest minute, which overstates a session and turns
+      // a full hour into "60 min". W01-01's accessibleDuration floors and counts hours.
+      const length = durationSpan(e.duration_seconds);
       // Screen text is captured only with the child's consent, capped at 2 KB,
       // and never includes a password field. Showing it verbatim is the point:
       // the parent sees exactly what was recorded, not a summary of it.
@@ -3626,7 +3671,7 @@ function activityTimeline(activity) {
           ? `<blockquote>${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
           : "";
       return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
-        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${quote}</li>`;
+        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${length}${quote}</li>`;
     })
     .join("");
 
@@ -3645,6 +3690,12 @@ function activityTimeline(activity) {
  * to the results, since those are what the parent is reading; the entries below
  * stay on their first page rather than answering a page number nobody aimed at
  * them.
+ *
+ * @param {{device: any, entries: any[], family: any, email?: string, csrf?: string,
+ *   activity?: any[], page?: number, entriesHasNext?: boolean,
+ *   search?: null | {q: string, results?: any[], total?: number, described?: string,
+ *     unknown?: string[], mode?: string, degraded?: boolean, page?: number,
+ *     pageSize?: number, recovery?: {label: string, q: string}[]}}} params
  */
 export function diaryPage({
   device,

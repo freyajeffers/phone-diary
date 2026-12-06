@@ -735,9 +735,14 @@ BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=in%3Achat")
 # A filter on its own carries no search terms, so there is nothing to highlight;
 # what matters is that it resolved the label and narrowed the result set.
 grep -q "2 matches" <<<"$BODY" && pass "in: resolves an app label to its package" || bad "in: filter failed"
+grep -q "· in Chat" <<<"$BODY" && pass "the search says the app's name, not its package" || bad "resolved label not shown"
 
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=homework+notfoundword")
 grep -q "No matches" <<<"$BODY" && pass "two words are both required" || bad "AND semantics wrong"
+# A zero result is a dead end unless it offers the next question; both offers are
+# plain links, because this page has no script.
+grep -q 'q=homework">Search for' <<<"$BODY" && pass "a search with no matches offers each word alone" || bad "single-word recovery missing"
+grep -q "Show every diary entry" <<<"$BODY" && pass "a search with no matches offers the whole diary" || bad "clear-search recovery missing"
 "${PSQL[@]}" "delete from public.device_apps where device_id='$DEVICE' and package_name='com.example.chat';" >/dev/null
 
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type in ('NOTIFICATION_POSTED','APP_FOREGROUND_STARTED');" >/dev/null
