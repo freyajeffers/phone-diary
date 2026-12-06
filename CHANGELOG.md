@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.20.0] — 2026-12-06
+
 ### Added
 
 - **The pairing field says what a code looks like before one is typed.** It said nothing at all: the label named the thing, `PairingCode.diagnose` speaks only once something is already wrong, and a parent reading eight characters off a laptop learned about the alphabet's four gaps — no `I`, no `O`, no `0`, no `1` — only after being refused. A hint now sits under an empty field and is replaced the moment the diagnosis has something more specific to say, and it lives beside the alphabet it describes rather than on the screen, so `PairingCodeTest` can hold the sentence to the parser: every glyph it calls impossible must fail `isValid` at full length, and a glyph it does not name must still pair. The `ABCD-EFGH` shape, the per-character misread sentences and the `phonediary://pair` deep link are unchanged — this adds the one case the diagnostics were silent in.
