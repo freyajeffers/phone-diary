@@ -12,7 +12,9 @@ CHECK="$ROOT/tools/check-version-order.sh"
 PKG=com.jeffers.phonediary
 OTHER=com.jeffers.notimindlite
 
-WORK=$(mktemp -d "${TMPDIR:-$ROOT/.hermes/cache/scratch}/version-order.XXXXXX")
+SCRATCH="${TMPDIR:-$ROOT/.hermes/cache/scratch}"
+[[ -n "${TMPDIR:-}" || -d "$SCRATCH" ]] || mkdir -p "$SCRATCH"
+WORK=$(mktemp -d "$SCRATCH/version-order.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT
 
 fail() { printf 'FAIL: %s\n' "$*" >&2; exit 1; }
