@@ -276,6 +276,41 @@ instead: "Email link — available", with the address named.
 The remaining requirement for email sign-in is SMTP. Do not reintroduce an identity-linking
 step for this case; the capability is already there.
 
+#### The sign-in page only says what the portal wrote
+
+`?notice=` and `?error=` are URL text, and `/sign-in` is the page a parent trusts without
+thinking. Both are resolved through static maps in `portal/src/lib/sign-in-flash.js` — an
+unknown key renders nothing at all. A link someone else writes therefore cannot put a
+sentence of their choosing on the real sign-in page, which is what a reflected
+"your session ended, sign in again here" would be.
+
+The provider's own error text never reaches the page either. `/auth/callback` maps GoTrue's
+`error_description` through `callbackErrorKey()` in `portal/src/lib/magic-link.js` onto one
+of those keys (`link-expired`, `link-used`, `link-invalid`, `cancelled`, `state-mismatch`,
+`rate-limited`, `sign-in-failed`) and logs the original for the operator. The same rule
+covers an unclassifiable mailer failure: the page gets a sentence naming *Continue with
+Google*, and the provider's words stay in the log.
+
+Notices survive sign-out: `POST /sign-out` redirects to `?notice=signed-out`,
+`POST /account/sessions/end-all` to `?notice=signed-out-everywhere`, and a session the
+server ended leaves its reason in the two-minute `pd_signed_out` cookie. All three read
+from the same maps — a new key has to be added there, in one place.
+
+#### Sign-in remembers the page that asked
+
+A bookmark to a device page used to sign a parent in and drop her on `/`. Every signed-out
+redirect now goes through `signInRedirect()`, which parks the relative path in a
+`pd_return_to` cookie (`HttpOnly`, `SameSite=Lax`, ten minutes) before sending the browser
+to `/sign-in`; the callback, the development password route, and the browser-driven
+fragment/passkey flow (through `next` in the `/auth/session` JSON) all consume it.
+
+Only `safeReturnPath()` in `portal/src/session.js` decides what may be stored: a path that
+starts with exactly one `/`, no backslashes, no control characters, at most 512 characters,
+checked both as received and percent-decoded — so `//evil.com`, `https://evil.com`,
+`/\evil.com` and `/%2F%2Fevil.com` are all refused and sign-in falls back to `/`. Auth
+machinery (`/sign-in`, `/sign-out`, `/auth/*`, `/assets/*`, `/health*`) is refused as a
+destination, because returning there would either loop or discard the sign-in.
+
 #### First run: create a family, or join one
 
 A signed-in account with no family lands on `/start`, which offers the two paths side by
