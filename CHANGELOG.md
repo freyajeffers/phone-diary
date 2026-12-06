@@ -12,6 +12,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A phone whose carrier stripped its preloads no longer reports "controls remain closed".** *Device management* closes every managed control whenever a policy check cannot be read, and on the moto g stylus (2025) it listed sixty-nine `suspended:<package>` failures — exactly the sixty-nine packages that appear under `pm list packages -u` and nowhere else: the stripped YouTube, Gmail, Chrome, Maps, Photos and Motorola/TracFone preloads the phone shipped with. The status reader asked `isPackageSuspended` about every entry returned by `getInstalledApplications(MATCH_UNINSTALLED_PACKAGES)`, which includes packages uninstalled with their data kept, and Android answers each of those with `NameNotFoundException`. An absent package is not an unreadable policy, so suspension is now asked only about packages the platform reports as installed for the user (`ApplicationInfo.FLAG_INSTALLED`), and "no such package" reads as "not suspended" — while a genuine refusal (`SecurityException` or any other failed read) still closes the screen. The same distinction now protects offboarding: a package that is not installed can no longer enter the baseline ledger, and the restorer skips such a baseline instead of replaying a suspension whose read-back can never match, which is the mismatch that would have kept the Device Owner in place forever. `PackageSuspensionTest` pins the absent-versus-refused split and the suspended baseline.
+- **A list of unreadable checks stays readable.** The status screen printed every failed check on one line, which for a large inventory is a paragraph of package names long enough to swallow the screen it is explaining. It now names the first ten, then how many are left and which classes (the text before `:`) they belong to, so the count still says what kind of read failed. `UnavailableChecksTest` pins the boundary and the summary.
+
 ## [0.6.7] — 2026-12-06
 
 ### Added
