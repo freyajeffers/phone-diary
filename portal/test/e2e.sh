@@ -635,12 +635,23 @@ HEADER_SHA=$(grep -i "^x-manifest-sha256:" /tmp/pd-export.headers | tr -d '\r' |
 FILE_SHA=$(sha256sum /tmp/pd-export.json | awk '{print $1}')
 [ -n "$HEADER_SHA" ] && [ "$HEADER_SHA" = "$FILE_SHA" ] && pass "the export hash matches the file" || bad "export hash mismatch (${HEADER_SHA:0:12} vs ${FILE_SHA:0:12})"
 grep -q "export me" /tmp/pd-export.json && pass "the export contains the event" || bad "event missing from export"
+# JSON is text, not a spreadsheet: RFC 8259 says an implementation must not put a
+# byte-order mark on it, and a parser that is handed one is entitled to refuse.
+[ "$(head -c 3 /tmp/pd-export.json | od -An -tx1 | tr -d ' \n')" != "efbbbf" ] && pass "the JSON export carries no mark" || bad "json export begins with a byte-order mark"
 
 curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/export?format=csv" -o /tmp/pd-export.csv -D /tmp/pd-export-csv.headers
 CSV_SHA=$(grep -i "^x-manifest-sha256:" /tmp/pd-export-csv.headers | tr -d '\r' | awk '{print $2}')
 CSV_FILE_SHA=$(sha256sum /tmp/pd-export.csv | awk '{print $1}')
 [ "$CSV_SHA" = "$CSV_FILE_SHA" ] && pass "the CSV hash matches its file" || bad "csv hash mismatch"
 head -1 /tmp/pd-export.csv | grep -q "event_id,event_type" && pass "the CSV has a header row" || bad "csv header missing"
+# Excel reads a CSV in the machine's legacy encoding unless a UTF-8 mark tells it
+# otherwise, so the file begins with EF BB BF — inside the bytes the manifest hashes,
+# which is why the hash above still agrees.
+[ "$(head -c 3 /tmp/pd-export.csv | od -An -tx1 | tr -d ' \n')" = "efbbbf" ] && pass "the CSV opens in Excel as UTF-8" || bad "csv has no UTF-8 byte-order mark"
+# The name is a header value and the nickname is whatever the child typed, so the served
+# name must be plain ASCII with no path, quote or control character left in it.
+CSV_NAME=$(grep -i "^content-disposition:" /tmp/pd-export-csv.headers | tr -d '\r' | sed -E 's/.*filename="([^"]*)".*/\1/')
+grep -qE '^phone-diary-[A-Za-z0-9][A-Za-z0-9_-]*-[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{6}\.csv$' <<<"$CSV_NAME" && pass "the CSV filename is a safe name" || bad "csv filename is not safe (${CSV_NAME:-none})"
 
 curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/export?format=json&manifest=1" | grep -q '"sha256"' && pass "the manifest can be fetched on its own" || bad "manifest endpoint missing"
 
