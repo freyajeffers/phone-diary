@@ -12,8 +12,13 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **A dropped push registration now repairs itself without the app being opened.** Every sync re-asserts the saved UnifiedPush registration, at most once per 15 minutes. If the distributor still holds it, nothing changes; if it dropped it silently — the case where no callback ever arrives — the distributor issues a new endpoint and the phone re-registers automatically.
+
 ### Fixed
 
+- **Explicit push-registration refresh no longer deletes the endpoint it is replacing.** Because the server keys push endpoints by device, removing the old generation deleted the row the new generation was about to claim, leaving the phone with no endpoint at all. Refresh now rotates the connector instance and overwrites in place, and the rotation's own unregistration callback is ignored for a short window so it cannot remove live delivery.
 - **Explicit push-registration refresh now rotates the UnifiedPush connector instance.** If Sunup has deleted an endpoint while the app's wrapped state still looks healthy, the Moto can create a fresh endpoint generation and clean up the old server registration without relying on the idempotent skip path.
 
 ## [0.6.0] — 2026-12-05

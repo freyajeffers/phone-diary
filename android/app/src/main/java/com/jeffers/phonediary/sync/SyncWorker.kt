@@ -168,6 +168,12 @@ internal suspend fun performSync(context: Context): ListenableWorker.Result {
     api.restoreSession(enrollment.toSession())
     api.persistSessionTo(store)
 
+    // Push is an accelerator and must never fail a sync, so this is best-effort:
+    // it re-asserts the saved registration on the sync cadence, which is what
+    // notices a distributor that dropped the registration without telling us.
+    com.jeffers.phonediary.push.PushRegistrationReconciler
+        .reconcileIfDue(context)
+
     reportCapabilities(api, context)
     uploadInventory(api, context)
     rememberCapturePolicy(api, context)

@@ -70,11 +70,15 @@ object UnifiedPushRegistrar {
      * Explicitly rotates the connector registration. The distributor may have
      * removed its registration while the local wrapped endpoint still exists,
      * so the normal idempotent registration path is intentionally insufficient.
+     *
+     * The server row is keyed by device, so there is nothing to delete here: the
+     * incoming endpoint overwrites the one the old generation published. Deleting
+     * would remove the row the replacement is about to claim.
      */
     internal fun refreshRegistrationIfAvailable(context: Context): PushConnectorRegistrationAttempt =
         runCatching {
             val appContext = context.applicationContext
-            val enrollment = DeviceStore(appContext).load() ?: return PushConnectorRegistrationAttempt.SKIP
+            if (DeviceStore(appContext).load() == null) return PushConnectorRegistrationAttempt.SKIP
             if (
                 UnifiedPush.getSavedDistributor(appContext).isNullOrBlank()
             ) {
@@ -83,12 +87,12 @@ object UnifiedPushRegistrar {
             val current = PushEndpointStore.load(appContext)
             val plan = PushRegistrationRefreshPolicy.plan(current)
             if (plan.cleanupCurrent && current != null) {
-                if (PendingPushCleanupStore.load(appContext) == null) {
-                    PendingPushCleanupStore.save(appContext, enrollment, current.connectorInstance)
-                }
+                PushRegistrationRefreshIntentStore.mark(
+                    appContext,
+                    plan.connectorInstanceToUnregister,
+                )
                 PushEndpointStore.markPendingUnregistration(appContext)
                 PushRegistrationWorker.cancelRegistration(appContext)
-                PushRegistrationWorker.enqueueUnregistration(appContext)
                 unregisterDistributor(appContext, plan.connectorInstanceToUnregister)
             }
             if (plan.startNewRegistration) {
@@ -195,6 +199,12 @@ object UnifiedPushRegistrar {
         instance: String,
     ) {
         val appContext = context.applicationContext
+        // A refresh unregisters the old generation on purpose. The callback that
+        // follows is that rotation's echo, and deleting the server row would drop
+        // the endpoint the replacement generation is publishing.
+        if (PushRegistrationRefreshIntentStore.consumeIfMatches(appContext, instance)) {
+            return
+        }
         val pending = PendingPushCleanupStore.load(appContext)
         val current = PushEndpointStore.load(appContext)
         if (pending == null &&
