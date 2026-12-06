@@ -124,6 +124,13 @@ CODEFORM=$(curl -sL -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/f/${F1}/pairing-c
 CODE8=$(sed -n 's/.*class="code">\([A-Z0-9]\{4\}-[A-Z0-9]\{4\}\)<.*/\1/p' <<<"$CODEFORM" | head -1)
 [ -n "$CODE8" ] && pass "an 8-character code is displayed, grouped for typing ($(echo "$CODE8" | cut -c1-2)…)" || bad "no code in the response"
 g "$CODEFORM" "Pairing code" && pass "labelled as a pairing code" || bad "code not labelled"
+# The same code as a picture, from the route a real parent reaches — the unit tests
+# render the panel directly and would not notice a route that stopped passing the code
+# through. 37 = 29 modules of a version 3 symbol (31 bytes at level M) + 4 of quiet zone
+# on each side; if a payload or an error-correction level ever changes, this is the line
+# that says so.
+g "$CODEFORM" 'viewBox="0 0 37 37"' && pass "drawn as a QR square beside the letters" || bad "no pairing square on the page"
+g "$CODEFORM" '<path fill="#000000"' && pass "and the square has modules in it" || bad "the QR square is empty"
 
 
 echo "== a reloaded code form replaces the code, rather than leaving two live =="
