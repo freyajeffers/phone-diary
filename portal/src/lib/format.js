@@ -106,26 +106,43 @@ export function relativeTime(value, now = Date.now()) {
 }
 
 /**
+ * A timezone name the platform actually recognises, or null.
+ *
+ * The phone reports its own IANA zone, and an OEM build can report "" or "Pacific
+ * Time". Both are strings; only the Intl constructor can tell them apart from
+ * "America/Los_Angeles", so validation and formatting ask the same question instead
+ * of keeping a list of zones that goes stale with tzdata.
+ *
+ * @param {unknown} value
+ * @returns {string|null} the trimmed zone name, or null when it is absent or unusable
+ */
+function validTimeZone(value) {
+  if (typeof value !== "string") return null;
+  const zone = value.trim();
+  if (!zone) return null;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A formatter for a zone string that may be wrong.
  *
- * The phone reports its own IANA zone, and an OEM build can report "" or "Pacific Time".
- * `new Intl.DateTimeFormat` throws RangeError on those, and an unrecognised zone must not
- * take a page down. Falling back to UTC rather than to the host zone is deliberate: the
- * server's zone is an accident of deployment, and a value that depends on it is a bug
- * that only shows up in production. UTC is wrong by hours but wrong the same way
- * everywhere, so a test can pin it.
+ * `new Intl.DateTimeFormat` throws RangeError on an unrecognised zone, and an OEM
+ * report must not take a page down. Falling back to UTC rather than to the host zone
+ * is deliberate: the server's zone is an accident of deployment, and a value that
+ * depends on it is a bug that only shows up in production. UTC is wrong by hours but
+ * wrong the same way everywhere, so a test can pin it.
  *
  * @param {Intl.DateTimeFormatOptions} options
  * @param {string|undefined|null} timeZone
  */
 function formatterFor(options, timeZone) {
   if (!timeZone) return new Intl.DateTimeFormat("en-US", options);
-  try {
-    return new Intl.DateTimeFormat("en-US", { ...options, timeZone });
-  } catch {
-    // fall through to the deterministic fallback below
-  }
-  return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" });
+  return new Intl.DateTimeFormat("en-US", { ...options, timeZone: validTimeZone(timeZone) ?? "UTC" });
 }
 
 /**
@@ -272,4 +289,135 @@ export function todayInZone(timeZone, when = new Date()) {
  */
 export function todayInLocalZone(date = undefined, timeZone = undefined) {
   return todayInZone(timeZone, date === undefined || date === null ? new Date() : date);
+}
+
+/**
+ * The zone to read a phone's days in.
+ *
+ * `devices.timezone` is written from the phone's own report, so it is absent until the
+ * first check-in and can hold a value an OEM built rather than an IANA name. Both cases
+ * end at UTC — the same deterministic answer the formatters above give — because the
+ * server's zone is an accident of deployment and must not decide what "today" means.
+ *
+ * The answer is always a zone a caller can hand straight to Intl: callers include
+ * `parseQuery()`, whose date windows construct a formatter directly and throw on an
+ * unrecognised name rather than falling back.
+ *
+ * @param {{timezone?: unknown}|null|undefined} device
+ * @returns {string} an IANA zone, or "UTC"
+ */
+export function deviceTimezone(device) {
+  return validTimeZone(device?.timezone) ?? "UTC";
+}
+
+/**
+ * The zone a family's reports are bucketed in.
+ *
+ * `usage_buckets.local_date` is already the phone's own calendar day, so a date axis has
+ * to agree with the phone that wrote those rows. The household's most recently seen
+ * device wins: two phones in one home share a zone anyway, and the one that checked in
+ * last is the one whose "today" the columns are most likely to contain. A device with no
+ * usable zone is skipped rather than winning by recency, and a family with no zones yet
+ * falls back to UTC.
+ *
+ * @param {Array<{timezone?: unknown, last_seen_at?: unknown}>|null|undefined} devices
+ * @returns {string} an IANA zone, or "UTC"
+ */
+export function familyTimezone(devices) {
+  const list = Array.isArray(devices) ? devices : [];
+  /** @type {{zone: string, seen: number}|null} */
+  let best = null;
+  for (const device of list) {
+    const zone = validTimeZone(device?.timezone);
+    if (!zone) continue;
+    const seenAt = parseWhen(device?.last_seen_at);
+    const seen = seenAt ? seenAt.getTime() : 0;
+    if (!best || seen > best.seen) best = { zone, seen };
+  }
+  return best?.zone ?? "UTC";
+}
+
+/**
+ * The last `days` calendar dates in a zone, newest first.
+ *
+ * The reports page asks Supabase for `usage_buckets.local_date` values, and those are
+ * already dates on the phone's calendar. The page used to build them with
+ * `toISOString().slice(0, 10)`, which is the UTC date: at 16:02 Pacific that is already
+ * tomorrow, so the newest column asked for a day the phone had not reported and the
+ * device's whole day showed as missing.
+ *
+ * Today comes from todayInZone()/formatToParts(); the earlier days are counted back on a
+ * calendar held in UTC. Subtracting 24 hours from an instant instead would skip or repeat
+ * a date at a daylight-saving change, because a local day is not always 24 hours long.
+ *
+ * @param {number|string} days how many dates, including today
+ * @param {string} [timeZone] an IANA zone; omitted or unusable means UTC
+ * @param {string|number|Date} [now] the instant "today" is measured from
+ * @returns {string[]} YYYY-MM-DD, newest first
+ */
+export function reportDates(days, timeZone = undefined, now = new Date()) {
+  // A window is a column count, so it is bounded: `?days=100000` must not become a
+  // hundred thousand local_date values in a PostgREST `in` filter. The page only offers
+  // 7/14/30/90; the clamp exists for a caller that forgot to use parseWindowDays().
+  const requested = Math.floor(Number(days));
+  const count = Number.isFinite(requested) ? Math.min(Math.max(requested, 1), 366) : 7;
+  // Validated here rather than trusted: an omitted or unreadable zone has to produce the
+  // same dates on every host, exactly like the formatters above. todayInZone() itself
+  // treats "no zone" as "the reader's zone", which is right for a page but not for an
+  // axis a database query is built from.
+  const today = todayInZone(validTimeZone(timeZone) ?? "UTC", now);
+  if (!today) return [];
+  const [year, month, day] = today.split("-").map(Number);
+  /** @type {string[]} */
+  const dates = [];
+  for (let i = 0; i < count; i += 1) {
+    const date = new Date(Date.UTC(year, month - 1, day - i));
+    const y = date.getUTCFullYear();
+    const m = String(date.getUTCMonth() + 1).padStart(2, "0");
+    const d = String(date.getUTCDate()).padStart(2, "0");
+    dates.push(`${y}-${m}-${d}`);
+  }
+  return dates;
+}
+
+/** The windows the reports page is laid out for. Anything else is the default. */
+const WINDOW_DAYS = ["7", "14", "30", "90"];
+
+/**
+ * The reporting window a URL asked for, in days.
+ *
+ * Four values, not any number: each one is a column layout the page is designed for, and
+ * the window is also how many `local_date` values the report query asks for. Anything
+ * else — a typo, a negative, a float, a repeated query parameter arriving as an array —
+ * is the default window rather than an error page, because a shared link should still
+ * render. A leading zero ("07") is not one of the four either.
+ *
+ * @param {unknown} raw
+ * @returns {number} one of 7, 14, 30, 90
+ */
+export function parseWindowDays(raw) {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const wanted = String(value ?? "").trim();
+  return WINDOW_DAYS.includes(wanted) ? Number(wanted) : 7;
+}
+
+/**
+ * The diary page a URL asked for.
+ *
+ * Pagination is server-rendered, so the page number in `?page=` becomes a SQL offset: a
+ * negative page would ask for a negative row range, a fractional one for half a row, and
+ * `NaN` for a query the database rejects. Only a plain positive integer counts; everything
+ * else is page one, which is also what a "previous page" link built by subtraction from
+ * page one produces. The value stays a Number so the caller's arithmetic cannot turn
+ * "3" + 1 into "31".
+ *
+ * @param {unknown} raw
+ * @returns {number} a page number >= 1
+ */
+export function parsePageParam(raw) {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  const text = String(value ?? "").trim();
+  if (!/^[0-9]+$/.test(text)) return 1;
+  const page = Number(text);
+  return Number.isSafeInteger(page) && page >= 1 ? page : 1;
 }

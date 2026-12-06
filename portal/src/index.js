@@ -73,7 +73,7 @@ import {
 import { buildManifest, exportFileName, toCsv, toJson } from "./lib/export.js";
 import { DEMO } from "./views.js";
 import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
-import { todayInLocalZone } from "./lib/format.js";
+import { deviceTimezone, familyTimezone, reportDates, todayInLocalZone } from "./lib/format.js";
 import { familyChooserPage } from "./lib/family-chooser.js";
 import { magicLinkFailure, callbackErrorKey } from "./lib/magic-link.js";
 import { signInFlash } from "./lib/sign-in-flash.js";
@@ -1443,7 +1443,7 @@ app.get("/f/:familyId/devices/:deviceId/live", async (c) => {
   const device = await deviceInFamily(client, family, deviceId);
   if (!device) return c.notFound();
 
-  const deviceZone = device.timezone || undefined;
+  const deviceZone = deviceTimezone(device);
   const todayHere = todayInLocalZone(undefined, deviceZone);
   /** @type {any[]} */
   let usageRows = [];
@@ -1508,7 +1508,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
   // "Today" means today where the phone is, not where the server is. A phone that has
   // not synced since its midnight has nothing for today; show its last reported day and
   // say which day it is, rather than an empty table that reads as "nothing happened".
-  const deviceZone = device.timezone || undefined;
+  const deviceZone = deviceTimezone(device);
   const todayHere = todayInLocalZone(undefined, deviceZone);
   let usageRows = await usageForDate(client, device.id, todayHere);
   let usageDate = todayHere;
@@ -1650,7 +1650,7 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
   // The query is parsed here, not in SQL: "in:signal" needs the app list to become
   // a package name, and "yesterday" needs the device's timezone.
   const rawQuery = String(c.req.query("q") ?? "").trim();
-  const parsed = parseQuery(rawQuery, installed.filter((a) => !a.removed), device.timezone || "America/Los_Angeles");
+  const parsed = parseQuery(rawQuery, installed.filter((a) => !a.removed), deviceTimezone(device));
 
   let search = null;
   if (rawQuery.length > 0) {
@@ -2469,11 +2469,12 @@ app.get("/f/:familyId/reports", async (c) => {
   const csrf = ensureCsrf(c);
 
   const devices = await listDevices(client, family.id);
-  const dates = Array.from({ length: 7 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() - i);
-    return d.toISOString().slice(0, 10);
-  });
+  // The columns are `usage_buckets.local_date` values — dates on the phone's calendar,
+  // not the server's. `toISOString().slice(0, 10)` is the UTC date, so at 16:02 Pacific
+  // "today" was already tomorrow: the newest column asked for a day the phone had not
+  // reported, the day it had reported fell off the table, and a working phone looked
+  // silent. The axis now comes from the family's own zone.
+  const dates = reportDates(7, familyTimezone(devices));
 
   /** @type {Map<string, Record<string, number>>} */
   const totals = new Map();
