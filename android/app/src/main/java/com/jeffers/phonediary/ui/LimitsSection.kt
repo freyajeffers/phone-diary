@@ -118,10 +118,9 @@ fun LimitsSection(modifier: Modifier = Modifier) {
         )
 
         if (rows.isEmpty()) {
-            Text(
-                noneToday,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            PdEmptyState(
+                illustration = R.drawable.ill_pd_quiet_day,
+                title = noneToday,
             )
         } else {
             rows.forEach { row -> LimitProgressRow(row) }

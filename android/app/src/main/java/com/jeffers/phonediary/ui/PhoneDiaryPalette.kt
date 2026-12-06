@@ -42,6 +42,11 @@ internal interface PhoneDiaryModeColors {
     val tertiaryContainer: Color
     val onTertiaryContainer: Color
 
+    // --- Artwork: the second parchment step a spot illustration's shadows use. It is
+    // never text and never a boundary, so it carries no contrast floor; declaring it here
+    // rather than in a drawable means the five modes stay the only place colour is chosen.
+    val parchmentDeep: Color
+
     // --- Background and surfaces, from the page inward.
     val background: Color
     val onBackground: Color
@@ -106,6 +111,9 @@ internal object PhoneDiaryPalette {
         override val tertiary = Color(0xFF8A5A1A)
         override val onTertiary = Color(0xFFFFFFFF)
         override val tertiaryContainer = Color(0xFFF2E2C6)
+
+        // The deeper parchment an illustration's shadow shapes are drawn in; never text.
+        override val parchmentDeep = Color(0xFFE4CFA8)
         override val onTertiaryContainer = Color(0xFF3A2505)
 
         // --- Background and surfaces, from the page inward.
@@ -158,7 +166,7 @@ internal object PhoneDiaryPalette {
         // --- Primary: the action colour.
         override val primary = Color(0xFF7FC3AC)
         override val onPrimary = Color(0xFF0B1F19)
-        override val primaryContainer = Color(0xFF2A4C41)
+        override val primaryContainer = Color(0xFF284940)
         override val onPrimaryContainer = Color(0xFFB7E3D2)
         override val inversePrimary = Color(0xFF2B6A58)
 
@@ -171,7 +179,10 @@ internal object PhoneDiaryPalette {
         // --- Tertiary: warm amber, for "something is close" — never for failure.
         override val tertiary = Color(0xFFD8A75C)
         override val onTertiary = Color(0xFF2A1D06)
-        override val tertiaryContainer = Color(0xFF5A421B)
+        override val tertiaryContainer = Color(0xFF57401A)
+
+        // The deeper parchment an illustration's shadow shapes are drawn in; never text.
+        override val parchmentDeep = Color(0xFF4C4231)
         override val onTertiaryContainer = Color(0xFFF5DFB8)
 
         // --- Background and surfaces, from the page inward.
@@ -238,6 +249,9 @@ internal object PhoneDiaryPalette {
         override val tertiary = Color(0xFFE4B46A)
         override val onTertiary = Color(0xFF261A05)
         override val tertiaryContainer = Color(0xFF463317)
+
+        // The deeper parchment an illustration's shadow shapes are drawn in; never text.
+        override val parchmentDeep = Color(0xFF3A3327)
         override val onTertiaryContainer = Color(0xFFF7E3BE)
 
         // --- Background and surfaces, from the page inward.
@@ -305,6 +319,9 @@ internal object PhoneDiaryPalette {
         override val tertiary = Color(0xFF5C3500)
         override val onTertiary = Color(0xFFFFFFFF)
         override val tertiaryContainer = Color(0xFFFBE7C6)
+
+        // The deeper parchment an illustration's shadow shapes are drawn in; never text.
+        override val parchmentDeep = Color(0xFFD8C6A4)
         override val onTertiaryContainer = Color(0xFF1F1100)
 
         // --- Background and surfaces, from the page inward.
@@ -370,6 +387,9 @@ internal object PhoneDiaryPalette {
         override val tertiary = Color(0xFFFFC46B)
         override val onTertiary = Color(0xFF1A1000)
         override val tertiaryContainer = Color(0xFF3A2600)
+
+        // The deeper parchment an illustration's shadow shapes are drawn in; never text.
+        override val parchmentDeep = Color(0xFF3C3C3C)
         override val onTertiaryContainer = Color(0xFFFFE0A8)
 
         // --- Background and surfaces, from the page inward.

@@ -9,4 +9,25 @@
       the two cannot drift apart; the night value lives in values-night/colors.xml.
     -->
     <color name="window_background">#FBFAF8</color>
+
+    <!--
+      The roles a spot illustration is drawn in.
+
+      A VectorDrawable cannot read a Compose colour, so the artwork names these five
+      resources and both resource files carry the palette's own values: `sage` is
+      Light.primary, `sage_soft` is Light.primaryContainer, `parchment` is
+      Light.tertiaryContainer, `parchment_deep` is Light.parchmentDeep and `line` is
+      Light.outlineVariant. IllustrationRolesTest reads both files and compares them
+      to PhoneDiaryPalette, so a retuned mode has to retune its artwork with it.
+
+      These follow the system's light/dark answer. That is exactly what the app does
+      today — the in-app appearance preference that selects OLED or a high-contrast
+      mode has not landed — and when it does, the drawings move to a Compose vector so
+      they can follow it; the badges already do, because they read Material roles.
+    -->
+    <color name="pd_ill_parchment">#F2E2C6</color>
+    <color name="pd_ill_parchment_deep">#E4CFA8</color>
+    <color name="pd_ill_sage">#2B6A58</color>
+    <color name="pd_ill_sage_soft">#D5E5DD</color>
+    <color name="pd_ill_line">#DBD4C7</color>
 </resources>

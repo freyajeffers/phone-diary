@@ -17,6 +17,8 @@ import { dailyScreenTimeChart, rhythmChart, topAppsChart } from "./lib/charts.js
 import { passkeyConfig } from "./auth.js";
 import { PAUSE_PRESETS } from "./lib/portal-controls.js";
 import { pairingQrSvg, spokenCode } from "./lib/qr-svg.js";
+import { BADGE_SHAPES, iconSvg } from "./lib/icons.js";
+import { ILLUSTRATIONS, illustrationSvg } from "./lib/illustrations.js";
 import { CAPTURE_INTERVAL_FIELDS, LOCATION_INTERVAL_FIELD } from "./lib/policy-errors.js";
 import {
   dailyWindowCrossesMidnight,
@@ -91,6 +93,10 @@ export const THEME_TOKENS = Object.freeze({
     tertiary: "#8a5a1a",
     onTertiary: "#ffffff",
     tertiarySoft: "#f5e3c6",
+    // The deeper parchment an illustration's shadow shapes are drawn in. Not text,
+    // never measured against a reading floor — it exists so artwork has a second
+    // warm step that is not a semantic role pretending to mean something.
+    parchmentDeep: "#e4cfa8",
     onTertiarySoft: "#3a2505",
     bad: "#8c2f2f",
     onBad: "#ffffff",
@@ -119,6 +125,7 @@ export const THEME_TOKENS = Object.freeze({
     tertiary: "#d8a75c",
     onTertiary: "#241703",
     tertiarySoft: "#40331b",
+    parchmentDeep: "#4c4231",
     onTertiarySoft: "#f5dfb8",
     bad: "#e08585",
     onBad: "#2b0a0a",
@@ -146,6 +153,7 @@ export const THEME_TOKENS = Object.freeze({
     tertiary: "#e4b46a",
     onTertiary: "#261a05",
     tertiarySoft: "#463317",
+    parchmentDeep: "#3a3327",
     onTertiarySoft: "#f7e3be",
     bad: "#f09a9a",
     onBad: "#2e0808",
@@ -171,6 +179,7 @@ export const THEME_TOKENS = Object.freeze({
     tertiary: "#5c3500",
     onTertiary: "#ffffff",
     tertiarySoft: "#fbe7c6",
+    parchmentDeep: "#d8c6a4",
     onTertiarySoft: "#1f1100",
     bad: "#7a1010",
     onBad: "#ffffff",
@@ -198,6 +207,7 @@ export const THEME_TOKENS = Object.freeze({
     tertiary: "#ffc46b",
     onTertiary: "#1a1000",
     tertiarySoft: "#3a2600",
+    parchmentDeep: "#3c3c3c",
     onTertiarySoft: "#ffe0a8",
     bad: "#ffabab",
     onBad: "#2a0000",
@@ -322,6 +332,54 @@ p.lede { color: var(--muted); margin: -.4rem 0 1.2rem; }
 .pill-note { display: block; margin: .2rem 0 .4rem; }
 .pill-note > summary { cursor: pointer; }
 .pill-note > p { margin: .3rem 0 0; }
+/* --- Status badges ------------------------------------------------------------
+   A state is carried by three things at once: a shape, a glyph and the word. The
+   shape differs in geometry, not in hue, so a reader who cannot separate sage from
+   amber still tells "in force" from "not on the phone yet" — WCAG 1.4.1's actual
+   demand, rather than a colour that has been checked for contrast and then trusted
+   to carry the meaning alone. The label sits on the tone's soft container at 9.4:1
+   or better in every theme; portal/test/badges-empty-states.test.mjs measures all
+   five rather than trusting this sentence. */
+.badge { display: inline-flex; align-items: center; gap: .35rem;
+  padding: .15rem .5rem .15rem .4rem; border-radius: var(--radius-pill);
+  border: 1px solid var(--rule); font-size: var(--text-2xs); font-weight: 600;
+  line-height: 1.6; white-space: nowrap; }
+.badge .pd-icon { width: 1em; height: 1em; flex: none; color: var(--badge-icon, currentColor); }
+.badge-shape { width: .8em; height: .8em; flex: none; fill: currentColor; }
+.badge-ok { background: var(--ok-soft); color: var(--on-ok-soft); --badge-icon: var(--ok); }
+.badge-warn { background: var(--tertiary-soft); color: var(--on-tertiary-soft); --badge-icon: var(--tertiary); }
+.badge-bad { background: var(--bad-soft); color: var(--on-bad-soft); --badge-icon: var(--bad); }
+.badge-active { background: var(--accent-soft); color: var(--on-accent-soft); --badge-icon: var(--accent); }
+.badge-neutral { background: var(--sunken); color: var(--fg); --badge-icon: var(--muted); }
+/* Base sizing for every inline icon: the width/height attributes are the fallback
+   when a stylesheet has not loaded, and lose to these rules when one has. */
+svg.pd-icon { display: inline-block; vertical-align: -.15em; }
+
+/* --- Illustrations and empty states --------------------------------------------
+   The drawings are decorative: every empty state still says its sentence in words,
+   and the picture is the calm version of the same fact. A dashed rule rather than a
+   coloured one says "nothing here yet" without saying "something is wrong". */
+.pd-illustration { display: block; width: 9rem; height: auto; }
+.pd-illustration .ill-parchment { fill: var(--tertiary-soft); }
+.pd-illustration .ill-parchment-deep { fill: var(--parchment-deep); }
+.pd-illustration .ill-sage { fill: var(--accent); }
+.pd-illustration .ill-sage-soft { fill: var(--accent-soft); }
+.pd-illustration .ill-line { fill: var(--rule); }
+.pd-illustration [data-stroke] { fill: none; }
+.pd-illustration [data-stroke="parchment"] { stroke: var(--tertiary-soft); }
+.pd-illustration [data-stroke="sage"] { stroke: var(--accent); }
+.pd-illustration [data-stroke="line"] { stroke: var(--rule); }
+.empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4);
+  margin: 0 0 1rem; padding: var(--space-4); background: var(--card);
+  border: 1px dashed var(--rule); border-radius: var(--radius-md); }
+/* A notice that lands inside an empty state is the sentence, not a second frame: the
+   dashed block already says "this is the whole of what is here", and a 3px accent edge
+   beside a drawing reads as a divider between them rather than as emphasis. */
+.empty .notice { border-left-width: 0; padding-left: 0; background: transparent; }
+.empty > .pd-illustration { width: 7rem; flex: none; }
+.empty-copy { flex: 1 1 14rem; min-width: 0; }
+.empty-copy > :first-child { margin-top: 0; }
+.empty-copy > :last-child { margin-bottom: 0; }
 table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
 th, td { text-align: left; padding: .45rem .3rem; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 500; }
@@ -512,7 +570,7 @@ footer { color: var(--muted); font-size: var(--text-2xs); padding: 1rem 1.25rem 
     --warn: CanvasText; --bad: CanvasText;
   }
   .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
-  .pill, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td { border-color: CanvasText; }
+  .pill, .badge, .empty, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td { border-color: CanvasText; }
   button, .button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
   button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
   .skip-link { border-color: CanvasText; }
@@ -549,8 +607,14 @@ footer { color: var(--muted); font-size: var(--text-2xs); padding: 1rem 1.25rem 
   .card, .panel, .panel.danger, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok {
     background: #fff; border-color: #000;
   }
-  .facts dt, .meta, p.lede, th, .pill, .pill.active, .pill.stale, .pill.warn, .pill.bad { color: #000; }
-  .pill, .pill.active, .pill.stale, .pill.warn, .pill.bad { border-color: #000; }
+  .facts dt, .meta, p.lede, th, .pill, .pill.active, .pill.stale, .pill.warn, .pill.bad,
+  .badge, .badge-ok, .badge-warn, .badge-bad, .badge-active, .badge-neutral { color: #000; }
+  .pill, .pill.active, .pill.stale, .pill.warn, .pill.bad, .badge, .empty { border-color: #000; }
+  /* A badge prints as an outlined label: the soft container is a screen cue, and on
+     paper the shape, the glyph and the word are what carry the state. */
+  .badge { background: #fff; }
+  .pd-illustration .ill-parchment, .pd-illustration .ill-parchment-deep { fill: #eee; }
+  .pd-illustration .ill-sage, .pd-illustration .ill-sage-soft, .pd-illustration .ill-line { fill: #000; }
   th, td { border-bottom: 1px solid #000; }
   tr:target { background: #fff; outline: 1px solid #000; }
   .meter { background: #000; opacity: 1; }
@@ -607,6 +671,125 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 <p class="meta">The phone keeps recording, and any other browser stays signed in. To end
 all of them, open <a href="/account/sessions">Sessions</a>.</p>
 <p class="meta"><a href="/">Stay signed in</a></p>`;
+}
+
+/**
+ * The shape a status badge's mark takes, as a tiny filled path.
+ *
+ * A separate element from the icon rather than a background image, because the
+ * shape has to be in the accessibility tree's blind spot *and* in the printout:
+ * `aria-hidden` on an inline SVG does both, while a CSS background would vanish in
+ * forced-colors mode and a glyph from a font would drag in a font dependency.
+ *
+ * @param {keyof typeof BADGE_SHAPES} shape
+ */
+function badgeShape(shape) {
+  const mark = BADGE_SHAPES[shape];
+  if (!mark) throw new Error(`unknown badge shape: ${shape}`);
+  return (
+    `<svg class="badge-shape" viewBox="0 0 12 12" width="10" height="10"` +
+    ` aria-hidden="true" focusable="false"><path d="${mark.d}"/></svg>`
+  );
+}
+
+/**
+ * One state, said three ways at once: a shape, a glyph and a word.
+ *
+ * The word is the badge's text and the only thing a screen reader hears; the shape
+ * and the glyph are `aria-hidden`, because repeating "warning triangle" before
+ * "not on the phone yet" is noise, not information. What they buy is the reader who
+ * cannot tell the amber from the sage: the triangle and the square are still
+ * different shapes in a greyscale screenshot, in a monochrome print, and in
+ * Windows High Contrast, which is the whole of WCAG 1.4.1.
+ *
+ * Colours are theme tokens on the tone's soft container — never a solid brand fill,
+ * whose light-theme success pair measured 6.37:1 and would have made the AAA claim
+ * false. `portal/test/badges-empty-states.test.mjs` walks all five themes x five
+ * tones against a 7.74:1 floor.
+ *
+ * @param {{tone?: "ok"|"warn"|"bad"|"active"|"neutral", label: string, icon?: string}} opts
+ */
+export function statusBadge({ tone = "neutral", label, icon }) {
+  const spec = BADGE_TONES[tone];
+  if (!spec) throw new Error(`unknown badge tone: ${tone}`);
+  // A badge is a word first. An empty or missing label would render a pill that says
+  // "undefined" — a state invented by a caller's bug, on the page a parent trusts.
+  if (typeof label !== "string" || label.trim() === "") {
+    throw new Error("a status badge needs a label");
+  }
+  const glyph = icon ?? spec.icon;
+  return (
+    `<span class="badge badge-${tone}" data-shape="${spec.shape}">` +
+    `${badgeShape(spec.shape)}${iconSvg(glyph)}` +
+    `<span class="badge-label">${escapeHtml(label)}</span></span>`
+  );
+}
+
+/**
+ * The five tones, and the shape and glyph each one owns.
+ *
+ * Shape and tone are one-to-one on purpose: a test asserts that no two tones share a
+ * shape, so "triangle" always means "look at this" no matter which page it is on.
+ * The icons are the semantic ones — a tick, a warning triangle, a cross, a shield —
+ * rather than a generic dot per colour.
+ */
+const BADGE_TONES = Object.freeze({
+  ok: Object.freeze({ shape: "circle", icon: "check" }),
+  warn: Object.freeze({ shape: "triangle", icon: "alert" }),
+  bad: Object.freeze({ shape: "square", icon: "cross" }),
+  active: Object.freeze({ shape: "diamond", icon: "shield" }),
+  // The hourglass, not the clock: a clock's face is a circle, and beside the circle
+  // badge it read as two circles with a dash between them. The silhouette has to be
+  // unmistakable on its own, so the neutral glyph is the one that is not round.
+  neutral: Object.freeze({ shape: "bar", icon: "hourglass" }),
+});
+
+/**
+ * The badge tone for a pill class that predates badges.
+ *
+ * The `.pill` vocabulary is older and coarser than the badge vocabulary — it has
+ * `stale` and an empty string where a badge has `warn` and `neutral` — and it is
+ * still used for inline labels that carry no state (a count, a disclosure). This map
+ * is the one place the two vocabularies are bridged, so a status that was `active`
+ * becomes a badge with a shape and a glyph rather than a differently-coloured pill.
+ *
+ * @type {Readonly<Record<string, "ok"|"warn"|"bad"|"active"|"neutral">>}
+ */
+const BADGE_TONE_FOR_PILL = Object.freeze({
+  "": "neutral",
+  active: "ok",
+  warn: "warn",
+  stale: "warn",
+  bad: "bad",
+});
+
+/**
+ * A status badge from a legacy pill class and its label.
+ *
+ * @param {string} label @param {string} pillTone
+ */
+function pillBadge(label, pillTone) {
+  return statusBadge({ tone: BADGE_TONE_FOR_PILL[pillTone] ?? "neutral", label });
+}
+
+/**
+ * An empty state: the drawing, and whatever the caller already said.
+ *
+ * The caller keeps its sentence — these are the pages whose exact wording a dozen
+ * tests and three UX reviews pinned — and this adds the calm picture beside it. The
+ * illustration is decorative, so the markup stays `aria-hidden` and the meaning
+ * stays in the words.
+ *
+ * @param {{illustration: keyof typeof ILLUSTRATIONS, html: string, className?: string}} opts
+ */
+export function emptyState({ illustration, html, className = "" }) {
+  if (typeof html !== "string" || html.trim() === "") {
+    throw new Error("an empty state needs the sentence that explains it");
+  }
+  return `<div class="empty${className ? ` ${className}` : ""}">
+  ${illustrationSvg(illustration)}
+  <div class="empty-copy">${html}</div>
+</div>`;
 }
 
 /**
@@ -954,9 +1137,11 @@ export function accountPage({
   // link signs in a Google-only account because GoTrue matches the address, so calling it
   // "not connected" beside a paragraph saying it works was the page arguing with itself.
   const method = (name, state) =>
-    `<li>${escapeHtml(name)} — <span class="pill ${
-      state === "connected" ? "active" : state === "available" ? "active" : "warn"
-    }">${escapeHtml(state)}</span></li>`;
+    `<li>${escapeHtml(name)} — ${statusBadge({
+      tone: state === "connected" || state === "available" ? "ok" : "warn",
+      label: state,
+      icon: state === "connected" || state === "available" ? "key" : "alert",
+    })}</li>`;
   // browserLabel() answers "Browser not identified" and "Other browser" for agents it
   // does not know; beside a "Current session" badge both would read as a contradiction,
   // so the sentence falls back to the one thing that is certainly true.
@@ -986,7 +1171,7 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 <p><a href="/account/passkeys">Manage passkeys</a></p>
 
 <h2>Where you are signed in</h2>
-<p><span class="pill active">Current session</span> ${currentBrowserLine}.</p>
+<p>${statusBadge({ tone: "active", label: "Current session", icon: "key" })} ${currentBrowserLine}.</p>
 <p><a href="/account/sessions">Every browser signed in to this account</a>, and a way to end
 one you do not recognise.</p>`;
 }
@@ -1556,7 +1741,7 @@ export function sessionsPage({
       const current = s.id === currentSessionId;
       const agent = s.user_agent || (current ? currentUserAgent : "");
       const label = browserLabel(agent);
-      const badge = current ? ` <span class="pill active">Current session</span>` : "";
+      const badge = current ? ` ${statusBadge({ tone: "active", label: "Current session", icon: "key" })}` : "";
       // The row's own start time, not the browser's: "how long has this been open" and
       // "when was it last used" are different questions, and a session list that answers
       // only the second cannot explain a machine left signed in since Tuesday.
@@ -1756,7 +1941,7 @@ at the reset.</p>
 function guardStanding(device, family, demo = false) {
   const revoked = String(device.enrollment_state ?? "") === "revoked";
   if (revoked) {
-    return `<span class="pill bad">removed</span> This phone was removed from the family. Its synced history remains readable, but it no longer receives commands.`;
+    return `${statusBadge({ tone: "bad", label: "removed" })} This phone was removed from the family. Its synced history remains readable, but it no longer receives commands.`;
   }
   const managed = String(device.info?.device_owner ?? "") === "true";
   const href = `/f/${family.id}/devices/${device.id}/owner`;
@@ -1769,8 +1954,8 @@ function guardStanding(device, family, demo = false) {
       ? ` <a href="${href}">Details</a>`
       : ` <a href="${href}">Make limits enforceable</a>`;
   return managed
-    ? `<span class="pill active">managed phone</span> Limits that are switched off are switched back on by the app, and the child sees that it happened.${details}`
-    : `<span class="pill warn">not managed</span> Anyone can switch time limits off in Settings, and the app can only report it.${details}`;
+    ? `${statusBadge({ tone: "active", label: "managed phone" })} Limits that are switched off are switched back on by the app, and the child sees that it happened.${details}`
+    : `${statusBadge({ tone: "warn", label: "not managed" })} Anyone can switch time limits off in Settings, and the app can only report it.${details}`;
 }
 
 // Reason codes the device can report. The parent should never see a bare
@@ -1992,7 +2177,7 @@ export function overviewPage({
       // instead of accusing the child of anything.
       const silentSeconds = d.last_seen_at ? (Date.now() - Date.parse(d.last_seen_at)) / 1000 : null;
       const silence = silentSeconds !== null && silentSeconds >= SILENT_AFTER_SECONDS
-        ? `<p class="meta"><span class="pill warn">quiet for ${escapeHtml(duration(silentSeconds))}</span>
+        ? `<p class="meta">${statusBadge({ tone: "warn", label: `quiet for ${duration(silentSeconds)}`, icon: "hourglass" })}
        Nothing has arrived since. The phone may be off, out of signal, or the app may have
        been removed — the portal cannot tell these apart.</p>`
         : "";
@@ -2005,13 +2190,13 @@ export function overviewPage({
 
       return `<article class="card">
   <h2><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a></h2>${namedByPill(d)}
-  <p class="meta">${d.model && d.model !== d.nickname ? `${escapeHtml(d.model)} · ` : ""}<span class="pill ${tone}">${label}</span></p>
+  <p class="meta">${d.model && d.model !== d.nickname ? `${escapeHtml(d.model)} · ` : ""}${pillBadge(label, tone)}</p>
   <p class="meta">${checkIn}</p>
   ${silence}
   ${whereLine}
   <p class="meta">${usageLine}</p>
   ${topsLine}
-  ${d.policy_state === "rejected" ? `<p class="meta"><span class="pill bad">limits not in force</span> this phone refused the last policy</p>` : ""}
+  ${d.policy_state === "rejected" ? `<p class="meta">${statusBadge({ tone: "bad", label: "limits not in force" })} this phone refused the last policy</p>` : ""}
 </article>`;
     })
     .join("");
@@ -2747,7 +2932,7 @@ function deviceSummarySection({ device, family, refreshUrl = "", body = "", demo
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const refresh = refreshUrl ? ` data-refresh-url="${escapeHtml(refreshUrl)}"` : "";
   return `<section id="device-live-summary" data-refresh-target="device-live-summary" aria-label="This phone at a glance"${refresh}>
-<p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span></p>
+<p class="lede">${escapeHtml(device.model ?? "Android device")} · ${pillBadge(label, tone)}</p>
 ${deviceSummaryFacts(device, family, demo)}
 ${body}
 </section>`;
@@ -2819,7 +3004,7 @@ export function deviceLiveFragment({
         retry: false,
       };
       return `<tr><td>${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
-      <td><span class="pill ${escapeHtml(status.tone)}">${escapeHtml(status.label)}</span><br><span class="meta">${escapeHtml(status.detail)}</span></td>
+      <td>${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
       <td class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
       <td class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
     })
@@ -2954,7 +3139,7 @@ export function devicePage({
         retry: false,
       };
       return `<tr><td>${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
-      <td><span class="pill ${escapeHtml(status.tone)}">${escapeHtml(status.label)}</span><br><span class="meta">${escapeHtml(status.detail)}</span></td>
+      <td>${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
       <td class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
       <td class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
     })
@@ -3108,14 +3293,14 @@ function inForceSentence(policy, revision, ack) {
   if (ack && Number(ack.revision) >= current && ack.result === "applied") {
     // The human sentence leads; the revision stays in the line because a parent may be
     // asked "which one?" by support, and because the device page's own test reads it.
-    return `<p class="meta" role="status"><span class="pill active">in force</span> Her phone confirmed these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}. (Revision ${current}.)</p>`;
+    return `<p class="meta" role="status">${statusBadge({ tone: "ok", label: "in force" })} Her phone confirmed these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}. (Revision ${current}.)</p>`;
   }
   if (ack && Number(ack.revision) >= current && ack.result === "rejected") {
     const why = rejectionSentence(ack.reason_code);
-    return `<p class="meta" role="status"><span class="pill bad">rejected</span> Her phone refused these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}: ${escapeHtml(why)}. They are not in force.</p>`;
+    return `<p class="meta" role="status">${statusBadge({ tone: "bad", label: "rejected" })} Her phone refused these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}: ${escapeHtml(why)}. They are not in force.</p>`;
   }
   const sent = revision?.published_at ? ` (published ${escapeHtml(relativeTime(revision.published_at))})` : "";
-  return `<p class="meta" role="status"><span class="pill warn">not on the phone yet</span> Published here first as revision ${current}${sent}. Her phone confirms it when it next connects — usually within 15 minutes.</p>`;
+  return `<p class="meta" role="status">${statusBadge({ tone: "warn", label: "not on the phone yet" })} Published here first as revision ${current}${sent}. Her phone confirms it when it next connects — usually within 15 minutes.</p>`;
 }
 
 /**
@@ -3681,7 +3866,10 @@ export function requestsPage({ family, commands, devices, email, csrf, asks = []
       <td><span class="pill">${escapeHtml(c.state)}</span></td><td class="meta">${escapeHtml(relativeTime(c.issued_at))}</td></tr>`,
     )
     .join("")}</tbody></table>`
-    : `<p class="meta">Nothing waiting.</p>`;
+    : emptyState({
+        illustration: "no_requests",
+        html: `<p class="meta">Nothing waiting.</p>`,
+      });
 
   // The child's "ask for 15 more minutes" landed under Pause and bonus time on one
   // device page, so this page — the one called Requests, and the one the child's own
@@ -3751,7 +3939,14 @@ export function reportsPage({ family, devices, totals, dates, days = 7, email, c
 <h1>Usage reports</h1>
 <p class="lede">Foreground time per device, as reported by the phone. Missing days mean no report, not zero use.</p>
 ${windowTabs(family.id, active)}
-${devices.length === 0 ? `<div class="notice" role="status"><strong>No phones are connected yet.</strong> Go to <a href="/f/${family.id}">Home</a> to pair a phone and start receiving reports.</div>` : ""}
+${
+    devices.length === 0
+      ? emptyState({
+          illustration: "no_devices",
+          html: `<div class="notice" role="status"><strong>No phones are connected yet.</strong> Go to <a href="/f/${family.id}">Home</a> to pair a phone and start receiving reports.</div>`,
+        })
+      : ""
+  }
 <table>
   <thead><tr><th scope="col">Device</th>${dates.map((d) => `<th scope="col">${escapeHtml(d.slice(5))}</th>`).join("")}</tr></thead>
   <tbody>${rows || `<tr><td colspan="${dates.length + 1}" class="meta">No devices yet.</td></tr>`}</tbody>
@@ -3901,6 +4096,15 @@ function searchSection({
     ? `<div class="notice"><strong>Try a smaller search.</strong> ${orList(recoveryLinks)}.</div>`
     : "";
 
+  // An empty result is a place, not an error: the same calm drawing the other empty
+  // states use, with the sentence and the recovery offers inside it. Only the true
+  // zero is wrapped — a page past the end keeps its own notice, because "this link is
+  // out of date" is not "your child's phone recorded nothing".
+  const zeroResult =
+    q && total === 0 && !pastEnd
+      ? emptyState({ illustration: "no_matches", html: `${summary}${recoveryNote}` })
+      : `${summary}${recoveryNote}`;
+
   const unknownNote = unknown.length
     ? `<div class="notice warn">Not an app on this phone: ${escapeHtml(unknown.join(", "))}. Try a label from the policy page.</div>`
     : "";
@@ -3928,8 +4132,7 @@ ${unknownNote}
 ${degradedNote}
 ${modeNote}
 ${pastEndNote}
-${summary}
-${recoveryNote}
+${zeroResult}
 ${rows ? `<ul class="timeline">${rows}</ul>` : ""}
 ${searchPager}`;
 }
@@ -4124,7 +4327,10 @@ function durationSpan(seconds) {
 
 function activityTimeline(activity) {
   if (!activity || activity.length === 0) {
-    return `<p class="meta">No app activity recorded yet. Installs, removals and opens appear here once the phone has synced.</p>`;
+    return emptyState({
+      illustration: "waiting_sync",
+      html: `<p class="meta">No app activity recorded yet. Installs, removals and opens appear here once the phone has synced.</p>`,
+    });
   }
 
   const rows = activity
@@ -4206,7 +4412,10 @@ export function diaryPage({
     // different and alarming claim from "this link is out of date".
     const notice = currentPage > 1 && !search
       ? `<div class="notice" role="status"><strong>That page has no entries.</strong> <a href="${escapeHtml(pageHref(diaryPath))}">Go to the first page</a>.</div>`
-      : `<div class="notice" role="status"><strong>No diary entries yet.</strong> Check the phone's permissions and <a href="/f/${family.id}/devices/${device.id}/policy/advanced">collection settings</a>; entries appear after the phone consents and syncs.</div>`;
+      : emptyState({
+          illustration: "quiet_day",
+          html: `<div class="notice" role="status"><strong>No diary entries yet.</strong> Check the phone's permissions and <a href="/f/${family.id}/devices/${device.id}/policy/advanced">collection settings</a>; entries appear after the phone consents and syncs.</div>`,
+        });
     return `
 ${heading}
 ${timeline}

@@ -46,7 +46,10 @@ fun PairedNoticeCards(canChooseDistributor: Boolean) {
             "foreground sync when push is unavailable.",
         style = MaterialTheme.typography.bodyMedium,
     )
-    Text(message, style = MaterialTheme.typography.bodySmall)
+    PdStatusBadge(
+        label = message,
+        tone = if (chosen) PdBadgeTone.Ok else PdBadgeTone.Neutral,
+    )
     Button(
         enabled = canChooseDistributor && context is Activity,
         onClick = {

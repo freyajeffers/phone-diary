@@ -6,4 +6,14 @@
       literal inside the style.
     -->
     <color name="window_background">#16171A</color>
+
+    <!--
+      The same five artwork roles at night. IllustrationRolesTest compares each value
+      to PhoneDiaryPalette.Dark, so this file cannot quietly become a second palette.
+    -->
+    <color name="pd_ill_parchment">#57401A</color>
+    <color name="pd_ill_parchment_deep">#4C4231</color>
+    <color name="pd_ill_sage">#7FC3AC</color>
+    <color name="pd_ill_sage_soft">#284940</color>
+    <color name="pd_ill_line">#3A3428</color>
 </resources>

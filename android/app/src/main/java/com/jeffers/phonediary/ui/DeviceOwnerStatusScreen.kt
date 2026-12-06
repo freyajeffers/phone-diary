@@ -215,6 +215,14 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Text("Device management", style = MaterialTheme.typography.titleMedium)
+        val (managementLabel, managementTone) =
+            when (status.readState) {
+                DeviceOwnerStatusReadState.CONFIRMED_OWNER -> "managed" to PdBadgeTone.Ok
+                DeviceOwnerStatusReadState.CONFIRMED_UNMANAGED -> "not managed" to PdBadgeTone.Neutral
+                DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE -> "could not verify" to PdBadgeTone.Warn
+                DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL -> "partly verified" to PdBadgeTone.Warn
+            }
+        PdStatusBadge(label = managementLabel, tone = managementTone)
         Text(
             when (status.readState) {
                 DeviceOwnerStatusReadState.CONFIRMED_OWNER ->
