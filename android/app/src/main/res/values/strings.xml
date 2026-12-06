@@ -5,4 +5,15 @@
     <string name="accessibility_service_description">Lets Phone Diary close an app when its daily time limit is reached. It can see which app is open, but cannot read what is on the screen.</string>
     <string name="notification_listener_label">Phone Diary notifications</string>
     <string name="notification_listener_description">Records which apps posted a notification, and the text only if you turn that on.</string>
+
+    <!-- The child's own view of the budgets their phone enforces (LimitsSection). -->
+    <string name="limits_title">Your limits</string>
+    <string name="limits_none_today">No app has a daily limit today.</string>
+    <string name="limits_set_by_parent">Set by your parent.</string>
+    <!-- A rule outlives the app it was set for; "com.example.chat" is not a name a
+         child can use, so the row says what happened instead of printing the id. -->
+    <string name="limits_app_removed">An app that is no longer on this phone</string>
+    <!-- %1$s is the app's name, %2$s is LimitsSummary's sentence ("20 of 30 min left
+         today"). The sentence is built by the guard's own arithmetic, not here. -->
+    <string name="limits_row">%1$s — %2$s</string>
 </resources>
