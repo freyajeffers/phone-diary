@@ -45,6 +45,11 @@ jobs:
 
       - name: Portal dependencies
         working-directory: portal
+        env:
+          # The accessibility layers drive the runner's own Chrome (the image ships
+          # google-chrome); puppeteer's bundled download would be a second 150 MB browser
+          # that `browser.mjs` never launches.
+          PUPPETEER_SKIP_DOWNLOAD: "1"
         run: npm ci
 
       # The small renderers whose output is a claim ("24h 60m" was real).
@@ -56,9 +61,22 @@ jobs:
       # representative fixtures and audited for inline style/handlers, one main and one h1,
       # a name on every control, a CSRF token on every POST form, and a name on every SVG.
       # Offline — the renderers are pure functions, so it needs neither the stack nor mail.
-      - name: Accessibility and CSP audit
+      - name: Accessibility and CSP audit (layer 1, offline)
         working-directory: portal
         run: node --test test/a11y-csp-audit.test.mjs
+
+      # Layers 2 and 3 of the exit gate, over the same renders in a real browser: axe-core
+      # against the WCAG A/AA tags this repository pins, then Pa11y's own WCAG2AA pipeline.
+      # The runner image ships Google Chrome, which `test/a11y/browser.mjs` finds; the
+      # install step above skips Puppeteer's own download. A missing browser fails the step
+      # with an instruction rather than skipping the audit.
+      - name: axe-core in a browser (layer 2)
+        working-directory: portal
+        run: node --test test/a11y/axe.test.mjs
+
+      - name: Pa11y (layer 3)
+        working-directory: portal
+        run: node --test test/a11y/pa11y.test.mjs
 
       # The path a parent who has never used the product walks: sign in, choose, create
       # or join, get a pairing code. Needs no signing key.

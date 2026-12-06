@@ -57,7 +57,8 @@ function jsonBlock(value) {
 }
 
 /**
- * `<time datetime="…">words</time>`, or the words alone when the value is not a time.
+ * `<time datetime="…" title="…">words</time>`, or the words alone when the value is not a
+ * time.
  *
  * The attribute is a machine-readable format, so it is written from `isoDateTime()` and
  * never from the stored column: a Postgres timestamp printed with a space is not a
@@ -65,13 +66,23 @@ function jsonBlock(value) {
  * unreadable value renders as plain text instead of an element with no value, which is
  * invalid HTML and reads as "the portal knows when, but will not say".
  *
+ * `title` is the moment itself, because the visible words are relative and a relative
+ * time is the one fact a reader cannot turn back into a date: "Signed in 3 days ago" says
+ * nothing a parent can compare with a bank statement, and a session list is exactly where
+ * someone checks a machine against a date they remember. It is UTC rather than the
+ * reader's zone — the server renders this page and does not know where the reader is, and
+ * a title that claimed to be local while printing UTC would be worse than naming it.
+ *
  * @param {string|number|Date|null|undefined} value
  * @param {string} [words] what the reader sees; relative by default, because "3 hours
  *   ago" is the question a session list answers
  */
 function timeElement(value, words = relativeTime(value)) {
   const iso = isoDateTime(value);
-  return iso ? `<time datetime="${escapeHtml(iso)}">${escapeHtml(words)}</time>` : escapeHtml(words);
+  if (!iso) return escapeHtml(words);
+  const exact = absoluteTime(value, "UTC");
+  const title = exact ? ` title="${escapeHtml(`${exact} UTC`)}"` : "";
+  return `<time datetime="${escapeHtml(iso)}"${title}>${escapeHtml(words)}</time>`;
 }
 
 /**
@@ -465,8 +476,16 @@ export const CSS = `
   /* Above 900px the drawer stays shut and shut means gone: the same four links are in the
      bar. Below it, the last block of this sheet turns it on and turns the bar's copy off. */
   header.bar .nav-drawer { display: none; }
-  .subnav { display: flex; flex-wrap: wrap; gap: .65rem; margin: -.35rem 0 1rem; font-size: var(--text-xs); }
-  .subnav a { color: var(--muted); }
+  /* The sub-navigation is a row of text links, and a text link is a target: at the old
+     size ("Home", "Device status") the glyphs were 13px tall and 10px apart, so WCAG 2.2's
+     2.5.8 — 24 by 24 CSS pixels, or enough space around the target that a 24px circle
+     touches nothing else — was failed by every short label. The padding is what makes the
+     box 24px and the gap is reduced by exactly what the padding adds, so the row looks the
+     same and the thing a thumb lands on is twice as tall. Flex-wrap still handles 320px;
+     the padding is inside each link, so wrapping happens between them as before. */
+  .subnav { display: flex; flex-wrap: wrap; gap: .25rem; margin: -.35rem 0 1rem; font-size: var(--text-xs); }
+  .subnav a { display: inline-flex; align-items: center; min-height: 1.5rem; min-width: 1.5rem;
+    padding: .25rem .5rem; border-radius: 6px; color: var(--muted); }
   .subnav a[aria-current="page"] { color: var(--fg); font-weight: 600; }
   main { max-width: 62rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
   /* Every list of cards is the same grid until it is not: one track per 17rem that fits,
@@ -630,9 +649,16 @@ export const CSS = `
   .theme:hover { color: var(--fg); background: var(--line); }
   .notice { border-left: 3px solid var(--accent); padding: .6rem .8rem; background: var(--card);
     border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin: 0 0 1rem; }
-  .notice.warn { border-color: var(--warn); background: var(--tertiary-soft); }
-  .notice.bad { border-color: var(--bad); background: var(--bad-soft); }
-  .notice.ok { border-color: var(--ok); background: var(--ok-soft); }
+  .notice.warn { border-color: var(--warn); background: var(--tertiary-soft); color: var(--on-tertiary-soft); }
+  .notice.bad { border-color: var(--bad); background: var(--bad-soft); color: var(--on-bad-soft); }
+  .notice.ok { border-color: var(--ok); background: var(--ok-soft); color: var(--on-ok-soft); }
+  /* A notice is a tinted surface, and the quiet ink that works on the page does not
+     automatically work on the tint: in the dark theme, muted on the amber wash is 4.22:1
+     and muted on the sage wash 4.26:1 — both below 4.5, and both invisible to a token test
+     that only measures the page and the card. Each tint therefore states the ink measured
+     against it (the same on-*-soft tokens the matching badge uses), and the .meta sentence
+     inside inherits that ink instead of falling back to --muted. The hierarchy is carried
+     by the border and the wash, not by making the second sentence unreadable. */
   /* A sentence beside the input it is about, not only at the top of the form: a page with
      twenty interval and device-owner fields puts the summary an eye-line away from the one
      number that is wrong. */
@@ -932,6 +958,12 @@ export const CSS = `
      says: this is the layer a page reaches for when it needs one deviation, not a new
      component. */
   .meta { color: var(--muted); font-size: var(--text-xs); }
+  /* The quiet sentence inside a tinted notice inherits the notice's ink. It has to live in
+     this layer, not beside the notice itself: a layer beats specificity, and .meta is a
+     utility, so the same selector written in components loses to this rule however
+     specific it is. Measured: in the dark theme muted-on-amber is 4.22:1 and
+     muted-on-sage 4.26:1, both under 4.5, while each notice's own ink is 9.4+ there. */
+  .notice.warn .meta, .notice.bad .meta, .notice.ok .meta { color: inherit; }
   /* Text that belongs to a screen reader and not to the page: the compact form and the
      spoken form of the same duration cannot both be read aloud without saying it twice. */
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -961,7 +993,7 @@ export const CSS = `
     table tbody td { white-space: normal; }
     .row > input, .row > select, .row > button { max-width: 100%; }
     .facts { grid-template-columns: 1fr; }
-    .subnav { gap: .5rem; }
+    .subnav { gap: 0; }
   }
   /* A table on a phone is a list of cards, not a sideways scroll. The scroll above is
      the fallback for a table that has not opted in; a table with the table-cards class
@@ -1399,7 +1431,10 @@ ${noindex
   <span class="who">
     <!-- Words, not glyphs. The labels used to be ☀ ☾ ● A with title tooltips, which
          are invisible on a touch screen and unreadable at 12 px for the parent this is
-         built for; the glyphs survive as decoration only. -->
+         built for; the glyphs survive as decoration only. axe cannot measure the contrast
+         of a symbol character — it reports these two as needing review rather than as
+         violations — which is why Pa11y's "needs review" results are warnings in this
+         repository's gate and not errors. -->
     <span class="theme-group" role="group" aria-label="Colour theme">
       <a href="/theme?set=light" class="theme"><span aria-hidden="true">☀</span> Light</a>
       <a href="/theme?set=dark" class="theme"><span aria-hidden="true">☾</span> Dark</a>
@@ -1459,7 +1494,23 @@ function demoNavigation() {
     .join(" · ")}</nav>`;
 }
 
-function accountNavigation(current = "") {
+/**
+ * The one navigation the three account pages share.
+ *
+ * They are one place — who you are, how you get in, and where you are signed in — reached
+ * from three links in the header, and each page used to end at its own edge: a parent who
+ * signed in on a laptop and wanted to end that session had to go back to the header to
+ * find the way. The same three links in the same order on all three pages make the group
+ * navigable, and `aria-current="page"` is the only thing that changes between them — the
+ * control tells a screen reader which page this is, rather than relying on a visual
+ * highlight that a high-contrast theme or a screen reader user never sees.
+ *
+ * Exported so a test can hold all three pages to one navigation instead of pinning three
+ * copies of the same markup.
+ *
+ * @param {string} [current] the page being rendered: "account", "passkeys" or "sessions"
+ */
+export function accountSubNav(current = "") {
   const links = [
     ["Account", "/account", "account"],
     ["Passkeys", "/account/passkeys", "passkeys"],
@@ -1667,7 +1718,7 @@ export function accountPage({
   const named = agent === "Browser not identified" || agent === "Other browser" ? "" : agent;
   const currentBrowserLine = named ? `${escapeHtml(named)} — this browser, signed in now` : "This browser, signed in now";
   return `<h1>Your account</h1>
-${accountNavigation("account")}
+${accountSubNav("account")}
 <p class="lede">${escapeHtml(email)}</p>
 ${notice ? `<div class="notice ok" role="status">${escapeHtml(notice)}</div>` : ""}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
@@ -1723,7 +1774,7 @@ export function passkeysPage({ csrf, email, passkeys = [], unavailable = false }
 
   return `
 <h1>Your account</h1>
-${accountNavigation("passkeys")}
+${accountSubNav("passkeys")}
 <p class="lede">${escapeHtml(email)}</p>
 <h2>Passkeys</h2>
 ${content}
@@ -1957,6 +2008,10 @@ function noticeSentence(notice) {
     // Ending one browser is a POST that redirects back to the list it acted on, so the
     // row it removed is gone by the time the page renders and the page has to say so.
     "session-ended": { text: "That browser is signed out. It stops on its next click." },
+    // The bulk action is the same shape, and its rows are gone by the time the page
+    // renders, so the sentence is the only record of what just happened.
+    "sessions-ended": { text: "The other browsers are signed out. They stop on their next click." },
+    "sessions-none": { text: "Nothing was left to sign out. This browser is the only one signed in." },
     "time-request-approved": { text: "Time granted. The phone adds the minutes on its next check-in." },
     "time-request-denied": { text: "No time added. The phone keeps today's limit for that app." },
     "capture-saved": { text: "Capture settings saved. The phone applies them on its next check-in." },
@@ -2022,6 +2077,11 @@ export function formErrorSentence(code) {
       return "That browser is not signed in any more. The list below is what is left.";
     case "session-failed":
       return "That browser could not be signed out just now. Nothing changed; try again.";
+    // The bulk action can fail as a whole, and its sentence is about the many rather than
+    // the one: "that browser could not be signed out" beside a button that ends all of
+    // them would be a page answering a different question.
+    case "session-others-failed":
+      return "The other browsers could not be signed out just now. Nothing changed; try again.";
     default:
       return "";
   }
@@ -2285,6 +2345,13 @@ export function browserLabel(userAgent) {
  * exact moment was unavailable to a screen reader, a translation, or a copied line: each
  * one is a `<time datetime>` now.
  *
+ * The two bulk actions are not the same action. *Sign out everywhere, including here* is
+ * for "I do not recognise any of this" and costs the browser the parent is reading the
+ * page in; *Sign out other sessions* is for the ordinary case — a laptop left at work, a
+ * tablet a child borrowed — and keeps the session in hand. That second one is drawn only
+ * when there is another browser to end, because a control with nothing to act on reads as
+ * a broken button.
+ *
  * @param {{csrf: string, sessions: any[], email?: string, unavailable?: boolean, error?: string, notice?: string, currentSessionId?: string, currentUserAgent?: string}} opts
  */
 export function sessionsPage({
@@ -2327,8 +2394,12 @@ export function sessionsPage({
 </tr>`;
     })
     .join("");
+  // How many browsers are signed in besides this one. The bulk action is only drawn when
+  // there is something for it to end, and the count in its sentence is this same number,
+  // so the button and the words beside it cannot disagree about how many it means.
+  const others = sessions.filter((s) => s.id !== currentSessionId).length;
   return `<h1>Where you are signed in</h1>
-${accountNavigation("sessions")}
+${accountSubNav("sessions")}
 <p class="lede">Each entry is a browser holding a working sign-in. Ending one here stops
 it on its next click.</p>
 ${noticeSentence(notice)}
@@ -2341,9 +2412,18 @@ ${
 <tbody>${rows}</tbody></table>`
       : `<p class="meta">No other browsers are signed in.</p>`
 }
+${
+  others > 0
+    ? `<form class="stack" method="post" action="/account/sessions/end-others">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <button type="submit">Sign out other sessions</button>
+  <p class="meta">Ends ${others === 1 ? "the other browser" : `the other ${others} browsers`} and leaves this one signed in.</p>
+</form>`
+    : ""
+}
 <form method="post" action="/account/sessions/end-all">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <button type="submit">Sign out everywhere, including here</button>
+  <button type="submit" class="secondary">Sign out everywhere, including here</button>
 </form>
 <p class="meta">Signed in as ${escapeHtml(email)}.</p>`;
 }

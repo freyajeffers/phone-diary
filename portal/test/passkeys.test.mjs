@@ -94,7 +94,7 @@ test("a passkey's creation time is read, not printed raw", () => {
     email: "parent@example.com",
     passkeys: [{ id: "pk-1", friendly_name: "Pixel 8", created_at: "2026-11-30 10:00:00+00" }],
   });
-  assert.match(html, /<time datetime="2026-11-30T10:00:00.000Z">/);
+  assert.match(html, /<time datetime="2026-11-30T10:00:00.000Z" title="[^"]+ UTC">/);
   assert.doesNotMatch(html, /10:00:00\+00<\/td>/, "the raw column is not the reader's copy");
   // Nothing to show is said in words, never as an empty cell.
   assert.match(
