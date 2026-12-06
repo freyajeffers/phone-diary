@@ -13,6 +13,7 @@ import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.Allowance
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.DeviceOwnerRuntimePolicy
+import com.jeffers.phonediary.guard.DialerPackages
 import com.jeffers.phonediary.guard.PauseScope
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
@@ -98,7 +99,7 @@ object DeviceOwnerPackageController {
         context: Context,
         candidates: Set<String>,
         launcherPackage: String?,
-        dialerPackage: String?,
+        dialerPackages: Set<String>,
         imePackages: Set<String>,
         emergencyPackages: Set<String>,
         reason: String,
@@ -109,7 +110,7 @@ object DeviceOwnerPackageController {
                 candidates,
                 BuildConfig.APPLICATION_ID,
                 launcherPackage,
-                dialerPackage,
+                dialerPackages,
                 imePackages,
                 emergencyPackages,
             )
@@ -218,7 +219,13 @@ object DeviceOwnerPackageController {
             candidates.filterTo(linkedSetOf()) { packageName ->
                 val paused =
                     pauseStore.isPaused() &&
-                        PauseScope.shouldBlock(packageName, store.pauseScope(), store.managedPackages(), exemptions.all)
+                        PauseScope.shouldBlock(
+                            packageName,
+                            store.pauseScope(),
+                            store.managedPackages(),
+                            exemptions.all,
+                            exemptions.dialers,
+                        )
                 val limit = store.rules()[packageName]
                 val overBudget =
                     limit != null &&
@@ -233,7 +240,7 @@ object DeviceOwnerPackageController {
             context = context,
             candidates = targets,
             launcherPackage = exemptions.launcher,
-            dialerPackage = exemptions.dialer,
+            dialerPackages = exemptions.dialers,
             imePackages = exemptions.ime,
             emergencyPackages = exemptions.emergency,
             reason = if (bedtimeActive) "Bedtime is active" else "local policy reconciliation",
@@ -251,7 +258,13 @@ object DeviceOwnerPackageController {
         if (packageName in exemptions.all) return emptySet()
         val paused =
             PauseStore(context).isPaused() &&
-                PauseScope.shouldBlock(packageName, store.pauseScope(), store.managedPackages(), exemptions.all)
+                PauseScope.shouldBlock(
+                    packageName,
+                    store.pauseScope(),
+                    store.managedPackages(),
+                    exemptions.all,
+                    exemptions.dialers,
+                )
         val bedtimeActive =
             managed.bedtime?.let { window ->
                 DeviceOwnerRuntimePolicy.isWindowActive(java.time.ZonedDateTime.now(), window)
@@ -276,7 +289,7 @@ object DeviceOwnerPackageController {
             context = context,
             candidates = setOf(packageName),
             launcherPackage = exemptions.launcher,
-            dialerPackage = exemptions.dialer,
+            dialerPackages = exemptions.dialers,
             imePackages = exemptions.ime,
             emergencyPackages = exemptions.emergency,
             reason =
@@ -311,7 +324,7 @@ object DeviceOwnerPackageController {
     private data class Exemptions(
         val all: Set<String>,
         val launcher: String?,
-        val dialer: String?,
+        val dialers: Set<String>,
         val ime: Set<String>,
         val emergency: Set<String>,
     )
@@ -325,13 +338,10 @@ object DeviceOwnerPackageController {
                     ?.activityInfo
                     ?.packageName
             }.getOrNull()
-        val dialer =
-            runCatching {
-                context.packageManager
-                    .resolveActivity(Intent(Intent.ACTION_DIAL), 0)
-                    ?.activityInfo
-                    ?.packageName
-            }.getOrNull()
+        // Every way this phone places or answers a call, not just the one package that
+        // answers ACTION_DIAL: a Samsung image keeps its in-call screen in a package of its
+        // own, and suspending that would end the call screen rather than a pause (T41).
+        val dialers = DialerPackages.resolve(context)
         val emergency =
             runCatching {
                 context.packageManager
@@ -348,9 +358,11 @@ object DeviceOwnerPackageController {
                     .toSet()
             }.getOrDefault(emptySet())
         return Exemptions(
-            all = setOfNotNull(BuildConfig.APPLICATION_ID, "com.android.systemui", launcher, dialer) + ime + emergency,
+            all =
+                setOfNotNull(BuildConfig.APPLICATION_ID, "com.android.systemui", launcher) +
+                    dialers + ime + emergency,
             launcher = launcher,
-            dialer = dialer,
+            dialers = dialers,
             ime = ime,
             emergency = emergency,
         )

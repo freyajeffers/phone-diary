@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A pause no longer takes the phone away on a Samsung handset.** Pausing *everything* is supposed to mean *everything except a phone call*, but the list of apps a pause may never block only knew AOSP and Google spellings of the dialer. A Samsung phone answers "dial" with `com.samsung.android.dialer` and draws the call screen in `com.samsung.android.incallui`, so both were blocked: the Phone app opened onto the block screen, and answering a call raised it over the live call. The guard now asks the device which apps place and answer calls — the telecom default dialer, every app that handles a dial intent, and the system's in-call screen — and never blocks those, on either the overlay path or the Device Owner suspension path. The fixed list stays as the fallback for a device whose dialer cannot be resolved, and `ACTION_DIAL` plus the telecom in-call service are now declared in `<queries>` so the app is allowed to see them on Android 11+.
+
 ## [0.6.3] — 2026-12-06
 
 ### Added

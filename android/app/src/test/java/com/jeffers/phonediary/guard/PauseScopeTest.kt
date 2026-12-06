@@ -14,14 +14,14 @@ class PauseScopeTest {
 
     @Test
     fun `managed scope blocks only apps with a rule`() {
-        assertTrue(PauseScope.shouldBlock("com.android.chrome", PauseScope.MANAGED, managed, exempt))
-        assertFalse(PauseScope.shouldBlock("com.android.settings", PauseScope.MANAGED, managed, exempt))
+        assertTrue(PauseScope.shouldBlock("com.android.chrome", PauseScope.MANAGED, managed, exempt, emptySet()))
+        assertFalse(PauseScope.shouldBlock("com.android.settings", PauseScope.MANAGED, managed, exempt, emptySet()))
     }
 
     @Test
     fun `all scope blocks apps with no rule too`() {
-        assertTrue(PauseScope.shouldBlock("com.android.settings", PauseScope.ALL, managed, exempt))
-        assertTrue(PauseScope.shouldBlock("com.android.chrome", PauseScope.ALL, managed, exempt))
+        assertTrue(PauseScope.shouldBlock("com.android.settings", PauseScope.ALL, managed, exempt, emptySet()))
+        assertTrue(PauseScope.shouldBlock("com.android.chrome", PauseScope.ALL, managed, exempt, emptySet()))
     }
 
     @Test
@@ -29,7 +29,7 @@ class PauseScopeTest {
         PauseScope.EMERGENCY_PACKAGES.forEach { pkg ->
             assertFalse(
                 "a pause must never block $pkg",
-                PauseScope.shouldBlock(pkg, PauseScope.ALL, managed, exempt),
+                PauseScope.shouldBlock(pkg, PauseScope.ALL, managed, exempt, emptySet()),
             )
         }
     }
@@ -37,14 +37,14 @@ class PauseScopeTest {
     @Test
     fun `the launcher, system UI, and this app are never blocked`() {
         exempt.forEach { pkg ->
-            assertFalse("$pkg must stay usable", PauseScope.shouldBlock(pkg, PauseScope.ALL, managed, exempt))
+            assertFalse("$pkg must stay usable", PauseScope.shouldBlock(pkg, PauseScope.ALL, managed, exempt, emptySet()))
         }
     }
 
     @Test
     fun `an unrecognised scope falls back to the narrower behaviour`() {
         // A malformed policy must not silently pause the whole phone.
-        assertFalse(PauseScope.shouldBlock("com.android.settings", "everything", managed, exempt))
-        assertTrue(PauseScope.shouldBlock("com.android.chrome", "everything", managed, exempt))
+        assertFalse(PauseScope.shouldBlock("com.android.settings", "everything", managed, exempt, emptySet()))
+        assertTrue(PauseScope.shouldBlock("com.android.chrome", "everything", managed, exempt, emptySet()))
     }
 }

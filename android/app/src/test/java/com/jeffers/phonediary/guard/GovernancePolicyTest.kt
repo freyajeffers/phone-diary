@@ -18,7 +18,7 @@ class GovernancePolicyTest {
                 candidates = setOf("com.example.game", "com.jeffers.phonediary", "com.android.dialer", "com.android.inputmethod"),
                 phoneDiaryPackage = "com.jeffers.phonediary",
                 launcherPackage = "com.android.launcher",
-                dialerPackage = "com.android.dialer",
+                dialerPackages = setOf("com.android.dialer"),
                 imePackages = setOf("com.android.inputmethod"),
                 emergencyPackages = emptySet(),
             ),

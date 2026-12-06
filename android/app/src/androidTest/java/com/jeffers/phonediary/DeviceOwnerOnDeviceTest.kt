@@ -240,7 +240,7 @@ class DeviceOwnerOnDeviceTest {
                     context = context,
                     candidates = setOf(disposablePackage),
                     launcherPackage = null,
-                    dialerPackage = null,
+                    dialerPackages = emptySet(),
                     imePackages = emptySet(),
                     emergencyPackages = emptySet(),
                     reason = "Waydroid Device Owner lifecycle test",
