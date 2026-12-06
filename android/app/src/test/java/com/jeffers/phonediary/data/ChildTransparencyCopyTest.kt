@@ -1,20 +1,25 @@
 package com.jeffers.phonediary.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 import java.nio.file.Files
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * The receipt a child reads about herself: which day it counts, and which lines survive
- * the cap.
+ * The receipt a child reads about herself, and the sentence the block screen gives when a
+ * request for more time cannot be sent.
  *
- * Both were wrong in ways no screen showed as an error. The day began at a UTC boundary
- * that in California falls at 17:00 the previous afternoon, so a receipt opened late in
- * the evening dropped the morning; and the cap, once the log was full, kept the oldest
- * lines and threw away the line before the newest.
+ * Neither may read as an error a child has to interpret. A day means her day, not the
+ * server's; a full receipt keeps what happened most recently; and a failed request never
+ * reads as though asking had granted the time.
  */
 class ChildTransparencyCopyTest {
     private val pacific = ZoneId.of("America/Los_Angeles")
@@ -90,5 +95,96 @@ class ChildTransparencyCopyTest {
         assertEquals(CaptureLog.MAX_ENTRIES, labels.size)
         assertEquals("app${total - 1}", labels.first())
         assertEquals((total - CaptureLog.MAX_ENTRIES until total).map { "app$it" }.reversed(), labels)
+    }
+
+    // ---------------------------------------------------------------- time requests
+
+    private fun timeText(error: Throwable?): String = ErrorText.forTimeRequest(error)
+
+    private val networkFailures =
+        listOf(
+            UnknownHostException("api.example.test"),
+            SocketTimeoutException("connect timed out"),
+            ConnectException("Connection refused"),
+            IOException("read failed: ECONNRESET"),
+            IllegalStateException("boom"),
+        )
+
+    /** Every reason a time request can fail, as `ApiError` reports it. */
+    @Test
+    fun `every server refusal of a time request has its own sentence`() {
+        val sentences = ApiError.entries.map { timeText(ApiException(it, it.name)) }
+        assertEquals("each refusal needs text of its own", ApiError.entries.size, sentences.toSet().size)
+        assertTrue("a sentence must explain, not label", sentences.all { it.length > 25 })
+    }
+
+    /**
+     * The screen is a child's, so a failure says what happened in words — never the
+     * server's `PT4xx`, never a host name, never the platform's own `connect timed out`.
+     */
+    @Test
+    fun `no time-request sentence leaks the machine's vocabulary`() {
+        val failures: List<Throwable?> =
+            ApiError.entries.map { ApiException(it, it.name, rawCode = "PT400") } +
+                networkFailures + listOf(null)
+
+        for (error in failures) {
+            val text = timeText(error)
+            val named = error?.let { it::class.simpleName } ?: "null"
+            assertFalse("$named leaked a PT code: $text", text.contains("PT4"))
+            assertFalse("$named leaked a host name: $text", text.contains("api.example.test"))
+            assertFalse("$named leaked an exception name: $text", text.contains("Exception"))
+            assertFalse("$named leaked an IO detail: $text", text.contains("ECONNRESET"))
+            assertFalse("$named leaked an HTTP word: $text", text.contains("HTTP", ignoreCase = true))
+        }
+    }
+
+    /**
+     * The one rule that must hold in every branch: asking for more time never grants it.
+     *
+     * The app is still closed while the request is in flight, and a sentence that only
+     * said "that didn't work" left a child free to read it as "and it let me in anyway" —
+     * so the next tap on the blocked app looks like a crash rather than the answer she
+     * was just given.
+     */
+    @Test
+    fun `a failed time request never reads as if the limit had lifted`() {
+        val failures: List<Throwable?> =
+            ApiError.entries.map { ApiException(it, it.name) } + networkFailures + listOf(null)
+
+        for (error in failures) {
+            val text = timeText(error)
+            val named = error?.let { it::class.simpleName } ?: "null"
+            assertTrue("$named did not say the limit stands: $text", text.contains("Your limit still applies"))
+        }
+    }
+
+    @Test
+    fun `offline, slow, refused and unexpected failures are told apart`() {
+        val sentences = networkFailures.map { timeText(it) }
+        assertEquals("five causes need five sentences", networkFailures.size, sentences.toSet().size)
+        assertTrue(
+            "a name lookup that never answered is an offline phone",
+            timeText(UnknownHostException("api.example.test")).contains("reach the internet"),
+        )
+        assertTrue(
+            "a timeout is about how long it took",
+            timeText(SocketTimeoutException("connect timed out")).contains("too long"),
+        )
+        assertTrue(
+            "a refused connection is about reaching the family",
+            timeText(ConnectException("Connection refused")).contains("connect to your family"),
+        )
+        assertTrue(
+            "an unexpected failure says only that it failed",
+            timeText(IllegalStateException("boom")).contains("Something went wrong"),
+        )
+    }
+
+    /** A refusal the phone already wrote for the child is the whole answer. */
+    @Test
+    fun `a sentence the phone wrote for the child is passed through`() {
+        val own = object : IOException("Ask a parent for a new code."), PersonFacing {}
+        assertEquals("Ask a parent for a new code.", timeText(own))
     }
 }
