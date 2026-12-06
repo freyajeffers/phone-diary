@@ -322,12 +322,22 @@ side:
 - **Join a family that already exists** — an invite the other parent sent
   (`rpc_accept_invite_v1`). The invite is a link; clicking it parks the token in a
   `pd_invite` cookie so it survives the sign-in wall and arrives prefilled on `/start`.
+- An account that **already belongs to a family** never sees `/start` again, so an invite
+  link used to redirect to its own overview and do nothing visible. `/join/:token` now
+  answers with a confirmation page (`joinPage`) for that account — the token is carried
+  in a hidden field and the button is a POST, because adding an account to another family
+  is a change no prefetcher or embedded link should be able to make.
 
 Neither path existed in the UI before, which is why a parent could not start: the
 backend RPCs had no callers. Once a family exists, the overview offers the two things
 that were also missing — **a pairing code** for the child's phone
 (`rpc_create_pairing_code_v1`, 8 characters, single use, 15 minutes) and an **invite
-link** for the other parent (`rpc_create_invite_v1`).
+link** for the other parent (`rpc_create_invite_v1`). Both are Post-Redirect-Get: the
+POST issues and redirects (a reload must not issue a second code and cancel the one being
+read out), and the value travels in a one-time `HttpOnly` cookie (`pd_pair_code`,
+`pd_invite_created`) that the overview expires as it reads it. The invite link is
+rebuilt from `publicBaseUrl()` at read time rather than stored as a URL, so a portal that
+moves cannot hand out a link to where it used to be.
 
 #### "Is she home?"
 
@@ -447,7 +457,12 @@ The device page carries two destructive-shaped controls, both deliberately
 parent-only:
 
 - **Generate a restore code** — shown once, valid fifteen minutes, one use. It is
-  what lets a re-installed app take its diary and identity back; see §20.6.
+  what lets a re-installed app take its diary and identity back; see §20.6. The code is
+  never put in a URL: the POST parks `{code, expiresAt}` in a two-minute `HttpOnly`
+  cookie (`pd_restore_code`) scoped to `Path=/f/<familyId>/devices/<deviceId>`, and that
+  page expires the cookie as it reads it. A restore code in a Location header is a live
+  credential in the address bar and in the history of whatever device the parent used,
+  and it is enough to take a phone's diary back.
 - **Clear this phone and restart setup** — queues `reset_device`. The parent types
   `RESET` to confirm, because it is the only action here with nothing to undo. The
   portal keeps everything already synced; only the phone is cleared.

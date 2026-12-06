@@ -12,6 +12,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A restore code is never carried in a URL.** *Generate a restore code* redirected to a page whose address was `…?restore=<code>&expires=…`, which put a live one-time credential in the Location header, in the browser's address bar, and in the history of whatever device the parent used — and a restore code is enough to take a phone's diary back. The POST now parks `{code, expiresAt}` in a two-minute `HttpOnly`, `SameSite=Lax` cookie (`pd_restore_code`) scoped to that one device's page and redirects without it; the page reads the cookie once and expires it, so it is shown once whether the parent arrives by click or by reload. A `?restore=` in the URL is ignored rather than rendered. The cookie payload's shape lives in the new `portal/src/lib/portal-controls.js` — `index.js` starts a server at import time and cannot be unit-tested — so a malformed, truncated or tampered value renders nothing instead of half a code.
+- **Creating an invite redirects, instead of re-issuing on reload, and an existing parent can accept one.** *Create an invite link* was rendered by the POST response: reloading the page repeated the POST, issuing a second invite and silently cancelling the one the parent was still copying, and the page it rendered had no device usage so every phone appeared to have no data. The POST now issues, parks the token in a two-minute `HttpOnly` cookie (`pd_invite_created`) and answers `303` to the family overview, which reads the cookie once and rebuilds the link from the current public base. Separately, an account that already belongs to a family is sent to its own overview by `/start`, so an invite link (`/join/:token`) parked the token in a cookie and then appeared to do nothing at all: it now answers with a confirmation page whose button is a POST, because adding an account to another family is a change that a prefetcher or an embedded link must not be able to make.
+
 ## [0.6.6] — 2026-12-06
 
 ### Fixed
