@@ -493,7 +493,28 @@ a factory reset removes it. That is also why this is worth deciding once, delibe
 provisioned, is in <code>docs/13-guard-hardening.md</code> §24.3.</p>`;
 }
 
-export function accountPage({ email, providers = [], hasEmailIdentity = false, passkeys = 0, notice = "", error = "" }) {
+/**
+ * The account page: which ways in this person has, and the one fact about the browser she
+ * is holding.
+ *
+ * A parent opening `/account` is asking two things — "can I still get in?" and "is this
+ * the browser I think it is?". The first was answered; the second was only a link to a
+ * list she then had to read. The request's own User-Agent answers it in one line, and
+ * nothing here is inferred beyond what the browser itself said: an unknown agent gets
+ * "This browser" rather than a guess, and "Other browser" is not repeated, because the
+ * badge already says which browser this is ("other" than what?).
+ *
+ * @param {{email: string, providers?: string[], hasEmailIdentity?: boolean, passkeys?: number, notice?: string, error?: string, currentUserAgent?: string}} opts
+ */
+export function accountPage({
+  email,
+  providers = [],
+  hasEmailIdentity = false,
+  passkeys = 0,
+  notice = "",
+  error = "",
+  currentUserAgent = "",
+}) {
   // "connected" is the wrong word for a way in that works without being set up: a magic
   // link signs in a Google-only account because GoTrue matches the address, so calling it
   // "not connected" beside a paragraph saying it works was the page arguing with itself.
@@ -501,6 +522,12 @@ export function accountPage({ email, providers = [], hasEmailIdentity = false, p
     `<li>${escapeHtml(name)} — <span class="pill ${
       state === "connected" ? "active" : state === "available" ? "active" : "warn"
     }">${escapeHtml(state)}</span></li>`;
+  // browserLabel() answers "Browser not identified" and "Other browser" for agents it
+  // does not know; beside a "Current session" badge both would read as a contradiction,
+  // so the sentence falls back to the one thing that is certainly true.
+  const agent = browserLabel(currentUserAgent);
+  const named = agent === "Browser not identified" || agent === "Other browser" ? "" : agent;
+  const currentBrowserLine = named ? `${escapeHtml(named)} — this browser, signed in now` : "This browser, signed in now";
   return `<h1>Your account</h1>
 ${accountNavigation("account")}
 <p class="lede">${escapeHtml(email)}</p>
@@ -521,7 +548,12 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
        service; the sign-in page says whether that is working.`}</p>
 
 <h2>Passkeys</h2>
-<p><a href="/account/passkeys">Manage passkeys</a> · <a href="/account/sessions">Where you are signed in</a></p>`;
+<p><a href="/account/passkeys">Manage passkeys</a></p>
+
+<h2>Where you are signed in</h2>
+<p><span class="pill active">Current session</span> ${currentBrowserLine}.</p>
+<p><a href="/account/sessions">Every browser signed in to this account</a>, and a way to end
+one you do not recognise.</p>`;
 }
 
 /** @param {{csrf: string, email: string, passkeys?: any[], unavailable?: boolean}} opts */

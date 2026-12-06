@@ -197,6 +197,11 @@ test("accepting an invite validates the token and answers on the page it came fr
   assert.match(accept, /deleteCookie\(c, "pd_invite", \{ path: "\/" \}\)/);
 });
 
+test("the account page is told which browser is holding the session", () => {
+  const get = route('app.get("/account"');
+  assert.match(get, /currentUserAgent: c\.req\.header\("user-agent"\) \?\? ""/);
+});
+
 test("a session id from the URL is checked before the RPC sees it", () => {
   assert.equal(sessionId("0b7f9d0e-1a2b-4c3d-8e4f-5a6b7c8d9e0f"), "0b7f9d0e-1a2b-4c3d-8e4f-5a6b7c8d9e0f");
   assert.equal(

@@ -30,6 +30,18 @@ test("passkeys are counted in words, not as 1 passkeys", () => {
   assert.match(accountPage({ email: "p@example.com", passkeys: 0 }), /Passkeys — <span class="pill warn">none yet/);
 });
 
+test("the account page names the browser this session is using", () => {
+  const html = accountPage({ email: "p@example.com", providers: ["google"], currentUserAgent: CHROMIUM });
+  assert.match(html, /<span class="pill active">Current session<\/span> Chrome on Android — this browser, signed in now\./);
+  // An agent the portal cannot name gets the one true sentence instead of a guess. "Other
+  // browser — this browser" would be the page arguing with itself.
+  for (const unknown of ["SomeBot/1.0", ""]) {
+    const fallback = accountPage({ email: "p@example.com", currentUserAgent: unknown });
+    assert.match(fallback, /<span class="pill active">Current session<\/span> This browser, signed in now\./);
+    assert.doesNotMatch(fallback, /Other browser|not identified/);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Where you are signed in: one badge, real times, and one form per other browser
 // ---------------------------------------------------------------------------

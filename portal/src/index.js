@@ -1049,6 +1049,9 @@ app.get("/account", async (c) => {
           c.req.query("notice") === "email-sent"
             ? "Requested. If a confirmation message arrives, click its link to finish."
             : "",
+        // The browser holding this request: /account is where a parent checks that the
+        // machine in front of her is the one signed in.
+        currentUserAgent: c.req.header("user-agent") ?? "",
       }),
     }),
   );

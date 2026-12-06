@@ -129,7 +129,7 @@ test("account and session pages keep an obvious account hierarchy", () => {
   const account = accountPage({ email: "parent@example.com", providers: ["google"], passkeys: 0 });
   const sessions = sessionsPage({ csrf: "csrf", sessions: [], email: "parent@example.com" });
   assert.match(account, /href="\/account\/passkeys"[^>]*>Manage passkeys<\/a>/);
-  assert.match(account, /href="\/account\/sessions"[^>]*>Where you are signed in<\/a>/);
+  assert.match(account, /href="\/account\/sessions"[^>]*>Every browser signed in to this account<\/a>/);
   assert.match(sessions, /href="\/account"\s*>Account<\/a>/);
   assert.match(sessions, /href="\/account\/passkeys"\s*>Passkeys<\/a>/);
   assert.match(sessions, /No other browsers are signed in.*Sign out everywhere/s);
