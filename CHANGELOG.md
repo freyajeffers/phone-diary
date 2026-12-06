@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A page that is missing, or that broke, now says what to do next.** A 404 answered "No such page" and a 500 answered with a reference id, and both then offered a single link home — which is no answer at all to the parent whose bookmark outlived a phone, or whose page failed halfway through. Both now say what is likely true (the link is out of date, the phone or family was removed) and offer the destinations that still work: sign in, your families, your account. The 500 keeps its reference id so a report can be traced to one log line, offers a reload only for a GET, and points at signing in again — a session the portal no longer honours is the usual cause. The 404 reads the session cookie without loading a session, so a mistyped address never becomes a database query.
+
 ## [0.6.3] — 2026-12-06
 
 ### Added
