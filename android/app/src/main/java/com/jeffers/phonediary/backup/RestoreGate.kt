@@ -1,5 +1,7 @@
 package com.jeffers.phonediary.backup
 
+import com.jeffers.phonediary.data.PairingCode
+import com.jeffers.phonediary.data.PersonFacing
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -39,6 +41,19 @@ class RestoreGate(
     )
 
     /**
+     * The typed code cannot be one, and [message] already says so in the words to show.
+     *
+     * [PersonFacing] because by the time a restore reaches the screen the person is
+     * standing in front of it with a code in her hand: "the backup wasn't restored" would
+     * replace a sentence that says which part of the code to look at with one that says
+     * nothing, and there is no action in it.
+     */
+    class CodeUnusable(
+        message: String,
+    ) : Exception(message),
+        PersonFacing
+
+    /**
      * @param sha256 hex digest of the file about to be restored. Naming it is what
      *        stops a doctored or borrowed file: the server checks it against this
      *        device's own record before releasing the key.
@@ -49,8 +64,19 @@ class RestoreGate(
         sha256: String?,
     ): Result<Authorization> =
         runCatching {
+            // One normalisation for both codes. A parent reads a pairing code and a
+            // restore code off the same kind of screen, and this phone's keyboard adds
+            // the same spaces, dashes and capitals to each.
             val code = normalize(rawCode)
-            require(code.length >= 6) { "That code looks too short." }
+            // Refused here rather than by the server: a code of the wrong length cannot
+            // match anything, so naming it locally saves a round trip and — the part that
+            // matters — tells the person the code is short instead of that it is unknown.
+            if (code.length != RESTORE_CODE_LENGTH) {
+                throw CodeUnusable(
+                    "A restore code is $RESTORE_CODE_LENGTH characters and is read off the " +
+                        "portal. Check it against the screen and try again.",
+                )
+            }
 
             // A freshly installed app has no identity — that is why it is restoring. An
             // anonymous session is created solely to have an auth.uid() to record against,
@@ -84,7 +110,13 @@ class RestoreGate(
         }
 
     companion object {
-        /** Same normalisation as the pairing code: people type spaces and dashes. */
-        fun normalize(raw: String): String = raw.uppercase().filter { it.isLetterOrDigit() }
+        /**
+         * `rpc_create_restore_code_v1` draws ten characters from one alphabet, so a code
+         * of any other length is one the server has never issued.
+         */
+        const val RESTORE_CODE_LENGTH = 10
+
+        /** Same normalisation as a pairing code: people type spaces, dashes, lowercase. */
+        fun normalize(raw: String): String = PairingCode.normalize(raw)
     }
 }

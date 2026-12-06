@@ -84,7 +84,11 @@ object ErrorText {
         }
 
     /**
-     * Text for restoring a backup on a phone that is being set up again.
+     * Text for restoring a backup on a phone that is being set up again, once the code has
+     * been accepted: what went wrong with the server, or with the file.
+     *
+     * The restore screen calls [forRestore], which answers for the code itself and hands
+     * everything it cannot name here, so a sentence written below is reachable from both.
      *
      * Everything the restore path can say for itself ([PersonFacing]) is passed through:
      * by the time a payload is refused, the one-time code has been spent, and the screen
@@ -121,6 +125,32 @@ object ErrorText {
                         "The backup wasn't restored. Check the connection and try again."
                 }
             else -> "The backup wasn't restored. Check that the file is still on this phone, then try again."
+        }
+
+    /**
+     * Text for the restore code itself, on a phone being set up again.
+     *
+     * This is the one refusal the import table cannot name. A restore code is single-use,
+     * lives fifteen minutes, and restores only a file the same phone wrote, so all three
+     * ways it stops working arrive as one answer — deliberately, because a server that
+     * said "that one existed but expired" would tell a stranger which half of a guess was
+     * right. The sentence therefore names all three and the single action that fixes any
+     * of them, rather than inventing a distinction this phone cannot make.
+     *
+     * Everything else is [forImport]'s vocabulary. A second table here would be a second
+     * place for the same refusals to drift apart, and the shapes are identical: a session
+     * that could not be created, a rate limit, a platform failure that is not the code's
+     * fault.
+     */
+    fun forRestore(error: Throwable?): String =
+        when {
+            // Already a sentence for this person: a code of the wrong length, a file that
+            // is not a backup, a payload refused after the code had been spent.
+            error is PersonFacing -> error.message ?: "That restore code wasn't accepted."
+            (error as? ApiException)?.error == ApiError.NOT_FOUND ->
+                "That restore code wasn't accepted. A code works once, lasts 15 minutes, and " +
+                    "restores only a file this phone wrote — ask a parent for a new one."
+            else -> forImport(error)
         }
 
     /**

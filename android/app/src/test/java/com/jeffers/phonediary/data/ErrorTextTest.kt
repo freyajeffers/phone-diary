@@ -1,7 +1,9 @@
 package com.jeffers.phonediary.data
 
+import com.jeffers.phonediary.backup.RestoreGate
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -51,5 +53,59 @@ class ErrorTextTest {
             ErrorText.forRename(ApiException(ApiError.VALIDATION_FAILED, "VALIDATION_FAILED")),
         )
         assertTrue(ErrorText.forRename(null).contains("wasn't saved"))
+    }
+
+    // ------------------------------------------------------------ restore codes (T44)
+
+    @Test
+    fun `a restore code that cannot be used names the three ways it stops working`() {
+        // The server answers an expired code, a spent code and a code that never existed with
+        // one refusal, on purpose — distinguishing them would tell a stranger which half of a
+        // guess was right. So the sentence has to carry all three plus the one action.
+        val text = ErrorText.forRestore(ApiException(ApiError.NOT_FOUND, "NOT_FOUND"))
+
+        assertTrue("a code expires: $text", text.contains("15 minutes"))
+        assertTrue("a code is spent: $text", text.contains("once"))
+        assertTrue("a code belongs to a phone: $text", text.contains("this phone"))
+        assertTrue("and it must say what to do: $text", text.contains("ask a parent", ignoreCase = true))
+        assertFalse(text.contains("NOT_FOUND"))
+        assertFalse(text.contains("PT4"))
+    }
+
+    @Test
+    fun `the restore sentence is not the pairing sentence`() {
+        // forRestore exists to answer for the code the restore screen was handed; if it said
+        // exactly what the import table already says, the second entry point would be a
+        // rename rather than a repair.
+        assertNotEquals(
+            ErrorText.forImport(ApiException(ApiError.NOT_FOUND, "NOT_FOUND")),
+            ErrorText.forRestore(ApiException(ApiError.NOT_FOUND, "NOT_FOUND")),
+        )
+    }
+
+    @Test
+    fun `a sentence the restore gate wrote is shown unchanged`() {
+        val spoken =
+            RestoreGate.CodeUnusable(
+                "A restore code is 10 characters and is read off the portal. " +
+                    "Check it against the screen and try again.",
+            )
+
+        assertEquals(spoken.message, ErrorText.forRestore(spoken))
+    }
+
+    @Test
+    fun `everything else on the restore path keeps the import table's words`() {
+        // One table reachable from two entry points. A second copy of these sentences would
+        // be a second place for the same refusals to drift apart.
+        for (error in ApiError.entries.filter { it != ApiError.NOT_FOUND }) {
+            assertEquals(
+                error.name,
+                ErrorText.forImport(ApiException(error, "PT${error.name}")),
+                ErrorText.forRestore(ApiException(error, "PT${error.name}")),
+            )
+        }
+        val platform = RuntimeException("open failed: ENOENT (No such file or directory)")
+        assertEquals(ErrorText.forImport(platform), ErrorText.forRestore(platform))
     }
 }

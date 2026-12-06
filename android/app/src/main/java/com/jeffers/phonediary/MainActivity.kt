@@ -1,6 +1,5 @@
 package com.jeffers.phonediary
 
-import android.app.Activity
 import android.content.Context
 import android.os.Build
 import android.os.Bundle
@@ -8,6 +7,7 @@ import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,7 +27,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -36,6 +35,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,8 +67,10 @@ import com.jeffers.phonediary.device.CapabilityReporter
 import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.sync.SyncScheduler
+import com.jeffers.phonediary.ui.AppSurface
 import com.jeffers.phonediary.ui.DeviceOwnerStatusScreen
 import com.jeffers.phonediary.ui.LimitsSection
+import com.jeffers.phonediary.ui.PairedNoticeCards
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import com.jeffers.phonediary.ui.SyncNowSection
 import com.jeffers.phonediary.update.SelfUpdatePrompt
@@ -93,6 +95,13 @@ private const val CONSENT_LABEL =
 private const val FOREGROUND_SYNC_INTERVAL_MS = 20_000L
 
 /**
+ * How much text the code field will hold. Long enough for the whole invite link, which is
+ * what lets `PairingCode.diagnose` say "you pasted the link" instead of the field quietly
+ * keeping the first twelve characters of one.
+ */
+private const val MAX_TYPED_CHARS = 200
+
+/**
  * Onboarding. Deliberately a single consent screen rather than a permission
  * prompt per request (§19.6): the child sees the whole list once, agrees once,
  * and can revisit it in Settings.
@@ -103,6 +112,17 @@ private const val FOREGROUND_SYNC_INTERVAL_MS = 20_000L
 class MainActivity : ComponentActivity() {
     /** Wall clock of the last foreground sync, so resuming twice does not sync twice. */
     private var lastForegroundSyncAt = 0L
+
+    /**
+     * A code a `phonediary://pair?code=…` link carried, waiting for the setup screen.
+     *
+     * Held by the activity rather than by the screen because the same link arrives twice
+     * in the two ways a link can: as the intent that started the app, and later through
+     * [onNewIntent] while it is already running. It only ever fills the field — pairing
+     * still needs the consent tick and the button — so a link can point at the right
+     * screen but can never enrol a phone by itself.
+     */
+    private var incomingCode by mutableStateOf<String?>(null)
 
     override fun onResume() {
         super.onResume()
@@ -139,12 +159,27 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        // The second half of the deep link: the app was already running when the parent
+        // tapped it. Filling the field is the whole of it — the consent tick and the
+        // button are still the only things that can pair this phone.
+        PairingCode.fromUri(intent.data?.toString().orEmpty())?.let { incomingCode = it }
         runCatching { DeviceOwnerScheduleCoordinator.applyToActivity(this) }
             .onFailure { error -> Log.w("PD_DEVICE_OWNER", "focus command reconciliation failed", error) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before super.onCreate, because the window has to be told it is edge-to-edge
+        // before the decor is laid out; done after, the first frame is still drawn inside
+        // the old bars and the app appears to jump once the screen settles.
+        enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+
+        // The intent that started the app may be a pairing link. Read once, on a fresh
+        // start: after a rotation the field restores its own text, and re-reading the same
+        // intent would overwrite whatever had been typed over the prefilled code.
+        if (savedInstanceState == null) {
+            incomingCode = PairingCode.fromUri(intent?.data?.toString().orEmpty())
+        }
 
         // Android 13+ will not post the watchdog notice without this. Asked once, and only
         // on a paired phone — a phone in setup has nothing to say yet.
@@ -164,7 +199,7 @@ class MainActivity : ComponentActivity() {
         // runs at all. Throttled, so flipping between apps does not hammer the server.
         setContent {
             PhoneDiaryTheme {
-                Surface {
+                AppSurface {
                     val context = applicationContext
                     LaunchedEffect(Unit) {
                         val updaterScheduling =
@@ -194,7 +229,7 @@ class MainActivity : ComponentActivity() {
                     }
                     val paired = enrollment
                     if (paired == null) {
-                        OnboardingScreen(onPaired = { enrollment = it })
+                        OnboardingScreen(prefillCode = incomingCode, onPaired = { enrollment = it })
                     } else {
                         // Opening the app is the one moment a parent is watching the
                         // portal, so it is the one moment a pending policy should land.
@@ -278,15 +313,28 @@ private sealed interface PairState {
  * has a worker waking up to do nothing.
  */
 @Composable
-fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
+fun OnboardingScreen(
+    /** A code a `phonediary://pair?code=…` link carried; filled in, never acted on. */
+    prefillCode: String? = null,
+    onPaired: (Enrollment) -> Unit = {},
+) {
     var consented by remember { mutableStateOf(false) }
     var showTransfer by remember { mutableStateOf(false) }
-    var code by remember { mutableStateOf("") }
+    // Saved rather than remembered: the phone this screen runs on is often being held in
+    // one hand while the other reads a code off a laptop, and losing eight characters to a
+    // rotation is losing the whole task.
+    var code by rememberSaveable { mutableStateOf("") }
     var state by remember { mutableStateOf<PairState>(PairState.Idle) }
     val scope = rememberCoroutineScope()
 
     val context = LocalContext.current
-    val sendable = PairingCode.toSendable(code)
+    // A link can arrive while this screen is already up, so the field follows the code it
+    // carries rather than reading the intent once and forgetting it.
+    LaunchedEffect(prefillCode) {
+        if (!prefillCode.isNullOrBlank()) code = prefillCode
+    }
+    val diagnosis = PairingCode.diagnose(code)
+    val sendable = diagnosis.code
     val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
     Column(
@@ -375,16 +423,16 @@ fun OnboardingScreen(onPaired: (Enrollment) -> Unit = {}) {
         ) {
             OutlinedTextField(
                 value = code,
-                onValueChange = { code = it.take(12) },
+                // Room for a whole invite link: truncating one to twelve characters would
+                // turn "you pasted the link" into a code that is silently wrong.
+                onValueChange = { code = it.take(MAX_TYPED_CHARS) },
                 label = { Text("Pairing code from the parent") },
                 singleLine = true,
-                isError = code.isNotEmpty() && sendable == null,
+                isError = diagnosis.isProblem,
                 supportingText = {
-                    when {
-                        code.isNotEmpty() && sendable == null ->
-                            Text("That code is not complete yet (8 characters).")
-                        sendable != null -> Text("Will pair with ${PairingCode.format(sendable)}")
-                    }
+                    // The field says which character to look at, so the sentence under it is
+                    // the thing to read — one line, always about this input.
+                    if (diagnosis.sentence.isNotEmpty()) Text(diagnosis.sentence)
                 },
                 keyboardOptions =
                     KeyboardOptions(
@@ -580,7 +628,7 @@ private fun BackupSection() {
                                     "Settings restored, but no device identity was in that backup. Pair again."
                                 }
                             },
-                            onFailure = { ErrorText.forImport(it) },
+                            onFailure = { ErrorText.forRestore(it) },
                         )
                 }
             }
@@ -851,41 +899,10 @@ fun PairedScreen(
         // The action sits under the sentence it changes. A phone that looks quiet may be
         // merely between windows, and this is the one way its owner can find out.
         SyncNowSection(onEnrollmentChanged = onCheckedIn)
-        Text(
-            "Optional push wake-ups never contain diary data; this phone still uses periodic and " +
-                "foreground sync when push is unavailable.",
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        var pushConfigured by remember { mutableStateOf(UnifiedPushRegistrar.hasSavedDistributor(context)) }
-        var pushMessage by
-            remember(pushConfigured) {
-                mutableStateOf(
-                    if (pushConfigured) {
-                        "Push wake-ups are configured."
-                    } else {
-                        "Push wake-ups are not configured; polling remains active."
-                    },
-                )
-            }
-        Text(pushMessage, style = MaterialTheme.typography.bodySmall)
-        Button(
-            enabled = !blocking && context is Activity,
-            onClick = {
-                val activity = context as? Activity ?: return@Button
-                pushMessage = "Selecting a push service…"
-                UnifiedPushRegistrar.chooseDistributor(activity) { available ->
-                    pushConfigured = available
-                    pushMessage =
-                        if (available) {
-                            "Push wake-ups are configured."
-                        } else {
-                            "No push service was selected; polling remains active."
-                        }
-                }
-            },
-        ) {
-            Text(if (pushConfigured) "Refresh push registration" else "Enable push wake-ups")
-        }
+        // The wake-up notices and the one control they lead to live in their own file now;
+        // the rest of this screen is a receipt of the family's rules, not an explanation of
+        // how a notification is delivered.
+        PairedNoticeCards(canChooseDistributor = !blocking)
         // The child's own view of the rules, directly under the status sentence:
         // "what am I allowed?" is the first question this screen should answer, and a
         // budget that only appears as a wall is a trap. Shown even when sync is failing,
