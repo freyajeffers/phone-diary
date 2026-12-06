@@ -24,7 +24,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -75,7 +74,10 @@ import com.jeffers.phonediary.ui.LimitsSection
 import com.jeffers.phonediary.ui.PairedNoticeCards
 import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdCalloutBox
+import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdDangerButton
+import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdStatusBanner
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import com.jeffers.phonediary.ui.PrimaryAction
@@ -83,7 +85,6 @@ import com.jeffers.phonediary.ui.RestoreCodeField
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.SyncNowSection
 import com.jeffers.phonediary.ui.TextAction
-import com.jeffers.phonediary.ui.WarmPaperCard
 import com.jeffers.phonediary.ui.minimumTouchTarget
 import com.jeffers.phonediary.update.SelfUpdatePrompt
 import com.jeffers.phonediary.update.SelfUpdateScheduler
@@ -304,6 +305,18 @@ private val DISCLOSURE =
             "excerpt each time rather than a recording.",
     )
 
+/**
+ * The one thing on the setup screen that is a promise rather than a disclosure.
+ *
+ * It used to be the last paragraph of "What is recorded", where a reader skimming a list of
+ * bullets never reached it — and it is the sentence a parent is actually anxious about: not
+ * what the app records, but what it cannot. Held here so the block that draws it and the
+ * test that requires it cannot drift apart.
+ */
+private const val PRIVACY_GUARANTEE =
+    "You can see everything that is recorded. The app cannot record audio or video, cannot " +
+        "read passwords, and cannot take screenshots."
+
 private sealed interface PairState {
     data object Idle : PairState
 
@@ -384,17 +397,15 @@ fun OnboardingScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        WarmPaperCard(title = "What is recorded") {
+        PdCard(title = "What is recorded") {
             DISCLOSURE.forEach { line -> BulletLine(line) }
-            Text(
-                "You can see everything that is recorded. The app cannot record audio or " +
-                    "video, cannot read passwords, and cannot take screenshots.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            // Lifted out of the paragraph this used to end, and drawn in the kit's calm
+            // tone: a guarantee is a different kind of claim from a disclosure, and small
+            // text under a list of bullets is where a guarantee goes to be skipped.
+            PdCalloutBox(sentence = PRIVACY_GUARANTEE, tone = PdBadgeTone.Ok)
         }
 
-        WarmPaperCard(title = "What is kept") {
+        PdCard(title = "What is kept") {
             Text(
                 "The diary keeps $retention days of activity.",
                 style = MaterialTheme.typography.bodySmall,
@@ -411,7 +422,7 @@ fun OnboardingScreen(
             )
         }
 
-        WarmPaperCard(title = "Your agreement") {
+        PdCard(title = "Your agreement") {
             // The label is a sibling Text, so an unmerged row is announced as an unnamed
             // "unchecked" box: the one control that must be understood before anything is
             // recorded is the one a screen reader could not describe. Toggling the whole row
@@ -449,7 +460,7 @@ fun OnboardingScreen(
             }
         }
 
-        WarmPaperCard(title = "Pair this phone") {
+        PdCard(title = "Pair this phone") {
             Box(
                 modifier =
                     Modifier
@@ -467,9 +478,11 @@ fun OnboardingScreen(
                     singleLine = true,
                     isError = diagnosis.isProblem,
                     supportingText = {
-                        // The field says which character to look at, so the sentence under it is
-                        // the thing to read — one line, always about this input.
-                        if (diagnosis.sentence.isNotEmpty()) Text(diagnosis.sentence)
+                        // Once something is wrong the sentence says which character to look
+                        // at; before anything is typed it says what a code looks like,
+                        // because "pairing code" does not tell a parent that it is eight
+                        // characters with no I, O, 0 or 1 in it.
+                        Text(if (diagnosis.sentence.isNotEmpty()) diagnosis.sentence else PairingCode.hint)
                     },
                     keyboardOptions =
                         KeyboardOptions(
@@ -480,15 +493,16 @@ fun OnboardingScreen(
                 )
             }
 
-            // Two controls that only fit side by side on a phone at the default text size:
-            // the flow measures them and puts the spinner on its own line rather than
-            // clipping the button's label at 200% font scale.
+            // One control that says it is working: the kit's button owns its spinner, refuses
+            // a second press while the first is in flight, and is the only thing in the row,
+            // so at 200% font scale the spinner cannot wrap away from the label it belongs to.
             PdActionFlow {
-                PrimaryAction(
+                PdPrimaryButton(
                     label = "Pair this phone",
-                    enabled = consented && sendable != null && state !is PairState.Working && configured,
+                    enabled = consented && sendable != null && configured,
+                    loading = state is PairState.Working,
                     onClick = {
-                        val toSend = sendable ?: return@PrimaryAction
+                        val toSend = sendable ?: return@PdPrimaryButton
                         state = PairState.Working
                         scope.launch {
                             val result = withContext(Dispatchers.IO) { pairDevice(context, toSend, consented) }
@@ -499,8 +513,6 @@ fun OnboardingScreen(
                         }
                     },
                 )
-
-                if (state is PairState.Working) CircularProgressIndicator()
             }
 
             when (val current = state) {

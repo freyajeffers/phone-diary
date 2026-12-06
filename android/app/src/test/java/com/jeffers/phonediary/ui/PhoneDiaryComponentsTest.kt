@@ -295,9 +295,11 @@ class PhoneDiaryComponentsTest {
     @Test
     fun `the v0_5 names delegate to the kit instead of drawing their own copy`() {
         val onboarding = codeOnly(mainSource("java/com/jeffers/phonediary/ui/OnboardingAccessibility.kt"))
-        assertTrue(
-            "WarmPaperCard is the kit's card under its older name",
-            functionBody(onboarding, "fun WarmPaperCard(").contains("PdCard("),
+        // The card's compatibility name left with its last caller; the button's is still in
+        // use by the transfer screen, and it is a delegation rather than a second drawing.
+        assertFalse(
+            "WarmPaperCard was the kit's card under an older name, and one card needs one name",
+            onboarding.contains("fun WarmPaperCard("),
         )
         assertTrue(
             "PrimaryAction is the kit's button under its older name",

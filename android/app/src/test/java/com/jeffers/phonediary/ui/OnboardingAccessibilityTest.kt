@@ -65,13 +65,17 @@ class OnboardingAccessibilityTest {
         listOf("What is recorded", "What is kept", "Your agreement", "Pair this phone").forEach { title ->
             assertTrue(
                 "\"$title\" should be a card title a screen reader can navigate to",
-                screen.contains("WarmPaperCard(title = \"$title\")"),
+                screen.contains("PdCard(title = \"$title\")"),
             )
             assertFalse(
                 "\"$title\" is a heading, not a paragraph: Text(...) cannot be navigated to",
                 Regex("Text\\(\\s*\"${Regex.escape(title)}\"").containsMatchIn(screen),
             )
         }
+        assertFalse(
+            "the card has one name now: the compatibility name left with its last caller",
+            screen.contains("WarmPaperCard("),
+        )
         assertTrue(
             "the page title and the cards should be announced as headings",
             screen.contains("SectionHeading("),
@@ -85,8 +89,8 @@ class OnboardingAccessibilityTest {
             screen.contains("\"•"),
         )
         assertTrue(
-            "the screen's primary action should carry the touch floor",
-            screen.contains("PrimaryAction("),
+            "the screen's primary action is the kit's button, which carries the floor",
+            screen.contains("PdPrimaryButton("),
         )
         assertTrue(
             "the quiet action should carry the touch floor too",
@@ -97,7 +101,7 @@ class OnboardingAccessibilityTest {
             screen.contains("minimumTouchTarget()"),
         )
         assertFalse(
-            "a bare Button skips the floor; the screen uses PrimaryAction",
+            "a bare Button skips the floor; the screen uses the kit's button",
             Regex("(?<![A-Za-z])Button\\(").containsMatchIn(screen),
         )
         assertFalse(
@@ -107,6 +111,55 @@ class OnboardingAccessibilityTest {
         assertTrue(
             "the consent row must stay one focus stop with its full sentence as its name",
             screen.contains("contentDescription = CONSENT_LABEL"),
+        )
+    }
+
+    @Test
+    fun `pairing says it is working in the button rather than beside it`() {
+        val screen = functionBody(mainSource("java/com/jeffers/phonediary/MainActivity.kt"), "fun OnboardingScreen(")
+
+        // The kit's button owns the busy state: one control that disables itself and draws
+        // its own spinner, instead of a button plus a second spinner the eye has to pair up.
+        assertTrue(
+            "the pairing button must say it is working through the kit's loading state",
+            screen.contains("loading = state is PairState.Working"),
+        )
+        assertFalse(
+            "a spinner beside the button is a second way of saying the same thing",
+            screen.contains("CircularProgressIndicator("),
+        )
+    }
+
+    @Test
+    fun `the privacy guarantee is a toned block rather than the last paragraph`() {
+        val main = mainSource("java/com/jeffers/phonediary/MainActivity.kt")
+        val screen = functionBody(main, "fun OnboardingScreen(")
+
+        assertTrue(
+            "the promise a parent is most anxious about should be drawn in the kit's calm tone",
+            screen.contains("PdCalloutBox(") && screen.contains("tone = PdBadgeTone.Ok"),
+        )
+        assertTrue(
+            "the guarantee is one sentence, held once so the block and its test cannot drift",
+            main.contains("private const val PRIVACY_GUARANTEE"),
+        )
+        assertFalse(
+            "the guarantee is not a paragraph of the disclosure any more",
+            screen.contains("You can see everything that is recorded. The app cannot record"),
+        )
+    }
+
+    @Test
+    fun `the pairing field says what a code looks like before one is typed`() {
+        val screen = functionBody(mainSource("java/com/jeffers/phonediary/MainActivity.kt"), "fun OnboardingScreen(")
+
+        assertTrue(
+            "an empty field says nothing today; the 8-character shape belongs under it",
+            screen.contains("PairingCode.hint"),
+        )
+        assertTrue(
+            "the diagnosis still wins once there is something to correct",
+            screen.contains("diagnosis.sentence"),
         )
     }
 
@@ -144,7 +197,7 @@ class OnboardingAccessibilityTest {
     @Test
     fun `the card surface has two homes and no screen may pick one of its own`() {
         // The card fill is a theme decision (PhoneDiaryTheme names the role) and a component
-        // decision (WarmPaperCard draws it). A screen that reads `surfaceBright` itself is a
+        // decision (PdCard draws it). A screen that reads `surfaceBright` itself is a
         // hand-rolled card, and the second card is where the heading and the merge get lost.
         val owners =
             File("src/main/java")
@@ -156,8 +209,8 @@ class OnboardingAccessibilityTest {
                 .toList()
         assertEquals(
             // The palette declares the role, the theme hands it to Material, and PdCard is
-            // the one composable that draws it — WarmPaperCard is that card under its older
-            // name, which is why OnboardingAccessibility.kt is no longer one of the homes.
+            // the one composable that draws it — which is why neither the setup screen nor
+            // the collection section is one of the homes.
             "surfaceBright belongs to the palette, the theme's declaration and to PdCard",
             listOf("PhoneDiaryComponents.kt", "PhoneDiaryPalette.kt", "PhoneDiaryTheme.kt"),
             owners,
