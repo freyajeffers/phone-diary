@@ -119,6 +119,27 @@ class PhoneDiaryThemeTest {
         assertTrue("colour literals belong in $THEME_FILES; also found in $offenders", offenders.isEmpty())
     }
 
+    @Test
+    fun `the limits section reads its copy from strings xml and its colours from the theme`() {
+        val source = File("src/main/java/com/jeffers/phonediary/ui/LimitsSection.kt").readText()
+        val strings = File("src/main/res/values/strings.xml").readText()
+
+        val used = Regex("R\\.string\\.(\\w+)").findAll(source).map { it.groupValues[1] }.toSet()
+        assertTrue("LimitsSection should read its copy from string resources, found none", used.isNotEmpty())
+        used.forEach { name ->
+            assertTrue("strings.xml has no <string name=\"$name\">", strings.contains("name=\"$name\""))
+        }
+        assertTrue(
+            "LimitsSection should colour text with MaterialTheme.colorScheme roles",
+            source.contains("MaterialTheme.colorScheme.onSurface"),
+        )
+        assertTrue("LimitsSection must not carry a colour literal", !source.contains("Color(0x"))
+        assertTrue(
+            "a quoted Text(\"...\") argument is copy that escaped strings.xml",
+            !Regex("Text\\(\\s*\"").containsMatchIn(source),
+        )
+    }
+
     private fun textPairs(scheme: ColorScheme): List<Triple<String, Color, Color>> =
         listOf(
             Triple("onBackground on background", scheme.onBackground, scheme.background),
