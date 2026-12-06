@@ -784,6 +784,11 @@ echo "== search finds what the diary recorded =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary")
 grep -q "What happened" <<<"$BODY" && pass "the diary shows a timeline" || bad "timeline missing"
 grep -q ">opened<" <<<"$BODY" && pass "an app open appears in the timeline" || bad "app open missing from timeline"
+# The week above the list, drawn from the stats RPC's own per-day counts rather than from
+# the hundred-row activity feed: the feed cannot see a quiet day the feed did not reach.
+grep -q '<h2>This week</h2>' <<<"$BODY" && pass "the diary opens with the week's shape" || bad "week strip missing"
+grep -q 'class="chart-svg chart-strip"' <<<"$BODY" && pass "the week is a chart, not a paragraph" || bad "strip svg missing"
+grep -q 'How much was recorded, last 7 days' <<<"$BODY" && pass "the strip's table is captioned" || bad "strip table missing"
 
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=homework")
 grep -q "<mark>homework</mark>" <<<"$BODY" && pass "search highlights the hit" || bad "search highlight missing"
@@ -836,6 +841,24 @@ grep -q 'fill="url(#rhythm-hatch)"' <<<"$BODY" \
   && pass "the two-series chart hatches its second series" || bad "hatch pattern missing"
 grep -q '<th scope="col">App opens</th>' <<<"$BODY" \
   && pass "the by-day table states the numbers the chart is made of" || bad "by-day columns missing"
+
+# The allowance. The policy published earlier in this run set com.android.chrome to 45
+# minutes a day, and the seeded phone reported 90 minutes today, so the rule is drawn and
+# the part above it is hatched. The note says what the line means, because a hatched bar
+# with no sentence is an accusation a parent cannot check.
+grep -q 'class="chart-budget"' <<<"$BODY" \
+  && pass "the daily allowance is a dashed rule on the screen-time chart" || bad "allowance rule missing"
+grep -q 'fill="url(#screen-time-hatch)"' <<<"$BODY" \
+  && pass "the part of a bar above the allowance is hatched" || bad "over-allowance hatch missing"
+grep -q 'The dashed line is the allowance your app limits add up to' <<<"$BODY" \
+  && pass "the allowance says what it is, in words" || bad "allowance note missing"
+grep -q 'Allowed, this window' <<<"$BODY" \
+  && pass "the app table states each app's allowance for the window" || bad "app allowance column missing"
+
+# The numbers are a disclosure that starts open: a screen reader must reach the table, and
+# so must a reader who prints the page.
+[ "$(grep -c 'class="chart-table" open' <<<"$BODY")" -ge 2 ] \
+  && pass "each drawing carries its numbers as an open disclosure" || bad "chart table not open"
 
 # The bar a parent reads a figure off is full strength, and the charts are painted from the
 # theme's own tokens rather than an inline style the CSP would drop.

@@ -1,0 +1,317 @@
+// @ts-check
+// The diary's own renderers: the zone badge, the week's shape, the timeline, the search
+// box with its chips and pager, and the entry list's small parts.
+//
+// They were a 550-line tail of views.js, which is a 5,000-line page catalog. Nothing here
+// knows what a page frame or a device navigation is: every function takes the values it
+// draws and returns markup, so the same pieces can be rendered into a page, into a
+// fragment, or into a test's string. That separation is also what lets the diary carry its
+// own chart — charts.js is page-agnostic, and this module is the only place that knows
+// which chart a diary shows.
+//
+// Two rules survived the move, because they are the ones a rewrite would lose:
+//
+//   1. A snippet comes back from Postgres with <mark> around the hit and nothing else.
+//      Everything else in it is device-supplied text, so it is escaped first and only the
+//      marks are put back. A notification title is not allowed to inject markup into a
+//      page that shows a child's messages.
+//   2. A duration is floored, never rounded, and is drawn as the figure a parent scans
+//      with its spoken twin beside it — see accessibleDuration().
+
+import { accessibleDuration, escapeHtml, relativeTime } from "./format.js";
+import { emptyState } from "./empty-state.js";
+
+/**
+ * The snippet comes back from Postgres with <mark> around the hit. Everything else
+ * in it is device-supplied text, so it is escaped first and only the marks are
+ * put back — a notification title is not allowed to inject markup into a page
+ * that shows a child's messages.
+ *
+ * @param {string|null|undefined} snippet
+ */
+export function highlight(snippet) {
+  if (!snippet) return "";
+  return escapeHtml(snippet).replaceAll("&lt;mark&gt;", "<mark>").replaceAll("&lt;/mark&gt;", "</mark>");
+}
+
+/**
+ * A diary URL with the state that has to survive a page change.
+ *
+ * Only two things exist here: the query and the page. Rebuilding the URL from
+ * these rather than copying the request's query string means a stale parameter
+ * cannot be carried into a link, and `URLSearchParams` does the percent-encoding
+ * (a search for `in:Signal & "Mum"` has to survive the round trip).
+ *
+ * @param {string} action the diary path, unescaped
+ * @param {{q?: string, page?: number}} [state]
+ */
+export function pageHref(action, { q = "", page = 1 } = {}) {
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (page > 1) params.set("page", String(page));
+  const query = params.toString();
+  return query ? `${action}?${query}` : action;
+}
+
+/**
+ * Two links and a page number. No script and no form: a page of a diary is a
+ * URL, and every one of them can be bookmarked or opened in a new tab.
+ *
+ * @param {{label: string, page: number, hasPrev: boolean, hasNext: boolean,
+ *   prevHref: string, nextHref: string, prevLabel?: string, nextLabel?: string}} opts
+ */
+export function pager({ label, page, hasPrev, hasNext, prevHref, nextHref, prevLabel = "Previous", nextLabel = "Next" }) {
+  if (!hasPrev && !hasNext) return "";
+  return `<nav class="pager" aria-label="${escapeHtml(label)}">
+  ${hasPrev ? `<a class="button secondary" rel="prev" href="${escapeHtml(prevHref)}">${escapeHtml(prevLabel)}</a>` : ""}
+  <span class="meta">Page ${escapeHtml(String(page))}</span>
+  ${hasNext ? `<a class="button secondary" rel="next" href="${escapeHtml(nextHref)}">${escapeHtml(nextLabel)}</a>` : ""}
+</nav>`;
+}
+
+/**
+ * "a, b or c" — links read as one sentence rather than as a stack.
+ *
+ * @param {string[]} items already-escaped HTML
+ */
+function orList(items) {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}
+
+/**
+ * The filters a running search is narrowed by, each one a link that drops it.
+ *
+ * The chip is a URL, not a script: removing `in:chat` from `in:chat homework today`
+ * links to the same page with the other two tokens untouched, which is why the parser
+ * records the tokens each filter was spelled with (`q`) instead of asking the view to
+ * rebuild a query. The verb lives in the accessible name — the visible text is the
+ * filter itself, and the × alone would be announced as "multiplication sign".
+ *
+ * @param {{action: string, filters: {token: string, label: string, q: string}[]}} opts
+ */
+export function filterChips({ action, filters }) {
+  if (!filters.length) return "";
+  const items = filters.map((filter) => {
+    const href = pageHref(action, { q: filter.q });
+    const remove = `Remove filter: ${filter.label}`;
+    return `<li><a class="filter-chip" href="${escapeHtml(href)}" aria-label="${escapeHtml(remove)}">${escapeHtml(filter.label)}<span class="filter-chip-x" aria-hidden="true">×</span></a></li>`;
+  });
+  return `<ul class="filter-chips" aria-label="Filters narrowing this search">${items.join("")}</ul>`;
+}
+
+/**
+ * The diary's search box and its results.
+ *
+ * The box is rendered whether or not anything was searched for. It used to
+ * appear only once a result set existed, which meant a parent opening an empty
+ * diary saw no way to search at all — and on a diary with nothing in it the
+ * search box is the only control that can help. It is a GET form, so a search is
+ * a URL and the back button works.
+ *
+ * @param {{
+ *   action: string, q?: string, results?: any[], total?: number, described?: string,
+ *   unknown?: string[], mode?: string, degraded?: boolean, page?: number, pageSize?: number,
+ *   recovery?: {label: string, q: string}[], filters?: {token: string, label: string, q: string}[],
+ * }} opts
+ */
+export function searchSection({
+  action,
+  q = "",
+  results = [],
+  total = 0,
+  described = "",
+  unknown = [],
+  mode = "all",
+  degraded = false,
+  page = 1,
+  pageSize = 25,
+  recovery = [],
+  filters = [],
+}) {
+  const rows = results
+    .map((r) => {
+      const when = `<time datetime="${escapeHtml(r.observed_at ?? "")}">${escapeHtml(relativeTime(r.observed_at))}</time>`;
+      const who = escapeHtml(r.label || r.package || r.event_type || "");
+      const body = r.snippet ? highlight(r.snippet) : escapeHtml(r.title || "");
+      return `<li>${when} · <strong>${who}</strong><div class="meta">${body}</div></li>`;
+    })
+    .join("");
+
+  const degradedNote = degraded
+    ? `<div class="notice warn">Semantic search is unavailable right now — the local embedding model did not answer, so these are keyword results.</div>`
+    : "";
+  const modeNote = mode === "semantic"
+    ? `<p class="meta">Ranked by meaning, using the local model on this server. Text never leaves the host.</p>`
+    : mode === "hybrid"
+      ? `<p class="meta">Ranked by meaning and words together.</p>`
+      : "";
+
+  // "Showing 26–50 of 212" rather than "showing the first 50": on page three the
+  // first version is a lie about which rows are on screen.
+  const shown = results.length;
+  const firstRow = shown === 0 ? 0 : (page - 1) * pageSize + 1;
+  const lastRow = (page - 1) * pageSize + shown;
+  const range = shown === 0 ? "" : `, showing ${firstRow}–${lastRow}`;
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  // A result set can be shorter than the page number a bookmark asks for. Saying
+  // "212 matches" above an empty list is true and useless; say where the rows end.
+  const pastEnd = q && total > 0 && shown === 0 && page > 1;
+  const summary = q
+    ? `<p class="meta">${total === 0
+        ? `No matches.${described ? ` Searched ${escapeHtml(described)}.` : ""}`
+        : pastEnd
+          ? `${total} match${total === 1 ? "" : "es"} · this page is past the end`
+          : `${total} match${total === 1 ? "" : "es"}${range}${described ? ` · ${escapeHtml(described)}` : ""}`}</p>`
+    : "";
+  const pastEndNote = pastEnd
+    ? `<div class="notice" role="status"><strong>No results on page ${page}.</strong> <a href="${escapeHtml(pageHref(action, { q, page: lastPage }))}">Go to the last page</a>.</div>`
+    : "";
+
+  // "No matches" is a dead end unless it offers the next question. The offers come from
+  // zeroResultRecovery(), which knows which filters were narrowing the query; the view
+  // only turns its {label, q} pairs into links built by the same pageHref() the pager
+  // uses, so a recovery link and a page link cannot encode a query two different ways.
+  const recoveryLinks = q && total === 0 && !pastEnd
+    ? recovery.map((offer) => `<a href="${escapeHtml(pageHref(action, { q: offer.q }))}">${escapeHtml(offer.label)}</a>`)
+    : [];
+  const recoveryNote = recoveryLinks.length
+    ? `<div class="notice"><strong>Try a smaller search.</strong> ${orList(recoveryLinks)}.</div>`
+    : "";
+
+  // An empty result is a place, not an error: the same calm drawing the other empty
+  // states use, with the sentence and the recovery offers inside it. Only the true
+  // zero is wrapped — a page past the end keeps its own notice, because "this link is
+  // out of date" is not "your child's phone recorded nothing".
+  const zeroResult =
+    q && total === 0 && !pastEnd
+      ? emptyState({ illustration: "no_matches", html: `${summary}${recoveryNote}` })
+      : `${summary}${recoveryNote}`;
+
+  const unknownNote = unknown.length
+    ? `<div class="notice warn">Not an app on this phone: ${escapeHtml(unknown.join(", "))}. Try a label from the policy page.</div>`
+    : "";
+
+  const searchPager = q && total > 0
+    ? pager({
+        label: "Search results pages",
+        page,
+        hasPrev: page > 1,
+        hasNext: page * pageSize < total,
+        prevHref: pageHref(action, { q, page: page - 1 }),
+        nextHref: pageHref(action, { q, page: page + 1 }),
+      })
+    : "";
+
+  // A named search landmark, so a screen reader user can jump straight to the box from
+  // anywhere on a page that is mostly a long timeline. The heading stays inside it:
+  // the label names the landmark, the heading names the section a sighted reader scans.
+  return `<section class="diary-search" role="search" aria-label="Search this diary">
+<h2>Search</h2>
+<form method="get" action="${escapeHtml(action)}" class="row row-search">
+  <label class="grow">
+    <span class="meta">Words, or <code>in:signal</code>, <code>type:notification</code>, <code>yesterday</code>, <code>-word</code>, <code>channel:messages</code>, <code>mode:semantic</code>, <code>"two words"</code></span>
+    <input name="q" value="${escapeHtml(q)}" placeholder="tracking number yesterday" class="wide">
+  </label>
+  <button type="submit">Search</button>
+</form>
+${filterChips({ action, filters })}
+${unknownNote}
+${degradedNote}
+${modeNote}
+${pastEndNote}
+${zeroResult}
+${rows ? `<ul class="timeline">${rows}</ul>` : ""}
+${searchPager}
+</section>`;
+}
+
+/** What each event type is called in the timeline. Private to the diary's voice.
+ * @type {Record<string, string>} */
+const activityLabels = {
+  SCREEN_TEXT: "screen text",
+  APP_FOREGROUND_STARTED: "opened",
+  // Enforcement is part of the diary: the child was stopped, and the parent should see it.
+  LIMIT_REACHED: "hit today's limit",
+  APP_INSTALLED: "installed",
+  APP_UNINSTALLED: "removed",
+  APP_UPDATED: "updated",
+  NOTIFICATION_POSTED: "notification",
+  APP_FOREGROUND_ENDED: "closed",
+  SCREEN_ON: "screen on",
+  SCREEN_OFF: "screen off",
+  UNLOCK: "unlocked",
+  LOCK: "locked",
+  BOOT: "restarted",
+  GUARD_DISABLED: "time limits switched off",
+  GUARD_ENABLED: "time limits switched back on",
+};
+
+/**
+ * A duration as the figure a parent scans, with its spoken twin beside it.
+ *
+ * Floored, never rounded (see `accessibleDuration`): this number is a claim about a
+ * child's session, and overstating it is worse than understating it. Nothing is
+ * drawn when there is no duration to state, which is different from drawing "0m".
+ *
+ * @param {number|string|null|undefined} seconds
+ */
+export function durationSpan(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const shown = accessibleDuration(value);
+  return ` · <span class="meta"><span aria-hidden="true">${escapeHtml(shown.text)}</span><span class="sr-only">${escapeHtml(shown.label)}</span></span>`;
+}
+
+/**
+ * What the phone recorded, newest first, as one line per event.
+ *
+ * A screen capture is drawn as a quotation rather than as the diary's own voice, and a
+ * session length is floored: the row used to say "· 2 min" for anything between 90 and
+ * 149 seconds, which overstates a session and turns a full hour into "60 min".
+ *
+ * @param {any[]|null|undefined} activity
+ */
+export function activityTimeline(activity) {
+  if (!activity || activity.length === 0) {
+    return emptyState({
+      illustration: "waiting_sync",
+      html: `<p class="meta">No app activity recorded yet. Installs, removals and opens appear here once the phone has synced.</p>`,
+    });
+  }
+
+  const rows = activity
+    .map((e) => {
+      const what = activityLabels[e.event_type] ?? e.event_type;
+      const app = e.label || e.package || e.title || (e.event_type?.startsWith("SCREEN") || e.event_type === "UNLOCK" || e.event_type === "LOCK" || e.event_type === "BOOT" ? "Phone" : "—");
+      const length = durationSpan(e.duration_seconds);
+      // Screen text is captured only with the child's consent, capped at 2 KB, and never
+      // includes a password field. Showing it verbatim is the point: the parent sees
+      // exactly what was recorded, not a summary of it.
+      const quote =
+        e.event_type === "SCREEN_TEXT" && e.text
+          ? `<blockquote class="screen-text">${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
+          : "";
+      return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
+        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${length}${quote}</li>`;
+    })
+    .join("");
+
+  return `<ul class="timeline">${rows}</ul>`;
+}
+
+/**
+ * The zone the diary's days are counted in, said out loud.
+ *
+ * A diary page is full of words that only mean something in a time zone — "yesterday",
+ * "2 minutes ago", the date at the top of a row — and the phone that wrote them may be
+ * in a different one from the parent reading. A family's zone *is* its phone's zone
+ * (`devices.timezone`), so the badge names that zone and the sentence says whose clock
+ * it is: a bare IANA string beside a heading is a puzzle, not a disclosure.
+ *
+ * @param {string} timeZone an IANA zone name
+ */
+export function timeZoneBadge(timeZone) {
+  const zone = String(timeZone ?? "").trim() || "UTC";
+  return `<p class="meta diary-zone"><span class="pill">${escapeHtml(zone)}</span> Times and days are the phone's own, not this server's.</p>`;
+}

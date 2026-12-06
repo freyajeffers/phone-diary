@@ -30,7 +30,8 @@ import { accessibleDuration, duration, escapeHtml } from "./format.js";
  * @typedef {{date: string, seconds?: number|null, reported?: boolean}} ScreenDay
  * @typedef {{date: string, appOpens?: number|null, notifications?: number|null,
  *   locations?: number|null, screenTexts?: number|null, events?: number|null}} RhythmDay
- * @typedef {{package?: string, label?: string, seconds?: number|null}} TopApp
+ * @typedef {{package?: string, label?: string, seconds?: number|null,
+ *   budgetSeconds?: number|null}} TopApp
  */
 
 /** The widest window a chart draws. The table beside it still lists every day. */
@@ -251,23 +252,64 @@ function svgOpen({ id, title, desc, width }) {
 }
 
 /**
+ * The diagonal hatch both over-limit drawings use, as `<defs>` for one chart.
+ *
+ * A pattern is the one paint an attribute may carry (`fill="url(#…)"`), because it is a
+ * reference rather than a colour the SVG grammar has to understand. Two charts on a page
+ * therefore cannot share the id, which is why the caller names it.
+ *
+ * @param {string} id
+ */
+function hatchDefs(id) {
+  return `<defs>
+    <pattern id="${id}" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line class="chart-hatch-line" x1="0" y1="0" x2="0" y2="6"/>
+    </pattern>
+  </defs>`;
+}
+
+/**
  * A semantic table: a caption that says what it is, column headers with scope, a row
  * header per day or app, and values that are already escaped HTML.
+ *
+ * The table is a disclosure, `open` by default, because it is the chart's accessible
+ * twin rather than an appendix: a reader who cannot use the drawing needs it, and a
+ * reader who can may still want the numbers without a scroll. It is open in the markup
+ * instead of being opened by script for the same reason everything else here is
+ * server-rendered — `default-src 'self'` allows no script — and a closed `<details>`
+ * is removed from the accessibility tree in every browser, which would leave the
+ * drawing as the only copy of a number. `@media print` forces it open and hides the
+ * summary, so a printed page carries the figures whether or not someone had collapsed
+ * them.
  *
  * @param {{caption: string, columns: string[], rows: Array<{label: string, cells: string[]}>}} opts
  */
 function dataTable({ caption, columns, rows }) {
   const head = columns.map((column) => `<th scope="col">${escapeHtml(column)}</th>`).join("");
+  // `data-label` is what the narrow-screen rule prints beside each cell when the table
+  // becomes a list of cards: a four-column chart table at 360px is otherwise a sideways
+  // drag that loses three cells while the reader looks at one. The label is the column
+  // header, so the two cannot disagree — and the row header is column one, which is why
+  // the cells start at the second name.
+  const cellLabels = columns.slice(1);
   const body = rows
-    .map((row) => `<tr><th scope="row">${row.label}</th>${row.cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`)
+    .map(
+      (row) =>
+        `<tr><th scope="row">${row.label}</th>${row.cells
+          .map((cell, index) => `<td data-label="${escapeHtml(cellLabels[index] ?? "")}">${cell}</td>`)
+          .join("")}</tr>`,
+    )
     .join("\n    ");
-  return `<table class="chart-data">
+  return `<details class="chart-table" open>
+  <summary>The numbers behind this chart</summary>
+  <table class="chart-data table-cards">
   <caption>${escapeHtml(caption)}</caption>
   <thead><tr>${head}</tr></thead>
   <tbody>
     ${body}
   </tbody>
-</table>`;
+</table>
+</details>`;
 }
 
 /** @param {string} sentence */
@@ -284,10 +326,23 @@ function emptyState(sentence) {
  * both as a short bar would turn "no phone data" into "hardly any screen time", which is
  * the opposite of what happened.
  *
- * @param {{id?: string, days?: ScreenDay[], caption?: string}} [opts]
+ * `budgetSeconds` draws the daily allowance as a dashed rule across the plot and hatches
+ * the part of a bar that stands above it. The caller decides what that number means,
+ * because only the caller knows the policy: on the stats page it is every app limit added
+ * together, which is the most foreground time the limited apps can account for. Time in an
+ * app with no limit sits above the line legitimately, so the note under the chart says so
+ * in words rather than leaving a hatched bar to be read as a rule broken.
+ *
+ * @param {{id?: string, days?: ScreenDay[], caption?: string, budgetSeconds?: number}} [opts]
  */
-export function dailyScreenTimeChart({ id = "screen-time", days = [], caption = "Screen time by day" } = {}) {
+export function dailyScreenTimeChart({
+  id = "screen-time",
+  days = [],
+  caption = "Screen time by day",
+  budgetSeconds = 0,
+} = {}) {
   const chartId = slug(id);
+  const budget = count(budgetSeconds);
   const series = (Array.isArray(days) ? days : [])
     .filter((day) => day && dateParts(day.date))
     .map((day) => ({
@@ -309,8 +364,16 @@ export function dailyScreenTimeChart({ id = "screen-time", days = [], caption = 
   // ninety days still gets ninety rows of numbers underneath.
   const shown = series.slice(-CHART_MAX_DAYS);
   const truncated = series.length > shown.length;
-  const ceiling = minutesCeiling(Math.max(...shown.filter((day) => day.reported).map((day) => day.seconds)));
+  const peak = Math.max(...shown.filter((day) => day.reported).map((day) => day.seconds));
+  // The axis includes the allowance: a reference line above the tallest bar is one a
+  // reader can compare against, and one clipped at the top of the plot is a line the
+  // chart claims not to have.
+  const ceiling = minutesCeiling(Math.max(peak, budget));
   const layout = dayLayout(shown.length);
+  const hatch = `${chartId}-hatch`;
+  // Where the allowance sits, in plot units, so the hatch always starts exactly on the rule.
+  const budgetUnits = budget > 0 ? Math.round((budget / ceiling) * PLOT_HEIGHT) : 0;
+  const overLimit = budget > 0 ? shown.filter((day) => day.reported && day.seconds > budget) : [];
 
   const marks = shown
     .map((day, index) => {
@@ -320,10 +383,32 @@ export function dailyScreenTimeChart({ id = "screen-time", days = [], caption = 
       }
       const height = day.seconds > 0 ? Math.max(1, Math.round((day.seconds / ceiling) * PLOT_HEIGHT)) : 0;
       if (height === 0) return "";
+      if (budget > 0 && day.seconds > budget) {
+        // Two rects, not one: the allowed part stays solid and the part above the rule is
+        // hatched, which is the same diagonal the two-series chart uses for "second
+        // series" — a pattern a reader can still separate on a black-and-white print.
+        const solid = Math.min(height, budgetUnits);
+        const banded = height - solid;
+        return [
+          solid > 0
+            ? `<rect class="chart-bar" x="${x}" y="${BASELINE - solid}" width="${layout.barWidth}" height="${solid}" rx="2"/>`
+            : "",
+          banded > 0
+            ? `<rect class="chart-bar-pattern" fill="url(#${hatch})" x="${x}" y="${BASELINE - height}" ` +
+              `width="${layout.barWidth}" height="${banded}"/>`
+            : "",
+        ]
+          .filter(Boolean)
+          .join("\n  ");
+      }
       return `<rect class="chart-bar" x="${x}" y="${BASELINE - height}" width="${layout.barWidth}" height="${height}" rx="2"/>`;
     })
     .filter(Boolean)
     .join("\n  ");
+
+  const budgetLine = budget > 0
+    ? `<line class="chart-budget" x1="${PLOT_LEFT}" y1="${BASELINE - budgetUnits}" x2="${layout.right}" y2="${BASELINE - budgetUnits}"/>`
+    : "";
 
   const busiest = reported.reduce((best, day) => (day.seconds > best.seconds ? day : best), reported[0]);
   const missing = shown.length - shown.filter((day) => day.reported).length;
@@ -333,12 +418,33 @@ export function dailyScreenTimeChart({ id = "screen-time", days = [], caption = 
   ];
   if (missing === 1) spoken.push(`one of the ${shown.length} days has no report`);
   if (missing > 1) spoken.push(`${missing} of the ${shown.length} days have no report`);
+  if (budget > 0) {
+    spoken.push(
+      `a dashed line marks the daily allowance of ${duration(budget)}`,
+      overLimit.length === 1
+        ? `one day stands above it, hatched`
+        : overLimit.length > 1
+          ? `${overLimit.length} days stand above it, hatched`
+          : "no day stands above it",
+    );
+  }
 
   const svg = `${svgOpen({ id: chartId, title: caption, desc: `${spoken.join("; ")}.`, width: layout.width })}
-  ${yAxis({ labels: [duration(0), duration(ceiling / 2), duration(ceiling)], right: layout.right })}
-  ${marks}
+  ${budget > 0 && overLimit.length > 0 ? `${hatchDefs(hatch)}\n  ` : ""}${yAxis({ labels: [duration(0), duration(ceiling / 2), duration(ceiling)], right: layout.right })}
+  ${budgetLine ? `${budgetLine}\n  ` : ""}${marks}
   ${dayLabels(shown, layout)}
 </svg>`;
+
+  // What the dashed line is, said in the page rather than left to a legend: a rule with no
+  // label in a chart of a child's week is a puzzle, and a hatched bar with no sentence is
+  // an accusation. The allowance is the limits' own arithmetic and nothing more.
+  const budgetNote = budget > 0
+    ? `<p class="meta chart-note">The dashed line is the allowance your app limits add up to: ${escapeHtml(duration(budget))} a day.${
+        overLimit.length
+          ? " The hatched part of a bar is time beyond it — foreground time in apps you have not limited sits there too, so it is not by itself a limit broken."
+          : ""
+      }</p>`
+    : "";
 
   const rows = series.map((day) => ({
     label: dayCell(day.date),
@@ -349,25 +455,43 @@ export function dailyScreenTimeChart({ id = "screen-time", days = [], caption = 
     ? `<p class="meta">The chart shows the most recent ${CHART_MAX_DAYS} days; the table lists all ${series.length}.</p>`
     : "";
 
-  return `${drawable ? `${svg}\n` : ""}${note}${dataTable({ caption, columns: ["Day", "Screen time"], rows })}`;
+  return `${drawable ? `${svg}\n${budgetNote}` : ""}${note}${dataTable({
+    caption,
+    columns: ["Day", "Screen time"],
+    rows,
+  })}`;
 }
 
 /**
  * Foreground time per app, as horizontal bars — the question "what is the phone being used
  * for" that a list of eight rows answers slowly and a row of bars answers at a glance.
  *
- * @param {{id?: string, apps?: TopApp[], caption?: string}} [opts]
+ * `apps[].budgetSeconds` is a *daily* limit, and this chart counts a window: comparing a
+ * seven-day foreground total against one day's allowance would hatch an app that never
+ * broke a rule, so the allowance is multiplied by `windowDays` and the column is labelled
+ * with the window it belongs to. An app with no rule has no allowance and is never
+ * hatched — "Unlimited" is a decision, not a budget of zero.
+ *
+ * @param {{id?: string, apps?: TopApp[], caption?: string, windowDays?: number}} [opts]
  */
-export function topAppsChart({ id = "top-apps", apps = [], caption = "Most used apps" } = {}) {
+export function topAppsChart({ id = "top-apps", apps = [], caption = "Most used apps", windowDays = 1 } = {}) {
   const chartId = slug(id);
+  const days = Math.max(1, Math.round(Number(windowDays) || 1));
   const ROW = 26;
   const WIDTH = 372;
+  const TRACK = 104;
+  const TRACK_WIDTH = 184;
+  const hatch = `${chartId}-hatch`;
   const rows = (Array.isArray(apps) ? apps : [])
-    .map((app) => ({
-      label: String(app?.label || app?.package || "Unknown app"),
-      package: String(app?.package ?? ""),
-      seconds: count(app?.seconds),
-    }))
+    .map((app) => {
+      const budget = count(app?.budgetSeconds) * days;
+      return {
+        label: String(app?.label || app?.package || "Unknown app"),
+        package: String(app?.package ?? ""),
+        seconds: count(app?.seconds),
+        allowance: budget > 0 ? budget : 0,
+      };
+    })
     .filter((app) => app.seconds > 0)
     .sort((a, b) => b.seconds - a.seconds || a.label.localeCompare(b.label))
     .slice(0, 8);
@@ -375,34 +499,79 @@ export function topAppsChart({ id = "top-apps", apps = [], caption = "Most used 
   if (rows.length === 0) return emptyState("No app usage has been reported in this window yet.");
 
   const longest = rows[0].seconds;
+  // The axis reaches every allowance, for the reason the screen-time chart's ceiling does:
+  // a rule drawn past the end of a track is a rule the chart claims not to have, and an
+  // app that stayed inside its limit is exactly the week a parent needs to see was fine.
+  // Bars share that axis, so a generous limit compresses them — the value labels and the
+  // table still carry every number at full resolution.
+  const axis = rows.reduce((widest, app) => Math.max(widest, app.allowance), longest);
   const height = rows.length * ROW + 6;
+  const widthOf = (/** @type {number} */ seconds) =>
+    Math.max(2, Math.round((seconds / axis) * TRACK_WIDTH));
+
   const marks = rows
     .map((app, index) => {
       const y = index * ROW + 7;
-      const width = Math.max(2, Math.round((app.seconds / longest) * 184));
+      const barWidth = widthOf(app.seconds);
+      const solid = app.allowance > 0 ? Math.min(barWidth, widthOf(app.allowance)) : barWidth;
+      const banded = barWidth - solid;
+      // The allowance is drawn even when the app stayed under it: a rule a reader can only
+      // see once it is broken teaches nothing about the week that was fine.
+      const allowanceTick = app.allowance > 0
+        ? `<line class="chart-budget" x1="${TRACK + widthOf(app.allowance)}" x2="${TRACK + widthOf(app.allowance)}" y1="${y - 3}" y2="${y + 15}"/>`
+        : "";
+      // The figure sits clear of the track's end: an allowance at the axis edge draws a
+      // tick exactly where the longest bar stops, and four units of air between a dashed
+      // rule and the number reads as one crowded glyph at a phone's width.
       return `<text class="chart-label" x="0" y="${y + 10}">${escapeHtml(clip(app.label, 15))}</text>
-  <rect class="chart-bar" x="104" y="${y}" width="${width}" height="12" rx="2"/>
-  <text class="chart-value" x="292" y="${y + 10}">${escapeHtml(duration(app.seconds))}</text>`;
+  ${allowanceTick}<rect class="chart-bar" x="${TRACK}" y="${y}" width="${solid}" height="12" rx="2"/>${
+    banded > 0 ? `\n  <rect class="chart-bar-pattern" fill="url(#${hatch})" x="${TRACK + solid}" y="${y}" width="${banded}" height="12"/>` : ""
+  }
+  <text class="chart-value" x="300" y="${y + 10}">${escapeHtml(duration(app.seconds))}</text>`;
     })
     .join("\n  ");
 
+  const limited = rows.filter((app) => app.allowance > 0);
+  const over = limited.filter((app) => app.seconds > app.allowance);
   const spoken = rows.map((app) => `${app.label} ${accessibleDuration(app.seconds).label}`).join(", ");
+  // The description names the vocabulary only when the drawing uses it: a chart with no
+  // rule and no hatch must not describe either.
+  const allowanceSpoken = limited.length
+    ? ` The dashed mark in a row is that app's allowance for the same ${days} ${days === 1 ? "day" : "days"}.` +
+      (over.length ? " The part of a bar beyond it is hatched." : "")
+    : "";
+
   const svg = `<svg class="chart-svg" viewBox="0 0 ${WIDTH} ${height}" role="img" aria-labelledby="${chartId}-title ${chartId}-desc">
   <title id="${chartId}-title">${escapeHtml(caption)}</title>
-  <desc id="${chartId}-desc">${escapeHtml(`Foreground time per app: ${spoken}.`)}</desc>
-  ${marks}
+  <desc id="${chartId}-desc">${escapeHtml(`Foreground time per app: ${spoken}.${allowanceSpoken}`)}</desc>
+  ${over.length ? `${hatchDefs(hatch)}\n  ` : ""}${marks}
 </svg>`;
 
+  const columns = limited.length ? ["App", "Foreground", "Allowed, this window", "Package"] : ["App", "Foreground", "Package"];
   const table = dataTable({
     caption,
-    columns: ["App", "Foreground", "Package"],
+    columns,
     rows: rows.map((app) => ({
       label: escapeHtml(app.label),
-      cells: [durationPair(app.seconds), `<span class="meta">${escapeHtml(app.package)}</span>`],
+      cells: limited.length
+        ? [
+            durationPair(app.seconds),
+            app.allowance > 0
+              ? durationPair(app.allowance)
+              : `<span class="meta">No limit</span>`,
+            `<span class="meta">${escapeHtml(app.package)}</span>`,
+          ]
+        : [durationPair(app.seconds), `<span class="meta">${escapeHtml(app.package)}</span>`],
     })),
   });
 
-  return `${svg}\n${table}`;
+  const note = over.length
+    ? `<p class="meta chart-note">${over.length === 1
+        ? `${escapeHtml(over[0].label)} used more than its limit allowed for this window, and the spare is hatched.`
+        : `${over.length} apps used more than their limits allowed for this window; the spare is hatched.`}</p>`
+    : "";
+
+  return `${svg}\n${note}${table}`;
 }
 
 /**
@@ -543,4 +712,91 @@ function eventBar(value, max) {
   const percent = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
   const step = Math.round(percent / 5) * 5;
   return `<div class="meter w${step}" aria-hidden="true"></div>`;
+}
+
+/** How many days the strip draws. A week is what a diary page is read against. */
+export const INTENSITY_DAYS = 7;
+
+/**
+ * Seven days at a glance: one small bar per day, as tall as that day was busy.
+ *
+ * This is the diary's chart, and it exists because the diary is a long list with no shape
+ * above it. Height carries the count rather than a colour ramp: a four-step colour scale
+ * asks a reader to tell four hues apart, and the two lowest steps of one cannot clear the
+ * 3:1 WCAG 1.4.11 asks of a graphical object at the same time. A tall bar and a short bar
+ * need no legend and survive a black-and-white print.
+ *
+ * A day with nothing recorded is an outlined empty cell, so "the diary has nothing for
+ * Tuesday" reads as an absence rather than as a very small Tuesday. The screen-time chart
+ * uses a dashed tick for the same fact; at a cell's width that tick is three dots, so the
+ * strip draws the slot itself.
+ *
+ * @param {{id?: string, days?: Array<{date: string, events?: number|null}>, caption?: string}} [opts]
+ */
+export function intensityStrip({ id = "intensity", days = [], caption = "How much was recorded" } = {}) {
+  const chartId = slug(id);
+  const series = (Array.isArray(days) ? days : [])
+    .filter((day) => day && dateParts(day.date))
+    .map((day) => ({ date: String(day.date), events: count(day.events) }));
+
+  if (series.length === 0) return emptyState("Nothing has been recorded in this window yet.");
+
+  const shown = series.slice(-INTENSITY_DAYS);
+  const truncated = series.length > shown.length;
+  const busiest = shown.reduce((best, day) => (day.events > best.events ? day : best), shown[0]);
+  const drawable = busiest.events > 0;
+
+  const CELL = 24;
+  const GAP = 6;
+  const PAD = 3;
+  const BAR = 38;
+  const LABEL = 16;
+  const width = shown.length * (CELL + GAP) - GAP + PAD * 2;
+  const height = PAD + BAR + LABEL;
+  const baseline = PAD + BAR;
+
+  const marks = shown
+    .map((day, index) => {
+      const x = PAD + index * (CELL + GAP);
+      const parts = dateParts(day.date);
+      const letter = parts ? WEEKDAYS[weekdayIndex(parts)].slice(0, 2) : "";
+      const label = `<text class="chart-label" x="${x + CELL / 2}" y="${height - 3}" text-anchor="middle">${escapeHtml(letter)}</text>`;
+      if (day.events <= 0) {
+        // An outlined empty cell rather than a dashed rule: at this width a dashed rule is
+        // three dots that read as punctuation, and "there is a slot here and nothing in it"
+        // is exactly what an empty cell says.
+        return `<rect class="chart-gap-cell" x="${x}" y="${baseline - 9}" width="${CELL}" height="9" rx="2"/>\n  ${label}`;
+      }
+      const bar = Math.max(2, Math.round((day.events / busiest.events) * BAR));
+      return `<rect class="chart-bar" x="${x}" y="${baseline - bar}" width="${CELL}" height="${bar}" rx="3"/>\n  ${label}`;
+    })
+    .join("\n  ");
+
+  const quiet = shown.filter((day) => day.events === 0).length;
+  const spoken = [
+    `How much was recorded on each of the last ${shown.length} ${shown.length === 1 ? "day" : "days"}, tallest is ${busiest.events} on ${dayText(busiest.date)}`,
+  ];
+  if (quiet === 1) spoken.push("one day has nothing recorded");
+  if (quiet > 1) spoken.push(`${quiet} days have nothing recorded`);
+
+  const svg = `<svg class="chart-svg chart-strip" viewBox="0 0 ${width} ${height}" role="img" aria-labelledby="${chartId}-title ${chartId}-desc">
+  <title id="${chartId}-title">${escapeHtml(caption)}</title>
+  <desc id="${chartId}-desc">${escapeHtml(`${spoken.join("; ")}.`)}</desc>
+  ${marks}
+</svg>`;
+
+  const rows = series.map((day) => ({
+    label: dayCell(day.date),
+    cells: [
+      day.events > 0
+        ? escapeHtml(String(day.events))
+        : `<span class="meta">Nothing recorded</span>`,
+    ],
+  }));
+
+  const note = truncated
+    ? `<p class="meta">The strip shows the most recent ${INTENSITY_DAYS} days; the table lists all ${series.length}.</p>`
+    : "";
+
+  return `${drawable ? `${svg}\n` : ""}${note}${dataTable({ caption, columns: ["Day", "Events recorded"], rows })}`;
 }

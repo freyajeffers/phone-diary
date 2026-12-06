@@ -13,7 +13,16 @@ import {
   timeUntil,
 } from "./lib/format.js";
 import { prettifyPackage } from "./lib/usage.js";
-import { dailyScreenTimeChart, rhythmChart, topAppsChart } from "./lib/charts.js";
+import { dailyScreenTimeChart, intensityStrip, rhythmChart, topAppsChart } from "./lib/charts.js";
+import { emptyState } from "./lib/empty-state.js";
+import {
+  activityTimeline,
+  filterChips,
+  pageHref,
+  pager,
+  searchSection,
+  timeZoneBadge,
+} from "./lib/diary-view.js";
 import { passkeyConfig } from "./auth.js";
 import {
   DANGER_FALLBACK_WORDS,
@@ -23,7 +32,6 @@ import {
 } from "./lib/portal-controls.js";
 import { pairingQrSvg, spokenCode } from "./lib/qr-svg.js";
 import { BADGE_SHAPES, iconSvg } from "./lib/icons.js";
-import { ILLUSTRATIONS, illustrationSvg } from "./lib/illustrations.js";
 import { CAPTURE_INTERVAL_FIELDS, LOCATION_INTERVAL_FIELD } from "./lib/policy-errors.js";
 import {
   APP_BUDGET_EXACT,
@@ -118,6 +126,13 @@ export const THEME_TOKENS = Object.freeze({
     onOk: "#ffffff",
     okSoft: "#dcede1",
     onOkSoft: "#102f1c",
+    // The search-hit highlight. `<mark>` is the one place a reader is asked to see a wash
+    // rather than read a word, so it is measured twice: the ink on it is AA text (5.28:1)
+    // and the wash itself clears 1.4.11's 3:1 against both the page (3.41:1) and the card
+    // (3.55:1) it sits on. A pale yellow — the obvious choice — is 1.2:1 on white, which is
+    // a highlight nobody can see.
+    mark: "#b07f24",
+    onMark: "#1a1000",
   }),
   dark: Object.freeze({
     bg: "#16171a",
@@ -148,6 +163,9 @@ export const THEME_TOKENS = Object.freeze({
     onOk: "#08210f",
     okSoft: "#1e3a28",
     onOkSoft: "#cff3dc",
+    // 5.09:1 against the card and 5.53:1 against the page; the ink on it is 5.80:1.
+    mark: "#b8862a",
+    onMark: "#1a1000",
   }),
   oled: Object.freeze({
     bg: "#000000",
@@ -177,6 +195,9 @@ export const THEME_TOKENS = Object.freeze({
     onOk: "#052210",
     okSoft: "#14351f",
     onOkSoft: "#cff3d8",
+    // On a true-black page the same wash clears 6.07:1 against the card.
+    mark: "#b8862a",
+    onMark: "#1a1000",
   }),
   "hc-light": Object.freeze({
     bg: "#ffffff",
@@ -204,6 +225,10 @@ export const THEME_TOKENS = Object.freeze({
     onOk: "#ffffff",
     okSoft: "#d9f0de",
     onOkSoft: "#00230c",
+    // Reverse video, not a tint: in a theme whose whole point is that nothing depends on
+    // telling two colours apart, a matched word is white on black.
+    mark: "#000000",
+    onMark: "#ffffff",
   }),
   "hc-dark": Object.freeze({
     bg: "#000000",
@@ -233,6 +258,8 @@ export const THEME_TOKENS = Object.freeze({
     onOk: "#00210c",
     okSoft: "#10331a",
     onOkSoft: "#cff7d8",
+    mark: "#ffffff",
+    onMark: "#000000",
   }),
 });
 
@@ -811,13 +838,43 @@ export const CSS = `
      its own fill attribute is url(#…), pointing at the hatch, and a rule here would
      override it. */
   .chart-svg { display: block; width: 100%; height: auto; max-width: 44rem; margin: .3rem 0 .9rem; }
+  /* The week strip is a glance, not a chart: seven cells at a phone's width, not a sheet. */
+  .chart-strip { max-width: 15rem; margin-bottom: .5rem; }
   .chart-bar { fill: var(--accent); }
   .chart-hatch-line { stroke: var(--accent); stroke-width: 2; }
   .chart-grid { stroke: var(--line); stroke-width: 1; }
   .chart-gap { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
+  /* A strip cell with nothing in it is drawn, not filled: the outline says "this day
+     exists and recorded nothing", where a short bar would say "almost nothing happened". */
+  .chart-gap-cell { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 2; }
+  /* The allowance rule. Its dash is longer than a no-report gap's on purpose: a gap is a
+     mark where a bar would be, and this is a ruler across the whole plot, so the two must
+     not read as the same kind of line. It carries the hatch's weight: the drawing is 372
+     units wide and 333 pixels on a phone, where 1.5 units is a hairline a reader hunts for. */
+  .chart-budget { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 5 4; }
   .chart-label { fill: var(--muted); font-size: 10px; }
   .chart-value { fill: var(--fg); font-size: 10px; }
   .chart-key-svg { width: 12px; height: 12px; }
+  .chart-note { margin: -.3rem 0 .8rem; }
+  /* The numbers behind a drawing, as a disclosure that starts open. The summary is a real
+     44px target, because it is the one control on a chart and a chart is read on a phone. */
+  .chart-table { margin: 0 0 .9rem; }
+  /* display:flex drops the UA's disclosure marker (it is only drawn for list-item), so the
+     control would read as a heading and nobody would know the table can be folded away.
+     The chevron is drawn instead — the same one the phone menu uses — and turns over when
+     the details is open. */
+  .chart-table > summary { display: flex; align-items: center; gap: .4rem; min-height: 44px;
+    font-size: var(--text-xs); color: var(--muted); cursor: pointer; list-style: none; }
+  .chart-table > summary::-webkit-details-marker { display: none; }
+  .chart-table > summary::after { content: "▾"; font-size: .8em; line-height: 1; }
+  .chart-table[open] > summary::after { content: "▴"; }
+  .chart-table > summary:hover { color: var(--fg); }
+  .chart-table[open] > summary { margin-bottom: .2rem; }
+  /* A search hit, in all five modes. mark is the one place a reader is asked to see a
+     wash rather than read a word, so the token is measured for both jobs: the ink on it is
+     AA text and the wash itself clears 1.4.11's 3:1 against the page and the card. The
+     default UA yellow is 1.2:1 on this background — a highlight nobody can see. */
+  mark { background: var(--mark); color: var(--on-mark); border-radius: 2px; padding: 0 .08em; }
   .invite { word-break: break-all; font-size: .9rem; }
   /* A command a parent retypes on a computer somewhere else. It gets its own scroll box
      rather than wrapping, because a shell command broken across lines is a command that
@@ -899,6 +956,9 @@ export const CSS = `
     main { padding: 1rem .85rem 3rem; }
     h1 { font-size: var(--text-xl); }
     table { display: block; overflow-x: auto; white-space: nowrap; }
+    /* A cell whose value is a sentence — the last event and its timestamp — wraps instead of
+       pushing the table sideways, because a clipped timestamp is a time nobody can read. */
+    table tbody td { white-space: normal; }
     .row > input, .row > select, .row > button { max-width: 100%; }
     .facts { grid-template-columns: 1fr; }
     .subnav { gap: .5rem; }
@@ -913,6 +973,10 @@ export const CSS = `
      just because the preview is. */
   @media screen and (max-width: 40rem) {
     .table-cards { display: block; overflow-x: visible; white-space: normal; }
+    /* A caption keeps its table-caption display inside a table that is now a block, and in
+       Chromium that shrinks it to a column one word wide. It is the table's name, so it is
+       drawn as the block it reads as. */
+    .table-cards caption { display: block; text-align: left; margin: 0 0 .4rem; }
     /* The headings move into the cells, so the header row would be a row of names with
        no values above a card that already says each name. */
     .table-cards thead { display: none; }
@@ -995,6 +1059,10 @@ export const CSS = `
        colour taken away an unchecked and a checked chip are the same rectangle, so the
        chosen one is re-drawn in the system's own highlight pair. */
     .chip:has(> input:checked) { background: Highlight; color: HighlightText; border-color: Highlight; }
+    /* A matched word's wash is a background, and forced colours replace backgrounds with
+       the canvas: without this a search hit is a word like any other, which is the one
+       thing a highlight must not be. */
+    mark { background: Highlight; color: HighlightText; }
     .switch:has(> input:checked) .switch-track { background: Highlight; border-color: Highlight; }
     .switch:has(> input:checked) .switch-track::after { background: HighlightText; }
     .bedtime-bar > span.night { background: Highlight; }
@@ -1053,9 +1121,20 @@ export const CSS = `
     .timeline blockquote { background: #fff; border-left-color: #000; }
     .confirm { border-top-color: #000; }
     /* A chart prints as ink: the bars, the hatch lines, the rules and the numbers are all
-       the same black, and the hatching still separates the two series without colour. */
+       the same black, and the hatching still separates the series — and the part of a bar
+       above the allowance — without colour. */
     .chart-bar, .chart-value, .chart-label { fill: #000; }
-    .chart-hatch-line, .chart-grid, .chart-gap { stroke: #000; }
+    .chart-hatch-line, .chart-grid, .chart-gap, .chart-budget { stroke: #000; }
+    .chart-svg { max-width: 100%; break-inside: avoid; }
+    /* The numbers behind a drawing print whether or not someone collapsed them on screen:
+       paper has no disclosure triangle, and a printed chart with no table is a picture of
+       a week with no record of one. */
+    .chart-table::details-content { content-visibility: visible; }
+    .chart-table > summary { display: none; }
+    /* A highlight on paper is not a background — browsers drop it by default — so a matched
+       word is marked the way ink marks one: with a rule under it. */
+    mark { background: #fff; color: #000; text-decoration: underline;
+      text-decoration-thickness: 2px; text-underline-offset: .15em; }
     .card, .panel, .facts > div, .notice, .pill-note, tr { break-inside: avoid; }
     thead { display: table-header-group; }
   }
@@ -1211,17 +1290,12 @@ function pillBadge(label, pillTone) {
  * illustration is decorative, so the markup stays `aria-hidden` and the meaning
  * stays in the words.
  *
- * @param {{illustration: keyof typeof ILLUSTRATIONS, html: string, className?: string}} opts
+ * The function itself lives in lib/empty-state.js now, because the diary's timeline and
+ * its zero-result search need the same drawing and importing it from here would have made
+ * the two view modules import each other. It is re-exported from this file so callers and
+ * tests that have always reached for `views.emptyState` keep working.
  */
-export function emptyState({ illustration, html, className = "" }) {
-  if (typeof html !== "string" || html.trim() === "") {
-    throw new Error("an empty state needs the sentence that explains it");
-  }
-  return `<div class="empty${className ? ` ${className}` : ""}">
-  ${illustrationSvg(illustration)}
-  <div class="empty-copy">${html}</div>
-</div>`;
-}
+export { emptyState };
 
 /**
  * The count of waiting asks, as a pill inside the Requests link.
@@ -3844,6 +3918,30 @@ function policyBody(revision) {
   };
 }
 
+/**
+ * Each app's daily budget, in seconds, from the policy the phone is being asked to apply.
+ *
+ * Only a positive budget is a limit. `0` closes an app for the day rather than allowing it,
+ * and a rule with no `daily_budget_seconds` is "Unlimited" — neither is a number a chart can
+ * compare foreground time against, and treating either as one would draw a limit the policy
+ * does not have.
+ *
+ * @param {any} revision
+ * @returns {Map<string, number>}
+ */
+function appBudgets(revision) {
+  /** @type {Map<string, number>} */
+  const budgets = new Map();
+  const apps = policyBody(revision)?.rules?.apps;
+  if (!Array.isArray(apps)) return budgets;
+  for (const app of apps) {
+    const pkg = String(app?.package ?? "");
+    const seconds = Math.round(Number(app?.daily_budget_seconds));
+    if (pkg && Number.isFinite(seconds) && seconds > 0) budgets.set(pkg, seconds);
+  }
+  return budgets;
+}
+
 /** What is in force versus what was published — the gap is invisible without words. */
 function inForceSentence(policy, revision, ack) {
   const current = Number(policy?.current_revision ?? revision?.revision ?? 0);
@@ -4579,218 +4677,6 @@ ${
 </table>`;
 }
 
-/**
- * The diary: what was recorded, grouped so a conversation reads as one entry
- * rather than one row per message.
- *
- * The metadata shown is the metadata captured — channel, category, group, and
- * update count — because "Nintendo sent 3 notifications at 20:14" is a different
- * fact from "Mum said: dinner at 7".
- */
-/** @param {{device: any, entries: any[], family: any, email: string, csrf: string}} opts */
-/**
- * The snippet comes back from Postgres with <mark> around the hit. Everything else
- * in it is device-supplied text, so it is escaped first and only the marks are
- * put back — a notification title is not allowed to inject markup into a page
- * that shows a child's messages.
- */
-function highlight(snippet) {
-  if (!snippet) return "";
-  return escapeHtml(snippet).replaceAll("&lt;mark&gt;", "<mark>").replaceAll("&lt;/mark&gt;", "</mark>");
-}
-
-/**
- * A diary URL with the state that has to survive a page change.
- *
- * Only two things exist here: the query and the page. Rebuilding the URL from
- * these rather than copying the request's query string means a stale parameter
- * cannot be carried into a link, and `URLSearchParams` does the percent-encoding
- * (a search for `in:Signal & "Mum"` has to survive the round trip).
- *
- * @param {string} action the diary path, unescaped
- * @param {{q?: string, page?: number}} [state]
- */
-function pageHref(action, { q = "", page = 1 } = {}) {
-  const params = new URLSearchParams();
-  if (q) params.set("q", q);
-  if (page > 1) params.set("page", String(page));
-  const query = params.toString();
-  return query ? `${action}?${query}` : action;
-}
-
-/**
- * Two links and a page number. No script and no form: a page of a diary is a
- * URL, and every one of them can be bookmarked or opened in a new tab.
- *
- * @param {{label: string, page: number, hasPrev: boolean, hasNext: boolean,
- *   prevHref: string, nextHref: string, prevLabel?: string, nextLabel?: string}} opts
- */
-function pager({ label, page, hasPrev, hasNext, prevHref, nextHref, prevLabel = "Previous", nextLabel = "Next" }) {
-  if (!hasPrev && !hasNext) return "";
-  return `<nav class="pager" aria-label="${escapeHtml(label)}">
-  ${hasPrev ? `<a class="button secondary" rel="prev" href="${escapeHtml(prevHref)}">${escapeHtml(prevLabel)}</a>` : ""}
-  <span class="meta">Page ${escapeHtml(String(page))}</span>
-  ${hasNext ? `<a class="button secondary" rel="next" href="${escapeHtml(nextHref)}">${escapeHtml(nextLabel)}</a>` : ""}
-</nav>`;
-}
-
-/**
- * "a, b or c" — links read as one sentence rather than as a stack.
- *
- * @param {string[]} items already-escaped HTML
- */
-function orList(items) {
-  if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
-}
-
-/**
- * The filters a running search is narrowed by, each one a link that drops it.
- *
- * The chip is a URL, not a script: removing `in:chat` from `in:chat homework today`
- * links to the same page with the other two tokens untouched, which is why the parser
- * records the tokens each filter was spelled with (`q`) instead of asking the view to
- * rebuild a query. The verb lives in the accessible name — the visible text is the
- * filter itself, and the × alone would be announced as "multiplication sign".
- *
- * @param {{action: string, filters: {token: string, label: string, q: string}[]}} opts
- */
-function filterChips({ action, filters }) {
-  if (!filters.length) return "";
-  const items = filters.map((filter) => {
-    const href = pageHref(action, { q: filter.q });
-    const remove = `Remove filter: ${filter.label}`;
-    return `<li><a class="filter-chip" href="${escapeHtml(href)}" aria-label="${escapeHtml(remove)}">${escapeHtml(filter.label)}<span class="filter-chip-x" aria-hidden="true">×</span></a></li>`;
-  });
-  return `<ul class="filter-chips" aria-label="Filters narrowing this search">${items.join("")}</ul>`;
-}
-
-/**
- * The diary's search box and its results.
- *
- * The box is rendered whether or not anything was searched for. It used to
- * appear only once a result set existed, which meant a parent opening an empty
- * diary saw no way to search at all — and on a diary with nothing in it the
- * search box is the only control that can help. It is a GET form, so a search is
- * a URL and the back button works.
- *
- * @param {{
- *   action: string, q?: string, results?: any[], total?: number, described?: string,
- *   unknown?: string[], mode?: string, degraded?: boolean, page?: number, pageSize?: number,
- *   recovery?: {label: string, q: string}[], filters?: {token: string, label: string, q: string}[],
- * }} opts
- */
-function searchSection({
-  action,
-  q = "",
-  results = [],
-  total = 0,
-  described = "",
-  unknown = [],
-  mode = "all",
-  degraded = false,
-  page = 1,
-  pageSize = 25,
-  recovery = [],
-  filters = [],
-}) {
-  const rows = results
-    .map((r) => {
-      const when = `<time datetime="${escapeHtml(r.observed_at ?? "")}">${escapeHtml(relativeTime(r.observed_at))}</time>`;
-      const who = escapeHtml(r.label || r.package || r.event_type || "");
-      const body = r.snippet ? highlight(r.snippet) : escapeHtml(r.title || "");
-      return `<li>${when} · <strong>${who}</strong><div class="meta">${body}</div></li>`;
-    })
-    .join("");
-
-  const degradedNote = degraded
-    ? `<div class="notice warn">Semantic search is unavailable right now — the local embedding model did not answer, so these are keyword results.</div>`
-    : "";
-  const modeNote = mode === "semantic"
-    ? `<p class="meta">Ranked by meaning, using the local model on this server. Text never leaves the host.</p>`
-    : mode === "hybrid"
-      ? `<p class="meta">Ranked by meaning and words together.</p>`
-      : "";
-
-  // "Showing 26–50 of 212" rather than "showing the first 50": on page three the
-  // first version is a lie about which rows are on screen.
-  const shown = results.length;
-  const firstRow = shown === 0 ? 0 : (page - 1) * pageSize + 1;
-  const lastRow = (page - 1) * pageSize + shown;
-  const range = shown === 0 ? "" : `, showing ${firstRow}–${lastRow}`;
-  const lastPage = Math.max(1, Math.ceil(total / pageSize));
-  // A result set can be shorter than the page number a bookmark asks for. Saying
-  // "212 matches" above an empty list is true and useless; say where the rows end.
-  const pastEnd = q && total > 0 && shown === 0 && page > 1;
-  const summary = q
-    ? `<p class="meta">${total === 0
-        ? `No matches.${described ? ` Searched ${escapeHtml(described)}.` : ""}`
-        : pastEnd
-          ? `${total} match${total === 1 ? "" : "es"} · this page is past the end`
-          : `${total} match${total === 1 ? "" : "es"}${range}${described ? ` · ${escapeHtml(described)}` : ""}`}</p>`
-    : "";
-  const pastEndNote = pastEnd
-    ? `<div class="notice" role="status"><strong>No results on page ${page}.</strong> <a href="${escapeHtml(pageHref(action, { q, page: lastPage }))}">Go to the last page</a>.</div>`
-    : "";
-
-  // "No matches" is a dead end unless it offers the next question. The offers come from
-  // zeroResultRecovery(), which knows which filters were narrowing the query; the view
-  // only turns its {label, q} pairs into links built by the same pageHref() the pager
-  // uses, so a recovery link and a page link cannot encode a query two different ways.
-  const recoveryLinks = q && total === 0 && !pastEnd
-    ? recovery.map((offer) => `<a href="${escapeHtml(pageHref(action, { q: offer.q }))}">${escapeHtml(offer.label)}</a>`)
-    : [];
-  const recoveryNote = recoveryLinks.length
-    ? `<div class="notice"><strong>Try a smaller search.</strong> ${orList(recoveryLinks)}.</div>`
-    : "";
-
-  // An empty result is a place, not an error: the same calm drawing the other empty
-  // states use, with the sentence and the recovery offers inside it. Only the true
-  // zero is wrapped — a page past the end keeps its own notice, because "this link is
-  // out of date" is not "your child's phone recorded nothing".
-  const zeroResult =
-    q && total === 0 && !pastEnd
-      ? emptyState({ illustration: "no_matches", html: `${summary}${recoveryNote}` })
-      : `${summary}${recoveryNote}`;
-
-  const unknownNote = unknown.length
-    ? `<div class="notice warn">Not an app on this phone: ${escapeHtml(unknown.join(", "))}. Try a label from the policy page.</div>`
-    : "";
-
-  const searchPager = q && total > 0
-    ? pager({
-        label: "Search results pages",
-        page,
-        hasPrev: page > 1,
-        hasNext: page * pageSize < total,
-        prevHref: pageHref(action, { q, page: page - 1 }),
-        nextHref: pageHref(action, { q, page: page + 1 }),
-      })
-    : "";
-
-  // A named search landmark, so a screen reader user can jump straight to the box from
-  // anywhere on a page that is mostly a long timeline. The heading stays inside it:
-  // the label names the landmark, the heading names the section a sighted reader scans.
-  return `<section class="diary-search" role="search" aria-label="Search this diary">
-<h2>Search</h2>
-<form method="get" action="${escapeHtml(action)}" class="row row-search">
-  <label class="grow">
-    <span class="meta">Words, or <code>in:signal</code>, <code>type:notification</code>, <code>yesterday</code>, <code>-word</code>, <code>channel:messages</code>, <code>mode:semantic</code>, <code>"two words"</code></span>
-    <input name="q" value="${escapeHtml(q)}" placeholder="tracking number yesterday" class="wide">
-  </label>
-  <button type="submit">Search</button>
-</form>
-${filterChips({ action, filters })}
-${unknownNote}
-${degradedNote}
-${modeNote}
-${pastEndNote}
-${zeroResult}
-${rows ? `<ul class="timeline">${rows}</ul>` : ""}
-${searchPager}
-</section>`;
-}
-
 /** Fictional data for /demo. Never read from the database, never written to it. */
 export const DEMO = {
   device: {
@@ -4856,10 +4742,17 @@ export const DEMO = {
  * "the phone reported nothing that day" is a different mark from "the phone reported zero".
  *
  * @param {{device: any, stats: any, family: any, email?: string, days?: number, demo?: boolean,
- *   screenTime?: Array<{date: string, seconds?: number|null, reported?: boolean}>}} opts
+ *   screenTime?: Array<{date: string, seconds?: number|null, reported?: boolean}>,
+ *   revision?: any}} opts
  */
-export function statsPage({ device, stats, family, email, days = 7, demo = false, screenTime = [] }) {
+export function statsPage({ device, stats, family, email, days = 7, demo = false, screenTime = [], revision = null }) {
   const daily = Array.isArray(stats?.daily) ? stats.daily : [];
+  // What the policy allows, in the only shape it has: one daily budget per app. Added
+  // together that is the most foreground time the limited apps can account for, which is
+  // the one reference line a chart of *total* screen time can draw without lying — time in
+  // an app with no limit sits above it, and the note under the chart says so.
+  const budgets = appBudgets(revision);
+  const dailyAllowance = [...budgets.values()].reduce((total, seconds) => total + seconds, 0);
   const mix = stats?.mix ?? {};
   // A phone that has not reported its app inventory (or a package visibility rule that hid
   // it) leaves `label` null, and the old table printed "com.android.chrome" at a parent.
@@ -4914,7 +4807,12 @@ ${demo ? demoNavigation() : deviceNavigation(family, device, "stats")}
 
 <h2>Screen time</h2>
 <p class="lede">Foreground minutes from the phone's own counters. A day it did not report is not a day at zero.</p>
-${dailyScreenTimeChart({ id: "screen-time", days: screen, caption: `Screen time, last ${days} days` })}
+${dailyScreenTimeChart({
+    id: "screen-time",
+    days: screen,
+    caption: `Screen time, last ${days} days`,
+    budgetSeconds: dailyAllowance,
+  })}
 
 <h2>By day</h2>
 <p class="lede">What the phone was doing, day by day.</p>
@@ -4929,7 +4827,14 @@ ${rhythmChart({ id: "rhythm", days: rhythm, caption: "App opens and notification
 
 <h2>Most used</h2>
 <p class="lede">Foreground time per app, biggest first, for this window.</p>
-${topAppsChart({ id: "top-apps", apps: top, caption: "Foreground time by app" })}
+${topAppsChart({
+    id: "top-apps",
+    apps: top.map((app) => ({ ...app, budgetSeconds: budgets.get(String(app.package ?? "")) ?? 0 })),
+    caption: "Foreground time by app",
+    // A budget is daily and this chart sums the window: multiplying is the difference
+    // between "this app broke its limit" and "this app exists for seven days".
+    windowDays: days,
+  })}
 
 <h2>Take a copy</h2>
 <p class="meta">Every export includes a manifest: how many rows, which window, and a SHA-256 of the file,
@@ -4951,89 +4856,6 @@ ${demo
 </div>`}`;
 }
 
-const activityLabels = {
-  SCREEN_TEXT: "screen text",
-  APP_FOREGROUND_STARTED: "opened",
-  // Enforcement is part of the diary: the child was stopped, and the parent should see it.
-  LIMIT_REACHED: "hit today's limit",
-  APP_INSTALLED: "installed",
-  APP_UNINSTALLED: "removed",
-  APP_UPDATED: "updated",
-  NOTIFICATION_POSTED: "notification",
-  APP_FOREGROUND_ENDED: "closed",
-  SCREEN_ON: "screen on",
-  SCREEN_OFF: "screen off",
-  UNLOCK: "unlocked",
-  LOCK: "locked",
-  BOOT: "restarted",
-  GUARD_DISABLED: "time limits switched off",
-  GUARD_ENABLED: "time limits switched back on",
-};
-
-/**
- * A duration as the figure a parent scans, with its spoken twin beside it.
- *
- * Floored, never rounded (see `accessibleDuration`): this number is a claim about a
- * child's session, and overstating it is worse than understating it. Nothing is
- * drawn when there is no duration to state, which is different from drawing "0m".
- *
- * @param {number|string|null|undefined} seconds
- */
-function durationSpan(seconds) {
-  const value = Number(seconds);
-  if (!Number.isFinite(value) || value <= 0) return "";
-  const shown = accessibleDuration(value);
-  return ` · <span class="meta"><span aria-hidden="true">${escapeHtml(shown.text)}</span><span class="sr-only">${escapeHtml(shown.label)}</span></span>`;
-}
-
-function activityTimeline(activity) {
-  if (!activity || activity.length === 0) {
-    return emptyState({
-      illustration: "waiting_sync",
-      html: `<p class="meta">No app activity recorded yet. Installs, removals and opens appear here once the phone has synced.</p>`,
-    });
-  }
-
-  const rows = activity
-    .map((e) => {
-      const what = activityLabels[e.event_type] ?? e.event_type;
-      const app = e.label || e.package || e.title || (e.event_type?.startsWith("SCREEN") || e.event_type === "UNLOCK" || e.event_type === "LOCK" || e.event_type === "BOOT" ? "Phone" : "—");
-      // The row used to say "· 2 min" for anything between 90 and 149 seconds: the
-      // number was rounded to the nearest minute, which overstates a session and turns
-      // a full hour into "60 min". W01-01's accessibleDuration floors and counts hours.
-      const length = durationSpan(e.duration_seconds);
-      // Screen text is captured only with the child's consent, capped at 2 KB, and never
-      // includes a password field. Showing it verbatim is the point: the parent sees
-      // exactly what was recorded, not a summary of it. It is drawn as a quotation —
-      // `blockquote.screen-text` is styled apart from the diary's own voice.
-      const quote =
-        e.event_type === "SCREEN_TEXT" && e.text
-          ? `<blockquote class="screen-text">${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
-          : "";
-      return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
-        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${length}${quote}</li>`;
-    })
-    .join("");
-
-  return `<ul class="timeline">${rows}</ul>`;
-}
-
-/**
- * The zone the diary's days are counted in, said out loud.
- *
- * A diary page is full of words that only mean something in a time zone — "yesterday",
- * "2 minutes ago", the date at the top of a row — and the phone that wrote them may be
- * in a different one from the parent reading. A family's zone *is* its phone's zone
- * (`devices.timezone`), so the badge names that zone and the sentence says whose clock
- * it is: a bare IANA string beside a heading is a puzzle, not a disclosure.
- *
- * @param {string} timeZone an IANA zone name
- */
-function timeZoneBadge(timeZone) {
-  const zone = String(timeZone ?? "").trim() || "UTC";
-  return `<p class="meta diary-zone"><span class="pill">${escapeHtml(zone)}</span> Times and days are the phone's own, not this server's.</p>`;
-}
-
 /**
  * One page of a diary.
  *
@@ -5049,6 +4871,7 @@ function timeZoneBadge(timeZone) {
  *
  * @param {{device: any, entries: any[], family: any, email?: string, csrf?: string,
  *   activity?: any[], page?: number, entriesHasNext?: boolean, timeZone?: string,
+ *   week?: Array<{date: string, events?: number|null}>,
  *   search?: null | {q: string, results?: any[], total?: number, described?: string,
  *     unknown?: string[], mode?: string, degraded?: boolean, page?: number,
  *     pageSize?: number, recovery?: {label: string, q: string}[],
@@ -5065,12 +4888,25 @@ export function diaryPage({
   page = 1,
   entriesHasNext = false,
   timeZone = "UTC",
+  week = [],
 }) {
   const currentPage = Number.isSafeInteger(Number(page)) && Number(page) >= 1 ? Number(page) : 1;
   const diaryPath = `/f/${family.id}/devices/${device.id}/diary`;
   const heading = `<h1>Diary · ${escapeHtml(device.nickname)}</h1>
 ${deviceNavigation(family, device, "diary")}
 ${timeZoneBadge(timeZone)}`;
+
+  // The week above the list: seven bars, so the page a parent scrolls has a shape before
+  // it has a first sentence. It is drawn only when the route could count the days — a
+  // caller without counts (a test, a fragment) gets the page it always got, rather than an
+  // empty frame claiming nothing was recorded.
+  const weekStrip = Array.isArray(week) && week.length > 0
+    ? `<h2>This week</h2>${intensityStrip({
+        id: "diary-week",
+        days: week,
+        caption: `How much was recorded, last ${week.length} days`,
+      })}`
+    : "";
 
   const timeline = `<h2>What happened</h2>${activityTimeline(activity)}`;
   const searchHtml = searchSection({ ...(search ?? {}), action: diaryPath });
@@ -5100,6 +4936,7 @@ ${timeZoneBadge(timeZone)}`;
         });
     return `
 ${heading}
+${weekStrip}
 ${timeline}
 ${searchHtml}
 ${notice}`;
@@ -5142,6 +4979,7 @@ ${notice}`;
 
   return `
 ${heading}
+${weekStrip}
 ${timeline}
 ${searchHtml}
 <p class="lede">One entry per notification, showing the latest content and how many times it changed.</p>

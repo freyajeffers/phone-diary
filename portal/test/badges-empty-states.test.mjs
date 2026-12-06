@@ -198,9 +198,15 @@ test("an empty state keeps the caller's sentence and adds a decorative drawing",
 });
 
 test("all five drawings are used by a real page, not shipped as unused assets", () => {
-  const views = readFileSync(join(root, "portal", "src", "views.js"), "utf8");
+  // The diary's own renderers live in lib/diary-view.js now, and one of the five drawings is
+  // the zero-result state that only they draw. Scanning the page module alone would call it
+  // unused; scanning every module a page is written from is what this test claims.
+  const sources = [
+    readFileSync(join(root, "portal", "src", "views.js"), "utf8"),
+    readFileSync(join(root, "portal", "src", "lib", "diary-view.js"), "utf8"),
+  ].join("\n");
   for (const name of ILLUSTRATION_NAMES) {
-    assert.match(views, new RegExp(`illustration: "${name}"`), `${name} is wired into a page`);
+    assert.match(sources, new RegExp(`illustration: "${name}"`), `${name} is wired into a page`);
   }
 });
 
