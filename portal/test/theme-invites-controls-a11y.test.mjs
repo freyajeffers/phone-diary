@@ -392,7 +392,9 @@ test("the redirect targets are the pages the forms live on", () => {
   assert.match(route('app.post("/f/:familyId/pairing-code"'), /formErrorPath\(`\/f\/\$\{family\.id\}`\)/);
   assert.match(route('app.post("/f/:familyId/devices/:deviceId/restore-code"'), /devices\/\$\{c\.req\.param\("deviceId"\)\}/);
   assert.match(route('app.post("/f/:familyId/devices/:deviceId/commands"'), /formErrorPath\(`\/f\/\$\{family\.id\}\/devices\/\$\{deviceId\}`\)/);
-  assert.match(route('app.post("/f/:familyId/time-requests/:requestId"'), /formErrorPath\(`\/f\/\$\{family\.id\}\/requests`\)/);
+  // The answer goes back to the page it was given on, which `timeRequestReturnTarget` has
+  // already narrowed to Requests or the asking phone's own page.
+  assert.match(route('app.post("/f/:familyId/time-requests/:requestId"'), /formErrorPath\(target\)/);
   // Either half of the policy editor: a stale token on the advanced form used to reload
   // the limits page, which is a page the parent was not looking at.
   assert.match(route('app.post("/f/:familyId/devices/:deviceId/policy"'), /formErrorPath\(pagePath\)/);

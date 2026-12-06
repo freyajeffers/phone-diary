@@ -670,6 +670,13 @@ function noticeSentence(notice) {
     // back as a sentence on the overview, because the POST response is no longer a page.
     "form-expired": { text: "That form expired. Try again.", tone: "bad" },
     "invite-failed": { text: "An invite could not be created just now. Try again.", tone: "bad" },
+    // A command, an answered request and a capture setting are all POSTs that redirect.
+    // Each one used to land on a page that said nothing about what had just happened —
+    // the answer was recorded and the parent could not tell, so she answered again.
+    "command-sent": { text: "Command queued. The device applies it on its next check-in." },
+    "time-request-approved": { text: "Time granted. Her phone adds the minutes on its next check-in." },
+    "time-request-denied": { text: "No time added. Her phone keeps today's limit for that app." },
+    "capture-saved": { text: "Capture settings saved. The phone applies them on its next check-in." },
   };
   const entry = sentences[notice];
   if (!entry) return "";
@@ -716,6 +723,11 @@ export function formErrorSentence(code) {
       return "That sync form expired. Reload the page and try again.";
     case "sync-request-failed":
       return "The sync request could not be queued. The phone was not changed; try again.";
+    // A capture toggle is its own POST, so its refusal has to be a sentence on the page
+    // it came back to: the old 400 page left the parent on a dead end with no way back
+    // to the control she was using.
+    case "capture-failed":
+      return "That capture setting was not saved. Nothing changed; try again.";
     default:
       return "";
   }
@@ -1739,6 +1751,7 @@ function timeRequestSection(requests, device, family, csrf, readOnly = false) {
         ? `<span class="meta">This phone is no longer active, so this request cannot be answered.</span>`
         : `<form method="post" action="/f/${family.id}/time-requests/${r.id}" class="row">
           <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+          <input type="hidden" name="return_to" value="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">
           <input name="minutes" type="number" inputmode="numeric" min="5" max="120" step="5"
                  value="${escapeHtml(String(r.minutes_requested))}" aria-label="Minutes to grant">
           <button type="submit" name="decision" value="approve">Give time</button>
@@ -2029,6 +2042,7 @@ export function devicePage({
   required = [],
   usage = null,
   flash = "",
+  notice = "",
   error = "",
   readOnly = false,
   liveRefreshUrl = "",
@@ -2135,6 +2149,7 @@ ${deviceNavigation(family, device, "status")}
 <section id="device-live-summary" data-refresh-target="device-live-summary"${liveRefreshUrl ? ` data-refresh-url="${escapeHtml(liveRefreshUrl)}"` : ""}>
 <p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span> · last check-in ${escapeHtml(relativeTime(device.last_seen_at))}</p>
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
+${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
 ${ackNotice(ack)}
 ${enforcementWarning}
@@ -2722,8 +2737,8 @@ page and are not changed here.</p>
 </form>`;
 }
 
-/** @param {{family: any, commands: any[], devices: any[], email: string, csrf: string, asks?: any[], appLabels?: Map<string, string>, error?: string}} opts */
-export function requestsPage({ family, commands, devices, email, csrf, asks = [], appLabels = new Map(), error = "" }) {
+/** @param {{family: any, commands: any[], devices: any[], email: string, csrf: string, asks?: any[], appLabels?: Map<string, string>, error?: string, notice?: string}} opts */
+export function requestsPage({ family, commands, devices, email, csrf, asks = [], appLabels = new Map(), error = "", notice = "" }) {
   const name = new Map(devices.map((d) => [d.id, d.nickname]));
   const rows = commands.length
     ? `<table>
@@ -2753,6 +2768,7 @@ export function requestsPage({ family, commands, devices, email, csrf, asks = []
     <td>
       <form method="post" action="/f/${escapeHtml(family.id)}/time-requests/${escapeHtml(a.id)}" class="inline">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+        <input type="hidden" name="return_to" value="/f/${escapeHtml(family.id)}/requests">
         <input type="hidden" name="minutes" value="${escapeHtml(String(a.minutes_requested))}">
         <button type="submit" name="decision" value="approve">Give ${escapeHtml(String(a.minutes_requested))} min</button>
         <button type="submit" name="decision" value="deny" class="secondary">No</button>
@@ -2765,6 +2781,7 @@ export function requestsPage({ family, commands, devices, email, csrf, asks = []
 
   return `
 <h1>Requests</h1>
+${noticeSentence(notice)}
 ${error ? badNotice(error) : ""}
 ${askRows ? `<h2>Asks waiting for an answer</h2>${askRows}` : ""}
 <h2>Commands</h2>

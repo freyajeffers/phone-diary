@@ -100,6 +100,7 @@ import {
   themeBackTarget,
 } from "./lib/portal-controls.js";
 import { signInFlash } from "./lib/sign-in-flash.js";
+import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "./lib/ux-helpers.js";
 import { loadPasskeys } from "./lib/passkeys.js";
 import { mailLooksBroken, recordMailFailure, recordMailSuccess } from "./lib/mailHealth.js";
 import { topApps } from "./lib/usage.js";
@@ -1644,12 +1645,14 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         family,
         email: session.email,
         csrf,
+        // `?notice=` is the flash a POST writes (`flashPath`); `?ok=` is what the older
+        // redirects still carry, kept so a bookmark or a stale tab lands on its sentence
+        // instead of a page that says nothing.
+        notice: c.req.query("notice") || (c.req.query("ok") === "command" ? FLASH_KEYS.commandSent : ""),
         flash:
-          c.req.query("ok") === "command"
-            ? "Command queued. The device applies it on its next check-in."
-            : c.req.query("ok") === "sync-requested"
-              ? "Sync requested. Waiting for the phone to check in; this page will update automatically."
-              : "",
+          c.req.query("ok") === "sync-requested"
+            ? "Sync requested. Waiting for the phone to check in; this page will update automatically."
+            : "",
       }),
     }),
   );
@@ -1855,25 +1858,14 @@ app.post("/f/:familyId/devices/:deviceId/capture", async (c) => {
   }
 
   if (result?.error) {
+    // Back to the phone's page with its own sentence. A capture toggle used to answer a
+    // refused RPC with a 400 page: the parent lost the page, the controls, and any way
+    // to tell which of the three toggles had failed.
     console.error("portal: capture settings RPC failed:", result.error.message);
-    return html(
-      c,
-      layout({
-        title: "Capture settings",
-        email: c.get("session").email,
-        familyId: family.id,
-        body: errorPage({
-          heading: "Could not save capture settings",
-          message: "The phone's capture settings could not be saved. Go back and try again.",
-          actionHref: back,
-          actionLabel: "Try again",
-        }),
-      }),
-      400,
-    );
+    return c.redirect(flashPath(back, { error: FLASH_KEYS.captureFailed }), 303);
   }
 
-  return c.redirect(back, 303);
+  return c.redirect(flashPath(back, { notice: FLASH_KEYS.captureSaved }), 303);
 });
 
 // ---------------------------------------------------------------------------
@@ -2182,7 +2174,7 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
     );
   }
 
-  return c.redirect(`/f/${family.id}/devices/${deviceId}?ok=command`, 303);
+  return c.redirect(flashPath(`/f/${family.id}/devices/${deviceId}`, { notice: FLASH_KEYS.commandSent }), 303);
 });
 
 // ---------------------------------------------------------------------------
@@ -2195,11 +2187,22 @@ app.post("/f/:familyId/time-requests/:requestId", async (c) => {
   const family = c.get("family");
   const requestId = c.req.param("requestId");
 
+  // The same ask is answered from two pages — the phone's own page and Requests — and a
+  // parent who answered it on one of them was sent to the family overview, which shows
+  // neither the request nor what happened to it. The form says where it came from; the
+  // path is checked against this origin and against the two pages that can carry the
+  // answer, and the confirmation rides back with it.
+  const target = timeRequestReturnTarget({
+    returnTo: String(formValue(c, "return_to") ?? ""),
+    referer: c.req.header("referer") ?? "",
+    familyId: family.id,
+    baseUrl: publicBaseUrl(c.req.raw),
+  });
+
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    // The same ask is answered from two pages — the phone's page and Requests — and
-    // Requests is the one that lists every ask, so it is the page that can say nothing
-    // was answered.
-    return c.redirect(formErrorPath(`/f/${family.id}/requests`), 303);
+    // Back to the page she answered from, with the expired-form sentence, rather than to
+    // Requests: the request is still listed there and she can answer it again.
+    return c.redirect(formErrorPath(target), 303);
   }
   const approve = String(formValue(c, "decision")) === "approve";
   const minutes = Number(formValue(c, "minutes"));
@@ -2220,8 +2223,8 @@ app.post("/f/:familyId/time-requests/:requestId", async (c) => {
         familyId: family.id,
         body: errorPage({
           heading: "Could not answer this request",
-          message: "The request could not be updated. Return to Requests and try again.",
-          actionHref: `/f/${family.id}/requests`,
+          message: "The request could not be updated. Return to the page you answered it on and try again.",
+          actionHref: target,
           actionLabel: "Try again",
         }),
       }),
@@ -2229,7 +2232,10 @@ app.post("/f/:familyId/time-requests/:requestId", async (c) => {
     );
   }
 
-  return c.redirect(`/f/${family.id}`, 303);
+  return c.redirect(
+    flashPath(target, { notice: approve ? FLASH_KEYS.timeRequestApproved : FLASH_KEYS.timeRequestDenied }),
+    303,
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -2610,6 +2616,7 @@ app.get("/f/:familyId/requests", async (c) => {
       body: requestsPage({
         family, commands, devices, email: session.email, csrf, asks, appLabels,
         error: formErrorSentence(c.req.query("error")),
+        notice: c.req.query("notice") ?? "",
       }),
     }),
   );

@@ -1,17 +1,23 @@
 // @ts-check
-// W01-05 Stream C, second half (KB-W01-05B): a refused policy is a page you can fix.
+// W01-05 Stream C, second half (KB-W01-05B): a POST answers on its own page.
 //
-// The defect this half pins down: a capture interval outside its range was already
-// refused rather than quietly saved, but the refusal itself was wrong three ways. It
-// re-rendered the *limits* page even when the form was the advanced collection editor;
-// it put every problem in one paragraph at the top of the page instead of beside the
-// field; and it rebuilt the form from the last published revision, so the number she had
-// just typed was replaced by the old one while the sentence complained about the new one.
+// Two shapes of the same defect, both of them a page a parent saw:
+//
+//   * a refused capture interval was already refused rather than quietly saved, but the
+//     refusal re-rendered the *limits* page even when the form was the advanced editor,
+//     put every problem in one paragraph at the top instead of beside the field, and
+//     rebuilt the form from the last published revision — so the number she had just
+//     typed was replaced by the old one while the sentence complained about the new one
+//     (`T38`);
+//   * answering a child's request landed on the family overview, where neither the ask
+//     nor the answer is visible, from both pages that can answer one (`T39`), and a
+//     capture toggle that failed answered with a 400 page that lost the controls it was
+//     about (`T46`).
 //
 // `index.js` starts a server at import time and cannot be imported by a test, so the
-// route shape is pinned as a source contract here. The live behaviour — a 400 that is
-// the advanced page, with her value still in it and nothing published — is in `e2e.sh`,
-// because a status code is only true when something answers it.
+// route shapes are pinned as source contracts here. The live behaviour — a 400 that is
+// the advanced page, a 303 whose Location carries the flash — is in `e2e.sh`, because a
+// redirect is only true when something answers it.
 
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,7 +26,14 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { policyProblemsSentence } from "../src/lib/policy-errors.js";
-import { advancedPolicyPage, policyPage } from "../src/views.js";
+import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "../src/lib/ux-helpers.js";
+import {
+  advancedPolicyPage,
+  devicePage,
+  formErrorSentence,
+  policyPage,
+  requestsPage,
+} from "../src/views.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const source = readFileSync(join(here, "../src/index.js"), "utf8");
@@ -82,6 +95,21 @@ const limits = (overrides = {}) =>
     email: "parent@example.com",
     csrf: "csrf",
     installedApps: [{ package: "com.example.app", label: "Example" }],
+    ...overrides,
+  });
+
+const devicePageOf = (overrides = {}) =>
+  devicePage({
+    device,
+    policy: { current_revision: 2 },
+    revision: revision({ rules: { apps: [] } }),
+    usageRows: [],
+    commands: [],
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+    capabilities: [],
+    required: [],
     ...overrides,
   });
 
@@ -228,4 +256,119 @@ test("the policy route re-renders the half it was posted to, with the draft", ()
   assert.match(handler, /draftBody: parsed, draft: form, problems/);
   assert.match(handler, /policySignFailureMessage\(signResult\.reason\), draftBody: parsed, draft: form/);
   assert.match(handler, /c\.redirect\(`\$\{pagePath\}\?ok=published`, 303\)/);
+});
+
+/* -------------------------------------------------------------------------- */
+/* T39: an answer goes back to the page it was given on                       */
+/* -------------------------------------------------------------------------- */
+
+const asks = [
+  {
+    id: "r1",
+    device_id: "d1",
+    package_name: "com.example.app",
+    minutes_requested: 15,
+    note: "one more video",
+    created_at: "2026-12-05T11:55:00.000Z",
+  },
+];
+
+test("the Requests form says it came from Requests", () => {
+  const html = requestsPage({
+    family, commands: [], devices: [device], email: "parent@example.com", csrf: "csrf", asks,
+  });
+  assert.match(html, /name="return_to" value="\/f\/f1\/requests"/);
+});
+
+test("the phone's own ask form says it came from the phone's page", () => {
+  const html = devicePageOf({ timeRequests: asks });
+  assert.match(html, /name="return_to" value="\/f\/f1\/devices\/d1"/);
+});
+
+test("an answered request comes back with the answer it got", () => {
+  assert.equal(
+    flashPath(timeRequestReturnTarget({ returnTo: "/f/f1/requests", familyId: "f1" }), {
+      notice: FLASH_KEYS.timeRequestApproved,
+    }),
+    "/f/f1/requests?notice=time-request-approved",
+  );
+  assert.equal(
+    flashPath(timeRequestReturnTarget({ returnTo: "/f/f1/devices/d1", familyId: "f1" }), {
+      notice: FLASH_KEYS.timeRequestDenied,
+    }),
+    "/f/f1/devices/d1?notice=time-request-denied",
+  );
+});
+
+test("a page that cannot show the answer is not where the answer goes", () => {
+  // The overview is a real page of this family, and it shows neither the ask nor the
+  // confirmation; a form that names it is sent to Requests instead.
+  assert.equal(
+    timeRequestReturnTarget({ returnTo: "/f/f1", familyId: "f1" }),
+    "/f/f1/requests",
+  );
+  assert.equal(
+    timeRequestReturnTarget({ returnTo: "https://evil.example/f/f1/requests", familyId: "f1" }),
+    "/f/f1/requests",
+  );
+});
+
+test("Requests announces an approval and a refusal in different words", () => {
+  const approved = requestsPage({
+    family, commands: [], devices: [device], email: "parent@example.com", csrf: "csrf", asks: [], notice: FLASH_KEYS.timeRequestApproved,
+  });
+  assert.match(approved, /Time granted/);
+  assert.match(approved, /role="status"/);
+
+  const denied = requestsPage({
+    family, commands: [], devices: [device], email: "parent@example.com", csrf: "csrf", asks: [], notice: FLASH_KEYS.timeRequestDenied,
+  });
+  assert.match(denied, /No time added/);
+});
+
+test("a notice nobody wrote a sentence for is not an empty green box", () => {
+  const html = requestsPage({
+    family, commands: [], devices: [device], email: "parent@example.com", csrf: "csrf", asks: [], notice: "not-a-key",
+  });
+  assert.doesNotMatch(html, /role="status"/);
+});
+
+/* -------------------------------------------------------------------------- */
+/* T46: a capture toggle says whether it saved                                */
+/* -------------------------------------------------------------------------- */
+
+test("the phone's page announces a saved capture setting", () => {
+  const html = devicePageOf({ notice: FLASH_KEYS.captureSaved });
+  assert.match(html, /Capture settings saved/);
+  assert.match(html, /role="status"/);
+});
+
+test("a failed capture setting says nothing changed", () => {
+  assert.equal(
+    formErrorSentence(FLASH_KEYS.captureFailed),
+    "That capture setting was not saved. Nothing changed; try again.",
+  );
+  const html = devicePageOf({ error: formErrorSentence(FLASH_KEYS.captureFailed) });
+  assert.match(html, /That capture setting was not saved/);
+  assert.match(html, /role="alert"/);
+});
+
+/* -------------------------------------------------------------------------- */
+/* The routes that write those flashes                                        */
+/* -------------------------------------------------------------------------- */
+
+test("the time-request route decides its destination from the form, not from habit", () => {
+  const handler = route('app.post("/f/:familyId/time-requests/:requestId"');
+  assert.match(handler, /timeRequestReturnTarget\(/);
+  assert.match(handler, /flashPath\(target, \{ notice: approve \? FLASH_KEYS\.timeRequestApproved : FLASH_KEYS\.timeRequestDenied \}\)/);
+  // The old target: the family overview, which lists nothing and confirms nothing.
+  assert.doesNotMatch(handler, /c\.redirect\(`\/f\/\$\{family\.id\}`, 303\)/);
+});
+
+test("the capture route answers with a flash on the page it came from", () => {
+  const handler = route('app.post("/f/:familyId/devices/:deviceId/capture"');
+  assert.match(handler, /flashPath\(back, \{ notice: FLASH_KEYS\.captureSaved \}\)/);
+  assert.match(handler, /flashPath\(back, \{ error: FLASH_KEYS\.captureFailed \}\)/);
+  // A refused setting is a sentence, not a 400 page that loses the controls.
+  assert.doesNotMatch(handler, /,\s*400\)/);
 });
