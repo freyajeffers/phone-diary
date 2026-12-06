@@ -108,6 +108,9 @@ import {
   familyStateNotice,
   passkeysPage,
   signInPage,
+  signOutForm,
+  signOutPage,
+  SIGN_OUT_SLOT,
   notFoundPage,
   serverErrorPage,
 } from "./views.js";
@@ -136,7 +139,14 @@ function html(c, body, status = 200) {
   // them, and one that forgot would be a page that ignores the setting.
   const painted =
     theme === "system" ? body : body.replace('<html lang="en">', `<html lang="en" class="theme-${theme}">`);
-  return c.html(painted, status);
+  // Same reason, for the sign-out form: layout() cannot mint a token, and every one of
+  // those layout() calls would have to pass one. A replacement function, not a string,
+  // so a token containing "$" can never be read as a substitution pattern.
+  const signed =
+    painted.includes(SIGN_OUT_SLOT)
+      ? painted.replace(SIGN_OUT_SLOT, () => signOutForm(ensureCsrf(c)))
+      : painted;
+  return c.html(signed, status);
 }
 
 // Read once: the browser needs a client to run WebAuthn, and serving it from our
@@ -148,9 +158,14 @@ const SUPABASE_UMD = readFileSync(
 
 const THEMES = new Set(["system", "light", "dark", "oled"]);
 
-/** Ensures a CSRF cookie exists and returns its value. */
+/**
+ * Ensures a CSRF cookie exists and returns its value.
+ * @param {any} c
+ * @returns {string}
+ */
 function ensureCsrf(c) {
-  let token = getCookie(c, config.csrfCookie);
+  /** @type {string} */
+  let token = getCookie(c, config.csrfCookie) ?? "";
   if (!token) {
     token = newCsrfToken();
     setCookie(c, config.csrfCookie, token, {
@@ -596,13 +611,16 @@ app.get("/sign-in", (c) => {
   const error = String(c.req.query("error") ?? "");
   // Notices arrive as keys, so a redirect can carry a stable identifier and the sentence
   // lives in one place rather than in a URL.
+  /** @type {Record<string, string>} */
   const NOTICES = {
     "session-elsewhere":
       "That sign-in was for a different Phone Diary installation, so it was cleared. Sign in again here.",
+    "signed-out": "You are signed out in this browser. The phone is still recording.",
   };
   // A session ended by the server (revoked, idle, expired) leaves its reason in a
   // two-minute cookie; the sentence is written here rather than in a redirect parameter
   // so the page cannot be made to say anything by editing the URL.
+  /** @type {Record<string, string>} */
   const SIGNED_OUT = {
     revoked: "You were signed out because that session was ended — possibly from another device.",
     idle: "You were signed out after a while without use, to keep the portal safe on a shared device.",
@@ -935,8 +953,55 @@ app.get("/assets/supabase.js", (c) => {
   return c.body(SUPABASE_UMD);
 });
 
-app.get("/sign-out", async (c) => {
+/**
+ * Signing out is a POST, and a GET only asks.
+ *
+ * It used to end the session on a GET, which meant a browser prefetcher, a link
+ * scanner, a bookmark sync, or any page able to include an `<img src="/sign-out">` could
+ * sign a parent out with no click. A GET now renders a confirmation carrying the
+ * double-submit token; nothing is revoked until the button is pressed.
+ *
+ * Deliberately reads the cookie instead of loadSession(): a parent reaching for sign-out
+ * is often on a stale session, and this route must work when Supabase does not.
+ */
+app.get("/sign-out", (c) => {
   const session = readSessionCookie(c.req.raw);
+  if (!session) return c.redirect("/sign-in", 303);
+  return html(
+    c,
+    layout({
+      title: "Sign out",
+      email: session.email,
+      body: signOutPage({ csrf: ensureCsrf(c), email: session.email ?? "" }),
+    }),
+  );
+});
+
+app.post("/sign-out", async (c) => {
+  const session = readSessionCookie(c.req.raw);
+  const expected = getCookie(c, config.csrfCookie) ?? "";
+
+  // Checked before anything is revoked: a request that did not come from a page we
+  // rendered must not end a session, and a stale tab must keep the session it has
+  // rather than losing it to an expired token. ensureCsrf() below hands the retry a
+  // token that matches the cookie that is actually here.
+  if (!expected || formValue(c, "csrf") !== expected) {
+    if (!session) return c.redirect("/sign-in", 303);
+    return html(
+      c,
+      layout({
+        title: "Sign out",
+        email: session.email,
+        body: signOutPage({
+          csrf: ensureCsrf(c),
+          email: session.email ?? "",
+          error: "That form had expired, so nothing was signed out. The button below will work.",
+        }),
+      }),
+      400,
+    );
+  }
+
   // The row first, then the tokens, then the cookie: if any later step fails the
   // session is already dead server-side, which is the direction that matters.
   if (session) await endPortalSession(session).catch(() => {});
@@ -948,7 +1013,7 @@ app.get("/sign-out", async (c) => {
     }).catch(() => {});
   }
   deleteCookie(c, config.cookieName, { path: "/" });
-  return c.redirect("/sign-in", 303);
+  return c.redirect("/sign-in?notice=signed-out", 303);
 });
 
 // ---------------------------------------------------------------------------
