@@ -164,7 +164,10 @@ test("the invite form redirects, and the overview reads the token once", () => {
   assert.match(post, /return c\.redirect\(back, 303\)/);
   assert.doesNotMatch(post, /overviewPage\(/, "a POST response is not a page: reload must not re-issue");
   assert.doesNotMatch(post, /usage: \{\}/, "the empty-usage overview is what PRG removes");
-  assert.match(post, /\?notice=form-expired/, "a stale token still has to say something");
+  // T37: a stale token comes back as ?error=session on the page it was sent from, and
+  // that page announces it with role="alert" (asserted below). It used to be a notice key
+  // of its own, which put the same fact in two vocabularies.
+  assert.match(post, /formErrorPath\(back\)/, "a stale token still has to say something");
   assert.match(post, /\?notice=invite-failed/);
 
   const get = route('app.get("/f/:familyId"');

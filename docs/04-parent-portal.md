@@ -339,6 +339,42 @@ read out), and the value travels in a one-time `HttpOnly` cookie (`pd_pair_code`
 rebuilt from `publicBaseUrl()` at read time rather than stored as a URL, so a portal that
 moves cannot hand out a link to where it used to be.
 
+#### A control says what it is, and a refusal says so
+
+Four rules the parent-facing controls follow, because each was a defect first:
+
+- **A pause is a length, chosen in one motion.** *Pause and bonus time* offers 15 minutes,
+  30 minutes, 1 hour and *Until tomorrow (24 hours)* in a plain `<select>` — no JavaScript.
+  The phone ends a pause at the command's own `expires_at` (`CommandApplier.applyPause`), so
+  the preset becomes `p_ttl_seconds` (`pauseTtlSeconds()` in `portal/lib/portal-controls.js`,
+  clamped to `rpc_issue_command_v1`'s 60–86400 s); the payload carries no `minutes`, because
+  the device does not read one there. A pause shorter than the gap between check-ins can
+  expire before it is picked up, which is why the panel says the phone reports back rather
+  than claiming the pause is in force. *Resume* and *bonus time* are separate forms, so a
+  select does not have to mean two different things depending on another field.
+- **Errors are `role="alert"`; confirmations are `role="status"`.** `noticeSentence()`
+  carries a tone with each sentence (`home-failed` and `home-expired` were previously the
+  same green panel as `home-set`), `ackNotice()` announces an accepted revision as a status
+  and a refused one as an alert, and `formErrorSentence()` is the one resolver for the
+  codes a redirect can carry.
+- **An expired form is a redirect to the page it was sent from.** Every mutation checks a
+  double-submit token; a tab left open outlives it. `formErrorPath()` puts `?error=session`
+  on the page the form lives on — the family overview, the phone's page, Requests, Limits,
+  the policy page, `/start`, `/sign-in` — and the page announces it. Nothing renders a 400
+  from a POST (a reload would re-post it) and nothing bounces silently to the overview,
+  which is what the pairing-code and restore routes used to do.
+- **A disclosure is a `<details>`, not a tooltip.** The *named by the phone* pill opens to
+  say the child chose that name; a `title` attribute is reachable by a mouse and by nothing
+  else. It renders after the heading, because `<details>` is flow content and a heading
+  accepts phrasing content. Numeric fields carry `inputmode="numeric"`, so a phone shows a
+  number pad rather than a full keyboard.
+
+The theme links in the header change a cookie and nothing else, so they are GETs, and the
+layout does not know the page path — the return address is the request's `Referer`, which
+`themeBackTarget()` accepts only when its origin is this portal's (`publicBaseUrl()`) and
+the path is not `/theme` itself. Without that check the switch would be an open redirect
+handed to anyone who can put a link in front of a parent.
+
 #### "Is she home?"
 
 Answered on the family card, per phone, once a parent has declared home:

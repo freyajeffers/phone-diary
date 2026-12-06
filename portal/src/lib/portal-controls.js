@@ -172,3 +172,163 @@ function parseJsonObject(raw) {
   if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   return parsed;
 }
+
+// ---------------------------------------------------------------------------
+// A form that expired: where to send the parent, and how long a pause lasts
+// ---------------------------------------------------------------------------
+
+/** The query key a refused form comes back with, and the one reason it carries. */
+export const FORM_ERROR_QUERY_KEY = "error";
+export const SESSION_EXPIRED = "session";
+
+/** A reason code that is safe in a URL and in a lookup table. */
+const REASON_SHAPE = /^[a-z0-9-]{1,32}$/;
+
+/**
+ * A path this portal may redirect to, or `""` for anything else.
+ *
+ * A double-submit token that no longer matches is not a security incident — it is an
+ * expired tab — and answering it with a 400 page or a silent bounce to the overview
+ * loses the page the parent was working on. The answer is a redirect back to where they
+ * were, which means the target has to be a path on this origin and nothing else. Parsed
+ * through `URL` rather than string tests so `//host`, `/\host`, and the rest of the
+ * browser's normalisation are all judged by the same parser the browser uses.
+ *
+ * @param {string | undefined | null} value
+ * @returns {string}
+ */
+export function sameSitePath(value) {
+  const text = String(value ?? "").trim();
+  if (text === "" || text.length > 512) return "";
+  if (!text.startsWith("/") || text.startsWith("//")) return "";
+  if (/[\u0000-\u001f\u007f]/.test(text)) return "";
+  try {
+    const parsed = new URL(text, "https://portal.invalid");
+    if (parsed.origin !== "https://portal.invalid") return "";
+    return `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * `path` with `?error=session` — or `&error=session` when it already has a query.
+ *
+ * @param {string | undefined | null} path
+ * @param {string} [code]
+ * @returns {string} the path to redirect to; `/` when the path is not one of ours
+ */
+export function formErrorPath(path, code = SESSION_EXPIRED) {
+  const target = sameSitePath(path);
+  if (!target) return "/";
+  const reason = String(code ?? "").trim();
+  const query = REASON_SHAPE.test(reason) ? reason : SESSION_EXPIRED;
+  const hashAt = target.indexOf("#");
+  const address = hashAt === -1 ? target : target.slice(0, hashAt);
+  const hash = hashAt === -1 ? "" : target.slice(hashAt);
+  return `${address}${address.includes("?") ? "&" : "?"}${FORM_ERROR_QUERY_KEY}=${query}${hash}`;
+}
+
+/**
+ * Where a theme switch goes back to.
+ *
+ * The links in the page header carry no `back` (the layout renders them for every page
+ * and does not know the path), so a switch used to land on `/` and cost the parent the
+ * page they were reading. `Referer` is the obvious fix and an open redirect is the
+ * obvious bug: any page can set it. So it is parsed, its origin must be this portal's,
+ * and only then does its path survive — and a referer that is the theme route itself is
+ * dropped, or a switch would redirect to a switch.
+ *
+ * @param {{back?: string, referer?: string, baseUrl?: string}} [input]
+ * @returns {string}
+ */
+export function themeBackTarget({ back = "", referer = "", baseUrl = "" } = {}) {
+  const explicit = sameSitePath(back);
+  if (explicit && !isThemeRoute(explicit)) return explicit;
+  const fromReferer = sameOriginRefererPath(referer, baseUrl);
+  if (fromReferer && !isThemeRoute(fromReferer)) return fromReferer;
+  return "/";
+}
+
+/**
+ * The path of `referer`, when it is a page on this portal.
+ *
+ * @param {string | undefined | null} referer
+ * @param {string | undefined | null} baseUrl
+ * @returns {string} `""` for a missing, cross-origin or malformed referer
+ */
+export function sameOriginRefererPath(referer, baseUrl) {
+  const raw = String(referer ?? "").trim();
+  if (raw === "") return "";
+  try {
+    const base = new URL(String(baseUrl ?? ""));
+    const from = new URL(raw, base);
+    if (from.origin === "null" || from.origin !== base.origin) return "";
+    return sameSitePath(`${from.pathname}${from.search}`);
+  } catch {
+    return "";
+  }
+}
+
+/** @param {string} path */
+function isThemeRoute(path) {
+  return path.split(/[?#]/, 1)[0] === "/theme";
+}
+
+/**
+ * The durations the pause control offers.
+ *
+ * Zero JavaScript: a plain `<select>` of fixed lengths, because a pause is a thing a
+ * parent picks in one motion ("an hour, she is at dinner"), not a number to work out in
+ * a text field. The device reads the end of a pause from the command's own `expires_at`
+ * (`CommandApplier.applyPause`), so the command's TTL is the pause — these values are the
+ * only place that conversion is written down.
+ *
+ * The last preset is a day rather than a wall-clock "tomorrow morning": the portal does
+ * not know the phone's bedtime, and a pause that claimed to end at a time it guessed
+ * would be a promise the device does not keep.
+ *
+ * @type {ReadonlyArray<{value: string, minutes: number, label: string}>}
+ */
+export const PAUSE_PRESETS = Object.freeze([
+  { value: "15", minutes: 15, label: "15 minutes" },
+  { value: "30", minutes: 30, label: "30 minutes" },
+  { value: "60", minutes: 60, label: "1 hour" },
+  { value: "1440", minutes: 1440, label: "Until tomorrow (24 hours)" },
+]);
+
+/** What the phone itself used before presets existed (`DEFAULT_PAUSE_MILLIS`). */
+export const DEFAULT_PAUSE_MINUTES = 60;
+
+/** `rpc_issue_command_v1` accepts a TTL between one minute and one day. */
+const MIN_PAUSE_SECONDS = 60;
+const MAX_PAUSE_SECONDS = 86400;
+
+/**
+ * The minutes a preset (or a typed number) asks for, clamped to what the backend accepts.
+ *
+ * A value it cannot read is the default rather than a refusal: the control is a pause,
+ * and a pause that silently does nothing is worse than one that lasts an hour.
+ *
+ * @param {string | number | undefined | null} value
+ * @returns {number}
+ */
+export function pauseMinutes(value) {
+  const text = String(value ?? "").trim();
+  const preset = PAUSE_PRESETS.find((p) => p.value === text);
+  if (preset) return preset.minutes;
+  const minutes = Number(text);
+  if (!Number.isFinite(minutes) || minutes <= 0) return DEFAULT_PAUSE_MINUTES;
+  return Math.max(1, Math.min(MAX_PAUSE_SECONDS / 60, Math.round(minutes)));
+}
+
+/**
+ * The `p_ttl_seconds` a pause command must carry for the phone to pause this long.
+ *
+ * @param {string | number | undefined | null} value
+ * @returns {number}
+ */
+export function pauseTtlSeconds(value) {
+  const seconds = pauseMinutes(value) * 60;
+  return Math.max(MIN_PAUSE_SECONDS, Math.min(MAX_PAUSE_SECONDS, seconds));
+}

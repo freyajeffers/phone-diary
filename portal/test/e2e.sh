@@ -294,6 +294,30 @@ check "command POST redirects" "$CODE" "303"
 QUEUED=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='pause' and state='queued';")
 check "the queued pause count increased by one" "$QUEUED" "$((QUEUED_BEFORE + 1))"
 
+# T24: a preset *is* the pause. `CommandApplier.applyPause` ends a pause at the command's
+# own expires_at, so the row the portal issued is the assertion — a form that rendered
+# four options and always sent an hour would pass every HTML check above.
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$CSRF" -d "kind=pause" -d "pause_minutes=15" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/commands")
+check "a preset pause posts and redirects" "$CODE" "303"
+PAUSE_TTL=$("${PSQL[@]}" "select round(extract(epoch from (expires_at - issued_at)))::int from public.commands where device_id='$DEVICE' and kind='pause' order by issued_at desc limit 1;")
+check "a 15-minute preset becomes a 900-second command" "$PAUSE_TTL" "900"
+
+# T37: an expired tab comes back to the page it was working on, with a sentence — not to a
+# 400 page a reload would re-post, and not silently to the overview.
+CSRF_HEAD=$(mktemp)
+CSRF_CODE=$(curl -s -o /dev/null -D "$CSRF_HEAD" -w '%{http_code}' -b "$JAR" \
+  -d "csrf=not-the-cookie" -d "kind=pause" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/commands")
+check "a stale token is a redirect, not a 400" "$CSRF_CODE" "303"
+CSRF_LOC=$(sed -n 's/^[Ll]ocation: *//p' "$CSRF_HEAD" | tr -d '\r' | head -1)
+check "the stale token returns to the phone's page" "$CSRF_LOC" "/f/$FAMILY/devices/$DEVICE?error=session"
+CSRF_BODY=$(curl -s -b "$JAR" "$BASE$CSRF_LOC")
+grep -q 'role="alert"' <<<"$CSRF_BODY" && pass "the page announces the expired form" || bad "the expired form was silent"
+grep -q "nothing was changed" <<<"$CSRF_BODY" && pass "and says that nothing was changed" || bad "no sentence about the refusal"
+rm -f "$CSRF_HEAD"
+
 # The app-update and Device Owner controls must never appear for an ordinary phone.
 # This fixture is deliberately promoted only after the ordinary command path above,
 # so the page assertions below prove the managed-device boundary rather than relying
@@ -606,6 +630,13 @@ curl -s -b "pd_theme=oled" "$BASE/demo" | grep -q 'class="theme-oled"' && pass "
 # An open redirect here would be handed to a parent in an email, so it must refuse.
 EVIL=$(curl -s -o /dev/null -D - "$BASE/theme?set=dark&back=//evil.example" | grep -i "^location:" | tr -d '\r' | awk '{print $2}')
 [ "$EVIL" = "/" ] && pass "the theme redirect refuses an off-site target" || bad "open redirect to $EVIL"
+
+# T27: the header links carry no back, so the return address is Referer — validated. A
+# switch that worked only from `/` would have looked fine to the two checks above.
+REF_LOC=$(curl -s -o /dev/null -D - -H "Referer: $BASE/f/$FAMILY/reports" "$BASE/theme?set=dark" | grep -i "^location:" | tr -d '\r' | awk '{print $2}')
+check "a same-origin referer returns to that page" "$REF_LOC" "/f/$FAMILY/reports"
+EVIL_REF=$(curl -s -o /dev/null -D - -H "Referer: https://evil.example/f/$FAMILY" "$BASE/theme?set=dark" | grep -i "^location:" | tr -d '\r' | awk '{print $2}')
+check "a cross-origin referer is refused" "$EVIL_REF" "/"
 
 echo "== reports =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/reports")

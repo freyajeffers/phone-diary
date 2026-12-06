@@ -1,0 +1,417 @@
+// @ts-check
+// W01-04 Stream B: the controls a parent uses, and what they announce.
+//
+// Four things this file exists for, each of which was a real defect:
+//
+//   * a pause had one length — an hour — and no way to ask for another (`T24`);
+//   * a refusal and a confirmation were rendered in the same green panel, so "that did
+//     not save" read like a success, and a `.title` tooltip was the only explanation of
+//     the one pill whose words are not self-evident (`T25`, `T30`);
+//   * `/theme` threw the parent back to `/` because the header links carry no `back`, and
+//     the obvious repair — trusting `Referer` — is an open redirect if it is not
+//     validated (`T27`);
+//   * every mutating form answers an expired token with a 400 page (or a silent bounce),
+//     so a stale tab lost the page it was working on (`T37`).
+//
+// `index.js` starts a server at import time and cannot be imported by a test, so the
+// route shapes are pinned as source contracts here; the live behaviour — a real 303, a
+// real Set-Cookie, a page that says nothing was changed — is covered by e2e.sh.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+import {
+  DEFAULT_PAUSE_MINUTES,
+  PAUSE_PRESETS,
+  RESTORE_CODE_COOKIE,
+  SESSION_EXPIRED,
+  formErrorPath,
+  pauseMinutes,
+  pauseTtlSeconds,
+  sameOriginRefererPath,
+  sameSitePath,
+  themeBackTarget,
+} from "../src/lib/portal-controls.js";
+import {
+  advancedPolicyPage,
+  devicePage,
+  formErrorSentence,
+  overviewPage,
+  requestsPage,
+} from "../src/views.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(join(here, "../src/index.js"), "utf8");
+
+const BASE = "https://portal.example.org";
+const family = { id: "f1", name: "Household" };
+const device = {
+  id: "d1",
+  nickname: "Maddie phone",
+  model: "Pixel 7a",
+  policy_state: "active",
+  last_seen_at: "2026-12-05T12:00:00.000Z",
+};
+const revision = {
+  revision: 1,
+  body: { rules: { apps: [{ package: "org.lineageos.jelly", daily_budget_seconds: 600 }] } },
+  published_at: "2026-12-05T11:00:00.000Z",
+  signing_key_id: "local-dev-1",
+};
+
+const overview = (overrides = {}) =>
+  overviewPage({
+    devices: [device],
+    usage: { d1: { seconds: 0, basis: "today" } },
+    topByDevice: { d1: [] },
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+    ...overrides,
+  });
+
+const devicePageOf = (overrides = {}) =>
+  devicePage({
+    device,
+    policy: { id: "p1", current_revision: 1, status: "active" },
+    revision,
+    usageRows: [],
+    commands: [],
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+    capabilities: [],
+    required: [],
+    ...overrides,
+  });
+
+/** The text of one route handler, from its registration to the closing `});`. */
+/** @param {string} marker */
+function route(marker) {
+  const start = source.indexOf(marker);
+  assert.ok(start >= 0, `${marker} should exist`);
+  const end = source.indexOf("\n});", start);
+  assert.ok(end > start, `${marker} should end with });`);
+  return source.slice(start, end + 4);
+}
+
+/**
+ * Every `type="number"` input in a rendered page, so one can be checked for the
+ * keyboard hint rather than the file being grepped for it.
+ * @param {string} html
+ */
+function numberInputs(html) {
+  return [...html.matchAll(/<input\b[^>]*type="number"[^>]*>/g)].map((m) => m[0]);
+}
+
+/**
+ * Every CSRF branch in index.js, as `{line, body}`.
+ *
+ * The double-submit check is one idiom repeated per route; T37 is the rule that each of
+ * them answers with a redirect to the page it came from, so the contract is checked
+ * against the idiom rather than against a remembered list of routes.
+ */
+function csrfBranches() {
+  const needle = 'if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {';
+  const branches = [];
+  let from = 0;
+  for (;;) {
+    const start = source.indexOf(needle, from);
+    if (start < 0) return branches;
+    const end = source.indexOf("\n  }\n", start);
+    assert.ok(end > start, "a CSRF branch should close");
+    branches.push({ line: source.slice(0, start).split("\n").length, body: source.slice(start, end + 4) });
+    from = end;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// T24 — timed pause presets
+// ---------------------------------------------------------------------------
+
+test("a pause is one of four lengths, picked rather than typed", () => {
+  assert.deepEqual(
+    PAUSE_PRESETS.map((p) => [p.value, p.label]),
+    [
+      ["15", "15 minutes"],
+      ["30", "30 minutes"],
+      ["60", "1 hour"],
+      ["1440", "Until tomorrow (24 hours)"],
+    ],
+  );
+  // The default is the phone's own fallback, so a bare `kind=pause` from an old form or a
+  // bookmark still means what it always meant.
+  assert.equal(DEFAULT_PAUSE_MINUTES, 60);
+});
+
+test("a preset becomes the TTL the phone turns into the end of the pause", () => {
+  // `CommandApplier.applyPause` pauses until the command's own `expires_at`, so this
+  // conversion is the pause. One place, and these numbers.
+  assert.equal(pauseTtlSeconds("15"), 15 * 60);
+  assert.equal(pauseTtlSeconds("30"), 30 * 60);
+  assert.equal(pauseTtlSeconds("60"), 3600);
+  assert.equal(pauseTtlSeconds("1440"), 86400);
+});
+
+test("a pause the backend would refuse is clamped, not sent to fail", () => {
+  // rpc_issue_command_v1 accepts 60..86400 seconds.
+  assert.equal(pauseTtlSeconds("0"), 3600, "zero is not a pause; the default is");
+  assert.equal(pauseTtlSeconds("-30"), 3600);
+  assert.equal(pauseTtlSeconds("999999"), 86400, "a day is the ceiling, not an error");
+  assert.equal(pauseTtlSeconds("nonsense"), 3600);
+  assert.equal(pauseTtlSeconds(""), 3600);
+  assert.equal(pauseTtlSeconds(undefined), 3600);
+  // A fractional or numeric form value is still a pause, rounded to a minute.
+  assert.equal(pauseMinutes("14.6"), 15);
+  assert.equal(pauseMinutes(1440), 1440);
+});
+
+test("the device page offers the presets with no JavaScript", () => {
+  const html = devicePageOf();
+  assert.match(html, /<select id="pause_minutes" name="pause_minutes">/);
+  for (const preset of PAUSE_PRESETS) {
+    assert.match(html, new RegExp(`<option value="${preset.value}"`));
+    assert.match(html, new RegExp(`>${preset.label.replace(/[()]/g, "\\$&")}</option>`));
+  }
+  // The command kind travels in the form rather than in a select that has to mean two
+  // different things depending on which option is chosen.
+  assert.match(html, /<input type="hidden" name="kind" value="pause">/);
+  assert.match(html, /<input type="hidden" name="kind" value="resume">/);
+  assert.match(html, /<button type="submit"[^>]*>Pause the phone<\/button>/);
+  assert.match(html, /<button type="submit"[^>]*>Resume now<\/button>/);
+});
+
+test("a pause is sent as a TTL, because a payload field the phone ignores would lie", () => {
+  const commands = route('app.post("/f/:familyId/devices/:deviceId/commands"');
+  assert.match(commands, /pauseTtlSeconds\(formValue\(c, "pause_minutes"\) \|\| formValue\(c, "minutes"\)\)/);
+  assert.match(commands, /p_ttl_seconds: isUnenrollment \? ttlSeconds : kind === "pause" \? pauseSeconds : 3600/);
+  assert.doesNotMatch(
+    commands,
+    /kind === "pause" \? \{ minutes/,
+    "the device reads the pause end, not a minutes field",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// T25 — an error is an alert, a confirmation is a status
+// ---------------------------------------------------------------------------
+
+test("a home that failed to save is announced as an error, not a success", () => {
+  const failed = overview({ notice: "home-failed" });
+  assert.match(failed, /<div class="notice bad" role="alert">That did not save/);
+  const expired = overview({ notice: "home-expired" });
+  assert.match(expired, /<div class="notice bad" role="alert">/);
+
+  const saved = overview({ notice: "home-set" });
+  assert.match(saved, /role="status"/);
+  assert.doesNotMatch(saved, /role="alert"/, "nothing went wrong");
+});
+
+test("a revision the phone accepted is a status; one it refused is an alert", () => {
+  const accepted = devicePageOf({
+    ack: { revision: 4, result: "applied", acknowledged_at: "2026-12-05T11:59:00.000Z" },
+  });
+  assert.match(accepted, /<p class="meta" role="status">This phone accepted revision 4/);
+  assert.doesNotMatch(accepted, /role="alert"/);
+
+  const refused = devicePageOf({
+    ack: { revision: 4, result: "rejected", reason_code: "malformed_payload" },
+  });
+  assert.match(refused, /<div class="notice bad" role="alert">/);
+  assert.match(refused, /This phone refused revision 4/);
+});
+
+test("an expired form says what happened, in the error voice, on the page it came from", () => {
+  const sentence = formErrorSentence(SESSION_EXPIRED);
+  assert.match(sentence, /nothing was changed/i);
+  assert.equal(formErrorSentence("csrf"), sentence, "the old key keeps working");
+  assert.equal(formErrorSentence("constructor"), "", "look keys up, never inherit them");
+  assert.equal(formErrorSentence(undefined), "");
+
+  const page = overview({ error: sentence });
+  assert.match(page, /<div class="notice bad" role="alert">That form expired, so nothing was changed/);
+
+  const requests = requestsPage({
+    family,
+    commands: [],
+    devices: [device],
+    email: "parent@example.com",
+    csrf: "csrf",
+    error: sentence,
+  });
+  assert.match(requests, /<div class="notice bad" role="alert">/);
+});
+
+// ---------------------------------------------------------------------------
+// T27 — a validated same-origin referer on /theme
+// ---------------------------------------------------------------------------
+
+test("a theme switch returns to the page it was pressed on", () => {
+  assert.equal(
+    themeBackTarget({ referer: `${BASE}/f/f1/devices/d1?tab=usage`, baseUrl: BASE }),
+    "/f/f1/devices/d1?tab=usage",
+  );
+  assert.equal(
+    themeBackTarget({ referer: `${BASE}/f/f1`, baseUrl: `${BASE}/` }),
+    "/f/f1",
+    "a trailing slash on the configured base is not a different origin",
+  );
+});
+
+test("a referer from anywhere else is refused", () => {
+  for (const referer of [
+    "https://evil.example/f/f1",
+    "https://portal.example.org.evil.test/f/f1",
+    "http://portal.example.org/f/f1",
+    "javascript:alert(1)",
+    "http://[::1",
+    "",
+  ]) {
+    assert.equal(themeBackTarget({ referer, baseUrl: BASE }), "/", referer);
+    assert.equal(sameOriginRefererPath(referer, BASE), "", referer);
+  }
+});
+
+test("an explicit back still wins, and is held to the same rule", () => {
+  assert.equal(themeBackTarget({ back: "/demo", baseUrl: BASE }), "/demo");
+  assert.equal(
+    themeBackTarget({ back: "//evil.example", referer: `${BASE}/f/f1`, baseUrl: BASE }),
+    "/f/f1",
+    "a rejected back falls back to the validated referer, not to the attacker",
+  );
+  assert.equal(themeBackTarget({ back: "//evil.example", baseUrl: BASE }), "/");
+  assert.equal(themeBackTarget({ back: "/\\evil.example", baseUrl: BASE }), "/");
+});
+
+test("a referer on the theme route cannot bounce a switch into a switch", () => {
+  assert.equal(themeBackTarget({ referer: `${BASE}/theme?set=dark`, baseUrl: BASE }), "/");
+});
+
+test("sameSitePath accepts this portal's paths and nothing that leaves it", () => {
+  assert.equal(sameSitePath("/f/f1?x=1"), "/f/f1?x=1");
+  assert.equal(sameSitePath("/"), "/");
+  for (const value of ["//evil.example", "https://evil.example/", "/\\evil.example", "", "f1", " /f/1 "]) {
+    assert.equal(sameSitePath(value), value === " /f/1 " ? "/f/1" : "", JSON.stringify(value));
+  }
+});
+
+test("the theme route reads the referer through that validator", () => {
+  const theme = route('app.get("/theme"');
+  assert.match(theme, /themeBackTarget\(\{/);
+  assert.match(theme, /referer: c\.req\.header\("referer"\) \?\? ""/);
+  assert.match(theme, /baseUrl: publicBaseUrl\(c\.req\.raw\)/);
+  assert.doesNotMatch(theme, /back\.startsWith\("\/"\)/, "the inline path check is what this replaced");
+});
+
+// ---------------------------------------------------------------------------
+// T30 — the child-named pill is a disclosure, not a hover
+// ---------------------------------------------------------------------------
+
+const childNamed = { ...device, nickname_set_by: "child" };
+
+test("a name the child chose explains itself on activation", () => {
+  const html = devicePageOf({ device: childNamed });
+  assert.match(html, /<details class="pill-note">/);
+  assert.match(html, /<summary><span class="pill warn">named by the phone<\/span><\/summary>/);
+  assert.match(html, /The child renamed this phone\. It is the name they chose, not one you set\./);
+  assert.doesNotMatch(html, /title="The child renamed this phone/, "a title tooltip is not reachable by keyboard or touch");
+});
+
+test("the disclosure renders after the heading rather than inside it", () => {
+  // <details> is flow content and a heading accepts phrasing content; a pill nested in
+  // the <h1> is invalid markup that browsers repair in their own ways.
+  const page = devicePageOf({ device: childNamed });
+  assert.match(page, /<h1>Maddie phone<\/h1>\s*<details class="pill-note">/);
+  const card = overview({ devices: [childNamed] });
+  assert.match(card, /<h2><a href="\/f\/f1\/devices\/d1">Maddie phone<\/a><\/h2>\s*<details class="pill-note">/);
+});
+
+test("a name the parent chose is not explained", () => {
+  assert.doesNotMatch(devicePageOf({ device: { ...device, nickname_set_by: "parent" } }), /pill-note/);
+  assert.doesNotMatch(overview({ devices: [{ ...device, nickname_set_by: null }] }), /pill-note/);
+});
+
+// ---------------------------------------------------------------------------
+// T37 — numeric keypads and non-destructive CSRF redirects
+// ---------------------------------------------------------------------------
+
+test("every number field asks for a numeric keyboard", () => {
+  const pages = {
+    "device page": devicePageOf(),
+    "advanced collection": advancedPolicyPage({
+      device,
+      policy: { current_revision: 1 },
+      revision: { revision: 1, body: { rules: { collection: { required: [] } } } },
+      family,
+      email: "parent@example.com",
+      csrf: "csrf",
+    }),
+    requests: requestsPage({
+      family,
+      commands: [],
+      devices: [device],
+      email: "parent@example.com",
+      csrf: "csrf",
+      asks: [{ id: "r1", device_id: "d1", package_name: "com.example.app", minutes_requested: 15 }],
+    }),
+  };
+  let seen = 0;
+  for (const [name, html] of Object.entries(pages)) {
+    for (const input of numberInputs(html)) {
+      seen += 1;
+      assert.match(input, /inputmode="numeric"/, `${name}: ${input}`);
+    }
+  }
+  assert.ok(seen >= 4, `the pages should carry number fields at all (saw ${seen})`);
+});
+
+test("formErrorPath keeps the page and appends the reason", () => {
+  assert.equal(formErrorPath("/f/f1"), "/f/f1?error=session");
+  assert.equal(formErrorPath("/f/f1?notice=joined"), "/f/f1?notice=joined&error=session");
+  assert.equal(formErrorPath("/f/f1#home"), "/f/f1?error=session#home");
+  assert.equal(formErrorPath("/f/f1", "sync-request-expired"), "/f/f1?error=sync-request-expired");
+  assert.equal(formErrorPath("//evil.example"), "/");
+  assert.equal(formErrorPath("/f/f1", "not a reason"), "/f/f1?error=session");
+});
+
+test("no CSRF failure drops the parent on another page", () => {
+  const branches = csrfBranches();
+  assert.ok(branches.length >= 15, `every mutating form checks the token (saw ${branches.length})`);
+  for (const branch of branches) {
+    assert.match(branch.body, /formErrorPath\(/, `line ${branch.line} answers a stale token`);
+    assert.doesNotMatch(branch.body, /\bc\.html\(/, `line ${branch.line} renders a page from a POST`);
+    assert.doesNotMatch(branch.body, /,\s*400\)/, `line ${branch.line} answers a stale tab with a 400`);
+  }
+});
+
+test("the redirect targets are the pages the forms live on", () => {
+  // Spot-check the ones that used to lose the page entirely.
+  assert.match(route('app.post("/f/:familyId/pairing-code"'), /formErrorPath\(`\/f\/\$\{family\.id\}`\)/);
+  assert.match(route('app.post("/f/:familyId/devices/:deviceId/restore-code"'), /devices\/\$\{c\.req\.param\("deviceId"\)\}/);
+  assert.match(route('app.post("/f/:familyId/devices/:deviceId/commands"'), /formErrorPath\(`\/f\/\$\{family\.id\}\/devices\/\$\{deviceId\}`\)/);
+  assert.match(route('app.post("/f/:familyId/time-requests/:requestId"'), /formErrorPath\(`\/f\/\$\{family\.id\}\/requests`\)/);
+  assert.match(route('app.post("/f/:familyId/devices/:deviceId/policy"'), /formErrorPath\(`\/f\/\$\{family\.id\}\/devices\/\$\{deviceId\}\/policy`\)/);
+  assert.match(route('app.post("/account/sessions/end-all"'), /formErrorPath\("\/account\/sessions"\)/);
+});
+
+// ---------------------------------------------------------------------------
+// The one-time handoffs (T40/T42) keep their shape through this module
+// ---------------------------------------------------------------------------
+
+test("the invite POST still redirects, and the link is rebuilt from the cookie", () => {
+  const post = route('app.post("/f/:familyId/invite"');
+  assert.match(post, /setCookie\(c, INVITE_CREATED_COOKIE/);
+  assert.match(post, /return c\.redirect\(back, 303\)/, "no token in the Location header");
+  const get = route('app.get("/f/:familyId"');
+  assert.match(get, /inviteLink\(publicBaseUrl\(c\.req\.raw\), issued\.token\)/);
+});
+
+test("the restore POST still redirects to the bare device page", () => {
+  const post = route('app.post("/f/:familyId/devices/:deviceId/restore-code"');
+  assert.match(post, /setCookie\(c, RESTORE_CODE_COOKIE/);
+  assert.match(post, /return c\.redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}`, 303\)/);
+  assert.doesNotMatch(post, /restore=\$\{/, "a code in the query string is a code in the history");
+});

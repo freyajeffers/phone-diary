@@ -57,6 +57,9 @@ export const ERRORS = {
   "rate-limited":
     "Too many sign-in attempts in a short time. Wait a few minutes, or use Continue with Google.",
   "sign-in-failed": "Signing in did not complete. Try again, or use Continue with Google.",
+  // Every form carries a double-submit token; a tab left open outlives it, and the
+  // route sends the parent back here rather than to a 400 page they would re-post.
+  session: "That form expired before it was sent. Nothing changed — try again.",
 };
 
 /**

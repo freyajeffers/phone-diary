@@ -5,6 +5,7 @@
 import { absoluteTime, duration, escapeHtml, relativeTime, timeUntil } from "./lib/format.js";
 import { prettifyPackage } from "./lib/usage.js";
 import { passkeyConfig } from "./auth.js";
+import { PAUSE_PRESETS } from "./lib/portal-controls.js";
 import {
   managedDevicePolicyDefaults,
   POLICY_COLLECTION_FORM_TOKENS,
@@ -70,6 +71,11 @@ p.lede { color: var(--muted); margin: -.4rem 0 1.2rem; }
 .pill.active { color: var(--accent); border-color: currentColor; }
 .pill.stale, .pill.warn { color: var(--warn); border-color: currentColor; }
 .pill.bad { color: var(--bad); border-color: currentColor; }
+/* A pill that explains itself on activation rather than on hover: a title tooltip is
+   reachable by a mouse and by nothing else. */
+.pill-note { display: block; margin: .2rem 0 .4rem; }
+.pill-note > summary { cursor: pointer; }
+.pill-note > p { margin: .3rem 0 0; }
 table { width: 100%; border-collapse: collapse; font-size: .92rem; }
 th, td { text-align: left; padding: .45rem .3rem; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 500; }
@@ -648,8 +654,9 @@ function noticeSentence(notice) {
     "home-set": { text: "Home is set. Each phone now says whether it is there." },
     "home-cleared": { text: "Home is forgotten. Nothing is inferred in its place." },
     "home-no-location": { text: "No phone has reported a location yet, so there is no place to use." },
-    "home-failed": { text: "That did not save. Try again." },
-    "home-expired": { text: "That form expired. Try again." },
+    // A home that did not save used to arrive in the same green panel as one that did.
+    "home-failed": { text: "That did not save. Try again.", tone: "bad" },
+    "home-expired": { text: "That form expired. Try again.", tone: "bad" },
     // The invite form posts and redirects: a stale token or a refused RPC has to come
     // back as a sentence on the overview, because the POST response is no longer a page.
     "form-expired": { text: "That form expired. Try again.", tone: "bad" },
@@ -659,6 +666,50 @@ function noticeSentence(notice) {
   if (!entry) return "";
   const tone = entry.tone ?? "ok";
   return `<div class="notice ${tone}" role="${tone === "bad" ? "alert" : "status"}">${escapeHtml(entry.text)}</div>`;
+}
+
+/**
+ * One error sentence in the one place an error is announced.
+ * @param {string} text
+ */
+function badNotice(text) {
+  return `<div class="notice bad" role="alert">${escapeHtml(text)}</div>`;
+}
+
+/**
+ * Why a form came back saying nothing was changed.
+ *
+ * Every mutating form is a POST with a double-submit token, and a tab left open long
+ * enough outlives it. The route then redirects here rather than rendering a 400 page or
+ * bouncing silently to the overview — the parent keeps the page, the sentence says what
+ * happened, and the form they came for is still in front of them with a fresh token.
+ *
+ * The keys are looked up, never echoed: `?error=` arrives in a URL, and a URL is
+ * something anyone can write.
+ *
+ * @param {string | undefined | null} code
+ * @returns {string}
+ */
+export function formErrorSentence(code) {
+  switch (String(code ?? "")) {
+    case "session":
+    case "csrf":
+      return "That form expired, so nothing was changed. Try again.";
+    case "confirm":
+      return "Type REMOVE to confirm — the phone was not removed.";
+    case "already":
+      return "That phone is already removed.";
+    case "missing":
+      return "That phone is not in this family any more.";
+    case "failed":
+      return "That phone could not be removed just now. Try again.";
+    case "sync-request-expired":
+      return "That sync form expired. Reload the page and try again.";
+    case "sync-request-failed":
+      return "The sync request could not be queued. The phone was not changed; try again.";
+    default:
+      return "";
+  }
 }
 
 /**
@@ -886,13 +937,14 @@ export function browserLabel(userAgent) {
  * "Where you are signed in" — the list §13.11 asks for, and the only place a parent can
  * end a session they no longer control (a laptop left at work, a shared tablet).
  *
- * @param {{csrf: string, sessions: any[], email?: string, unavailable?: boolean, currentSessionId?: string, currentUserAgent?: string}} opts
+ * @param {{csrf: string, sessions: any[], email?: string, unavailable?: boolean, error?: string, currentSessionId?: string, currentUserAgent?: string}} opts
  */
 export function sessionsPage({
   csrf,
   sessions,
   email = "",
   unavailable = false,
+  error = "",
   currentSessionId = "",
   currentUserAgent = "",
 }) {
@@ -912,6 +964,7 @@ export function sessionsPage({
 ${accountNavigation("sessions")}
 <p class="lede">Each entry is a browser holding a working sign-in. Ending one here stops
 it on its next click.</p>
+${error ? badNotice(error) : ""}
 ${
   unavailable
     ? `<div class="notice bad" role="alert">Could not load signed-in sessions. Reload this page to try again.</div>`
@@ -970,11 +1023,18 @@ export function familyStateNotice(state) {
  * A child can rename her own handset, and that stays possible (the default is a model
  * string, useless when a family has two). What the parent must not have to infer is whose
  * word "old phone" is.
+ *
+ * The explanation is a `<details>` rather than a `title` tooltip: a tooltip is reachable
+ * by a mouse and by nothing else — no keyboard focus, no touch, no screen reader — and
+ * this is the one pill on the page whose meaning is not obvious from its words. It is a
+ * block element, so it renders after the heading rather than inside it.
  */
 function namedByPill(device) {
-  return device?.nickname_set_by === "child"
-    ? ` <span class="pill warn" title="The child renamed this phone. It is the name they chose, not one you set.">named by the phone</span>`
-    : "";
+  if (device?.nickname_set_by !== "child") return "";
+  return ` <details class="pill-note">
+  <summary><span class="pill warn">named by the phone</span></summary>
+  <p class="meta">The child renamed this phone. It is the name they chose, not one you set.</p>
+</details>`;
 }
 
 /**
@@ -1114,10 +1174,10 @@ const policyLabel = {
  */
 const fieldKey = (pkg) => String(pkg).replace(/[^A-Za-z0-9]/g, "_");
 
-/** @param {{devices: any[], usage: Record<string, number>, family: any, email: string, csrf: string, topByDevice?: Record<string, any[]>, pairingCode?: string, pairingExpiresAt?: string, pairingError?: string, notice?: string, familyState?: string, inviteLink?: string, inviteExpiresAt?: string, inviteError?: string, home?: any, homeStatus?: any, newestFix?: any, homeNotice?: string, guardOff?: any[], guardByDevice?: Record<string, any>}} opts */
+/** @param {{devices: any[], usage: Record<string, any>, family: any, email: string, csrf: string, topByDevice?: Record<string, any[]>, pairingCode?: string, pairingExpiresAt?: string, pairingError?: string, notice?: string, error?: string, familyState?: string, inviteLink?: string, inviteExpiresAt?: string, inviteError?: string, home?: any, homeStatus?: any, newestFix?: any, homeNotice?: string, guardOff?: any[], guardByDevice?: Record<string, any>}} opts */
 export function overviewPage({
   devices, usage, family, email, csrf, topByDevice = {},
-  pairingCode = "", pairingExpiresAt = "", pairingError = "", notice = "",
+  pairingCode = "", pairingExpiresAt = "", pairingError = "", notice = "", error = "",
   familyState = "active",
   inviteLink = "", inviteExpiresAt = "", inviteError = "",
   home = null, homeStatus: homes = { devices: [] }, newestFix = null, homeNotice = "",
@@ -1222,7 +1282,7 @@ export function overviewPage({
       );
 
       return `<article class="card">
-  <h2><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a>${namedByPill(d)}</h2>
+  <h2><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a></h2>${namedByPill(d)}
   <p class="meta">${d.model && d.model !== d.nickname ? `${escapeHtml(d.model)} · ` : ""}<span class="pill ${tone}">${label}</span></p>
   <p class="meta">${checkIn}</p>
   ${silence}
@@ -1238,6 +1298,7 @@ export function overviewPage({
 <h1>${escapeHtml(family.name)}</h1>
 ${guardBanner}
 ${familyStateNotice(familyState)}
+${error ? badNotice(error) : ""}
 ${noticeSentence(notice)}
 <p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>
 ${devices.length === 0
@@ -1254,11 +1315,13 @@ ${invitePanel({ csrf, familyId: family.id, link: inviteLink, expiresAt: inviteEx
 function ackNotice(ack) {
   if (!ack) return "";
   if (ack.result === "applied") {
-    return `<p class="meta">This phone accepted revision ${ack.revision} ${escapeHtml(relativeTime(ack.acknowledged_at))}.</p>`;
+    // Announced as a status, not an alert: the phone did what it was told, and a
+    // success that interrupts the screen reader is the same noise as a failure.
+    return `<p class="meta" role="status">This phone accepted revision ${escapeHtml(String(ack.revision))} ${escapeHtml(relativeTime(ack.acknowledged_at))}.</p>`;
   }
   const why = rejectionSentence(ack.reason_code);
   return `<div class="notice bad" role="alert">
-    <strong>This phone refused revision ${ack.revision}</strong> ${escapeHtml(relativeTime(ack.acknowledged_at))}:
+    <strong>This phone refused revision ${escapeHtml(String(ack.revision))}</strong> ${escapeHtml(relativeTime(ack.acknowledged_at))}:
     ${escapeHtml(why)}. The limits below are not in force until that is fixed.
   </div>`;
 }
@@ -1667,7 +1730,7 @@ function timeRequestSection(requests, device, family, csrf, readOnly = false) {
         ? `<span class="meta">This phone is no longer active, so this request cannot be answered.</span>`
         : `<form method="post" action="/f/${family.id}/time-requests/${r.id}" class="row">
           <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-          <input name="minutes" type="number" min="5" max="120" step="5"
+          <input name="minutes" type="number" inputmode="numeric" min="5" max="120" step="5"
                  value="${escapeHtml(String(r.minutes_requested))}" aria-label="Minutes to grant">
           <button type="submit" name="decision" value="approve">Give time</button>
           <button type="submit" name="decision" value="deny" class="secondary">No</button>
@@ -2057,7 +2120,7 @@ export function devicePage({
   // The hardware table used to be first — SDK, ABI, density — before anything they
   // came for, and "Start over" sat among ordinary controls.
   return `
-<h1>${escapeHtml(device.nickname)}${namedByPill(device)}</h1>
+<h1>${escapeHtml(device.nickname)}</h1>${namedByPill(device)}
 ${deviceNavigation(family, device, "status")}
 <p id="device-refresh-status" data-refresh-status class="meta" role="status" aria-live="polite">Live data refresh is active while this page is visible.</p>
 <section id="device-live-summary" data-refresh-target="device-live-summary"${liveRefreshUrl ? ` data-refresh-url="${escapeHtml(liveRefreshUrl)}"` : ""}>
@@ -2099,18 +2162,38 @@ ${viewReadOnly
       ? `<p class="meta">In a real family this is where you would pause the phone, resume it, or grant bonus time.</p>`
       : `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <label for="kind">Command</label>
-  <select id="kind" name="kind">
-    <option value="pause">Pause the device</option>
-    <option value="resume">Resume</option>
-    <option value="bonus_time">Grant bonus time</option>
-    ${managed ? `<option value="check_update">Check for app update now (signed F-Droid update)</option>` : ""}
+  <input type="hidden" name="kind" value="pause">
+  <label for="pause_minutes">Pause for</label>
+  <select id="pause_minutes" name="pause_minutes">
+    ${PAUSE_PRESETS.map(
+      (preset) =>
+        `<option value="${preset.value}"${preset.value === "60" ? " selected" : ""}>${escapeHtml(preset.label)}</option>`,
+    ).join("\n    ")}
   </select>
-  <label for="minutes">Minutes (bonus only)</label>
-  <input id="minutes" name="minutes" type="number" min="5" max="240" step="5" value="15">
-  <button type="submit">Send</button>
-</form>`}
-<p class="meta">The device applies this on its next check-in. It is never assumed applied: the phone reports back.</p>
+  <button type="submit">Pause the phone</button>
+</form>
+<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="kind" value="resume">
+  <button type="submit" class="secondary">Resume now</button>
+</form>
+<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="kind" value="bonus_time">
+  <label for="minutes">Bonus minutes</label>
+  <input id="minutes" name="minutes" type="number" inputmode="numeric" min="5" max="240" step="5" value="15">
+  <button type="submit" class="secondary">Grant bonus time</button>
+</form>
+${managed
+        ? `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="kind" value="check_update">
+  <button type="submit" class="secondary">Check for app update</button>
+</form>`
+        : ""}`}
+<p class="meta">The device applies this on its next check-in. It is never assumed applied: the phone reports back.
+A pause ends when the phone's own clock reaches the end of the time you chose, and a lost
+network cannot leave it paused past that.</p>
 ${managed ? `<p class="meta">The update check uses the signed F-Droid repository; the phone verifies the index, APK hash, size, and signer before installation.</p>` : ""}
 
 ${locationSection(location, { locationRequired })}
@@ -2188,7 +2271,7 @@ function captureFieldsHtml(body) {
     .map(
       ([name, key, label, value, min, max]) => `<label class="block" for="${name}">
         <span class="meta">${escapeHtml(label)}</span>
-        <input id="${name}" name="${name}" type="number" min="${min}" max="${max}" step="1" value="${escapeHtml(String(value))}">
+        <input id="${name}" name="${name}" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${escapeHtml(String(value))}">
       </label>`,
     )
     .join("");
@@ -2235,7 +2318,7 @@ function locationFieldsHtml(body) {
     .join("");
   return `<label class="block" for="capture_location_minutes">
     <span class="meta">Every how many minutes (1–1440)</span>
-    <input id="capture_location_minutes" name="capture_location_minutes" type="number" min="1" max="1440" step="1" value="${escapeHtml(String(minutes))}">
+    <input id="capture_location_minutes" name="capture_location_minutes" type="number" inputmode="numeric" min="1" max="1440" step="1" value="${escapeHtml(String(minutes))}">
   </label>
   <div class="stack">${boxes}</div>`;
 }
@@ -2303,7 +2386,7 @@ export function policyPage({
       <td><label class="check"><input type="checkbox" name="pick_${k}" ${budgets.has(a.package) ? "checked" : ""}>
         <span>${escapeHtml(a.label || a.package)}</span></label></td>
       <td class="meta">${escapeHtml(a.package)}${a.usedOnly ? `<br><span class="pill warn" title="The phone reports which apps are installed; this one appears only in its usage totals, which happens when the phone cannot see it as installed. It can still be limited.">used, not listed</span>` : ""}</td>
-      <td><input name="minutes_${k}" type="number" min="0" max="1440" step="5" value="${minutes}"
+      <td><input name="minutes_${k}" type="number" inputmode="numeric" min="0" max="1440" step="5" value="${minutes}"
         aria-label="Minutes per day for ${escapeHtml(a.label || a.package)}"></td>
     </tr>`;
   };
@@ -2530,8 +2613,8 @@ page and are not changed here.</p>
 </form>`;
 }
 
-/** @param {{family: any, commands: any[], devices: any[], email: string, csrf: string}} opts */
-export function requestsPage({ family, commands, devices, email, csrf, asks = [], appLabels = new Map() }) {
+/** @param {{family: any, commands: any[], devices: any[], email: string, csrf: string, asks?: any[], appLabels?: Map<string, string>, error?: string}} opts */
+export function requestsPage({ family, commands, devices, email, csrf, asks = [], appLabels = new Map(), error = "" }) {
   const name = new Map(devices.map((d) => [d.id, d.nickname]));
   const rows = commands.length
     ? `<table>
@@ -2573,6 +2656,7 @@ export function requestsPage({ family, commands, devices, email, csrf, asks = []
 
   return `
 <h1>Requests</h1>
+${error ? badNotice(error) : ""}
 ${askRows ? `<h2>Asks waiting for an answer</h2>${askRows}` : ""}
 <h2>Commands</h2>
 <p class="lede">Commands the family has sent that the device has not yet acknowledged.</p>
