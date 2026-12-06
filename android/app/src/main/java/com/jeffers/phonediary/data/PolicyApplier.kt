@@ -250,8 +250,13 @@ object PolicyApplier {
                     }
                 when (managementOutcome) {
                     is DeviceOwnerPolicyController.Outcome.Failed -> {
-                        api.ackPolicy(revision, "rejected", managementOutcome.reason)
-                        Outcome.Rejected(revision, managementOutcome.reason)
+                        // A stable code the portal can translate into a sentence, with
+                        // the platform's own detail after it for the log and for anyone
+                        // reading the acknowledgement row. A bare exception message in
+                        // `reason_code` is an identifier no parent can act on.
+                        val reason = "hardening_failed: ${managementOutcome.reason}"
+                        api.ackPolicy(revision, "rejected", reason)
+                        Outcome.Rejected(revision, reason)
                     }
 
                     DeviceOwnerPolicyController.Outcome.NotOwner,

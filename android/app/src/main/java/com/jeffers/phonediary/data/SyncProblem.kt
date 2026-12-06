@@ -24,7 +24,45 @@ object SyncProblem {
      */
     const val NO_POLICY = "NO_POLICY"
 
-    fun isBlocking(problem: String): Boolean = problem == DEVICE_UNKNOWN || problem == REAUTH_REQUIRED
+    /**
+     * A policy arrived and this phone refused it, so the update was not applied.
+     *
+     * Not a sync failure: the pass worked, the diary is intact, and the rules already
+     * stored still apply. What did not happen is the change — and saying that out loud
+     * is the difference between a child who knows their limits are still real and one
+     * who reads the next block as a crash.
+     */
+    const val POLICY_REJECTED = "POLICY_REJECTED"
+
+    /**
+     * A rejection and its reason in one stored value.
+     *
+     * The reason rides along because two cases ask for different things: a changed
+     * signing key is fixed only by pairing the phone again, while every other refusal
+     * is the family's to fix from their page. `:` separates the two because the
+     * constants themselves use `_`.
+     */
+    fun rejection(reason: String): String {
+        if (reason.isBlank()) return POLICY_REJECTED
+        return "$POLICY_REJECTED:${reason.trim()}"
+    }
+
+    /** The constant part of a stored problem, whatever detail it carries. */
+    fun kind(problem: String): String = problem.substringBefore(':')
+
+    /**
+     * The first reason segment of a rejection, or "" for any other problem.
+     * Handles `hardening_failed: <platform detail>`, where the detail is not the code.
+     */
+    fun rejectionKind(problem: String): String {
+        if (kind(problem) != POLICY_REJECTED) return ""
+        return problem.substringAfter(':', "").substringBefore(':').trim()
+    }
+
+    fun isBlocking(problem: String): Boolean {
+        val constant = kind(problem)
+        return constant == DEVICE_UNKNOWN || constant == REAUTH_REQUIRED
+    }
 
     /**
      * The state worth reporting, from what the phone knows.
@@ -59,7 +97,7 @@ object SyncProblem {
         nowEpochMillis: Long,
     ): String {
         val family = familyName.ifBlank { "your family" }
-        return when (problem) {
+        return when (kind(problem)) {
             NO_POLICY ->
                 // "Nothing is being recorded" was false: the family page shows this
                 // phone's usage totals from the moment it pairs, because they are seeded
@@ -87,6 +125,24 @@ object SyncProblem {
             REAUTH_REQUIRED ->
                 "This phone's sign-in has expired, so it has stopped reporting to " +
                     "$family. Pair it again."
+            POLICY_REJECTED -> {
+                // "Refused" is the phone's act, not the child's, and it is not a broken
+                // phone: the upload worked, the diary is intact, and the rules already
+                // stored still apply. Leaving that last part out would let the next
+                // block read as a failure of the limits themselves.
+                val base =
+                    "A new copy of the limits from $family arrived, but this phone would not " +
+                        "accept it, so it was not applied. The limits already on this phone " +
+                        "still apply."
+                when (rejectionKind(problem)) {
+                    // The one refusal a child can be told the fix for: the pinned key is
+                    // the trust anchor, so only a fresh pairing can replace it.
+                    "key_changed" ->
+                        "$base This phone no longer recognises the key $family signs with, " +
+                            "so it has to be paired again."
+                    else -> "$base $family can see this on their page."
+                }
+            }
             // Every healthy sentence names the family. Without it the person holding the
             // phone can confirm that *something* is recording but not for whom — and this
             // is the child's device, where "who is this reporting to" is the whole
