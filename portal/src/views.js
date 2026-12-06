@@ -1023,15 +1023,34 @@ function guardStanding(device, family) {
 }
 
 // Reason codes the device can report. The parent should never see a bare
-// identifier: "signature_invalid" tells them nothing about what to do.
+// identifier: "signature_invalid" tells them nothing about what to do, and a
+// hardening failure arrives as "hardening_failed: <platform detail>" — the code is
+// that first segment, and the detail belongs in a log, not in front of a parent.
 /** @type {Record<string, string>} */
 const rejectionReason = {
-  hash_mismatch: "the policy that arrived did not match its own hash",
-  signature_invalid: "the signature did not verify against the key this phone pinned",
-  key_changed: "it was signed with a different key than this phone trusts",
-  incomplete_envelope: "it arrived without a signature to check",
+  hash_mismatch: "the policy that arrived did not match its own hash — publish it again",
+  signature_invalid:
+    "the signature did not verify against the key this phone pinned — publish it again, and pair the phone again if the family's signing key was rotated",
+  signature_not_base64: "the signature on it could not be read — publish it again",
+  key_changed: "it was signed with a different key than this phone trusts — pair the phone again so it accepts the new key",
+  incomplete_envelope: "it arrived without a signature to check — publish it again",
+  hardening_failed: "the phone could not switch on all of the phone-management rules that came with it",
   invalid_policy: "the phone rejected the policy as invalid",
 };
+
+/**
+ * The plain sentence for a device's reason code.
+ *
+ * `reason_code` is a small vocabulary the phone controls, but a hardening failure
+ * carries the platform's own message after a colon. Only the code is translated; the
+ * detail is deliberately dropped rather than shown, because an exception's text is not
+ * an explanation a parent can act on.
+ * @param {string | null | undefined} code
+ */
+function rejectionSentence(code) {
+  const kind = String(code ?? "").split(":")[0].trim();
+  return rejectionReason[kind] ?? "the phone rejected this policy for an unspecified reason";
+}
 
 /**
  * Three background sync windows. Long enough that one dropped sync is not an alarm, short
@@ -1197,7 +1216,7 @@ function ackNotice(ack) {
   if (ack.result === "applied") {
     return `<p class="meta">This phone accepted revision ${ack.revision} ${escapeHtml(relativeTime(ack.acknowledged_at))}.</p>`;
   }
-  const why = rejectionReason[ack.reason_code] ?? "the phone rejected this policy for an unspecified reason";
+  const why = rejectionSentence(ack.reason_code);
   return `<div class="notice bad" role="alert">
     <strong>This phone refused revision ${ack.revision}</strong> ${escapeHtml(relativeTime(ack.acknowledged_at))}:
     ${escapeHtml(why)}. The limits below are not in force until that is fixed.
@@ -2111,7 +2130,7 @@ function inForceSentence(policy, revision, ack) {
     return `<p class="meta" role="status"><span class="pill active">in force</span> Her phone confirmed these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}. (Revision ${current}.)</p>`;
   }
   if (ack && Number(ack.revision) >= current && ack.result === "rejected") {
-    const why = rejectionReason[ack.reason_code] ?? "the phone rejected this policy for an unspecified reason";
+    const why = rejectionSentence(ack.reason_code);
     return `<p class="meta" role="status"><span class="pill bad">rejected</span> Her phone refused these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}: ${escapeHtml(why)}. They are not in force.</p>`;
   }
   const sent = revision?.published_at ? ` (published ${escapeHtml(relativeTime(revision.published_at))})` : "";
