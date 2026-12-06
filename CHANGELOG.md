@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.3] — 2026-12-06
+
 ### Added
 
 - **The phone can check in on demand.** A **Check in now** button on the paired screen sends a full pass immediately instead of waiting for the automatic window, and then says what actually happened: *"Checked in just now"*, *"Could not check in just now. The phone keeps trying on its own"*, or *"The check-in was refused. This phone has to be paired again"*. Pressing it runs the same collection and upload path as every other sync, inline rather than through WorkManager — a scheduled "now" waits for a fifteen-minute window, and on an image whose job scheduler accepts work and never dispatches it, that window never arrives. The status sentence above the button refreshes from the pass's own record, so the header and the receipt cannot disagree.
