@@ -52,23 +52,28 @@ export const CSS = `
 :root {
   color-scheme: light dark;
   --bg: #fbfaf8; --fg: #1c1b19; --muted: #6b6862; --line: #e2ded7;
-  --card: #ffffff; --accent: #2f6f5e; --accent-fg: #ffffff; --warn: #8a5a1a; --bad: #8c2f2f;
+  --card: #ffffff; --accent: #2f6f5e; --on-accent: #ffffff; --accent-fg: var(--on-accent);
+  --warn: #8a5a1a; --bad: #8c2f2f;
 }
 @media (prefers-color-scheme: dark) {
   :root { --bg: #16171a; --fg: #ecebee; --muted: #9a978f; --line: #2b2d31;
-          --card: #1d1f23; --accent: #7fc3ac; --accent-fg: #0b1f19; --warn: #d8a75c; --bad: #e08585; }
+          --card: #1d1f23; --accent: #7fc3ac; --on-accent: #0b1f19; --accent-fg: var(--on-accent);
+          --warn: #d8a75c; --bad: #e08585; }
 }
 /* An explicit choice wins over the system, in both directions. */
 html.theme-light { color-scheme: light;
   --bg: #fbfaf8; --fg: #1c1b19; --muted: #6b6862; --line: #e2ded7;
-  --card: #ffffff; --accent: #2f6f5e; --accent-fg: #ffffff; --warn: #8a5a1a; --bad: #8c2f2f; }
+  --card: #ffffff; --accent: #2f6f5e; --on-accent: #ffffff; --accent-fg: var(--on-accent);
+  --warn: #8a5a1a; --bad: #8c2f2f; }
 html.theme-dark { color-scheme: dark;
   --bg: #16171a; --fg: #ecebee; --muted: #9a978f; --line: #2b2d31;
-  --card: #1d1f23; --accent: #7fc3ac; --accent-fg: #0b1f19; --warn: #d8a75c; --bad: #e08585; }
+  --card: #1d1f23; --accent: #7fc3ac; --on-accent: #0b1f19; --accent-fg: var(--on-accent);
+  --warn: #d8a75c; --bad: #e08585; }
 /* OLED: true black, for screens that are the only light in the room. */
 html.theme-oled { color-scheme: dark;
   --bg: #000000; --fg: #f2f1ee; --muted: #9a978f; --line: #1a1a1a;
-  --card: #0b0b0c; --accent: #8fd4bb; --accent-fg: #0b1f19; --warn: #d8a75c; --bad: #e08585; }
+  --card: #0b0b0c; --accent: #8fd4bb; --on-accent: #0b1f19; --accent-fg: var(--on-accent);
+  --warn: #d8a75c; --bad: #e08585; }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg);
   font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
@@ -125,10 +130,11 @@ input, textarea, select, button { font: inherit; padding: .5rem .6rem; border-ra
   min-height: 44px;
   border: 1px solid var(--line); background: var(--card); color: var(--fg); }
 textarea { min-height: 14rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }
-/* The accent is a fill, and what sits on it is --accent-fg: white on the deep
+/* The accent is a fill, and what sits on it is --on-accent: white on the deep
    light-theme green, near-black on the pale dark-theme one. A literal #fff was
-   2:1 in dark mode — legible to nobody. */
-button { background: var(--accent); color: var(--accent-fg); border: none; cursor: pointer; }
+   2:1 in dark mode — legible to nobody. --accent-fg is the older name for the
+   same token, kept as an alias so nothing that reads it starts lying. */
+button { background: var(--accent); color: var(--on-accent); border: none; cursor: pointer; }
 button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--line); }
 .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
 .notice { border-left: 3px solid var(--accent); padding: .6rem .8rem; background: var(--card);
@@ -155,7 +161,7 @@ tr:target { background: var(--highlight, #eef6ff); outline: 2px solid var(--acce
 /* A link that has to look like the action it is. */
 .panel button.secondary { background: transparent; color: inherit; border: 1px solid var(--rule, #ddd); }
 .button { display: inline-block; padding: .6rem .9rem; border-radius: 6px;
-          background: var(--accent); color: var(--accent-fg); text-decoration: none; font-weight: 600; }
+          background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; }
 /* A pairing code is read aloud and typed on another device: space it, keep it legible. */
 .plain { color: inherit; }
 /* The sign-out control is a form, not a link: a GET can be fired by a prefetcher, by a
@@ -214,6 +220,62 @@ footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text
   .row > input, .row > select, .row > button { max-width: 100%; }
   .facts { grid-template-columns: 1fr; }
   .subnav { gap: .5rem; }
+}
+/* Windows High Contrast replaces colour with a handful of system keywords, and a
+   border drawn from a custom property is not one of them: the card outlines and the
+   focus ring survived only because they happened to be dark enough. Boundaries are
+   named as CanvasText and the focus ring as Highlight, so the page keeps its shape
+   when colour is taken away. Filled controls get the platform's own button pair. */
+@media (forced-colors: active) {
+  :root, html.theme-light, html.theme-dark, html.theme-oled {
+    --bg: Canvas; --fg: CanvasText; --muted: CanvasText;
+    --card: Canvas; --accent: LinkText; --on-accent: Canvas; --accent-fg: var(--on-accent);
+    --warn: CanvasText; --bad: CanvasText;
+  }
+  .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
+  .pill, .danger-action, input, select, textarea, table, th, td { border-color: CanvasText; }
+  button, .button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
+  button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
+  .skip-link { border-color: CanvasText; }
+  a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
+  textarea:focus-visible, summary:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+}
+/* A preference, so it wins over whatever a later wave adds: an animation that only
+   fades a card is still motion to a vestibular disorder, and a transition left at
+   0.01ms is not a transition at all. The delay is zeroed too, because a zero duration
+   with a delay still leaves the page waiting. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-delay: 0s !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+    transition-delay: 0s !important;
+    transition-duration: .01ms !important;
+  }
+}
+/* Paper is not a screen. The chrome, the theme switcher and every form disappear so a
+   printed page is the record rather than a screenshot of an app; the theme's colours
+   are replaced with one ink on white, because a dark scheme printed as-is is a page of
+   near-black rectangles. Cards and rows refuse to split across a page break; a table
+   may break between rows, never through one, and repeats its headings. */
+@media print {
+  header.bar, footer, .subnav, .skip-link, .pager, form, button, .button { display: none; }
+  :root { color-scheme: light; }
+  body { background: #fff; color: #000; font-size: 11pt; }
+  main { max-width: none; margin: 0; padding: 0; }
+  h1, h2, h3 { color: #000; break-after: avoid; }
+  a, a:visited { color: #000; text-decoration: underline; }
+  .card, .panel, .panel.danger, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok {
+    background: #fff; border-color: #000;
+  }
+  .facts dt, .meta, p.lede, th, .pill, .pill.active, .pill.stale, .pill.warn, .pill.bad { color: #000; }
+  .pill, .pill.active, .pill.stale, .pill.warn, .pill.bad { border-color: #000; }
+  th, td { border-bottom: 1px solid #000; }
+  tr:target { background: #fff; outline: 1px solid #000; }
+  .meter { background: #000; opacity: 1; }
+  .card, .panel, .facts > div, .notice, .pill-note, tr { break-inside: avoid; }
+  thead { display: table-header-group; }
 }
 `;
 
