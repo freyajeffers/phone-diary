@@ -108,6 +108,8 @@ import {
   familyStateNotice,
   passkeysPage,
   signInPage,
+  notFoundPage,
+  serverErrorPage,
 } from "./views.js";
 
 assertConfigured();
@@ -248,11 +250,16 @@ async function loadSession(c) {
   if (!session) return null;
   if (sessionExpired(session)) {
     const refreshed = await refreshSession(session.refresh_token);
-    if (!refreshed) {
+    // An explicit refusal ends the session here. A server that did not answer does not:
+    // the cookie is neither new nor proven dead, and signing a parent out over an auth
+    // blip is the failure this whole module is written to avoid. Leave it alone and let
+    // the next request try the refresh again.
+    if (refreshed.status === "refused") {
       deleteCookie(c, config.cookieName, { path: "/" });
       return null;
     }
-    session = refreshed;
+    if (refreshed.status === "unreachable") return session;
+    session = refreshed.session;
     setCookie(c, config.cookieName, encodeSession(session), cookieAttributes(session));
   }
   // The cookie names a row; the row decides. An explicit refusal (revoked, expired,
@@ -2369,9 +2376,22 @@ app.get("/f/:familyId/reports", async (c) => {
 });
 
 // ---------------------------------------------------------------------------
-app.notFound((c) =>
-  html(c, layout({ title: "Not found", body: errorPage({ message: "No such page." }) }), 404),
-);
+app.notFound((c) => {
+  // Decoding the cookie is local work and decides one thing: whether "sign in" or
+  // "your families" is the sentence that is true for this browser. A 404 must not
+  // become a database round-trip, so this deliberately does not load a session — a
+  // stale cookie is handled by `/` itself, which refreshes or redirects.
+  const session = readSessionCookie(c.req.raw);
+  return html(
+    c,
+    layout({
+      title: "Page not found",
+      email: session?.email ?? "",
+      body: notFoundPage({ signedIn: Boolean(session) }),
+    }),
+    404,
+  );
+});
 
 app.onError((err, c) => {
   // A token this instance cannot verify means the cookie came from another
@@ -2389,16 +2409,16 @@ app.onError((err, c) => {
   const requestId = crypto.randomUUID().slice(0, 8);
   console.error(`portal error [${requestId}]:`, err);
   const requestUrl = new URL(c.req.url);
-  const retryHref = c.req.method === "GET" ? `${requestUrl.pathname}${requestUrl.search}` : "";
+  const session = readSessionCookie(c.req.raw);
   return html(
     c,
     layout({
       title: "Error",
-      body: errorPage({
-        heading: "Something went wrong",
-        message: `The portal hit an unexpected error. Reference ${requestId}.`,
-        retryHref,
-        retryLabel: "Reload this page",
+      email: session?.email ?? "",
+      body: serverErrorPage({
+        requestId,
+        retryHref: c.req.method === "GET" ? `${requestUrl.pathname}${requestUrl.search}` : "",
+        signedIn: Boolean(session),
       }),
     }),
     500,

@@ -97,23 +97,46 @@ export function sessionExpired(session) {
 
 /**
  * Exchanges a refresh token for a new session.
+ *
+ * Three outcomes, because two of them must not be confused. `refreshed` replaces the
+ * cookie. `refused` is GoTrue answering "no" — the token is dead, sign this browser out.
+ * `unreachable` is GoTrue not answering at all: a transport failure, a timeout, or a 5xx
+ * says nothing about whether the session is still good, so it must never be treated as
+ * a refusal. Conflating the two signed every parent out of her own portal whenever the
+ * auth server hiccuped — and threw a 500 on the passkey page while doing it.
+ *
  * @param {string} refreshToken
+ * @returns {Promise<{status: "refreshed", session: object} | {status: "refused"} | {status: "unreachable"}>}
  */
 export async function refreshSession(refreshToken) {
-  const res = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
-    method: "POST",
-    headers: { apikey: config.anonKey, "Content-Type": "application/json" },
-    body: JSON.stringify({ refresh_token: refreshToken }),
-  });
-  if (!res.ok) return null;
-  const json = await res.json();
-  if (!json.access_token) return null;
+  /** @type {Response} */
+  let res;
+  try {
+    res = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token`, {
+      method: "POST",
+      headers: { apikey: config.anonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ refresh_token: refreshToken }),
+    });
+  } catch {
+    return { status: "unreachable" };
+  }
+  // GoTrue answers 400/401/403 for a token it will not accept. Anything else that is
+  // not a success — 429, 5xx, a proxy error page — is the server's problem, not the
+  // parent's.
+  if (res.status === 400 || res.status === 401 || res.status === 403) return { status: "refused" };
+  if (!res.ok) return { status: "unreachable" };
+  const json = await res.json().catch(() => null);
+  // A 200 without a token is a broken server, not a verdict on the session.
+  if (!json?.access_token) return { status: "unreachable" };
   return {
-    access_token: json.access_token,
-    refresh_token: json.refresh_token,
-    expires_at: json.expires_at ?? Math.floor(Date.now() / 1000) + 3600,
-    email: json.user?.email ?? "",
-    user_id: json.user?.id ?? "",
+    status: "refreshed",
+    session: {
+      access_token: json.access_token,
+      refresh_token: json.refresh_token,
+      expires_at: json.expires_at ?? Math.floor(Date.now() / 1000) + 3600,
+      email: json.user?.email ?? "",
+      user_id: json.user?.id ?? "",
+    },
   };
 }
 

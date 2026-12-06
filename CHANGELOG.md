@@ -12,6 +12,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A page that is missing, or that broke, now says what to do next.** A 404 answered "No such page" and a 500 answered with a reference id, and both then offered a single link home — which is no answer at all to the parent whose bookmark outlived a phone, or whose page failed halfway through. Both now say what is likely true (the link is out of date, the phone or family was removed) and offer the destinations that still work: sign in, your families, your account. The 500 keeps its reference id so a report can be traced to one log line, offers a reload only for a GET, and points at signing in again — a session the portal no longer honours is the usual cause. The 404 reads the session cookie without loading a session, so a mistyped address never becomes a database query.
+- **A short outage of the sign-in service no longer signs a parent out.** Refreshing an expired session treated every failure as a refusal: a token Supabase would not accept and a server that never answered both deleted the cookie, so a blip signed every parent out of her own portal — and on the passkeys page it raised a 500 instead of the page's own *"Passkeys are temporarily unavailable"* notice. A refresh now says which of those happened; only an explicit refusal ends the session, while a transport error, a rate limit or a 5xx leaves the cookie alone and the next request tries again.
+
 ## [0.6.3] — 2026-12-06
 
 ### Added
