@@ -424,6 +424,32 @@ sits above the commands — so the two cannot drift apart again.
   not `/f/<family>/reports`) because the overview shows the ask and repeats the
   confirmation; every other path still lands on Requests, which can always explain.
 
+#### The header says a child is waiting
+
+The count of waiting asks now rides on the *Requests* link in the family navigation, so
+every family page says whether a child is waiting on an answer — not just the two pages
+that list the asks. `pendingAsksCount()` is one family-wide query (`head: true` on
+`time_requests`, filtered by `family_id` and `state = 'pending'`), asked once by the
+`/f/*` guard and handed to `familyLayout()`; the badge is part of the frame, so no route
+can forget it and none can disagree with the page beside it. A page with no family has no
+Requests link and therefore no badge, and a failed count renders the page without one — a
+decoration must not turn a working page into an error.
+
+- **The digits are decoration; the sentence is the label.** The pill is `aria-hidden` and
+  an sr-only `(2 pending)` follows it, so the link is announced once — "Requests (2
+  pending)" — rather than "Requests 2 (2 pending)". The visible word still begins the
+  spoken name, which is what WCAG 2.5.3 asks of speech input.
+- **Nothing at zero, and nothing for a value that is not a count.** A pill reading 0 would
+  sit in the header of every quiet day; a fraction, a negative, or a string with markup in
+  it is a bug upstream and is left out rather than rounded into a plausible figure.
+- **The count cannot wrap away from its link.** `header.bar nav a { white-space: nowrap }`
+  keeps "Requests" and its pill on one line; the nav scrolls sideways at narrow widths
+  (the mobile drawer is W02-27).
+- **The header marks the page it is on.** The three family links carried
+  `aria-current="page"`; the single *Account* link now carries it on `/account`,
+  `/account/passkeys` and `/account/sessions`, so the one header link a signed-in parent
+  uses most is no longer silent about where she is.
+
 #### "Is she home?"
 
 Answered on the family card, per phone, once a parent has declared home:
