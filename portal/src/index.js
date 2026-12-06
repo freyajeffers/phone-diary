@@ -1459,7 +1459,11 @@ app.post("/f/:familyId/pairing-code", async (c) => {
 app.get("/f/:familyId/devices/:deviceId/managed", async (c) => {
   const session = c.get("session");
   const family = c.get("family");
-  const device = await getDevice(c.get("client"), c.req.param("deviceId"));
+  // The family in this path is what the page speaks for. A parent can belong to more than
+  // one household, and row-level security then lets her read a phone in either — so
+  // reading the device by id alone renders the other household's phone under this one's
+  // name and navigation. The device has to be this family's, or it is not here.
+  const device = await deviceInFamily(c.get("client"), family, c.req.param("deviceId"));
   if (!device) return html(c, layout({ title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }), 404);
 
   return html(
@@ -1657,7 +1661,9 @@ app.get("/f/:familyId/devices/:deviceId/owner", async (c) => {
   const client = c.get("client");
   const session = c.get("session");
   const family = c.get("family");
-  const device = await getDevice(client, c.req.param("deviceId"));
+  // Same rule as every other device route: the phone has to belong to the family in the
+  // path, or this asks a parent to factory-reset a phone that is not hers to manage.
+  const device = await deviceInFamily(client, family, c.req.param("deviceId"));
   if (!device) return c.notFound();
 
   return html(

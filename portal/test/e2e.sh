@@ -318,6 +318,43 @@ grep -q 'role="alert"' <<<"$CSRF_BODY" && pass "the page announces the expired f
 grep -q "nothing was changed" <<<"$CSRF_BODY" && pass "and says that nothing was changed" || bad "no sentence about the refusal"
 rm -f "$CSRF_HEAD"
 
+echo "== a device belongs to the family in the path =="
+# T47. A parent can be a member of two households, and row-level security then lets her
+# read a phone in either one — so a page that reads the device by id alone renders the
+# other household's phone under this family's name, navigation and controls. The path
+# names one family; a phone that is not in it is not found here.
+OTHER_FAMILY=d0d0d0d0-0000-0000-0000-000000000002
+OTHER_DEVICE=d0d0d0d0-0000-0000-0000-0000000000d2
+PARENT_ID=$("${PSQL[@]}" "select id from auth.users where email='$EMAIL';" | tr -d ' ')
+[ -n "$PARENT_ID" ] && pass "the signed-in parent is identified for the second household" || bad "no parent id for $EMAIL"
+"${PSQL[@]}" "insert into public.families (id, name, created_by) values ('$OTHER_FAMILY', 'Second household', '$PARENT_ID') on conflict (id) do nothing;" >/dev/null
+"${PSQL[@]}" "insert into public.family_memberships (family_id, user_id, role, status) values ('$OTHER_FAMILY', '$PARENT_ID', 'owner', 'active') on conflict (family_id, user_id) do nothing;" >/dev/null
+"${PSQL[@]}" "insert into public.devices (id, family_id, nickname, public_key_pem, key_fingerprint, enrollment_state, policy_state) values ('$OTHER_DEVICE', '$OTHER_FAMILY', 'Second phone', 'e2e-key', 'fp-e2e-other-family', 'active', 'active') on conflict (id) do nothing;" >/dev/null
+OTHER_VISIBLE=$("${PSQL[@]}" "select count(*) from public.devices where id='$OTHER_DEVICE' and family_id='$OTHER_FAMILY';" | tr -d ' ')
+check "the fixture phone exists in the second household" "$OTHER_VISIBLE" "1"
+
+# The same session, the same row, two different paths: the family in the path decides.
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY/devices/$OTHER_DEVICE/managed")
+check "another household's phone is not found on /managed" "$CODE" "404"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY/devices/$OTHER_DEVICE/owner")
+check "another household's phone is not found on /owner" "$CODE" "404"
+# …and the check is scoped, not a blanket refusal: this family's own phone still renders.
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/managed")
+check "this family's own phone still renders /managed" "$CODE" "200"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/owner")
+check "this family's own phone still renders /owner" "$CODE" "200"
+
+# Put the fixtures back before anything else runs. `/` is the family chooser for a parent
+# who belongs to two households, and every later assertion here — and every later run of
+# this file — expects the one seeded family. The check is the scoping, not the second
+# household; leaving it behind would quietly change the product's first page.
+"${PSQL[@]}" "delete from public.audit_log where family_id='$OTHER_FAMILY';" >/dev/null
+"${PSQL[@]}" "delete from public.devices where id='$OTHER_DEVICE';" >/dev/null
+"${PSQL[@]}" "delete from public.family_memberships where family_id='$OTHER_FAMILY';" >/dev/null
+"${PSQL[@]}" "delete from public.families where id='$OTHER_FAMILY';" >/dev/null
+OTHER_LEFT=$("${PSQL[@]}" "select count(*) from public.families where id='$OTHER_FAMILY';" | tr -d ' ')
+check "the second household is gone again" "$OTHER_LEFT" "0"
+
 # The app-update and Device Owner controls must never appear for an ordinary phone.
 # This fixture is deliberately promoted only after the ordinary command path above,
 # so the page assertions below prove the managed-device boundary rather than relying
