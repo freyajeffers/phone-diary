@@ -616,6 +616,35 @@ grep -q "No time added" <<<"$BODY" && pass "the phone's page says no time was ad
 GRANTED=$("${PSQL[@]}" "select payload->>'minutes' from public.commands where device_id='$DEVICE' and kind='bonus_time' order by issued_at desc limit 1;")
 check "approval issued a bonus the device can act on" "$GRANTED" "20"
 
+echo "== a child's ask is answerable from the family overview =="
+# The overview is the page a parent opens first, so a child who is waiting must be
+# visible there — not one click away on Requests — and the answer has to come back to
+# the page it was given on, with the sentence that says what happened.
+REQ3=$("${PSQL[@]}" "insert into public.time_requests (family_id, device_id, package_name, minutes_requested, note) values ('$FAMILY','$DEVICE','com.android.chrome',15,'from home') returning id;" | head -1 | tr -d '[:space:]')
+HOME_PAGE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY")
+ASKS=$(sed -n '/id="asks-waiting"/,/<\/section>/p' <<<"$HOME_PAGE")
+[ -n "$ASKS" ] && pass "the overview leads with the ask" || bad "the overview does not list the ask"
+grep -q "name=\"return_to\" value=\"/f/$FAMILY\"" <<<"$ASKS" \
+  && pass "the overview's answer stays on the overview" || bad "the overview form carries no return_to"
+grep -q "aria-label=\"Approve 15 minutes for Chrome on " <<<"$ASKS" \
+  && pass "the approval names the app and the phone" || bad "the approval button is not named"
+grep -q "aria-label=\"Deny the request for Chrome on " <<<"$ASKS" \
+  && pass "the refusal names the app and the phone" || bad "the refusal button is not named"
+grep -q "<time datetime=\"20" <<<"$ASKS" \
+  && pass "the ask carries a machine-readable time" || bad "the ask has no <time datetime>"
+grep -q "<script" <<<"$ASKS" && bad "the ask section needs script" || pass "answering needs no script"
+
+OVERVIEW_ANSWER=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "decision=deny" --data-urlencode "minutes=15" \
+  --data-urlencode "return_to=/f/$FAMILY" \
+  "$BASE/f/$FAMILY/time-requests/$REQ3")
+check "denying from the overview redirects" "${OVERVIEW_ANSWER%% *}" "303"
+check "and comes back to the overview" "${OVERVIEW_ANSWER#* }" "$BASE/f/$FAMILY?notice=time-request-denied"
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY?notice=time-request-denied")
+grep -q "No time added" <<<"$BODY" && pass "the overview says no time was added" || bad "the overview is silent about the answer"
+STATE=$("${PSQL[@]}" "select state from public.time_requests where id='$REQ3';")
+check "the overview's denial is recorded" "$STATE" "denied"
+
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "Asks waiting for an answer" <<<"$BODY" && bad "answered request still listed" || pass "the answered request leaves the queue"
 "${PSQL[@]}" "delete from public.time_requests where device_id='$DEVICE';" >/dev/null

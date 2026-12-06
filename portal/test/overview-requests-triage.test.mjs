@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import test from "node:test";
+
+import { overviewPage, requestsPage } from "../src/views.js";
+import { timeRequestReturnTarget } from "../src/lib/ux-helpers.js";
+
+// W02-09: an unanswered ask is the one thing on this portal that is a person waiting.
+//
+// It can be answered from two pages — the family overview and Requests — and it used to
+// be laid out twice: "Give 15 min" and "No" buttons a screen reader hears once per row
+// with nothing to tell the rows apart, a duration spoken as "fifteen min", and a
+// timestamp that was a relative phrase with no machine-readable value behind it. The
+// tests below pin the single renderer both pages now share.
+
+const family = { id: "f1", name: "Winslow household" };
+const freya = {
+  id: "d1",
+  nickname: "Freya phone",
+  model: "Pixel 7a",
+  policy_state: "active",
+  last_seen_at: "2026-12-05T11:00:00.000Z",
+};
+const milo = { id: "d2", nickname: "Milo", model: "Moto", policy_state: "active", last_seen_at: null };
+
+/** A pending ask shaped the way `pendingTimeRequests` returns one, with a timestamp as
+ * Postgres prints it — a space, not a `T`. */
+const ask = (extra = {}) => ({
+  id: "r1",
+  device_id: "d1",
+  package_name: "com.google.android.youtube",
+  minutes_requested: 15,
+  note: "one more video",
+  created_at: "2026-12-05 11:55:00+00",
+  ...extra,
+});
+
+const labels = new Map([["com.google.android.youtube", "YouTube"]]);
+
+const overview = (extra = {}) =>
+  overviewPage({
+    devices: [freya],
+    usage: { d1: { seconds: 600, basis: "today" } },
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+    ...extra,
+  });
+
+const requests = (extra = {}) =>
+  requestsPage({
+    family,
+    commands: [],
+    devices: [freya],
+    email: "parent@example.com",
+    csrf: "csrf",
+    ...extra,
+  });
+
+/** The section, so a test cannot accidentally assert against a nearby sentence. */
+function asksSection(html) {
+  return html.match(/<section class="card asks"[^]*?<\/section>/)?.[0] ?? "";
+}
+
+test("the overview leads with the ask, above the phones it is about", () => {
+  const html = overview({ asks: [ask()], appLabels: labels });
+  const asksAt = html.indexOf("1 ask waiting for an answer");
+  const cardsAt = html.indexOf('<div class="cards">');
+  assert.ok(asksAt > 0, "the ask is not on the page at all");
+  assert.ok(cardsAt > asksAt, "the ask has to come before the family summary");
+  assert.match(html, /<section class="card asks" aria-labelledby="asks-waiting">/);
+  assert.match(html, /<h2 id="asks-waiting">1 ask waiting for an answer<\/h2>/);
+});
+
+test("a timestamp is a <time datetime>, not a phrase a machine cannot read", () => {
+  const section = asksSection(overview({ asks: [ask()], appLabels: labels }));
+  assert.match(section, /<time datetime="2026-12-05T11:55:00.000Z">/);
+  // The stored column is a Postgres timestamp with a space in it; printing it verbatim
+  // makes the browser drop the attribute, which is worse than no element at all.
+  assert.doesNotMatch(section, /datetime="2026-12-05 11:55/);
+});
+
+test("the amount is written as a duration, in words, not as an abbreviation", () => {
+  const section = asksSection(overview({ asks: [ask()], appLabels: labels }));
+  assert.match(section, /<td>15 minutes<\/td>/);
+  // 90 minutes is the shape that used to read "90 min"; the same helper says the hours.
+  const longer = asksSection(overview({ asks: [ask({ minutes_requested: 90 })], appLabels: labels }));
+  assert.match(longer, /<td>1 hour 30 minutes<\/td>/);
+});
+
+test("each answer names the app and the phone, so five buttons are not five Approves", () => {
+  const section = asksSection(
+    overview({ asks: [ask(), ask({ id: "r2", device_id: "d2", package_name: "com.android.chrome" })], devices: [freya, milo], appLabels: labels }),
+  );
+  assert.match(section, /aria-label="Approve 15 minutes for YouTube on Freya phone">Approve 15 minutes<\/button>/);
+  assert.match(section, /aria-label="Deny the request for YouTube on Freya phone">Deny<\/button>/);
+  // The second ask's app has no friendly label stored, so it falls back to the package's
+  // last segment rather than showing "com.android.chrome" raw.
+  assert.match(section, /aria-label="Approve 15 minutes for Chrome on Milo"/);
+});
+
+test("what is written on the button is the start of what is spoken", () => {
+  // WCAG 2.5.3: a speech-input user says the words she can see, so the accessible name
+  // must contain them rather than replace them with something else.
+  const section = asksSection(overview({ asks: [ask()], appLabels: labels }));
+  const buttons = [...section.matchAll(/<button[^>]*aria-label="([^"]*)"[^>]*>([^<]*)<\/button>/g)];
+  assert.equal(buttons.length, 2);
+  for (const [, spoken, visible] of buttons) {
+    assert.ok(
+      spoken.startsWith(visible.replaceAll("&#39;", "'")),
+      `"${visible}" is not how "${spoken}" begins`,
+    );
+  }
+});
+
+test("the ask says who said what, when, and what it is asking for", () => {
+  const section = asksSection(overview({ asks: [ask()], appLabels: labels }));
+  assert.match(section, /<td>Freya phone<\/td>/);
+  assert.match(section, /<td title="com\.google\.android\.youtube">YouTube<\/td>/);
+  assert.match(section, /<td class="meta">one more video<\/td>/);
+  assert.match(section, /<th scope="col">Asked for<\/th>/);
+});
+
+test("an ask with no note is a dash, not an empty cell that reads as a mistake", () => {
+  const section = asksSection(overview({ asks: [ask({ note: null })], appLabels: labels }));
+  assert.match(section, /<td class="meta">—<\/td>/);
+});
+
+test("both pages carry the same landmark and the same rules", () => {
+  const onOverview = asksSection(overview({ asks: [ask()], appLabels: labels }));
+  const onRequests = asksSection(requests({ asks: [ask()], appLabels: labels }));
+  assert.ok(onOverview.length > 0, "the overview renders no ask section");
+  assert.equal(
+    onOverview.replace(/name="return_to" value="[^"]*"/, ""),
+    onRequests.replace(/name="return_to" value="[^"]*"/, ""),
+    "the two pages must not drift into two different ask layouts",
+  );
+});
+
+test("each answer form says which page it was answered on", () => {
+  const fromOverview = asksSection(overview({ asks: [ask()], appLabels: labels }));
+  const fromRequests = asksSection(requests({ asks: [ask()], appLabels: labels }));
+
+  assert.match(fromOverview, /name="csrf" value="csrf"/);
+  assert.match(fromOverview, /name="return_to" value="\/f\/f1"/);
+  assert.match(fromRequests, /name="return_to" value="\/f\/f1\/requests"/);
+  assert.match(fromOverview, /<form method="post" action="\/f\/f1\/time-requests\/r1">/);
+  assert.match(fromOverview, /name="minutes" value="15"/);
+});
+
+test("the overview's own return_to is a destination the server accepts", () => {
+  // The rendered value, not a literal written in the test: the form and the validator
+  // have to agree, or answering from the overview silently lands on Requests.
+  const section = asksSection(overview({ asks: [ask()], appLabels: labels }));
+  const returnTo = section
+    .match(/name="return_to" value="([^"]*)"/)[1]
+    .replaceAll("&quot;", '"')
+    .replaceAll("&#39;", "'");
+  assert.equal(timeRequestReturnTarget({ returnTo, familyId: "f1" }), "/f/f1");
+});
+
+test("one ask is a sentence and several are counted", () => {
+  assert.match(overview({ asks: [ask()], appLabels: labels }), /1 ask waiting for an answer/);
+  assert.match(
+    overview({ asks: [ask(), ask({ id: "r2" })], appLabels: labels }),
+    /2 asks waiting for an answer/,
+  );
+});
+
+test("no asks means no section, not an empty one that says zero", () => {
+  for (const html of [overview(), requests()]) {
+    assert.doesNotMatch(html, /asks-waiting/);
+    assert.doesNotMatch(html, /ask waiting for an answer/);
+  }
+});
+
+test("nothing the phone sends can become markup in the ask row", () => {
+  const html = overview({
+    asks: [ask({ note: '</td><script>alert(1)</script>', package_name: 'x"><img src=x>' })],
+    appLabels: new Map([["x\"><img src=x>", "<b>YouTube</b>"]]),
+  });
+  const section = asksSection(html);
+  assert.doesNotMatch(section, /<script>alert/);
+  assert.doesNotMatch(section, /<img src=x>/);
+  assert.match(section, /&lt;b&gt;YouTube&lt;\/b&gt;/);
+});
+
+test("a nickname with a quote cannot break the label it is spoken in", () => {
+  const named = { ...freya, nickname: 'Freya "the" phone' };
+  const section = asksSection(overview({ devices: [named], asks: [ask()], appLabels: labels }));
+  assert.match(section, /aria-label="Approve 15 minutes for YouTube on Freya &quot;the&quot; phone"/);
+  assert.doesNotMatch(section, /on Freya "the" phone"/);
+});
+
+test("answering needs no script, and a fragment swap cannot take an ask away", () => {
+  const section = asksSection(overview({ asks: [ask()], appLabels: labels }));
+  assert.doesNotMatch(section, /<script/);
+  // The 15-second live fragment replaces anything carrying data-refresh-target. An ask
+  // inside one would vanish from the page while it was still waiting for an answer.
+  assert.doesNotMatch(section, /data-refresh-target/);
+
+  // And this change must not have cost the device page its two live hooks.
+  const source = readFileSync(new URL("../src/views.js", import.meta.url), "utf8");
+  assert.match(source, /data-refresh-target="device-live-summary"/);
+  assert.match(source, /data-refresh-target="device-live-commands"/);
+});
