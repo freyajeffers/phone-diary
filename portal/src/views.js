@@ -474,7 +474,15 @@ export const CSS = `
   /* A pill that explains itself on activation rather than on hover: a title tooltip is
      reachable by a mouse and by nothing else. */
   .pill-note { display: block; margin: .2rem 0 .4rem; }
-  .pill-note > summary { cursor: pointer; }
+  /* The caret belongs to the badge rather than to the browser: a native marker is drawn
+     outside the pill's frame and indents it away from the title it qualifies, which read
+     as a stray triangle beside a badge rather than as a control. Same caret as the phone
+     menu, because it is the same gesture. */
+  .pill-note > summary { display: inline-flex; align-items: center; gap: .3rem;
+    cursor: pointer; list-style: none; }
+  .pill-note > summary::-webkit-details-marker { display: none; }
+  .pill-note > summary::after { content: "▾"; font-size: .8em; line-height: 1; }
+  .pill-note[open] > summary::after { content: "▴"; }
   .pill-note > p { margin: .3rem 0 0; }
   /* --- Status badges ------------------------------------------------------------
      A state is carried by three things at once: a shape, a glyph and the word. The

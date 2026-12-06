@@ -263,6 +263,14 @@ test("a card and a panel measure themselves, not the window", () => {
   // And the panel's one control stops being the width of a desktop panel.
   const widePanel = block(CSS, "@container panel (min-width: 30rem)").body;
   assert.match(widePanel, /\.panel form > button \{ justify-self: start/);
+
+  // The badge a card carries is a disclosure, and its caret is drawn on the summary: a
+  // native marker sits outside the pill's own frame and indents it away from the title it
+  // qualifies, which read as a stray triangle beside a badge rather than as a control.
+  const noteSummary = declarations(CSS, ".pill-note > summary {");
+  assert.match(noteSummary, /display: inline-flex/);
+  assert.match(noteSummary, /list-style: none/);
+  assert.match(code(CSS), /\.pill-note > summary::-webkit-details-marker \{ display: none/);
 });
 
 // ---------------------------------------------------------------------------
