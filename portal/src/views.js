@@ -119,6 +119,14 @@ tr:target { background: var(--highlight, #eef6ff); outline: 2px solid var(--acce
           background: var(--accent); color: #fff; text-decoration: none; font-weight: 600; }
 /* A pairing code is read aloud and typed on another device: space it, keep it legible. */
 .plain { color: inherit; }
+/* The sign-out control is a form, not a link: a GET can be fired by a prefetcher, by a
+   link scanner, or by any page that can include an <img src>. It stays the size of the
+   theme links beside it rather than a 44px button, because the header is a toolbar. */
+.sign-out { display: inline; margin: 0; }
+.sign-out button.plain { display: inline-flex; align-items: center; min-height: 0;
+  padding: .2rem .45rem; border: 0; border-radius: .4rem; background: none;
+  color: var(--muted); font: inherit; font-size: .9rem; cursor: pointer; }
+.sign-out button.plain:hover { color: var(--fg); background: var(--line); }
 .restore-code { font-size: 1.5rem; letter-spacing: .2em; margin: .25rem 0; }
 .row-search { gap: .5rem; align-items: flex-end; }
 .grow { flex: 1; }
@@ -151,6 +159,48 @@ footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text
   .subnav { gap: .5rem; }
 }
 `;
+
+/**
+ * Where the header's sign-out form goes.
+ *
+ * Signing out is a POST now: a GET can be fired by a browser prefetcher, a link
+ * scanner, or any page that can include an `<img src>`, and any of those ending a
+ * parent's session is a bug. layout() cannot mint the per-browser double-submit token
+ * itself, and it is called fifty times — so it leaves this slot and index.js's html(),
+ * the one function every page passes through, fills it in. One that forgot to pass a
+ * token would be a header with no way out.
+ */
+export const SIGN_OUT_SLOT = "<!--pd-sign-out-->";
+
+/** @param {string} csrf */
+export function signOutForm(csrf) {
+  return `<form class="sign-out" method="post" action="/sign-out">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <button type="submit" class="plain">Sign out</button>
+    </form>`;
+}
+
+/**
+ * What `GET /sign-out` renders: a confirmation, never an action.
+ *
+ * The route used to end the session on a GET. A prefetcher, a bookmark sync, or a
+ * stale link therefore signed a parent out with no click. Someone arriving from an old
+ * link now gets one button that does what the link used to do.
+ *
+ * @param {{csrf: string, email?: string, error?: string}} opts
+ */
+export function signOutPage({ csrf, email = "", error = "" }) {
+  return `<h1>Sign out of Phone Diary?</h1>
+<p class="lede">${email ? `This ends the sign-in for ${escapeHtml(email)} in this browser only.` : "This ends the sign-in for this browser only."}</p>
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+<form class="stack" method="post" action="/sign-out">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <button type="submit">Sign out</button>
+</form>
+<p class="meta">The phone keeps recording, and any other browser stays signed in. To end
+all of them, open <a href="/account/sessions">Sessions</a>.</p>
+<p class="meta"><a href="/">Stay signed in</a></p>`;
+}
 
 /** @param {{title: string, body: string, email?: string, familyId?: string, current?: string, scripts?: string}} opts */
 export function layout({ title, body, email = "", familyId = "", current = "", scripts = "" }) {
@@ -200,7 +250,7 @@ export function layout({ title, body, email = "", familyId = "", current = "", s
       <a href="/theme?set=oled" class="theme"><span aria-hidden="true">●</span> Black</a>
       <a href="/theme?set=system" class="theme"><span aria-hidden="true">A</span> Auto</a>
     </span>
-    ${email ? `<span class="who-text">${escapeHtml(email)}</span> <a href="/sign-out" class="plain">Sign out</a>` : ""}
+    ${email ? `<span class="who-text">${escapeHtml(email)}</span> ${SIGN_OUT_SLOT}` : ""}
   </span>
 </header>
 <main id="main-content">${body}</main>

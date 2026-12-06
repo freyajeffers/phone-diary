@@ -722,7 +722,25 @@ check "the sessions page renders" "$CODE" "200"
 cp "$JAR" "$JAR.before-signout"
 
 echo "== sign out =="
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" "$BASE/sign-out")
+# A GET must never end a session. Prefetchers, link scanners, and any page that can
+# include an <img src="/sign-out"> fire it with the parent's cookies attached, so the
+# route that used to sign out on a GET now only asks.
+GETBODY=$(curl -s -b "$JAR" -c "$JAR" "$BASE/sign-out")
+grep -q "Sign out of Phone Diary?" <<<"$GETBODY" && pass "GET /sign-out asks first" || bad "GET /sign-out did not ask"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
+check "…and the session survives the GET" "$CODE" "200"
+
+# A POST without the double-submit token is refused, and refused without touching the
+# session: the failure mode of a forged request has to be "nothing happened".
+CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" -X POST "$BASE/sign-out")
+check "a POST with no CSRF token is refused" "$CODE" "400"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -d "csrf=not-the-cookie" "$BASE/sign-out")
+check "a POST with a mismatched CSRF token is refused" "$CODE" "400"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
+check "…and the session survives both refusals" "$CODE" "200"
+
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/sign-out")
 check "sign-out redirects" "$CODE" "303"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
 check "protected page redirects after sign-out" "$CODE" "303"

@@ -318,7 +318,10 @@ the decision behind that.
   `portal_sessions`; every request touches it, and half an hour without a request ends the
   session even though the tokens are still valid.
 - Sign-out revokes server-side, not just the cookie. **Implemented:** the row is revoked
-  first, so a copy of the cookie taken before sign-out is inert on its next request.
+  first, so a copy of the cookie taken before sign-out is inert on its next request. It is
+  a CSRF-protected `POST`, because a GET can be fired by a prefetcher, a link scanner, or
+  any page able to embed an image; a `GET /sign-out` renders a confirmation page and ends
+  nothing.
 - **Where you are signed in** (`/account/sessions`) lists the live sessions and offers
   **Sign out everywhere**, which revokes all of them and then drops this browser's cookie.
 - Invite acceptance requires the authenticated email to match the invite email exactly.
