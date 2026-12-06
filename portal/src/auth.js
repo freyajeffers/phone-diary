@@ -27,13 +27,48 @@ export function authClient() {
 }
 
 /**
+ * The first value of a header a proxy may have appended to.
+ *
+ * Tunnel → reverse proxy → portal means `X-Forwarded-Host` can arrive as
+ * `portal.example.com, internal:8090`, and `X-Forwarded-Proto` as `https, http`. The
+ * value that describes the request the parent made is the one the *client-facing* proxy
+ * wrote, which is the first. Using the whole header built
+ * `https://portal.example.com, internal:8090/auth/callback` and every magic link it
+ * emailed was an address no browser could open.
+ *
+ * @param {string|null|undefined} value
+ */
+function firstForwarded(value) {
+  return String(value ?? "").split(",")[0].trim();
+}
+
+/**
+ * A host[:port] a URL can be built from, or "" when the value is not one.
+ *
+ * The forwarded host is only believed because the origin is bound to loopback, but it is
+ * still a request header: a value carrying a `/`, `@`, or space would turn the magic
+ * link's redirect into a different URL than the one this function appears to return.
+ * Letters, digits, dots, colons and the brackets of an IPv6 literal are the whole of a
+ * host; anything else is refused and the request's own `Host` is used instead.
+ *
+ * @param {string} value
+ */
+function safeHost(value) {
+  return /^[A-Za-z0-9.\-:[\]]+$/.test(value) ? value : "";
+}
+
+/**
  * @param {any} req
  * Where auth callbacks should land. Behind a tunnel the request origin is the
  * proxy's, so an explicit public URL wins when it is configured.
  */
 export function publicBaseUrl(req) {
-  const forwardedHost = req.headers.get("x-forwarded-host");
-  const forwardedProto = req.headers.get("x-forwarded-proto") ?? "https";
+  const forwardedHost = safeHost(firstForwarded(req.headers.get("x-forwarded-host")));
+  const forwardedProto = firstForwarded(req.headers.get("x-forwarded-proto"));
+  // Only the two protocols a browser can follow, and only the first one named. A proxy
+  // chain that writes `https, http` is describing the same request twice; a value that
+  // is neither is not a scheme at all.
+  const proto = /^https?$/i.test(forwardedProto) ? forwardedProto.toLowerCase() : "https";
 
   // A loopback PORTAL_PUBLIC_URL is right for a dev instance and wrong for a request that
   // arrived through a tunnel: the deployed unit carried `http://127.0.0.1:8090`, so every
@@ -42,11 +77,14 @@ export function publicBaseUrl(req) {
   if (config.publicUrl && !(isLoopbackUrl(config.publicUrl) && forwardedHost)) {
     return config.publicUrl;
   }
-  if (forwardedHost) return `${forwardedProto}://${forwardedHost}`;
+  if (forwardedHost) return `${proto}://${forwardedHost}`;
 
-  const proto = req.headers.get("x-forwarded-proto") ?? "http";
+  // No proxy header: this request reached the portal directly, so its own scheme is
+  // whatever the local connection was. `http` is right for a dev instance and the
+  // deployed unit always arrives through a tunnel, which sets the headers above.
+  const directProto = /^https?$/i.test(forwardedProto) ? forwardedProto.toLowerCase() : "http";
   const host = req.headers.get("host");
-  return `${proto}://${host}`;
+  return `${directProto}://${host}`;
 }
 
 /** True for localhost/127.0.0.1/[::1] URLs, which can never be reached by a parent. */

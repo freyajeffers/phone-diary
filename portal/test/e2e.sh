@@ -81,6 +81,23 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
   "$BASE/sign-in")
 check "POST /sign-in is not a route any more" "$CODE" "404"
 
+echo "== sign-in remembers the page that asked for it =="
+# A signed-out bookmark to a device page used to sign the parent in and then drop her on
+# /, where the page she wanted is not. The redirect parks the path in pd_return_to and
+# sign-in consumes it. A throwaway jar keeps this probe out of the session flow below —
+# the callback would otherwise honour it and land on a device page that does not exist.
+DEEP=$(curl -s -D - -o /dev/null -c "$JAR.deeplink" \
+  "$BASE/f/00000000-0000-0000-0000-000000000000?days=7" | tr -d '\r')
+[[ "$DEEP" == *"location: /sign-in"* ]] && pass "a signed-out deep link redirects to sign-in" || bad "deep link went to: $DEEP"
+[[ "$DEEP" == *"pd_return_to="* ]] && pass "and remembers where it was going" || bad "no return-to cookie on the redirect"
+[[ "$DEEP" == *"pd_return_to=%2Ff%2F00000000"* ]] && pass "the remembered path is the one that was requested" || bad "return-to does not name the page"
+rm -f "$JAR.deeplink"
+# The sign-in page is the page a parent trusts without thinking: a key it does not know
+# says nothing, so a link someone else wrote cannot put words on the real domain.
+NOPE=$(curl -s "$BASE/sign-in?notice=%3Cscript%3Ealert(1)%3C/script%3E&error=%3Cscript%3Ealert(1)%3C/script%3E")
+[[ "$NOPE" == *"alert(1)"* ]] && bad "the sign-in page reflected a query key" || pass "unknown notice/error keys are dropped"
+[[ "$(curl -s "$BASE/sign-in?notice=signed-out")" == *"You are signed out in this browser"* ]] && pass "a known notice still speaks" || bad "a known notice went missing"
+
 echo "== magic link =="
 # The link a parent receives is minted by the auth admin, because the mail goes to
 # the local inbox rather than to this script.

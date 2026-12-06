@@ -38,6 +38,20 @@ export const PORTAL_AUTH_JS = `
     return response;
   };
 
+  // Where to go after the session is issued. The server remembers the page that asked
+  // for sign-in (it was about to redirect there anyway) and hands it back as a relative
+  // path it has already validated; anything else falls back to the portal home, so a bug
+  // in either half cannot become a redirect off the site.
+  const nextPath = async (response) => {
+    try {
+      const body = await response.json();
+      const next = body && typeof body.next === "string" ? body.next : "";
+      return next.charAt(0) === "/" && next.charAt(1) !== "/" ? next : "/";
+    } catch (err) {
+      return "/";
+    }
+  };
+
   const client = () => window.supabase.createClient(cfg.supabaseUrl, cfg.anonKey, {
     auth: { persistSession: false, detectSessionInUrl: false },
   });
@@ -53,8 +67,8 @@ export const PORTAL_AUTH_JS = `
         return;
       }
       history.replaceState(null, "", "/auth/callback");
-      await post("/auth/session", { access_token: access, refresh_token: refresh }, cfg.csrf);
-      location.replace("/");
+      const done = await post("/auth/session", { access_token: access, refresh_token: refresh }, cfg.csrf);
+      location.replace(await nextPath(done));
     },
 
     "passkey-signin": () => {
@@ -64,11 +78,11 @@ export const PORTAL_AUTH_JS = `
         try {
           const { data, error } = await client().auth.signInWithPasskey();
           if (error || !data?.session) throw new Error(error?.message || "No passkey was used.");
-          await post("/auth/session", {
+          const done = await post("/auth/session", {
             access_token: data.session.access_token,
             refresh_token: data.session.refresh_token,
           }, cfg.csrf);
-          location.replace("/");
+          location.replace(await nextPath(done));
         } catch (err) {
           showError(String(err && err.message ? err.message : err));
         }

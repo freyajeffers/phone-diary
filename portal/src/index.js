@@ -24,6 +24,8 @@ import {
   readSessionCookie,
   refreshSession,
   sessionExpired,
+  safeReturnPath,
+  RETURN_TO_COOKIE,
 } from "./session.js";
 import {
   familyCommands,
@@ -73,7 +75,8 @@ import { DEMO } from "./views.js";
 import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
 import { todayInLocalZone } from "./lib/format.js";
 import { familyChooserPage } from "./lib/family-chooser.js";
-import { magicLinkFailure } from "./lib/magic-link.js";
+import { magicLinkFailure, callbackErrorKey } from "./lib/magic-link.js";
+import { signInFlash } from "./lib/sign-in-flash.js";
 import { loadPasskeys } from "./lib/passkeys.js";
 import { mailLooksBroken, recordMailFailure, recordMailSuccess } from "./lib/mailHealth.js";
 import { topApps } from "./lib/usage.js";
@@ -189,6 +192,54 @@ function emailSignInOffered() {
   if (mode === "on") return true;
   if (mode === "off") return false;
   return !mailLooksBroken();
+}
+
+/**
+ * Sends this browser to sign in, remembering the page it was trying to reach.
+ *
+ * Every signed-out redirect goes through here rather than spelling out
+ * `c.redirect("/sign-in", 303)`: a bookmark to a device page or a link to a report used
+ * to sign a parent in and then drop her on `/`, where the page she wanted is not. The
+ * path is parked in `pd_return_to` for ten minutes — long enough to read an email, short
+ * enough that a stale cookie cannot ambush next month's sign-in — and only
+ * `safeReturnPath` may write it, so a crafted URL cannot turn sign-in into an open
+ * redirect.
+ *
+ * @param {any} c
+ */
+function signInRedirect(c) {
+  const url = new URL(c.req.url);
+  // Only a GET names a page that can be reopened. A POST to /start/join has no page to
+  // return to, and redirecting there would replay a form — or 404, because it is a POST.
+  const target = c.req.method === "GET" ? safeReturnPath(`${url.pathname}${url.search}`) : "";
+  // "/" is where sign-in lands anyway; a cookie for it would only be noise.
+  if (target && target !== "/") {
+    // The cookie serializer encodes the value and the reader decodes it, so this is the
+    // path itself — encoding it here would be encoded a second time on the wire.
+    setCookie(c, RETURN_TO_COOKIE, target, {
+      httpOnly: true,
+      sameSite: "Lax",
+      path: "/",
+      secure: config.secureCookies,
+      maxAge: 600,
+    });
+  }
+  return c.redirect("/sign-in", 303);
+}
+
+/**
+ * Reads and clears the page remembered by `signInRedirect`, for use after a successful
+ * sign-in. Always answers with somewhere to go: "/" when nothing was remembered, the
+ * value was not a safe path, or it is still sitting there after being consumed once.
+ *
+ * @param {any} c
+ * @returns {string}
+ */
+function consumeReturnTo(c) {
+  const stored = getCookie(c, RETURN_TO_COOKIE) ?? "";
+  if (stored) deleteCookie(c, RETURN_TO_COOKIE, { path: "/" });
+  // getCookie has already decoded the value; `safeReturnPath` decides what it is worth.
+  return safeReturnPath(stored) || "/";
 }
 
 /** @param {any} c @param {string} name */
@@ -493,7 +544,7 @@ function deviceErrorSentence(code) {
 
 app.get("/start", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
 
   const client = clientFor(session);
   const families = await listFamilies(client);
@@ -515,7 +566,7 @@ app.get("/start", async (c) => {
 
 app.post("/start/family", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
     return html(
       c,
@@ -552,7 +603,7 @@ app.post("/start/family", async (c) => {
 
 app.post("/start/join", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
     return html(
       c,
@@ -602,46 +653,37 @@ app.get("/join/:token", async (c) => {
     maxAge: 60 * 60 * 24,
   });
   const session = await loadSession(c);
-  return c.redirect(session ? "/start" : "/sign-in", 303);
+  if (!session) return signInRedirect(c);
+  return c.redirect("/start", 303);
 });
 
 app.get("/sign-in", (c) => {
   const csrf = ensureCsrf(c);
-  const passwordLogin = config.devPasswordLogin;
-  const error = String(c.req.query("error") ?? "");
-  // Notices arrive as keys, so a redirect can carry a stable identifier and the sentence
-  // lives in one place rather than in a URL.
-  /** @type {Record<string, string>} */
-  const NOTICES = {
-    "session-elsewhere":
-      "That sign-in was for a different Phone Diary installation, so it was cleared. Sign in again here.",
-    "signed-out": "You are signed out in this browser. The phone is still recording.",
-  };
   // A session ended by the server (revoked, idle, expired) leaves its reason in a
-  // two-minute cookie; the sentence is written here rather than in a redirect parameter
-  // so the page cannot be made to say anything by editing the URL.
-  /** @type {Record<string, string>} */
-  const SIGNED_OUT = {
-    revoked: "You were signed out because that session was ended — possibly from another device.",
-    idle: "You were signed out after a while without use, to keep the portal safe on a shared device.",
-    expired: "That sign-in had been open long enough; sign in again.",
-    not_yours: "That sign-in did not belong to this account.",
-    unknown: "That sign-in is no longer valid; sign in again.",
-  };
+  // two-minute cookie; the sentence is written in `sign-in-flash.js` rather than in a
+  // redirect parameter, so the page cannot be made to say anything by editing the URL.
   const signedOutReason = getCookie(c, "pd_signed_out") ?? "";
   if (signedOutReason) deleteCookie(c, "pd_signed_out", { path: "/" });
 
-  const raw = String(c.req.query("notice") ?? "");
-  const notice = SIGNED_OUT[signedOutReason] ?? NOTICES[raw] ?? raw;
+  // Both query keys are looked up in a static allowlist and an unknown one says nothing.
+  // They are URL text: reflecting them would let a link someone else wrote put a sentence
+  // of their choosing on the real sign-in page, and the provider's own error text
+  // ("Email link is invalid or has expired") came through the same door.
+  const flash = signInFlash({
+    notice: String(c.req.query("notice") ?? ""),
+    error: String(c.req.query("error") ?? ""),
+    signedOut: signedOutReason,
+  });
+
   return html(
     c,
     layout({
       title: "Sign in",
       body: signInPage({
         csrf,
-        error,
-        notice,
-        passwordLogin,
+        error: flash.error,
+        notice: flash.notice,
+        passwordLogin: config.devPasswordLogin,
         emailSignIn: emailSignInOffered(),
       }),
     }),
@@ -733,7 +775,7 @@ app.post("/sign-in", async (c) => {
   }
 
   await issueSessionCookie(c, result.session);
-  return c.redirect("/", 303);
+  return c.redirect(consumeReturnTo(c), 303);
 });
 
 app.get("/auth/google", async (c) => {
@@ -759,7 +801,13 @@ app.get("/auth/callback", async (c) => {
   const type = String(c.req.query("type") ?? "magiclink");
   const errorDescription = String(c.req.query("error_description") ?? c.req.query("error") ?? "");
 
-  if (errorDescription) return c.redirect(`/sign-in?error=${encodeURIComponent(errorDescription)}`, 303);
+  // The provider's sentence is logged, not forwarded: it is written for developers and it
+  // can carry whatever the provider decided to include. The sign-in page is given a key
+  // and reads the sentence it already owns.
+  if (errorDescription) {
+    console.warn("portal: sign-in callback refused:", errorDescription);
+    return c.redirect(`/sign-in?error=${callbackErrorKey(errorDescription)}`, 303);
+  }
 
   if (!code && !tokenHash) {
     // Implicit flow: the tokens are in the fragment, so hand the page to the
@@ -773,11 +821,13 @@ app.get("/auth/callback", async (c) => {
   const result = code ? await exchangeCode(code) : await verifyTokenHash(tokenHash, type);
 
   if (!result.session) {
-    return c.redirect(`/sign-in?error=${encodeURIComponent(result.error ?? "Sign-in failed")}`, 303);
+    console.warn("portal: sign-in callback failed:", result.error ?? "");
+    return c.redirect(`/sign-in?error=${callbackErrorKey(result.error) || "sign-in-failed"}`, 303);
   }
 
   await issueSessionCookie(c, result.session);
-  return c.redirect("/", 303);
+  // Back to the page that asked her to sign in, if it remembered one.
+  return c.redirect(consumeReturnTo(c), 303);
 });
 
 /**
@@ -814,7 +864,10 @@ app.post("/auth/session", async (c) => {
   } catch (error) {
     return c.json({ error: String(error?.message ?? error) }, 503);
   }
-  return c.json({ ok: true });
+  // The page navigates after this, so it needs the same destination the server-rendered
+  // callback would have used. `consumeReturnTo` is the only source, and it only ever
+  // returns a same-origin path.
+  return c.json({ ok: true, next: consumeReturnTo(c) });
 });
 
 /** The signed-in session, handed to the browser only to register a new passkey. */
@@ -829,7 +882,7 @@ app.get("/auth/session/token", (c) => {
 
 app.get("/account/sessions", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
   const client = clientFor(session);
   let sessionRows = [];
   let sessionsUnavailable = false;
@@ -860,7 +913,7 @@ app.get("/account/sessions", async (c) => {
 
 app.post("/account/sessions/end-all", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
     return html(
       c,
@@ -870,7 +923,7 @@ app.post("/account/sessions/end-all", async (c) => {
   }
   await clientFor(session).rpc("rpc_portal_session_end_all_v1").catch(() => {});
   deleteCookie(c, config.cookieName, { path: "/" });
-  return c.redirect("/sign-in?notice=Signed%20out%20everywhere.", 303);
+  return c.redirect("/sign-in?notice=signed-out-everywhere", 303);
 });
 
 // ---------------------------------------------------------------------------
@@ -879,7 +932,7 @@ app.post("/account/sessions/end-all", async (c) => {
 
 app.get("/account", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
 
   const client = clientFor(session);
   const { data } = await client.auth.getUser();
@@ -918,7 +971,7 @@ app.get("/account", async (c) => {
 
 app.get("/account/passkeys", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
 
   const client = clientFor(session);
   const { passkeys, unavailable } = await loadPasskeys(client, session);
@@ -966,7 +1019,7 @@ app.get("/assets/supabase.js", (c) => {
  */
 app.get("/sign-out", (c) => {
   const session = readSessionCookie(c.req.raw);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
   return html(
     c,
     layout({
@@ -986,7 +1039,7 @@ app.post("/sign-out", async (c) => {
   // rather than losing it to an expired token. ensureCsrf() below hands the retry a
   // token that matches the cookie that is actually here.
   if (!expected || formValue(c, "csrf") !== expected) {
-    if (!session) return c.redirect("/sign-in", 303);
+    if (!session) return signInRedirect(c);
     return html(
       c,
       layout({
@@ -1021,7 +1074,7 @@ app.post("/sign-out", async (c) => {
 // ---------------------------------------------------------------------------
 app.get("/", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
 
   const client = clientFor(session);
   const families = await listFamilies(client);
@@ -1047,7 +1100,7 @@ app.get("/", async (c) => {
 // ---------------------------------------------------------------------------
 app.use("/f/*", async (c, next) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
 
   const client = clientFor(session);
 
