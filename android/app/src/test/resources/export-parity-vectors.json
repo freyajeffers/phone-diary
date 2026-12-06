@@ -1,0 +1,275 @@
+{
+  "_note": "One set of vectors, read by portal/test/export-parity.test.mjs and by DeviceExportParityTest.kt: change one exporter without the other and one of those tests fails. 'columns' is the header order both files write; 'neutralised' is the spreadsheet-formula rule alone; 'cells' is a finished cell (formula rule, then RFC 4180 quoting); 'csv_line' is the record both must produce; 'file_names' is the name both must hand the same nickname. The values were generated from the frozen portal implementation and reviewed by hand.",
+  "bom": "﻿",
+  "line_ending": "\r\n",
+  "columns": [
+    "event_id",
+    "event_type",
+    "observed_at",
+    "recorded_at",
+    "status",
+    "consent_category",
+    "package",
+    "label",
+    "title",
+    "text",
+    "latitude",
+    "longitude",
+    "precision"
+  ],
+  "neutralised": [
+    {
+      "value": "Browser",
+      "expected": "Browser"
+    },
+    {
+      "value": "12",
+      "expected": "12"
+    },
+    {
+      "value": "",
+      "expected": ""
+    },
+    {
+      "value": "=HYPERLINK(\"http://evil\")",
+      "expected": "'=HYPERLINK(\"http://evil\")"
+    },
+    {
+      "value": "   =1+1",
+      "expected": "'   =1+1"
+    },
+    {
+      "value": "  -2+3",
+      "expected": "'  -2+3"
+    },
+    {
+      "value": "+1 555 0100",
+      "expected": "'+1 555 0100"
+    },
+    {
+      "value": "@SUM(A1)",
+      "expected": "'@SUM(A1)"
+    },
+    {
+      "value": "\t=1",
+      "expected": "'\t=1"
+    },
+    {
+      "value": "\r=1",
+      "expected": "'\r=1"
+    },
+    {
+      "value": "Zoë",
+      "expected": "Zoë"
+    }
+  ],
+  "cells": [
+    {
+      "value": "Browser",
+      "expected": "Browser"
+    },
+    {
+      "value": "",
+      "expected": ""
+    },
+    {
+      "value": "=HYPERLINK(\"http://evil\")",
+      "expected": "\"'=HYPERLINK(\"\"http://evil\"\")\""
+    },
+    {
+      "value": "   =1+1",
+      "expected": "'   =1+1"
+    },
+    {
+      "value": "+1 555 0100",
+      "expected": "'+1 555 0100"
+    },
+    {
+      "value": "-2+3",
+      "expected": "'-2+3"
+    },
+    {
+      "value": "@SUM(A1)",
+      "expected": "'@SUM(A1)"
+    },
+    {
+      "value": "\t=1",
+      "expected": "'\t=1"
+    },
+    {
+      "value": "\r=1",
+      "expected": "\"'\r=1\""
+    },
+    {
+      "value": "home by six, or seven",
+      "expected": "\"home by six, or seven\""
+    },
+    {
+      "value": "she said \"no\"",
+      "expected": "\"she said \"\"no\"\"\""
+    },
+    {
+      "value": "Zoë 家庭 📱",
+      "expected": "Zoë 家庭 📱"
+    }
+  ],
+  "records": [
+    {
+      "name": "an ordinary record",
+      "values": {
+        "event_id": "8f14e45f-ceea-467f-a8b7-2b1e2e0d6a51",
+        "event_type": "NOTIFICATION_POSTED",
+        "observed_at": "2026-12-06T09:22:00Z",
+        "recorded_at": "2026-12-06T09:22:01Z",
+        "status": "observed",
+        "consent_category": "notification_text",
+        "package": "com.example.chat",
+        "label": "Chat",
+        "title": "Mum",
+        "text": "home by six",
+        "latitude": "",
+        "longitude": "",
+        "precision": ""
+      },
+      "csv_line": "8f14e45f-ceea-467f-a8b7-2b1e2e0d6a51,NOTIFICATION_POSTED,2026-12-06T09:22:00Z,2026-12-06T09:22:01Z,observed,notification_text,com.example.chat,Chat,Mum,home by six,,,"
+    },
+    {
+      "name": "a comma and a quote are RFC 4180, not a shifted column",
+      "values": {
+        "event_id": "e2",
+        "event_type": "NOTIFICATION_POSTED",
+        "observed_at": "2026-12-06T09:23:00Z",
+        "recorded_at": "",
+        "status": "observed",
+        "consent_category": "notification_text",
+        "package": "com.example.chat",
+        "label": "Chat, \"the good one\"",
+        "title": "Mum",
+        "text": "she said \"no\", twice",
+        "latitude": "",
+        "longitude": "",
+        "precision": ""
+      },
+      "csv_line": "e2,NOTIFICATION_POSTED,2026-12-06T09:23:00Z,,observed,notification_text,com.example.chat,\"Chat, \"\"the good one\"\"\",Mum,\"she said \"\"no\"\", twice\",,,"
+    },
+    {
+      "name": "a newline stays inside its cell",
+      "values": {
+        "event_id": "e3",
+        "event_type": "NOTIFICATION_POSTED",
+        "observed_at": "2026-12-06T09:24:00Z",
+        "recorded_at": "",
+        "status": "observed",
+        "consent_category": "notification_text",
+        "package": "",
+        "label": "",
+        "title": "",
+        "text": "first line\nsecond line",
+        "latitude": "",
+        "longitude": "",
+        "precision": ""
+      },
+      "csv_line": "e3,NOTIFICATION_POSTED,2026-12-06T09:24:00Z,,observed,notification_text,,,,\"first line\nsecond line\",,,"
+    },
+    {
+      "name": "a formula is neutralised before it is quoted",
+      "values": {
+        "event_id": "e4",
+        "event_type": "NOTIFICATION_POSTED",
+        "observed_at": "2026-12-06T09:25:00Z",
+        "recorded_at": "",
+        "status": "observed",
+        "consent_category": "notification_text",
+        "package": "",
+        "label": "",
+        "title": "=HYPERLINK(\"http://evil\")",
+        "text": "   =1+1",
+        "latitude": "",
+        "longitude": "",
+        "precision": ""
+      },
+      "csv_line": "e4,NOTIFICATION_POSTED,2026-12-06T09:25:00Z,,observed,notification_text,,,\"'=HYPERLINK(\"\"http://evil\"\")\",'   =1+1,,,"
+    },
+    {
+      "name": "unicode survives as unicode, and then as UTF-8",
+      "values": {
+        "event_id": "e5",
+        "event_type": "SCREEN_TEXT",
+        "observed_at": "2026-12-06T09:26:00Z",
+        "recorded_at": "",
+        "status": "observed",
+        "consent_category": "screen_text",
+        "package": "",
+        "label": "Zoë 家庭 📱",
+        "title": "",
+        "text": "-2+3 is not a formula here because it is a value… or is it",
+        "latitude": "",
+        "longitude": "",
+        "precision": ""
+      },
+      "csv_line": "e5,SCREEN_TEXT,2026-12-06T09:26:00Z,,observed,screen_text,,Zoë 家庭 📱,,'-2+3 is not a formula here because it is a value… or is it,,,"
+    }
+  ],
+  "file_names": [
+    {
+      "nickname": "Maddie phone",
+      "format": "csv",
+      "at": "2026-12-06T09:22:11.000Z",
+      "expected": "phone-diary-Maddie-phone-2026-12-06T092211.csv"
+    },
+    {
+      "nickname": "Zoë",
+      "format": "csv",
+      "at": "2026-12-06T09:22:11.000Z",
+      "expected": "phone-diary-Zoe-2026-12-06T092211.csv"
+    },
+    {
+      "nickname": "  ",
+      "format": "csv",
+      "at": "2026-12-06T09:22:11.000Z",
+      "expected": "phone-diary-device-2026-12-06T092211.csv"
+    },
+    {
+      "nickname": "../../etc/passwd",
+      "format": "csv",
+      "at": "2026-12-06T09:22:11.000Z",
+      "expected": "phone-diary-etc-passwd-2026-12-06T092211.csv"
+    },
+    {
+      "nickname": "a\"b\\c:d*e?f",
+      "format": "csv",
+      "at": "2026-12-06T09:22:11.000Z",
+      "expected": "phone-diary-a-b-c-d-e-f-2026-12-06T092211.csv"
+    },
+    {
+      "nickname": "\u0000\u001f",
+      "format": "csv",
+      "at": "2026-12-06T09:22:11.000Z",
+      "expected": "phone-diary-device-2026-12-06T092211.csv"
+    },
+    {
+      "nickname": "-Maddie-",
+      "format": "csv",
+      "at": "2026-12-06T09:22:11.000Z",
+      "expected": "phone-diary-Maddie-2026-12-06T092211.csv"
+    },
+    {
+      "nickname": null,
+      "format": "csv",
+      "at": "2026-12-06T09:22:11.000Z",
+      "expected": "phone-diary-device-2026-12-06T092211.csv"
+    },
+    {
+      "nickname": "A very long nickname that goes on and on and on and should stop",
+      "format": "csv",
+      "at": "2026-12-06T09:22:11.000Z",
+      "expected": "phone-diary-A-very-long-nickname-that-goes-on-and-on-2026-12-06T092211.csv"
+    },
+    {
+      "nickname": "Maddie",
+      "format": "json",
+      "at": "2026-12-06T09:22:11.000Z",
+      "expected": "phone-diary-Maddie-2026-12-06T092211.json"
+    }
+  ]
+}
