@@ -17,10 +17,16 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - **The phone can check in on demand.** A **Check in now** button on the paired screen sends a full pass immediately instead of waiting for the automatic window, and then says what actually happened: *"Checked in just now"*, *"Could not check in just now. The phone keeps trying on its own"*, or *"The check-in was refused. This phone has to be paired again"*. Pressing it runs the same collection and upload path as every other sync, inline rather than through WorkManager — a scheduled "now" waits for a fifteen-minute window, and on an image whose job scheduler accepts work and never dispatches it, that window never arrives. The status sentence above the button refreshes from the pass's own record, so the header and the receipt cannot disagree.
+- **A usage duration can now be read out as well as scanned.** `accessibleDuration(seconds)` returns both halves of the same figure: what the page shows (`1h 5m`) and the same amount in words (`1 hour 5 minutes`, singular where it should be, zero units dropped so it says *1 day* rather than *1 day 0 hours*). The visible half is the existing `duration()` output itself, so an `aria-label` or a screen-reader span cannot drift from the number beside it.
 
 ### Fixed
 
+- **A code seconds from expiry no longer reads "in 1 seconds".** Countdown and "how long ago" copy now comes from one singular/plural helper — *in 1 second*, *in 1 minute*, *1 minute ago* — and the time left is floored rather than rounded, so a pairing or invite code is never described as lasting longer than it does. Both helpers take the current time as an argument instead of reading the clock inside the body, which is what makes those sentences testable: "does this say 1 minute or 2" should not depend on when the test happens to run.
 - **Two sync passes can no longer run at the same time.** Resuming the app, the periodic worker, the guarded block screen and an explicit check-in each started a pass directly. The queue is read with `EventStore.peek()` and advanced by the accepted count, so two overlapping passes uploaded the same events twice and the second trim removed events it had never sent — diary rows disappearing with no error on either side. Every pass now goes through `SyncGate`, which is what §16.6 of the sync protocol already required.
+
+### Changed
+
+- **Portal dates are assembled from named date parts in an explicit timezone.** Date and time formatting asks `Intl.DateTimeFormat#formatToParts()` for `year`/`month`/`day` in a named zone rather than slicing a formatted string or trusting the server's own clock, so "today" can be the phone's today instead of the server's. A zone the phone reported that no longer exists falls back to UTC — wrong by hours, but wrong the same way on every host, which is the difference between a bug that shows up in production and one a test can pin.
 
 ## [0.6.2] — 2026-12-06
 
