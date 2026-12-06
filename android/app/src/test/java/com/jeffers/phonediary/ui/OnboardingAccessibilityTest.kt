@@ -151,8 +151,10 @@ class OnboardingAccessibilityTest {
                 .sorted()
                 .toList()
         assertEquals(
-            "surfaceBright belongs to the theme's declaration and to WarmPaperCard",
-            listOf("OnboardingAccessibility.kt", "PhoneDiaryTheme.kt"),
+            // The palette declares the role, the theme hands it to Material, and
+            // WarmPaperCard is the one composable that draws it.
+            "surfaceBright belongs to the palette, the theme's declaration and to WarmPaperCard",
+            listOf("OnboardingAccessibility.kt", "PhoneDiaryPalette.kt", "PhoneDiaryTheme.kt"),
             owners,
         )
     }

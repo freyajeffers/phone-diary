@@ -3,138 +3,411 @@ package com.jeffers.phonediary.ui
 import androidx.compose.ui.graphics.Color
 
 /**
- * Phone Diary's palette: warm paper, sage, and a warm charcoal night.
+ * Phone Diary's palette: five modes, one set of role names.
  *
  * Every colour literal in this app lives here. A screen names a Material role
- * (`MaterialTheme.colorScheme.onSurfaceVariant`), never a hex value, so the same
- * screen is legible in either scheme and there is exactly one place to change when a
- * mode is added.
+ * (`MaterialTheme.colorScheme.onSurfaceVariant`), never a hex value, so the same screen
+ * is legible in every mode and there is exactly one place to change when a mode is added
+ * or retuned.
  *
- * The values were chosen against measured contrast, not by eye: every text pair the
- * theme test walks is at least 4.5:1 (WCAG 2.2 AA), and the sage fill is measured
- * against the ink it carries rather than assumed. `outline` clears 3:1 so it can draw
- * a border that means something; `outlineVariant` is a hairline and deliberately
- * quieter, which is why only `outline` is asserted.
+ * The roles are declared once, in [PhoneDiaryModeColors], and each mode implements it, so
+ * a mode that forgot `onTertiaryContainer` would not compile rather than silently
+ * inheriting a Material baseline green. The values were chosen against measured contrast,
+ * not by eye: `PhoneDiaryThemeTest` walks 34 pairs in each of the five modes — 170
+ * measurements — and fails on any pair under its WCAG floor, while the portal's
+ * `portal/test/theme-tokens.test.mjs` walks a matrix of the same size over the portal's
+ * own tokens, so the two surfaces cannot drift apart on the number a reader depends on.
  *
- * The scheme pair is the foundation W02-19 layers OLED and high-contrast modes onto:
- * those modes are new ColorScheme values built from these same tokens, not a second
- * palette that could drift from this one.
+ * WCAG 2.2 asks 4.5:1 of ordinary text, 7:1 for AAA, and 3:1 of a boundary that carries
+ * meaning. `outlineVariant` is a hairline and deliberately quieter, which is why it is
+ * never the only thing separating two areas and is not measured.
  */
+internal interface PhoneDiaryModeColors {
+    // --- Primary: the action colour.
+    val primary: Color
+    val onPrimary: Color
+    val primaryContainer: Color
+    val onPrimaryContainer: Color
+    val inversePrimary: Color
+
+    // --- Secondary: the quiet sage beside the action.
+    val secondary: Color
+    val onSecondary: Color
+    val secondaryContainer: Color
+    val onSecondaryContainer: Color
+
+    // --- Tertiary: warm amber, for "something is close" — never for failure.
+    val tertiary: Color
+    val onTertiary: Color
+    val tertiaryContainer: Color
+    val onTertiaryContainer: Color
+
+    // --- Background and surfaces, from the page inward.
+    val background: Color
+    val onBackground: Color
+    val surface: Color
+    val onSurface: Color
+    val surfaceVariant: Color
+    val onSurfaceVariant: Color
+    val surfaceTint: Color
+    val inverseSurface: Color
+    val inverseOnSurface: Color
+
+    // --- Failure: a brick in the warm family, not a saturated warning red.
+    val error: Color
+    val onError: Color
+    val errorContainer: Color
+    val onErrorContainer: Color
+
+    // --- Outlines. `outline` carries meaning and clears 3:1; `outlineVariant` is decoration.
+    val outline: Color
+    val outlineVariant: Color
+    val scrim: Color
+
+    // --- Surface steps Material 3 introduced: the ones that let a card sit on a page without a shadow.
+    val surfaceBright: Color
+    val surfaceDim: Color
+    val surfaceContainer: Color
+    val surfaceContainerHigh: Color
+    val surfaceContainerHighest: Color
+    val surfaceContainerLow: Color
+    val surfaceContainerLowest: Color
+
+    // --- Roles Material has no name for. Still design tokens, still measured.
+    val ok: Color
+    val onOk: Color
+    val okContainer: Color
+    val onOkContainer: Color
+    val focus: Color
+}
+
 internal object PhoneDiaryPalette {
-    // --- Warm paper (light) -------------------------------------------------------
+    /**
+     * The light scheme: warm paper, sage actions, amber tertiary.
+     *
+     * The page is #FBFAF8 and a card is #FFFFFF — the pair the portal shares, so a parent
+     * moving between the phone and the portal sees one product rather than two.
+     */
+    object Light : PhoneDiaryModeColors {
+        // --- Primary: the action colour.
+        override val primary = Color(0xFF2B6A58)
+        override val onPrimary = Color(0xFFFFFFFF)
+        override val primaryContainer = Color(0xFFD5E5DD)
+        override val onPrimaryContainer = Color(0xFF14372C)
+        override val inversePrimary = Color(0xFFD5E5DD)
 
-    /** Page background: unbleached paper, not the default sterile white. */
-    val Paper = Color(0xFFF7F4EE)
+        // --- Secondary: the quiet sage beside the action.
+        override val secondary = Color(0xFF46685C)
+        override val onSecondary = Color(0xFFFFFFFF)
+        override val secondaryContainer = Color(0xFFDEE9E3)
+        override val onSecondaryContainer = Color(0xFF1B3229)
 
-    /** Raised surface on the paper (sheets, the surface the screens sit on). */
-    val PaperRaised = Color(0xFFFAF8F5)
+        // --- Tertiary: warm amber, for "something is close" — never for failure.
+        override val tertiary = Color(0xFF8A5A1A)
+        override val onTertiary = Color(0xFFFFFFFF)
+        override val tertiaryContainer = Color(0xFFF2E2C6)
+        override val onTertiaryContainer = Color(0xFF3A2505)
 
-    /** Cards and fields: the one genuinely white element, so it reads as lifted. */
-    val Card = Color(0xFFFFFFFF)
+        // --- Background and surfaces, from the page inward.
+        override val background = Color(0xFFFBFAF8)
+        override val onBackground = Color(0xFF1C1B18)
+        override val surface = Color(0xFFF7F4EE)
+        override val onSurface = Color(0xFF1C1B18)
+        override val surfaceVariant = Color(0xFFEDE7DC)
+        override val onSurfaceVariant = Color(0xFF575248)
+        override val surfaceTint = Color(0xFF2B6A58)
+        override val inverseSurface = Color(0xFF31302B)
+        override val inverseOnSurface = Color(0xFFF4F0E8)
 
-    /** Primary text. Warm near-black; a pure #000 on paper reads as a hole. */
-    val Ink = Color(0xFF1C1B18)
+        // --- Failure: a brick in the warm family, not a saturated warning red.
+        override val error = Color(0xFF8C2F2F)
+        override val onError = Color(0xFFFFFFFF)
+        override val errorContainer = Color(0xFFF6DADA)
+        override val onErrorContainer = Color(0xFF410E0E)
 
-    /** Secondary text: 6.5:1 on the page, 6.8:1 on a card — quieter, still body-readable. */
-    val InkMuted = Color(0xFF5C574E)
+        // --- Outlines. `outline` carries meaning and clears 3:1; `outlineVariant` is decoration.
+        override val outline = Color(0xFF6F6A60)
+        override val outlineVariant = Color(0xFFDBD4C7)
+        override val scrim = Color(0x66000000)
 
-    /** Dividers. Decorative only: 1.4:1, never the sole carrier of meaning. */
-    val Hairline = Color(0xFFDBD4C7)
+        // --- Surface steps Material 3 introduced: the ones that let a card sit on a page without a shadow.
+        override val surfaceBright = Color(0xFFFFFEFB)
+        override val surfaceDim = Color(0xFFE2DCD0)
+        override val surfaceContainer = Color(0xFFF3EFE7)
+        override val surfaceContainerHigh = Color(0xFFEFEAE1)
+        override val surfaceContainerHighest = Color(0xFFE9E3D8)
+        override val surfaceContainerLow = Color(0xFFFAF8F5)
+        override val surfaceContainerLowest = Color(0xFFFFFFFF)
 
-    /** Outlines that carry meaning (focus, a checked box): 4.1:1 on paper. */
-    val Rule = Color(0xFF7C766B)
-
-    // --- Sage (primary) -----------------------------------------------------------
-
-    /** The action colour: 5.8:1 against paper, 6.4:1 behind white text. */
-    val Sage = Color(0xFF2B6A58)
-
-    /** Text and icons on a pale sage container. */
-    val SageDeep = Color(0xFF14372C)
-
-    /** Pale sage for containers, so a filled control is not a second brand colour. */
-    val SagePale = Color(0xFFD5E5DD)
-
-    // --- Warm amber (tertiary) ----------------------------------------------------
+        // --- Roles Material has no name for. Still design tokens, still measured.
+        override val ok = Color(0xFF2F6B3F)
+        override val onOk = Color(0xFFFFFFFF)
+        override val okContainer = Color(0xFFDCEDE1)
+        override val onOkContainer = Color(0xFF10301C)
+        override val focus = Color(0xFF2B6A58)
+    }
 
     /**
-     * The "something is close" accent. Amber rather than red on purpose: a limit
-     * approaching is information, and red is reserved for [Error] — a failure.
+     * The dark scheme: warm charcoal, a sage lifted until it reads as an action, the same
+     * amber.
+     *
+     * The page is #16171A, the portal's dark background as well, and the text is #EDE7DC —
+     * never pure white on charcoal.
      */
-    val Amber = Color(0xFF8A5A1A)
-    val AmberDeep = Color(0xFF3A2505)
-    val AmberPale = Color(0xFFF2E2C6)
+    object Dark : PhoneDiaryModeColors {
+        // --- Primary: the action colour.
+        override val primary = Color(0xFF7FC3AC)
+        override val onPrimary = Color(0xFF0B1F19)
+        override val primaryContainer = Color(0xFF2A4C41)
+        override val onPrimaryContainer = Color(0xFFB7E3D2)
+        override val inversePrimary = Color(0xFF2B6A58)
 
-    // --- Failure ------------------------------------------------------------------
+        // --- Secondary: the quiet sage beside the action.
+        override val secondary = Color(0xFFA9C6B8)
+        override val onSecondary = Color(0xFF12332A)
+        override val secondaryContainer = Color(0xFF2B3F37)
+        override val onSecondaryContainer = Color(0xFFD3E6DD)
 
-    /** A brick that belongs to the warm family, not a saturated warning red. */
-    val Error = Color(0xFF8C2F2F)
-    val OnError = Color(0xFFFFFFFF)
-    val ErrorPale = Color(0xFFF6DADA)
-    val ErrorDeep = Color(0xFF410E0E)
+        // --- Tertiary: warm amber, for "something is close" — never for failure.
+        override val tertiary = Color(0xFFD8A75C)
+        override val onTertiary = Color(0xFF2A1D06)
+        override val tertiaryContainer = Color(0xFF5A421B)
+        override val onTertiaryContainer = Color(0xFFF5DFB8)
 
-    // --- Warm charcoal (dark) -----------------------------------------------------
+        // --- Background and surfaces, from the page inward.
+        override val background = Color(0xFF16171A)
+        override val onBackground = Color(0xFFEDE7DC)
+        override val surface = Color(0xFF1E1A14)
+        override val onSurface = Color(0xFFEDE7DC)
+        override val surfaceVariant = Color(0xFF3A3428)
+        override val onSurfaceVariant = Color(0xFFB3AB9D)
+        override val surfaceTint = Color(0xFF7FC3AC)
+        override val inverseSurface = Color(0xFFEDE7DC)
+        override val inverseOnSurface = Color(0xFF17140F)
 
-    /** Night background: warm charcoal. A neutral or blue-leaning dark reads cold. */
-    val Night = Color(0xFF17140F)
-    val NightRaised = Color(0xFF1E1A14)
-    val NightCard = Color(0xFF262119)
+        // --- Failure: a brick in the warm family, not a saturated warning red.
+        override val error = Color(0xFFE08585)
+        override val onError = Color(0xFF330A0A)
+        override val errorContainer = Color(0xFF5A1F1F)
+        override val onErrorContainer = Color(0xFFF7D9D9)
 
-    /** Primary text at night: warm off-white, never #FFFFFF on charcoal. */
-    val Moon = Color(0xFFEDE7DC)
+        // --- Outlines. `outline` carries meaning and clears 3:1; `outlineVariant` is decoration.
+        override val outline = Color(0xFF8C8578)
+        override val outlineVariant = Color(0xFF3A3428)
+        override val scrim = Color(0x99000000)
 
-    /** Secondary text at night: 7.6:1 on [NightRaised]. */
-    val MoonMuted = Color(0xFFB3AB9D)
+        // --- Surface steps Material 3 introduced: the ones that let a card sit on a page without a shadow.
+        override val surfaceBright = Color(0xFF3A342A)
+        override val surfaceDim = Color(0xFF120F0B)
+        override val surfaceContainer = Color(0xFF221E17)
+        override val surfaceContainerHigh = Color(0xFF2C2720)
+        override val surfaceContainerHighest = Color(0xFF363027)
+        override val surfaceContainerLow = Color(0xFF1E1A14)
+        override val surfaceContainerLowest = Color(0xFF120F0B)
 
-    val NightHairline = Color(0xFF3A3428)
+        // --- Roles Material has no name for. Still design tokens, still measured.
+        override val ok = Color(0xFF8FD4A8)
+        override val onOk = Color(0xFF08210F)
+        override val okContainer = Color(0xFF1E3A28)
+        override val onOkContainer = Color(0xFFCFF3DC)
+        override val focus = Color(0xFF7FC3AC)
+    }
 
-    /** Outlines that carry meaning at night: 4.7:1 on [NightRaised]. */
-    val NightRule = Color(0xFF8C8578)
+    /**
+     * True black, for a screen that is the only light in the room.
+     *
+     * The steps above black are told apart by their edges and their ink rather than by a
+     * wash the panel would not show, and the accent is lifted past the dark scheme's so the
+     * primary button keeps its 4.5:1 against a page measuring zero.
+     */
+    object Oled : PhoneDiaryModeColors {
+        // --- Primary: the action colour.
+        override val primary = Color(0xFF8FD4BB)
+        override val onPrimary = Color(0xFF0B1F19)
+        override val primaryContainer = Color(0xFF123A2E)
+        override val onPrimaryContainer = Color(0xFFBFF0DE)
+        override val inversePrimary = Color(0xFF2B6A58)
 
-    /** Sage turned up so it reads as an action on charcoal: 8.5:1. */
-    val SageLight = Color(0xFF7FC3AC)
+        // --- Secondary: the quiet sage beside the action.
+        override val secondary = Color(0xFFB7D3C5)
+        override val onSecondary = Color(0xFF0E2A22)
+        override val secondaryContainer = Color(0xFF1B332B)
+        override val onSecondaryContainer = Color(0xFFD8EDE4)
 
-    /** Ink for text sitting on [SageLight]: 8.4:1. */
-    val OnSageLight = Color(0xFF0B1F19)
+        // --- Tertiary: warm amber, for "something is close" — never for failure.
+        override val tertiary = Color(0xFFE4B46A)
+        override val onTertiary = Color(0xFF261A05)
+        override val tertiaryContainer = Color(0xFF463317)
+        override val onTertiaryContainer = Color(0xFFF7E3BE)
 
-    val SageDeepNight = Color(0xFF2A4C41)
-    val SagePaleNight = Color(0xFFB7E3D2)
+        // --- Background and surfaces, from the page inward.
+        override val background = Color(0xFF000000)
+        override val onBackground = Color(0xFFF2F1EE)
+        override val surface = Color(0xFF0B0B0C)
+        override val onSurface = Color(0xFFF2F1EE)
+        override val surfaceVariant = Color(0xFF23201B)
+        override val onSurfaceVariant = Color(0xFFB9B5AC)
+        override val surfaceTint = Color(0xFF8FD4BB)
+        override val inverseSurface = Color(0xFFF2F1EE)
+        override val inverseOnSurface = Color(0xFF0B0B0C)
 
-    val AmberLight = Color(0xFFD8A75C)
-    val OnAmberLight = Color(0xFF2A1D06)
-    val AmberDeepNight = Color(0xFF5A421B)
-    val AmberPaleNight = Color(0xFFF5DFB8)
+        // --- Failure: a brick in the warm family, not a saturated warning red.
+        override val error = Color(0xFFF09A9A)
+        override val onError = Color(0xFF2E0808)
+        override val errorContainer = Color(0xFF4A1D1D)
+        override val onErrorContainer = Color(0xFFFBDEDE)
 
-    // --- Supporting roles ---------------------------------------------------------
-    // Long-tail Material roles: a muted sage secondary, the warm container steps, and
-    // the inverse surfaces a snackbar draws on. Named here so the scheme builders below
-    // contain no literals at all and every value has one home.
-    val SageQuiet = Color(0xFF46685C)
-    val SageQuietPale = Color(0xFFDEE9E3)
-    val OnSageQuietPale = Color(0xFF1B3229)
-    val SageQuietLight = Color(0xFFA9C6B8)
-    val OnSageQuietLight = Color(0xFF12332A)
-    val SageQuietNight = Color(0xFF2B3F37)
-    val OnSageQuietNight = Color(0xFFD3E6DD)
-    val PaperSunken = Color(0xFFEDE7DC)
-    val PaperInverse = Color(0xFF31302B)
-    val OnPaperInverse = Color(0xFFF4F0E8)
+        // --- Outlines. `outline` carries meaning and clears 3:1; `outlineVariant` is decoration.
+        override val outline = Color(0xFFA9A499)
+        override val outlineVariant = Color(0xFF3A3428)
+        override val scrim = Color(0x99000000)
 
-    val PaperDim = Color(0xFFE6E1D7)
-    val PaperBright = Color(0xFFFDFBF7)
-    val PaperContainer = Color(0xFFF5F1E9)
-    val PaperContainerHigh = Color(0xFFEFEAE1)
-    val PaperContainerHighest = Color(0xFFE9E3D8)
+        // --- Surface steps Material 3 introduced: the ones that let a card sit on a page without a shadow.
+        override val surfaceBright = Color(0xFF242426)
+        override val surfaceDim = Color(0xFF000000)
+        override val surfaceContainer = Color(0xFF101011)
+        override val surfaceContainerHigh = Color(0xFF161618)
+        override val surfaceContainerHighest = Color(0xFF1D1D1F)
+        override val surfaceContainerLow = Color(0xFF0B0B0C)
+        override val surfaceContainerLowest = Color(0xFF000000)
 
-    val ErrorLight = Color(0xFFE08585)
-    val OnErrorLight = Color(0xFF330A0A)
-    val ErrorPaleNight = Color(0xFF5A1F1F)
-    val OnErrorPaleNight = Color(0xFFF7D9D9)
+        // --- Roles Material has no name for. Still design tokens, still measured.
+        override val ok = Color(0xFF9BE7AE)
+        override val onOk = Color(0xFF052210)
+        override val okContainer = Color(0xFF14351F)
+        override val onOkContainer = Color(0xFFCFF3D8)
+        override val focus = Color(0xFF8FD4BB)
+    }
 
-    val NightSunken = Color(0xFF3A3428)
-    val NightDim = Color(0xFF120F0B)
-    val NightBright = Color(0xFF3A342A)
-    val NightContainer = Color(0xFF221E17)
-    val NightContainerHigh = Color(0xFF2C2720)
-    val NightContainerHighest = Color(0xFF363027)
+    /**
+     * Light high contrast: black on white, with the action colours pushed to their deep
+     * ends.
+     *
+     * Every pair here clears AA with room to spare — the tightest is 8.6:1 — and the
+     * outline is #3A3A3A, so a border or a focus ring is visible at a glance rather than
+     * only when looked for.
+     */
+    object HcLight : PhoneDiaryModeColors {
+        // --- Primary: the action colour.
+        override val primary = Color(0xFF00402F)
+        override val onPrimary = Color(0xFFFFFFFF)
+        override val primaryContainer = Color(0xFFD5EDE3)
+        override val onPrimaryContainer = Color(0xFF00140D)
+        override val inversePrimary = Color(0xFFD5EDE3)
+
+        // --- Secondary: the quiet sage beside the action.
+        override val secondary = Color(0xFF233F34)
+        override val onSecondary = Color(0xFFFFFFFF)
+        override val secondaryContainer = Color(0xFFDCEDE6)
+        override val onSecondaryContainer = Color(0xFF00140D)
+
+        // --- Tertiary: warm amber, for "something is close" — never for failure.
+        override val tertiary = Color(0xFF5C3500)
+        override val onTertiary = Color(0xFFFFFFFF)
+        override val tertiaryContainer = Color(0xFFFBE7C6)
+        override val onTertiaryContainer = Color(0xFF1F1100)
+
+        // --- Background and surfaces, from the page inward.
+        override val background = Color(0xFFFFFFFF)
+        override val onBackground = Color(0xFF000000)
+        override val surface = Color(0xFFFFFFFF)
+        override val onSurface = Color(0xFF000000)
+        override val surfaceVariant = Color(0xFFF0F0F0)
+        override val onSurfaceVariant = Color(0xFF2E2E2E)
+        override val surfaceTint = Color(0xFF00402F)
+        override val inverseSurface = Color(0xFF000000)
+        override val inverseOnSurface = Color(0xFFFFFFFF)
+
+        // --- Failure: a brick in the warm family, not a saturated warning red.
+        override val error = Color(0xFF7A1010)
+        override val onError = Color(0xFFFFFFFF)
+        override val errorContainer = Color(0xFFFBDCDC)
+        override val onErrorContainer = Color(0xFF2A0000)
+
+        // --- Outlines. `outline` carries meaning and clears 3:1; `outlineVariant` is decoration.
+        override val outline = Color(0xFF3A3A3A)
+        override val outlineVariant = Color(0xFF767676)
+        override val scrim = Color(0x66000000)
+
+        // --- Surface steps Material 3 introduced: the ones that let a card sit on a page without a shadow.
+        override val surfaceBright = Color(0xFFFFFFFF)
+        override val surfaceDim = Color(0xFFE0E0E0)
+        override val surfaceContainer = Color(0xFFF5F5F5)
+        override val surfaceContainerHigh = Color(0xFFEDEDED)
+        override val surfaceContainerHighest = Color(0xFFE6E6E6)
+        override val surfaceContainerLow = Color(0xFFFFFFFF)
+        override val surfaceContainerLowest = Color(0xFFFFFFFF)
+
+        // --- Roles Material has no name for. Still design tokens, still measured.
+        override val ok = Color(0xFF0B4A22)
+        override val onOk = Color(0xFFFFFFFF)
+        override val okContainer = Color(0xFFD9F0DE)
+        override val onOkContainer = Color(0xFF00230C)
+        override val focus = Color(0xFF00402F)
+    }
+
+    /**
+     * Dark high contrast: white on black, with the action colours lifted to pastels.
+     *
+     * The pale mint accent still carries #0B1F19 — the ink the plan names — at 13:1, so the
+     * primary button is recognisably the same button in Dark, OLED and HC-Dark.
+     */
+    object HcDark : PhoneDiaryModeColors {
+        // --- Primary: the action colour.
+        override val primary = Color(0xFFA8F2D6)
+        override val onPrimary = Color(0xFF0B1F19)
+        override val primaryContainer = Color(0xFF00301F)
+        override val onPrimaryContainer = Color(0xFFCFF7E8)
+        override val inversePrimary = Color(0xFF00402F)
+
+        // --- Secondary: the quiet sage beside the action.
+        override val secondary = Color(0xFFD2E7DC)
+        override val onSecondary = Color(0xFF001A12)
+        override val secondaryContainer = Color(0xFF123027)
+        override val onSecondaryContainer = Color(0xFFE2F4EC)
+
+        // --- Tertiary: warm amber, for "something is close" — never for failure.
+        override val tertiary = Color(0xFFFFC46B)
+        override val onTertiary = Color(0xFF1A1000)
+        override val tertiaryContainer = Color(0xFF3A2600)
+        override val onTertiaryContainer = Color(0xFFFFE0A8)
+
+        // --- Background and surfaces, from the page inward.
+        override val background = Color(0xFF000000)
+        override val onBackground = Color(0xFFFFFFFF)
+        override val surface = Color(0xFF000000)
+        override val onSurface = Color(0xFFFFFFFF)
+        override val surfaceVariant = Color(0xFF1F1F1F)
+        override val onSurfaceVariant = Color(0xFFE4E4E4)
+        override val surfaceTint = Color(0xFFA8F2D6)
+        override val inverseSurface = Color(0xFFFFFFFF)
+        override val inverseOnSurface = Color(0xFF000000)
+
+        // --- Failure: a brick in the warm family, not a saturated warning red.
+        override val error = Color(0xFFFFABAB)
+        override val onError = Color(0xFF2A0000)
+        override val errorContainer = Color(0xFF450909)
+        override val onErrorContainer = Color(0xFFFFD7D7)
+
+        // --- Outlines. `outline` carries meaning and clears 3:1; `outlineVariant` is decoration.
+        override val outline = Color(0xFFD0D0D0)
+        override val outlineVariant = Color(0xFF767676)
+        override val scrim = Color(0x99000000)
+
+        // --- Surface steps Material 3 introduced: the ones that let a card sit on a page without a shadow.
+        override val surfaceBright = Color(0xFF262626)
+        override val surfaceDim = Color(0xFF000000)
+        override val surfaceContainer = Color(0xFF101010)
+        override val surfaceContainerHigh = Color(0xFF181818)
+        override val surfaceContainerHighest = Color(0xFF202020)
+        override val surfaceContainerLow = Color(0xFF000000)
+        override val surfaceContainerLowest = Color(0xFF000000)
+
+        // --- Roles Material has no name for. Still design tokens, still measured.
+        override val ok = Color(0xFF9CF0B4)
+        override val onOk = Color(0xFF00210C)
+        override val okContainer = Color(0xFF10331A)
+        override val onOkContainer = Color(0xFFCFF7D8)
+        override val focus = Color(0xFFA8F2D6)
+    }
 }

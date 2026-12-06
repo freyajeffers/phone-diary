@@ -8,5 +8,5 @@
       followed by warm paper. WindowThemeTest compares this file to the Kotlin scheme, so
       the two cannot drift apart; the night value lives in values-night/colors.xml.
     -->
-    <color name="window_background">#F7F4EE</color>
+    <color name="window_background">#FBFAF8</color>
 </resources>
