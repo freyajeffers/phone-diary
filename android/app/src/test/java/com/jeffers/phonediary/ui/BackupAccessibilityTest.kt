@@ -28,6 +28,8 @@ import org.junit.Test
 class BackupAccessibilityTest {
     private fun mainActivity(): String = mainSource("java/com/jeffers/phonediary/MainActivity.kt")
 
+    private fun transferFlow(): String = mainSource("java/com/jeffers/phonediary/ui/TransferBackupFlow.kt")
+
     private fun components(): String = mainSource("java/com/jeffers/phonediary/ui/BackupAccessibility.kt")
 
     @Test
@@ -101,31 +103,39 @@ class BackupAccessibilityTest {
 
     @Test
     fun `the transfer screen speaks its progress, its result and its refusals`() {
-        val screen = functionBody(mainActivity(), "fun BackupSection(")
+        val screen = functionBody(transferFlow(), "fun BackupSection(")
 
         assertTrue("the status line has to be a live region", screen.contains("BackupNoticeLine(notice = notice)"))
         assertTrue("progress is said, not just spun", screen.contains("BackupNotice.working("))
         assertTrue(screen.contains("BackupNotice.calm("))
         assertTrue(screen.contains("BackupNotice.failed("))
-        assertTrue("the merge warning is a consequence of a choice", screen.contains("BackupNotice.warning("))
-        assertTrue("a restore code is a field with a hint", screen.contains("RestoreCodeField("))
-        assertTrue("the merge choice is one focus stop on the floor", screen.contains("BackupChoiceRow("))
+        // W02-26 moved the credential and the merge choice into the restore gate, which the
+        // section draws by its own composable; the assertions below read that body.
+        assertTrue("the restore gate is the section's credential step", screen.contains("RestoreGateSection("))
         assertTrue(screen.contains("PrimaryAction("))
         assertTrue(screen.contains("TextAction("))
         assertFalse("a message plus a busy flag can disagree about what is running", screen.contains("busy = true"))
         assertFalse("a plain status string is never announced", screen.contains("status ="))
+
+        val gate = functionBody(transferFlow(), "fun RestoreGateSection(")
+        assertTrue("a restore code is a field with a hint", gate.contains("RestoreCodeField("))
+        assertTrue("the merge choice is one focus stop on the floor", gate.contains("BackupChoiceRow("))
+        assertTrue(
+            "the merge warning is a consequence of a choice",
+            functionBody(transferFlow(), "fun importNotice(").contains("BackupNotice.warning("),
+        )
     }
 
     @Test
     fun `no control on the transfer screen skips the floor or the live region`() {
-        val screen = functionBody(mainActivity(), "fun BackupSection(")
+        val screen = functionBody(transferFlow(), "fun BackupSection(")
         listOf("Button(", "TextButton(", "Checkbox(", "OutlinedTextField(", "CircularProgressIndicator(").forEach { bare ->
             assertFalse(
                 "a bare $bare on this screen skips the 48dp floor or the announcement that replaces it",
                 Regex("(?<![A-Za-z])${Regex.escape(bare)}").containsMatchIn(screen),
             )
         }
-        val transfer = functionBody(mainActivity(), "fun TransferScreen(")
+        val transfer = functionBody(transferFlow(), "fun TransferScreen(")
         assertTrue("the way back is a control too", transfer.contains("TextAction("))
         assertFalse(
             "a bare TextButton skips the floor",
@@ -178,6 +188,7 @@ class BackupAccessibilityTest {
         assertTrue(field.contains("supportingText = { Text(hint.sentence) }"))
         assertTrue("a restore code is a credential read aloud", field.contains("PasswordVisualTransformation()"))
         assertTrue("the keyboard may not rewrite a code nobody can proof-read", field.contains("autoCorrectEnabled = false"))
+        assertTrue("the gate's field states the 48dp floor itself", field.contains("minimumTouchTarget()"))
         assertTrue(field.contains("isError = hint.isProblem"))
 
         val choice = functionBody(source, "fun BackupChoiceRow(")
@@ -208,6 +219,14 @@ class BackupAccessibilityTest {
                 .findAll(source)
                 .count()
         assertTrue("the activity declares $members members; detekt's class cap is 25", members <= 25)
-        assertTrue("the transfer section is still here until W02-26 moves it", source.contains("fun BackupSection("))
+        // W02-26 moved the transfer flow into `ui/TransferBackupFlow.kt`; the activity's budget
+        // is only real if the flow stays out of it, so this asserts the move rather than a
+        // comment about it.
+        assertFalse("the transfer flow is not the activity's business any more", source.contains("fun BackupSection("))
+        assertFalse(source.contains("fun TransferScreen("))
+        assertTrue(
+            "the transfer flow lives in its own file",
+            codeOnly(transferFlow()).contains("fun BackupSection("),
+        )
     }
 }

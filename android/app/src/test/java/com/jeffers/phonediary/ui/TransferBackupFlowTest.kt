@@ -1,0 +1,101 @@
+package com.jeffers.phonediary.ui
+
+import androidx.compose.ui.semantics.LiveRegionMode
+import com.jeffers.phonediary.codeOnly
+import com.jeffers.phonediary.functionBody
+import com.jeffers.phonediary.mainSource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The transfer flow's contract, in the two halves a JVM test can hold.
+ *
+ * The first half is arithmetic: whether the import action is available, and what the merge
+ * choice does to the tone of the sentence beside it. The second half is structure — the
+ * restore gate's controls on the 48dp floor, the destructive export behind its own question,
+ * and the flow living in its own file rather than in `MainActivity`'s function budget — read
+ * out of the composables' own bodies, the same way `BackupAccessibilityTest` reads the pieces
+ * it shares.
+ *
+ * What this cannot prove is how the screen lays out on a handset at 200% font scale, or how
+ * TalkBack reads the confirmation; this repository has no Compose test runtime. It proves the
+ * gate cannot lose its floor, the destructive control cannot stop being the danger button,
+ * and the flow cannot quietly move back into the activity.
+ */
+class TransferBackupFlowTest {
+    private fun flow(): String = mainSource("java/com/jeffers/phonediary/ui/TransferBackupFlow.kt")
+
+    private fun mainActivity(): String = mainSource("java/com/jeffers/phonediary/MainActivity.kt")
+
+    @Test
+    fun `importing needs a code and a screen that is not already moving a diary`() {
+        assertFalse(importEnabled(paired = false, code = "", busy = false))
+        assertFalse("whitespace is not a code", importEnabled(paired = false, code = "   ", busy = false))
+        assertTrue(importEnabled(paired = false, code = "ABCDEFGHJK", busy = false))
+        assertFalse(
+            "a running transfer is not a second one",
+            importEnabled(paired = false, code = "ABCDEFGHJK", busy = true),
+        )
+        assertFalse(
+            "a paired phone has live state to protect",
+            importEnabled(paired = true, code = "ABCDEFGHJK", busy = false),
+        )
+    }
+
+    @Test
+    fun `merging is a consequence the phone announces and replacing is the calm default`() {
+        val merge = importNotice(keepExisting = true)
+        assertEquals(BackupNotice.Tone.Warning, merge.tone)
+        assertTrue(merge.sentence, merge.sentence.contains("merge"))
+        assertTrue(merge.sentence, merge.sentence.contains("neither"))
+        assertEquals(LiveRegionMode.Assertive, liveRegionFor(merge.tone))
+
+        val replace = importNotice(keepExisting = false)
+        assertEquals(BackupNotice.Tone.Calm, replace.tone)
+        assertTrue(replace.sentence, replace.sentence.contains("clears this phone first"))
+        assertEquals(LiveRegionMode.Polite, liveRegionFor(replace.tone))
+    }
+
+    @Test
+    fun `the restore gate is the code and the merge choice on the floor`() {
+        val gate = functionBody(flow(), "fun RestoreGateSection(")
+
+        assertTrue("the gate asks for the code with the field that carries its hint", gate.contains("RestoreCodeField("))
+        assertTrue("the merge choice is one focus stop on the floor", gate.contains("BackupChoiceRow("))
+        assertTrue(gate.contains("importNotice("))
+        assertFalse("a bare text field would skip the floor", Regex("(?<![A-Za-z])OutlinedTextField\\(").containsMatchIn(gate))
+        assertFalse("a bare tick beside the sentence would be a second focus stop", Regex("(?<![A-Za-z])Checkbox\\(").containsMatchIn(gate))
+    }
+
+    @Test
+    fun `the destructive export asks first and draws the danger control`() {
+        val section = functionBody(flow(), "fun BackupSection(")
+
+        assertTrue("exporting erases the diary, so it asks first", section.contains("ExportClearDialog("))
+        assertTrue("the export/import pair wraps rather than clips", section.contains("PdActionFlow {"))
+        assertTrue(section.contains("Export backup"))
+        assertTrue("the import action's enablement is one decision", section.contains("importEnabled("))
+
+        val dialog = functionBody(flow(), "private fun ExportClearDialog(")
+        assertTrue("the destructive confirm is the kit's danger button", dialog.contains("PdDangerButton("))
+        assertTrue(dialog.contains("PdDangerButton(label = \"Export and clear\")"))
+        assertTrue("the way out is a control with the same floor", dialog.contains("TextAction(label = \"Cancel\""))
+        assertFalse("a bare TextButton skips the floor", Regex("(?<![A-Za-z])TextButton\\(").containsMatchIn(dialog))
+    }
+
+    @Test
+    fun `the transfer flow left the activity and stays inside its own budget`() {
+        val main = codeOnly(mainActivity())
+        assertFalse("the flow is not the activity's business any more", main.contains("fun BackupSection("))
+        assertFalse(main.contains("fun TransferScreen("))
+
+        val flowFunctions =
+            Regex("(?m)^(private\\s+|internal\\s+|public\\s+)?fun\\s+")
+                .findAll(codeOnly(flow()))
+                .count()
+        assertTrue("the transfer flow declares $flowFunctions functions; detekt's file cap is 11", flowFunctions <= 11)
+        assertTrue("the transfer flow is the file the activity calls", codeOnly(flow()).contains("fun BackupSection("))
+    }
+}

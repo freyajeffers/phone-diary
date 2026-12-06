@@ -229,13 +229,21 @@ class ResponsiveLayoutTest {
     }
 
     @Test
-    fun `the setup screen's two action pairs wrap`() {
+    fun `the pairing row and the transfer pair wrap`() {
         val setup = codeOnly(sourceOf("MainActivity.kt"))
-        val flows = Regex("""\bPdActionFlow\s*\{""").findAll(setup).count()
+        val pairing = Regex("""\bPdActionFlow\s*\{""").findAll(setup).count()
         assertTrue(
-            "the pairing row and the export/import row are the two pairs that stop fitting first, " +
-                "so both must be flows (found $flows)",
-            flows >= 2,
+            "the pairing row stops fitting first on the setup screen, so it must be a flow (found $pairing)",
+            pairing >= 1,
+        )
+        // W02-26 moved the export/import pair into the transfer flow's own file: the pair is
+        // the row that stops fitting at 200% font scale, and it has to stay a flow where it
+        // now lives.
+        val transfer = codeOnly(sourceOf("ui/TransferBackupFlow.kt"))
+        val exported = Regex("""\bPdActionFlow\s*\{""").findAll(transfer).count()
+        assertTrue(
+            "the export/import pair must be a flow in its new file (found $exported)",
+            exported >= 1,
         )
     }
 

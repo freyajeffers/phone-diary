@@ -168,13 +168,53 @@ private fun OwnerStatusDetails(status: DeviceOwnerStatus) {
     }
 }
 
-@Composable
-private fun OwnerLifecycleControls() {
-    Text(
+/**
+ * The local half of the unenrolment guard.
+ *
+ * A phone cannot stop being managed from itself. The only path is a signed, device-bound
+ * command from the parent portal (`unenroll_device_owner`, applied by `CommandApplier`),
+ * because a control on the managed device that removed management would be a control the
+ * managed user could press — and the whole point of this phone's device-owner state is that
+ * the person holding it cannot take the rules off. [AVAILABLE_LOCALLY] is a constant rather
+ * than a computed value so the answer cannot drift with the phone's state: it is false for
+ * every phone, always, and the card that renders the control disabled is saying so out loud
+ * instead of hiding the question.
+ */
+internal object UnenrollGuard {
+    /** False by construction: there is no local path to unenrolment, on any phone. */
+    const val AVAILABLE_LOCALLY: Boolean = false
+
+    /** Who can do it, in the words the screen uses. */
+    const val EXPLANATION =
         "Only the parent portal can stop managing this phone. It sends a signed, " +
-            "device-bound command; there is no local removal PIN.",
-        style = MaterialTheme.typography.bodySmall,
-    )
+            "device-bound command; there is no local removal PIN."
+}
+
+/**
+ * The guarded unenrolment control: the question answered where it is asked, and the answer
+ * is no.
+ *
+ * The button is drawn rather than omitted because a person looking for "how do I stop this"
+ * needs to see that the answer exists and is not here; a hidden control reads as a feature
+ * that was forgotten. It is pinned to [UnenrollGuard.AVAILABLE_LOCALLY], so no later screen
+ * can enable it by accident — the only thing that removes this phone's management is the
+ * portal's own command, checked against this device's key before it is applied.
+ */
+@Composable
+private fun GuardedUnenrollCard() {
+    PdCard(title = "Stopping management") {
+        Text(UnenrollGuard.EXPLANATION, style = MaterialTheme.typography.bodySmall)
+        PdDangerButton(
+            label = "Stop managing this phone",
+            enabled = UnenrollGuard.AVAILABLE_LOCALLY,
+            onClick = {},
+        )
+        Text(
+            "Ask your parent to remove this phone from the family in the portal. The command " +
+                "is checked against this phone's own key, and this phone reports the result.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+    }
 }
 
 @Composable
@@ -212,42 +252,47 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
 
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Md),
     ) {
-        Text("Device management", style = MaterialTheme.typography.titleMedium)
-        val (managementLabel, managementTone) =
-            when (status.readState) {
-                DeviceOwnerStatusReadState.CONFIRMED_OWNER -> "managed" to PdBadgeTone.Ok
-                DeviceOwnerStatusReadState.CONFIRMED_UNMANAGED -> "not managed" to PdBadgeTone.Neutral
-                DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE -> "could not verify" to PdBadgeTone.Warn
-                DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL -> "partly verified" to PdBadgeTone.Warn
-            }
-        PdStatusBadge(label = managementLabel, tone = managementTone)
-        Text(
-            when (status.readState) {
-                DeviceOwnerStatusReadState.CONFIRMED_OWNER ->
-                    "This phone is managed by Phone Diary. The controls below are visible to you and are recorded in the phone's receipt."
-                DeviceOwnerStatusReadState.CONFIRMED_UNMANAGED ->
-                    "This phone is not managed by Phone Diary. No Device Owner controls are active."
-                DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE ->
-                    if (status.readErrors.contains("status_loading")) {
-                        "Reading phone management state…"
-                    } else {
-                        "Phone management could not be verified because the Android Device Policy service is unavailable."
-                    }
-                DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL ->
-                    "Phone management is present, but some Android policy state could not be verified. Controls remain closed until the state can be read completely."
-            },
-            style = MaterialTheme.typography.bodySmall,
-        )
-        if (status.isConfirmedOwner) {
-            OwnerStatusDetails(status)
-            OwnerLifecycleControls()
-        } else if (status.readState == DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL) {
+        PdCard(title = "Device management") {
+            val (managementLabel, managementTone) =
+                when (status.readState) {
+                    DeviceOwnerStatusReadState.CONFIRMED_OWNER -> "managed" to PdBadgeTone.Ok
+                    DeviceOwnerStatusReadState.CONFIRMED_UNMANAGED -> "not managed" to PdBadgeTone.Neutral
+                    DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE -> "could not verify" to PdBadgeTone.Warn
+                    DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL -> "partly verified" to PdBadgeTone.Warn
+                }
+            PdStatusBadge(label = managementLabel, tone = managementTone)
             Text(
-                "Unavailable checks: ${unavailableChecksLabel(status.readErrors)}",
+                when (status.readState) {
+                    DeviceOwnerStatusReadState.CONFIRMED_OWNER ->
+                        "This phone is managed by Phone Diary. The controls below are visible to you and are recorded in the phone's receipt."
+                    DeviceOwnerStatusReadState.CONFIRMED_UNMANAGED ->
+                        "This phone is not managed by Phone Diary. No Device Owner controls are active."
+                    DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE ->
+                        if (status.readErrors.contains("status_loading")) {
+                            "Reading phone management state…"
+                        } else {
+                            "Phone management could not be verified because the Android Device Policy service is unavailable."
+                        }
+                    DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL ->
+                        "Phone management is present, but some Android policy state could not be verified. Controls remain closed until the state can be read completely."
+                },
                 style = MaterialTheme.typography.bodySmall,
             )
+            if (status.isConfirmedOwner) {
+                OwnerStatusDetails(status)
+            } else if (status.readState == DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL) {
+                Text(
+                    "Unavailable checks: ${unavailableChecksLabel(status.readErrors)}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+        }
+        // The unenrolment question only exists on a phone that is managed, and it is answered
+        // by the portal rather than here — the card says so where a person would look for it.
+        if (status.isConfirmedOwner) {
+            GuardedUnenrollCard()
         }
     }
 }
