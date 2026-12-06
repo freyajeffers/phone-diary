@@ -138,15 +138,55 @@ export const PORTAL_REFRESH_JS = `
     timer = setTimeout(refresh, delay);
   };
 
+  // A <details> keeps its open state on the node, not in its markup, so replacing the
+  // fragment shut every panel the parent had opened. Identify each one by stable id,
+  // an explicit key, or the summary it is labelled with, and reopen the same ones
+  // before the swap takes the old nodes away.
+  const detailsLabel = (node, index) => {
+    const summary = node.querySelector(":scope > summary");
+    const text = summary && summary.textContent ? summary.textContent.replace(/\\s+/g, " ").trim() : "";
+    return node.id || node.getAttribute("data-details-key") || text || \`#\${index}\`;
+  };
+
+  const openDetails = (root) => {
+    const labels = new Set();
+    const nodes = root.querySelectorAll("details");
+    for (let index = 0; index < nodes.length; index += 1) {
+      if (nodes[index].open) labels.add(detailsLabel(nodes[index], index));
+    }
+    return labels;
+  };
+
+  const restoreOpenDetails = (next, labels) => {
+    if (labels.size === 0) return;
+    const nodes = next.querySelectorAll("details");
+    for (let index = 0; index < nodes.length; index += 1) {
+      if (labels.has(detailsLabel(nodes[index], index))) nodes[index].open = true;
+    }
+  };
+
   const replaceInertFragment = (markup) => {
     const parsed = new DOMParser().parseFromString(markup, "text/html");
     for (const current of document.querySelectorAll("[data-refresh-target]")) {
       if (current.contains(document.activeElement)) continue;
       const id = current.getAttribute("data-refresh-target");
       const next = parsed.querySelector(\`[data-refresh-target="\${CSS.escape(id)}"]\`);
-      if (next) current.replaceWith(next);
+      if (!next) continue;
+      restoreOpenDetails(next, openDetails(current));
+      current.replaceWith(next);
     }
   };
+
+  // An expired session is answered with a 303 to /sign-in. Left alone, fetch follows
+  // that silently and hands back a 200 carrying the sign-in page, so the 401/403 guard
+  // below never fires and the banner claims a refresh that never happened.
+  // redirect: "manual" turns the redirect into an opaque response (status 0, type
+  // "opaqueredirect") instead of following it; a server whose redirect is visible
+  // rather than opaque is caught by the status list. Neither carries a fragment to
+  // paint, so the only correct move is to stop rather than keep claiming freshness.
+  const REDIRECT_STATUSES = [301, 302, 303, 307, 308];
+  const isRedirect = (response) =>
+    response.type === "opaqueredirect" || REDIRECT_STATUSES.includes(response.status);
 
   const refresh = async () => {
     if (busy || stopped || document.hidden) {
@@ -165,7 +205,13 @@ export const PORTAL_REFRESH_JS = `
         credentials: "same-origin",
         headers: { accept: "text/html" },
         cache: "no-store",
+        redirect: "manual",
       });
+      if (isRedirect(response)) {
+        stopped = true;
+        say("Your session expired or the page has moved on; reload to sign in again.");
+        return;
+      }
       if (response.status === 401 || response.status === 403) {
         stopped = true;
         say("Your session expired; reload this page to sign in again.");

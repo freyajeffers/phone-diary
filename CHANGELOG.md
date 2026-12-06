@@ -18,6 +18,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The device page no longer claims a refresh that never happened.** The live status panel on a phone's page refreshes itself every fifteen seconds. When the sign-in had expired the server answered with a redirect to the sign-in page, the browser followed it without saying so, and the panel reported *"Updated just now"* over data that had not changed since the session ended. The refresh now asks for the fragment without following redirects, stops when it gets one, and says the session has ended — no further polling, no invented timestamp. Panels a parent had opened in the refreshed region also stay open instead of shutting under the cursor: the script records each open `<details>` (by id, explicit key, or the summary it is labelled with) and reopens the same ones in the replacement before the swap.
 - **Two sync passes can no longer run at the same time.** Resuming the app, the periodic worker, the guarded block screen and an explicit check-in each started a pass directly. The queue is read with `EventStore.peek()` and advanced by the accepted count, so two overlapping passes uploaded the same events twice and the second trim removed events it had never sent — diary rows disappearing with no error on either side. Every pass now goes through `SyncGate`, which is what §16.6 of the sync protocol already required.
 
 ## [0.6.2] — 2026-12-06
