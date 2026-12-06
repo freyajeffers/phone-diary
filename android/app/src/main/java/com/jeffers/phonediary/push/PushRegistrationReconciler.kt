@@ -49,7 +49,10 @@ object PushRegistrationReconciler {
         runCatching {
             val prefs = prefs(appContext)
             val last = prefs.getLong(KEY_LAST_ATTEMPT, 0L)
-            if (!shouldAttempt(last, now)) return
+            if (!shouldAttempt(last, now)) {
+                Log.i(TAG, "reconciliation not due yet")
+                return
+            }
             prefs.edit().putLong(KEY_LAST_ATTEMPT, now).apply()
             reconcile(appContext)
         }.onFailure { error ->
@@ -61,6 +64,7 @@ object PushRegistrationReconciler {
         val current = PushEndpointStore.load(context)
         if (current == null) {
             // Nothing saved: this is a first registration, not a reconciliation.
+            Log.i(TAG, "no stored endpoint; starting a first registration")
             UnifiedPushRegistrar.registerIfAvailable(context)
             return
         }
@@ -84,8 +88,12 @@ object PushRegistrationReconciler {
     ) {
         if (connectorInstance.isNullOrBlank()) return
         if (DeviceStore(context).load() == null) return
-        if (UnifiedPush.getSavedDistributor(context).isNullOrBlank()) return
+        if (UnifiedPush.getSavedDistributor(context).isNullOrBlank()) {
+            Log.i(TAG, "no distributor saved; nothing to re-assert")
+            return
+        }
         UnifiedPush.register(context, connectorInstance)
+        Log.i(TAG, "re-asserted the saved connector registration")
     }
 
     /** Test and diagnostics hook: forget the throttle window. */
