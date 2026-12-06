@@ -76,13 +76,29 @@
         android:supportsRtl="true"
         android:theme="@style/PhoneDiaryTheme">
 
+        <!-- singleTop because a pairing link is a second entry point into the screen that
+             is already open: without it Android stacks a second MainActivity on the setup
+             screen the parent is looking at, and the code lands in the copy underneath. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:label="Phone Diary">
+            android:label="Phone Diary"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- `phonediary://pair?code=…`, the link a parent hands over. DEFAULT is what
+                 lets a browser offer it, BROWSABLE is what lets a browser resolve it at all;
+                 the filter only ever fills the code field, and pairing still requires the
+                 child's agreement and a tap. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="pair"
+                    android:scheme="phonediary" />
             </intent-filter>
         </activity>
 
