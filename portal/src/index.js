@@ -540,7 +540,7 @@ ${devicePage({
 ${statsPage({ device: DEMO.device, stats: {
         daily: DEMO.days, mix: DEMO.mix, top_apps: DEMO.top_apps, health: DEMO.health,
         timezone: DEMO.device.timezone,
-      }, family: DEMO.family, email: "", days: 5, demo: true })}`,
+      }, family: DEMO.family, email: "", days: 5, demo: true, screenTime: DEMO.screenTime })}`,
     }),
   );
 });
@@ -1960,6 +1960,20 @@ app.get("/f/:familyId/devices/:deviceId/stats", async (c) => {
   const days = Math.min(Math.max(Number(c.req.query("days") ?? 7) || 7, 1), 90);
   const stats = await deviceStats(client, device.id, days);
 
+  // The screen-time chart's series. `rpc_device_stats_v1` counts events; a day's foreground
+  // minutes live in `usage_buckets`, one row per app, on the phone's own calendar day. The
+  // dates come from reportDates() in the phone's zone for the same reason the reports page
+  // uses them: `toISOString().slice(0, 10)` is the UTC date, and at 16:02 Pacific "today"
+  // is already tomorrow. A date the phone never reported has no key here, which is how the
+  // chart tells "no report" from "zero minutes" instead of drawing both as an empty day.
+  const dates = reportDates(days, deviceTimezone(device));
+  const totals = await usageTotalsByDate(client, device.id, dates);
+  const screenTime = [...dates].reverse().map((date) => ({
+    date,
+    seconds: Object.hasOwn(totals, date) ? totals[date] : null,
+    reported: Object.hasOwn(totals, date),
+  }));
+
   return html(
     c,
     layout({
@@ -1967,7 +1981,7 @@ app.get("/f/:familyId/devices/:deviceId/stats", async (c) => {
       email: session.email,
       familyId: family.id,
       current: "stats",
-      body: statsPage({ device, stats, family, email: session.email, days }),
+      body: statsPage({ device, stats, family, email: session.email, days, screenTime }),
     }),
   );
 });
