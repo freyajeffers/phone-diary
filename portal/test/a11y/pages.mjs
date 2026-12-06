@@ -1,0 +1,703 @@
+// @ts-check
+// Every page the accessibility gates render, in one place.
+//
+// The offline audit (`../a11y-csp-audit.test.mjs`) checks the markup's structure, and the
+// two browser layers (`axe.test.mjs`, `pa11y.test.mjs`) check what a real engine makes of
+// the same markup. Three gates over three separate fixture lists would each pass while the
+// fourth list rotted, so the list lives here: a page added to RENDERS is audited by all of
+// them, and a page nobody renders fails the audit's coverage test.
+//
+// `source` is the `views.js` export the render came from, so that coverage test can refuse
+// a page function nobody rendered. A page with distinct branches gets one entry per
+// branch: the empty family and the populated one, the applied revision and the refused one.
+
+import * as views from "../../src/views.js";
+
+const NOW = "2026-12-06T18:00:00Z";
+const EARLIER = "2026-12-06T17:00:00Z";
+
+const family = { id: "fam1", name: "Winslow household", deletion_state: "active" };
+const email = "parent@example.com";
+const csrf = "csrf-token";
+
+const device = {
+  id: "dev1",
+  nickname: "Freya's phone",
+  model: "Pixel 7a",
+  policy_state: "active",
+  last_seen_at: NOW,
+  timezone: "America/Los_Angeles",
+  nickname_set_by: "child",
+  info: {
+    device_owner: "true",
+    model: "Pixel 7a",
+    sdk_int: 36,
+    app_version: "0.14.0",
+    timezone: "America/Los_Angeles",
+  },
+};
+const secondDevice = {
+  ...device,
+  id: "dev2",
+  nickname: "Spare phone",
+  policy_state: "rejected",
+  last_seen_at: null,
+};
+
+const policyBody = {
+  rules: {
+    apps: [
+      { package: "com.android.chrome", daily_budget_seconds: 1800 },
+      { package: "com.example.chat", daily_budget_seconds: 900 },
+    ],
+    collection: { required: ["usage", "location"] },
+    capture: {
+      app_open_seconds: 5,
+      screen_text_seconds: 60,
+      location_seconds: 900,
+      location_providers: ["gps", "network"],
+      sync_minutes: 60,
+    },
+    device_owner: {
+      enabled: true,
+      hardening_profile: "standard",
+      auto_update: true,
+      enforcement_mode: "overlay",
+      lock_debugging: true,
+      lock_factory_reset: false,
+      lock_tethering: false,
+      restore_system_apps: true,
+      curated_update_packages: ["com.jeffers.pantrycraft"],
+      allowed_system_apps: ["com.android.camera"],
+      hidden_system_apps: ["com.example.game"],
+      focus_enabled: true,
+      focus_packages: ["com.example.study"],
+      focus_start: "15:00",
+      focus_end: "17:00",
+      bedtime_start: "21:00",
+      bedtime_end: "07:00",
+      private_dns_host: "dns.example.test",
+      vpn_package: "com.example.vpn",
+      vpn_lockdown: true,
+      vpn_allowlist: ["com.jeffers.phonediary"],
+      frp_account_ids: ["parent@example.test"],
+    },
+  },
+};
+
+const revision = {
+  revision: 2,
+  body: policyBody,
+  published_at: EARLIER,
+  signing_key_id: "local-dev-1",
+};
+const policy = { id: "pol1", current_revision: 2, status: "active" };
+
+const capabilities = [
+  { capability: "location", state: "granted", checked_at: EARLIER },
+  { capability: "location_background", state: "denied", checked_at: EARLIER },
+  { capability: "usage_access", state: "granted", checked_at: EARLIER },
+  { capability: "notification_access", state: "granted", checked_at: EARLIER },
+  // A guard that is off is the page's loudest branch; render it on purpose.
+  { capability: "accessibility", state: "denied", checked_at: EARLIER },
+];
+
+const installedApps = [
+  { package: "com.android.chrome", label: "Chrome", removed: false },
+  { package: "com.example.chat", label: "Chat", removed: false },
+  { package: "com.example.game", label: "Game", removed: true },
+];
+
+const usageRows = [
+  { package_name: "com.android.chrome", foreground_seconds: 1800, opens: 4 },
+  { package_name: "com.example.chat", foreground_seconds: 600, opens: 2 },
+];
+
+const commands = [
+  { id: "c1", device_id: "dev1", kind: "pause", state: "pending", issued_at: EARLIER },
+  { id: "c2", device_id: "dev1", kind: "bonus_time", state: "applied", issued_at: EARLIER },
+];
+
+const asks = [
+  {
+    id: "req1",
+    device_id: "dev1",
+    package_name: "com.android.chrome",
+    minutes_requested: 15,
+    note: "Homework",
+    created_at: EARLIER,
+    state: "pending",
+  },
+];
+
+const appLabels = new Map([
+  ["com.android.chrome", "Chrome"],
+  ["com.example.chat", "Chat"],
+]);
+
+const home = {
+  latitude: 39.5296,
+  longitude: -119.8138,
+  radius_m: 150,
+  set_at: EARLIER,
+};
+const homeStatus = {
+  devices: [
+    {
+      device_id: "dev1",
+      observed_at: EARLIER,
+      sample_age_seconds: 60,
+      distance_m: 40,
+      accuracy_m: 25,
+      precision: "exact",
+    },
+  ],
+};
+
+const common = { device, family, email, csrf };
+
+const sessions = [
+  {
+    id: "0b7f9d0e-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+    user_agent: "",
+    started_at: EARLIER,
+    last_seen_at: NOW,
+    idle_expires_at: "2026-12-06T18:30:00Z",
+  },
+  {
+    id: "1c8e0f1a-2b3c-4d5e-9f60-6b7c8d9e0f1a",
+    user_agent:
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 Version/18.1 Safari/605.1.15",
+    started_at: "2026-12-05T10:00:00Z",
+    last_seen_at: EARLIER,
+    idle_expires_at: "2026-12-06T17:30:00Z",
+  },
+];
+
+const stats = {
+  timezone: "America/Los_Angeles",
+  daily: [
+    { local_date: "2026-12-04", app_opens: 12, notifications: 20, locations: 3, screen_texts: 0, events: 35 },
+    { local_date: "2026-12-05", app_opens: 18, notifications: 31, locations: 0, screen_texts: 2, events: 51 },
+    { local_date: "2026-12-06", app_opens: 7, notifications: 9, locations: 1, screen_texts: 0, events: 17 },
+  ],
+  mix: { notifications: 60, app_opens: 37, app_changes: 2, locations: 4, screen_texts: 2, other: 0 },
+  top_apps: [
+    { package: "com.android.chrome", label: "Chrome", seconds: 5400 },
+    { package: "com.example.no.label", label: null, seconds: 900 },
+  ],
+  health: {
+    last_event_at: NOW,
+    last_sync_at: EARLIER,
+    screen_texts: 2,
+    blocked_apps: 1,
+    unembedded: 0,
+  },
+};
+
+const screenTime = [
+  { date: "2026-12-04", seconds: 3600, reported: true },
+  { date: "2026-12-05", seconds: 7200, reported: true },
+  { date: "2026-12-06", seconds: null, reported: false },
+];
+
+const diaryEntries = [
+  {
+    package: "com.example.chat",
+    group_key: "thread-1",
+    category: "notification",
+    updates: 3,
+    latest_at: NOW,
+    latest: {
+      title: "Mum",
+      text: "Dinner at seven",
+      channel_id: "messages",
+      sub_text: "1 new message",
+    },
+  },
+  {
+    package: "com.android.chrome",
+    group_key: null,
+    category: "notification",
+    updates: 1,
+    latest_at: EARLIER,
+    latest: { title: "Weather", text: null, channel_id: "alerts" },
+  },
+];
+
+const activity = [
+  { event_type: "APP_FOREGROUND_ENDED", package: "com.android.chrome", label: "Chrome", duration_seconds: 3900, observed_at: NOW },
+  { event_type: "SCREEN_TEXT", package: "com.example.chat", label: "Chat", text: "Dinner at seven", truncated: false, observed_at: EARLIER },
+];
+
+/**
+ * The frame every full page is rendered in, exactly as a route composes it.
+ *
+ * @param {string} body
+ * @param {Record<string, any>} [options]
+ */
+const frame = (body, options = {}) =>
+  views.layout({
+    title: "Phone Diary",
+    body,
+    email,
+    familyId: family.id,
+    current: "overview",
+    pendingAsksCount: 2,
+    ...options,
+  });
+
+/**
+ * Every render in the audit.
+ *
+ * `source` is the `views.js` export it came from, so the coverage test at the bottom can
+ * refuse a page function that nobody rendered here. A page with distinct branches gets one
+ * entry per branch: the empty family and the populated one, the applied revision and the
+ * refused one, a search that matched and one that did not.
+ */
+export const RENDERS = [
+  { source: "signInPage", name: "sign-in", html: frame(views.signInPage({ csrf })) },
+  {
+    source: "signInPage",
+    name: "sign-in without email",
+    html: frame(views.signInPage({ csrf, emailSignIn: false, passkeysAvailable: true })),
+  },
+  {
+    source: "signInPage",
+    name: "sign-in with the development password",
+    html: frame(views.signInPage({ csrf, passwordLogin: true, error: "That link has expired." })),
+  },
+  { source: "signOutPage", name: "sign-out", html: frame(views.signOutPage({ csrf, email })) },
+  { source: "fragmentCallbackPage", name: "signing-you-in", html: frame(views.fragmentCallbackPage({ csrf })) },
+  {
+    source: "managedPhonePage",
+    name: "managed-phone",
+    html: frame(views.managedPhonePage({ device, family, email }), { current: "status" }),
+  },
+  {
+    source: "accountPage",
+    name: "account",
+    html: frame(
+      views.accountPage({
+        email,
+        providers: ["google"],
+        hasEmailIdentity: false,
+        passkeys: 2,
+        currentUserAgent:
+          "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36",
+      }),
+      { current: "account" },
+    ),
+  },
+  {
+    source: "passkeysPage",
+    name: "passkeys",
+    html: frame(
+      views.passkeysPage({
+        csrf,
+        email,
+        passkeys: [{ id: "k1", friendly_name: "Pixel", created_at: EARLIER, last_used_at: NOW }],
+      }),
+      { current: "passkeys" },
+    ),
+  },
+  {
+    source: "noFamilyPage",
+    name: "choose-a-family",
+    html: frame(views.noFamilyPage({ families: [{ id: "fam2", name: "Second household", role: "parent" }], email })),
+  },
+  { source: "startPage", name: "start", html: frame(views.startPage({ csrf }), { familyId: "" }) },
+  {
+    source: "joinPage",
+    name: "join",
+    html: frame(views.joinPage({ csrf, token: "invite-token-value" }), { familyId: "" }),
+  },
+  {
+    source: "sessionsPage",
+    name: "sessions",
+    html: frame(
+      views.sessionsPage({
+        csrf,
+        email,
+        sessions,
+        currentSessionId: sessions[0].id,
+        currentUserAgent:
+          "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36",
+        notice: "session-ended",
+      }),
+      { current: "sessions" },
+    ),
+  },
+  {
+    source: "familyUnavailablePage",
+    name: "family-unavailable",
+    html: frame(views.familyUnavailablePage({ email, state: "pending_deletion" }), { familyId: "" }),
+  },
+  {
+    source: "deviceOwnerPage",
+    name: "device-owner",
+    html: frame(views.deviceOwnerPage({ device, family, email, isOwner: true })),
+  },
+  {
+    source: "deviceOwnerPage",
+    name: "device-owner before provisioning",
+    html: frame(views.deviceOwnerPage({ device, family, email, isOwner: false })),
+  },
+  {
+    source: "overviewPage",
+    name: "overview",
+    html: frame(
+      views.overviewPage({
+        devices: [device, secondDevice],
+        usage: {
+          dev1: { seconds: 3600, basis: "today", paired_at: "2026-12-01T12:00:00Z" },
+          dev2: { seconds: 900, basis: "since_pairing", paired_at: "2026-12-06T12:00:00Z" },
+        },
+        topByDevice: { dev1: [{ package: "com.android.chrome", label: "Chrome", seconds: 1800 }] },
+        family,
+        email,
+        csrf,
+        asks,
+        appLabels,
+        guardOff: [{ id: "dev1", nickname: device.nickname, checkedAt: EARLIER }],
+        guardByDevice: { dev1: { event_type: "GUARD_DISABLED", observed_at: EARLIER } },
+        pairingCode: "ABCDEFGH",
+        pairingExpiresAt: NOW,
+        inviteLink: "https://portal.example.test/join/invite-token-value",
+        inviteExpiresAt: NOW,
+        home,
+        homeStatus,
+        newestFix: { observed_at: EARLIER, accuracy_m: 25 },
+        notice: "home-set",
+      }),
+    ),
+  },
+  {
+    source: "overviewPage",
+    name: "overview without a phone",
+    html: frame(
+      views.overviewPage({
+        devices: [],
+        usage: {},
+        family,
+        email,
+        csrf,
+        pairingError: "A code could not be issued just now. Try again.",
+        home: null,
+        homeStatus: { devices: [] },
+        newestFix: null,
+      }),
+    ),
+  },
+  {
+    source: "devicePage",
+    name: "device",
+    html: frame(
+      views.devicePage({
+        ...common,
+        policy,
+        revision,
+        usageRows,
+        usageDate: "2026-12-06",
+        usageOnlyApps: ["com.example.no.label"],
+        usage: { seconds: 3600, basis: "today" },
+        commands,
+        ack: { result: "rejected", revision: 2, acknowledged_at: EARLIER, reason_code: "unsupported_package" },
+        timeRequests: asks,
+        collectionGaps: { required: ["usage", "location"], permission_gaps: ["location_background", "notification_access"] },
+        location: {
+          available: true,
+          latitude: 39.5296,
+          longitude: -119.8138,
+          accuracy_m: 25,
+          provider: "gps",
+          precision: "exact",
+          observed_at: EARLIER,
+          fix_age_seconds: 60,
+        },
+        restoreCode: { code: "1234567890", expiresAt: NOW },
+        capture: { retention_days: 30, blocked: ["com.example.game"] },
+        installedApps,
+        capabilities,
+        required: ["usage", "location"],
+        notice: "command-sent",
+      }),
+    ),
+  },
+  {
+    source: "devicePage",
+    name: "device that never checked in",
+    html: frame(
+      views.devicePage({
+        ...common,
+        device: { ...device, last_seen_at: null, policy_state: "none", nickname_set_by: "" },
+        policy: null,
+        revision: null,
+        usageRows: [],
+        commands: [],
+        collectionGaps: null,
+        collectionGapsUnavailable: true,
+        location: null,
+        capture: null,
+        installedApps: [],
+        capabilities: [],
+        required: [],
+        usage: { seconds: 0, basis: "today" },
+      }),
+    ),
+  },
+  {
+    source: "policyPage",
+    name: "policy",
+    html: frame(
+      views.policyPage({
+        ...common,
+        policy,
+        revision,
+        installedApps,
+        usageOnlyApps: ["com.example.no.label"],
+        flash: "Saved as revision 2. The phone picks this up on its next check-in.",
+      }),
+    ),
+  },
+  {
+    source: "policyPage",
+    name: "policy with a refused publish",
+    html: frame(
+      views.policyPage({
+        ...common,
+        policy,
+        revision,
+        installedApps,
+        q: "chrom",
+        error: "That form expired, so nothing was changed. Try again.",
+        problems: [{ field: "minutes_com_android_chrome", code: "range" }],
+        draftBody: policyBody,
+        draft: new Map([
+          ["pick_com_android_chrome", "on"],
+          ["minutes_com_android_chrome", "9999"],
+        ]),
+      }),
+    ),
+  },
+  {
+    source: "advancedPolicyPage",
+    name: "advanced collection",
+    html: frame(
+      views.advancedPolicyPage({
+        ...common,
+        policy,
+        revision,
+        flash: "Saved. The phone picks this up on its next check-in.",
+      }),
+    ),
+  },
+  {
+    source: "advancedPolicyPage",
+    name: "advanced collection with a refused bedtime",
+    html: frame(
+      views.advancedPolicyPage({
+        ...common,
+        policy,
+        revision,
+        error: "That did not save. Try again.",
+        problems: [{ field: "device_owner_bedtime_end", code: "same-time" }],
+        draftBody: policyBody,
+        draft: new Map([["device_owner_bedtime_start", "07:00"], ["device_owner_bedtime_end", "07:00"]]),
+      }),
+    ),
+  },
+  {
+    source: "requestsPage",
+    name: "requests",
+    html: frame(
+      views.requestsPage({
+        family,
+        commands,
+        devices: [device, secondDevice],
+        email,
+        csrf,
+        asks,
+        appLabels,
+        notice: "time-request-approved",
+      }),
+    ),
+  },
+  {
+    source: "reportsPage",
+    name: "reports",
+    html: frame(
+      views.reportsPage({
+        family,
+        devices: [device, secondDevice],
+        totals: new Map(
+          /** @type {[string, Record<string, number>][]} */ ([
+            ["dev1", { "2026-12-04": 3600, "2026-12-05": 7200 }],
+            ["dev2", {}],
+          ]),
+        ),
+        dates: ["2026-12-04", "2026-12-05", "2026-12-06", "2026-12-07"],
+        days: 7,
+        email,
+        csrf,
+      }),
+    ),
+  },
+  {
+    source: "statsPage",
+    name: "stats",
+    html: frame(views.statsPage({ device, stats, family, email, days: 7, screenTime })),
+  },
+  {
+    source: "statsPage",
+    name: "stats with an empty week",
+    html: frame(
+      views.statsPage({
+        device,
+        stats: { timezone: "America/Los_Angeles", daily: [], mix: {}, top_apps: [], health: {} },
+        family,
+        email,
+        days: 7,
+        screenTime: [],
+      }),
+    ),
+  },
+  {
+    source: "diaryPage",
+    name: "diary",
+    html: frame(
+      views.diaryPage({
+        ...common,
+        entries: diaryEntries,
+        activity,
+        page: 2,
+        entriesHasNext: true,
+      }),
+    ),
+  },
+  {
+    source: "diaryPage",
+    name: "diary search with results",
+    html: frame(
+      views.diaryPage({
+        ...common,
+        entries: diaryEntries,
+        activity,
+        search: {
+          q: "in:chat dinner",
+          results: [
+            {
+              id: "e1",
+              package: "com.example.chat",
+              label: "Chat",
+              title: "Mum",
+              snippet: "Dinner at <mark>seven</mark>",
+              observed_at: NOW,
+              score: 0.9,
+              mode: "semantic",
+            },
+          ],
+          total: 1,
+          described: "in Chat, “dinner”",
+          mode: "semantic",
+          page: 1,
+          pageSize: 25,
+        },
+      }),
+    ),
+  },
+  {
+    source: "diaryPage",
+    name: "diary search that matched nothing",
+    html: frame(
+      views.diaryPage({
+        ...common,
+        entries: [],
+        activity: [],
+        search: {
+          q: "in:chat unicorns",
+          results: [],
+          total: 0,
+          described: "in Chat, “unicorns”",
+          page: 1,
+          pageSize: 25,
+          recovery: [{ label: "Search the whole diary", q: "" }],
+        },
+      }),
+    ),
+  },
+  {
+    source: "errorPage",
+    name: "error",
+    html: frame(
+      views.errorPage({
+        heading: "That page is not here",
+        message: "The link may be old, or the phone may have been removed.",
+        retryHref: `/f/${family.id}`,
+        links: [{ href: "/account", label: "Your account" }],
+      }),
+    ),
+  },
+  { source: "notFoundPage", name: "not-found", html: frame(views.notFoundPage({ signedIn: true })) },
+  {
+    source: "serverErrorPage",
+    name: "server-error",
+    html: frame(views.serverErrorPage({ requestId: "req-1", retryHref: `/f/${family.id}`, signedIn: true })),
+  },
+
+  // Fragments are rendered too: they are inserted into pages the audit renders above, and
+  // a fragment can carry a form, a control or a drawing that the surrounding page never
+  // owns. They are not pages, so the one-main/one-h1 rule does not apply to them.
+  {
+    source: null,
+    name: "fragment: pairing panel with a code",
+    fullPage: false,
+    html: views.pairingPanel({ csrf, familyId: family.id, code: "ABCDEFGH", expiresAt: NOW }),
+  },
+  {
+    source: null,
+    name: "fragment: pairing panel without a code",
+    fullPage: false,
+    html: views.pairingPanel({ csrf, familyId: family.id }),
+  },
+  {
+    source: null,
+    name: "fragment: home set",
+    fullPage: false,
+    html: views.homePanel({ csrf, familyId: family.id, home, newestFix: null, notice: "" }),
+  },
+  {
+    source: null,
+    name: "fragment: home to be set from the last fix",
+    fullPage: false,
+    html: views.homePanel({ csrf, familyId: family.id, home: null, newestFix: { observed_at: EARLIER, accuracy_m: 25 } }),
+  },
+  {
+    source: null,
+    name: "fragment: invite link",
+    fullPage: false,
+    html: views.invitePanel({
+      csrf,
+      familyId: family.id,
+      link: "https://portal.example.test/join/invite-token-value",
+      expiresAt: NOW,
+    }),
+  },
+  { source: null, name: "fragment: sign-out form", fullPage: false, html: views.signOutForm(csrf) },
+  {
+    source: null,
+    name: "fragment: live device summary",
+    fullPage: false,
+    html: views.deviceLiveFragment({
+      device,
+      family,
+      usageRows,
+      usageDate: "2026-12-06",
+      usageIsToday: true,
+      usage: { seconds: 3600, basis: "today" },
+      commands,
+      installedApps,
+      refreshUrl: `/f/${family.id}/devices/${device.id}/live`,
+    }),
+  },
+];
