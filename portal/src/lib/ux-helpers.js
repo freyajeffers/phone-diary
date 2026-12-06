@@ -70,11 +70,12 @@ export function returnToTarget({ returnTo = "", referer = "", fallback = "/", ba
 /**
  * Where answering a child's time request returns to.
  *
- * Only two pages can answer one — Requests, which lists every ask, and the asking phone's
- * own page — and both of them can say what happened. A validated path that is some other
- * page of this portal is still the wrong destination: it would take a confirmation the
- * parent needs to read somewhere it is not shown. When the path is not one of the two,
- * the answer lands on Requests, which is the page that can always explain it.
+ * Three pages can answer one — Requests, which lists every ask, the asking phone's own
+ * page, and the family overview, which leads with the asks too — and all three say what
+ * happened afterwards. A validated path that is some other page of this portal is still
+ * the wrong destination: it would take a confirmation the parent needs to read somewhere
+ * it is not shown. When the path is not one of the three, the answer lands on Requests,
+ * which is the page that can always explain it.
  *
  * @param {{returnTo?: string, referer?: string, familyId?: string, baseUrl?: string}} [input]
  * @returns {string}
@@ -125,7 +126,10 @@ export function flashPath(path, { notice = "", error = "" } = {}) {
 }
 
 /**
- * `true` when `path` is one of the two pages that can answer a time request for `family`.
+ * `true` when `path` is one of the pages that can answer a time request for `family`.
+ *
+ * The overview is named exactly, not by prefix: `/f/<family>/reports` is a real page and
+ * still cannot show an answer, so it must keep falling back to Requests.
  *
  * @param {string} path
  * @param {string} family
@@ -133,6 +137,7 @@ export function flashPath(path, { notice = "", error = "" } = {}) {
 function isAnswerPage(path, family) {
   const address = path.split(/[?#]/, 1)[0];
   if (address === `/f/${family}/requests`) return true;
+  if (address === `/f/${family}`) return true;
 
   const device = address.match(/^\/f\/([^/]+)\/devices\/([^/]+)$/);
   return Boolean(device) && device?.[1] === family;

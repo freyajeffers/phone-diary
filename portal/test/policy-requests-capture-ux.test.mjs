@@ -315,10 +315,11 @@ test("an answered request comes back with the answer it got", () => {
 });
 
 test("a page that cannot show the answer is not where the answer goes", () => {
-  // The overview is a real page of this family, and it shows neither the ask nor the
-  // confirmation; a form that names it is sent to Requests instead.
+  // The overview now lists the ask and confirms the answer, so it is a destination. The
+  // reports page is not: it would take a confirmation the parent needs to read somewhere
+  // it is never shown.
   assert.equal(
-    timeRequestReturnTarget({ returnTo: "/f/f1", familyId: "f1" }),
+    timeRequestReturnTarget({ returnTo: "/f/f1/reports", familyId: "f1" }),
     "/f/f1/requests",
   );
   assert.equal(

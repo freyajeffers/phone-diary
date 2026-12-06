@@ -57,12 +57,17 @@ test("an answer returns to the page it was given on", () => {
   assert.equal(timeRequestReturnTarget({ returnTo: "/f/f1/requests?status=pending", familyId: "f1" }), "/f/f1/requests?status=pending");
 });
 
-test("only the two pages that can answer a request are destinations for one", () => {
-  // The overview lists nothing to answer and shows no confirmation, so a form that names
-  // it — or any other page — is sent to Requests, which can always explain what happened.
-  assert.equal(timeRequestReturnTarget({ returnTo: "/f/f1", familyId: "f1" }), "/f/f1/requests");
+test("only the pages that can answer a request are destinations for one", () => {
+  // The overview leads with the asks and says what happened to one, so an answer given
+  // there comes back there. Any other page of this portal still goes to Requests, which
+  // can always explain what happened.
+  assert.equal(timeRequestReturnTarget({ returnTo: "/f/f1", familyId: "f1" }), "/f/f1");
   assert.equal(timeRequestReturnTarget({ returnTo: "/f/f1/reports", familyId: "f1" }), "/f/f1/requests");
   assert.equal(timeRequestReturnTarget({ returnTo: "/account", familyId: "f1" }), "/f/f1/requests");
+  // Matched exactly, never by prefix: /f/f10 is another family, and a sub-path of
+  // Requests is not one of the pages that can answer.
+  assert.equal(timeRequestReturnTarget({ returnTo: "/f/f10", familyId: "f1" }), "/f/f1/requests");
+  assert.equal(timeRequestReturnTarget({ returnTo: "/f/f1/requests/all", familyId: "f1" }), "/f/f1/requests");
 });
 
 test("another family's page is not a destination, even on this origin", () => {
