@@ -52,6 +52,14 @@ jobs:
         working-directory: portal
         run: node --test test/*.test.mjs
 
+      # The Stage 1A exit gate for the portal's own markup: every page is rendered with
+      # representative fixtures and audited for inline style/handlers, one main and one h1,
+      # a name on every control, a CSRF token on every POST form, and a name on every SVG.
+      # Offline — the renderers are pure functions, so it needs neither the stack nor mail.
+      - name: Accessibility and CSP audit
+        working-directory: portal
+        run: node --test test/a11y-csp-audit.test.mjs
+
       # The path a parent who has never used the product walks: sign in, choose, create
       # or join, get a pairing code. Needs no signing key.
       - name: First run
@@ -97,6 +105,26 @@ jobs:
           ./gradlew --no-daemon --console=plain \
             :app:ktlintCheck :app:detekt :app:lintDebug \
             :app:testDebugUnitTest :app:assembleDebug
+
+      # The Android half of the Stage 1A exit gate. The task above already runs it, so this
+      # is a named, blocking record: it fails when the class did not run at all (a filter or
+      # a source-set change) as well as when an assertion failed. The suite reads the app's
+      # own source — headings, merged statuses, the announced progress range, the 48dp floor,
+      # colour literals — because this repository has no Compose test runtime.
+      - name: Compose semantics contract
+        working-directory: android
+        run: |
+          report=app/build/test-results/testDebugUnitTest/TEST-com.jeffers.phonediary.ui.ComposeSemanticsContractTest.xml
+          if [ ! -s "$report" ]; then
+            echo "::error::ComposeSemanticsContractTest did not run" >&2
+            exit 1
+          fi
+          if grep -q '<failure' "$report"; then
+            echo "::error::ComposeSemanticsContractTest failed" >&2
+            grep -o 'message="[^"]*"' "$report" | head -20 >&2
+            exit 1
+          fi
+          echo "Compose semantics contract: $(grep -c '<testcase' "$report") checks, 0 failed"
 
       - name: Test report
         if: failure()
