@@ -435,9 +435,7 @@ private suspend fun uploadAndApply(
         // Verification happens on the device, after the upload: the policy is only
         // trusted once its signature checks out against the pinned key, and the verdict
         // is acknowledged either way.
-        var policyOutcome =
-            runCatching { PolicyApplier.apply(api, PolicyStore(context), context) }
-                .getOrDefault(null)
+        var policyOutcome = applyPolicy(api, context)
 
         // Consent is recorded only after the verified policy categories, native capability
         // report, and the child's explicit category opt-in all agree. A backend that has not
@@ -471,11 +469,8 @@ private suspend fun uploadAndApply(
         // A policy_refresh means "send it now": fetch again rather than waiting for the
         // next fifteen-minute window.
         if (commandOutcome is CommandApplier.Outcome.Applied && commandOutcome.refreshPolicy) {
-            val refreshed =
-                runCatching { PolicyApplier.apply(api, PolicyStore(context), context) }
-                    .getOrDefault(null)
-            policyOutcome = refreshed
-            SyncWorker.recordResult("policy_refresh -> $refreshed")
+            policyOutcome = applyPolicy(api, context)
+            SyncWorker.recordResult("policy_refresh -> $policyOutcome")
         }
 
         // The last verdict is the one that stands: the refresh above can replace an

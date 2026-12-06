@@ -2,6 +2,7 @@ package com.jeffers.phonediary.data
 
 import com.jeffers.phonediary.notifications.EventStore
 import com.jeffers.phonediary.sync.QueueAdvance
+import com.jeffers.phonediary.sync.SyncCadence
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -14,13 +15,15 @@ import java.io.File
 import java.nio.file.Files
 
 /**
- * What a sync pass does when the server does not take the whole batch.
+ * What a sync pass does when the server does not take the whole batch, and what it does
+ * when a policy changes how often the phone checks in.
  *
  * `SyncWorker` cannot run in a JVM test — it needs a Context, WorkManager and a network — so
- * the decision that used to be inline in it lives in [QueueAdvance] and is asserted here,
- * together with the store it advances. The source-level checks at the bottom pin what the
- * extraction must not change: the fail-closed three-argument `PolicyApplier.apply`, consent
- * reconciliation, UnifiedPush wake handling, and the single-flight gate.
+ * the two decisions that used to be inline in it live in [QueueAdvance] and [SyncCadence]
+ * and are asserted here, together with the store the first one advances. The source-level
+ * checks at the bottom pin what the extraction must not change: the fail-closed
+ * three-argument `PolicyApplier.apply`, consent reconciliation, UnifiedPush wake handling,
+ * and the single-flight gate.
  *
  * The failure the queue half exists for: it advanced only when the server accepted every
  * event in the envelope. `rpc_ingest_events_v1` counts a replay, a blocked app and a
@@ -169,6 +172,111 @@ class CommandNotificationsAndSyncReliabilityTest {
     }
 
     @Test
+    fun `a policy that changes the sync interval re-arms periodic work`() {
+        // The phone was scheduled at the default when it first launched; the policy it just
+        // accepted asks for three hours. Without a re-arm the new interval waits for the
+        // next launch, which on a child's phone can be tomorrow.
+        var storedMinutes = 15L
+        var reschedules = 0
+
+        SyncCadence.applyAndReschedule(
+            readMinutes = { storedMinutes },
+            reschedule = { reschedules++ },
+            apply = {
+                storedMinutes = 180L
+            },
+        )
+
+        assertEquals("the new interval must be scheduled, exactly once", 1, reschedules)
+    }
+
+    @Test
+    fun `an unchanged interval leaves the schedule alone`() {
+        // Up-to-date and rejected applies both store nothing, and re-arming for them would
+        // reset the periodic work's window on every pass.
+        var storedMinutes = 15L
+        var reschedules = 0
+
+        SyncCadence.applyAndReschedule(
+            readMinutes = { storedMinutes },
+            reschedule = { reschedules++ },
+            apply = {
+                storedMinutes = 15L
+            },
+        )
+
+        assertEquals(0, reschedules)
+    }
+
+    @Test
+    fun `a policy stored before its acknowledgement failed still re-arms`() {
+        // PolicyApplier saves the policy and then acknowledges it. A failed acknowledgement
+        // throws, but the phone's cadence has changed by then, and the next pass would sync
+        // on the old interval.
+        var storedMinutes = 15L
+        var reschedules = 0
+        var threw = false
+
+        try {
+            SyncCadence.applyAndReschedule(
+                readMinutes = { storedMinutes },
+                reschedule = { reschedules++ },
+                apply = {
+                    storedMinutes = 60L
+                    throw IllegalStateException("acknowledgement failed")
+                },
+            )
+        } catch (expected: IllegalStateException) {
+            threw = true
+        }
+
+        assertTrue("the apply's own failure must not be swallowed", threw)
+        assertEquals("the cadence had already changed", 1, reschedules)
+    }
+
+    @Test
+    fun `a reschedule that fails does not fail the pass`() {
+        var storedMinutes = 15L
+
+        val outcome =
+            SyncCadence.applyAndReschedule(
+                readMinutes = { storedMinutes },
+                reschedule = { throw IllegalStateException("WorkManager is not initialized") },
+                apply = {
+                    storedMinutes = 30L
+                    "applied"
+                },
+            )
+
+        assertEquals("a policy that applied is still applied", "applied", outcome)
+    }
+
+    @Test
+    fun `both policy paths apply through the rescheduling step`() {
+        val worker = File("src/main/java/com/jeffers/phonediary/sync/SyncWorker.kt").readText()
+        val policyPass = File("src/main/java/com/jeffers/phonediary/sync/PolicyPass.kt").readText()
+
+        assertEquals(
+            "the pass and the policy_refresh command both apply a policy",
+            2,
+            Regex("applyPolicy\\(api, context\\)").findAll(worker).count(),
+        )
+        assertEquals(
+            "one apply call, so neither path can forget to reschedule",
+            1,
+            Regex("PolicyApplier\\.apply\\(").findAll(policyPass).count(),
+        )
+        assertTrue(
+            "the reschedule must be the scheduler's, with the new interval read from the store",
+            policyPass.contains("reschedule = { SyncScheduler.ensurePeriodic(context) }"),
+        )
+        assertTrue(
+            "re-arming must replace the existing request, not keep the old interval",
+            worker.contains("ExistingPeriodicWorkPolicy.UPDATE"),
+        )
+    }
+
+    @Test
     fun `the worker advances the queue from the settlement rule`() {
         val source = File("src/main/java/com/jeffers/phonediary/sync/SyncWorker.kt").readText()
 
@@ -189,10 +297,11 @@ class CommandNotificationsAndSyncReliabilityTest {
     @Test
     fun `the pass still reconciles consent, push and the three-argument policy apply`() {
         val worker = File("src/main/java/com/jeffers/phonediary/sync/SyncWorker.kt").readText()
+        val policyPass = File("src/main/java/com/jeffers/phonediary/sync/PolicyPass.kt").readText()
 
         assertTrue(
             "the fail-closed three-argument PolicyApplier.apply must be preserved",
-            worker.contains("PolicyApplier.apply(api, PolicyStore(context), context)"),
+            policyPass.contains("PolicyApplier.apply(api, PolicyStore(context), context)"),
         )
         assertTrue(
             "ConsentCoordinator.syncRequiredCategories must still run each pass",
