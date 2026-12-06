@@ -321,8 +321,11 @@ all of them, open <a href="/account/sessions">Sessions</a>.</p>
 <p class="meta"><a href="/">Stay signed in</a></p>`;
 }
 
-/** @param {{title: string, body: string, email?: string, familyId?: string, current?: string, scripts?: string}} opts */
-export function layout({ title, body, email = "", familyId = "", current = "", scripts = "" }) {
+/**
+ * @param {{title: string, body: string, email?: string, familyId?: string, current?: string,
+ *   scripts?: string, noindex?: boolean}} opts
+ */
+export function layout({ title, body, email = "", familyId = "", current = "", scripts = "", noindex = false }) {
   const nav = familyId
     ? `<nav aria-label="Family navigation">
          <a href="/f/${familyId}" ${current === "overview" ? 'aria-current="page"' : ""}>Home</a>
@@ -341,7 +344,13 @@ export function layout({ title, body, email = "", familyId = "", current = "", s
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="referrer" content="same-origin">
 <title>${escapeHtml(title)} · Phone Diary</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+${noindex
+    // /demo shows a fictional family so a parent can judge the product before installing
+    // anything. Invented names and numbers in a search result would be the opposite of
+    // that: a real-looking page about a child who does not exist.
+    ? `<meta name="robots" content="noindex">
+`
+    : ""}<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="any">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <link rel="manifest" href="/manifest.webmanifest">
@@ -392,6 +401,28 @@ function deviceNavigation(family, device, current) {
   ];
   return `<nav class="subnav" aria-label="Phone navigation">${links
     .map(([label, href, key]) => `<a href="${href}" ${current === key ? 'aria-current="page"' : ""}>${label}</a>`)
+    .join(" · ")}</nav>`;
+}
+
+/**
+ * The demo's own navigation: the sections this one page actually renders.
+ *
+ * `/demo` was built with the real subnav — Home, Device status, Limits, Stats, Advanced
+ * collection, Diary — pointed at `/f/demo-family/...`, and those are session-guarded
+ * routes: every one of them answered a visitor with a redirect to sign-in. The demo exists
+ * for someone who has not installed anything yet, so a page whose controls all lead to a
+ * login is the wrong first impression. These anchors point at what is on the page, in the
+ * order it is on the page, and there is nothing here that does not resolve.
+ */
+function demoNavigation() {
+  const links = [
+    ["This phone", "#device-live-summary"],
+    ["Limits", "#limits"],
+    ["Last 7 days", "#stats"],
+    ["Recent commands", "#device-live-commands"],
+  ];
+  return `<nav class="subnav" aria-label="Demo sections">${links
+    .map(([label, href]) => `<a href="${href}">${label}</a>`)
     .join(" · ")}</nav>`;
 }
 
@@ -1365,16 +1396,24 @@ at the reset.</p>
  * @param {any} device
  * @param {any} family
  */
-function guardStanding(device, family) {
+function guardStanding(device, family, demo = false) {
   const revoked = String(device.enrollment_state ?? "") === "revoked";
   if (revoked) {
     return `<span class="pill bad">removed</span> This phone was removed from the family. Its synced history remains readable, but it no longer receives commands.`;
   }
   const managed = String(device.info?.device_owner ?? "") === "true";
   const href = `/f/${family.id}/devices/${device.id}/owner`;
+  // On `/demo` there is no owner page to open: the family is invented, so the link would
+  // be one more control that lands on sign-in. The sentence is the part a parent is
+  // reading for, and it stays exactly as it is.
+  const details = demo
+    ? ""
+    : managed
+      ? ` <a href="${href}">Details</a>`
+      : ` <a href="${href}">Make limits enforceable</a>`;
   return managed
-    ? `<span class="pill active">managed phone</span> Limits that are switched off are switched back on by the app, and the child sees that it happened. <a href="${href}">Details</a>`
-    : `<span class="pill warn">not managed</span> Anyone can switch time limits off in Settings, and the app can only report it. <a href="${href}">Make limits enforceable</a>`;
+    ? `<span class="pill active">managed phone</span> Limits that are switched off are switched back on by the app, and the child sees that it happened.${details}`
+    : `<span class="pill warn">not managed</span> Anyone can switch time limits off in Settings, and the app can only report it.${details}`;
 }
 
 // Reason codes the device can report. The parent should never see a bare
@@ -2233,7 +2272,7 @@ export function unenrollCommandStatus(command, now = Date.now()) {
  * @param {any} device
  * @param {any} family
  */
-function deviceSummaryFacts(device, family) {
+function deviceSummaryFacts(device, family, demo = false) {
   const zone = deviceTimezone(device);
   const zoneReported = typeof device.timezone === "string" && device.timezone.trim() !== "";
   const lastSeen = device.last_seen_at
@@ -2256,7 +2295,7 @@ function deviceSummaryFacts(device, family) {
   </div>
   <div>
     <dt>Will a limit hold?</dt>
-    <dd>${guardStanding(device, family)}</dd>
+    <dd>${guardStanding(device, family, demo)}</dd>
   </div>
 </dl>`;
 }
@@ -2271,14 +2310,14 @@ function deviceSummaryFacts(device, family) {
  * are now one function and the caller supplies only what it owns (the usage table, or
  * the empty/unavailable sentences for it).
  *
- * @param {{device: any, family: any, refreshUrl?: string, body?: string}} opts
+ * @param {{device: any, family: any, refreshUrl?: string, body?: string, demo?: boolean}} opts
  */
-function deviceSummarySection({ device, family, refreshUrl = "", body = "" }) {
+function deviceSummarySection({ device, family, refreshUrl = "", body = "", demo = false }) {
   const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const refresh = refreshUrl ? ` data-refresh-url="${escapeHtml(refreshUrl)}"` : "";
   return `<section id="device-live-summary" data-refresh-target="device-live-summary" aria-label="This phone at a glance"${refresh}>
 <p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span></p>
-${deviceSummaryFacts(device, family)}
+${deviceSummaryFacts(device, family, demo)}
 ${body}
 </section>`;
 }
@@ -2398,6 +2437,7 @@ export function devicePage({
   notice = "",
   error = "",
   readOnly = false,
+  demo = false,
   liveRefreshUrl = "",
 }) {
   // A revoked row remains readable for diary continuity, but it must render as a
@@ -2503,8 +2543,13 @@ export function devicePage({
   // callers, so the two cannot drift apart again.
   return `
 <h1>${escapeHtml(device.nickname)}</h1>${namedByPill(device)}
-${deviceNavigation(family, device, "status")}
-<p id="device-refresh-status" data-refresh-status class="meta" role="status" aria-live="polite">Live data refresh is active while this page is visible.</p>
+${demo ? demoNavigation() : deviceNavigation(family, device, "status")}
+${liveRefreshUrl
+      // The sentence is about a refresh that this renderer starts; the demo is a static
+      // page with no `/live` endpoint behind it, so on `/demo` it was a claim about
+      // something that does not exist.
+      ? `<p id="device-refresh-status" data-refresh-status class="meta" role="status" aria-live="polite">Live data refresh is active while this page is visible.</p>`
+      : ""}
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
@@ -2515,6 +2560,7 @@ ${collectionSection(collectionGaps, collectionGapsUnavailable, capabilities)}
 ${deviceSummarySection({
     device,
     family,
+    demo,
     refreshUrl: liveRefreshUrl,
     body: `<h2>${usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today"}</h2>
 ${usage?.basis === "since_pairing"
@@ -2534,12 +2580,18 @@ ${readOnly ? "" : `<section class="panel" aria-labelledby="manual-sync-heading">
   <p class="meta">This is a request, not proof that the phone received or applied it. Periodic and foreground sync remain active.</p>
 </section>`}
 
-<h2>Limits</h2>
+<h2 id="limits">Limits</h2>
 <p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
-<p><a href="/f/${family.id}/devices/${device.id}/policy">Change the limits</a> ·
+${demo
+      // Every one of these is a real route in a real family, and every one of them is
+      // behind the session guard: on `/demo` they were four links to a sign-in page, which
+      // reads as "the demo is broken" rather than "the demo is a demo".
+      ? `<p class="meta">In a real family this is where you would change the limits, read the
+diary, or make this phone managed. The last seven days are below.</p>`
+      : `<p><a href="/f/${family.id}/devices/${device.id}/policy">Change the limits</a> ·
 <a href="/f/${family.id}/devices/${device.id}/diary">Diary</a> ·
 <a href="/f/${family.id}/devices/${device.id}/owner">${managementLinkLabel}</a> ·
-<a href="/f/${family.id}/devices/${device.id}/stats">Last 7 days</a></p>
+<a href="/f/${family.id}/devices/${device.id}/stats">Last 7 days</a></p>`}
 
 <h2>Pause and bonus time</h2>
 ${viewReadOnly
@@ -3349,6 +3401,11 @@ export const DEMO = {
     id: "demo-device",
     nickname: "Sam's phone",
     model: "Pixel 7a",
+    // The state the demo policy is in, and when the phone last spoke. Without the first the
+    // pill read "unknown" — a problem the demo does not have — and without the second the
+    // summary said the phone had never checked in while showing a week of its usage.
+    policy_state: "active",
+    last_seen_at: new Date(Date.now() - 6 * 60 * 1000).toISOString(),
     timezone: "America/Los_Angeles",
     info: {
       manufacturer: "Google", model: "Pixel 7a", release: "14", sdk_int: "34",
@@ -3392,7 +3449,8 @@ function bar(value, max) {
   return `<div class="meter w${step}"></div>`;
 }
 
-export function statsPage({ device, stats, family, email, days = 7 }) {
+/** @param {{device: any, stats: any, family: any, email?: string, days?: number, demo?: boolean}} opts */
+export function statsPage({ device, stats, family, email, days = 7, demo = false }) {
   const daily = Array.isArray(stats?.daily) ? stats.daily : [];
   const mix = stats?.mix ?? {};
   const top = Array.isArray(stats?.top_apps) ? stats.top_apps : [];
@@ -3424,8 +3482,8 @@ export function statsPage({ device, stats, family, email, days = 7 }) {
     : "never";
 
   return `
-<h1>${escapeHtml(device.nickname)} · last ${days} days</h1>
-${deviceNavigation(family, device, "stats")}
+<h1 id="stats">${escapeHtml(device.nickname)} · last ${days} days</h1>
+${demo ? demoNavigation() : deviceNavigation(family, device, "stats")}
 <p class="lede">Counts only. Nothing here is a new capture — it is the diary, added up.</p>
 
 <h2>Capture health</h2>
@@ -3454,10 +3512,14 @@ ${top.length ? `<table><thead><tr><th>App</th><th>Foreground</th><th>Package</th
 <h2>Take a copy</h2>
 <p class="meta">Every export includes a manifest: how many rows, which window, and a SHA-256 of the file,
 so you can prove what you received is what was recorded.</p>
-<p class="row">
+${demo
+      // A download of invented data would be a file a parent could mistake for a record of
+      // a real child, and both links were a redirect to sign-in anyway.
+      ? `<p class="meta">In a real family this is where you would download that copy as JSON or CSV.</p>`
+      : `<p class="row">
   <a href="/f/${family.id}/devices/${device.id}/export?format=json">Export JSON</a>
   <a href="/f/${family.id}/devices/${device.id}/export?format=csv">Export CSV</a>
-</p>`;
+</p>`}`;
 }
 
 const activityLabels = {

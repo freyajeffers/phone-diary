@@ -762,6 +762,43 @@ DEMO_BODY=$(curl -s "$BASE/demo")
 grep -q "invented data" <<<"$DEMO_BODY" && pass "the demo renders without a session" || bad "demo did not render"
 grep -q 'method="post"' <<<"$DEMO_BODY" && bad "the demo contains a writing form" || pass "the demo has no forms that write"
 grep -q "Take a copy" <<<"$DEMO_BODY" && pass "the demo shows what a parent would get" || bad "demo stats missing"
+grep -q '<meta name="robots" content="noindex">' <<<"$DEMO_BODY" \
+  && pass "the invented page stays out of search results" || bad "the demo is indexable"
+grep -qi "illustrative" <<<"$DEMO_BODY" && pass "the banner says the data is illustrative" || bad "the demo does not label its data"
+
+# Every control on the demo has to go somewhere. The page is composed from the real device
+# and stats pages, so it inherited their subnav — Home, Device status, Limits, Stats,
+# Advanced collection, Diary — pointed at /f/demo-family/..., and every one of those is
+# behind the session guard: a visitor who has installed nothing clicked "Diary" and was
+# asked to sign in. This walks the links the page actually serves rather than a list of the
+# ones anyone remembered to change.
+grep -q 'href="/f/' <<<"$DEMO_BODY" && bad "the demo still links into the guarded family routes" || pass "no demo link leaves the invented family"
+DEMO_ACTIONS=$(grep -o 'action="[^"]*"' <<<"$DEMO_BODY" || true)
+[ -z "$DEMO_ACTIONS" ] && pass "the demo carries no form action" || bad "the demo carries a form action: $DEMO_ACTIONS"
+
+DEMO_LINKS=$(grep -o 'href="[^"]*"' <<<"$DEMO_BODY" | sed 's/^href="//;s/"$//' | sort -u)
+DEMO_LINK_FAIL=0
+DEMO_LINK_COUNT=0
+while IFS= read -r link; do
+  [ -n "$link" ] || continue
+  DEMO_LINK_COUNT=$((DEMO_LINK_COUNT + 1))
+  case "$link" in
+    "#"*)
+      # An anchor is a link too, and a fragment with no id is a link to nowhere.
+      grep -q "id=\"${link#\#}\"" <<<"$DEMO_BODY" \
+        || { bad "demo anchor $link has no target on the page"; DEMO_LINK_FAIL=1; }
+      ;;
+    http* | mailto:*)
+      ;;
+    *)
+      # -L and a Referer: the theme links redirect back to the page that asked, so
+      # following them lands on the demo itself rather than on a bare "/".
+      code=$(curl -s -o /dev/null -w '%{http_code}' -L -H "Referer: $BASE/demo" "$BASE$link")
+      [ "$code" = "200" ] || { bad "demo link $link answered $code"; DEMO_LINK_FAIL=1; }
+      ;;
+  esac
+done <<<"$DEMO_LINKS"
+[ "$DEMO_LINK_FAIL" = "0" ] && pass "all $DEMO_LINK_COUNT demo links resolve (200, or an anchor that exists)"
 
 THEME_LOC=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/theme?set=oled&back=/demo")
 [ "${THEME_LOC%% *}" = "303" ] && pass "theme switching redirects back" || bad "theme switch returned ${THEME_LOC%% *}"

@@ -509,8 +509,16 @@ app.get("/demo", (c) => {
     c,
     layout({
       title: "Demo",
-      body: `<div class="notice">This is a demo with invented data. Nothing here is recorded,
-nothing here is written anywhere, and no account is involved.</div>
+      // Invented names and numbers in a search result would look like a page about a real
+      // child. This one is for a parent deciding whether to install anything at all.
+      noindex: true,
+      body: `<div class="notice" role="note">
+  <p><strong>A demo with invented data.</strong></p>
+  <p>Everything on this page is illustrative — the household, the phone, the apps and every
+  number. Nothing here is recorded, nothing here is written anywhere, and no account is
+  involved. In your own family these controls would work:
+  <a href="/sign-in">sign in and set one up</a>.</p>
+</div>
 ${devicePage({
         device: DEMO.device,
         policy: { current_revision: 3, state: "active" },
@@ -530,7 +538,7 @@ ${devicePage({
 ${statsPage({ device: DEMO.device, stats: {
         daily: DEMO.days, mix: DEMO.mix, top_apps: DEMO.top_apps, health: DEMO.health,
         timezone: DEMO.device.timezone,
-      }, family: DEMO.family, email: "", days: 5 })}`,
+      }, family: DEMO.family, email: "", days: 5, demo: true })}`,
     }),
   );
 });
