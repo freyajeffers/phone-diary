@@ -77,6 +77,10 @@ test("the export links are real buttons at the 44px floor, inside the components
 
   const components = CSS.slice(CSS.indexOf("@layer components {"), CSS.indexOf("\n@layer utilities"));
   assert.match(components, /\.export-actions \.button \{[^}]*min-height: 44px/);
+  // "secondary" has to mean secondary: the class was on every pager and recovery link
+  // with no rule behind it, so they were painted as the page's primary action.
+  assert.match(components, /\.button\.secondary \{[^}]*background: transparent/);
+  assert.match(components, /\.button\.secondary \{[^}]*border: 1px solid var\(--line\)/);
 });
 
 test("the page says what the file leaves out, in words a parent reads first", () => {

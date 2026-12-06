@@ -774,6 +774,12 @@ export const CSS = `
   }
   .button { display: inline-block; padding: .6rem .9rem; border-radius: var(--radius-sm);
             background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; }
+  /* The secondary link-button: the same shape without the accent fill. A form button has
+     had a .secondary style since the first stylesheet, but a *link* that was secondary had
+     no rule at all — every pager, retry and recovery link was painted as the page's one
+     primary action, which is the opposite of what the class asks for. */
+  .button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  .button.secondary:hover { border-color: var(--accent); }
   /* A download is an action, not a decoration: the export buttons keep the 44px floor
      every other control on the page holds itself to, and sit beside each other until the
      column is too narrow, at which point they stack rather than shrink. */
@@ -984,7 +990,7 @@ export const CSS = `
        kept and drawn in the system ink like every other border on the page. */
     .timeline blockquote { background: Canvas; border-left-color: CanvasText; color: CanvasText; }
     button, .button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
-    button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
+    button.secondary, .button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
     /* The two controls whose state is drawn with a background rather than a word: with
        colour taken away an unchecked and a checked chip are the same rectangle, so the
        chosen one is re-drawn in the system's own highlight pair. */
