@@ -78,4 +78,33 @@ object BlockReleasePolicy {
         usedSeconds: Int,
         budgetSeconds: Int,
     ): Boolean = paused || usedSeconds >= budgetSeconds
+
+    /**
+     * The block screen's answer, from one policy rule and today's bonuses.
+     *
+     * A rule's `daily_budget_seconds` is already seconds — `PolicyApplier.rules()` reads it
+     * with that name and the guard spends it in that unit. The screen once read it as
+     * minutes and multiplied by sixty, so the smallest useful limit, one minute, behaved
+     * like a full hour: the screen dismissed itself while the guard, reading the same
+     * number correctly, still had the app suspended. A limit is only believable if every
+     * surface quoting it agrees on its unit, so the conversion lives here and the rule
+     * value passes through untouched.
+     */
+    fun shouldRemainBlockedForLimit(
+        paused: Boolean,
+        usedSeconds: Int,
+        limitSeconds: Int,
+        bonusMinutes: Int,
+        floorSeconds: Int,
+    ): Boolean =
+        shouldRemainBlocked(
+            paused = paused,
+            usedSeconds = usedSeconds,
+            budgetSeconds =
+                Allowance.effectiveBudgetSeconds(
+                    limitSeconds = limitSeconds,
+                    bonusMinutes = bonusMinutes,
+                    floorSeconds = floorSeconds,
+                ),
+        )
 }
