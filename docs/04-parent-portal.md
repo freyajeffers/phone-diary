@@ -339,6 +339,22 @@ read out), and the value travels in a one-time `HttpOnly` cookie (`pd_pair_code`
 rebuilt from `publicBaseUrl()` at read time rather than stored as a URL, so a portal that
 moves cannot hand out a link to where it used to be.
 
+The code itself is shown twice, because there are two ways to get eight characters into a
+phone: as letters grouped for typing (`ABCD-EFGH`, monospace, spaced), and as a QR of
+`phonediary://pair?code=ABCDEFGH` the child's camera can open. `portal/src/lib/qr-svg.js`
+draws the square — ISO/IEC 18004 versions 1-4 at error-correction level M, no dependency,
+because the alternative is an image service that receives the one secret
+on the page and a `img-src https:` exception in a CSP that otherwise has none. The 4-module
+quiet zone is a white `<rect>` inside the SVG rather than margin in the stylesheet: it is
+part of the code, and the dark and OLED themes would otherwise paint it black. The whole
+symbol is one `<path>`, so adjacent modules cannot be separated by a hairline of blended
+pixels at some zoom levels, and the SVG carries `role="img"` with a sentence while the
+visible letters are `aria-hidden` in favour of an `sr-only` "Pairing code: A B C D E F G
+H" — a screen reader reading `ABCD-EFGH` as a word hands over a code that cannot be typed.
+A code that is not eight characters of the alphabet renders no square at all: a QR that
+scans into "that code is not valid" is worse than none, because the parent cannot tell
+which half of the screen lied.
+
 #### A control says what it is, and a refusal says so
 
 Four rules the parent-facing controls follow, because each was a defect first:
