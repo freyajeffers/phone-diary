@@ -8,9 +8,15 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,12 +26,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.admin.DeviceOwnerPackageController
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
@@ -50,45 +61,48 @@ private const val RECHECK_INTERVAL_MS = 20_000L
  * The block screen.
  *
  * Deliberately not punitive and not mysterious: it names the app, says how much
- * time was allowed, and offers exactly one action. A child who understands why
- * an app closed is being told the truth; a child who sees a silent crash is
- * being lied to, and will learn to work around it.
+ * time was allowed, and offers a way to ask a parent — plus a way to leave. A child
+ * who understands why an app closed is being told the truth; a child who sees a
+ * silent crash is being lied to, and will learn to work around it.
  *
  * The limits shown come from the verified policy on this device, so what the
  * screen claims is what the device actually enforced.
  *
  * What it says is a [BlockUiState]: the activity owns the facts, the state owns the
- * sentences. That split is why the composable takes three arguments instead of nine,
+ * sentences. That split is why the composable takes two arguments instead of nine,
  * and why the words can be tested without a device.
  */
 class BlockActivity : ComponentActivity() {
-    // Activity-scoped so the request coroutine can update it from outside the
-    // composable that renders it.
-    private var askState by mutableStateOf<String?>(null)
-
-    // The block is state, not locals, because this activity is reused: a second block
-    // arrives through onNewIntent. Holding these in onCreate used to leave the screen
-    // quoting the first block's figures forever — the guard logged "used=2641s" while the
-    // child read "you have used 1 minute", which is the one kind of inaccuracy this screen
-    // cannot afford.
-    private var request by mutableStateOf(BlockRequest())
+    // One value, not five fields: the guard's facts for this block, the chip the child
+    // chose and the ask's own progress all describe the same block, so a new block
+    // replaces them together. See BlockSession.nextBlock — the earlier split left the
+    // reused activity quoting the first block's figures and its "already asked" line.
+    private var session by mutableStateOf(BlockSession())
 
     private var lastCheckAt = 0L
 
+    /**
+     * The block an intent describes, and nothing else.
+     *
+     * Every extra defaults to "nothing was carried" rather than to the previous block's
+     * value. The guard always writes all of them, so a missing one means a caller this
+     * screen does not know — and inheriting the last app's usage would put a true-looking
+     * number about a different app in front of the child.
+     */
     private fun readBlock(intent: Intent): BlockRequest =
         BlockRequest(
-            packageName = intent.getStringExtra(EXTRA_PACKAGE) ?: request.packageName,
-            budgetSeconds = intent.getIntExtra(EXTRA_BUDGET_SECONDS, request.budgetSeconds),
-            usedSeconds = intent.getIntExtra(EXTRA_USED_SECONDS, request.usedSeconds),
-            paused = intent.getBooleanExtra(EXTRA_PAUSED, request.paused),
-            grantedSeconds = intent.getIntExtra(EXTRA_GRANTED_SECONDS, request.grantedSeconds),
-            pausedUntilMillis = intent.getLongExtra(EXTRA_PAUSED_UNTIL, request.pausedUntilMillis),
+            packageName = intent.getStringExtra(EXTRA_PACKAGE).orEmpty(),
+            budgetSeconds = intent.getIntExtra(EXTRA_BUDGET_SECONDS, 0),
+            usedSeconds = intent.getIntExtra(EXTRA_USED_SECONDS, 0),
+            paused = intent.getBooleanExtra(EXTRA_PAUSED, false),
+            grantedSeconds = intent.getIntExtra(EXTRA_GRANTED_SECONDS, 0),
+            pausedUntilMillis = intent.getLongExtra(EXTRA_PAUSED_UNTIL, 0L),
         )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        request = readBlock(intent)
+        session = session.nextBlock(readBlock(intent))
 
         // Re-check while she waits, not only when she comes back to the screen.
         lifecycleScope.launch {
@@ -108,7 +122,12 @@ class BlockActivity : ComponentActivity() {
             // Read at the tap, not at onCreate: this activity is reused for a second
             // block, and the request has to name the app on screen now — not the one
             // that happened to open the screen first.
-            val packageName = request.packageName
+            val askedFor = session.request.packageName
+            if (askedFor.isBlank()) return
+            // The chip the child tapped is the note the parent reads. Resolved at the tap
+            // so the words are the ones on screen, in the phone's own language.
+            val note = session.reason?.let { BlockRequestReasons.noteFor(getString(it)) }
+            session = session.asking(getString(R.string.block_ask_asking))
             lifecycleScope.launch {
                 val result =
                     withContext(Dispatchers.IO) {
@@ -117,21 +136,27 @@ class BlockActivity : ComponentActivity() {
                             val enrollment = store.load() ?: error("not paired")
                             val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
                             api.restoreSession(enrollment.toSession())
-                            api.requestTime(packageName, REQUEST_MINUTES, note = null)
+                            api.requestTime(askedFor, REQUEST_MINUTES, note)
                         }
                     }
-                askState =
+                // A second block may have arrived while this one was in flight. Its screen
+                // owns the answer; the block the child has left must not write on it.
+                if (session.request.packageName != askedFor) return@launch
+                session =
                     result.fold(
-                        onSuccess = { "Asked. A parent will see it on the family page." },
-                        onFailure = { error ->
-                            val message = error.message ?: "Could not send the request."
-                            if (message.contains("CONFLICT_STATE") || message.contains("already")) {
-                                "Already asked. A parent will see it."
-                            } else {
-                                "Could not ask: $message"
-                            }
-                        },
+                        onSuccess = { session.asked(getString(R.string.block_ask_sent)) },
+                        onFailure = { error -> session.failed(error) },
                     )
+            }
+        }
+
+        fun onScreenEvent(event: BlockUiEvent) {
+            when (event) {
+                is BlockUiEvent.ChooseReason -> session = session.withReason(event.reason)
+                // The status decides, not the tap: while a request is in flight or waiting
+                // the family would refuse a second one, and the button is drawn disabled.
+                BlockUiEvent.Ask -> if (session.status.canAsk) askForMore()
+                BlockUiEvent.Close -> goHome()
             }
         }
 
@@ -141,21 +166,11 @@ class BlockActivity : ComponentActivity() {
                     BlockScreen(
                         state =
                             blockUiState(
-                                request = request,
-                                appLabel = labelFor(request.packageName),
-                                // Asking for more time is the wrong question during a
-                                // pause: a parent has already decided, so the screen
-                                // offers no button that cannot help.
-                                canAsk = enrolled && !request.paused,
-                                askState = askState,
+                                session = session,
+                                appLabel = labelFor(packageManager, session.request.packageName),
+                                enrolled = enrolled,
                             ),
-                        onAsk = {
-                            if (askState == null) {
-                                askState = "Asking…"
-                                askForMore()
-                            }
-                        },
-                        onClose = ::goHome,
+                        onEvent = ::onScreenEvent,
                     )
                 }
             }
@@ -164,15 +179,16 @@ class BlockActivity : ComponentActivity() {
 
     /**
      * The activity is singleInstance with CLEAR_TOP, so a second block reuses
-     * this instance instead of creating one. Without resetting the ask state the
-     * button would stay disabled forever after the first ask, and the child
-     * could never ask again even if the parent had said no.
+     * this instance instead of creating one. Without resetting, the chip and the
+     * sentence under the button would follow the child to the next app, and the
+     * ask button would stay disabled after a first ask.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        request = readBlock(intent)
-        askState = null
+        // One assignment, so no part of the previous block can survive the reset: the
+        // counters, the chip and the answer all belong to the block that is gone.
+        session = session.nextBlock(readBlock(intent))
     }
 
     override fun onResume() {
@@ -209,7 +225,7 @@ class BlockActivity : ComponentActivity() {
      * local check is free, so the screen can look as often as it likes.
      */
     private suspend fun checkAndMaybeFinish() {
-        val pkg = request.packageName
+        val pkg = session.request.packageName
         if (pkg.isBlank()) return
         val now = System.currentTimeMillis()
         if (now - lastCheckAt >= CHECK_INTERVAL_MS) {
@@ -238,23 +254,6 @@ class BlockActivity : ComponentActivity() {
         BlockState.showing = false
     }
 
-    private fun labelFor(packageName: String): String =
-        runCatching {
-            // ApplicationInfoFlags is API 33 and this app ships to 31: the old int-based
-            // call is deprecated but is the only one an Android 12 device understands.
-            val info =
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                    packageManager.getApplicationInfo(
-                        packageName,
-                        PackageManager.ApplicationInfoFlags.of(0),
-                    )
-                } else {
-                    @Suppress("DEPRECATION")
-                    packageManager.getApplicationInfo(packageName, 0)
-                }
-            packageManager.getApplicationLabel(info).toString()
-        }.getOrDefault(packageName)
-
     private fun goHome() {
         val home =
             Intent(Intent.ACTION_MAIN)
@@ -276,18 +275,28 @@ class BlockActivity : ComponentActivity() {
     }
 }
 
+/**
+ * The screen itself: one value in, one event out.
+ *
+ * Two parameters, because everything it draws was already decided by [BlockUiState] — the
+ * v7 plan's ceiling is four, and a screen that takes nine arguments is a screen whose call
+ * site can silently pass the wrong one.
+ *
+ * The column scrolls. Five chips wrap to three rows at 200% font scale, and a Close button
+ * pushed off the bottom of a blocking screen is a child trapped in an app that will not
+ * close.
+ */
 @Composable
 private fun BlockScreen(
     state: BlockUiState,
-    onAsk: () -> Unit,
-    onClose: () -> Unit,
+    onEvent: (BlockUiEvent) -> Unit,
 ) {
     Column(
         modifier =
             Modifier
                 .fillMaxSize()
-                .padding(32.dp),
-        verticalArrangement = Arrangement.Center,
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp, vertical = 32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -311,28 +320,102 @@ private fun BlockScreen(
         )
 
         if (state.canAsk) {
-            Button(
-                onClick = onAsk,
-                enabled = state.askState == null,
-                modifier = Modifier.padding(top = 32.dp),
+            Text(
+                text = stringResource(R.string.block_reason_label),
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(top = 24.dp),
+            )
+
+            // FlowRow, not a Row: at 200% font scale the five labels cannot share one line
+            // on any phone, and a clipped chip is a reason the child cannot give.
+            FlowRow(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text("Ask for $REQUEST_MINUTES more minutes")
+                for (reason in state.reasons) {
+                    val selected = state.selectedReason == reason
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onEvent(BlockUiEvent.ChooseReason(if (selected) null else reason)) },
+                        label = { Text(stringResource(reason)) },
+                        // Once the request is in flight or already waiting, the reason is in
+                        // the family's hands; letting a chip move would promise a change
+                        // nothing will deliver.
+                        enabled = state.askEnabled,
+                        // A chip's Material height is 32dp; a child's thumb needs the
+                        // 48dp floor the plan asks for, applied to the control itself.
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    )
+                }
             }
-            if (state.askState != null) {
+
+            Button(
+                onClick = { onEvent(BlockUiEvent.Ask) },
+                enabled = state.askEnabled,
+                modifier =
+                    Modifier
+                        .padding(top = 16.dp)
+                        .heightIn(min = 48.dp),
+            ) {
+                Text(stringResource(R.string.block_ask_button, REQUEST_MINUTES))
+            }
+
+            // The status's own sentence: "Asking…", "Asked…", or the classified failure
+            // that says the limit still applies and names the one action that helps. It is
+            // a polite live region because the child pressed a button and is waiting for an
+            // answer: a sentence that appears silently might as well not appear.
+            state.askSentence?.let { sentence ->
                 Text(
-                    text = state.askState,
+                    text = sentence,
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(top = 12.dp),
+                    modifier =
+                        Modifier
+                            .padding(top = 12.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
                 )
             }
         }
 
         Button(
-            onClick = onClose,
-            modifier = Modifier.padding(top = if (state.canAsk) 16.dp else 32.dp),
+            onClick = { onEvent(BlockUiEvent.Close) },
+            modifier =
+                Modifier
+                    .padding(top = if (state.canAsk) 16.dp else 32.dp)
+                    .heightIn(min = 48.dp),
         ) {
             Text("Close")
         }
     }
 }
+
+/**
+ * The app's own name, as the launcher shows it. A package id is not a word a child uses.
+ *
+ * File-level rather than a method because the activity sits at its detekt function ceiling,
+ * and this needs nothing from it beyond the package manager it is handed.
+ */
+private fun labelFor(
+    packageManager: PackageManager,
+    packageName: String,
+): String =
+    runCatching {
+        // ApplicationInfoFlags is API 33 and this app ships to 31: the old int-based
+        // call is deprecated but is the only one an Android 12 device understands.
+        val info =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getApplicationInfo(
+                    packageName,
+                    PackageManager.ApplicationInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getApplicationInfo(packageName, 0)
+            }
+        packageManager.getApplicationLabel(info).toString()
+    }.getOrDefault(packageName)

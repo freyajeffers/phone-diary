@@ -159,7 +159,11 @@ Rules:
   `pd_limit_heads_up` channel, spent against the same usage day the ledger counts into so a clock
   change cannot buy a second warning, and retired when a pause or a removed limit takes the
   countdown away. The block screen names a pause's end in the phone's own timezone rather than
-  saying "for now".
+  saying "for now", and its ask-for-more-time flow offers five reason chips whose tapped label
+  travels as the `time_requests.note` the family page prints — a tap, not a keyboard. A re-block
+  replaces the whole per-block state (`BlockSession`), so a second app never shows the first
+  app's chip or answer, and a failed ask says why through `ErrorText.forTimeRequest` and lets the
+  child try again.
 - Every pass — foreground, periodic, push wake, or the phone's own **Check in now** — runs
   inside one process-wide gate, so two envelopes can never interleave.
 - A policy the phone refuses is recorded as a sync problem, not a failed sync: the pass

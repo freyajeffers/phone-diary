@@ -25,7 +25,7 @@ data class BlockRequest(
  * The words are built here rather than inside the composable for the same reason the
  * parent-update notices are: this screen is the one the child quotes back to the parent
  * ("it said the limit was 1 minutes"), so the sentence has to be readable and testable
- * without an Android runtime. Bundling it also keeps the composable at three parameters,
+ * without an Android runtime. Bundling it also keeps the composable at two parameters,
  * which is what the v7 plan asks for — a screen that takes nine arguments is a screen
  * whose call site can silently pass the wrong one.
  */
@@ -33,24 +33,55 @@ data class BlockUiState(
     val title: String,
     val summary: String,
     val footnote: String,
+    /** Whether this phone may ask at all: paired, not paused, and looking at a real app. */
     val canAsk: Boolean,
-    val askState: String?,
+    /** Whether the ask button may be pressed now: the status's own verdict, not the screen's. */
+    val askEnabled: Boolean,
+    /** The line under the ask button, already written by [AskStatus]. */
+    val askSentence: String?,
+    /** The reason chips, as string resources, in the order they are offered. */
+    val reasons: List<Int>,
+    /** The chip the child has chosen, as a string resource; null when they have not. */
+    val selectedReason: Int?,
 )
 
 /**
- * Builds the screen's value from what the guard knows.
+ * What the child can do on the block screen.
  *
- * @param pausedUntilMillis the parent's pause deadline, in epoch milliseconds; it is only
- *   read when [BlockRequest.paused] is true, and 0 means "no deadline was carried".
+ * One union instead of four callbacks keeps `BlockScreen` at two parameters and makes the
+ * set of things this screen can do readable in one place — a later card adding a cause or
+ * a control has to name it here rather than grow another lambda.
+ */
+sealed interface BlockUiEvent {
+    /** A chip was tapped. A null reason means the child tapped the selected one again. */
+    data class ChooseReason(
+        val reason: Int?,
+    ) : BlockUiEvent
+
+    /** The ask button, when it is enabled. */
+    data object Ask : BlockUiEvent
+
+    /** Leave the screen. */
+    data object Close : BlockUiEvent
+}
+
+/**
+ * Builds the screen's value from the session the activity holds.
+ *
+ * @param enrolled whether this phone is paired. An unpaired phone has no family to ask;
+ *   offering the button anyway would produce an error every time it was pressed.
+ *
+ * The pause deadline comes from [BlockRequest.pausedUntilMillis]; it is only read when
+ * [BlockRequest.paused] is true, and 0 means "no deadline was carried".
  */
 fun blockUiState(
-    request: BlockRequest,
+    session: BlockSession,
     appLabel: String,
-    canAsk: Boolean,
-    askState: String?,
+    enrolled: Boolean,
     zone: ZoneId = ZoneId.systemDefault(),
     locale: Locale = Locale.getDefault(),
 ): BlockUiState {
+    val request = session.request
     val budgetMinutes = request.budgetSeconds / 60
     val usedMinutes = wholeMinutes(request.usedSeconds)
     val pauseEndsAt =
@@ -59,6 +90,9 @@ fun blockUiState(
         } else {
             null
         }
+    // A blank package is not a block: asking would name no app to the family, and the
+    // server would refuse it as a validation failure the child could not act on.
+    val canAsk = enrolled && !request.paused && request.packageName.isNotBlank()
     return BlockUiState(
         title = "Time's up for $appLabel",
         summary =
@@ -71,7 +105,10 @@ fun blockUiState(
             ),
         footnote = footnoteText(paused = request.paused, pauseEndsAt = pauseEndsAt),
         canAsk = canAsk,
-        askState = askState,
+        askEnabled = canAsk && session.status.canAsk,
+        askSentence = session.status.sentence,
+        reasons = BlockRequestReasons.presets,
+        selectedReason = session.reason,
     )
 }
 
