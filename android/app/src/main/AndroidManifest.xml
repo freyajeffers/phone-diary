@@ -79,11 +79,18 @@
         <!-- singleTop because a pairing link is a second entry point into the screen that
              is already open: without it Android stacks a second MainActivity on the setup
              screen the parent is looking at, and the code lands in the copy underneath. -->
+        <!-- adjustResize because every text field in the app is on this screen: the pairing
+             code, the device's name, the restore code. The default would let the platform
+             pan the window up under the keyboard, and the frame's own ime inset would move
+             the content a second time — the focused field would end up somewhere it was
+             not scrolled to. Resize keeps the window the window and lets the page's scroll
+             area shrink, which is what the inset padding was measured against. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:label="Phone Diary"
-            android:launchMode="singleTop">
+            android:launchMode="singleTop"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
