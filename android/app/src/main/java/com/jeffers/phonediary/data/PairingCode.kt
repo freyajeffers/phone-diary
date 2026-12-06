@@ -60,6 +60,18 @@ object PairingCode {
     fun fromUri(raw: String): String? = codeParameter(raw.trim())?.let(::toSendable)
 
     /**
+     * What a code looks like, for a field nothing has been typed into yet.
+     *
+     * [diagnose] is deliberately quiet until there is something to correct, which left the
+     * field a label saying "pairing code" and no way to know that the code is eight
+     * characters or that four common glyphs never appear in one — the two facts a parent
+     * reading a code off a laptop needs before typing, rather than after being refused.
+     * The sentence lives here rather than on the screen because it describes the alphabet
+     * below, so `PairingCodeTest` can hold it to the parser that enforces it.
+     */
+    val hint: String = "$SHAPE. Codes never use I, O, 0 or 1."
+
+    /**
      * Why [raw] cannot be sent, in the words to show under the field.
      *
      * Ordered by what the person can act on: a character the alphabet cannot contain will

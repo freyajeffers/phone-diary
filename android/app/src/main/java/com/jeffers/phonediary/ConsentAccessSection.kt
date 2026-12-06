@@ -7,11 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -21,7 +17,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -41,7 +36,6 @@ import com.jeffers.phonediary.device.CapabilityReporter
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdConsentCard
-import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.SectionHeading
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -69,6 +63,36 @@ private data class ConsentRowsState(
     val rows: List<ConsentRow>,
     val error: String? = null,
 )
+
+/**
+ * One answer to an action: the sentence, and how loudly it should be said.
+ *
+ * The tone travels with the sentence rather than being decided where it is drawn, because
+ * both are the same fact about the same event and only the code that produced the answer
+ * knows which it is: an enable that was refused is a failure, while a disclosure that was
+ * accepted but whose follow-up sync has not landed yet is not — it is an acceptance with a
+ * note attached. Before this, both were a paragraph in the error colour, and the reassuring
+ * one shouted.
+ */
+private data class ConsentNotice(
+    val sentence: String,
+    val tone: PdBadgeTone,
+) {
+    companion object {
+        /**
+         * The answer when an enable did not happen, or null when there is nothing to say.
+         *
+         * [consentSyncFeedback] is silent for a category the server did record, so the
+         * nullability is settled here rather than at each of the three call sites — where the
+         * `?.let` it used to take was also a branch against the section's own complexity
+         * budget, a cost with nothing to do with what the sentence says.
+         */
+        fun failed(sentence: String?): ConsentNotice? = sentence?.let { ConsentNotice(it, PdBadgeTone.Bad) }
+
+        /** The answer when it did happen, with a note attached. */
+        fun accepted(sentence: String): ConsentNotice = ConsentNotice(sentence, PdBadgeTone.Ok)
+    }
+}
 
 internal fun shouldShowGlobalConsentCard(globalConsentAccepted: Boolean): Boolean = !globalConsentAccepted
 
@@ -122,7 +146,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
         remember { mutableStateOf(ConsentPreferences(context).globalConsentAccepted()) }
     var disclosureBusy by remember { mutableStateOf(false) }
     var busyCategory by remember { mutableStateOf<String?>(null) }
-    var actionMessage by remember { mutableStateOf<String?>(null) }
+    var actionNotice by remember { mutableStateOf<ConsentNotice?>(null) }
     var pendingPermissionCategory by remember { mutableStateOf<String?>(null) }
 
     fun refresh() {
@@ -139,7 +163,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
         if (disclosureBusy) return
         ConsentPreferences(context).setGlobalConsentAccepted(true)
         globalConsentAccepted = true
-        actionMessage = null
+        actionNotice = null
         disclosureBusy = true
         scope.launch {
             val result =
@@ -153,8 +177,13 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                     }
                 }
             if (result.isFailure) {
-                actionMessage =
-                    "Disclosure accepted on this phone. Category consent will sync when the connection is available."
+                // Accepted is the news; the unsynced categories are the note. Saying that in
+                // the failure tone is how a success came to look like a refusal.
+                actionNotice =
+                    ConsentNotice.accepted(
+                        "Disclosure accepted on this phone. Category consent will sync when " +
+                            "the connection is available.",
+                    )
                 android.util.Log.e("PD_CONSENT", "disclosure follow-up sync failed", result.exceptionOrNull())
             }
             disclosureBusy = false
@@ -178,7 +207,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                         }
                     }
                 if (category != null) {
-                    actionMessage = consentSyncFeedback(category, result)
+                    actionNotice = ConsentNotice.failed(consentSyncFeedback(category, result))
                 }
                 if (result.isFailure) {
                     android.util.Log.e("PD_CONSENT", "permission follow-up sync failed", result.exceptionOrNull())
@@ -189,7 +218,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
 
     fun enable(category: String) {
         val plan = runCatching { ConsentPermissionPlan.forCategory(category) }.getOrNull() ?: return
-        actionMessage = null
+        actionNotice = null
         val preferences = ConsentPreferences(context)
         preferences.setCategoryOptedIn(category, source = "settings")
         ConsentGrantController.grantRuntimePermissionsIfOwner(context, setOf(category))
@@ -216,7 +245,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                         ConsentCoordinator.syncRequiredCategories(context, api, PolicyStore(context))
                     }
                 }
-            actionMessage = consentSyncFeedback(category, result)
+            actionNotice = ConsentNotice.failed(consentSyncFeedback(category, result))
             if (result.isFailure) {
                 android.util.Log.e("PD_CONSENT", "enable sync failed for $category", result.exceptionOrNull())
             }
@@ -244,7 +273,7 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                             }
                         pendingPermissionCategory = null
                         if (category != null) {
-                            actionMessage = consentSyncFeedback(category, result)
+                            actionNotice = ConsentNotice.failed(consentSyncFeedback(category, result))
                         }
                         if (result.isFailure) {
                             android.util.Log.e("PD_CONSENT", "resume sync failed", result.exceptionOrNull())
@@ -277,12 +306,11 @@ fun ConsentAccessSection(enrollment: Enrollment) {
         state.error?.let { message ->
             PdCalloutBox(sentence = message, tone = PdBadgeTone.Bad, announce = true)
         }
-        actionMessage?.let { message ->
-            Text(
-                message,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall,
-            )
+        actionNotice?.let { notice ->
+            // The answer to an enable, in the tone the answer carries, and announced: it
+            // appears while the eye is still on the button that produced it, so a sentence
+            // that merely appears is never heard.
+            PdCalloutBox(sentence = notice.sentence, tone = notice.tone, announce = true)
         }
         if (state.rows.isEmpty() && state.error == null) {
             Text(
@@ -318,41 +346,34 @@ fun ConsentAccessSection(enrollment: Enrollment) {
     }
 }
 
+/**
+ * The v0.5.4 disclosure-acceptance card, drawn as the kit's consent card.
+ *
+ * It is a consent card rather than a tinted notice because what it asks for *is* consent,
+ * and drawing it the same way as the categories below it says the honest thing: this is the
+ * same decision, one step earlier. One forward action — accept — and nothing that takes the
+ * disclosure back, which is v0.5.6's one-way consent expressed as layout rather than as copy
+ * (the server refuses a revocation outright, so a control here could not be honoured).
+ *
+ * The card only renders before the disclosure is accepted, so its state line is always the
+ * same fact and never a tick.
+ */
 @Composable
 private fun GlobalConsentCard(
     busy: Boolean,
     onAccept: () -> Unit,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.primaryContainer,
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            SectionHeading(
-                text = "Review collection disclosure",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-            Text(
-                "This phone will record only the categories shown above and share them with " +
-                    "the family. Collection consent is one-way in this app. Nothing is enabled by " +
-                    "this card until you choose the button below.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-            // The one action here is forward: accept, or accept and wait. There is no
-            // counterpart that takes the disclosure back (v0.5.6's one-way consent).
-            PrimaryAction(
-                label = if (busy) "Saving disclosure…" else "Accept disclosure",
-                enabled = !busy,
-                onClick = onAccept,
-            )
-        }
-    }
+    PdConsentCard(
+        title = "Review collection disclosure",
+        body =
+            "This phone will record only the categories shown above and share them with the " +
+                "family. Collection consent is one-way in this app: accepting is a decision " +
+                "this screen can make, and taking it back is not.",
+        status = "Not accepted yet. Nothing is collected until you accept.",
+        actionLabel = if (busy) "Saving disclosure…" else "Accept disclosure",
+        busy = busy,
+        onAction = onAccept,
+    )
 }
 
 private fun statusText(row: ConsentRow): String =

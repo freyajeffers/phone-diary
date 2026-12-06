@@ -295,9 +295,11 @@ class PhoneDiaryComponentsTest {
     @Test
     fun `the v0_5 names delegate to the kit instead of drawing their own copy`() {
         val onboarding = codeOnly(mainSource("java/com/jeffers/phonediary/ui/OnboardingAccessibility.kt"))
-        assertTrue(
-            "WarmPaperCard is the kit's card under its older name",
-            functionBody(onboarding, "fun WarmPaperCard(").contains("PdCard("),
+        // The card's compatibility name left with its last caller; the button's is still in
+        // use by the transfer screen, and it is a delegation rather than a second drawing.
+        assertFalse(
+            "WarmPaperCard was the kit's card under an older name, and one card needs one name",
+            onboarding.contains("fun WarmPaperCard("),
         )
         assertTrue(
             "PrimaryAction is the kit's button under its older name",
@@ -323,6 +325,12 @@ class PhoneDiaryComponentsTest {
         assertTrue("every category action still comes from the forward-only list", consent.contains("consentActionLabels("))
         assertFalse(consent.contains("Turn off"))
         assertFalse("a bare Button skips the floor", Regex("""(?<![A-Za-z])Button\(""").containsMatchIn(consent))
+        // The disclosure gate was the last card this section drew itself: a Surface with a
+        // chosen corner radius and a container colour. It is the kit's consent card now.
+        assertFalse(
+            "the section draws no card of its own",
+            Regex("""(?<![A-Za-z])Surface\(""").containsMatchIn(consent),
+        )
     }
 
     @Test

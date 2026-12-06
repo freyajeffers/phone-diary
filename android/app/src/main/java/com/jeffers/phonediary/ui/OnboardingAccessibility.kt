@@ -71,25 +71,6 @@ fun SectionHeading(
 }
 
 /**
- * The v0.5 name for [PdCard], kept for the screens that were written before the kit.
- *
- * The drawing lives in the kit now — one card, one corner radius, one fill, one place to
- * change — and this name is the compatibility surface for the setup screen and the
- * collection rows. A screen added from here on should say `PdCard`.
- *
- * [title] may be null for a card whose first line is already a merged summary — the
- * collection rows do that, and a heading repeating their label would be read twice.
- */
-@Composable
-fun WarmPaperCard(
-    modifier: Modifier = Modifier,
-    title: String? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    PdCard(modifier = modifier, title = title, content = content)
-}
-
-/**
  * One line of a list, where the bullet is decoration rather than information.
  *
  * A `Text("•")` beside the sentence is a second focus stop that says "bullet" — five of

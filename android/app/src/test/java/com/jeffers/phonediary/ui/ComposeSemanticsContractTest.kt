@@ -4,6 +4,7 @@ import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -24,7 +25,7 @@ import java.io.File
 //    the kit's own controls — plus the block screen, which predates the kit and cannot
 //    depend on it — carry it.
 // 2. **A title is a heading, not just larger type.** `heading()` is declared exactly once,
-//    inside `SectionHeading`; `WarmPaperCard` renders its title through it; the setup and
+//    inside `SectionHeading`; `PdCard` renders its title through it; the setup and
 //    collection screens reach for the kit instead of drawing their own titles.
 // 3. **A status is one spoken fact.** `SummaryBlock` merges its children and carries the
 //    sentence `summarySpeech` builds; the bullet and the transfer spinner are cleared from
@@ -140,17 +141,23 @@ class ComposeSemanticsContractTest {
             "PdCard must render its title as a SectionHeading",
             functionBody(components, "fun PdCard(").contains("SectionHeading(text = title)"),
         )
+        // One card, one name: the setup screen was the compatibility name's last caller, so
+        // it draws the kit's card directly and the alias went with it.
         val onboarding = sourceOf("ui/OnboardingAccessibility.kt")
+        assertFalse(
+            "WarmPaperCard has no callers left; a second name for one card is a second place to look",
+            onboarding.contains("fun WarmPaperCard("),
+        )
         assertTrue(
-            "WarmPaperCard is the kit's card under its older name",
-            functionBody(onboarding, "fun WarmPaperCard(").contains("PdCard("),
+            "the setup screen's cards are the kit's card",
+            sourceOf("MainActivity.kt").contains("PdCard(title = "),
         )
     }
 
     @Test
     fun `the setup and collection screens use the kit for their titles`() {
         val setup = sourceOf("MainActivity.kt")
-        assertTrue("the setup screen should draw warm-paper cards", setup.contains("WarmPaperCard("))
+        assertTrue("the setup screen should draw the kit's cards", setup.contains("PdCard("))
         assertTrue("the setup screen should use SectionHeading", setup.contains("SectionHeading("))
         val consent = sourceOf("ConsentAccessSection.kt")
         assertTrue("collection rows should be consent cards", consent.contains("PdConsentCard("))
