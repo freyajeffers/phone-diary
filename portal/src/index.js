@@ -1711,6 +1711,23 @@ app.get("/f/:familyId/devices/:deviceId/owner", async (c) => {
   );
 });
 
+/** How many diary entries one page holds. */
+const DIARY_PAGE_SIZE = 25;
+
+/**
+ * The most rows one diary render asks the digest for.
+ *
+ * `rpc_notification_digest_v1` takes a row count, not an offset, so page N is
+ * "fetch N pages and drop the first N−1". That makes the page number a request
+ * size, and a hand-edited `?page=100000` a request for two and a half million
+ * rows.
+ *
+ * The ceiling is the RPC's own: it rejects `p_limit > 500`, so asking for more
+ * turns a page into a 500. Five hundred rows is twenty pages of the twenty-five
+ * this route renders; past that the page is simply empty and offers the way back.
+ */
+const DIARY_PAGE_MAX_ROWS = 500;
+
 app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
   const client = c.get("client");
   const session = c.get("session");
@@ -1726,19 +1743,31 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
     );
   }
 
-  const [entries, activity, installed] = await Promise.all([
-    notificationDigest(client, device.id),
-    activityFeed(client, device.id, 100),
-    deviceApps(client, device.id),
-  ]);
-
   // The query is parsed here, not in SQL: "in:signal" needs the app list to become
   // a package name, and "yesterday" needs the device's timezone.
   const rawQuery = String(c.req.query("q") ?? "").trim();
+  const page = parsePageParam(c.req.query("page"));
+  const searching = rawQuery.length > 0;
+
+  // One list, one page number. While a search is running the page number belongs to
+  // the results, because those are what the parent is reading; the entries below are
+  // then the first window and grow no pager of their own, rather than answering a
+  // page number nobody aimed at them.
+  const entriesPage = searching ? 1 : page;
+  const digestLimit = Math.min(entriesPage * DIARY_PAGE_SIZE + 1, DIARY_PAGE_MAX_ROWS);
+
+  const [digest, activity, installed] = await Promise.all([
+    notificationDigest(client, device.id, digestLimit),
+    activityFeed(client, device.id, 100),
+    deviceApps(client, device.id),
+  ]);
+  const entries = digest.slice((entriesPage - 1) * DIARY_PAGE_SIZE, entriesPage * DIARY_PAGE_SIZE);
+
   const parsed = parseQuery(rawQuery, installed.filter((a) => !a.removed), deviceTimezone(device));
 
+  /** @type {null | {q: string, results: any[], total: number, described: string, unknown: string[], mode: string, degraded: boolean, page: number, pageSize: number}} */
   let search = null;
-  if (rawQuery.length > 0) {
+  if (searching) {
     // Semantic search needs the query embedded, locally. If the model is not
     // answering, fall back to keywords and say so — a dead embedder must not look
     // like "nothing matched".
@@ -1765,7 +1794,8 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
       embedding,
       from: parsed.from,
       to: parsed.to,
-      limit: 50,
+      limit: DIARY_PAGE_SIZE,
+      offset: (page - 1) * DIARY_PAGE_SIZE,
     });
     search = {
       q: rawQuery,
@@ -1775,6 +1805,8 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
       unknown: parsed.unknown,
       mode: found.mode,
       degraded,
+      page,
+      pageSize: DIARY_PAGE_SIZE,
     };
   }
 
@@ -1784,7 +1816,17 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
       title: `Diary · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
-      body: diaryPage({ device, entries, activity, search, family, email: session.email, csrf }),
+      body: diaryPage({
+        device,
+        entries,
+        activity,
+        search,
+        page,
+        entriesHasNext: !searching && digest.length > entriesPage * DIARY_PAGE_SIZE,
+        family,
+        email: session.email,
+        csrf,
+      }),
     }),
   );
 });

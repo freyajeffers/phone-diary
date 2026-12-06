@@ -132,6 +132,8 @@ tr:target { background: var(--highlight, #eef6ff); outline: 2px solid var(--acce
 .sign-out button.plain:hover { color: var(--fg); background: var(--line); }
 .restore-code { font-size: 1.5rem; letter-spacing: .2em; margin: .25rem 0; }
 .row-search { gap: .5rem; align-items: flex-end; }
+/* Server-rendered paging: two anchors and a page number, no script. */
+.pager { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: 1.1rem 0 .4rem; }
 .grow { flex: 1; }
 .wide { width: 100%; }
 .col-bar { width: 40%; }
@@ -2653,7 +2655,57 @@ function highlight(snippet) {
   return escapeHtml(snippet).replaceAll("&lt;mark&gt;", "<mark>").replaceAll("&lt;/mark&gt;", "</mark>");
 }
 
+/**
+ * A diary URL with the state that has to survive a page change.
+ *
+ * Only two things exist here: the query and the page. Rebuilding the URL from
+ * these rather than copying the request's query string means a stale parameter
+ * cannot be carried into a link, and `URLSearchParams` does the percent-encoding
+ * (a search for `in:Signal & "Mum"` has to survive the round trip).
+ *
+ * @param {string} action the diary path, unescaped
+ * @param {{q?: string, page?: number}} [state]
+ */
+function pageHref(action, { q = "", page = 1 } = {}) {
+  const params = new URLSearchParams();
+  if (q) params.set("q", q);
+  if (page > 1) params.set("page", String(page));
+  const query = params.toString();
+  return query ? `${action}?${query}` : action;
+}
+
+/**
+ * Two links and a page number. No script and no form: a page of a diary is a
+ * URL, and every one of them can be bookmarked or opened in a new tab.
+ *
+ * @param {{label: string, page: number, hasPrev: boolean, hasNext: boolean,
+ *   prevHref: string, nextHref: string, prevLabel?: string, nextLabel?: string}} opts
+ */
+function pager({ label, page, hasPrev, hasNext, prevHref, nextHref, prevLabel = "Previous", nextLabel = "Next" }) {
+  if (!hasPrev && !hasNext) return "";
+  return `<nav class="pager" aria-label="${escapeHtml(label)}">
+  ${hasPrev ? `<a class="button secondary" rel="prev" href="${escapeHtml(prevHref)}">${escapeHtml(prevLabel)}</a>` : ""}
+  <span class="meta">Page ${escapeHtml(String(page))}</span>
+  ${hasNext ? `<a class="button secondary" rel="next" href="${escapeHtml(nextHref)}">${escapeHtml(nextLabel)}</a>` : ""}
+</nav>`;
+}
+
+/**
+ * The diary's search box and its results.
+ *
+ * The box is rendered whether or not anything was searched for. It used to
+ * appear only once a result set existed, which meant a parent opening an empty
+ * diary saw no way to search at all — and on a diary with nothing in it the
+ * search box is the only control that can help. It is a GET form, so a search is
+ * a URL and the back button works.
+ *
+ * @param {{
+ *   action: string, q?: string, results?: any[], total?: number, described?: string,
+ *   unknown?: string[], mode?: string, degraded?: boolean, page?: number, pageSize?: number,
+ * }} opts
+ */
 function searchSection({
+  action,
   q = "",
   results = [],
   total = 0,
@@ -2661,6 +2713,8 @@ function searchSection({
   unknown = [],
   mode = "all",
   degraded = false,
+  page = 1,
+  pageSize = 25,
 }) {
   const rows = results
     .map((r) => {
@@ -2680,18 +2734,44 @@ function searchSection({
       ? `<p class="meta">Ranked by meaning and words together.</p>`
       : "";
 
+  // "Showing 26–50 of 212" rather than "showing the first 50": on page three the
+  // first version is a lie about which rows are on screen.
+  const shown = results.length;
+  const firstRow = shown === 0 ? 0 : (page - 1) * pageSize + 1;
+  const lastRow = (page - 1) * pageSize + shown;
+  const range = shown === 0 ? "" : `, showing ${firstRow}–${lastRow}`;
+  const lastPage = Math.max(1, Math.ceil(total / pageSize));
+  // A result set can be shorter than the page number a bookmark asks for. Saying
+  // "212 matches" above an empty list is true and useless; say where the rows end.
+  const pastEnd = q && total > 0 && shown === 0 && page > 1;
   const summary = q
     ? `<p class="meta">${total === 0
         ? "No matches."
-        : `${total} match${total === 1 ? "" : "es"}${total > results.length ? `, showing the first ${results.length}` : ""}${described ? ` · ${escapeHtml(described)}` : ""}`}</p>`
+        : pastEnd
+          ? `${total} match${total === 1 ? "" : "es"} · this page is past the end`
+          : `${total} match${total === 1 ? "" : "es"}${range}${described ? ` · ${escapeHtml(described)}` : ""}`}</p>`
+    : "";
+  const pastEndNote = pastEnd
+    ? `<div class="notice" role="status"><strong>No results on page ${page}.</strong> <a href="${escapeHtml(pageHref(action, { q, page: lastPage }))}">Go to the last page</a>.</div>`
     : "";
 
   const unknownNote = unknown.length
     ? `<div class="notice warn">Not an app on this phone: ${escapeHtml(unknown.join(", "))}. Try a label from the policy page.</div>`
     : "";
 
+  const searchPager = q && total > 0
+    ? pager({
+        label: "Search results pages",
+        page,
+        hasPrev: page > 1,
+        hasNext: page * pageSize < total,
+        prevHref: pageHref(action, { q, page: page - 1 }),
+        nextHref: pageHref(action, { q, page: page + 1 }),
+      })
+    : "";
+
   return `<h2>Search</h2>
-<form method="get" action="/f/${"__FAMILY__"}/devices/${"__DEVICE__"}/diary" class="row row-search">
+<form method="get" action="${escapeHtml(action)}" class="row row-search">
   <label class="grow">
     <span class="meta">Words, or <code>in:signal</code>, <code>type:notification</code>, <code>yesterday</code>, <code>-word</code>, <code>channel:messages</code>, <code>mode:semantic</code></span>
     <input name="q" value="${escapeHtml(q)}" placeholder="tracking number yesterday" class="wide">
@@ -2701,8 +2781,10 @@ function searchSection({
 ${unknownNote}
 ${degradedNote}
 ${modeNote}
+${pastEndNote}
 ${summary}
-${rows ? `<ul class="timeline">${rows}</ul>` : ""}`;
+${rows ? `<ul class="timeline">${rows}</ul>` : ""}
+${searchPager}`;
 }
 
 /** Fictional data for /demo. Never read from the database, never written to it. */
@@ -2868,6 +2950,19 @@ function activityTimeline(activity) {
   return `<ul class="timeline">${rows}</ul>`;
 }
 
+/**
+ * One page of a diary.
+ *
+ * The search box is always on the page — including on an empty diary and on a
+ * search that matched nothing — because a search box that only appears after a
+ * result exists is a box nobody can use to produce one.
+ *
+ * Paging is server-rendered: `?page=` is a URL, the links are anchors, and only
+ * one list is paged at a time. While a search is running the page number belongs
+ * to the results, since those are what the parent is reading; the entries below
+ * stay on their first page rather than answering a page number nobody aimed at
+ * them.
+ */
 export function diaryPage({
   device,
   entries,
@@ -2876,21 +2971,42 @@ export function diaryPage({
   csrf,
   activity = [],
   search = null,
+  page = 1,
+  entriesHasNext = false,
 }) {
-  if (!entries || entries.length === 0) {
-    return `
-<h1>Diary · ${escapeHtml(device.nickname)}</h1>
-${deviceNavigation(family, device, "diary")}
-<h2>What happened</h2>
-${activityTimeline(activity)}
-${search ? searchSection({ ...search }).replace("__FAMILY__", family.id).replace("__DEVICE__", device.id) : ""}
-${activity.length === 0 ? `<div class="notice" role="status"><strong>No diary entries yet.</strong> Check the phone's permissions and <a href="/f/${family.id}/devices/${device.id}/policy/advanced">collection settings</a>; entries appear after the phone consents and syncs.</div>` : ""}`;
-  }
+  const currentPage = Number.isSafeInteger(Number(page)) && Number(page) >= 1 ? Number(page) : 1;
+  const diaryPath = `/f/${family.id}/devices/${device.id}/diary`;
+  const heading = `<h1>Diary · ${escapeHtml(device.nickname)}</h1>\n${deviceNavigation(family, device, "diary")}`;
 
   const timeline = `<h2>What happened</h2>${activityTimeline(activity)}`;
-  const searchHtml = search
-    ? searchSection({ ...search }).replace("__FAMILY__", family.id).replace("__DEVICE__", device.id)
-    : "";
+  const searchHtml = searchSection({ ...(search ?? {}), action: diaryPath });
+
+  const entriesPager = search
+    ? ""
+    : pager({
+        label: "Diary pages",
+        page: currentPage,
+        hasPrev: currentPage > 1,
+        hasNext: Boolean(entriesHasNext),
+        prevHref: pageHref(diaryPath, { page: currentPage - 1 }),
+        nextHref: pageHref(diaryPath, { page: currentPage + 1 }),
+        prevLabel: "Newer entries",
+        nextLabel: "Older entries",
+      });
+
+  if (!entries || entries.length === 0) {
+    // A page past the end is not an empty diary: saying "no entries yet" there
+    // would tell a parent her child's phone had recorded nothing, which is a
+    // different and alarming claim from "this link is out of date".
+    const notice = currentPage > 1 && !search
+      ? `<div class="notice" role="status"><strong>That page has no entries.</strong> <a href="${escapeHtml(pageHref(diaryPath))}">Go to the first page</a>.</div>`
+      : `<div class="notice" role="status"><strong>No diary entries yet.</strong> Check the phone's permissions and <a href="/f/${family.id}/devices/${device.id}/policy/advanced">collection settings</a>; entries appear after the phone consents and syncs.</div>`;
+    return `
+${heading}
+${timeline}
+${searchHtml}
+${notice}`;
+  }
 
   const rows = entries
     .map((entry) => {
@@ -2928,12 +3044,12 @@ ${activity.length === 0 ? `<div class="notice" role="status"><strong>No diary en
     .join("");
 
   return `
-<h1>Diary · ${escapeHtml(device.nickname)}</h1>
-${deviceNavigation(family, device, "diary")}
+${heading}
 ${timeline}
 ${searchHtml}
 <p class="lede">One entry per notification, showing the latest content and how many times it changed.</p>
-<div class="cards">${rows}</div>`;
+<div class="cards">${rows}</div>
+${entriesPager}`;
 }
 
 /**
