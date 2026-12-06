@@ -1,5 +1,10 @@
 package com.jeffers.phonediary.data
 
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+
 /**
  * Marks a failure whose message is already a sentence for the person holding the phone.
  *
@@ -116,5 +121,80 @@ object ErrorText {
                         "The backup wasn't restored. Check the connection and try again."
                 }
             else -> "The backup wasn't restored. Check that the file is still on this phone, then try again."
+        }
+
+    /**
+     * Text for asking a parent for more time, from the screen an app is blocking.
+     *
+     * This is the one screen a child reaches while something is already being refused,
+     * so a sentence here has two jobs: say why the request did not leave, and say
+     * plainly that the limit is still in force. The alternative — a message that only
+     * reported the failure — let a child read "something went wrong" as "the time was
+     * granted anyway" and try the app again expecting it to open. Nothing in this table
+     * repeats a `PT…` code, a host name, or the platform's own `connect timed out`.
+     *
+     * [PersonFacing] failures pass through unchanged for the same reason as [forImport]:
+     * a refusal the phone wrote for the person holding it is already the whole answer,
+     * and replacing it with a generic sentence would drop the action it carries.
+     */
+    fun forTimeRequest(error: Throwable?): String =
+        when {
+            error is PersonFacing -> error.message ?: "The request didn't get through. Your limit still applies."
+            error is ApiException ->
+                when (error.error) {
+                    ApiError.UNAUTHENTICATED ->
+                        "This phone's sign-in has expired, so the request couldn't be sent. " +
+                            "Your limit still applies — a parent can pair the phone again."
+                    ApiError.FORBIDDEN ->
+                        "This phone isn't allowed to ask for more time. " +
+                            "Your limit still applies — ask a parent directly."
+                    ApiError.NOT_FOUND ->
+                        "That block isn't open any more, so there was nothing to ask about. " +
+                            "Your limit still applies — try again from this screen."
+                    ApiError.EXPIRED ->
+                        "The request took too long to reach your family. " +
+                            "Your limit still applies — try again, or ask a parent directly."
+                    ApiError.CONFLICT_STATE ->
+                        "A request is already waiting for an answer. " +
+                            "Your limit still applies until a parent replies."
+                    ApiError.STALE_REVISION ->
+                        "The limits changed while the request was sending. " +
+                            "Your limit still applies — ask again from this screen."
+                    ApiError.PAYLOAD_TOO_LARGE ->
+                        "That note was too long to send. " +
+                            "Your limit still applies — shorten it and try again."
+                    ApiError.VALIDATION_FAILED ->
+                        "That reason couldn't be sent. " +
+                            "Your limit still applies — pick a shorter one and try again."
+                    ApiError.POLICY_INVALID ->
+                        "Your family's limits couldn't be read just now. " +
+                            "Your limit still applies — ask a parent directly."
+                    ApiError.RATE_LIMITED ->
+                        "You've asked a few times in a row. " +
+                            "Your limit still applies — wait a minute, then try again."
+                    ApiError.UNKNOWN ->
+                        "The request didn't get through. " +
+                            "Your limit still applies — try again, or ask a parent directly."
+                }
+            // Checked before the generic IOException below, because both extend it and a
+            // sentence about the wrong cause sends the child looking in the wrong place:
+            // a name lookup that never answered is an offline phone, not a slow server.
+            error is UnknownHostException ->
+                "This phone can't reach the internet right now. Your limit still applies — " +
+                    "try again when you have a signal, or ask a parent directly."
+            error is SocketTimeoutException ->
+                "The request took too long to answer. " +
+                    "Your limit still applies — try again, or ask a parent directly."
+            error is ConnectException ->
+                "This phone couldn't connect to your family just now. " +
+                    "Your limit still applies — try again, or ask a parent directly."
+            error is IOException ->
+                "This phone lost its connection before the request arrived. " +
+                    "Your limit still applies — try again, or ask a parent directly."
+            // `null` lands here with the rest: the caller has a failure but no detail to
+            // classify, and inventing a cause would be worse than saying we do not know.
+            else ->
+                "Something went wrong sending the request. " +
+                    "Your limit still applies — ask a parent directly."
         }
 }

@@ -6,6 +6,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * One line of the phone's own receipt: what kind of thing was recorded, when, and for
@@ -43,9 +45,17 @@ class CaptureLog(
         val result =
             runCatching {
                 AtomicFileStore.withLock(file) {
-                    val kept = allLocked().filter { now - it.at <= MAX_AGE_MILLIS }.toMutableList()
-                    kept.add(CaptureRecord(now, type, label.take(80)))
-                    while (kept.size > MAX_ENTRIES) kept.removeAt(0)
+                    // The list arrives newest first, so the new record was appended to the
+                    // *end* of it and the old loop's `removeAt(0)` threw away the newest
+                    // entry instead of the oldest. Sorting oldest-first and slicing the
+                    // tail keeps the most recent receipts, which is what the cap is for.
+                    // The sort is stable and the new record is appended last, so a
+                    // same-millisecond tie still keeps the record being written.
+                    val fresh = CaptureRecord(now, type, label.take(80))
+                    val kept =
+                        (allLocked().filter { now - it.at <= MAX_AGE_MILLIS } + fresh)
+                            .sortedBy { it.at }
+                            .takeLast(MAX_ENTRIES)
                     val encoded = Json.encodeToString(serializer, kept)
                     AtomicFileStore.writeTextLocked(file, encoded)
                     kept.size
@@ -70,11 +80,28 @@ class CaptureLog(
         return Json.decodeFromString(serializer, encoded).sortedByDescending { it.at }
     }
 
-    /** Counts for today, by plain-word category, largest first. */
-    fun today(now: Long = System.currentTimeMillis()): Map<String, Int> {
-        val midnight = now - (now % 86_400_000L)
+    /**
+     * Counts for today, by plain-word category, largest first.
+     *
+     * "Today" is the local day containing [now], not a UTC one. It used to be
+     * `now - (now % 86_400_000L)`, which is midnight in UTC: for a child in California
+     * that boundary falls at 17:00 the previous afternoon, so a receipt read at 23:57
+     * counted only the last seven hours and dropped everything from the morning — a
+     * day that silently started in the wrong place on the one screen a child reads to
+     * check what her family knows. `atStartOfDay(zone)` rather than a fixed offset also
+     * survives the two days a year a zone's midnight is skipped or repeated.
+     *
+     * @param now epoch millis, defaulting to the phone's clock
+     * @param zone the day's zone, injectable so a rollover can be tested without a device
+     */
+    fun today(
+        now: Long = System.currentTimeMillis(),
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Map<String, Int> {
+        val localDate = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+        val startMillis = localDate.atStartOfDay(zone).toInstant().toEpochMilli()
         return all()
-            .filter { it.at >= midnight }
+            .filter { it.at >= startMillis }
             .groupingBy { word(it.type) }
             .eachCount()
             .entries

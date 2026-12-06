@@ -8,6 +8,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 import java.nio.file.Files
+import java.time.ZoneId
 
 /**
  * The child's receipt. Two properties matter and are easy to break later: it must never
@@ -54,13 +55,16 @@ class CaptureLogTest {
     fun `today counts by plain word, not by enum`() {
         val log = CaptureLog(tempFile())
         val now = 1_700_000_000_000L
+        // This case is about the counting, not the zone: the boundary it builds below is
+        // a UTC midnight, so the zone is named rather than borrowed from the machine.
+        val zone = ZoneId.of("UTC")
         val startOfToday = now - (now % 86_400_000L)
         log.record("NOTIFICATION_POSTED", "messages", startOfToday + 1_000)
         log.record("NOTIFICATION_POSTED", "messages", startOfToday + 2_000)
         log.record("LOCATION_SAMPLE", "", startOfToday + 3_000)
         log.record("NOTIFICATION_POSTED", "yesterday", startOfToday - 1)
 
-        val today = log.today(now)
+        val today = log.today(now, zone)
         assertEquals(2, today["notifications"])
         assertEquals(1, today["where the phone was"])
         assertFalse("yesterday must not be counted", today.containsKey("other activity"))
