@@ -16,4 +16,7 @@ test("passkey account route uses the server-side session lifecycle", () => {
   assert.doesNotMatch(passkeyRoute, /readSessionCookie\(c\.req\.raw\)/);
   assert.doesNotMatch(passkeyRoute, /session\.user\?\./);
   assert.match(passkeyRoute, /email: session\.email/);
+  // Adding or removing a passkey is a mutation: the page must carry the double-submit
+  // token, and it must come from the same request that rendered it.
+  assert.match(passkeyRoute, /csrf: ensureCsrf\(c\)/);
 });
