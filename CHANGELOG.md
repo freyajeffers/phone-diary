@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.7] — 2026-12-06
+
 ### Added
 
 - **A pause is a length of time, picked in one motion.** *Pause and bonus time* offered one button that always meant an hour, whatever the parent had in mind — dinner, a homework window, the rest of the day. It now offers 15 minutes, 30 minutes, 1 hour and *Until tomorrow (24 hours)* in a plain `<select>`, with no JavaScript and no second field to get wrong, and *Resume*, *bonus time* and the signed app-update check are separate forms rather than options in one menu that had to mean different things depending on what else was filled in. The phone has always ended a pause at the command's own `expires_at` (`CommandApplier.applyPause`), so the preset becomes the command's `p_ttl_seconds`; `pauseTtlSeconds()` in `portal/src/lib/portal-controls.js` owns that conversion and clamps it to the 60–86400 seconds `rpc_issue_command_v1` accepts. A bare `kind=pause` from an old form or bookmark still means an hour. The panel also says what a very short pause can run into: if the phone does not check in before the time is up, the command expires without ever pausing anything, which is why the page reports the command's state rather than claiming the pause is in force.
