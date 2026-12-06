@@ -864,10 +864,40 @@ LIMITS=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 grep -q "Find an app" <<<"$LIMITS" && pass "the limits page offers an app search" || bad "no app search"
 grep -q "How often the phone reports" <<<"$LIMITS" && bad "interval tuning is still on the limits page" || pass "interval tuning is off the limits page"
 grep -q 'name="app_package"' <<<"$LIMITS" && bad "manual package rows are still on the limits page" || pass "manual package rows are gone from the limits page"
+# The parent opening this page to check "did my limit save?" should see the answer before
+# the list; the list is a named group, and each row points at the sentence that explains a
+# minute. The count is only rendered when a limit exists, so ask the database which case
+# this run is in rather than assuming one.
+LEGEND_AT=$(grep -bo '<legend>Daily limits</legend>' <<<"$LIMITS" | head -1 | cut -d: -f1)
+COUNT_AT=$(grep -bo 'id="limits-count"' <<<"$LIMITS" | head -1 | cut -d: -f1)
+HINT_AT=$(grep -bo 'id="daily-limits-hint"' <<<"$LIMITS" | head -1 | cut -d: -f1)
+if [ -z "$LEGEND_AT" ] || [ -z "$HINT_AT" ]; then
+  bad "the daily limits are not a named group with a hint (legend=$LEGEND_AT hint=$HINT_AT)"
+else
+  pass "the daily limits are a labelled fieldset"
+fi
+grep -q 'aria-describedby="daily-limits-hint"' <<<"$LIMITS" \
+  && pass "a row points at the sentence that explains a minute" || bad "no row points at the hint"
+LIMITED_APPS=$("${PSQL[@]}" "select coalesce(jsonb_array_length((select body from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1)->'rules'->'apps'), 0);" | tr -d ' ')
+if [ "${LIMITED_APPS:-0}" -gt 0 ]; then
+  if [ -n "$COUNT_AT" ] && [ "$COUNT_AT" -lt "$LEGEND_AT" ]; then
+    pass "the count of limits comes before the list it counts"
+  else
+    bad "the limits count is missing or buried (count=$COUNT_AT legend=$LEGEND_AT)"
+  fi
+else
+  [ -z "$COUNT_AT" ] && pass "no limits yet, so no count - one sentence, not two" || bad "an empty policy still claims a count"
+fi
 
 ADV=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy/advanced")
 grep -q "How often the phone reports" <<<"$ADV" && pass "the advanced page holds the intervals" || bad "advanced page missing intervals"
 grep -q "What this policy requires collected" <<<"$ADV" && pass "and the collection requirements" || bad "advanced page missing collection"
+# Bedtime is its own group, its two fields are time inputs, and the hint says the thing a
+# parent second-guesses: that a bedtime may start after it ends because it crosses midnight.
+grep -q '<legend>Bedtime</legend>' <<<"$ADV" && pass "the bedtime is its own group" || bad "the bedtime is not grouped"
+grep -q 'id="bedtime-hint"' <<<"$ADV" && pass "and it explains the overnight case" || bad "no bedtime hint"
+grep -q 'name="device_owner_bedtime_start"[^>]*type="time"' <<<"$ADV" && pass "the bedtime start is a time input" || bad "the bedtime start is not a time input"
+grep -q 'aria-describedby="bedtime-hint"' <<<"$ADV" && pass "the bedtime fields point at the hint" || bad "the bedtime fields ignore the hint"
 
 # The device page must lead with what happened, not with the phone's SDK level.
 DEVICE_PAGE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
@@ -931,6 +961,52 @@ if [ -n "$PKG" ]; then
 else
   pass "no reported apps to limit (inventory empty) - skipped the clobber check"
 fi
+
+echo "== a bedtime may cross midnight, and one with no length is refused =="
+# 21:00 -> 07:00 starts after it ends because it crosses midnight. It is the normal
+# bedtime, so refusing `start > end` would make the only case a bedtime exists for
+# unsettable; what cannot mean anything is both times the same, which is zero minutes or
+# a whole day and leaves Android to pick one.
+REV_BEFORE_BEDTIME=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+BEDTIME=$(curl -s -w '\n%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=editor" --data-urlencode "section=advanced" \
+  --data-urlencode "managed_device_owner=on" \
+  --data-urlencode "device_owner_hardening_profile=standard" \
+  --data-urlencode "device_owner_enforcement_mode=overlay" \
+  --data-urlencode "device_owner_bedtime_start=21:00" \
+  --data-urlencode "device_owner_bedtime_end=07:00" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+BEDTIME_CODE=$(tail -1 <<<"$BEDTIME")
+check "an overnight bedtime is accepted" "$BEDTIME_CODE" "303"
+BEDTIME_START=$("${PSQL[@]}" "select body #>> '{device_owner,bedtime,start}' from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1;" | tr -d ' ')
+BEDTIME_END=$("${PSQL[@]}" "select body #>> '{device_owner,bedtime,end}' from public.policy_revisions where device_id='$DEVICE' order by revision desc limit 1;" | tr -d ' ')
+check "the bedtime starts when she said" "${BEDTIME_START:-}" "21:00"
+check "and ends the next morning" "${BEDTIME_END:-}" "07:00"
+REV_AFTER_BEDTIME=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+check "the overnight bedtime published a revision" "$REV_AFTER_BEDTIME" "$((REV_BEFORE_BEDTIME + 1))"
+BEDTIME_PAGE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy/advanced")
+grep -q "Bedtime runs from 21:00 to 07:00, crossing midnight" <<<"$BEDTIME_PAGE" \
+  && pass "the page says what the window means" || bad "the overnight window is not explained"
+grep -q "10 hours" <<<"$BEDTIME_PAGE" && pass "and how long it lasts" || bad "the window has no length"
+
+REV_BEFORE_SAME=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+SAME=$(curl -s -w '\n%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=editor" --data-urlencode "section=advanced" \
+  --data-urlencode "managed_device_owner=on" \
+  --data-urlencode "device_owner_bedtime_start=21:00" \
+  --data-urlencode "device_owner_bedtime_end=21:00" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+SAME_CODE=$(tail -1 <<<"$SAME")
+SAME_BODY=$(sed '$d' <<<"$SAME")
+check "a bedtime with no length is refused" "$SAME_CODE" "400"
+grep -q "Bedtime must end at a different time than it starts" <<<"$SAME_BODY" \
+  && pass "the sentence names the fix" || bad "no bedtime sentence"
+grep -q 'name="device_owner_bedtime_end"[^>]*value="21:00"' <<<"$SAME_BODY" \
+  && pass "the time she chose is still in the box" || bad "the refused time was replaced"
+grep -q "Managed device controls" <<<"$SAME_BODY" \
+  && pass "the refusal is the page she posted from" || bad "the refusal rendered another page"
+REV_AFTER_SAME=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+check "nothing was published" "$REV_AFTER_SAME" "$REV_BEFORE_SAME"
 
 echo "== a refused interval comes back as the page it was posted from =="
 # The old route dropped the out-of-range interval, published the rest, and said the

@@ -146,7 +146,7 @@ test("a refused interval returns the advanced page, not the limits page", () => 
   // The sentence stays, and it is also beside the field it is about.
   assert.match(html, /Screen text interval must be between 5 and 600 seconds/);
   assert.match(html, /id="capture_screen_text-error"/);
-  assert.match(html, /aria-describedby="capture_screen_text-error"/);
+  assert.match(html, /aria-describedby="capture_screen_text-error(\s|")/);
 });
 
 test("a refused value does not hide the values that were fine", () => {

@@ -3,11 +3,16 @@ import test from "node:test";
 
 import { advancedPolicyPage, devicePage, policyPage } from "../src/views.js";
 import {
+  BEDTIME_WINDOW,
+  clockMinutes,
+  dailyWindowCrossesMidnight,
+  dailyWindowMinutes,
   editorRequiredCategories,
   managedDevicePolicyDefaults,
   managedDevicePolicyFromEditorFields,
   policyEditorDefaults,
   policyFromEditorFields,
+  readDailyWindow,
 } from "../src/lib/policy-editor.js";
 
 const family = { id: "f1", name: "Household" };
@@ -256,4 +261,263 @@ test("a rejected acknowledgement is not presented as an active policy", () => {
   });
   assert.doesNotMatch(html, /<span class="pill active">in force<\/span>/);
   assert.match(html, /refused|rejected/i);
+});
+
+/* -------------------------------------------------------------------------- */
+/* The bedtime window                                                          */
+/* -------------------------------------------------------------------------- */
+
+/** A form body as the route reads one. */
+const postedForm = (values) => new URLSearchParams(values);
+
+/** The advanced page as the route renders it. */
+function advanced(body, page = {}) {
+  return advancedPolicyPage({
+    device,
+    policy: { current_revision: 1 },
+    revision: revision(body),
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+    ...page,
+  });
+}
+
+test("an overnight bedtime is one night, and only a window with no length is refused", () => {
+  // 21:00 → 07:00 is the normal bedtime, not a reversal: it crosses midnight and lasts
+  // ten hours. Refusing `start > end` would make the only case a bedtime exists for
+  // unsettable.
+  const overnight = readDailyWindow(
+    postedForm({ device_owner_bedtime_start: "21:00", device_owner_bedtime_end: "07:00" }),
+    BEDTIME_WINDOW,
+  );
+  assert.deepEqual(overnight, { window: { start: "21:00", end: "07:00" }, problems: [] });
+  assert.equal(dailyWindowMinutes(overnight.window), 600);
+  assert.equal(dailyWindowCrossesMidnight(overnight.window), true);
+
+  const sameDay = readDailyWindow(
+    postedForm({ device_owner_bedtime_start: "13:00", device_owner_bedtime_end: "15:00" }),
+    BEDTIME_WINDOW,
+  );
+  assert.equal(dailyWindowMinutes(sameDay.window), 120);
+  assert.equal(dailyWindowCrossesMidnight(sameDay.window), false);
+
+  // Equal times are zero minutes or a whole day, and the phone would have to choose.
+  const degenerate = readDailyWindow(
+    postedForm({ device_owner_bedtime_start: "21:00", device_owner_bedtime_end: "21:00" }),
+    BEDTIME_WINDOW,
+  );
+  assert.equal(degenerate.window, null);
+  assert.deepEqual(degenerate.problems, [
+    { field: "device_owner_bedtime_end", message: "Bedtime must end at a different time than it starts" },
+  ]);
+  assert.equal(dailyWindowMinutes({ start: "21:00", end: "21:00" }), null);
+
+  // Blank is how a bedtime is removed, and is not a mistake.
+  assert.deepEqual(readDailyWindow(postedForm({}), BEDTIME_WINDOW), { window: null, problems: [] });
+
+  // Half a window is named rather than quietly dropped by the managed block.
+  const halfTyped = readDailyWindow(postedForm({ device_owner_bedtime_start: "21:00" }), BEDTIME_WINDOW);
+  assert.equal(halfTyped.window, null);
+  assert.deepEqual(halfTyped.problems, [
+    { field: "device_owner_bedtime_end", message: "Bedtime needs an end time, like 07:00" },
+  ]);
+
+  // A time that is not a time gets its own sentence, not the missing-field one.
+  const notATime = readDailyWindow(
+    postedForm({ device_owner_bedtime_start: "9pm", device_owner_bedtime_end: "07:00" }),
+    BEDTIME_WINDOW,
+  );
+  assert.equal(notATime.problems.length, 1);
+  assert.equal(notATime.problems[0].field, "device_owner_bedtime_start");
+  assert.match(notATime.problems[0].message, /must be a clock time, like 21:00/);
+});
+
+test("a clock time is minutes past midnight, or nothing at all", () => {
+  assert.equal(clockMinutes("00:00"), 0);
+  assert.equal(clockMinutes("07:30"), 450);
+  assert.equal(clockMinutes("21:00"), 1260);
+  for (const bad of ["", "24:00", "21:60", "9pm", "21:0", "2100", " 9:00", null, undefined]) {
+    assert.equal(clockMinutes(bad), null, `${String(bad)} is not a clock time`);
+  }
+});
+
+/* -------------------------------------------------------------------------- */
+/* The limits page                                                             */
+/* -------------------------------------------------------------------------- */
+
+const limitedRevision = revision({
+  rules: {
+    apps: [
+      { package: "com.example.one", daily_budget_seconds: 2700 },
+      { package: "com.example.two", daily_budget_seconds: 1800 },
+    ],
+  },
+});
+
+test("the limits page counts what is set before it lists it", () => {
+  const html = policyPage({
+    device,
+    policy: { current_revision: 2 },
+    revision: limitedRevision,
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+    installedApps: [{ package: "com.example.one", label: "One" }, { package: "com.example.two", label: "Two" }],
+  });
+
+  assert.match(html, /id="limits-count"[^>]*>2 app limits set: 75 minutes a day in total\./);
+  // The count answers "did my limit save?" before the list it counts, not inside it.
+  assert.ok(
+    html.indexOf('id="limits-count"') < html.indexOf("<legend>Daily limits</legend>"),
+    "the count is buried under the list it counts",
+  );
+  // The rows are a named group, and they point at the sentence that explains a minute.
+  assert.match(html, /<fieldset class="stack">\s*<legend>Daily limits<\/legend>/);
+  assert.match(html, /id="daily-limits-hint"/);
+  assert.match(html, /aria-describedby="daily-limits-hint"/);
+
+  const one = policyPage({
+    device,
+    policy: { current_revision: 2 },
+    revision: revision({ rules: { apps: [{ package: "com.example", daily_budget_seconds: 2700 }] } }),
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+    installedApps: [{ package: "com.example", label: "Example" }],
+  });
+  assert.match(one, />1 app limit set: 45 minutes a day\.</);
+
+  // "Nothing set" is already `inForceSentence`'s sentence; a second one would be noise.
+  const none = policyPage({
+    device,
+    policy: { current_revision: 0 },
+    revision: revision({ rules: { apps: [] } }),
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+  });
+  assert.doesNotMatch(none, /id="limits-count"/);
+  assert.match(none, /No limits have been set for this phone yet\./);
+});
+
+/* -------------------------------------------------------------------------- */
+/* The advanced page                                                           */
+/* -------------------------------------------------------------------------- */
+
+test("the advanced editor groups the bedtime and explains an overnight window", () => {
+  const html = advanced({
+    rules: { collection: { required: [] } },
+    device_owner: { bedtime: { start: "21:00", end: "07:00" } },
+  });
+  assert.match(html, /<fieldset class="stack">\s*<legend>Bedtime<\/legend>/);
+  assert.match(html, /id="bedtime-hint"[^>]*>[^<]*may cross midnight/);
+  assert.match(html, /name="device_owner_bedtime_start" type="time" value="21:00"/);
+  assert.match(html, /name="device_owner_bedtime_end" type="time" value="07:00"/);
+  assert.match(html, /aria-describedby="bedtime-hint"/);
+  // The pair that looks backwards is explained rather than left to arithmetic.
+  assert.match(html, /Bedtime runs from 21:00 to 07:00, crossing midnight — 10 hours\./);
+
+  const sameDay = advanced({
+    rules: { collection: { required: [] } },
+    device_owner: { bedtime: { start: "13:00", end: "15:00" } },
+  });
+  assert.match(sameDay, /Bedtime runs from 13:00 to 15:00 — 2 hours\./);
+  assert.doesNotMatch(sameDay, /crossing midnight —/);
+
+  // No window, no sentence: there is no length to report.
+  const none = advanced({ rules: { collection: { required: [] } }, device_owner: {} });
+  assert.doesNotMatch(none, /id="bedtime-window"/);
+});
+
+test("a refused bedtime keeps her times and puts the sentence beside the field", () => {
+  const problems = [
+    { field: "device_owner_bedtime_end", message: "Bedtime must end at a different time than it starts" },
+  ];
+  const html = advanced(
+    { rules: { collection: { required: [] } }, device_owner: {} },
+    {
+      draft: postedForm({
+        managed_device_owner: "on",
+        device_owner_bedtime_start: "21:00",
+        device_owner_bedtime_end: "21:00",
+      }),
+      problems,
+    },
+  );
+  assert.match(html, /name="device_owner_bedtime_end" type="time" value="21:00"/);
+  assert.match(html, /id="device_owner_bedtime_end-error">Bedtime must end at a different time than it starts</);
+  // The refusal is read first; the hint that explains the field is still there.
+  assert.match(html, /aria-invalid="true" aria-describedby="device_owner_bedtime_end-error bedtime-hint"/);
+  assert.doesNotMatch(html, /id="bedtime-window"/);
+});
+
+/* -------------------------------------------------------------------------- */
+/* Form semantics                                                              */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Every control on a page, with the ids that name and describe it.
+ *
+ * The pages are HTML strings and this repository has no DOM, so a small scan stands in
+ * for one: enough to hold the contract that matters — a control a screen reader cannot
+ * name is a control a person cannot use — and to fail on the next field somebody adds
+ * without a label or a hint.
+ */
+function controls(html) {
+  /** Ids a label points at, and the controls a label wraps. */
+  const named = new Set();
+  const wrapped = new Set();
+  for (const label of html.matchAll(/<label\b[^>]*>([\s\S]*?)<\/label>/g)) {
+    for (const forAttr of label[0].matchAll(/\bfor="([^"]+)"/g)) named.add(forAttr[1]);
+    for (const id of label[1].matchAll(/\bid="([^"]+)"/g)) named.add(id[1]);
+    for (const control of label[1].matchAll(/<(input|select|textarea)\b([^>]*)>/g)) wrapped.add(control[0]);
+  }
+  return [...html.matchAll(/<(input|select|textarea)\b([^>]*)>/g)].map((match) => {
+    const [tag, attrs] = [match[1], match[2]];
+    const id = /\bid="([^"]+)"/.exec(attrs)?.[1] ?? "";
+    return {
+      tag,
+      attrs,
+      id,
+      type: /\btype="([^"]+)"/.exec(attrs)?.[1] ?? "",
+      labelled: wrapped.has(`<${tag}${attrs}>`) || (id !== "" && named.has(id)) || /\baria-label="[^"]+"/.test(attrs),
+      described: (/\baria-describedby="([^"]*)"/.exec(attrs)?.[1] ?? "").split(/\s+/).filter(Boolean),
+    };
+  });
+}
+
+test("every control the policy editors draw can be named and explained", () => {
+  const pages = {
+    limits: policyPage({
+      device,
+      policy: { current_revision: 2 },
+      revision: limitedRevision,
+      family,
+      email: "parent@example.com",
+      csrf: "csrf",
+      installedApps: [{ package: "com.example.one", label: "One" }],
+    }),
+    advanced: advanced({
+      rules: { collection: { required: [] } },
+      device_owner: { bedtime: { start: "21:00", end: "07:00" } },
+    }),
+  };
+
+  let hinted = 0;
+  for (const [name, html] of Object.entries(pages)) {
+    const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((match) => match[1]));
+    for (const control of controls(html)) {
+      if (control.type === "hidden") continue;
+      assert.ok(control.labelled, `${name}: a ${control.tag} has no name — ${control.attrs}`);
+      if (control.type !== "number" && control.type !== "time") continue;
+      hinted += 1;
+      assert.ok(control.described.length > 0, `${name}: ${control.attrs} has no hint`);
+      for (const target of control.described) {
+        assert.ok(ids.has(target), `${name}: aria-describedby points at "${target}", which the page does not render`);
+      }
+    }
+  }
+  // Four capture intervals, the location interval and the two windows: nine, plus a row.
+  assert.ok(hinted >= 10, `the pages should carry number and time fields at all (saw ${hinted})`);
 });

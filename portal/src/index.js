@@ -113,8 +113,10 @@ import {
   readLocationInterval,
 } from "./lib/policy-errors.js";
 import {
+  BEDTIME_WINDOW,
   editorRequiredCategories,
   managedDevicePolicyFromEditorFields,
+  readDailyWindow,
 } from "./lib/policy-editor.js";
 import {
   CSS,
@@ -2584,6 +2586,19 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       },
     };
     parsed = managedDevicePolicyFromEditorFields(parsed, form);
+
+    // A bedtime is two clock times the phone compares against its own clock, and the one
+    // pair that cannot mean anything is both the same: zero minutes, or a whole day, and
+    // Android has to pick one, so the managed block drops the window. 21:00 → 07:00 is not
+    // that — crossing midnight is the normal bedtime, and refusing it would make the only
+    // case a bedtime exists for unsettable — so the wrap is accepted and only the
+    // degenerate window is refused, beside the field it came from. Checked only when the
+    // managed block is being written: a parent who has unticked "use managed-device
+    // controls" is not saving a bedtime at all.
+    if (String(formValue(c, "managed_device_owner") ?? "").trim()) {
+      const bedtime = readDailyWindow(/** @type {any} */ (form), BEDTIME_WINDOW);
+      problems.push(...bedtime.problems);
+    }
 
     // Answered before anything is signed or published, and after every field has been
     // read. The old order checked the app rows, stopped on their problems, and only then
