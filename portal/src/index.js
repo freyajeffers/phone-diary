@@ -84,10 +84,13 @@ import {
   decodeRestoreCode,
   encodeInviteCreated,
   encodeRestoreCode,
+  formErrorPath,
   inviteCreatedPath,
   inviteLink,
   inviteToken,
+  pauseTtlSeconds,
   restoreCodePath,
+  themeBackTarget,
 } from "./lib/portal-controls.js";
 import { signInFlash } from "./lib/sign-in-flash.js";
 import { loadPasskeys } from "./lib/passkeys.js";
@@ -105,6 +108,7 @@ import {
   statsPage,
   diaryPage,
   errorPage,
+  formErrorSentence,
   layout,
   noFamilyPage,
   overviewPage,
@@ -465,12 +469,19 @@ app.use("*", async (c, next) => {
 /**
  * Theme switching is a link, not a form: it changes nothing but a cookie, and a
  * POST would need CSRF protection for a cosmetic preference.
+ *
+ * The links carry no `back` — the layout renders them on every page and does not know
+ * the path — so the return address comes from `Referer`, and only after it is proven to
+ * be a page on this portal. An unvalidated referer here would be an open redirect handed
+ * to anyone who can put a link in front of a parent.
  */
 app.get("/theme", (c) => {
   const wanted = String(c.req.query("set") ?? "system");
-  const back = String(c.req.query("back") ?? "/");
-  // Only a same-site path may be redirected to, or this becomes an open redirect.
-  const target = back.startsWith("/") && !back.startsWith("//") ? back : "/";
+  const target = themeBackTarget({
+    back: String(c.req.query("back") ?? ""),
+    referer: c.req.header("referer") ?? "",
+    baseUrl: publicBaseUrl(c.req.raw),
+  });
 
   if (THEMES.has(wanted)) {
     setCookie(c, "pd_theme", wanted, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "Lax" });
@@ -534,27 +545,9 @@ function inviteErrorSentence(error) {
   return "That invite could not be accepted. Ask for a new link.";
 }
 
-/** A removal that did not happen has to say why, on the page it was attempted from. */
-function deviceErrorSentence(code) {
-  switch (String(code ?? "")) {
-    case "csrf":
-      return "That form expired. Try again.";
-    case "confirm":
-      return "Type REMOVE to confirm — the phone was not removed.";
-    case "already":
-      return "That phone is already removed.";
-    case "missing":
-      return "That phone is not in this family any more.";
-    case "failed":
-      return "That phone could not be removed just now. Try again.";
-    case "sync-request-expired":
-      return "That sync form expired. Reload the page and try again.";
-    case "sync-request-failed":
-      return "The sync request could not be queued. The phone was not changed; try again.";
-    default:
-      return "";
-  }
-}
+// The sentences a redirect can carry (`?error=` and `?notice=`) live in views.js:
+// `index.js` starts a server at import time, so anything a test needs to read has to be
+// in a module that can be imported.
 
 app.get("/start", async (c) => {
   const session = await loadSession(c);
@@ -573,7 +566,11 @@ app.get("/start", async (c) => {
     layout({
       title: "Set up Phone Diary",
       email: session.email,
-      body: startPage({ csrf: ensureCsrf(c), pendingToken }),
+      body: startPage({
+        csrf: ensureCsrf(c),
+        pendingToken,
+        error: formErrorSentence(c.req.query("error")),
+      }),
     }),
   );
 });
@@ -582,15 +579,9 @@ app.post("/start/family", async (c) => {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return html(
-      c,
-      layout({
-        title: "Set up Phone Diary",
-        email: session.email,
-        body: startPage({ csrf: ensureCsrf(c), error: "That form expired. Try again." }),
-      }),
-      400,
-    );
+    // A stale tab, not an attack: send it back to the form it was working in, with a
+    // sentence, instead of a 400 page the browser will re-post on reload.
+    return c.redirect(formErrorPath("/start"), 303);
   }
 
   const name = formValue(c, "name").trim();
@@ -619,15 +610,7 @@ app.post("/start/join", async (c) => {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return html(
-      c,
-      layout({
-        title: "Set up Phone Diary",
-        email: session.email,
-        body: startPage({ csrf: ensureCsrf(c), error: "That form expired. Try again." }),
-      }),
-      400,
-    );
+    return c.redirect(formErrorPath("/start"), 303);
   }
 
   // A pasted link is the common case; take the token off the end of it. An invite link
@@ -751,7 +734,9 @@ app.get("/sign-in", (c) => {
 app.post("/auth/magic-link", async (c) => {
   const csrf = ensureCsrf(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return html(c, layout({ title: "Sign in", body: signInPage({ csrf, error: "Session expired. Try again." }) }), 400);
+    // Back to the form, not a 400 page: the token the next GET issues is the one the
+    // retry needs, and a POST response that a reload repeats is a page to avoid.
+    return c.redirect(formErrorPath("/sign-in"), 303);
   }
 
   if (!emailSignInOffered()) {
@@ -817,7 +802,7 @@ app.post("/sign-in", async (c) => {
 
   const csrf = ensureCsrf(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return html(c, layout({ title: "Sign in", body: signInPage({ csrf, passwordLogin: true, error: "Session expired. Try again." }) }), 400);
+    return c.redirect(formErrorPath("/sign-in"), 303);
   }
 
   const email = String(formValue(c, "email")).trim();
@@ -956,6 +941,7 @@ app.get("/account/sessions", async (c) => {
         csrf: ensureCsrf(c),
         sessions: sessionRows,
         unavailable: sessionsUnavailable,
+        error: formErrorSentence(c.req.query("error")),
         email: session.email,
         currentSessionId: session.sid,
         currentUserAgent: c.req.header("user-agent") ?? "",
@@ -968,11 +954,8 @@ app.post("/account/sessions/end-all", async (c) => {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return html(
-      c,
-      layout({ title: "Where you are signed in", email: session.email, body: sessionsPage({ csrf: ensureCsrf(c), sessions: [], email: session.email }) }),
-      400,
-    );
+    // Nothing was ended. The list is the page to say so on, and it is one redirect away.
+    return c.redirect(formErrorPath("/account/sessions"), 303);
   }
   await clientFor(session).rpc("rpc_portal_session_end_all_v1").catch(() => {});
   deleteCookie(c, config.cookieName, { path: "/" });
@@ -1288,6 +1271,7 @@ app.get("/f/:familyId", async (c) => {
           };
         })(),
         notice: c.req.query("notice") ?? "",
+        error: formErrorSentence(c.req.query("error")),
         ...(await homePicture(client, family.id, devices)),
       }),
     }),
@@ -1329,7 +1313,7 @@ app.post("/f/:familyId/home", async (c) => {
   const client = c.get("client");
   const family = c.get("family");
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(`/f/${family.id}?notice=home-expired`, 303);
+    return c.redirect(formErrorPath(`/f/${family.id}`), 303);
   }
 
   let latitude = Number(formValue(c, "latitude"));
@@ -1357,7 +1341,7 @@ app.post("/f/:familyId/home/clear", async (c) => {
   const client = c.get("client");
   const family = c.get("family");
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(`/f/${family.id}?notice=home-expired`, 303);
+    return c.redirect(formErrorPath(`/f/${family.id}`), 303);
   }
   const { error } = await clearHome(client, family.id);
   return c.redirect(`/f/${family.id}?notice=${error ? "home-failed" : "home-cleared"}`, 303);
@@ -1378,7 +1362,7 @@ app.post("/f/:familyId/invite", async (c) => {
   const back = `/f/${family.id}`;
 
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(`${back}?notice=form-expired`, 303);
+    return c.redirect(formErrorPath(back), 303);
   }
 
   const { data, error } = await client.rpc("rpc_create_invite_v1", {
@@ -1413,7 +1397,7 @@ app.post("/f/:familyId/devices/:deviceId/remove", async (c) => {
   const deviceId = c.req.param("deviceId");
 
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=csrf`, 303);
+    return c.redirect(formErrorPath(`/f/${family.id}/devices/${deviceId}`), 303);
   }
   if (formValue(c, "confirm").trim().toUpperCase() !== "REMOVE") {
     return c.redirect(`/f/${family.id}/devices/${deviceId}?error=confirm`, 303);
@@ -1434,20 +1418,9 @@ app.post("/f/:familyId/pairing-code", async (c) => {
   const session = c.get("session");
   const family = c.get("family");
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return html(
-      c,
-      layout({
-        title: family.name,
-        email: session.email,
-        familyId: family.id,
-        current: "overview",
-        body: overviewPage({
-          devices: [], usage: {}, family, email: session.email, csrf: ensureCsrf(c),
-          pairingError: "That form expired. Try again.",
-        }),
-      }),
-      400,
-    );
+    // This used to render the overview from the POST with an empty device list — a 400
+    // page that dropped every phone the family has, and that a reload would re-post.
+    return c.redirect(formErrorPath(`/f/${family.id}`), 303);
   }
 
   const { data, error } = await client.rpc("rpc_create_pairing_code_v1", { p_family: family.id });
@@ -1630,7 +1603,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
         liveRefreshUrl: `/f/${family.id}/devices/${device.id}/live`,
         policy,
         revision,
-        error: deviceErrorSentence(c.req.query("error")),
+        error: formErrorSentence(c.req.query("error")),
         usageRows,
         usageDate,
         usageIsToday: usageDate === todayHere,
@@ -1795,7 +1768,7 @@ app.post("/f/:familyId/devices/:deviceId/capture", async (c) => {
     return c.redirect(back, 303);
   }
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(back, 303);
+    return c.redirect(formErrorPath(back), 303);
   }
 
   const action = String(formValue(c, "action") ?? "");
@@ -1935,7 +1908,9 @@ app.post("/f/:familyId/devices/:deviceId/restore-code", async (c) => {
   const family = c.get("family");
 
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(`/f/${family.id}?error=session`, 303);
+    // The restore form lives on the device page; the overview is where this used to go,
+    // which said nothing at all.
+    return c.redirect(formErrorPath(`/f/${family.id}/devices/${c.req.param("deviceId")}`), 303);
   }
 
   const device = await deviceInFamily(client, family, c.req.param("deviceId"));
@@ -2017,7 +1992,7 @@ app.post("/f/:familyId/devices/:deviceId/sync", async (c) => {
   const back = `/f/${family.id}/devices/${deviceId}`;
   if (!(await deviceInFamily(client, family, deviceId))) return c.redirect(back, 303);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(`${back}?error=sync-request-expired`, 303);
+    return c.redirect(formErrorPath(back, "sync-request-expired"), 303);
   }
 
   try {
@@ -2052,12 +2027,19 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
   }
 
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(`/f/${family.id}/devices/${deviceId}`, 303);
+    return c.redirect(formErrorPath(`/f/${family.id}/devices/${deviceId}`), 303);
   }
 
   const kind = String(formValue(c, "kind"));
   const minutes = Number(formValue(c, "minutes") || 15);
   const ttlSeconds = 600;
+
+  // A pause is a length of time, and the phone ends it at the command's own
+  // `expires_at` (`CommandApplier.applyPause`), so the TTL *is* the pause. The presets
+  // (and their clamp to what `rpc_issue_command_v1` accepts) live in portal-controls.js;
+  // no `minutes` goes in the payload because the device does not read one there, and a
+  // field that looks authoritative but is ignored is worse than no field.
+  const pauseSeconds = pauseTtlSeconds(formValue(c, "pause_minutes") || formValue(c, "minutes"));
 
   // Erasing a phone is the one command that cannot be undone from here, so it asks
   // the parent to type the word. A stray click should not destroy a diary.
@@ -2080,7 +2062,7 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
     p_device: deviceId,
     p_kind: kind,
     p_payload: kind === "bonus_time" ? { minutes } : {},
-    p_ttl_seconds: isUnenrollment ? ttlSeconds : 3600,
+    p_ttl_seconds: isUnenrollment ? ttlSeconds : kind === "pause" ? pauseSeconds : 3600,
   };
 
   try {
@@ -2153,9 +2135,11 @@ app.post("/f/:familyId/time-requests/:requestId", async (c) => {
   const requestId = c.req.param("requestId");
 
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(`/f/${family.id}`, 303);
+    // The same ask is answered from two pages — the phone's page and Requests — and
+    // Requests is the one that lists every ask, so it is the page that can say nothing
+    // was answered.
+    return c.redirect(formErrorPath(`/f/${family.id}/requests`), 303);
   }
-
   const approve = String(formValue(c, "decision")) === "approve";
   const minutes = Number(formValue(c, "minutes"));
 
@@ -2228,6 +2212,7 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
       body: policyPage({
         usageOnlyApps: usedPackages,
         device, policy, revision, family, email: session.email, csrf, installedApps, ack, flash,
+        error: formErrorSentence(c.req.query("error")),
         q: c.req.query("q") ?? "",
       }),
     }),
@@ -2261,7 +2246,7 @@ app.get("/f/:familyId/devices/:deviceId/policy/advanced", async (c) => {
       familyId: family.id,
       body: advancedPolicyPage({
         device, policy, revision, family, email: session.email, csrf: ensureCsrf(c), ack,
-        error: c.req.query("error") === "invalid" ? "The server rejected that managed-device policy. Check the package names, DNS hostname, account addresses, and required fields." : "",
+        error: c.req.query("error") === "invalid" ? "The server rejected that managed-device policy. Check the package names, DNS hostname, account addresses, and required fields." : formErrorSentence(c.req.query("error")),
         flash: c.req.query("ok") === "published" ? "Saved. The phone picks this up on its next check-in." : "",
       }),
     }),
@@ -2307,7 +2292,7 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
   };
 
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return render({ error: "Session expired. Reload and try again." });
+    return c.redirect(formErrorPath(`/f/${family.id}/devices/${deviceId}/policy`), 303);
   }
 
   /**
@@ -2544,7 +2529,10 @@ app.get("/f/:familyId/requests", async (c) => {
       email: session.email,
       familyId: family.id,
       current: "requests",
-      body: requestsPage({ family, commands, devices, email: session.email, csrf, asks, appLabels }),
+      body: requestsPage({
+        family, commands, devices, email: session.email, csrf, asks, appLabels,
+        error: formErrorSentence(c.req.query("error")),
+      }),
     }),
   );
 });
