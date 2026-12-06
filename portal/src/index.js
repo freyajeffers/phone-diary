@@ -2327,8 +2327,19 @@ app.post("/f/:familyId/time-requests/:requestId", async (c) => {
     // Requests: the request is still listed there and she can answer it again.
     return c.redirect(formErrorPath(target), 303);
   }
-  const approve = String(formValue(c, "decision")) === "approve";
-  const minutes = Number(formValue(c, "minutes"));
+  // Three shapes reach this route and all three mean the same thing. The queue's quick
+  // answers name the minutes they grant (`grant=15|30`, or `asked` for the child's own
+  // number); the phone's own page posts a number in `minutes` beside `decision=approve`;
+  // and an old bookmark or a harness posts that same pair. `grant` wins when it is there,
+  // because it is the control the parent pressed and the two cannot both be right.
+  const grant = String(formValue(c, "grant") ?? "");
+  const approve = grant !== "" || String(formValue(c, "decision")) === "approve";
+  // `Number("")` is 0, and a grant of zero minutes is a validation failure — so a missing
+  // number has to stay missing. The RPC then falls back to the amount the child asked for,
+  // which is the one thing this route cannot know.
+  const posted = formValue(c, "minutes");
+  const asked = posted === "" || posted === undefined ? Number.NaN : Number(posted);
+  const minutes = grant === "" || grant === "asked" ? asked : Number(grant);
 
   const { error } = await client.rpc("rpc_resolve_time_request_v1", {
     p_request: requestId,

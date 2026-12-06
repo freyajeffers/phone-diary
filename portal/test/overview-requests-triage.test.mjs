@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { overviewPage, requestsPage } from "../src/views.js";
+import { CSS, overviewPage, requestsPage } from "../src/views.js";
 import { timeRequestReturnTarget } from "../src/lib/ux-helpers.js";
 
 // W02-09: an unanswered ask is the one thing on this portal that is a person waiting.
@@ -88,28 +88,38 @@ test("the amount is written as a duration, in words, not as an abbreviation", ()
   assert.match(longer, /<td data-label="Asked for">1 hour 30 minutes<\/td>/);
 });
 
-test("each answer names the app and the phone, so five buttons are not five Approves", () => {
+test("every answer names the app and the phone, so six buttons are not six +15ms", () => {
   const section = asksSection(
     overview({ asks: [ask(), ask({ id: "r2", device_id: "d2", package_name: "com.android.chrome" })], devices: [freya, milo], appLabels: labels }),
   );
-  assert.match(section, /aria-label="Approve 15 minutes for YouTube on Freya phone">Approve 15 minutes<\/button>/);
-  assert.match(section, /aria-label="Deny the request for YouTube on Freya phone">Deny<\/button>/);
+  assert.match(
+    section,
+    /name="grant" value="15">\+15m<span class="sr-only">: give 15 more minutes for YouTube on Freya phone<\/span><\/button>/,
+  );
+  assert.match(
+    section,
+    /name="grant" value="30">\+30m<span class="sr-only">: give 30 more minutes for YouTube on Freya phone<\/span><\/button>/,
+  );
+  assert.match(
+    section,
+    /name="decision" value="deny" class="secondary">Decline<span class="sr-only"> the request for YouTube on Freya phone<\/span><\/button>/,
+  );
   // The second ask's app has no friendly label stored, so it falls back to the package's
   // last segment rather than showing "com.android.chrome" raw.
-  assert.match(section, /aria-label="Approve 15 minutes for Chrome on Milo"/);
+  assert.match(section, /give 15 more minutes for Chrome on Milo/);
 });
 
 test("what is written on the button is the start of what is spoken", () => {
   // WCAG 2.5.3: a speech-input user says the words she can see, so the accessible name
-  // must contain them rather than replace them with something else.
+  // must contain them rather than replace them with something else. The name is the
+  // button's own text, so this is the whole name, not an aria-label beside it.
   const section = asksSection(overview({ asks: [ask()], appLabels: labels }));
-  const buttons = [...section.matchAll(/<button[^>]*aria-label="([^"]*)"[^>]*>([^<]*)<\/button>/g)];
-  assert.equal(buttons.length, 2);
-  for (const [, spoken, visible] of buttons) {
-    assert.ok(
-      spoken.startsWith(visible.replaceAll("&#39;", "'")),
-      `"${visible}" is not how "${spoken}" begins`,
-    );
+  const buttons = [...section.matchAll(/<button[^>]*>([^]*?)<\/button>/g)];
+  assert.equal(buttons.length, 3, "a quarter hour, half an hour, and a no");
+  for (const [, inner] of buttons) {
+    const visible = inner.replace(/<span class="sr-only">[^]*?<\/span>/, "").replaceAll("&#39;", "'");
+    const spoken = inner.replace(/<[^>]*>/g, "").replaceAll("&#39;", "'");
+    assert.ok(spoken.startsWith(visible), `"${visible}" is not how "${spoken}" begins`);
   }
 });
 
@@ -117,7 +127,9 @@ test("the ask says who said what, when, and what it is asking for", () => {
   const section = asksSection(overview({ asks: [ask()], appLabels: labels }));
   assert.match(section, /<td data-label="Phone">Freya phone<\/td>/);
   assert.match(section, /<td data-label="App" title="com\.google\.android\.youtube">YouTube<\/td>/);
-  assert.match(section, /<td data-label="They said" class="meta">one more video<\/td>/);
+  // The reason is a chip now, not a paragraph in a cell: it is what the ask is about as
+  // much as the app is, so it is drawn as one label beside it.
+  assert.match(section, /<td data-label="They said" class="meta"><span class="pill reason">one more video<\/span><\/td>/);
   assert.match(section, /<th scope="col">Asked for<\/th>/);
   // Every cell carries the heading it belongs to, because on a phone the table becomes a
   // card and the header row is gone.
@@ -128,7 +140,66 @@ test("the ask says who said what, when, and what it is asking for", () => {
 
 test("an ask with no note is a dash, not an empty cell that reads as a mistake", () => {
   const section = asksSection(overview({ asks: [ask({ note: null })], appLabels: labels }));
-  assert.match(section, /<td data-label="They said" class="meta">—<\/td>/);
+  assert.match(section, /<td data-label="They said" class="meta"><span class="meta">—<\/span><\/td>/);
+});
+
+test("the two answers a parent gives are one click each, and the ask's own size is never lost", () => {
+  // The phone asks for fifteen (`BLOCK_REQUEST_MINUTES`), so the preset that matches the
+  // ask and the one that doubles it are the two a parent actually presses.
+  const quarterHour = asksSection(overview({ asks: [ask()], appLabels: labels }));
+  assert.match(quarterHour, /name="grant" value="15">\+15m/);
+  assert.match(quarterHour, /name="grant" value="30">\+30m/);
+  assert.doesNotMatch(quarterHour, /value="asked"/, "fifteen is already one of the presets");
+
+  // An hour is not, so the ask gets a button of its own: a request for an hour has to be
+  // answerable at an hour rather than only at half of it.
+  const hour = asksSection(overview({ asks: [ask({ minutes_requested: 60 })], appLabels: labels }));
+  assert.match(
+    hour,
+    /name="grant" value="asked">Approve 1 hour<span class="sr-only"> for YouTube on Freya phone<\/span><\/button>/,
+  );
+  assert.match(hour, /name="grant" value="15">\+15m/);
+  assert.match(hour, /name="grant" value="30">\+30m/);
+});
+
+test("every grant is a number rpc_resolve_time_request_v1 accepts", () => {
+  for (const requested of [5, 15, 30, 45, 120]) {
+    const section = asksSection(overview({ asks: [ask({ minutes_requested: requested })], appLabels: labels }));
+    const values = [...section.matchAll(/name="grant" value="([^"]*)"/g)].map((match) => match[1]);
+    assert.deepEqual(values.slice(0, 2), ["15", "30"], `the presets come first for ${requested}`);
+    assert.equal(
+      values.includes("asked"),
+      requested !== 15 && requested !== 30,
+      `an ask for ${requested} minutes got the wrong set of answers`,
+    );
+    for (const value of values) {
+      const minutes = value === "asked" ? requested : Number(value);
+      assert.ok(minutes >= 5 && minutes <= 120, `${value} is outside the RPC's 5..120 window`);
+    }
+  }
+});
+
+test("the ask that has waited longest is answered first", () => {
+  const older = ask({ id: "old", created_at: "2026-12-05 09:00:00+00" });
+  const newer = ask({ id: "new", created_at: "2026-12-05 11:55:00+00" });
+  // The overview flattens one list per phone, so the order the query returns is not the
+  // order a parent reads: the queue sorts its own rows.
+  const section = asksSection(overview({ asks: [newer, older], appLabels: labels }));
+  assert.ok(
+    section.indexOf("time-requests/old") < section.indexOf("time-requests/new"),
+    "the newest ask is at the top",
+  );
+
+  // A row whose timestamp cannot be read is not evidence of being first.
+  const broken = asksSection(overview({ asks: [ask({ id: "bad", created_at: "" }), older], appLabels: labels }));
+  assert.ok(broken.indexOf("time-requests/old") < broken.indexOf("time-requests/bad"));
+});
+
+test("the reason chip wraps instead of widening the queue", () => {
+  const rule = /\.pill\.reason \{[^}]*\}/.exec(CSS);
+  assert.ok(rule, "the stylesheet has no .pill.reason");
+  assert.match(rule[0], /white-space: normal/, "a 200-character note must not be one unbreakable line");
+  assert.match(rule[0], /max-width: 24rem/);
 });
 
 test("both pages carry the same landmark and the same rules", () => {
@@ -193,8 +264,8 @@ test("nothing the phone sends can become markup in the ask row", () => {
 test("a nickname with a quote cannot break the label it is spoken in", () => {
   const named = { ...freya, nickname: 'Freya "the" phone' };
   const section = asksSection(overview({ devices: [named], asks: [ask()], appLabels: labels }));
-  assert.match(section, /aria-label="Approve 15 minutes for YouTube on Freya &quot;the&quot; phone"/);
-  assert.doesNotMatch(section, /on Freya "the" phone"/);
+  assert.match(section, /<span class="sr-only">: give 15 more minutes for YouTube on Freya &quot;the&quot; phone<\/span>/);
+  assert.doesNotMatch(section, /on Freya "the" phone<\/span>/);
 });
 
 test("answering needs no script, and a fragment swap cannot take an ask away", () => {

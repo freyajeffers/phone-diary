@@ -519,6 +519,12 @@ export const CSS = `
   .pill.active { color: var(--accent); border-color: currentColor; }
   .pill.stale, .pill.warn { color: var(--warn); border-color: currentColor; }
   .pill.bad { color: var(--bad); border-color: currentColor; }
+  /* The child's own words, as a chip: it is the reason for the ask, so it sits beside the
+     app and the amount it is about. A pill never breaks inside itself, and that rule had to
+     give way here — a note is up to 200 characters, and one unbroken run of them widened the
+     ask table past a 360px phone. */
+  .pill.reason { white-space: normal; text-align: left; color: var(--fg);
+    max-width: 24rem; }
   /* A pill that explains itself on activation rather than on hover: a title tooltip is
      reachable by a mouse and by nothing else. */
   .pill-note { display: block; margin: .2rem 0 .4rem; }
@@ -2380,6 +2386,27 @@ const policyLabel = {
  */
 const fieldKey = (pkg) => String(pkg).replace(/[^A-Za-z0-9]/g, "_");
 
+/** The one-click grants the queue offers, in bonus minutes: a quarter hour and half an hour. */
+const ASK_GRANTS = Object.freeze([15, 30]);
+
+/**
+ * One answer on an ask: a submit that names the minutes it grants.
+ *
+ * The visible words are the accessible name's first words — WCAG 2.5.3, so a speech-input
+ * user can say what she reads — and the rest of the name lives in a `sr-only` span that
+ * says which app on which phone. Six rows of `+15m` are six identical buttons to a screen
+ * reader otherwise, and the row's own cells are not part of a button's name.
+ *
+ * `value` is what the route reads: a number of minutes, or `asked` for "the amount the
+ * child asked for", which is a number only the database knows.
+ *
+ * @param {{value: string|number, label: string, spoken?: string, app: string, on: string}} opts
+ */
+function answerButton({ value, label, spoken = "", app, on }) {
+  const middle = spoken ? `: ${spoken}` : "";
+  return `<button type="submit" name="grant" value="${escapeHtml(String(value))}">${escapeHtml(label)}<span class="sr-only">${escapeHtml(middle)} for ${escapeHtml(app)}${escapeHtml(on)}</span></button>`;
+}
+
 /**
  * The asks a child is still waiting on, as one landmark both pages can show.
  *
@@ -2399,6 +2426,12 @@ const fieldKey = (pkg) => String(pkg).replace(/[^A-Za-z0-9]/g, "_");
  * because five buttons called "Approve 15 minutes" are a list a screen-reader user
  * cannot navigate.
  *
+ * The answers are one click each — the phone asks for a quarter of an hour
+ * (`BLOCK_REQUEST_MINUTES`), so a quarter hour and half an hour are the two a parent
+ * actually gives — and the ask's own size gets a button of its own whenever it is neither,
+ * because a request for an hour has to be answerable at an hour. The rows are oldest
+ * first: the child who has been waiting longest is the one to answer first.
+ *
  * @param {{asks?: any[], devices: any[], appLabels?: Map<string, string>, family: any,
  *   csrf: string, returnTo: string}} opts
  */
@@ -2406,7 +2439,15 @@ function timeRequestTriage({ asks = [], devices, appLabels = new Map(), family, 
   if (asks.length === 0) return "";
 
   const names = new Map(devices.map((d) => [d.id, d.nickname]));
-  const rows = asks
+  // Oldest first, across phones: the per-device query is already ordered, but the overview
+  // flattens one list per phone, so the queue's own order is the only one a parent reads
+  // top-down. A row whose timestamp cannot be read goes last rather than first.
+  const when = (/** @type {any} */ ask) => {
+    const at = Date.parse(ask.created_at);
+    return Number.isNaN(at) ? Number.POSITIVE_INFINITY : at;
+  };
+  const rows = [...asks]
+    .sort((a, b) => when(a) - when(b))
     .map((a) => {
       const app = appLabels.get(a.package_name) || humanPackage(a.package_name);
       const phone = names.get(a.device_id) ?? "";
@@ -2418,19 +2459,40 @@ function timeRequestTriage({ asks = [], devices, appLabels = new Map(), family, 
       // `label`, not `text`: "15 minutes" is what the button says and what is spoken,
       // and it is the same string the amount column shows, so they cannot disagree.
       const spoken = accessibleDuration(minutes * 60).label;
+      // The child's own words, as a chip rather than a paragraph in a cell: it is the
+      // reason for the ask, so it sits beside the app and the amount it is about.
+      const reason = a.note
+        ? `<span class="pill reason">${escapeHtml(a.note)}</span>`
+        : `<span class="meta">—</span>`;
+      // The two presets are absolute bonus minutes, not steps on top of the ask: the phone
+      // asks for fifteen (`BLOCK_REQUEST_MINUTES`), so "+30m" on that ask is double, and
+      // "Approve 15 minutes" is the ask itself. An ask at another size keeps a button of
+      // its own, because the one number a parent may want to give is the one asked for.
+      const grants = ASK_GRANTS.map((preset) =>
+        answerButton({
+          value: preset,
+          label: `+${preset}m`,
+          spoken: `give ${preset} more minutes`,
+          app,
+          on,
+        }),
+      );
+      if (!ASK_GRANTS.includes(minutes) && minutes >= 5 && minutes <= 120) {
+        grants.push(answerButton({ value: "asked", label: `Approve ${spoken}`, app, on }));
+      }
       return `<tr>
     <td data-label="Phone">${escapeHtml(phone || "This phone")}</td>
     <td data-label="App" title="${escapeHtml(a.package_name)}">${escapeHtml(app)}</td>
     <td data-label="Asked for">${escapeHtml(spoken)}</td>
-    <td data-label="They said" class="meta">${a.note ? escapeHtml(a.note) : "—"}</td>
+    <td data-label="They said" class="meta">${reason}</td>
     <td data-label="When" class="meta">${timeElement(a.created_at)}</td>
     <td data-label="Answer">
       <form method="post" action="/f/${escapeHtml(family.id)}/time-requests/${escapeHtml(a.id)}">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
         <input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">
         <input type="hidden" name="minutes" value="${escapeHtml(String(minutes))}">
-        <button type="submit" name="decision" value="approve" aria-label="Approve ${escapeHtml(spoken)} for ${escapeHtml(app)}${escapeHtml(on)}">Approve ${escapeHtml(spoken)}</button>
-        <button type="submit" name="decision" value="deny" class="secondary" aria-label="Deny the request for ${escapeHtml(app)}${escapeHtml(on)}">Deny</button>
+        ${grants.join("\n        ")}
+        <button type="submit" name="decision" value="deny" class="secondary">Decline<span class="sr-only"> the request for ${escapeHtml(app)}${escapeHtml(on)}</span></button>
       </form>
     </td>
   </tr>`;
@@ -2440,7 +2502,8 @@ function timeRequestTriage({ asks = [], devices, appLabels = new Map(), family, 
   const heading = asks.length === 1 ? "1 ask waiting for an answer" : `${asks.length} asks waiting for an answer`;
   return `<section class="card asks" aria-labelledby="asks-waiting">
 <h2 id="asks-waiting">${escapeHtml(heading)}</h2>
-<p class="meta">A yes adds the minutes on top of today's limit for that app, on that phone.</p>
+<p class="meta">A yes adds the minutes on top of today's limit for that app, on that phone.
+The ask that has waited longest is first.</p>
 <table class="table-cards">
   <thead><tr><th scope="col">Phone</th><th scope="col">App</th><th scope="col">Asked for</th><th scope="col">They said</th><th scope="col">When</th><th scope="col">Answer</th></tr></thead>
   <tbody>${rows}</tbody>

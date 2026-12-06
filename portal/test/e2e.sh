@@ -644,9 +644,9 @@ ASKS=$(sed -n '/id="asks-waiting"/,/<\/section>/p' <<<"$HOME_PAGE")
 [ -n "$ASKS" ] && pass "the overview leads with the ask" || bad "the overview does not list the ask"
 grep -q "name=\"return_to\" value=\"/f/$FAMILY\"" <<<"$ASKS" \
   && pass "the overview's answer stays on the overview" || bad "the overview form carries no return_to"
-grep -q "aria-label=\"Approve 15 minutes for Chrome on " <<<"$ASKS" \
-  && pass "the approval names the app and the phone" || bad "the approval button is not named"
-grep -q "aria-label=\"Deny the request for Chrome on " <<<"$ASKS" \
+grep -q "+15m<span class=\"sr-only\">: give 15 more minutes for Chrome on " <<<"$ASKS" \
+  && pass "the quarter-hour answer names the app and the phone" || bad "the quarter-hour button is not named"
+grep -q "Decline<span class=\"sr-only\"> the request for Chrome on " <<<"$ASKS" \
   && pass "the refusal names the app and the phone" || bad "the refusal button is not named"
 grep -q "<time datetime=\"20" <<<"$ASKS" \
   && pass "the ask carries a machine-readable time" || bad "the ask has no <time datetime>"
@@ -662,6 +662,25 @@ BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY?notice=time-request-denied")
 grep -q "No time added" <<<"$BODY" && pass "the overview says no time was added" || bad "the overview is silent about the answer"
 STATE=$("${PSQL[@]}" "select state from public.time_requests where id='$REQ3';")
 check "the overview's denial is recorded" "$STATE" "denied"
+
+# The queue's answers are one field, not a form to fill in: `grant=30` has to become a
+# thirty-minute bonus on the phone, because the button the parent pressed is what the route
+# reads. The reason the child typed is a chip beside the ask rather than a paragraph the
+# table has to widen for.
+REQ4=$("${PSQL[@]}" "insert into public.time_requests (family_id, device_id, package_name, minutes_requested, note) values ('$FAMILY','$DEVICE','com.android.chrome',15,'half an hour please') returning id;" | head -1 | tr -d '[:space:]')
+QUEUE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY")
+grep -q "name=\"grant\" value=\"15\">+15m<span class=\"sr-only\">: give 15 more minutes for " <<<"$QUEUE" \
+  && pass "a quarter hour is one click, named for its app and phone" || bad "the queue has no +15m answer"
+grep -q "name=\"grant\" value=\"30\">+30m<span class=\"sr-only\">: give 30 more minutes for " <<<"$QUEUE" \
+  && pass "half an hour is one click" || bad "the queue has no +30m answer"
+grep -q "class=\"pill reason\">half an hour please<" <<<"$QUEUE" \
+  && pass "the child's reason is a chip beside the ask" || bad "the reason is not a chip"
+QUICK=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "grant=30" --data-urlencode "return_to=/f/$FAMILY" \
+  "$BASE/f/$FAMILY/time-requests/$REQ4")
+check "a quick answer is one post" "$QUICK" "303"
+GRANTED_QUICK=$("${PSQL[@]}" "select payload->>'minutes' from public.commands where device_id='$DEVICE' and kind='bonus_time' order by issued_at desc limit 1;" | tr -d '[:space:]')
+check "the answer granted what the button said" "$GRANTED_QUICK" "30"
 
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "Asks waiting for an answer" <<<"$BODY" && bad "answered request still listed" || pass "the answered request leaves the queue"
