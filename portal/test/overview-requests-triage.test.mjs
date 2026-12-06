@@ -65,7 +65,7 @@ function asksSection(html) {
 test("the overview leads with the ask, above the phones it is about", () => {
   const html = overview({ asks: [ask()], appLabels: labels });
   const asksAt = html.indexOf("1 ask waiting for an answer");
-  const cardsAt = html.indexOf('<div class="cards">');
+  const cardsAt = html.indexOf('<div class="cards dashboard-grid">');
   assert.ok(asksAt > 0, "the ask is not on the page at all");
   assert.ok(cardsAt > asksAt, "the ask has to come before the family summary");
   assert.match(html, /<section class="card asks" aria-labelledby="asks-waiting">/);
