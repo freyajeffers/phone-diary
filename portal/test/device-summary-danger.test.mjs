@@ -169,7 +169,7 @@ test("the dangerous actions live in one labelled Danger Zone", () => {
   assert.match(zone, /none of them can be undone from this page/);
 });
 
-test("a managed phone offers all three actions, each behind its own typed word", () => {
+test("a managed phone offers all three actions, each behind its own confirmation", () => {
   const zone = dangerOf(devicePage(base({ device: { ...base().device, info: { device_owner: "true" } } })));
   const disclosures = zone.match(/<details id="[a-z-]+" class="danger-action">/g) ?? [];
   assert.deepEqual(disclosures, [
@@ -177,15 +177,38 @@ test("a managed phone offers all three actions, each behind its own typed word",
     '<details id="remove-phone" class="danger-action">',
     '<details id="start-over" class="danger-action">',
   ]);
+  // The Device Owner offboarding keeps the word `v0.5.3` shipped — it signs a payload the
+  // phone verifies — while the two actions that decide this phone's place in the family
+  // ask for the phone's own name instead of one that is true of every phone.
   assert.match(zone, /Type <strong>UNENROLL<\/strong> to confirm/);
-  assert.match(zone, /Type <strong>REMOVE<\/strong> to confirm/);
-  assert.match(zone, /Type <strong>RESET<\/strong> to confirm/);
+  assert.equal((zone.match(/Type <strong>Freya phone<\/strong> to confirm/g) ?? []).length, 2);
+  assert.doesNotMatch(zone, /Type <strong>(REMOVE|RESET)<\/strong>/, "a word that fits any phone cannot catch the wrong one");
   // The one thing a parent has to know before erasing: pairing the phone again does not
   // bring back what it cleared.
   assert.match(zone, /pairing again does not undo\s+what was cleared on the phone/);
   // Every one of them posts its own token; the guardrails require the restore/remove/
   // unenroll forms to keep carrying CSRF.
   assert.equal((zone.match(/<input type="hidden" name="csrf" value="csrf-token">/g) ?? []).length, 3);
+});
+
+// The reason the name replaced the word: two handsets in one family, one scroll apart.
+// A confirmation that reads the same on both is a confirmation that confirms nothing.
+test("each phone asks for its own name, not the other phone's", () => {
+  const kitchen = dangerOf(devicePage(base({ device: { ...base().device, nickname: "Kitchen phone" } })));
+  assert.equal((kitchen.match(/Type <strong>Kitchen phone<\/strong> to confirm/g) ?? []).length, 2);
+  assert.doesNotMatch(kitchen, /Freya phone/);
+
+  const freya = dangerOf(devicePage(base()));
+  assert.doesNotMatch(freya, /Kitchen phone/);
+});
+
+test("a phone with no name falls back to the old words rather than asking for nothing", () => {
+  // `devices.nickname` is not-null and 1–60 characters, so this is a damaged row rather
+  // than a design: it must stay possible to remove, and it must not ask a parent to type
+  // an empty string.
+  const zone = dangerOf(devicePage(base({ device: { ...base().device, nickname: "" } })));
+  assert.match(zone, /Type <strong>REMOVE<\/strong> to confirm/);
+  assert.match(zone, /Type <strong>RESET<\/strong> to confirm/);
 });
 
 test("an unmanaged phone is not offered a Device Owner removal it cannot perform", () => {

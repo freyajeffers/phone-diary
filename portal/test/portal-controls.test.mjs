@@ -20,6 +20,8 @@ import test from "node:test";
 
 import {
   CONTROL_COOKIE_TTL_SECONDS,
+  DANGER_FALLBACK_WORDS,
+  dangerConfirmationName,
   INVITE_CREATED_COOKIE,
   RESTORE_CODE_COOKIE,
   decodeInviteCreated,
@@ -31,6 +33,8 @@ import {
   inviteToken,
   restoreCodePath,
   sessionId,
+  typedConfirmationMatches,
+  UNENROLL_CONFIRMATION,
 } from "../src/lib/portal-controls.js";
 import { devicePage, joinPage, overviewPage } from "../src/views.js";
 
@@ -262,4 +266,65 @@ test("an overview notice can be an error, and the invite panel carries its own C
   assert.match(page, /role="alert"[^>]*>That form expired/, "an expired form is an error, not a confirmation");
   assert.match(page, /<form method="post" action="\/f\/family-1\/invite">/);
   assert.match(page, /<input type="hidden" name="csrf" value="csrf-1">/);
+});
+
+// ---------------------------------------------------------------------------
+// The confirmation a danger action asks for
+// ---------------------------------------------------------------------------
+//
+// The page prints the name and the route compares against it, so the two have to agree
+// about everything a phone keyboard does that a parent did not mean: capitals, a space
+// before the first letter, two spaces where the name has one, and the curly apostrophe
+// iOS inserts into "Sam's phone". They must not agree about the letters.
+
+test("a typed name matches its own phone and nothing else", () => {
+  assert.equal(typedConfirmationMatches("Sam's phone", "Sam's phone"), true);
+  assert.equal(typedConfirmationMatches("  sam's PHONE  ", "Sam's phone"), true);
+  assert.equal(typedConfirmationMatches("Sam's  phone", "Sam's phone"), true);
+  assert.equal(typedConfirmationMatches("Sam\u2019s phone", "Sam's phone"), true, "a phone keyboard's apostrophe");
+  assert.equal(typedConfirmationMatches("Sam's tablet", "Sam's phone"), false);
+  assert.equal(typedConfirmationMatches("", "Sam's phone"), false);
+  assert.equal(typedConfirmationMatches("Sam's phone", ""), false, "an empty expectation is not a confirmation");
+  assert.equal(typedConfirmationMatches(undefined, undefined), false);
+});
+
+test("a phone with no name falls back to the word the page prints", () => {
+  assert.equal(dangerConfirmationName("Kitchen phone", "REMOVE"), "Kitchen phone");
+  assert.equal(dangerConfirmationName("  Kitchen phone  ", "REMOVE"), "Kitchen phone");
+  assert.equal(dangerConfirmationName("", "REMOVE"), "REMOVE");
+  assert.equal(dangerConfirmationName(null, "RESET"), "RESET");
+  // The fallback words are one table, because the form and the route both read them and a
+  // form that asks for RESET while the route expects REMOVE is a control that never works.
+  assert.equal(DANGER_FALLBACK_WORDS.reset, "RESET");
+  assert.equal(DANGER_FALLBACK_WORDS.remove, "REMOVE");
+});
+
+test("the Device Owner word is the one the signed payload carries", () => {
+  // v0.5.3's guard: the portal signs `UNENROLL` into the command the phone verifies.
+  // Nothing may "tidy" this into the phone's name.
+  assert.equal(UNENROLL_CONFIRMATION, "UNENROLL");
+});
+
+// The form is not the check. A POST that skips the page — a stale tab, a hand-made
+// request — has to be refused by the route, and it has to be refused against the same
+// name the page printed.
+test("removing a phone is checked against its name on the server", () => {
+  const remove = route('app.post("/f/:familyId/devices/:deviceId/remove"');
+  assert.match(remove, /deviceInFamily\(client, family, deviceId\)/);
+  assert.match(remove, /dangerConfirmationName\(device\.nickname, DANGER_FALLBACK_WORDS\.remove\)/);
+  assert.match(remove, /typedConfirmationMatches\(formValue\(c, "confirm"\), expected\)/);
+  assert.match(remove, /error=confirm-name/);
+  // The old word must not survive as a second way in.
+  assert.doesNotMatch(remove, /"REMOVE"/);
+});
+
+test("resetting a phone is checked against its name on the server, and UNENROLL is not", () => {
+  const commands = route('app.post("/f/:familyId/devices/:deviceId/commands"');
+  assert.match(commands, /dangerConfirmationName\(device\.nickname, DANGER_FALLBACK_WORDS\.reset\)/);
+  assert.match(commands, /typedConfirmationMatches\(formValue\(c, "confirm"\), resetName\)/);
+  assert.match(commands, /error=confirm-reset/);
+  assert.doesNotMatch(commands, /"RESET"/, "the reset command must not fall back to the word as a second way in");
+  // Offboarding still compares the signed word, and still names it in the refusal.
+  assert.match(commands, /String\(formValue\(c, "confirmation"\)\)\.trim\(\)\.toUpperCase\(\) !== UNENROLL_CONFIRMATION/);
+  assert.match(commands, /error=Type\+UNENROLL\+to\+confirm/);
 });

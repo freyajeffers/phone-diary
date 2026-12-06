@@ -15,7 +15,12 @@ import {
 import { prettifyPackage } from "./lib/usage.js";
 import { dailyScreenTimeChart, rhythmChart, topAppsChart } from "./lib/charts.js";
 import { passkeyConfig } from "./auth.js";
-import { PAUSE_PRESETS } from "./lib/portal-controls.js";
+import {
+  DANGER_FALLBACK_WORDS,
+  dangerConfirmationName,
+  PAUSE_PRESETS,
+  UNENROLL_CONFIRMATION,
+} from "./lib/portal-controls.js";
 import { pairingQrSvg, spokenCode } from "./lib/qr-svg.js";
 import { BADGE_SHAPES, iconSvg } from "./lib/icons.js";
 import { ILLUSTRATIONS, illustrationSvg } from "./lib/illustrations.js";
@@ -1860,8 +1865,10 @@ export function formErrorSentence(code) {
     case "session":
     case "csrf":
       return "That form expired, so nothing was changed. Try again.";
-    case "confirm":
-      return "Type REMOVE to confirm — the phone was not removed.";
+    case "confirm-name":
+      return "That is not this phone's name, so nothing was changed.";
+    case "confirm-reset":
+      return "That is not this phone's name, so the phone was not reset.";
     case "already":
       return "That phone is already removed.";
     case "missing":
@@ -2834,13 +2841,16 @@ ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${
  *
  * A disclosure rather than a heading and a bare form: it is the last thing in the
  * Danger Zone and the only one that destroys anything, and a button a scroll away from
- * "Pause the phone" is a button pressed by mistake.
+ * "Pause the phone" is a button pressed by mistake. The confirmation is the phone's own
+ * name rather than a word: two handsets in one family can be called the same thing, and
+ * the name is the only string in the form that says which phone this erases.
  *
  * @param {any} device
  * @param {string} csrf
  * @param {string} familyId
  */
 function resetSection(device, csrf, familyId) {
+  const word = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.reset);
   return `<details id="start-over" class="danger-action">
   <summary>Start over on this phone</summary>
   <p class="meta">Clears the diary and the pairing on this phone, and returns it to setup.
@@ -2850,8 +2860,8 @@ function resetSection(device, csrf, familyId) {
   <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="kind" value="reset_device">
-    <label for="reset-confirm">Type <strong>RESET</strong> to confirm</label>
-    <input id="reset-confirm" name="confirm" autocomplete="off" required>
+    <label for="reset-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
+    <input id="reset-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required>
     <button type="submit">Clear this phone and restart setup</button>
   </form>
 </details>`;
@@ -2868,8 +2878,8 @@ function unenrollSection({ csrf, familyId, device }) {
   <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="kind" value="unenroll_device_owner">
-    <label for="unenroll-confirm">Type <strong>UNENROLL</strong> to confirm</label>
-    <input id="unenroll-confirm" name="confirmation" autocomplete="off" required>
+    <label for="unenroll-confirm">Type <strong>${UNENROLL_CONFIRMATION}</strong> to confirm</label>
+    <input id="unenroll-confirm" name="confirmation" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
     <button type="submit">Stop managing this phone</button>
   </form>
 </details>`;
@@ -2887,6 +2897,7 @@ function unenrollSection({ csrf, familyId, device }) {
  * @param {{csrf: string, familyId: string, device: any}} opts
  */
 function removeSection({ csrf, familyId, device }) {
+  const word = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.remove);
   return `<details id="remove-phone" class="danger-action">
   <summary>Remove this phone from the family</summary>
   <p class="meta">Removing stops this phone reporting and takes it out of your list. Its
@@ -2894,8 +2905,8 @@ function removeSection({ csrf, familyId, device }) {
   untouched — but the app on it will say it needs setting up again.</p>
   <form method="post" action="/f/${familyId}/devices/${device.id}/remove" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <label for="remove-confirm">Type <strong>REMOVE</strong> to confirm</label>
-    <input id="remove-confirm" name="confirm" autocomplete="off" required>
+    <label for="remove-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
+    <input id="remove-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required>
     <button type="submit">Remove this phone</button>
   </form>
 </details>`;
@@ -2913,7 +2924,8 @@ function removeSection({ csrf, familyId, device }) {
  * Inside the zone they are ordered by what they cost: stop managing (reversible, and
  * only offered when the phone is managed), remove (the phone keeps everything, the
  * family loses the phone), start over (the phone loses everything). Each is its own
- * `<details>` with its own typed word, so no action is one click from the page.
+ * `<details>` with its own confirmation, so no action is one click from the page — and
+ * reset and remove ask for this phone's name, not a word that would do for any phone.
  *
  * A revoked phone gets no zone: every control in it would target a phone that no longer
  * receives commands, and the summary card already says it was removed. The demo page
@@ -2932,8 +2944,8 @@ function dangerZone({ device, family, csrf, managed = false, readOnly = false })
 
   return `<section id="danger-zone" class="panel danger" aria-labelledby="danger-zone-heading">
   <h2 id="danger-zone-heading">Danger Zone</h2>
-  <p class="meta">These change or end this phone's place in the family. Each asks you to type
-  a word first, and none of them can be undone from this page.</p>
+  <p class="meta">These change or end this phone's place in the family. Each asks you to
+  confirm first, and none of them can be undone from this page.</p>
   ${readOnly
     ? `<p class="meta">In a real family this is where you would stop managing this phone,
   remove it from the family, or start over on it.</p>`

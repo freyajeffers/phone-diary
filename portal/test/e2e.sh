@@ -591,16 +591,35 @@ grep -q "href=\"/f/$FAMILY/requests\" aria-current=\"page\">Requests" <<<"$REQ_N
 echo "== a phone can be removed from the family, and only deliberately =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "Remove this phone" <<<"$BODY" && pass "the device page offers removal" || bad "no removal control"
-grep -q "Type <strong>REMOVE</strong>" <<<"$BODY" && pass "removal asks for a typed confirmation" || bad "no typed confirmation"
+# The confirmation is the phone's own name: two handsets a scroll apart can share a word
+# (REMOVE fits both) but cannot share a name.
+NICKNAME=$("${PSQL[@]}" "select nickname from public.devices where id='$DEVICE';" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+grep -qF "Type <strong>$NICKNAME</strong> to confirm" <<<"$BODY" \
+  && pass "removal asks for this phone's name" || bad "removal does not ask for '$NICKNAME'"
+grep -q "Type <strong>UNENROLL</strong>" <<<"$BODY" \
+  && pass "offboarding still asks for the v0.5.3 word" || bad "the UNENROLL guard went missing"
 CSRF_REMOVE=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$BODY" | head -1)
-# The word is checked on the server, not by disabling the button: a wrong word must
+# The name is checked on the server, not by disabling the button: a wrong name must
 # change nothing, and the phone must still be reporting afterwards.
 WRONG=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" \
   -d "csrf=$CSRF_REMOVE" -d "confirm=nope" "$BASE/f/$FAMILY/devices/$DEVICE/remove")
-[[ "$WRONG" == *"error=confirm"* ]] && pass "an untyped removal is refused" || bad "wrong confirmation went to $WRONG"
+[[ "$WRONG" == *"error=confirm-name"* ]] && pass "a removal without the name is refused" || bad "wrong confirmation went to $WRONG"
+WRONG_BODY=$(curl -s -b "$JAR" "$WRONG")
+grep -q "not this phone" <<<"$WRONG_BODY" \
+  && pass "the refusal says what was wrong, on the page it came from" || bad "the refused removal said nothing"
 STATE=$("${PSQL[@]}" "select enrollment_state from public.devices where id='$DEVICE'" | tr -d ' ')
 [ "$STATE" = "active" ] && pass "the phone is untouched after a refused removal" || bad "state became $STATE"
 grep -q "one more video" <<<"$BODY" && pass "the child's note is shown" || bad "note missing"
+
+echo "== starting over on the phone is confirmed by its name, and queues nothing otherwise =="
+# The route that erases a diary reads the same name the page printed. A refused reset must
+# not have queued a command: the phone applies whatever is in the queue on its next check-in.
+RESET_BEFORE=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='reset_device';")
+RESET_WRONG=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" -c "$JAR" \
+  -d "csrf=$CSRF_REMOVE" -d "kind=reset_device" -d "confirm=nope" "$BASE/f/$FAMILY/devices/$DEVICE/commands")
+[[ "$RESET_WRONG" == *"error=confirm-reset"* ]] && pass "a reset without the name is refused" || bad "wrong reset confirmation went to $RESET_WRONG"
+RESET_AFTER=$("${PSQL[@]}" "select count(*) from public.commands where device_id='$DEVICE' and kind='reset_device';")
+check "a refused reset queues nothing" "$RESET_AFTER" "$RESET_BEFORE"
 
 ANSWER=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
   --data-urlencode "csrf=$CSRF" --data-urlencode "decision=approve" --data-urlencode "minutes=20" \
