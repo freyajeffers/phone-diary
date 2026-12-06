@@ -289,3 +289,81 @@ export function describeQuery(parsed) {
   }
   return bits.join(" · ");
 }
+
+/** Words that narrow a search rather than being searched for. */
+const FACET_PREFIXES = [
+  "in:",
+  "app:",
+  "type:",
+  "channel:",
+  "after:",
+  "since:",
+  "before:",
+  "until:",
+  "on:",
+  "not:",
+  "has:",
+  "mode:",
+];
+const DAY_WORDS = new Set(["today", "yesterday"]);
+
+/** Is this word a filter (`in:chat`, `-mum`, `yesterday`) rather than a term? */
+function isFacet(word) {
+  const lower = word.toLowerCase();
+  return FACET_PREFIXES.some((prefix) => lower.startsWith(prefix)) ||
+    DAY_WORDS.has(lower) ||
+    (word.startsWith("-") && word.length > 1);
+}
+
+/**
+ * The smaller questions to offer when a search matched nothing.
+ *
+ * "No matches" is true and is a dead end: the next move is to retype the query
+ * with one word fewer, which is guessing. These links do the guessing out loud
+ * — the same words without the filters narrowing them, one word of a two-word
+ * query on its own, the words instead of the meaning model, and always the
+ * whole diary. Nothing here is offered twice, and a query that is already empty
+ * cannot be offered at all.
+ *
+ * Returns `{label, q}` pairs in the order they should be offered. `q` is the
+ * query to run next; `q === ""` means the diary with no search. The view builds
+ * the href, because the view owns `pageHref()`.
+ *
+ * @param {string} rawQuery the text in the box, exactly as typed
+ * @param {ReturnType<typeof parseQuery>} parsed
+ * @param {{degraded?: boolean}} [options] true when a semantic search already
+ *   fell back to words, so offering "search by words" would repeat it
+ * @returns {{label: string, q: string}[]}
+ */
+export function zeroResultRecovery(rawQuery, parsed, { degraded = false } = {}) {
+  const words = String(rawQuery ?? "").trim().split(/\s+/).filter(Boolean);
+  const offers = [];
+  const taken = new Set([""]);
+  const offer = (label, q) => {
+    const query = String(q ?? "").trim();
+    if (!query || taken.has(query) || offers.length >= 3) return;
+    taken.add(query);
+    offers.push({ label, q: query });
+  };
+
+  const terms = parsed.terms;
+  // The words were probably right and a filter was wrong. `mode:` is not one of those
+  // filters: dropping it changes nothing about which words are looked for, so it is
+  // only ever offered by the line below, and only when it was not already degraded.
+  const narrowing = words.some((word) => isFacet(word) && !word.toLowerCase().startsWith("mode:"));
+  if (narrowing && terms.length) {
+    offer(`Search for “${terms.join(" ")}” without the filters`, terms.join(" "));
+  }
+  // Two words are both required; one of them is usually why nothing matched.
+  if (terms.length === 2) {
+    for (const term of terms) offer(`Search for “${term}” on its own`, term);
+  }
+  // Meaning ranking that found nothing may still be beaten by words.
+  if (parsed.mode !== "all" && !degraded) {
+    const withoutMode = words.filter((word) => !word.toLowerCase().startsWith("mode:"));
+    offer("Search by words instead of meaning", withoutMode.join(" "));
+  }
+  // Always somewhere to stand: the diary with no search at all.
+  offers.push({ label: "Show every diary entry", q: "" });
+  return offers;
+}

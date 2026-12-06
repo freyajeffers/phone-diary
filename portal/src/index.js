@@ -60,7 +60,7 @@ import {
   usagePackages,
   usageTotalsByDate,
 } from "./lib/queries.js";
-import { describeQuery, parseQuery } from "./lib/search.js";
+import { describeQuery, parseQuery, zeroResultRecovery } from "./lib/search.js";
 import { PORTAL_AUTH_JS, PORTAL_REFRESH_JS } from "./assets.js";
 import {
   exchangeCode,
@@ -1815,7 +1815,7 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
 
   const parsed = parseQuery(rawQuery, installed.filter((a) => !a.removed), deviceTimezone(device));
 
-  /** @type {null | {q: string, results: any[], total: number, described: string, unknown: string[], mode: string, degraded: boolean, page: number, pageSize: number}} */
+  /** @type {null | {q: string, results: any[], total: number, described: string, unknown: string[], mode: string, degraded: boolean, page: number, pageSize: number, recovery: {label: string, q: string}[]}} */
   let search = null;
   if (searching) {
     // Semantic search needs the query embedded, locally. If the model is not
@@ -1857,6 +1857,10 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
       degraded,
       page,
       pageSize: DIARY_PAGE_SIZE,
+      // Offered only when nothing matched, and only by the view that knows where the
+      // diary lives. A degraded semantic search already ran as words, so it is not
+      // offered "search by words" as though that were a different answer.
+      recovery: zeroResultRecovery(rawQuery, parsed, { degraded }),
     };
   }
 

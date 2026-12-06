@@ -3368,6 +3368,16 @@ function pager({ label, page, hasPrev, hasNext, prevHref, nextHref, prevLabel = 
 }
 
 /**
+ * "a, b or c" — links read as one sentence rather than as a stack.
+ *
+ * @param {string[]} items already-escaped HTML
+ */
+function orList(items) {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
+}
+
+/**
  * The diary's search box and its results.
  *
  * The box is rendered whether or not anything was searched for. It used to
@@ -3379,6 +3389,7 @@ function pager({ label, page, hasPrev, hasNext, prevHref, nextHref, prevLabel = 
  * @param {{
  *   action: string, q?: string, results?: any[], total?: number, described?: string,
  *   unknown?: string[], mode?: string, degraded?: boolean, page?: number, pageSize?: number,
+ *   recovery?: {label: string, q: string}[],
  * }} opts
  */
 function searchSection({
@@ -3392,6 +3403,7 @@ function searchSection({
   degraded = false,
   page = 1,
   pageSize = 25,
+  recovery = [],
 }) {
   const rows = results
     .map((r) => {
@@ -3423,13 +3435,24 @@ function searchSection({
   const pastEnd = q && total > 0 && shown === 0 && page > 1;
   const summary = q
     ? `<p class="meta">${total === 0
-        ? "No matches."
+        ? `No matches.${described ? ` Searched ${escapeHtml(described)}.` : ""}`
         : pastEnd
           ? `${total} match${total === 1 ? "" : "es"} · this page is past the end`
           : `${total} match${total === 1 ? "" : "es"}${range}${described ? ` · ${escapeHtml(described)}` : ""}`}</p>`
     : "";
   const pastEndNote = pastEnd
     ? `<div class="notice" role="status"><strong>No results on page ${page}.</strong> <a href="${escapeHtml(pageHref(action, { q, page: lastPage }))}">Go to the last page</a>.</div>`
+    : "";
+
+  // "No matches" is a dead end unless it offers the next question. The offers come from
+  // zeroResultRecovery(), which knows which filters were narrowing the query; the view
+  // only turns its {label, q} pairs into links built by the same pageHref() the pager
+  // uses, so a recovery link and a page link cannot encode a query two different ways.
+  const recoveryLinks = q && total === 0 && !pastEnd
+    ? recovery.map((offer) => `<a href="${escapeHtml(pageHref(action, { q: offer.q }))}">${escapeHtml(offer.label)}</a>`)
+    : [];
+  const recoveryNote = recoveryLinks.length
+    ? `<div class="notice"><strong>Try a smaller search.</strong> ${orList(recoveryLinks)}.</div>`
     : "";
 
   const unknownNote = unknown.length
@@ -3460,6 +3483,7 @@ ${degradedNote}
 ${modeNote}
 ${pastEndNote}
 ${summary}
+${recoveryNote}
 ${rows ? `<ul class="timeline">${rows}</ul>` : ""}
 ${searchPager}`;
 }
@@ -3666,6 +3690,12 @@ function activityTimeline(activity) {
  * to the results, since those are what the parent is reading; the entries below
  * stay on their first page rather than answering a page number nobody aimed at
  * them.
+ *
+ * @param {{device: any, entries: any[], family: any, email?: string, csrf?: string,
+ *   activity?: any[], page?: number, entriesHasNext?: boolean,
+ *   search?: null | {q: string, results?: any[], total?: number, described?: string,
+ *     unknown?: string[], mode?: string, degraded?: boolean, page?: number,
+ *     pageSize?: number, recovery?: {label: string, q: string}[]}}} params
  */
 export function diaryPage({
   device,
