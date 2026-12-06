@@ -15,7 +15,12 @@ import {
 import { prettifyPackage } from "./lib/usage.js";
 import { dailyScreenTimeChart, rhythmChart, topAppsChart } from "./lib/charts.js";
 import { passkeyConfig } from "./auth.js";
-import { PAUSE_PRESETS } from "./lib/portal-controls.js";
+import {
+  DANGER_FALLBACK_WORDS,
+  dangerConfirmationName,
+  PAUSE_PRESETS,
+  UNENROLL_CONFIRMATION,
+} from "./lib/portal-controls.js";
 import { pairingQrSvg, spokenCode } from "./lib/qr-svg.js";
 import { BADGE_SHAPES, iconSvg } from "./lib/icons.js";
 import { ILLUSTRATIONS, illustrationSvg } from "./lib/illustrations.js";
@@ -298,7 +303,7 @@ const COLLECTION_CATEGORIES = Object.freeze([
   ["location", POLICY_COLLECTION_FORM_TOKENS.location, "Approximate location",
     "roughly where the phone is"],
   ["screen_text", POLICY_COLLECTION_FORM_TOKENS.screen_text, "Screen text (needs the child's consent)",
-    "the words on the screen she is looking at"],
+    "the words on the screen"],
   ["location_precise", POLICY_COLLECTION_FORM_TOKENS.location_precise, "Precise location (GPS-level; needs the child's consent)",
     "exactly where the phone is"],
 ]);
@@ -775,8 +780,16 @@ export const CSS = `
      rather than wrapping, because a shell command broken across lines is a command that
      runs wrong, and a box that scrolls has to be reachable by a keyboard — WCAG 2.1.1.
      That is what the tabindex on the element is for; without a focus ring it would be a
-     stop a keyboard user cannot see. */
+     stop a keyboard user cannot see.
+
+     "min-width: 0" is the difference between a box that scrolls and a page that does:
+     a block child of the page is as wide as its container and its overflow scrolls, but
+     the same element inside a flex or grid parent gets an automatic minimum of its
+     *min-content* width — the whole command, on one line — and pushes the page sideways
+     instead. Measured in Chromium at 320px: the page is 320px wide and the box scrolls
+     internally (646px of content in 291px), which is the behaviour this keeps. */
   pre.command { margin: .55rem 0; padding: .55rem .75rem; overflow-x: auto;
+    min-width: 0; max-width: 100%;
     background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius-sm);
     font-family: var(--font-mono); font-size: .85rem;
     line-height: 1.45; white-space: pre; }
@@ -1820,8 +1833,8 @@ function noticeSentence(notice) {
     // Ending one browser is a POST that redirects back to the list it acted on, so the
     // row it removed is gone by the time the page renders and the page has to say so.
     "session-ended": { text: "That browser is signed out. It stops on its next click." },
-    "time-request-approved": { text: "Time granted. Her phone adds the minutes on its next check-in." },
-    "time-request-denied": { text: "No time added. Her phone keeps today's limit for that app." },
+    "time-request-approved": { text: "Time granted. The phone adds the minutes on its next check-in." },
+    "time-request-denied": { text: "No time added. The phone keeps today's limit for that app." },
     "capture-saved": { text: "Capture settings saved. The phone applies them on its next check-in." },
   };
   // `Object.hasOwn`, not a plain lookup: the key arrives in a URL, and `?notice=constructor`
@@ -1860,8 +1873,10 @@ export function formErrorSentence(code) {
     case "session":
     case "csrf":
       return "That form expired, so nothing was changed. Try again.";
-    case "confirm":
-      return "Type REMOVE to confirm — the phone was not removed.";
+    case "confirm-name":
+      return "That is not this phone's name, so nothing was changed.";
+    case "confirm-reset":
+      return "That is not this phone's name, so the phone was not reset.";
     case "already":
       return "That phone is already removed.";
     case "missing":
@@ -2294,7 +2309,7 @@ ${deviceNavigation(family, device, "status")}
 <div class="notice ok" role="status">
   <p><strong>This phone is managed by Phone Diary.</strong></p>
   <p class="meta">If the accessibility service is switched off, the app turns it back on and
-  records that it did — the child sees the entry in her own list.</p>
+  records that it did — the child sees the entry in their own list.</p>
 </div>
 <p>To stop managing this phone, use the remote offboarding action below. It preserves the diary,
 restores only settings Phone Diary recorded, and waits for the phone to check in before removing
@@ -2834,13 +2849,16 @@ ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${
  *
  * A disclosure rather than a heading and a bare form: it is the last thing in the
  * Danger Zone and the only one that destroys anything, and a button a scroll away from
- * "Pause the phone" is a button pressed by mistake.
+ * "Pause the phone" is a button pressed by mistake. The confirmation is the phone's own
+ * name rather than a word: two handsets in one family can be called the same thing, and
+ * the name is the only string in the form that says which phone this erases.
  *
  * @param {any} device
  * @param {string} csrf
  * @param {string} familyId
  */
 function resetSection(device, csrf, familyId) {
+  const word = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.reset);
   return `<details id="start-over" class="danger-action">
   <summary>Start over on this phone</summary>
   <p class="meta">Clears the diary and the pairing on this phone, and returns it to setup.
@@ -2850,8 +2868,8 @@ function resetSection(device, csrf, familyId) {
   <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="kind" value="reset_device">
-    <label for="reset-confirm">Type <strong>RESET</strong> to confirm</label>
-    <input id="reset-confirm" name="confirm" autocomplete="off" required>
+    <label for="reset-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
+    <input id="reset-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required>
     <button type="submit">Clear this phone and restart setup</button>
   </form>
 </details>`;
@@ -2868,8 +2886,8 @@ function unenrollSection({ csrf, familyId, device }) {
   <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="kind" value="unenroll_device_owner">
-    <label for="unenroll-confirm">Type <strong>UNENROLL</strong> to confirm</label>
-    <input id="unenroll-confirm" name="confirmation" autocomplete="off" required>
+    <label for="unenroll-confirm">Type <strong>${UNENROLL_CONFIRMATION}</strong> to confirm</label>
+    <input id="unenroll-confirm" name="confirmation" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
     <button type="submit">Stop managing this phone</button>
   </form>
 </details>`;
@@ -2887,6 +2905,7 @@ function unenrollSection({ csrf, familyId, device }) {
  * @param {{csrf: string, familyId: string, device: any}} opts
  */
 function removeSection({ csrf, familyId, device }) {
+  const word = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.remove);
   return `<details id="remove-phone" class="danger-action">
   <summary>Remove this phone from the family</summary>
   <p class="meta">Removing stops this phone reporting and takes it out of your list. Its
@@ -2894,8 +2913,8 @@ function removeSection({ csrf, familyId, device }) {
   untouched — but the app on it will say it needs setting up again.</p>
   <form method="post" action="/f/${familyId}/devices/${device.id}/remove" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <label for="remove-confirm">Type <strong>REMOVE</strong> to confirm</label>
-    <input id="remove-confirm" name="confirm" autocomplete="off" required>
+    <label for="remove-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
+    <input id="remove-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required>
     <button type="submit">Remove this phone</button>
   </form>
 </details>`;
@@ -2913,7 +2932,8 @@ function removeSection({ csrf, familyId, device }) {
  * Inside the zone they are ordered by what they cost: stop managing (reversible, and
  * only offered when the phone is managed), remove (the phone keeps everything, the
  * family loses the phone), start over (the phone loses everything). Each is its own
- * `<details>` with its own typed word, so no action is one click from the page.
+ * `<details>` with its own confirmation, so no action is one click from the page — and
+ * reset and remove ask for this phone's name, not a word that would do for any phone.
  *
  * A revoked phone gets no zone: every control in it would target a phone that no longer
  * receives commands, and the summary card already says it was removed. The demo page
@@ -2932,8 +2952,8 @@ function dangerZone({ device, family, csrf, managed = false, readOnly = false })
 
   return `<section id="danger-zone" class="panel danger" aria-labelledby="danger-zone-heading">
   <h2 id="danger-zone-heading">Danger Zone</h2>
-  <p class="meta">These change or end this phone's place in the family. Each asks you to type
-  a word first, and none of them can be undone from this page.</p>
+  <p class="meta">These change or end this phone's place in the family. Each asks you to
+  confirm first, and none of them can be undone from this page.</p>
   ${readOnly
     ? `<p class="meta">In a real family this is where you would stop managing this phone,
   remove it from the family, or start over on it.</p>`
@@ -3781,14 +3801,14 @@ function inForceSentence(policy, revision, ack) {
   if (ack && Number(ack.revision) >= current && ack.result === "applied") {
     // The human sentence leads; the revision stays in the line because a parent may be
     // asked "which one?" by support, and because the device page's own test reads it.
-    return `<p class="meta" role="status">${statusBadge({ tone: "ok", label: "in force" })} Her phone confirmed these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}. (Revision ${current}.)</p>`;
+    return `<p class="meta" role="status">${statusBadge({ tone: "ok", label: "in force" })} The phone confirmed these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}. (Revision ${current}.)</p>`;
   }
   if (ack && Number(ack.revision) >= current && ack.result === "rejected") {
     const why = rejectionSentence(ack.reason_code);
-    return `<p class="meta" role="status">${statusBadge({ tone: "bad", label: "rejected" })} Her phone refused these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}: ${escapeHtml(why)}. They are not in force.</p>`;
+    return `<p class="meta" role="status">${statusBadge({ tone: "bad", label: "rejected" })} The phone refused these limits ${escapeHtml(relativeTime(ack.acknowledged_at))}: ${escapeHtml(why)}. They are not in force.</p>`;
   }
   const sent = revision?.published_at ? ` (published ${escapeHtml(relativeTime(revision.published_at))})` : "";
-  return `<p class="meta" role="status">${statusBadge({ tone: "warn", label: "not on the phone yet" })} Published here first as revision ${current}${sent}. Her phone confirms it when it next connects — usually within 15 minutes.</p>`;
+  return `<p class="meta" role="status">${statusBadge({ tone: "warn", label: "not on the phone yet" })} Published here first as revision ${current}${sent}. The phone confirms it when it next connects — usually within 15 minutes.</p>`;
 }
 
 /**
@@ -3930,8 +3950,8 @@ function collectionBoxesHtml(body) {
   return `<div class="collection-editor">
       <div class="stack">${switches}</div>
       <aside class="mirror" aria-labelledby="mirror-heading">
-        <h3 id="mirror-heading">On her phone</h3>
-        <ul>${mirrorLines}<li class="mirror-none">Nothing yet. Her phone collects only what she has consented to on the phone itself.</li></ul>
+        <h3 id="mirror-heading">On the phone</h3>
+        <ul>${mirrorLines}<li class="mirror-none">Nothing yet. The phone collects only what has been consented to on the phone itself.</li></ul>
       </aside>
     </div>`;
 }
@@ -4155,7 +4175,7 @@ ${appSearch}
   </div>
 </form>
 
-<p class="meta">Saving here first; her phone gets these limits the next time it connects.
+<p class="meta">Saving here first; the phone gets these limits the next time it connects.
 Emergency calls are always allowed, whatever you set.</p>`;
 }
 

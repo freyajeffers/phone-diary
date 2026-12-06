@@ -86,6 +86,8 @@ import { familyChooserPage } from "./lib/family-chooser.js";
 import { magicLinkFailure, callbackErrorKey } from "./lib/magic-link.js";
 import {
   CONTROL_COOKIE_TTL_SECONDS,
+  DANGER_FALLBACK_WORDS,
+  dangerConfirmationName,
   INVITE_CREATED_COOKIE,
   RESTORE_CODE_COOKIE,
   decodeInviteCreated,
@@ -100,6 +102,8 @@ import {
   restoreCodePath,
   sessionId,
   themeBackTarget,
+  typedConfirmationMatches,
+  UNENROLL_CONFIRMATION,
 } from "./lib/portal-controls.js";
 import { signInFlash } from "./lib/sign-in-flash.js";
 import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "./lib/ux-helpers.js";
@@ -1505,8 +1509,9 @@ app.post("/f/:familyId/invite", async (c) => {
 });
 
 // Removing a phone, as opposed to resetting it: see views.removeSection for why both
-// exist. The typed word is checked here, not only in the form, because a disabled button
-// is not a validation.
+// exist. The typed name is checked here, not only in the form, because a disabled button
+// is not a validation — and it is this phone's name rather than a fixed word, so a parent
+// who scrolled to the wrong handset cannot confirm by typing a word that fits them all.
 app.post("/f/:familyId/devices/:deviceId/remove", async (c) => {
   const client = c.get("client");
   const session = c.get("session");
@@ -1516,8 +1521,13 @@ app.post("/f/:familyId/devices/:deviceId/remove", async (c) => {
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
     return c.redirect(formErrorPath(`/f/${family.id}/devices/${deviceId}`), 303);
   }
-  if (formValue(c, "confirm").trim().toUpperCase() !== "REMOVE") {
-    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=confirm`, 303);
+
+  const device = await deviceInFamily(client, family, deviceId);
+  if (!device) return c.redirect(`/f/${family.id}/devices/${deviceId}?error=missing`, 303);
+
+  const expected = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.remove);
+  if (!typedConfirmationMatches(formValue(c, "confirm"), expected)) {
+    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=confirm-name`, 303);
   }
 
   const { error } = await client.rpc("rpc_revoke_device_v1", { p_device: deviceId });
@@ -2218,9 +2228,11 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
   const pauseSeconds = pauseTtlSeconds(formValue(c, "pause_minutes") || formValue(c, "minutes"));
 
   // Erasing a phone is the one command that cannot be undone from here, so it asks
-  // the parent to type the word. A stray click should not destroy a diary.
-  if (kind === "reset_device" && String(formValue(c, "confirm")).trim().toUpperCase() !== "RESET") {
-    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=Type+RESET+to+confirm`, 303);
+  // the parent to type the phone's own name. A stray click should not destroy a diary,
+  // and a word true of every handset cannot catch the wrong one.
+  const resetName = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.reset);
+  if (kind === "reset_device" && !typedConfirmationMatches(formValue(c, "confirm"), resetName)) {
+    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=confirm-reset`, 303);
   }
 
   const isUnenrollment = kind === "unenroll_device_owner";
@@ -2228,7 +2240,7 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
     if (String(device.info?.device_owner ?? "") !== "true") {
       return c.redirect(`/f/${family.id}/devices/${deviceId}?error=This+phone+is+not+managed`, 303);
     }
-    if (String(formValue(c, "confirmation")).trim().toUpperCase() !== "UNENROLL") {
+    if (String(formValue(c, "confirmation")).trim().toUpperCase() !== UNENROLL_CONFIRMATION) {
       return c.redirect(`/f/${family.id}/devices/${deviceId}?error=Type+UNENROLL+to+confirm`, 303);
     }
   }

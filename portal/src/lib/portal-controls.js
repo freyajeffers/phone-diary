@@ -354,3 +354,69 @@ export function pauseTtlSeconds(value) {
   const seconds = pauseMinutes(value) * 60;
   return Math.max(MIN_PAUSE_SECONDS, Math.min(MAX_PAUSE_SECONDS, seconds));
 }
+
+// ---------------------------------------------------------------------------
+// What a danger action asks a parent to type
+// ---------------------------------------------------------------------------
+//
+// The three actions that end a phone's place in the family were confirmed by typing a
+// word the page chose — REMOVE, RESET, UNENROLL — and a word that is true of every phone
+// is a word a parent can type without reading which phone is on screen. Two identically
+// named handsets and one wrong scroll is all it took to erase the wrong diary.
+//
+// Reset and Remove now ask for the phone's own name, which is the one string on the page
+// that belongs to that phone. UNENROLL stays exactly as it was: it is the `v0.5.3` guard
+// that signs a Device Owner offboarding (`signUnenrollment`), the phone checks that same
+// word in the signed payload, and changing it would break the authorization the phone
+// already verifies. Keeping it here, named once, is what stops a copy sweep from
+// "tidying" it away.
+
+/** The word the Device Owner offboarding has asked for since `v0.5.3`. */
+export const UNENROLL_CONFIRMATION = "UNENROLL";
+
+/**
+ * The words Reset and Remove ask for when a phone has no name to ask for.
+ *
+ * A device row cannot be nameless (`devices.nickname` is `not null`, 1–60 characters), so
+ * this is the branch that keeps a damaged row from making the action impossible rather
+ * than a second design. The page and the route both read it from here, so the fallback
+ * cannot be one word in the form and another in the check.
+ */
+export const DANGER_FALLBACK_WORDS = Object.freeze({ reset: "RESET", remove: "REMOVE" });
+
+/**
+ * The string a parent has to type to confirm one danger action.
+ *
+ * @param {unknown} nickname the phone's own name, as the page prints it
+ * @param {string} fallback one of `DANGER_FALLBACK_WORDS`
+ * @returns {string}
+ */
+export function dangerConfirmationName(nickname, fallback) {
+  const name = String(nickname ?? "").trim();
+  return name === "" ? String(fallback) : name;
+}
+
+/**
+ * Whether what a parent typed is the name the page asked for.
+ *
+ * Forgiving about the things a phone keyboard does and a person does not intend — case,
+ * leading or trailing space, two spaces where the name has one, the curly apostrophe an
+ * iOS keyboard inserts where the name has a straight one — and exact about the letters.
+ * An empty expectation never matches: a confirmation that a blank field satisfies would
+ * be no confirmation at all.
+ *
+ * @param {unknown} typed
+ * @param {unknown} name
+ * @returns {boolean}
+ */
+export function typedConfirmationMatches(typed, name) {
+  const fold = (value) =>
+    String(value ?? "")
+      .normalize("NFKC")
+      .replace(/[\u2018\u2019\u201b`\u00b4]/g, "'")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  const expected = fold(name);
+  return expected !== "" && fold(typed) === expected;
+}

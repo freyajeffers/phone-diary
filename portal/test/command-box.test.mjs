@@ -37,6 +37,18 @@ test("a command scrolls instead of wrapping, in a face a command is read in", ()
   assert.match(CSS, /--font-mono:[^;]*monospace/);
 });
 
+test("the command box scrolls itself instead of widening the page", () => {
+  const command = rule("pre.command");
+  // The failure mode this pins: a flex or grid parent gives a child an automatic minimum
+  // of its min-content width, which for `white-space: pre` is the whole command on one
+  // line, so the scroll box would push the page sideways at 320px instead of scrolling
+  // inside itself. Measured in Chromium at 320px today: the document is 320px wide and the
+  // box holds 646px of content in 291px — this is the rule that keeps that true when the
+  // element moves into a panel that lays its children out as tracks.
+  assert.match(command, /min-width:\s*0/);
+  assert.match(command, /max-width:\s*100%/);
+});
+
 test("a box that scrolls is reachable and visible from the keyboard", () => {
   const rings = CSS.split("}").filter((block) => block.includes("pre.command:focus-visible"));
   assert.equal(rings.length, 2, "one ring for the page, one for forced colours");
