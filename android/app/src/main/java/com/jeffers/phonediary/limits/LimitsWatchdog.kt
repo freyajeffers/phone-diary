@@ -30,10 +30,10 @@ object LimitsWatchdog {
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "Time limits",
+                context.getString(R.string.notification_limits_channel),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "Says when time limits are switched off, so nothing is blocked."
+                description = context.getString(R.string.notification_limits_channel_description)
             },
         )
     }
@@ -98,12 +98,11 @@ object LimitsWatchdog {
             NotificationCompat
                 .Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_paused)
-                .setContentTitle("Time limits are paused")
-                .setContentText("Nothing is being blocked. Turn on Phone Diary under Accessibility.")
+                .setContentTitle(context.getString(R.string.notification_limits_paused_title))
+                .setContentText(context.getString(R.string.notification_limits_paused_text))
                 .setStyle(
                     NotificationCompat.BigTextStyle().bigText(
-                        "Nothing is being blocked. Turn on Phone Diary under Accessibility, " +
-                            "then come back — this notice goes away when it is on.",
+                        context.getString(R.string.notification_limits_paused_detail),
                     ),
                 ).setOngoing(true)
                 .setOnlyAlertOnce(true)

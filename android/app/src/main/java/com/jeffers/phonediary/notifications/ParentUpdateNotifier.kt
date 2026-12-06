@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.MainActivity
+import com.jeffers.phonediary.R
 import java.time.ZoneId
 import java.util.Locale
 
@@ -44,10 +45,10 @@ object ParentUpdateNotifier {
         manager.createNotificationChannel(
             NotificationChannel(
                 CHANNEL_ID,
-                "Parent updates",
+                context.getString(R.string.notification_parent_channel),
                 NotificationManager.IMPORTANCE_DEFAULT,
             ).apply {
-                description = "When a parent adds time, pauses limits, or turns them back on."
+                description = context.getString(R.string.notification_parent_channel_description)
             },
         )
     }
@@ -56,7 +57,7 @@ object ParentUpdateNotifier {
         context: Context,
         packageName: String,
         minutes: Int,
-    ): Boolean = post(context, ParentUpdateMessages.bonus(appLabel(context, packageName), minutes))
+    ): Boolean = post(context, ParentUpdateMessages.bonus(appLabel(context, packageName), minutes, copy(context)))
 
     fun pause(
         context: Context,
@@ -68,6 +69,7 @@ object ParentUpdateNotifier {
                 nowMillis = System.currentTimeMillis(),
                 zone = ZoneId.systemDefault(),
                 locale = Locale.getDefault(),
+                copy = copy(context),
             )
         if (message == null) {
             // Nothing is paused, so a pause notice from an earlier command is stale.
@@ -79,8 +81,28 @@ object ParentUpdateNotifier {
 
     fun resume(context: Context): Boolean {
         cancel(context, NOTIFICATION_ID_PAUSE)
-        return post(context, ParentUpdateMessages.resume())
+        return post(context, ParentUpdateMessages.resume(copy(context)))
     }
+
+    /**
+     * The words, from resources.
+     *
+     * Resolved per post rather than cached: a parent can change the phone's language
+     * while the app is running, and nine lookups are cheaper than a cache that can be
+     * stale.
+     */
+    private fun copy(context: Context): ParentUpdateCopy =
+        ParentUpdateCopy(
+            bonusTitle = context.getString(R.string.notification_bonus_title),
+            bonusText = context.getString(R.string.notification_bonus_text),
+            bonusDetail = context.getString(R.string.notification_bonus_detail),
+            pauseTitle = context.getString(R.string.notification_pause_title),
+            pauseText = context.getString(R.string.notification_pause_text),
+            pauseDetail = context.getString(R.string.notification_pause_detail),
+            resumeTitle = context.getString(R.string.notification_resume_title),
+            resumeText = context.getString(R.string.notification_resume_text),
+            resumeDetail = context.getString(R.string.notification_resume_detail),
+        )
 
     private fun post(
         context: Context,

@@ -16,4 +16,29 @@
     <!-- %1$s is the app's name, %2$s is LimitsSummary's sentence ("20 of 30 min left
          today"). The sentence is built by the guard's own arithmetic, not here. -->
     <string name="limits_row">%1$s — %2$s</string>
+
+    <!-- Notifications. Calm and factual: what happened, and what happens next. No
+         exclamation marks, no alarm words, no blame — NotificationCopyTest reads this
+         block and fails when a sentence stops sounding like a person. The channel
+         names are described once here because Android picks them up when the channel
+         is created and never rewrites them on an upgrade. -->
+    <string name="notification_limits_channel">Time limits</string>
+    <string name="notification_limits_channel_description">Says when time limits are switched off, so nothing is blocked.</string>
+    <string name="notification_limits_paused_title">Time limits are paused</string>
+    <string name="notification_limits_paused_text">Nothing is being blocked. Turn on Phone Diary under Accessibility.</string>
+    <string name="notification_limits_paused_detail">Nothing is being blocked. Turn on Phone Diary under Accessibility, then come back — this notice goes away when it is on.</string>
+
+    <string name="notification_parent_channel">Parent updates</string>
+    <string name="notification_parent_channel_description">When a parent adds time, pauses limits, or turns them back on.</string>
+    <string name="notification_bonus_title">Extra time added</string>
+    <!-- %1$s is the granted span ("30 minutes"), %2$s is the app's own name. -->
+    <string name="notification_bonus_text">%1$s more on %2$s today.</string>
+    <string name="notification_bonus_detail">A parent added %1$s to %2$s for today. It is already applied.</string>
+    <string name="notification_pause_title">Screen time is paused</string>
+    <!-- %1$s is the deadline, already rendered in the phone's own time zone. -->
+    <string name="notification_pause_text">Limits are paused until %1$s. Emergency calls still work.</string>
+    <string name="notification_pause_detail">A parent paused time limits until %1$s. They come back on their own.</string>
+    <string name="notification_resume_title">Screen time is back on</string>
+    <string name="notification_resume_text">Limits apply again, starting now.</string>
+    <string name="notification_resume_detail">A parent ended the pause. Time limits apply again.</string>
 </resources>

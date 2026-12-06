@@ -15,6 +15,7 @@ import java.util.Locale
 class ParentUpdateNotifierTest {
     private val zone = ZoneId.of("America/Los_Angeles")
     private val locale = Locale.US
+    private val copy = NotificationCopyFixture.copy()
 
     /** 2026-12-06 12:00 in Pacific — the local date both deadlines are judged against. */
     private val noon = 1796587200000L
@@ -29,7 +30,7 @@ class ParentUpdateNotifierTest {
 
     @Test
     fun `a grant names the app and the minutes`() {
-        val message = ParentUpdateMessages.bonus("YouTube", 30)
+        val message = ParentUpdateMessages.bonus("YouTube", 30, copy)
 
         assertEquals(ParentUpdateNotifier.NOTIFICATION_ID_BONUS, message.notificationId)
         assertEquals("Extra time added", message.title)
@@ -43,14 +44,15 @@ class ParentUpdateNotifierTest {
     fun `a single granted minute is not pluralised`() {
         assertEquals("1 minute", ParentUpdateMessages.minutesLabel(1))
         assertEquals("30 minutes", ParentUpdateMessages.minutesLabel(30))
-        assertTrue(ParentUpdateMessages.bonus("Maps", 1).text.contains("1 minute"))
+        assertTrue(ParentUpdateMessages.bonus("Maps", 1, copy).text.contains("1 minute"))
     }
 
     @Test
     fun `a pause on the same day names the clock time and reassures about emergencies`() {
-        val message = checkNotNull(ParentUpdateMessages.pause(thisAfternoon, noon, zone, locale))
+        val message = checkNotNull(ParentUpdateMessages.pause(thisAfternoon, noon, zone, locale, copy))
 
         assertEquals(ParentUpdateNotifier.NOTIFICATION_ID_PAUSE, message.notificationId)
+        assertEquals("Screen time is paused", message.title)
         assertTrue(message.text, message.text.contains("3:15"))
         assertTrue(message.text, message.text.contains("PM"))
         assertTrue(message.text, message.text.contains("Emergency calls still work"))
@@ -58,7 +60,7 @@ class ParentUpdateNotifierTest {
 
     @Test
     fun `a pause past midnight says tomorrow instead of a bare clock time`() {
-        val message = checkNotNull(ParentUpdateMessages.pause(thisAfternoon + ONE_DAY, noon, zone, locale))
+        val message = checkNotNull(ParentUpdateMessages.pause(thisAfternoon + ONE_DAY, noon, zone, locale, copy))
 
         assertTrue(message.text, message.text.contains("tomorrow at"))
         assertTrue(message.text, message.text.contains("3:15"))
@@ -66,21 +68,21 @@ class ParentUpdateNotifierTest {
 
     @Test
     fun `a pause further out carries the date too`() {
-        val message = checkNotNull(ParentUpdateMessages.pause(thisAfternoon + 2 * ONE_DAY, noon, zone, locale))
+        val message = checkNotNull(ParentUpdateMessages.pause(thisAfternoon + 2 * ONE_DAY, noon, zone, locale, copy))
 
         assertTrue(message.text, message.text.contains("Dec 8, 2026 at"))
     }
 
     @Test
     fun `a pause that already lapsed announces nothing`() {
-        assertNull(ParentUpdateMessages.pause(noon - 1, noon, zone, locale))
-        assertNull(ParentUpdateMessages.pause(noon, noon, zone, locale))
+        assertNull(ParentUpdateMessages.pause(noon - 1, noon, zone, locale, copy))
+        assertNull(ParentUpdateMessages.pause(noon, noon, zone, locale, copy))
     }
 
     @Test
     fun `resume has its own id so it does not overwrite the pause notice`() {
-        val pause = checkNotNull(ParentUpdateMessages.pause(thisAfternoon, noon, zone, locale))
-        val resume = ParentUpdateMessages.resume()
+        val pause = checkNotNull(ParentUpdateMessages.pause(thisAfternoon, noon, zone, locale, copy))
+        val resume = ParentUpdateMessages.resume(copy)
 
         assertEquals(ParentUpdateNotifier.NOTIFICATION_ID_RESUME, resume.notificationId)
         assertTrue(pause.notificationId != resume.notificationId)

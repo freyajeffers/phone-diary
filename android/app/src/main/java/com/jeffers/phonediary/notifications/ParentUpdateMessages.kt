@@ -10,11 +10,11 @@ import java.util.Locale
 /**
  * What the child is told when a parent changes something from the portal.
  *
- * The words live apart from the posting machinery because a notice that says
- * "3:15 PM" when the parent meant tomorrow is worse than no notice at all: it is a
- * promise the phone then breaks. Every string here is built from values already in
- * hand — an app name, a minute count, a deadline — so a unit test can read exactly
- * what the child would read without an Android runtime.
+ * The words live in `strings.xml` (via [ParentUpdateCopy]) and the sentence arithmetic
+ * lives here, because a notice that says "3:15 PM" when the parent meant tomorrow is
+ * worse than no notice at all: it is a promise the phone then breaks. Every value is
+ * built from something already in hand — an app name, a minute count, a deadline — so a
+ * unit test can read exactly what the child would read without an Android runtime.
  */
 data class ParentUpdateMessage(
     val notificationId: Int,
@@ -29,13 +29,14 @@ object ParentUpdateMessages {
     fun bonus(
         appName: String,
         minutes: Int,
+        copy: ParentUpdateCopy,
     ): ParentUpdateMessage {
         val granted = minutesLabel(minutes)
         return ParentUpdateMessage(
             notificationId = ParentUpdateNotifier.NOTIFICATION_ID_BONUS,
-            title = "Extra time added",
-            text = "$granted more on $appName today.",
-            detail = "A parent added $granted to $appName for today. It is already applied.",
+            title = copy.bonusTitle,
+            text = copy.bonusText.format(Locale.ROOT, granted, appName),
+            detail = copy.bonusDetail.format(Locale.ROOT, granted, appName),
             iconRes = R.drawable.ic_stat_limit,
         )
     }
@@ -50,24 +51,25 @@ object ParentUpdateMessages {
         nowMillis: Long,
         zone: ZoneId,
         locale: Locale,
+        copy: ParentUpdateCopy,
     ): ParentUpdateMessage? {
         if (untilMillis <= nowMillis) return null
         val until = deadline(untilMillis, nowMillis, zone, locale)
         return ParentUpdateMessage(
             notificationId = ParentUpdateNotifier.NOTIFICATION_ID_PAUSE,
-            title = "Screen time is paused",
-            text = "Limits are paused until $until. Emergency calls still work.",
-            detail = "A parent paused time limits until $until. They come back on their own.",
+            title = copy.pauseTitle,
+            text = copy.pauseText.format(Locale.ROOT, until),
+            detail = copy.pauseDetail.format(Locale.ROOT, until),
             iconRes = R.drawable.ic_stat_paused,
         )
     }
 
-    fun resume(): ParentUpdateMessage =
+    fun resume(copy: ParentUpdateCopy): ParentUpdateMessage =
         ParentUpdateMessage(
             notificationId = ParentUpdateNotifier.NOTIFICATION_ID_RESUME,
-            title = "Screen time is back on",
-            text = "Limits apply again, starting now.",
-            detail = "A parent ended the pause. Time limits apply again.",
+            title = copy.resumeTitle,
+            text = copy.resumeText,
+            detail = copy.resumeDetail,
             iconRes = R.drawable.ic_stat_limit,
         )
 
