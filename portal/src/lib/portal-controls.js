@@ -297,23 +297,26 @@ function isThemeRoute(path) {
 /**
  * The durations the pause control offers.
  *
- * Zero JavaScript: a plain `<select>` of fixed lengths, because a pause is a thing a
+ * Zero JavaScript: a plain row of chips over a radio group, because a pause is a thing a
  * parent picks in one motion ("an hour, she is at dinner"), not a number to work out in
  * a text field. The device reads the end of a pause from the command's own `expires_at`
  * (`CommandApplier.applyPause`), so the command's TTL is the pause — these values are the
  * only place that conversion is written down.
  *
+ * `short` is the chip's own word, because "Until tomorrow (24 hours)" is a sentence and a
+ * chip is a label: the full one stays for anything that has room for it.
+ *
  * The last preset is a day rather than a wall-clock "tomorrow morning": the portal does
  * not know the phone's bedtime, and a pause that claimed to end at a time it guessed
  * would be a promise the device does not keep.
  *
- * @type {ReadonlyArray<{value: string, minutes: number, label: string}>}
+ * @type {ReadonlyArray<{value: string, minutes: number, label: string, short: string}>}
  */
 export const PAUSE_PRESETS = Object.freeze([
-  { value: "15", minutes: 15, label: "15 minutes" },
-  { value: "30", minutes: 30, label: "30 minutes" },
-  { value: "60", minutes: 60, label: "1 hour" },
-  { value: "1440", minutes: 1440, label: "Until tomorrow (24 hours)" },
+  { value: "15", minutes: 15, label: "15 minutes", short: "15m" },
+  { value: "30", minutes: 30, label: "30 minutes", short: "30m" },
+  { value: "60", minutes: 60, label: "1 hour", short: "1h" },
+  { value: "1440", minutes: 1440, label: "Until tomorrow (24 hours)", short: "24h" },
 ]);
 
 /** What the phone itself used before presets existed (`DEFAULT_PAUSE_MILLIS`). */

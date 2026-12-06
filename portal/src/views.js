@@ -21,6 +21,10 @@ import { BADGE_SHAPES, iconSvg } from "./lib/icons.js";
 import { ILLUSTRATIONS, illustrationSvg } from "./lib/illustrations.js";
 import { CAPTURE_INTERVAL_FIELDS, LOCATION_INTERVAL_FIELD } from "./lib/policy-errors.js";
 import {
+  APP_BUDGET_EXACT,
+  APP_BUDGET_PRESETS,
+  appBudgetPreset,
+  clockMinutes,
   dailyWindowCrossesMidnight,
   dailyWindowMinutes,
   managedDevicePolicyDefaults,
@@ -274,6 +278,35 @@ const SCALE_TOKENS = `
 `;
 
 /**
+ * The seven collection categories, in the order the phone lists them.
+ *
+ * Each row is the policy's category name, the opaque token the HTML form posts, the
+ * sentence a parent reads beside the switch, and — the fourth column — what the child's
+ * phone will say it collects. The last of those is the mirror's copy: it is the same
+ * fact as the switch, said from the other side of the phone, and the two are written in
+ * one table so they cannot drift apart.
+ */
+const COLLECTION_CATEGORIES = Object.freeze([
+  ["usage", POLICY_COLLECTION_FORM_TOKENS.usage, "App usage (needed for daily limits)",
+    "which apps ran, and for how long"],
+  ["screen", POLICY_COLLECTION_FORM_TOKENS.screen, "Screen on and off",
+    "when the screen turned on and off"],
+  ["notifications", POLICY_COLLECTION_FORM_TOKENS.notifications, "Which apps posted notifications",
+    "which apps sent notifications, and when"],
+  ["notification_text", POLICY_COLLECTION_FORM_TOKENS.notification_text, "Notification text (needs the child's consent)",
+    "what those notifications said"],
+  ["location", POLICY_COLLECTION_FORM_TOKENS.location, "Approximate location",
+    "roughly where the phone is"],
+  ["screen_text", POLICY_COLLECTION_FORM_TOKENS.screen_text, "Screen text (needs the child's consent)",
+    "the words on the screen she is looking at"],
+  ["location_precise", POLICY_COLLECTION_FORM_TOKENS.location_precise, "Precise location (GPS-level; needs the child's consent)",
+    "exactly where the phone is"],
+]);
+
+/** A day, in minutes. */
+const DAY_MINUTES = 24 * 60;
+
+/**
  * The portal's only stylesheet, in eight cascade layers.
  *
  * The order is declared once, at the top, and is the whole point of the file: `reset`
@@ -341,13 +374,24 @@ export const CSS = `
   table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
   th, td { text-align: left; padding: .45rem .3rem; border-bottom: 1px solid var(--line); }
   th { color: var(--muted); font-weight: 500; }
-  fieldset { border: 1px solid var(--line); border-radius: var(--radius-md); padding: .8rem; }
+  fieldset { border: 1px solid var(--line); border-radius: var(--radius-md); padding: .8rem;
+             /* A fieldset's own default minimum is its content's min-content width, so a
+                single wide child — a select listing a long option, a row of two time
+                inputs — stops the whole box shrinking and pushes the page sideways on a
+                phone. Zero lets the box be as narrow as its parent and the children
+                wrap inside it. */
+             min-width: 0; }
   fieldset legend { padding: 0 .35rem; font-weight: 600; }
   label { font-size: var(--text-xs); color: var(--muted); }
-  /* 44px is the smallest target a thumb reliably hits; the theme glyphs were 12x16. */
+  /* 44px is the smallest target a thumb reliably hits; the theme glyphs were 12x16.
+     max-width keeps a control that is naturally wider than the phone — a select sized by
+     its longest option, a text input at its default 20 characters — inside the column
+     rather than scrolling the document. */
   input, textarea, select, button { font: inherit; padding: .5rem .6rem;
     border-radius: var(--radius-sm);
     min-height: 44px;
+    min-width: 0;
+    max-width: 100%;
     border: 1px solid var(--line); background: var(--card); color: var(--fg); }
   textarea { min-height: 14rem; font-family: var(--font-mono); font-size: .85rem; }
   /* The accent is a fill, and what sits on it is --on-accent: white on the deep
@@ -430,9 +474,13 @@ export const CSS = `
   .pager { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: 1.1rem 0 .4rem; }
   /* A vertical form keeps its own slightly looser gap: form.stack is a more specific
      selector than .stack, so it wins inside one layer, and it has to stay in this layer
-     for that to remain true — a layer boundary would beat the specificity. */
-  form.stack { display: grid; gap: .6rem; max-width: 34rem; }
-  .stack { display: grid; gap: .5rem; }
+     for that to remain true — a layer boundary would beat the specificity.
+     minmax(0, 1fr) rather than the implicit auto column: a grid track's automatic
+     minimum is its largest child's min-content width, so one wide child — a select sized
+     by its longest option — made the column wider than the phone and pushed the document
+     sideways. A zero floor lets the column be the width it has and the child clamp. */
+  form.stack { display: grid; gap: .6rem; max-width: 34rem; grid-template-columns: minmax(0, 1fr); }
+  .stack { display: grid; gap: .5rem; grid-template-columns: minmax(0, 1fr); }
   .block { display: block; margin: .35rem 0; }
   .block input { display: block; margin-top: .15rem; }
   .check { display: flex; gap: .5rem; align-items: center; }
@@ -495,7 +543,12 @@ export const CSS = `
   .badge { display: inline-flex; align-items: center; gap: .35rem;
     padding: .15rem .5rem .15rem .4rem; border-radius: var(--radius-pill);
     border: 1px solid var(--rule); font-size: var(--text-2xs); font-weight: 600;
-    line-height: 1.6; white-space: nowrap; }
+    line-height: 1.6; max-width: 100%; }
+  /* A badge's label may be a sentence — "Waiting for this phone to check in" is one state
+     in five words — and at 360px an unbreakable one pushed the whole device page sideways.
+     Wrapping is what a badge does when it runs out of room; a two-word label never
+     reaches the wrap point, so the one-line look is unchanged everywhere it fits. */
+  .badge-label { white-space: normal; }
   .badge .pd-icon { width: 1em; height: 1em; flex: none; color: var(--badge-icon, currentColor); }
   .badge-shape { width: .8em; height: .8em; flex: none; fill: currentColor; }
   .badge-ok { background: var(--ok-soft); color: var(--on-ok-soft); --badge-icon: var(--ok); }
@@ -553,6 +606,109 @@ export const CSS = `
      visible without hunting, and without a colour that reads as a warning. */
   tr:target { background: var(--accent-soft); outline: 2px solid var(--accent);
               outline-offset: -2px; }
+
+  /* --- Chips: a preset, chosen with a radio and drawn by its label ----------------
+     A radio is the right control for "one of these five" and the browser's own radio is
+     13px. The chip is the label at the 44px floor, and :has(:checked) is what makes it
+     look chosen — no script, and the value is still a real form field. The input stays
+     in the document, hidden with opacity rather than display: none, which would take it
+     out of the tab order and off the accessibility tree and leave a picture of a
+     control: arrow keys still move between presets, and a screen reader still says
+     "1 of 6". */
+  .chips { margin: 0; padding: 0; border: 0; min-width: 0; }
+  .chips-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+  .chip { position: relative; display: inline-flex; align-items: center; justify-content: center;
+    min-height: 44px; padding: .3rem .75rem; cursor: pointer;
+    border: 1px solid var(--line); border-radius: var(--radius-pill);
+    background: var(--card); color: var(--fg);
+    font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
+  .chip:hover { border-color: var(--accent); }
+  .chip > input { position: absolute; width: 1px; height: 1px; min-height: 1px;
+    margin: 0; padding: 0; border: 0; opacity: 0; }
+  .chip:has(> input:checked) { background: var(--accent-soft); color: var(--on-accent-soft);
+    border-color: var(--accent); }
+  /* The label carries the indicator, because the input it belongs to is invisible: the
+     same two rings as every other control, drawn where the eye already is. */
+  .chip:has(> input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--focus-inner); }
+  .chip > input:focus-visible { outline: none; box-shadow: none; }
+  /* The number box a parent reaches for when the answer is forty-five minutes. It is in
+     the group and drawn only while Exact is the chosen chip, and :has() is what decides
+     that: the radio says which control is authoritative, so a hidden box that still
+     posts cannot quietly win. */
+  .chip-exact { display: none; align-items: center; gap: .35rem; }
+  .chips:has(input[value="exact"]:checked) .chip-exact { display: inline-flex; }
+  .chip-exact input { width: 5.5rem; }
+
+  /* --- Switches: an on/off question, not a list -----------------------------------
+     A checkbox drawn as a switch for the questions whose answer is on or off ("collect
+     location") rather than "which of these". The whole label is the target at the same
+     44px floor, the knob moves when the box is checked, and the track takes the accent
+     so the state is carried by shape and colour together. */
+  .switch { position: relative; display: flex; align-items: center; gap: .6rem;
+    min-height: 44px; cursor: pointer; font-size: var(--text-xs); color: var(--fg); }
+  .switch > input { position: absolute; width: 1px; height: 1px; min-height: 1px;
+    margin: 0; padding: 0; border: 0; opacity: 0; }
+  .switch-track { position: relative; flex: none; width: 2.75rem; height: 1.5rem;
+    border-radius: var(--radius-pill); background: var(--sunken); border: 1px solid var(--line); }
+  .switch-track::after { content: ""; position: absolute; top: .15rem; left: .15rem;
+    width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--muted); }
+  .switch:has(> input:checked) .switch-track { background: var(--accent); border-color: var(--accent); }
+  .switch:has(> input:checked) .switch-track::after { transform: translateX(1.25rem); background: var(--on-accent); }
+  .switch:has(> input:focus-visible) .switch-track { outline: 2px solid var(--accent);
+    outline-offset: 2px; box-shadow: 0 0 0 2px var(--focus-inner); }
+  .switch > input:focus-visible { outline: none; box-shadow: none; }
+
+  /* --- The child-phone mirror -----------------------------------------------------
+     The seven collection switches, said from the phone's side: a card that lists what
+     her phone will show it collects. Each line is drawn by the switch that shares its
+     token — a :has() rule asks the editor whether that input is checked, and shows the
+     line that answers to it — so the preview is the form's own state with no script and
+     no second copy of the truth. The rules below are generated from the same table the
+     switches are, one per category. */
+  .collection-editor { display: grid; gap: var(--space-4); grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 48rem) {
+    .collection-editor { grid-template-columns: minmax(0, 1fr) 15rem; align-items: start; }
+  }
+  .mirror { border: 1px solid var(--card-edge); border-radius: var(--radius-lg);
+    background: var(--sunken); padding: var(--space-3); }
+  .mirror h3 { margin: 0 0 .5rem; font-size: var(--text-2xs); letter-spacing: .06em;
+    text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .mirror ul { margin: 0; padding: 0; list-style: none; display: grid; gap: .35rem;
+    font-size: var(--text-xs); }
+  .mirror li { display: none; gap: .4rem; align-items: baseline; }
+  .mirror li::before { content: "✓"; flex: none; color: var(--accent); font-weight: 700; }
+  .mirror .mirror-none { display: flex; color: var(--muted); }
+  .mirror .mirror-none::before { content: "—"; color: var(--muted); }
+  ${COLLECTION_CATEGORIES
+    .map(([, token]) => `.collection-editor:has(input[value="${token}"]:checked) .mirror [data-mirror="${token}"] { display: flex; }`)
+    .join("\n  ")}
+  ${`.collection-editor:has(${COLLECTION_CATEGORIES
+    .map(([, token]) => `input[value="${token}"]:checked`)
+    .join(", ")}) .mirror .mirror-none { display: none; }`}
+
+  /* --- The bedtime bar ------------------------------------------------------------
+     One cell per hour of the phone's own day, and the night is the run of cells inside
+     the window. Nothing is computed in CSS and nothing is scripted: the cells that are
+     inside the window are written with the night class by the renderer, which already
+     knows the two clock times. Hour resolution is deliberate — the sentence under it
+     carries the exact minutes, and a graphic that claimed to show 21:30 to 07:15 to the
+     minute would be three pixels wide at 360px. */
+  .bedtime-figure { margin: .5rem 0 .2rem; }
+  .bedtime-bar { display: grid; grid-template-columns: repeat(24, minmax(0, 1fr));
+    gap: 1px; padding: 2px; background: var(--line); border-radius: var(--radius-sm); }
+  .bedtime-bar > span { height: .85rem; background: var(--card); }
+  .bedtime-bar > span.night { background: var(--accent); }
+  .bedtime-axis { display: flex; justify-content: space-between; margin: .25rem 0 0;
+    color: var(--muted); font-size: var(--text-2xs); }
+
+  /* The publish row follows the parent down the page. The limits page is forty rows
+     long, and "Publish these limits" sat below every one of them; a sticky row keeps the
+     action in sight without taking it out of the form (a fixed bar would cover the last
+     row it is meant to save). The reset layer's scroll padding already reserves the room
+     this occupies when a field is scrolled into view. */
+  .policy-actions { position: sticky; bottom: 0; z-index: 1; margin: .75rem 0 0;
+    padding: .6rem 0; background: var(--bg); border-top: 1px solid var(--card-edge); }
   /* Two equal paths on the first screen: neither is the "advanced" one. A panel measures
      itself for its contents the same way a card does: the one control a panel usually
      holds is a button, and a button stretched the width of a desktop panel reads as the
@@ -679,6 +835,34 @@ export const CSS = `
     .facts { grid-template-columns: 1fr; }
     .subnav { gap: .5rem; }
   }
+  /* A table on a phone is a list of cards, not a sideways scroll. The scroll above is
+     the fallback for a table that has not opted in; a table with the table-cards class
+     restates its own headers beside each cell from the cell's data-label attribute, so
+     the row reads top to bottom — a six-column table at 360px is otherwise either a
+     horizontal drag that loses the other cells while you look at one, or six words a line
+     under a header the reader has already scrolled past.
+     Screen-only: on paper the table is the right shape and printing is not 360px wide
+     just because the preview is. */
+  @media screen and (max-width: 40rem) {
+    .table-cards { display: block; overflow-x: visible; white-space: normal; }
+    /* The headings move into the cells, so the header row would be a row of names with
+       no values above a card that already says each name. */
+    .table-cards thead { display: none; }
+    .table-cards tbody, .table-cards tr, .table-cards td { display: block; }
+    .table-cards tr { margin: 0 0 .6rem; padding: .5rem .7rem;
+      background: var(--card); border: 1px solid var(--card-edge); border-radius: var(--radius-md); }
+    .table-cards tr:last-child { margin-bottom: 0; }
+    .table-cards td { display: grid; grid-template-columns: minmax(6rem, 40%) minmax(0, 1fr);
+      gap: .5rem; align-items: baseline;
+      padding: .2rem 0; border-bottom: 0; overflow-wrap: anywhere; }
+    .table-cards td::before { content: attr(data-label); color: var(--muted);
+      font-size: var(--text-2xs); letter-spacing: .04em; text-transform: uppercase; }
+    /* A cell with no label spans the card: the app name cell on the limits page already
+       carries its own checkbox label, and inventing a heading for it would be worse. */
+    .table-cards td:not([data-label]) { display: block; }
+    .table-cards td:not([data-label])::before { content: none; }
+    .table-cards tr:target { outline-offset: 2px; }
+  }
   /* The phone menu: a <details> because the CSP allows no script, and a <details> opens
      without one. It is the same four links as the bar, rendered from the same list, so the
      two cannot disagree about where they go or which page is marked as open. This block
@@ -732,9 +916,18 @@ export const CSS = `
     }
     .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
     .pill, .badge, .empty, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td,
-    .nav-drawer > summary, .nav-drawer nav { border-color: CanvasText; }
+    .nav-drawer > summary, .nav-drawer nav, .chip, .switch-track, .mirror, .bedtime-bar,
+    .policy-actions { border-color: CanvasText; }
     button, .button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
     button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
+    /* The two controls whose state is drawn with a background rather than a word: with
+       colour taken away an unchecked and a checked chip are the same rectangle, so the
+       chosen one is re-drawn in the system's own highlight pair. */
+    .chip:has(> input:checked) { background: Highlight; color: HighlightText; border-color: Highlight; }
+    .switch:has(> input:checked) .switch-track { background: Highlight; border-color: Highlight; }
+    .switch:has(> input:checked) .switch-track::after { background: HighlightText; }
+    .bedtime-bar > span.night { background: Highlight; }
+    .mirror li::before, .mirror .mirror-none::before { color: CanvasText; }
     .skip-link { border-color: CanvasText; }
     a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
     textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible,
@@ -1935,10 +2128,10 @@ export function sessionsPage({
             aria-label="Sign out ${escapeHtml(spokenBrowser(label))}, last used ${escapeHtml(relativeTime(s.last_seen_at))}">Sign out</button>
   </form>`;
       return `<tr>
-  <td>${escapeHtml(label)}${badge}${signedIn}</td>
-  <td>${timeElement(s.last_seen_at)}</td>
-  <td>${timeElement(s.idle_expires_at)}</td>
-  <td>${action}</td>
+  <td data-label="Browser">${escapeHtml(label)}${badge}${signedIn}</td>
+  <td data-label="Last used">${timeElement(s.last_seen_at)}</td>
+  <td data-label="Ends if unused">${timeElement(s.idle_expires_at)}</td>
+  <td data-label="Sign out">${action}</td>
 </tr>`;
     })
     .join("");
@@ -1952,7 +2145,7 @@ ${
   unavailable
     ? `<div class="notice bad" role="alert">Could not load signed-in sessions. Reload this page to try again.</div>`
     : sessions.length
-      ? `<table><thead><tr><th>Browser</th><th>Last used</th><th>Ends if unused</th><th>Sign out</th></tr></thead>
+      ? `<table class="table-cards"><thead><tr><th>Browser</th><th>Last used</th><th>Ends if unused</th><th>Sign out</th></tr></thead>
 <tbody>${rows}</tbody></table>`
       : `<p class="meta">No other browsers are signed in.</p>`
 }
@@ -2226,12 +2419,12 @@ function timeRequestTriage({ asks = [], devices, appLabels = new Map(), family, 
       // and it is the same string the amount column shows, so they cannot disagree.
       const spoken = accessibleDuration(minutes * 60).label;
       return `<tr>
-    <td>${escapeHtml(phone || "This phone")}</td>
-    <td title="${escapeHtml(a.package_name)}">${escapeHtml(app)}</td>
-    <td>${escapeHtml(spoken)}</td>
-    <td class="meta">${a.note ? escapeHtml(a.note) : "—"}</td>
-    <td class="meta">${timeElement(a.created_at)}</td>
-    <td>
+    <td data-label="Phone">${escapeHtml(phone || "This phone")}</td>
+    <td data-label="App" title="${escapeHtml(a.package_name)}">${escapeHtml(app)}</td>
+    <td data-label="Asked for">${escapeHtml(spoken)}</td>
+    <td data-label="They said" class="meta">${a.note ? escapeHtml(a.note) : "—"}</td>
+    <td data-label="When" class="meta">${timeElement(a.created_at)}</td>
+    <td data-label="Answer">
       <form method="post" action="/f/${escapeHtml(family.id)}/time-requests/${escapeHtml(a.id)}">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
         <input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">
@@ -2248,7 +2441,7 @@ function timeRequestTriage({ asks = [], devices, appLabels = new Map(), family, 
   return `<section class="card asks" aria-labelledby="asks-waiting">
 <h2 id="asks-waiting">${escapeHtml(heading)}</h2>
 <p class="meta">A yes adds the minutes on top of today's limit for that app, on that phone.</p>
-<table>
+<table class="table-cards">
   <thead><tr><th scope="col">Phone</th><th scope="col">App</th><th scope="col">Asked for</th><th scope="col">They said</th><th scope="col">When</th><th scope="col">Answer</th></tr></thead>
   <tbody>${rows}</tbody>
 </table>
@@ -2876,10 +3069,10 @@ function timeRequestSection(requests, device, family, csrf, readOnly = false) {
           <button type="submit" name="decision" value="deny" class="secondary">No</button>
         </form>`;
       return `<tr>
-      <td>${escapeHtml(r.package_name)}</td>
-      <td>${escapeHtml(String(r.minutes_requested))} min</td>
-      <td class="meta">${escapeHtml(r.note ?? "")}</td>
-      <td>${answer}</td>
+      <td data-label="App">${escapeHtml(r.package_name)}</td>
+      <td data-label="Asked for">${escapeHtml(String(r.minutes_requested))} min</td>
+      <td data-label="They said" class="meta">${escapeHtml(r.note ?? "")}</td>
+      <td data-label="Answer">${answer}</td>
     </tr>`;
     })
     .join("");
@@ -2887,7 +3080,7 @@ function timeRequestSection(requests, device, family, csrf, readOnly = false) {
   return `
 <h2>Asks waiting for an answer</h2>
 <p class="meta">A yes adds the minutes on top of today's limit for that app.</p>
-<table>
+<table class="table-cards">
   <thead><tr><th>App</th><th>Asked for</th><th>They said</th><th>Answer</th></tr></thead>
   <tbody>${rows}</tbody>
 </table>`;
@@ -3140,12 +3333,12 @@ export function deviceLiveFragment({
   const hasCategory = rows.some((r) => r.category);
   const total = rows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
   const usageTable = rows.length
-    ? `<table>
+    ? `<table class="table-cards">
   <thead><tr><th>App</th>${hasCategory ? "<th>Category</th>" : ""}<th>Foreground</th><th>Reported</th></tr></thead>
   <tbody>${rows
     .map(
-      (r) => `<tr><td>${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td>${hasCategory ? `<td class="meta">${escapeHtml(r.category ?? "—")}</td>` : ""}
-      <td>${escapeHtml(duration(r.foreground_seconds))}</td><td class="meta">${escapeHtml(r.completeness ?? "—")}</td></tr>`,
+      (r) => `<tr><td data-label="App">${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td>${hasCategory ? `<td data-label="Category" class="meta">${escapeHtml(r.category ?? "—")}</td>` : ""}
+      <td data-label="Foreground">${escapeHtml(duration(r.foreground_seconds))}</td><td data-label="Reported" class="meta">${escapeHtml(r.completeness ?? "—")}</td></tr>`,
     )
     .join("")}</tbody>
 </table>
@@ -3172,7 +3365,7 @@ export function deviceLiveFragment({
     : "";
 
   const commandRows = (commands ?? []).length
-    ? `<table>
+    ? `<table class="table-cards">
   <thead><tr><th>Command</th><th>Status</th><th>Issued</th><th>Result</th></tr></thead>
   <tbody>${commands
     .map((command) => {
@@ -3183,10 +3376,10 @@ export function deviceLiveFragment({
         detail: command.applied_at ? `Applied ${relativeTime(command.applied_at)}.` : "The device will report back after its next check-in.",
         retry: false,
       };
-      return `<tr><td>${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
-      <td>${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
-      <td class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
-      <td class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
+      return `<tr><td data-label="Command">${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
+      <td data-label="Status">${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
+      <td data-label="Issued" class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
+      <td data-label="Result" class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
     })
     .join("")}</tbody>
 </table>`
@@ -3287,13 +3480,13 @@ export function devicePage({
   const prettyName = (pkg) => appLabels.get(pkg) || humanPackage(pkg);
 
   const usageTable = usageRows.length
-    ? `<table>
+    ? `<table class="table-cards">
   <thead><tr><th>App</th>${hasCategory ? "<th>Category</th>" : ""}<th>Foreground</th><th>Reported</th></tr></thead>
   <tbody>${usageRows
     .sort((a, b) => Number(b.foreground_seconds) - Number(a.foreground_seconds))
     .map(
-      (r) => `<tr><td>${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td>${hasCategory ? `<td class="meta">${escapeHtml(r.category ?? "—")}</td>` : ""}
-      <td>${escapeHtml(duration(r.foreground_seconds))}</td><td class="meta">${escapeHtml(r.completeness)}</td></tr>`,
+      (/** @type {any} */ r) => `<tr><td data-label="App">${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td>${hasCategory ? `<td data-label="Category" class="meta">${escapeHtml(r.category ?? "—")}</td>` : ""}
+      <td data-label="Foreground">${escapeHtml(duration(r.foreground_seconds))}</td><td data-label="Reported" class="meta">${escapeHtml(r.completeness)}</td></tr>`,
     )
     .join("")}</tbody>
 </table>
@@ -3307,7 +3500,7 @@ export function devicePage({
     : "";
 
   const commandRows = commands.length
-    ? `<table>
+    ? `<table class="table-cards">
   <thead><tr><th>Command</th><th>Status</th><th>Issued</th><th>Result</th></tr></thead>
   <tbody>${commands
     .map((/** @type {any} */ command) => {
@@ -3318,10 +3511,10 @@ export function devicePage({
         detail: command.applied_at ? `Applied ${relativeTime(command.applied_at)}.` : "The device will report back after its next check-in.",
         retry: false,
       };
-      return `<tr><td>${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
-      <td>${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
-      <td class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
-      <td class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
+      return `<tr><td data-label="Command">${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
+      <td data-label="Status">${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
+      <td data-label="Issued" class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
+      <td data-label="Result" class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
     })
     .join("")}</tbody>
 </table>`
@@ -3395,13 +3588,15 @@ ${viewReadOnly
       : `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="pause">
-  <label for="pause_minutes">Pause for</label>
-  <select id="pause_minutes" name="pause_minutes">
-    ${PAUSE_PRESETS.map(
-      (preset) =>
-        `<option value="${preset.value}"${preset.value === "60" ? " selected" : ""}>${escapeHtml(preset.label)}</option>`,
-    ).join("\n    ")}
-  </select>
+  <fieldset class="chips" id="pause_minutes">
+    <legend class="sr-only">Pause for</legend>
+    <div class="chips-row">
+      ${PAUSE_PRESETS.map(
+        (preset) =>
+          `<label class="chip"><input type="radio" name="pause_minutes" value="${preset.value}"${preset.value === "60" ? " checked" : ""}><span>${escapeHtml(preset.short)}</span><span class="sr-only"> — ${escapeHtml(preset.label)}</span></label>`,
+      ).join("\n      ")}
+    </div>
+  </fieldset>
   <button type="submit">Pause the phone</button>
 </form>
 <form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
@@ -3594,24 +3789,38 @@ function captureFieldsHtml(body, { draft = null, problems = [] } = {}) {
   }).join("");
 }
 
+/**
+ * The seven collection switches, and the phone's own view of them.
+ *
+ * The switch answers "does this policy ask her phone to collect this"; the card beside
+ * it answers the question a parent actually has, which is "so what will it collect".
+ * Both are drawn from `COLLECTION_CATEGORIES`, and the stylesheet decides which mirror
+ * lines are visible from the state of the inputs — so the preview cannot disagree with
+ * the switches, because it is not a second copy of anything.
+ *
+ * @param {any} body
+ */
 function collectionBoxesHtml(body) {
   const required = new Set(Array.isArray(body?.rules?.collection?.required) ? body.rules.collection.required : []);
-  return [
-    ["usage", POLICY_COLLECTION_FORM_TOKENS.usage, "App usage (needed for daily limits)"],
-    ["screen", POLICY_COLLECTION_FORM_TOKENS.screen, "Screen on and off"],
-    ["notifications", POLICY_COLLECTION_FORM_TOKENS.notifications, "Which apps posted notifications"],
-    ["notification_text", POLICY_COLLECTION_FORM_TOKENS.notification_text, "Notification text (needs the child's consent)"],
-    ["location", POLICY_COLLECTION_FORM_TOKENS.location, "Approximate location"],
-    ["screen_text", POLICY_COLLECTION_FORM_TOKENS.screen_text, "Screen text (needs the child's consent)"],
-    ["location_precise", POLICY_COLLECTION_FORM_TOKENS.location_precise, "Precise location (GPS-level; needs the child's consent)"],
-  ]
-    .map(
-      ([category, token, label]) => `<label class="check">
+  const switches = COLLECTION_CATEGORIES.map(
+    ([category, token, label]) => `<label class="switch">
           <input type="checkbox" name="require_category" value="${token}" ${required.has(category) ? "checked" : ""}>
+          <span class="switch-track" aria-hidden="true"></span>
           <span>${escapeHtml(label)}</span>
         </label>`,
-    )
-    .join("");
+  ).join("");
+  // `data-mirror` is the token the stylesheet asks about: one attribute, so the seven
+  // rules in the components layer and these seven lines cannot name different things.
+  const mirrorLines = COLLECTION_CATEGORIES.map(
+    ([, token, , collecting]) => `<li data-mirror="${token}">${escapeHtml(collecting)}</li>`,
+  ).join("");
+  return `<div class="collection-editor">
+      <div class="stack">${switches}</div>
+      <aside class="mirror" aria-labelledby="mirror-heading">
+        <h3 id="mirror-heading">On her phone</h3>
+        <ul>${mirrorLines}<li class="mirror-none">Nothing yet. Her phone collects only what she has consented to on the phone itself.</li></ul>
+      </aside>
+    </div>`;
 }
 
 /**
@@ -3736,21 +3945,44 @@ export function policyPage({
   const row = (a) => {
     const k = key(a.package);
     const posted = draftValue(draft, `minutes_${k}`);
-    const minutes = posted ?? budgets.get(a.package) ?? 60;
+    const stored = budgets.get(a.package) ?? null;
+    // A draft is the form as it was posted, so its preset word is what she chose and its
+    // Exact box is what she typed. Without one, the document's stored minutes are the
+    // state — and an app with no rule is Unlimited rather than a default hour, because a
+    // page that showed "1h" for an app with no limit would be arguing with the policy.
+    const chosen = draft
+      ? posted === null
+        ? "unlimited"
+        : [APP_BUDGET_EXACT, ...APP_BUDGET_PRESETS.map((preset) => preset.value)].includes(posted)
+          ? posted
+          : appBudgetPreset(Number(posted))
+      : appBudgetPreset(stored);
+    const exactShown = draft
+      ? draftValue(draft, `minutes_exact_${k}`) ?? (chosen === APP_BUDGET_EXACT && posted !== APP_BUDGET_EXACT ? posted ?? "" : "")
+      : chosen === APP_BUDGET_EXACT ? String(stored ?? "") : "";
     // A posted form says which boxes were ticked by which boxes it carried; with no
     // draft, the document's own budget list is the answer.
     const ticked = draft ? Boolean(draft.get(`pick_${k}`)) : budgets.has(a.package);
     const problem = fieldProblem(problems, `minutes_${k}`);
+    const name = a.label || a.package;
+    const chips = APP_BUDGET_PRESETS.map(
+      (preset) => `<label class="chip"><input type="radio" name="minutes_${k}" value="${preset.value}"${chosen === preset.value ? " checked" : ""}><span>${escapeHtml(preset.label)}</span></label>`,
+    ).join("");
     return `<tr id="app-${escapeHtml(k)}">
-      <td><label class="check"><input type="checkbox" name="pick_${k}" ${ticked ? "checked" : ""}>
-        <span>${escapeHtml(a.label || a.package)}</span></label></td>
-      <td class="meta">${escapeHtml(a.package)}${a.usedOnly ? `<br><span class="pill warn" title="The phone reports which apps are installed; this one appears only in its usage totals, which happens when the phone cannot see it as installed. It can still be limited.">used, not listed</span>` : ""}</td>
-      <td><input name="minutes_${k}" type="number" inputmode="numeric" min="0" max="1440" step="5" value="${escapeHtml(String(minutes))}"${fieldAria(problem, `minutes_${k}`, ["daily-limits-hint"])}
-        aria-label="Minutes per day for ${escapeHtml(a.label || a.package)}">${fieldErrorHtml(problem, `minutes_${k}`)}</td>
+      <td data-label="Include"><label class="check"><input type="checkbox" name="pick_${k}" ${ticked ? "checked" : ""}>
+        <span>${escapeHtml(name)}</span></label></td>
+      <td data-label="App" class="meta">${escapeHtml(a.package)}${a.usedOnly ? `<br><span class="pill warn" title="The phone reports which apps are installed; this one appears only in its usage totals, which happens when the phone cannot see it as installed. It can still be limited.">used, not listed</span>` : ""}</td>
+      <td data-label="Minutes per day"><fieldset class="chips" aria-label="Minutes a day for ${escapeHtml(name)}"${fieldAria(problem, `minutes_${k}`, ["daily-limits-hint"])}>
+        <div class="chips-row">${chips}<label class="chip"><input type="radio" name="minutes_${k}" value="${APP_BUDGET_EXACT}"${chosen === APP_BUDGET_EXACT ? " checked" : ""}><span>Exact</span></label>
+          <label class="chip-exact"><span class="sr-only">Exact minutes a day for ${escapeHtml(name)}</span>
+            <input name="minutes_exact_${k}" type="number" inputmode="numeric" min="0" max="1440" step="5" value="${escapeHtml(exactShown)}" aria-describedby="daily-limits-hint"></label>
+        </div>
+      </fieldset>${fieldErrorHtml(problem, `minutes_${k}`)}</td>
     </tr>`;
   };
 
-  const table = (rows) => `<table>
+  /** @param {string} rows */
+  const table = (rows) => `<table class="table-cards">
     <thead><tr><th>Include</th><th>App</th><th>Minutes per day</th></tr></thead>
     <tbody>${rows}</tbody>
   </table>`;
@@ -3803,7 +4035,7 @@ ${appSearch}
     <p class="meta field-hint" id="daily-limits-hint">Minutes a day for each app, counted across the whole day. Emergency calls are always allowed.</p>
     ${appTables}
   </fieldset>
-  <div class="row">
+  <div class="row policy-actions">
     <button type="submit">Publish these limits</button>
     <a href="/f/${family.id}/devices/${device.id}/policy/advanced">Advanced settings</a>
     <a href="/f/${family.id}/devices/${device.id}">Cancel</a>
@@ -3833,6 +4065,33 @@ function dayWindowSentence(window, label, id) {
   const crossing = dailyWindowCrossesMidnight(window);
   const span = accessibleDuration(minutes * 60).label;
   return `<p class="meta" id="${id}">${escapeHtml(label)} runs from ${escapeHtml(window.start)} to ${escapeHtml(window.end)}${crossing ? ", crossing midnight" : ""} — ${escapeHtml(span)}.</p>`;
+}
+
+/**
+ * The day as twenty-four cells, with the window painted across them.
+ *
+ * A bedtime of 21:00 to 07:00 is the one setting on this page whose shape a reader has
+ * to work out from two numbers that look backwards, and the sentence below it says the
+ * length in words. This is the same fact seen at once: a run of night across a day.
+ *
+ * The hours are written here rather than computed in the stylesheet, because the server
+ * already knows both clock times — and the whole figure is hidden from assistive
+ * technology, because it says nothing the sentence beside it has not already said.
+ *
+ * @param {{start?: string, end?: string}} window
+ */
+function bedtimeBar(window) {
+  const minutes = dailyWindowMinutes(window);
+  const start = clockMinutes(window?.start);
+  if (minutes === null || start === null) return "";
+  const cells = Array.from({ length: 24 }, (_, hour) => {
+    const inside = (hour * 60 - start + DAY_MINUTES) % DAY_MINUTES < minutes;
+    return inside ? `<span class="night"></span>` : `<span></span>`;
+  }).join("");
+  return `<div class="bedtime-figure" aria-hidden="true">
+      <div class="bedtime-bar">${cells}</div>
+      <p class="bedtime-axis"><span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span></p>
+    </div>`;
 }
 
 /**
@@ -3935,6 +4194,7 @@ function deviceOwnerFieldsHtml(body, device, family, { draft = null, problems = 
           ${fieldErrorHtml(bedtimeEndProblem, "device_owner_bedtime_end")}
         </label>
       </div>
+      ${bedtimeBar({ start: bedtimeStart, end: bedtimeEnd })}
       ${dayWindowSentence({ start: bedtimeStart, end: bedtimeEnd }, "Bedtime", "bedtime-window")}
     </fieldset>
 
@@ -4027,7 +4287,7 @@ page and are not changed here.</p>
     <pre class="meta pre">${escapeHtml(JSON.stringify(body, null, 2))}</pre>
   </details>
 
-  <div class="row">
+  <div class="row policy-actions">
     <button type="submit">Publish</button>
     <a href="/f/${family.id}/devices/${device.id}/policy">Back to limits</a>
   </div>
@@ -4038,12 +4298,12 @@ page and are not changed here.</p>
 export function requestsPage({ family, commands, devices, email, csrf, asks = [], appLabels = new Map(), error = "", notice = "" }) {
   const name = new Map(devices.map((d) => [d.id, d.nickname]));
   const rows = commands.length
-    ? `<table>
+    ? `<table class="table-cards">
   <thead><tr><th>Device</th><th>Command</th><th>State</th><th>Issued</th></tr></thead>
   <tbody>${commands
     .map(
-      (c) => `<tr><td>${escapeHtml(name.get(c.device_id) ?? c.device_id)}</td><td>${escapeHtml(c.kind)}</td>
-      <td><span class="pill">${escapeHtml(c.state)}</span></td><td class="meta">${escapeHtml(relativeTime(c.issued_at))}</td></tr>`,
+      (c) => `<tr><td data-label="Device">${escapeHtml(name.get(c.device_id) ?? c.device_id)}</td><td data-label="Command">${escapeHtml(c.kind)}</td>
+      <td data-label="State"><span class="pill">${escapeHtml(c.state)}</span></td><td data-label="Issued" class="meta">${escapeHtml(relativeTime(c.issued_at))}</td></tr>`,
     )
     .join("")}</tbody></table>`
     : emptyState({
@@ -4108,10 +4368,13 @@ export function reportsPage({ family, devices, totals, dates, days = 7, email, c
   const rows = devices
     .map((d) => {
       const per = totals.get(d.id) ?? {};
+      // Each date is its own column, so each date is its own label on a phone: the
+      // card reads "2026-12-01 · 2h 10m" rather than a row of numbers under a heading
+      // the reader has scrolled past.
       const cells = dates
-        .map((date) => `<td>${per[date] ? escapeHtml(duration(per[date])) : "—"}</td>`)
+        .map((date) => `<td data-label="${escapeHtml(date)}">${per[date] ? escapeHtml(duration(per[date])) : "—"}</td>`)
         .join("");
-      return `<tr><td>${escapeHtml(d.nickname)}</td>${cells}</tr>`;
+      return `<tr><td data-label="Device">${escapeHtml(d.nickname)}</td>${cells}</tr>`;
     })
     .join("");
 
@@ -4127,7 +4390,7 @@ ${
         })
       : ""
   }
-<table>
+<table class="table-cards">
   <thead><tr><th scope="col">Device</th>${dates.map((d) => `<th scope="col">${escapeHtml(d.slice(5))}</th>`).join("")}</tr></thead>
   <tbody>${rows || `<tr><td colspan="${dates.length + 1}" class="meta">No devices yet.</td></tr>`}</tbody>
 </table>`;
