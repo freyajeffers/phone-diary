@@ -1,14 +1,18 @@
 package com.jeffers.phonediary.guard
 
 import com.jeffers.phonediary.security.TrustedClock
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
+import java.util.Locale
 
 /**
  * A pause is stored as both a wall deadline (what a parent asked for) and an
  * elapsed deadline (what the phone can actually measure). These pin the rule
- * that decides which one wins — before any SharedPreferences are involved.
+ * that decides which one wins — before any SharedPreferences are involved — and
+ * the clock time the block screen shows for the end.
  */
 class PauseDeadlineTest {
     private fun clock(
@@ -27,6 +31,11 @@ class PauseDeadlineTest {
 
     private val deadline =
         PauseDeadline(untilWall = 1_060_000L, untilElapsed = 61_000L, boot = 1L)
+
+    private val pacific = ZoneId.of("America/Los_Angeles")
+
+    /** 2026-12-06 15:15 in Pacific — the end time a child would read off the phone. */
+    private val pauseEndsAtMillis = 1796598900000L
 
     @Test
     fun `moving the clock forward cannot end a pause`() {
@@ -55,6 +64,33 @@ class PauseDeadlineTest {
     fun `an unanchored clock cannot pretend the elapsed deadline is trustworthy`() {
         assertFalse(
             deadline.active(clock(elapsed = 2_000L, wall = 1_070_000L, anchored = false)),
+        )
+    }
+
+    @Test
+    fun `the end time is the parent's hour in the phone's timezone`() {
+        val pause = PauseDeadline(untilWall = pauseEndsAtMillis, untilElapsed = 0L, boot = 1L)
+
+        assertEquals("3:15 PM", pause.endText(zone = pacific, locale = Locale.US))
+        // The same instant is a different hour on a phone set to UTC, which is why the
+        // screen formats in the device's zone rather than the server's.
+        assertEquals("11:15 PM", pause.endText(zone = ZoneId.of("UTC"), locale = Locale.US))
+    }
+
+    @Test
+    fun `a 24-hour locale reads the same instant without AM or PM`() {
+        val pause = PauseDeadline(untilWall = pauseEndsAtMillis, untilElapsed = 0L, boot = 1L)
+
+        assertEquals("23:15", pause.endText(zone = ZoneId.of("UTC"), locale = Locale.GERMANY))
+    }
+
+    @Test
+    fun `the block screen's deadline extra formats exactly like the deadline itself`() {
+        val pause = PauseDeadline(untilWall = pauseEndsAtMillis, untilElapsed = 0L, boot = 1L)
+
+        assertEquals(
+            pause.endText(zone = pacific, locale = Locale.US),
+            PauseDeadline.endTimeText(pauseEndsAtMillis, pacific, Locale.US),
         )
     }
 }

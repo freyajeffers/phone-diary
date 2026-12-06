@@ -1,6 +1,11 @@
 package com.jeffers.phonediary.guard
 
 import com.jeffers.phonediary.security.TrustedClock
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+import java.util.Locale
 
 /**
  * The two deadlines a pause carries, and the boot they were measured in.
@@ -21,4 +26,34 @@ data class PauseDeadline(
             untilWall = untilWall,
             savedBoot = boot,
         )
+
+    /**
+     * When the pause ends, as a clock time the child can read off the phone in her hand:
+     * "3:15 PM". Rendered from the wall deadline because that is the moment the parent
+     * asked for — the elapsed deadline exists to survive a clock change, not to be shown.
+     */
+    fun endText(
+        zone: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault(),
+    ): String = endTimeText(untilWall, zone, locale)
+
+    companion object {
+        /**
+         * The formatting rule itself, for callers that carry only the deadline instant
+         * (the block screen receives it as an intent extra).
+         *
+         * The zone is the phone's, not the server's: a parent in another timezone reads
+         * the portal, but the child reads the phone, and the two must not disagree about
+         * when the app comes back.
+         */
+        internal fun endTimeText(
+            untilWallMillis: Long,
+            zone: ZoneId,
+            locale: Locale,
+        ): String =
+            DateTimeFormatter
+                .ofLocalizedTime(FormatStyle.SHORT)
+                .withLocale(locale)
+                .format(Instant.ofEpochMilli(untilWallMillis).atZone(zone))
+    }
 }
