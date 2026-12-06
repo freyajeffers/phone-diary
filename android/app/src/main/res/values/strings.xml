@@ -16,6 +16,10 @@
     <!-- %1$s is the app's name, %2$s is LimitsSummary's sentence ("20 of 30 min left
          today"). The sentence is built by the guard's own arithmetic, not here. -->
     <string name="limits_row">%1$s — %2$s</string>
+    <!-- %1$d is minutes a parent granted for this app today. The grant already raised the
+         budget through Allowance; this line explains the longer bar instead of letting
+         extra time appear on its own. -->
+    <string name="limits_bonus_added">Your parent added %1$d min today.</string>
 
     <!-- Notifications. Calm and factual: what happened, and what happens next. No
          exclamation marks, no alarm words, no blame — NotificationCopyTest reads this
