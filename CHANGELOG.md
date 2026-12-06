@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.21.0] — 2026-12-06
+
 ### Added
 
 - **A limit says how much is left in a word, not only in a length and a number.** The limits section drew a sentence and a bar, and both were true, but a bar answers "how much" only to someone who can compare two lengths at a glance, and a tint to a palette they were never shown. Each row now carries a badge as well — **Plenty left**, **Running low**, **Used up today**, **App removed** — in the kit's own status vocabulary: a word, a silhouette and a glyph, so the state survives colour blindness, a black-and-white screenshot and a screen reader. The four states are `LimitUrgency`, decided in one place from the row's own arithmetic: *removed* before anything else, because a rule outlives the app it was set for and "used up" would be a claim about an app that is not on the phone; then *spent*; then *low* at a fifth or less of what the row started with, measured as a share rather than a fixed number of minutes so a 30-minute budget and a 90-minute one warn at the same proportion; otherwise *ok*. The threshold is inclusive, and its boundary is tested on both sides — that is the only place a threshold can be wrong without looking wrong. The badge is drawn *inside* `PdLimitProgressRow`'s merged node rather than beside it, so a row is still one TalkBack swipe that reads "Browser — 20 of 30 min left today, running low" instead of two that each say half of it. The words live in `strings.xml` with the rest of the section's copy, and each one carries the tone it is drawn in, so a badge cannot be sage while it reads as a failure.
