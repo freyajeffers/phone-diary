@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.23.0] — 2026-12-06
+
 ### Added
 
 - **The diary says which clock it keeps, and a search can be taken apart one filter at a time.** A diary is made of words that only mean something in a time zone — *yesterday*, *10 minutes ago*, the date on a row — and the page never said whose: a parent in another zone reading their child's phone had no way to tell whether those times were the server's, theirs, or the phone's. The diary now carries the phone's own zone in a pill beside the heading, with the sentence that says whose clock it is, taken from the same `deviceTimezone()` the query's windows are measured against so the badge cannot claim a different clock from the one *yesterday* meant. The search box is a named `role="search"` landmark now, so a screen-reader user can jump straight to it from anywhere on a page that is mostly a timeline, and every narrowing filter is a chip under the box — *in Chat App ×*, *today ×* — whose × is a link to the same page without that one token. Removing a filter is a URL, not a script: it works from the keyboard, with the back button, in a new tab, and the other filters and the words stay exactly as typed, because the parser records the tokens each filter was spelled with rather than having the view rebuild a query. The chips hold the same 44px target floor as every other control, wrap instead of widening the page at 360px, and are hidden in print, where a removal link is not an action.
