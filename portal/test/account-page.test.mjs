@@ -3,15 +3,36 @@ import { test } from "node:test";
 
 import { accountPage, formErrorSentence, sessionsPage } from "../src/views.js";
 
+/**
+ * The markup contract for a status badge: tone class, shape attribute, label, and the
+ * text that follows it.
+ *
+ * The two SVGs between the shape attribute and the label are the icon and the shape
+ * itself; pinning their path data here would be testing the drawing rather than the
+ * contract, and the drawing is tested where it is generated. What this pins is the part
+ * a reader depends on: the tone, the silhouette that carries the state without colour,
+ * and the word.
+ */
+function badgePattern(tone, label, after = "") {
+  const shapes = { ok: "circle", warn: "triangle", bad: "square", active: "diamond", neutral: "bar" };
+  const shape = shapes[tone];
+  assert.ok(shape, `unknown badge tone ${tone}`);
+  const tail = after.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp(
+    `<span class="badge badge-${tone}" data-shape="${shape}">[\\s\\S]*?` +
+      `<span class="badge-label">${label}</span>${tail}`,
+  );
+}
+
 // GoTrue signs in by email, not by identity row: an account created by Google with no
 // email identity still accepts a magic link and lands on the same user. Verified on the
 // local stack — same user id before and after, identities unchanged. So there is no
 // "add email sign-in" step to build, and this page must not pretend there is.
 test("a Google-only account is told that a link works too, with nothing to set up", () => {
   const html = accountPage({ email: "p@example.com", providers: ["google"], hasEmailIdentity: false });
-  assert.match(html, /Google — <span class="pill active">connected/);
+  assert.match(html, badgePattern("ok", "connected"));
   // "available", not "not connected": the link works for this account already.
-  assert.match(html, /Email link — <span class="pill active">available/);
+  assert.match(html, badgePattern("ok", "available"));
   assert.match(html, /also signs you in, to this same account/);
   assert.match(html, /nothing to set up/);
   assert.doesNotMatch(html, /Add email sign-in/);
@@ -20,24 +41,24 @@ test("a Google-only account is told that a link works too, with nothing to set u
 
 test("an emailed account is told plainly", () => {
   const html = accountPage({ email: "p@example.com", providers: ["email"], hasEmailIdentity: true });
-  assert.match(html, /Email link — <span class="pill active">available/);
+  assert.match(html, badgePattern("ok", "available"));
   assert.match(html, /A link sent to p@example\.com signs you in\./);
 });
 
 test("passkeys are counted in words, not as 1 passkeys", () => {
   assert.match(accountPage({ email: "p@example.com", passkeys: 1 }), /Passkey — /);
   assert.match(accountPage({ email: "p@example.com", passkeys: 2 }), /Passkeys — /);
-  assert.match(accountPage({ email: "p@example.com", passkeys: 0 }), /Passkeys — <span class="pill warn">none yet/);
+  assert.match(accountPage({ email: "p@example.com", passkeys: 0 }), badgePattern("warn", "none yet"));
 });
 
 test("the account page names the browser this session is using", () => {
   const html = accountPage({ email: "p@example.com", providers: ["google"], currentUserAgent: CHROMIUM });
-  assert.match(html, /<span class="pill active">Current session<\/span> Chrome on Android — this browser, signed in now\./);
+  assert.match(html, badgePattern("active", "Current session", "</span> Chrome on Android — this browser, signed in now."));
   // An agent the portal cannot name gets the one true sentence instead of a guess. "Other
   // browser — this browser" would be the page arguing with itself.
   for (const unknown of ["SomeBot/1.0", ""]) {
     const fallback = accountPage({ email: "p@example.com", currentUserAgent: unknown });
-    assert.match(fallback, /<span class="pill active">Current session<\/span> This browser, signed in now\./);
+    assert.match(fallback, badgePattern("active", "Current session", "</span> This browser, signed in now."));
     assert.doesNotMatch(fallback, /Other browser|not identified/);
   }
 });
@@ -75,7 +96,7 @@ test("the browser holding this request is a badge, not part of the browser's nam
       },
     ],
   });
-  assert.match(html, /Chrome on Android <span class="pill active">Current session<\/span>/);
+  assert.match(html, /Chrome on Android <span class="badge badge-active" data-shape="diamond">[\s\S]*?<span class="badge-label">Current session<\/span>/);
   assert.doesNotMatch(html, /\(this browser\)/);
   // The row that names this browser has no POST of its own: a form here would end the row
   // while the cookie stayed, so it links to the sign-out form, which revokes both.

@@ -99,11 +99,11 @@ test("the phone's time zone is shown, and an unreported one is not invented as U
 
 test("whether a limit can hold is a summary fact, said once", () => {
   const html = devicePage(base());
-  assert.match(summaryOf(html), /<span class="pill warn">not managed<\/span>/);
+  assert.match(summaryOf(html), /<span class="badge badge-warn" data-shape="triangle">[\s\S]*?<span class="badge-label">not managed<\/span>/);
   assert.equal((html.match(/Anyone can switch time limits off in Settings/g) ?? []).length, 1);
 
   const managed = devicePage(base({ device: { ...base().device, info: { device_owner: "true" } } }));
-  assert.match(summaryOf(managed), /<span class="pill active">managed phone<\/span>/);
+  assert.match(summaryOf(managed), /<span class="badge badge-active" data-shape="diamond">[\s\S]*?<span class="badge-label">managed phone<\/span>/);
   assert.equal((managed.match(/Limits that are switched off are switched back on/g) ?? []).length, 1);
 });
 
@@ -112,7 +112,7 @@ test("a removed phone says so in the summary instead of offering to manage it", 
     base({ device: { ...base().device, enrollment_state: "revoked", info: { device_owner: "true" } } }),
   );
   const summary = summaryOf(html);
-  assert.match(summary, /<span class="pill bad">removed<\/span>/);
+  assert.match(summary, /<span class="badge badge-bad" data-shape="square">[\s\S]*?<span class="badge-label">removed<\/span>/);
   assert.match(summary, /removed from the family/i);
   assert.doesNotMatch(summary, /managed phone/);
 });
