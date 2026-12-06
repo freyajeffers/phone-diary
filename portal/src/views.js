@@ -551,6 +551,31 @@ ${notice ? `<div class="notice" role="status">${escapeHtml(notice)}</div>` : ""}
 }
 
 /**
+ * A parent who already has a family, clicking an invite link.
+ *
+ * `/start` cannot answer this: it sends an account that already belongs to a family
+ * straight to its own overview, so the token was parked in a cookie and never offered
+ * again — the link appeared to do nothing. This page says what the link is for, and the
+ * button is a POST, because a GET that silently adds an account to another family is a
+ * link anyone could make a parent follow.
+ *
+ * @param {{csrf: string, token: string, email?: string, error?: string}} opts
+ */
+export function joinPage({ csrf, token, email = "", error = "" }) {
+  return `<h1>Join this family</h1>
+<p class="lede">${email ? `You are signed in as ${escapeHtml(email)}. ` : ""}The invitation
+adds this account to the family that sent it. You will see the same screens that family's
+other parent sees — and so will the child.</p>
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+<form method="post" action="/start/join" class="stack">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="token" value="${escapeHtml(token)}">
+  <button type="submit">Join this family</button>
+</form>
+<p class="meta"><a href="/">Not now</a> — nothing changes unless you press the button.</p>`;
+}
+
+/**
  * Shown on a family with no devices: the parent has a family but no phone reporting to
  * it, which is the exact moment the product used to leave them with the sentence
  * "Open the app on the child's phone and enter a pairing code" and no code.
@@ -604,21 +629,36 @@ function humanPackage(pkg) {
   return tidy ? tidy.charAt(0).toUpperCase() + tidy.slice(1) : String(pkg ?? "");
 }
 
-/** The sentence that answers "did that work?" after a redirect. */
+/**
+ * The sentence that answers "did that work?" after a redirect.
+ *
+ * Each entry carries its tone, because a redirect that reports a refusal in the same
+ * green panel as a success is worse than silence: the shape is `{text, tone}` so the one
+ * sentence a key stands for cannot be rendered in the wrong voice. `tone: "bad"` is an
+ * error (role="alert", announced immediately); anything else is a confirmation
+ * (role="status").
+ */
 function noticeSentence(notice) {
+  /** @type {Record<string, {text: string, tone?: "ok" | "bad"}>} */
   const sentences = {
-    "family-created": "Your family is set up. The next step is your child's phone.",
-    "family-exists": "You already had a family, so here it is — nothing was duplicated.",
-    joined: "You joined this family. You can see what it records, and so can the child.",
-    "device-removed": "That phone is removed from your list. Its history stays in the diary.",
-    "home-set": "Home is set. Each phone now says whether it is there.",
-    "home-cleared": "Home is forgotten. Nothing is inferred in its place.",
-    "home-no-location": "No phone has reported a location yet, so there is no place to use.",
-    "home-failed": "That did not save. Try again.",
-    "home-expired": "That form expired. Try again.",
+    "family-created": { text: "Your family is set up. The next step is your child's phone." },
+    "family-exists": { text: "You already had a family, so here it is — nothing was duplicated." },
+    joined: { text: "You joined this family. You can see what it records, and so can the child." },
+    "device-removed": { text: "That phone is removed from your list. Its history stays in the diary." },
+    "home-set": { text: "Home is set. Each phone now says whether it is there." },
+    "home-cleared": { text: "Home is forgotten. Nothing is inferred in its place." },
+    "home-no-location": { text: "No phone has reported a location yet, so there is no place to use." },
+    "home-failed": { text: "That did not save. Try again." },
+    "home-expired": { text: "That form expired. Try again." },
+    // The invite form posts and redirects: a stale token or a refused RPC has to come
+    // back as a sentence on the overview, because the POST response is no longer a page.
+    "form-expired": { text: "That form expired. Try again.", tone: "bad" },
+    "invite-failed": { text: "An invite could not be created just now. Try again.", tone: "bad" },
   };
-  const text = sentences[notice];
-  return text ? `<div class="notice ok" role="status">${escapeHtml(text)}</div>` : "";
+  const entry = sentences[notice];
+  if (!entry) return "";
+  const tone = entry.tone ?? "ok";
+  return `<div class="notice ${tone}" role="${tone === "bad" ? "alert" : "status"}">${escapeHtml(entry.text)}</div>`;
 }
 
 /**
@@ -1074,7 +1114,7 @@ const policyLabel = {
  */
 const fieldKey = (pkg) => String(pkg).replace(/[^A-Za-z0-9]/g, "_");
 
-/** @param {{devices: any[], usage: Record<string, number>, family: any, email: string, csrf: string}} opts */
+/** @param {{devices: any[], usage: Record<string, number>, family: any, email: string, csrf: string, topByDevice?: Record<string, any[]>, pairingCode?: string, pairingExpiresAt?: string, pairingError?: string, notice?: string, familyState?: string, inviteLink?: string, inviteExpiresAt?: string, inviteError?: string, home?: any, homeStatus?: any, newestFix?: any, homeNotice?: string, guardOff?: any[], guardByDevice?: Record<string, any>}} opts */
 export function overviewPage({
   devices, usage, family, email, csrf, topByDevice = {},
   pairingCode = "", pairingExpiresAt = "", pairingError = "", notice = "",
