@@ -2582,8 +2582,36 @@ ${askRows ? `<h2>Asks waiting for an answer</h2>${askRows}` : ""}
 ${rows}`;
 }
 
-/** @param {{family: any, devices: any[], totals: Map<string, Record<string, number>>, dates: string[], email: string, csrf: string}} opts */
-export function reportsPage({ family, devices, totals, dates, email, csrf }) {
+/** The windows the reports page is laid out for, in columns. */
+const REPORT_WINDOWS = [7, 14, 30, 90];
+
+/**
+ * The reporting window switcher.
+ *
+ * Anchors with a query parameter, not a form or a script: the window is a URL a
+ * parent can bookmark or send, it works with scripting off, and it leaves the
+ * page's own state (there is none besides this) alone. `aria-current` is what
+ * says which column count is on screen, because the visual difference between
+ * four muted links is not something a screen reader can see.
+ *
+ * @param {string} familyId
+ * @param {number} active
+ */
+function windowTabs(familyId, active) {
+  const tabs = REPORT_WINDOWS.map((days) => {
+    const current = days === active ? ' aria-current="page"' : "";
+    return `<a href="/f/${escapeHtml(familyId)}/reports?days=${days}"${current}>${days} days</a>`;
+  }).join("");
+  return `<nav class="subnav" aria-label="Reporting window">${tabs}</nav>`;
+}
+
+/** @param {{family: any, devices: any[], totals: Map<string, Record<string, number>>, dates: string[], days?: number, email: string, csrf: string}} opts */
+export function reportsPage({ family, devices, totals, dates, days = 7, email, csrf }) {
+  // Validated again here rather than trusted: this function is called from a
+  // route, from tests, and from a demo page, and a window it was not designed
+  // for would render a table with no selected tab at all.
+  const active = REPORT_WINDOWS.includes(Number(days)) ? Number(days) : 7;
+
   const rows = devices
     .map((d) => {
       const per = totals.get(d.id) ?? {};
@@ -2597,9 +2625,10 @@ export function reportsPage({ family, devices, totals, dates, email, csrf }) {
   return `
 <h1>Usage reports</h1>
 <p class="lede">Foreground time per device, as reported by the phone. Missing days mean no report, not zero use.</p>
+${windowTabs(family.id, active)}
 ${devices.length === 0 ? `<div class="notice" role="status"><strong>No phones are connected yet.</strong> Go to <a href="/f/${family.id}">Home</a> to pair a phone and start receiving reports.</div>` : ""}
 <table>
-  <thead><tr><th>Device</th>${dates.map((d) => `<th>${escapeHtml(d.slice(5))}</th>`).join("")}</tr></thead>
+  <thead><tr><th scope="col">Device</th>${dates.map((d) => `<th scope="col">${escapeHtml(d.slice(5))}</th>`).join("")}</tr></thead>
   <tbody>${rows || `<tr><td colspan="${dates.length + 1}" class="meta">No devices yet.</td></tr>`}</tbody>
 </table>`;
 }

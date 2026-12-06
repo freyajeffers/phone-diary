@@ -258,7 +258,10 @@ test("a page number is a plain positive integer or the first page", () => {
 test("the reports route builds its axis from the family zone, not from UTC", () => {
   const route = indexSource.slice(indexSource.indexOf('app.get("/f/:familyId/reports"'));
   const handler = route.slice(0, route.indexOf("\n});"));
-  assert.match(handler, /const dates = reportDates\(7, familyTimezone\(devices\)\);/);
+  // The window comes from the URL (`?days=`), the zone from the family: both are
+  // inputs the request owns, and neither is the server's clock or its `TZ`.
+  assert.match(handler, /const days = parseWindowDays\(c\.req\.query\("days"\)\);/);
+  assert.match(handler, /const dates = reportDates\(days, familyTimezone\(devices\)\);/);
   // Comments may name the old expression to explain it; the code may not use it.
   const code = handler
     .split("\n")

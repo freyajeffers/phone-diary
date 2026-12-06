@@ -2567,8 +2567,10 @@ app.get("/f/:familyId/reports", async (c) => {
   // not the server's. `toISOString().slice(0, 10)` is the UTC date, so at 16:02 Pacific
   // "today" was already tomorrow: the newest column asked for a day the phone had not
   // reported, the day it had reported fell off the table, and a working phone looked
-  // silent. The axis now comes from the family's own zone.
-  const dates = reportDates(7, familyTimezone(devices));
+  // silent. The axis now comes from the family's own zone, and its length from the
+  // `?days=` the parent chose (7/14/30/90; anything else is the 7-day default).
+  const days = parseWindowDays(c.req.query("days"));
+  const dates = reportDates(days, familyTimezone(devices));
 
   /** @type {Map<string, Record<string, number>>} */
   const totals = new Map();
@@ -2583,7 +2585,7 @@ app.get("/f/:familyId/reports", async (c) => {
       email: session.email,
       familyId: family.id,
       current: "reports",
-      body: reportsPage({ family, devices, totals, dates, email: session.email, csrf }),
+      body: reportsPage({ family, devices, totals, dates, days, email: session.email, csrf }),
     }),
   );
 });
