@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **The usage line names the apps a child actually uses.** Over a hundred bundle ids now resolve to the name a parent would recognise — YouTube Kids, Samsung Internet, Signal, Spotify, Minecraft, the Phone app, the home screen — so "Most used today" reads as what it was rather than as `com.google.android.apps.youtube.kids`. An app with no entry loses its reverse-DNS address instead of gaining punctuation: `com.acme.photo_editor` shows as *Photo editor*, and a trailing `app`/`mobile`/`client` segment is stepped over rather than spoken. Each id was checked against the app's store listing instead of guessed, because a wrong friendly name is worse than a plain one. A new `portal/test/format-timezone-ux.test.mjs` pins the reading end to end: the durations a parent scans and a screen reader speaks agree at the boundaries (under a minute, the 60th and 61st minute, the day rollover), a deadline that has already arrived says so instead of counting down from zero, one instant is the right calendar day on both sides of midnight in `America/Los_Angeles` and `UTC`, both daylight-saving switches land on the correct day, an unrecognised zone still renders, and the package labels stay names. Every clock and zone in it is injected, so it passes whatever timezone the machine running it happens to be in.
+
 ## [0.6.3] — 2026-12-06
 
 ### Added
