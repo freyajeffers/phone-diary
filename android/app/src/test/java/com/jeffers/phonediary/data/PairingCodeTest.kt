@@ -198,4 +198,32 @@ class PairingCodeTest {
             }
         }
     }
+
+    @Test
+    fun `the field's hint describes the codes this parser actually accepts`() {
+        // `diagnose` only speaks once something is wrong, so a parent looking at an empty
+        // field is told nothing about the shape of a code. The hint is that sentence, and it
+        // is held here against the parser rather than against the prose it copies: every
+        // glyph it names as impossible must be refused, and one it does not name must pass.
+        assertTrue(
+            "the hint says how long a code is",
+            PairingCode.hint.contains("${PairingCode.LENGTH} characters"),
+        )
+        listOf('I', 'O', '0', '1').forEach { glyph ->
+            assertTrue(
+                "the hint names $glyph, so it must appear in it",
+                PairingCode.hint.contains(glyph),
+            )
+            assertFalse(
+                "the hint says $glyph is never used, so a full-length code must not accept it",
+                PairingCode.isValid("ABCDEFG$glyph"),
+            )
+        }
+        listOf('A', 'L', '9').forEach { glyph ->
+            assertTrue(
+                "the hint does not name $glyph, so a code carrying it must still pair",
+                PairingCode.isValid("ABCDEFG$glyph"),
+            )
+        }
+    }
 }
