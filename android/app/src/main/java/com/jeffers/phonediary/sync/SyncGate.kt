@@ -8,9 +8,9 @@ import kotlinx.coroutines.sync.withLock
  *
  * Two passes could already overlap — a resume, a WorkManager dispatch and the guarded block
  * screen each call [performSync] directly — and the overlap is not cosmetic. The queue is
- * read with `EventStore.peek()` and advanced with `removeFirst(accepted)`, so two passes that
- * peek the same list each upload it and each trim it: the second trim deletes events that
- * were never in the second envelope, and once deleted they are gone from the diary.
+ * read with `EventStore.peek()` and advanced with `EventStore.removeFirst()`, so two passes
+ * that peek the same list each upload it and each trim it: the second trim deletes events
+ * that were never in the second envelope, and once deleted they are gone from the diary.
  *
  * A second cycle therefore waits for the first to finish, which is what the protocol already
  * said and what this object now enforces. Waiting rather than dropping matters for the
