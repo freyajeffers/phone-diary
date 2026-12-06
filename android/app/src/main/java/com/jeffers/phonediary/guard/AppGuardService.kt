@@ -517,11 +517,41 @@ class AppGuardService : AccessibilityService() {
         currentWindow = null
     }
 
+    /**
+     * The five-minute warning, if this app has one coming.
+     *
+     * `remaining` is the effective budget minus today's usage: bonuses and a grant's floor
+     * both count, because those are what the guard will actually enforce. A pause means
+     * there is no countdown to warn about — the app is already gone — and an app whose rule
+     * was removed has no budget either; both cases retire a notice already in the shade
+     * instead of leaving a claim the phone no longer honours.
+     */
+    private fun warnBeforeLimit(pkg: String) {
+        val remaining =
+            if (pauses.isPaused()) {
+                null
+            } else {
+                policy.rules()[pkg]?.let { limit ->
+                    Allowance.effectiveBudgetSeconds(
+                        limitSeconds = limit,
+                        bonusMinutes = bonuses.bonusToday(pkg),
+                        floorSeconds = bonuses.floorToday(pkg),
+                    ) - ledger.secondsToday(pkg)
+                }
+            }
+        LimitHeadsUp.reconsider(applicationContext, pkg, remaining, ledger.today())
+    }
+
     private fun enforce(
         pkg: String,
         allowWhileShowing: Boolean,
     ) {
         seedFromPlatformStats()
+        // Before enforcement on purpose: this is the only notice that arrives *before* an
+        // app closes, and it has to arrive on both paths — the shipped handset enforces
+        // through Device Owner suspension, so a warning wired only into the overlay path
+        // would never be seen by the child it is for.
+        warnBeforeLimit(pkg)
         if (com.jeffers.phonediary.admin.DeviceOwnerPackageController
                 .isNativeEnforcement(applicationContext)
         ) {

@@ -69,6 +69,15 @@ class UsageLedger(
     ): Int = prefs.getInt(key(currentDay(zone), packageName), 0)
 
     /**
+     * The day these counters belong to.
+     *
+     * Exposed because anything else that promises "once a day" has to spend that promise
+     * against the same day the seconds are counted into — otherwise a clock change buys a
+     * second notice for the same allowance.
+     */
+    fun today(zone: ZoneId = ZoneId.systemDefault()): String = currentDay(zone)
+
+    /**
      * Raises the recorded value to [seconds] if it is currently lower.
      *
      * Used to seed from UsageStatsManager: the platform knows about usage that
