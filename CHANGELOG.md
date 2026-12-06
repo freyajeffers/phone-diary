@@ -12,6 +12,19 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A phone that cannot see where it is now says which of the three reasons it is.** "Location is on" and "location is being recorded" were the same sentence on every screen. The app now reports the phone's Location switch and the difference between a permission it never had and one that covers only the time the app is open, and the portal answers each with the setting that actually fixes it: the phone's own switch, the app's permission page, or "Allow all the time". Until now a family could set a location policy, see nothing arrive, and find every screen insisting the permission was fine. The phone also stops asking providers for a fix when its own switch is off, instead of waiting out two twelve-second timeouts per sync for an answer the platform had already refused.
+- **The accessibility answer is read from the same place the rest of the app reads it.** A phone whose accessibility master switch was off, but whose enabled-services list still contained Phone Diary, reported its guard as granted — so a limit could be published, shown as active, and enforce nothing. It now reports what the guard itself believes, and the phone's Collection access screen says the switch is off rather than "waiting for Android access".
+
+### Added
+
+- **The app asks for the background location grant it has always needed.** Declared, never silently granted: it is the only way the phone can read a position from the sync that runs with the app closed, and without it those samples were refused while the permission page said location was allowed. The portal names the one setting.
+
+### Changed
+
+- **`location_background` is a reported capability with no consent category.** It carries the foreground-only limitation so it can be explained without marking a working permission as not granted — `rpc_record_consent_v1` refuses to enable a category whose capability is not `granted`, and folding the limitation into `location` would have left those families unable to turn location collection on at all. `CapabilityReporter` sends it in a second call so a server that has not run the migration still receives every capability it already knows.
+
 ## [0.6.3] — 2026-12-06
 
 ### Added
