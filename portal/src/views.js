@@ -242,6 +242,13 @@ ${Array.from({ length: 21 }, (_, i) => `.w${i * 5} { width: ${i * 5}%; }`).join(
 .danger-action:first-of-type { border-top: 0; }
 .danger-action > summary { font-weight: 600; cursor: pointer; }
 .danger-action > p { margin: .5rem 0 0; }
+/* The same shape for a control that forgets something rather than ending something:
+   closed until asked, and separated from the sentence above it by the same rule. A
+   button reading "forget" under a paragraph is a button pressed while scrolling. */
+.confirm { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .55rem; }
+.confirm > summary { font-weight: 600; cursor: pointer; }
+.confirm > p { margin: .5rem 0 0; }
+.confirm > form { margin: .6rem 0 0; }
 .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.35rem;
         letter-spacing: .12em; }
 /* The pairing code twice over: as a square a camera can read and as letters a person
@@ -288,7 +295,7 @@ footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text
     --warn: CanvasText; --bad: CanvasText;
   }
   .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
-  .pill, .danger-action, input, select, textarea, table, th, td { border-color: CanvasText; }
+  .pill, .danger-action, .confirm, input, select, textarea, table, th, td { border-color: CanvasText; }
   button, .button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
   button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
   .skip-link { border-color: CanvasText; }
@@ -329,6 +336,8 @@ footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text
   th, td { border-bottom: 1px solid #000; }
   tr:target { background: #fff; outline: 1px solid #000; }
   .meter { background: #000; opacity: 1; }
+  /* A confirmation keeps its rule on paper, where a token's colour is long gone. */
+  .confirm { border-top-color: #000; }
   /* A chart prints as ink: the bars, the hatch lines, the rules and the numbers are all
      the same black, and the hatching still separates the two series without colour. */
   .chart-bar, .chart-value, .chart-label { fill: #000; }
@@ -1061,6 +1070,12 @@ function distanceWords(metres) {
  * where home is. The product never infers it, so before that the panel asks, and the
  * point it offers is a place the phone actually reported, named with its age.
  *
+ * Withdrawing it is a `<details class="confirm">` rather than a button under the sentence:
+ * this is the one control on the page that deletes the only point the family ever
+ * declared, and it sat a scroll-thumb's width from the text saying home was set. The
+ * confirmation says what goes and what stays, because "forget" sounds larger than it is —
+ * the location samples the phone reported are untouched.
+ *
  * @param {{csrf: string, familyId: string, home: any, newestFix: any, notice?: string}} opts
  */
 export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
@@ -1069,10 +1084,16 @@ export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
   <h2>Home</h2>
   <p class="lede">A phone counts as home when it is within ${escapeHtml(String(home.radius_m))} m
   of the place you set, ${escapeHtml(relativeTime(home.set_at))}.</p>
+  <details class="confirm">
+  <summary>Forget where home is</summary>
+  <p class="meta">This deletes the place you set, so this page stops answering whether she is
+  home. Nothing else goes with it: the places already in the diary stay, and nothing is
+  guessed to take its place. You can set home again from the last place the phone reports.</p>
   <form method="post" action="/f/${escapeHtml(familyId)}/home/clear">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <button type="submit" class="secondary">Forget where home is</button>
   </form>
+  </details>
 </section>`;
   }
   if (!newestFix) {

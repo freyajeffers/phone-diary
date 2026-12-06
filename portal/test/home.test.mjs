@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { homeAnswer } from "../src/views.js";
+import { homeAnswer, homePanel } from "../src/views.js";
 
 // The defect this file exists for: the card answered `distance <= radius + accuracy`.
 // A coarsened position is a ~1 km grid reported with a correspondingly huge accuracy, so
@@ -49,4 +49,38 @@ test("a larger circle admits what a small one refuses", () => {
   const far = { distance_m: 700, accuracy_m: 800, precision: "exact", radius_m: 1000 };
   assert.equal(homeAnswer(far).kind, "home");
   assert.equal(homeAnswer({ ...far, radius_m: 150 }).kind, "cannot-tell");
+});
+
+// Withdrawing home deletes the only place the family ever declared, so it is a disclosure
+// and not a button under the sentence saying home is set. The properties worth pinning:
+// it starts closed, the only submit that reaches the clear route is inside it, the form
+// carries the token that route checks, and something before the button says what stays.
+const withHome = () =>
+  homePanel({
+    csrf: "csrf-token",
+    familyId: "f1",
+    home: { latitude: 39.5, longitude: -119.8, radius_m: 150, set_at: "2026-12-06T10:00:00Z" },
+    newestFix: null,
+  });
+
+test("forgetting home is a closed confirmation, not a button beside the sentence", () => {
+  const html = withHome();
+  assert.match(html, /<details class="confirm">\s*<summary>Forget where home is<\/summary>/);
+  assert.doesNotMatch(html, /<details class="confirm"[^>]*\sopen/, "a disclosure that starts open is a button");
+  assert.equal(html.split("home/clear").length - 1, 1, "one form reaches the clear route");
+  assert.ok(
+    html.indexOf("home/clear") > html.indexOf('<details class="confirm">'),
+    "the clear form is inside the disclosure",
+  );
+  assert.match(html, /<input type="hidden" name="csrf" value="csrf-token">/);
+});
+
+test("the confirmation says what goes and what stays before it offers the button", () => {
+  const html = withHome();
+  const disclosure = html.slice(html.indexOf('<details class="confirm">'));
+  const explanation = disclosure.indexOf('class="meta"');
+  const button = disclosure.indexOf("<button");
+  assert.ok(explanation > -1 && button > explanation, "the consequence comes before the control");
+  // "Forget" sounds like it erases the diary. It does not, and the sentence says so.
+  assert.match(disclosure, /diary/i);
 });
