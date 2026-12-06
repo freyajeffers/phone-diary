@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,6 +39,11 @@ import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.device.CapabilityReporter
+import com.jeffers.phonediary.ui.PrimaryAction
+import com.jeffers.phonediary.ui.SectionHeading
+import com.jeffers.phonediary.ui.SummaryBlock
+import com.jeffers.phonediary.ui.WarmPaperCard
+import com.jeffers.phonediary.ui.summarySpeech
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -251,12 +256,13 @@ fun ConsentAccessSection(enrollment: Enrollment) {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Collection access", style = MaterialTheme.typography.titleMedium)
+        SectionHeading(text = "Collection access")
         Text(
             "A family policy can ask for a category, but this phone records it only after " +
                 "the child opts in and Android reports the matching access as granted. " +
                 "Notification text and precise location are off by default.",
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (shouldShowGlobalConsentCard(globalConsentAccepted)) {
             GlobalConsentCard(
@@ -297,22 +303,32 @@ private fun GlobalConsentCard(
 ) {
     Surface(
         color = MaterialTheme.colorScheme.primaryContainer,
+        shape = RoundedCornerShape(16.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("Review collection disclosure", style = MaterialTheme.typography.bodyLarge)
+            SectionHeading(
+                text = "Review collection disclosure",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
             Text(
                 "This phone will record only the categories shown above and share them with " +
                     "the family. Collection consent is one-way in this app. Nothing is enabled by " +
                     "this card until you choose the button below.",
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onPrimaryContainer,
             )
-            Button(onClick = onAccept, enabled = !busy) {
-                Text(if (busy) "Saving disclosure…" else "Accept disclosure")
-            }
+            // The one action here is forward: accept, or accept and wait. There is no
+            // counterpart that takes the disclosure back (v0.5.6's one-way consent).
+            PrimaryAction(
+                label = if (busy) "Saving disclosure…" else "Accept disclosure",
+                enabled = !busy,
+                onClick = onAccept,
+            )
         }
     }
 }
@@ -323,30 +339,38 @@ private fun ConsentRowCard(
     busy: Boolean,
     onEnable: (String) -> Unit,
 ) {
-    Surface(
-        tonalElevation = 1.dp,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+    WarmPaperCard {
+        // One swipe per category rather than three. The name, what it records and where it
+        // stands are one fact; as three separate focus stops the status arrives after the
+        // listener has already moved on. The sentence is built from the same strings the
+        // block draws, so the spoken and the visible one cannot drift.
+        SummaryBlock(speech = summarySpeech(row.label, row.description, statusText(row))) {
             Text(row.label, style = MaterialTheme.typography.bodyLarge)
-            Text(row.description, style = MaterialTheme.typography.bodySmall)
-            Text(statusText(row), style = MaterialTheme.typography.bodySmall)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                consentActionLabels(
-                    serverEnabled = row.serverEnabled,
-                    optedIn = row.optedIn,
-                    capabilityState = row.capabilityState,
-                ).forEach { actionLabel ->
-                    Button(
-                        onClick = { onEnable(row.category) },
-                        enabled = !busy,
-                    ) {
-                        Text(actionLabel)
-                    }
-                }
+            Text(
+                row.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                statusText(row),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            // Forward-only: `consentActionLabels` can name the action that enables a
+            // category, never one that takes consent back. The server refuses the
+            // revocation outright, so a switch here would be a control it cannot honour.
+            consentActionLabels(
+                serverEnabled = row.serverEnabled,
+                optedIn = row.optedIn,
+                capabilityState = row.capabilityState,
+            ).forEach { actionLabel ->
+                PrimaryAction(
+                    label = actionLabel,
+                    enabled = !busy,
+                    onClick = { onEnable(row.category) },
+                )
             }
         }
     }

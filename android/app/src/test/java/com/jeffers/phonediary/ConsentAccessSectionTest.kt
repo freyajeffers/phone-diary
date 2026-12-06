@@ -1,8 +1,11 @@
 package com.jeffers.phonediary
 
+import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.consent.ConsentSyncResult
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.IOException
 
@@ -107,6 +110,58 @@ class ConsentAccessSectionTest {
                 optedIn = true,
                 capabilityState = "denied",
             ),
+        )
+    }
+
+    @Test
+    fun `the collection screen offers no way to take consent back`() {
+        val source = codeOnly(mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt"))
+        assertFalse(
+            "v0.5.6 consent is one-way: the screen must not offer a control that turns it off",
+            source.contains("Turn off"),
+        )
+        assertFalse(
+            "the disclosure is stored as accepted or not at all from this screen",
+            source.contains("setGlobalConsentAccepted(false"),
+        )
+        assertTrue(
+            "every category action comes from the forward-only list",
+            source.contains("consentActionLabels("),
+        )
+    }
+
+    @Test
+    fun `the consent store cannot be asked to write a false`() {
+        val store =
+            functionBody(
+                mainSource("java/com/jeffers/phonediary/consent/ConsentCoordinator.kt"),
+                "fun setCategoryOptedIn(",
+            )
+        assertTrue(
+            "setCategoryOptedIn writes true unconditionally; a parameter here would let a screen revoke",
+            store.contains("putBoolean(categoryKey(category), true)"),
+        )
+    }
+
+    @Test
+    fun `each collection category is one spoken sentence with a floor under its action`() {
+        val source = mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt")
+        assertTrue(
+            "the section title must be a heading",
+            source.contains("SectionHeading(text = \"Collection access\")"),
+        )
+        assertTrue(
+            "a category's name, what it records and where it stands are one sentence",
+            source.contains("SummaryBlock(speech = summarySpeech(row.label, row.description, statusText(row)))"),
+        )
+        assertTrue("the collection rows are warm-paper cards", source.contains("WarmPaperCard {"))
+        assertTrue(
+            "the disclosure card's action is the same 48dp control as everywhere else",
+            source.contains("PrimaryAction("),
+        )
+        assertFalse(
+            "a bare Button skips the 48dp floor; the section uses PrimaryAction",
+            Regex("(?<![A-Za-z])Button\\(").containsMatchIn(source),
         )
     }
 }
