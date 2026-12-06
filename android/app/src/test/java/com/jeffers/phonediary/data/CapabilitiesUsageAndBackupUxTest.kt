@@ -1,7 +1,9 @@
 package com.jeffers.phonediary.data
 
+import com.jeffers.phonediary.apps.AppInventory
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -224,5 +226,41 @@ class CapabilitiesUsageAndBackupUxTest {
             "each app is bounded by the window: $totals",
             totals.values.all { it in 0..windowMillis },
         )
+    }
+
+    // ------------------------------------------------------- inventory fingerprint (T51)
+
+    private fun entry(
+        packageName: String = "com.example.app",
+        label: String = "Example",
+        versionName: String = "1.0",
+        isSystem: Boolean = false,
+    ): AppInventory.Entry = AppInventory.Entry(packageName, label, versionName, isSystem)
+
+    @Test
+    fun `an app renamed on the phone changes the inventory fingerprint`() {
+        // The label is the only field a parent reads, and the one the fingerprint used
+        // to ignore: renaming an app left the portal showing the old name forever.
+        val before = AppInventory.fingerprint(listOf(entry(label = "Photos")))
+        val after = AppInventory.fingerprint(listOf(entry(label = "Google Photos")))
+
+        assertNotEquals("a renamed app must be re-sent", before, after)
+    }
+
+    @Test
+    fun `an unchanged inventory keeps its fingerprint`() {
+        val once = AppInventory.fingerprint(listOf(entry(), entry("com.example.two", "Two")))
+        val twice = AppInventory.fingerprint(listOf(entry(), entry("com.example.two", "Two")))
+
+        assertEquals("an unchanged list must not be uploaded every cycle", once, twice)
+    }
+
+    @Test
+    fun `the fields that already counted still count`() {
+        val base = AppInventory.fingerprint(listOf(entry()))
+
+        assertNotEquals(base, AppInventory.fingerprint(listOf(entry(packageName = "com.example.other"))))
+        assertNotEquals(base, AppInventory.fingerprint(listOf(entry(versionName = "2.0"))))
+        assertNotEquals(base, AppInventory.fingerprint(listOf(entry(isSystem = true))))
     }
 }
