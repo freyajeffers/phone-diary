@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.4] — 2026-12-06
+
 ### Fixed
 
 - **Signing out takes a click again.** The header's *Sign out* was a plain link, and a link is a GET: a browser prefetcher, a link scanner, a bookmark sync, or any page that could embed `<img src="/sign-out">` fired it with the parent's cookies attached and ended the session with no click at all. It is now a small form that posts the page's double-submit token. A GET to the same address renders a confirmation page instead of acting, a POST whose token does not match is refused with a sentence that says nothing was signed out — the session is left intact — and only a real press revokes the row, revokes the token and drops the cookie. The route reads the cookie without loading a session, so signing out still works when the sign-in service does not answer.
