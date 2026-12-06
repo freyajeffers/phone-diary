@@ -1,0 +1,218 @@
+// @ts-check
+// The two one-time secrets the portal hands from a POST to the GET that follows.
+//
+// Both used to travel in a URL. A restore code in a Location header is a live credential
+// in the address bar, in the history of a shared device, and in any log that records a
+// request line — and a restore code is enough to take a phone's diary back. An invite
+// link is a bearer credential too.
+//
+// index.js starts a server at import time and cannot be imported by a unit test, so this
+// file does two things: it exercises the payload codec directly (the module the routes
+// import), and it pins the route shapes as source contracts. The live behaviour — a real
+// 303 whose Location carries no code, a real Set-Cookie, a second GET that shows nothing —
+// is covered by e2e.sh and first-run.sh.
+
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+import {
+  CONTROL_COOKIE_TTL_SECONDS,
+  INVITE_CREATED_COOKIE,
+  RESTORE_CODE_COOKIE,
+  decodeInviteCreated,
+  decodeRestoreCode,
+  encodeInviteCreated,
+  encodeRestoreCode,
+  inviteCreatedPath,
+  inviteLink,
+  inviteToken,
+  restoreCodePath,
+} from "../src/lib/portal-controls.js";
+import { devicePage, joinPage, overviewPage } from "../src/views.js";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const source = readFileSync(join(here, "../src/index.js"), "utf8");
+
+const family = { id: "family-1", name: "Our family" };
+const device = { id: "device-1", nickname: "Child phone", model: "Pixel" };
+const base = { device, family, email: "parent@example.com", csrf: "csrf" };
+
+/** The text of one route handler, from its registration to the closing `});`. */
+/** @param {string} marker */
+function route(marker) {
+  const start = source.indexOf(marker);
+  assert.ok(start >= 0, `${marker} should exist`);
+  const end = source.indexOf("\n});", start);
+  assert.ok(end > start, `${marker} should end with });`);
+  return source.slice(start, end + 4);
+}
+
+test("a restore code survives the cookie it is parked in", () => {
+  const issued = { code: "7KQ4MN2PXR", expiresAt: "2026-12-06T08:15:00+00:00" };
+  assert.deepEqual(decodeRestoreCode(encodeRestoreCode(issued)), issued);
+});
+
+test("a restore-code cookie that is not exactly what this portal writes is refused", () => {
+  const good = encodeRestoreCode({ code: "7KQ4MN2PXR", expiresAt: "2026-12-06T08:15:00+00:00" });
+  assert.equal(decodeRestoreCode(undefined), null);
+  assert.equal(decodeRestoreCode(""), null);
+  assert.equal(decodeRestoreCode("not json"), null);
+  assert.equal(decodeRestoreCode("[]"), null, "an array is not a payload");
+  assert.equal(decodeRestoreCode("null"), null);
+  assert.equal(decodeRestoreCode('{"code":"7KQ4MN2PXR"}'), null, "the expiry is part of the shape");
+  assert.equal(decodeRestoreCode('{"code":"7KQ4MN2PXR","expiresAt":"soon"}'), null);
+  assert.equal(decodeRestoreCode('{"code":"7 Q4MN2PXR","expiresAt":"2026-12-06T08:15:00Z"}'), null);
+  assert.ok(
+    decodeRestoreCode('{"code":"7KQ4MN2PXR","expiresAt":"2026-12-06T08:15:00Z","x":1}'),
+    "an unknown sibling field is ignored, not fatal",
+  );
+  assert.ok(decodeRestoreCode(good), "the value the portal writes is readable");
+  assert.equal(decodeRestoreCode("x".repeat(4096)), null, "an oversized cookie is not parsed");
+});
+
+test("an invite token survives its cookie and the link is rebuilt from the current base", () => {
+  const token = "A".repeat(43);
+  const expiresAt = "2026-12-13T08:00:00+00:00";
+  assert.deepEqual(decodeInviteCreated(encodeInviteCreated({ token, expiresAt })), { token, expiresAt });
+  assert.equal(decodeInviteCreated(encodeInviteCreated({ token: "short", expiresAt })), null);
+  assert.equal(decodeInviteCreated(encodeInviteCreated({ token, expiresAt: "" })), null);
+  assert.equal(inviteLink("https://portal.example", token), `https://portal.example/join/${token}`);
+  assert.equal(inviteLink("https://portal.example/", token), `https://portal.example/join/${token}`);
+  assert.equal(inviteLink("https://portal.example", "not a token"), "", "a bad token builds no link");
+});
+
+test("the join form accepts a whole link, a link with a query, or the code alone", () => {
+  const token = "Zm9vYmFyLWJheg_0123456789-ABCDEFGHIJK";
+  assert.equal(inviteToken(token), token);
+  assert.equal(inviteToken(`  ${token}  `), token, "whitespace from a paste is not part of the token");
+  assert.equal(inviteToken(`https://portal.example/join/${token}`), token);
+  assert.equal(inviteToken(`https://portal.example/join/${token}?from=mail#top`), token);
+  assert.equal(inviteToken(`https://portal.example/join/${token}/`), token);
+  assert.equal(inviteToken("https://portal.example/join/"), "");
+  assert.equal(inviteToken("too-short"), "");
+  assert.equal(inviteToken("has spaces in it and is long enough"), "");
+  assert.equal(inviteToken(""), "");
+  assert.equal(inviteToken(undefined), "");
+});
+
+test("a cookie path is one page, never a route param that escaped", () => {
+  assert.equal(restoreCodePath("family-1", "device-1"), "/f/family-1/devices/device-1");
+  assert.equal(inviteCreatedPath("family-1"), "/f/family-1");
+  for (const bad of ["../etc", "a/b", "a;b", "a b", "%2F", ""]) {
+    assert.equal(restoreCodePath(bad, "device-1"), "", `family id ${JSON.stringify(bad)} should be refused`);
+    assert.equal(restoreCodePath("family-1", bad), "", `device id ${JSON.stringify(bad)} should be refused`);
+    assert.equal(inviteCreatedPath(bad), "", `family id ${JSON.stringify(bad)} should be refused`);
+  }
+});
+
+test("the restore form still posts its own CSRF token, and shows a code only when given one", () => {
+  const common = { ...base, policy: { current_revision: 0 }, revision: null, usageRows: [], commands: [] };
+  const without = devicePage(common);
+  const form = without.match(/<form method="post" action="\/f\/family-1\/devices\/device-1\/restore-code">[^]*?<\/form>/)?.[0];
+  assert.ok(form, "the restore form should be rendered");
+  assert.match(form, /<input type="hidden" name="csrf" value="csrf">/);
+  assert.doesNotMatch(without, /7KQ4MN2PXR/, "no code is shown when none was handed over");
+
+  const withCode = devicePage({ ...common, restoreCode: { code: "7KQ4MN2PXR", expiresAt: "2026-12-06T08:15:00Z" } });
+  assert.match(withCode, /7KQ4MN2PXR/);
+  assert.match(withCode, /It works once/);
+});
+
+test("the join page asks before it joins: POST, token, CSRF, and a way out", () => {
+  const html = joinPage({ csrf: "csrf-1", token: "A".repeat(43), email: "parent@example.com" });
+  assert.match(html, /<form method="post" action="\/start\/join"/);
+  assert.match(html, /<input type="hidden" name="csrf" value="csrf-1">/);
+  assert.match(html, new RegExp(`<input type="hidden" name="token" value="${"A".repeat(43)}">`));
+  assert.match(html, /parent@example\.com/);
+  assert.match(html, /Not now/);
+  assert.doesNotMatch(html, /<script/i, "the portal ships no inline script");
+  assert.doesNotMatch(html, /style="/, "the portal ships no inline style");
+});
+
+// ---------------------------------------------------------------------------
+// Route contracts
+// ---------------------------------------------------------------------------
+
+test("a restore code is issued into an HttpOnly cookie and never into the Location", () => {
+  const post = route('app.post("/f/:familyId/devices/:deviceId/restore-code"');
+  assert.match(post, /setCookie\(c, RESTORE_CODE_COOKIE/);
+  assert.match(post, /httpOnly: true/);
+  assert.match(post, /sameSite: "Lax"/);
+  assert.match(post, /maxAge: CONTROL_COOKIE_TTL_SECONDS/);
+  assert.match(post, /path,/);
+  assert.match(post, /redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}`, 303\)/);
+  assert.doesNotMatch(post, /restore=/, "the code must not be a query parameter");
+  assert.doesNotMatch(post, /encodeURIComponent\(issued\.code\)/);
+
+  // And the device page no longer reads one from the URL either: reading it would keep
+  // the leak alive for every link already in the wild.
+  const get = route('app.get("/f/:familyId/devices/:deviceId"');
+  assert.doesNotMatch(get, /req\.query\("restore"\)/);
+  assert.match(get, /getCookie\(c, RESTORE_CODE_COOKIE\)/);
+  assert.match(get, /deleteCookie\(c, RESTORE_CODE_COOKIE, \{ path \}\)/);
+  assert.match(get, /decodeRestoreCode\(raw\)/);
+});
+
+test("the invite form redirects, and the overview reads the token once", () => {
+  const post = route('app.post("/f/:familyId/invite"');
+  assert.match(post, /setCookie\(c, INVITE_CREATED_COOKIE/);
+  assert.match(post, /httpOnly: true/);
+  assert.match(post, /maxAge: CONTROL_COOKIE_TTL_SECONDS/);
+  assert.match(post, /return c\.redirect\(back, 303\)/);
+  assert.doesNotMatch(post, /overviewPage\(/, "a POST response is not a page: reload must not re-issue");
+  assert.doesNotMatch(post, /usage: \{\}/, "the empty-usage overview is what PRG removes");
+  assert.match(post, /\?notice=form-expired/, "a stale token still has to say something");
+  assert.match(post, /\?notice=invite-failed/);
+
+  const get = route('app.get("/f/:familyId"');
+  assert.match(get, /getCookie\(c, INVITE_CREATED_COOKIE\)/);
+  assert.match(get, /deleteCookie\(c, INVITE_CREATED_COOKIE, \{ path \}\)/);
+  assert.match(get, /inviteLink\(publicBaseUrl\(c\.req\.raw\), issued\.token\)/);
+});
+
+test("a parent who already has a family is asked about an invite instead of being sent home", () => {
+  const join = route('app.get("/join/:token"');
+  assert.match(join, /inviteToken\(c\.req\.param\("token"\)\)/);
+  assert.match(join, /const families = await listFamilies\(clientFor\(session\)\)/);
+  assert.match(join, /joinPage\(\{ csrf: ensureCsrf\(c\), token, email: session\.email \?\? "" \}\)/);
+  assert.match(join, /return c\.redirect\("\/start", 303\)/, "a parent with no family still uses the first-run page");
+  // A GET that joins by itself would be a link anyone can make a parent follow.
+  assert.doesNotMatch(join, /rpc_accept_invite_v1/);
+});
+
+test("accepting an invite validates the token and answers on the page it came from", () => {
+  const accept = route('app.post("/start/join"');
+  assert.match(accept, /const token = inviteToken\(raw\)/);
+  assert.match(accept, /rpc_accept_invite_v1/);
+  assert.match(accept, /families\.length > 0/);
+  assert.match(accept, /joinPage\(\{ csrf: ensureCsrf\(c\), token: raw/);
+  assert.match(accept, /startPage\(\{ csrf: ensureCsrf\(c\), error: message, pendingToken: raw \}\)/);
+  assert.match(accept, /deleteCookie\(c, "pd_invite", \{ path: "\/" \}\)/);
+});
+
+test("the one-time cookie names and lifetime are the documented ones", () => {
+  assert.equal(RESTORE_CODE_COOKIE, "pd_restore_code");
+  assert.equal(INVITE_CREATED_COOKIE, "pd_invite_created");
+  assert.equal(CONTROL_COOKIE_TTL_SECONDS, 120);
+  // Two minutes is shorter than the pair-code cookie's own window and far shorter than
+  // the fifteen-minute code: the secret is in the jar for one page render, not for its
+  // whole life.
+  assert.ok(CONTROL_COOKIE_TTL_SECONDS <= 300);
+});
+
+test("an overview notice can be an error, and the invite panel carries its own CSRF", () => {
+  const page = overviewPage({
+    devices: [],
+    usage: {},
+    family,
+    email: "parent@example.com",
+    csrf: "csrf-1",
+    notice: "form-expired",
+  });
+  assert.match(page, /role="alert"[^>]*>That form expired/, "an expired form is an error, not a confirmation");
+  assert.match(page, /<form method="post" action="\/f\/family-1\/invite">/);
+  assert.match(page, /<input type="hidden" name="csrf" value="csrf-1">/);
+});
