@@ -314,6 +314,7 @@ Rules:
 | Queue reaches 80% of caps | send early, even in background |
 | Policy push received | fetch policy; piggyback any queued acks in the same call |
 | App start | send pending queue before scheduling new work |
+| **Check in now** on the phone | one envelope inline, through the same gate; a pass already running finishes first |
 
 One envelope in flight at a time. A second cycle waits for the first to complete or time out, so cycles cannot interleave and reorder acknowledgements.
 

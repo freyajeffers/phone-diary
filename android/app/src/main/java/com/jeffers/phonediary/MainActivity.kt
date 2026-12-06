@@ -68,6 +68,7 @@ import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.ui.DeviceOwnerStatusScreen
 import com.jeffers.phonediary.ui.LimitsSection
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
+import com.jeffers.phonediary.ui.SyncNowSection
 import com.jeffers.phonediary.update.SelfUpdatePrompt
 import com.jeffers.phonediary.update.SelfUpdateScheduler
 import kotlinx.coroutines.Dispatchers
@@ -232,6 +233,9 @@ class MainActivity : ComponentActivity() {
                                     withContext(Dispatchers.Main) { enrollment = null }
                                 }
                             },
+                            // The header, the limits section and the receipt all read this
+                            // same state, so a check-in has to land here to be visible at once.
+                            onCheckedIn = { enrollment = it },
                         )
                     }
                 }
@@ -784,6 +788,8 @@ private fun ChildReceipt(active: Boolean) {
 fun PairedScreen(
     enrollment: Enrollment,
     onPairAgain: () -> Unit = {},
+    /** The pass wrote a new enrollment; the caller owns the state the header reads. */
+    onCheckedIn: (Enrollment) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -821,6 +827,9 @@ fun PairedScreen(
             ),
             style = MaterialTheme.typography.bodyMedium,
         )
+        // The action sits under the sentence it changes. A phone that looks quiet may be
+        // merely between windows, and this is the one way its owner can find out.
+        SyncNowSection(onEnrollmentChanged = onCheckedIn)
         Text(
             "Optional push wake-ups never contain diary data; this phone still uses periodic and " +
                 "foreground sync when push is unavailable.",
