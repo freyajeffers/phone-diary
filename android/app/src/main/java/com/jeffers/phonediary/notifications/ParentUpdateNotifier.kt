@@ -1,0 +1,144 @@
+package com.jeffers.phonediary.notifications
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import com.jeffers.phonediary.MainActivity
+import java.time.ZoneId
+import java.util.Locale
+
+/**
+ * Tells the child, on the phone itself, when a parent changes something: extra time
+ * granted, limits paused, or the pause ended.
+ *
+ * Kept apart from the guard's own notice
+ * ([com.jeffers.phonediary.limits.LimitsWatchdog]) because these are messages from a
+ * person, not reports on the phone's health. They are dismissible, they never
+ * repeat, and a family can silence them without silencing the watchdog that says
+ * nothing is being enforced.
+ *
+ * Posting is best-effort by contract. A notice is a courtesy: a phone that cannot
+ * post one — permission denied, notifications switched off, an OEM that drops the
+ * call — must still apply and acknowledge the command it just received.
+ */
+object ParentUpdateNotifier {
+    const val CHANNEL_ID = "pd_parent_updates"
+
+    /** Stable per kind, so a second grant replaces the first notice instead of stacking. */
+    internal const val NOTIFICATION_ID_BONUS = 4201
+    internal const val NOTIFICATION_ID_PAUSE = 4202
+    internal const val NOTIFICATION_ID_RESUME = 4203
+
+    fun ensureChannel(context: Context) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        manager.createNotificationChannel(
+            NotificationChannel(
+                CHANNEL_ID,
+                "Parent updates",
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = "When a parent adds time, pauses limits, or turns them back on."
+            },
+        )
+    }
+
+    fun bonusTime(
+        context: Context,
+        packageName: String,
+        minutes: Int,
+    ): Boolean = post(context, ParentUpdateMessages.bonus(appLabel(context, packageName), minutes))
+
+    fun pause(
+        context: Context,
+        untilMillis: Long,
+    ): Boolean {
+        val message =
+            ParentUpdateMessages.pause(
+                untilMillis = untilMillis,
+                nowMillis = System.currentTimeMillis(),
+                zone = ZoneId.systemDefault(),
+                locale = Locale.getDefault(),
+            )
+        if (message == null) {
+            // Nothing is paused, so a pause notice from an earlier command is stale.
+            cancel(context, NOTIFICATION_ID_PAUSE)
+            return false
+        }
+        return post(context, message)
+    }
+
+    fun resume(context: Context): Boolean {
+        cancel(context, NOTIFICATION_ID_PAUSE)
+        return post(context, ParentUpdateMessages.resume())
+    }
+
+    private fun post(
+        context: Context,
+        message: ParentUpdateMessage,
+    ): Boolean {
+        // Declared in this function rather than a helper because lint's permission
+        // analysis does not follow the check across a call.
+        val allowed =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED
+            } else {
+                NotificationManagerCompat.from(context).areNotificationsEnabled()
+            }
+        if (!allowed) return false
+        return runCatching {
+            ensureChannel(context)
+            val open =
+                PendingIntent.getActivity(
+                    context,
+                    message.notificationId,
+                    Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+            val notification =
+                NotificationCompat
+                    .Builder(context, CHANNEL_ID)
+                    .setSmallIcon(message.iconRes)
+                    .setContentTitle(message.title)
+                    .setContentText(message.text)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(message.detail))
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setAutoCancel(true)
+                    .setContentIntent(open)
+                    .build()
+            NotificationManagerCompat.from(context).notify(message.notificationId, notification)
+            true
+        }.onFailure { error ->
+            Log.w(TAG, "could not post parent update ${message.notificationId}", error)
+        }.getOrDefault(false)
+    }
+
+    private fun cancel(
+        context: Context,
+        notificationId: Int,
+    ) {
+        runCatching { NotificationManagerCompat.from(context).cancel(notificationId) }
+    }
+
+    /** The name the child would use for the app, not the package name. */
+    private fun appLabel(
+        context: Context,
+        packageName: String,
+    ): String =
+        runCatching {
+            val manager = context.packageManager
+            manager.getApplicationLabel(manager.getApplicationInfo(packageName, 0)).toString()
+        }.getOrDefault(packageName)
+
+    private const val TAG = "PD_PARENT_UPDATES"
+}
