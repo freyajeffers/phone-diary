@@ -204,6 +204,11 @@ internal fun restoreCodeHint(raw: String): RestoreCodeHint {
  * nobody can proof-read through the mask), and with its hint attached to the field instead
  * of floating below it: `supportingText` is where the shape is shown, `error()` is where
  * TalkBack looks for the reason a field is wrong, and `isError` is what draws it.
+ *
+ * The field also carries the gate's 48dp floor itself rather than inheriting Material's
+ * default height: the floor is a promise this app makes about every control a finger presses,
+ * and a promise that depends on a dependency's default is one that changes when the
+ * dependency does.
  */
 @Composable
 fun RestoreCodeField(
@@ -219,6 +224,7 @@ fun RestoreCodeField(
         modifier =
             modifier
                 .fillMaxWidth()
+                .minimumTouchTarget()
                 .semantics { if (hint.isProblem) error(hint.sentence) },
         label = { Text(RESTORE_CODE_LABEL) },
         singleLine = true,

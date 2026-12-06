@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -48,8 +49,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
-import com.jeffers.phonediary.backup.exportBackup
-import com.jeffers.phonediary.backup.restoreBackup
 import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceExport
@@ -66,9 +65,9 @@ import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.ui.AppSurface
-import com.jeffers.phonediary.ui.BackupChoiceRow
 import com.jeffers.phonediary.ui.BackupNotice
 import com.jeffers.phonediary.ui.BackupNoticeLine
+import com.jeffers.phonediary.ui.BackupSection
 import com.jeffers.phonediary.ui.BulletLine
 import com.jeffers.phonediary.ui.DeviceOwnerStatusScreen
 import com.jeffers.phonediary.ui.LimitsSection
@@ -77,16 +76,15 @@ import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
-import com.jeffers.phonediary.ui.PdDangerButton
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PdStatusBanner
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import com.jeffers.phonediary.ui.PrimaryAction
-import com.jeffers.phonediary.ui.RestoreCodeField
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.SyncNowSection
 import com.jeffers.phonediary.ui.TextAction
+import com.jeffers.phonediary.ui.TransferScreen
 import com.jeffers.phonediary.ui.minimumTouchTarget
 import com.jeffers.phonediary.update.SelfUpdatePrompt
 import com.jeffers.phonediary.update.SelfUpdateScheduler
@@ -226,69 +224,74 @@ class MainActivity : ComponentActivity() {
                             Log.e("PD_UPDATE", "periodic updater scheduling failed; continuing to UI", error)
                         }
                     }
-                    SelfUpdatePrompt(context)
-                    // The screen follows what is stored, not what this launch happened to
-                    // show. Before this, a paired phone rendered onboarding forever: the
-                    // parent entered a code, the server created the device, and the app
-                    // looked unchanged — so she did it again and made a second phone.
-                    var enrollment by remember { mutableStateOf(DeviceStore(context).load()) }
-                    // A sync runs in the background, so the screen has to notice when it
-                    // fails: otherwise a phone the server no longer knows keeps showing
-                    // "This phone is set up" until the parent happens to reopen it.
-                    LaunchedEffect(enrollment?.deviceId) {
-                        while (true) {
-                            delay(5_000)
-                            val fresh = DeviceStore(context).load() ?: break
-                            if (fresh != enrollment) enrollment = fresh
+                    // The update offer is a card above the screen rather than a dialog over
+                    // it: an update is never a reason a child cannot open the diary, and a
+                    // card can be left for later without dismissing anything underneath it.
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        SelfUpdatePrompt(context)
+                        // The screen follows what is stored, not what this launch happened to
+                        // show. Before this, a paired phone rendered onboarding forever: the
+                        // parent entered a code, the server created the device, and the app
+                        // looked unchanged — so she did it again and made a second phone.
+                        var enrollment by remember { mutableStateOf(DeviceStore(context).load()) }
+                        // A sync runs in the background, so the screen has to notice when it
+                        // fails: otherwise a phone the server no longer knows keeps showing
+                        // "This phone is set up" until the parent happens to reopen it.
+                        LaunchedEffect(enrollment?.deviceId) {
+                            while (true) {
+                                delay(5_000)
+                                val fresh = DeviceStore(context).load() ?: break
+                                if (fresh != enrollment) enrollment = fresh
+                            }
                         }
-                    }
-                    val paired = enrollment
-                    if (paired == null) {
-                        OnboardingScreen(prefillCode = incomingCode, onPaired = { enrollment = it })
-                    } else {
-                        // Opening the app is the one moment a parent is watching the
-                        // portal, so it is the one moment a pending policy should land.
-                        // Without this, "publish then check the phone" waits for the
-                        // background window (up to 15 minutes), and a limit that takes
-                        // that long reads as a limit that did not work — a test harness
-                        // timed out at seven minutes while the phone sat on the previous
-                        // revision. Unique work with REPLACE, so repeated opens coalesce.
-                        LaunchedEffect(paired.deviceId) { SyncScheduler.syncNow(context) }
-                        PairedScreen(
-                            enrollment = paired,
-                            onPairAgain = {
-                                val previousEnrollment = paired
-                                lifecycleScope.launch(Dispatchers.IO) {
-                                    // Bind cleanup to the old enrollment before clearing it.
-                                    // A delayed worker must never read a future pairing.
-                                    if (!PushEndpointCleanup.prepareForIdentityClear(
-                                            applicationContext,
-                                            previousEnrollment,
-                                        )
-                                    ) {
-                                        return@launch
+                        val paired = enrollment
+                        if (paired == null) {
+                            OnboardingScreen(prefillCode = incomingCode, onPaired = { enrollment = it })
+                        } else {
+                            // Opening the app is the one moment a parent is watching the
+                            // portal, so it is the one moment a pending policy should land.
+                            // Without this, "publish then check the phone" waits for the
+                            // background window (up to 15 minutes), and a limit that takes
+                            // that long reads as a limit that did not work — a test harness
+                            // timed out at seven minutes while the phone sat on the previous
+                            // revision. Unique work with REPLACE, so repeated opens coalesce.
+                            LaunchedEffect(paired.deviceId) { SyncScheduler.syncNow(context) }
+                            PairedScreen(
+                                enrollment = paired,
+                                onPairAgain = {
+                                    val previousEnrollment = paired
+                                    lifecycleScope.launch(Dispatchers.IO) {
+                                        // Bind cleanup to the old enrollment before clearing it.
+                                        // A delayed worker must never read a future pairing.
+                                        if (!PushEndpointCleanup.prepareForIdentityClear(
+                                                applicationContext,
+                                                previousEnrollment,
+                                            )
+                                        ) {
+                                            return@launch
+                                        }
+                                        // Everything keyed to this device belongs to a family
+                                        // that may no longer exist; pairing already clears the
+                                        // same state, and leaving it would make a new family
+                                        // inherit a stranger's policy and ledger.
+                                        DeviceStore(context).clear()
+                                        com.jeffers.phonediary.data
+                                            .PolicyStore(context)
+                                            .clear()
+                                        com.jeffers.phonediary.guard
+                                            .BonusStore(context)
+                                            .clear()
+                                        com.jeffers.phonediary.guard
+                                            .UsageLedger(context)
+                                            .clear()
+                                        withContext(Dispatchers.Main) { enrollment = null }
                                     }
-                                    // Everything keyed to this device belongs to a family
-                                    // that may no longer exist; pairing already clears the
-                                    // same state, and leaving it would make a new family
-                                    // inherit a stranger's policy and ledger.
-                                    DeviceStore(context).clear()
-                                    com.jeffers.phonediary.data
-                                        .PolicyStore(context)
-                                        .clear()
-                                    com.jeffers.phonediary.guard
-                                        .BonusStore(context)
-                                        .clear()
-                                    com.jeffers.phonediary.guard
-                                        .UsageLedger(context)
-                                        .clear()
-                                    withContext(Dispatchers.Main) { enrollment = null }
-                                }
-                            },
-                            // The header, the limits section and the receipt all read this
-                            // same state, so a check-in has to land here to be visible at once.
-                            onCheckedIn = { enrollment = it },
-                        )
+                                },
+                                // The header, the limits section and the receipt all read this
+                                // same state, so a check-in has to land here to be visible at once.
+                                onCheckedIn = { enrollment = it },
+                            )
+                        }
                     }
                 }
             }
@@ -560,261 +563,6 @@ fun OnboardingScreen(
             }
         }
     }
-}
-
-/**
- * Everything that belongs to moving a diary between phones, kept off the setup screen.
- *
- * The rule this encodes: a screen a worried parent reaches while holding someone else's
- * phone should ask for one thing. Restore codes, exports and build-signing explanations
- * are real and necessary — they are simply not that thing.
- */
-@Composable
-private fun TransferScreen(onBack: () -> Unit) {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        SectionHeading(text = "Moving to a new phone")
-        Text(
-            "Restore a diary from another phone, or export this one before you uninstall.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        BackupSection()
-        TextAction(label = "Back to setup", onClick = onBack)
-    }
-}
-
-/**
- * Moving between builds.
- *
- * A debug build and a release build share the package name but not a signing key, so
- * Android will not install one over the other: the only way across is uninstall,
- * which erases the diary *and* the Keystore entry that unlocks the device's private
- * key. Exporting first is what keeps the phone the same device afterwards, so it is
- * on the first screen rather than buried in settings — the moment someone needs it is
- * the moment they are about to uninstall.
- */
-@Composable
-private fun BackupSection() {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    // Restore belongs to onboarding: a paired phone has live state to protect.
-    val paired = remember { DeviceStore(context).load() != null }
-    var restoreCode by remember { mutableStateOf("") }
-    var confirmClear by remember { mutableStateOf(false) }
-    var keepExisting by remember { mutableStateOf(false) }
-    // What this screen is saying, and how loudly. One piece of state rather than a message
-    // plus a separate busy flag: the controls are busy exactly while the line says a job is
-    // running, so a spinner and an enabled button cannot disagree about it, and every
-    // sentence the screen produces — progress, result, refusal — is announced once.
-    var notice by remember { mutableStateOf<BackupNotice?>(null) }
-    val busy = notice?.tone == BackupNotice.Tone.Working
-
-    val createDocument =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.CreateDocument("application/octet-stream"),
-        ) { uri ->
-            if (uri != null) {
-                notice = BackupNotice.working("Writing the backup…")
-                scope.launch {
-                    // Dispatched inside exportBackup: the write, the registration and the
-                    // teardown that erases this phone are all blocking work and none of
-                    // them belongs on the thread drawing the screen.
-                    val outcome =
-                        runCatching {
-                            exportBackup(
-                                context = context,
-                                uri = uri,
-                                api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY),
-                            )
-                        }
-                    notice =
-                        outcome.fold(
-                            onSuccess = { result ->
-                                BackupNotice.calm(
-                                    buildString {
-                                        append("Backup written: ")
-                                        append("${result.prefFiles} settings files, ${result.prefEntries} values")
-                                        if (result.deviceRestored) append(", device identity included")
-                                    },
-                                )
-                            },
-                            // A platform message read aloud is "open failed: EACCES", so the
-                            // export table phrases it before the live region speaks it.
-                            onFailure = { BackupNotice.failed(ErrorText.forExport(it)) },
-                        )
-                }
-            }
-        }
-
-    val openDocument =
-        rememberLauncherForActivityResult(
-            ActivityResultContracts.OpenDocument(),
-        ) { uri ->
-            if (uri != null) {
-                val code = restoreCode
-                notice = BackupNotice.working("Reading the backup…")
-                scope.launch {
-                    // The order lives in restoreBackup: the file's own header is checked
-                    // before the code is named to the server, and nothing local is
-                    // cleared until the payload has been opened and verified. It also
-                    // reads the file once, so the bytes the server hashed are the bytes
-                    // that get restored rather than a second read of the same document.
-                    val outcome =
-                        runCatching {
-                            restoreBackup(
-                                context = context,
-                                uri = uri,
-                                code = code,
-                                api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY),
-                                clearExisting = !keepExisting,
-                            )
-                        }
-                    notice =
-                        outcome.fold(
-                            onSuccess = { result ->
-                                // A spent code left in the field invites a second tap
-                                // that fails as "not valid", which reads like a bug.
-                                restoreCode = ""
-                                BackupNotice.calm(
-                                    if (result.deviceRestored) {
-                                        "Restored. This phone keeps its identity — sync will resume."
-                                    } else {
-                                        "Settings restored, but no device identity was in that backup. Pair again."
-                                    },
-                                )
-                            },
-                            // A refusal, not a status: a spent code, a refused payload or a
-                            // file that is not a backup interrupts whatever is being read
-                            // instead of waiting behind it.
-                            onFailure = { BackupNotice.failed(ErrorText.forRestore(it)) },
-                        )
-                }
-            }
-        }
-
-    // On a phone that is already reporting, this block is not a task — it is an
-    // engineer's note, and it was the bulk of the screen. A parent holding their
-    // child's phone read "debug and release build" and "divergent device" and had to
-    // decide whether they were meant to do something about it. Collapsed by default
-    // here; open during onboarding, where restoring is how a phone moves.
-    var showBuildTools by remember { mutableStateOf(!paired) }
-    if (!showBuildTools) {
-        TextAction(label = "Moving to a new phone") { showBuildTools = true }
-        return
-    }
-
-    Spacer(Modifier.height(8.dp))
-    SectionHeading(text = "Moving to another build")
-    Text(
-        "A debug and a release build cannot install over each other, and uninstalling " +
-            "erases everything. Export here first, install the other build, then import " +
-            "with a code a parent issues from the portal. The file is encrypted with a key " +
-            "this family's server holds, and the server refuses any file it did not see " +
-            "this phone write.",
-        style = MaterialTheme.typography.bodySmall,
-    )
-
-    if (paired) {
-        Text(
-            "This phone is already set up, so restore is not offered here. To move a " +
-                "diary onto this phone, uninstall and reinstall it first: restore is an " +
-                "onboarding step, and overwriting a live device is how it ends up half " +
-                "one thing and half another.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-    } else {
-        // The field carries the masking, the keyboard and the hint about what a code looks
-        // like; the words about what a code *means* stay here, on the screen.
-        RestoreCodeField(
-            value = restoreCode,
-            onValueChange = { restoreCode = it },
-            enabled = !busy,
-        )
-        Text(
-            "Restoring needs a one-time code from the parent portal. It is spent on use, " +
-                "and nothing about it is stored on this phone — there is no PIN to reuse.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-    }
-
-    Text(
-        "Exporting clears this phone: the diary is erased and the phone is unpaired as " +
-            "soon as the file is written. That is deliberate — a phone that keeps " +
-            "recording after its diary was copied becomes a second, divergent device.",
-        style = MaterialTheme.typography.bodySmall,
-    )
-
-    // Export and import are a pair of full-width actions, and a pair is what stops fitting
-    // first: at 200% font scale the second label would be cut off rather than wrapped.
-    PdActionFlow {
-        PrimaryAction(label = "Export backup", enabled = !busy, onClick = { confirmClear = true })
-        if (!paired) {
-            PrimaryAction(
-                label = "Import backup",
-                enabled = !busy && restoreCode.isNotBlank(),
-                onClick = { openDocument.launch(arrayOf("*/*")) },
-            )
-        }
-    }
-
-    if (!paired) {
-        // One control rather than a tick beside a sentence: the sentence is what the
-        // choice means, so it is part of the target, and the row carries the 48dp floor.
-        BackupChoiceRow(
-            label = "Keep what is already on this phone (not recommended)",
-            checked = keepExisting,
-            enabled = !busy,
-            onCheckedChange = { keepExisting = it },
-        )
-        if (keepExisting) {
-            // The consequence of a choice the person just made, so it interrupts rather
-            // than waiting to be swiped to — this is the one option that can leave a phone
-            // holding two phones' state.
-            BackupNoticeLine(
-                notice =
-                    BackupNotice.warning(
-                        "Import will merge the backup into this phone's current data. Two devices' " +
-                            "state merged is a device that is neither.",
-                    ),
-            )
-        } else {
-            Text(
-                "Import clears this phone first, then writes the backup: the default.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-
-    if (confirmClear) {
-        AlertDialog(
-            onDismissRequest = { confirmClear = false },
-            title = { Text("Export and clear this phone?") },
-            text = {
-                Text(
-                    "The backup will be written and registered, then this phone's diary " +
-                        "is erased and its pairing removed. If the export fails, nothing " +
-                        "is cleared.",
-                )
-            },
-            confirmButton = {
-                // Destructive, and drawn as such: the one control that erases this phone must
-                // not look like the quiet link that opens a settings page.
-                PdDangerButton(label = "Export and clear") {
-                    confirmClear = false
-                    createDocument.launch("phone-diary-backup.pdb")
-                }
-            },
-            dismissButton = {
-                TextAction(label = "Cancel") { confirmClear = false }
-            },
-        )
-    }
-
-    // Progress, the result and the refusal in one line, as a live region: a person who
-    // cannot see the spinner is not left in silence while a whole diary moves.
-    BackupNoticeLine(notice = notice)
 }
 
 /**
