@@ -1241,7 +1241,16 @@ app.get("/f/:familyId", async (c) => {
   const family = c.get("family");
   const csrf = ensureCsrf(c);
 
+  /** @type {any[]} */
   const devices = await listDevices(client, family.id);
+
+  // A child who asked for more time is waiting on this page too: the same pending rows
+  // the Requests page lists, collected per device because the query is device-scoped.
+  // The overview is where a parent looks first, so the ask cannot be one click away.
+  const askGroups = await Promise.all(
+    devices.map(async (d) => (await pendingTimeRequests(client, d.id)).map((a) => ({ ...a, device_id: d.id }))),
+  );
+  const asks = askGroups.flat();
 
   // When each phone last said its limit switch was turned off. The banner can then give a
   // time instead of only a state — "not enforced" is today, "switched off 2h ago" is a fact.
@@ -1249,6 +1258,9 @@ app.get("/f/:familyId", async (c) => {
     devices.map(async (d) => [d.id, await latestGuardEvent(client, d.id)]),
   );
   const guardByDevice = Object.fromEntries(guardEntries);
+
+  /** @type {Map<string, string>} */
+  const appLabels = new Map();
 
   // One RPC per device, each carrying its own basis. Summing buckets here would let the
   // page print a figure it cannot justify — the defect this replaced.
@@ -1270,6 +1282,9 @@ app.get("/f/:familyId", async (c) => {
     } catch {
       labels = {};
     }
+    // "org.lineageos.jelly" is not an app name a parent can recognise, and the ask list
+    // needs the same labels the "most used" line just resolved.
+    for (const [pkg, label] of Object.entries(labels)) appLabels.set(pkg, label);
     const rows = forDevice.local_day
       ? await usageForDate(client, device.id, forDevice.local_day)
       : [];
@@ -1285,6 +1300,7 @@ app.get("/f/:familyId", async (c) => {
       current: "overview",
       body: overviewPage({
         devices, usage, topByDevice, family, email: session.email, csrf,
+        asks, appLabels,
         familyState: family.deletion_state ?? "active",
         guardByDevice,
         // "Alert the parent" means the overview, not one page deeper: a limit that is not

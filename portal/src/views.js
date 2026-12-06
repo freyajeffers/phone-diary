@@ -4,6 +4,7 @@
 
 import {
   absoluteTime,
+  accessibleDuration,
   deviceTimezone,
   duration,
   escapeHtml,
@@ -96,6 +97,10 @@ p.lede { color: var(--muted); margin: -.4rem 0 1.2rem; }
 .card h2 { margin: 0 0 .35rem; font-size: 1rem; }
 .card h2 a { color: inherit; text-decoration: none; }
 .card h2 a:hover { text-decoration: underline; }
+/* Answering a child's ask is a decision, not a form to fill in: the two answers sit
+   beside each other and wrap together on a narrow screen. The same block is used on
+   the overview and on Requests, so a fix to one is a fix to both. */
+.asks form { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0; }
 .meta { color: var(--muted); font-size: .87rem; }
 .pill { display: inline-block; font-size: .78rem; padding: .1rem .45rem; border-radius: 999px;
   border: 1px solid var(--line); color: var(--muted); }
@@ -1469,7 +1474,75 @@ const policyLabel = {
  */
 const fieldKey = (pkg) => String(pkg).replace(/[^A-Za-z0-9]/g, "_");
 
-/** @param {{devices: any[], usage: Record<string, any>, family: any, email: string, csrf: string, topByDevice?: Record<string, any[]>, pairingCode?: string, pairingExpiresAt?: string, pairingError?: string, notice?: string, error?: string, familyState?: string, inviteLink?: string, inviteExpiresAt?: string, inviteError?: string, home?: any, homeStatus?: any, newestFix?: any, homeNotice?: string, guardOff?: any[], guardByDevice?: Record<string, any>}} opts */
+/**
+ * The asks a child is still waiting on, as one landmark both pages can show.
+ *
+ * A child's block screen tells them to ask a parent, so an unanswered ask is the one
+ * thing on this portal that is a person waiting rather than a number to read. It can be
+ * answered from the family overview and from Requests, and it used to be laid out in
+ * both places by hand: buttons reading "Give time" and "No" that a screen reader hears
+ * once per row with nothing to tell the rows apart, a duration written "15 min" that is
+ * spoken as "fifteen min", and a timestamp that was a relative phrase with no machine-
+ * readable value behind it.
+ *
+ * One renderer now, so the two pages cannot drift apart again. Each answer is its own
+ * POST form carrying the CSRF token and the page it came from (validated by
+ * `timeRequestReturnTarget`), so it works with scripting off and the redirect comes back
+ * to the page the parent answered on with the sentence that says what happened. The
+ * visible button words name the amount; the spoken name adds the app and the phone,
+ * because five buttons called "Approve 15 minutes" are a list a screen-reader user
+ * cannot navigate.
+ *
+ * @param {{asks?: any[], devices: any[], appLabels?: Map<string, string>, family: any,
+ *   csrf: string, returnTo: string}} opts
+ */
+function timeRequestTriage({ asks = [], devices, appLabels = new Map(), family, csrf, returnTo }) {
+  if (asks.length === 0) return "";
+
+  const names = new Map(devices.map((d) => [d.id, d.nickname]));
+  const rows = asks
+    .map((a) => {
+      const app = appLabels.get(a.package_name) || humanPackage(a.package_name);
+      const phone = names.get(a.device_id) ?? "";
+      // Only when the row can name the phone: "on null" is worse than saying less.
+      const on = phone ? ` on ${phone}` : "";
+      // Floored like every other duration here: this number is a promise about a child's
+      // time, so it may be understated and never overstated.
+      const minutes = Math.max(0, Math.floor(Number(a.minutes_requested) || 0));
+      // `label`, not `text`: "15 minutes" is what the button says and what is spoken,
+      // and it is the same string the amount column shows, so they cannot disagree.
+      const spoken = accessibleDuration(minutes * 60).label;
+      return `<tr>
+    <td>${escapeHtml(phone || "This phone")}</td>
+    <td title="${escapeHtml(a.package_name)}">${escapeHtml(app)}</td>
+    <td>${escapeHtml(spoken)}</td>
+    <td class="meta">${a.note ? escapeHtml(a.note) : "—"}</td>
+    <td class="meta">${timeElement(a.created_at)}</td>
+    <td>
+      <form method="post" action="/f/${escapeHtml(family.id)}/time-requests/${escapeHtml(a.id)}">
+        <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+        <input type="hidden" name="return_to" value="${escapeHtml(returnTo)}">
+        <input type="hidden" name="minutes" value="${escapeHtml(String(minutes))}">
+        <button type="submit" name="decision" value="approve" aria-label="Approve ${escapeHtml(spoken)} for ${escapeHtml(app)}${escapeHtml(on)}">Approve ${escapeHtml(spoken)}</button>
+        <button type="submit" name="decision" value="deny" class="secondary" aria-label="Deny the request for ${escapeHtml(app)}${escapeHtml(on)}">Deny</button>
+      </form>
+    </td>
+  </tr>`;
+    })
+    .join("");
+
+  const heading = asks.length === 1 ? "1 ask waiting for an answer" : `${asks.length} asks waiting for an answer`;
+  return `<section class="card asks" aria-labelledby="asks-waiting">
+<h2 id="asks-waiting">${escapeHtml(heading)}</h2>
+<p class="meta">A yes adds the minutes on top of today's limit for that app, on that phone.</p>
+<table>
+  <thead><tr><th scope="col">Phone</th><th scope="col">App</th><th scope="col">Asked for</th><th scope="col">They said</th><th scope="col">When</th><th scope="col">Answer</th></tr></thead>
+  <tbody>${rows}</tbody>
+</table>
+</section>`;
+}
+
+/** @param {{devices: any[], usage: Record<string, any>, family: any, email: string, csrf: string, topByDevice?: Record<string, any[]>, pairingCode?: string, pairingExpiresAt?: string, pairingError?: string, notice?: string, error?: string, familyState?: string, inviteLink?: string, inviteExpiresAt?: string, inviteError?: string, home?: any, homeStatus?: any, newestFix?: any, homeNotice?: string, guardOff?: any[], guardByDevice?: Record<string, any>, asks?: any[], appLabels?: Map<string, string>}} opts */
 export function overviewPage({
   devices, usage, family, email, csrf, topByDevice = {},
   pairingCode = "", pairingExpiresAt = "", pairingError = "", notice = "", error = "",
@@ -1478,6 +1551,8 @@ export function overviewPage({
   home = null, homeStatus: homes = { devices: [] }, newestFix = null, homeNotice = "",
   guardOff = [],
   guardByDevice = {},
+  asks = [],
+  appLabels = new Map(),
 }) {
   const guardBanner = guardOff.length
     ? `<div class="notice bad" role="alert">
@@ -1589,12 +1664,16 @@ export function overviewPage({
     })
     .join("");
 
+  // A child is waiting on the answer, so the ask comes before the family's own summary:
+  // the overview is the page a parent opens first, and the ask used to live one click
+  // away on Requests.
   return `
 <h1>${escapeHtml(family.name)}</h1>
 ${guardBanner}
 ${familyStateNotice(familyState)}
 ${error ? badNotice(error) : ""}
 ${noticeSentence(notice)}
+${timeRequestTriage({ asks, devices, appLabels, family, csrf, returnTo: `/f/${family.id}` })}
 <p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>
 ${devices.length === 0
     ? pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError })
@@ -3157,36 +3236,22 @@ export function requestsPage({ family, commands, devices, email, csrf, asks = []
   // The child's "ask for 15 more minutes" landed under Pause and bonus time on one
   // device page, so this page — the one called Requests, and the one the child's own
   // screen points at — answered "Nothing waiting" while a child was waiting. An ask is
-  // a request; it belongs here, above the commands.
-  const askRows = asks.length
-    ? `<table>
-  <thead><tr><th>Phone</th><th>App</th><th>Asked for</th><th>When</th><th>Answer</th></tr></thead>
-  <tbody>${asks
-    .map(
-      (a) => `<tr>
-    <td>${escapeHtml(name.get(a.device_id) ?? a.device_id)}</td>
-    <td title="${escapeHtml(a.package_name)}">${escapeHtml(appLabels.get(a.package_name) || humanPackage(a.package_name))}</td>
-    <td>${escapeHtml(String(a.minutes_requested))} min</td>
-    <td class="meta">${escapeHtml(relativeTime(a.created_at))}</td>
-    <td>
-      <form method="post" action="/f/${escapeHtml(family.id)}/time-requests/${escapeHtml(a.id)}" class="inline">
-        <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-        <input type="hidden" name="return_to" value="/f/${escapeHtml(family.id)}/requests">
-        <input type="hidden" name="minutes" value="${escapeHtml(String(a.minutes_requested))}">
-        <button type="submit" name="decision" value="approve">Give ${escapeHtml(String(a.minutes_requested))} min</button>
-        <button type="submit" name="decision" value="deny" class="secondary">No</button>
-      </form>
-    </td>
-  </tr>`,
-    )
-    .join("")}</tbody></table>`
-    : "";
+  // a request; it belongs here, above the commands, in the same landmark the overview
+  // uses so the two pages cannot drift.
+  const askSection = timeRequestTriage({
+    asks,
+    devices,
+    appLabels,
+    family,
+    csrf,
+    returnTo: `/f/${family.id}/requests`,
+  });
 
   return `
 <h1>Requests</h1>
 ${noticeSentence(notice)}
 ${error ? badNotice(error) : ""}
-${askRows ? `<h2>Asks waiting for an answer</h2>${askRows}` : ""}
+${askSection}
 <h2>Commands</h2>
 <p class="lede">Commands the family has sent that the device has not yet acknowledged.</p>
 ${rows}`;
