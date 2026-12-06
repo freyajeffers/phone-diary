@@ -88,7 +88,10 @@ header.bar { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap;
   padding: .85rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--card); }
 header.bar strong { font-size: 1rem; letter-spacing: .01em; }
 header.bar nav { display: flex; gap: .9rem; font-size: .92rem; }
-header.bar nav a { color: var(--muted); text-decoration: none; }
+/* One link per line's worth of words: a count pill that wrapped away from its label
+   would read as a number belonging to nothing. The nav scrolls sideways on a narrow
+   screen rather than breaking a link in half. */
+header.bar nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
 header.bar nav a:hover, header.bar nav a[aria-current="page"] { color: var(--fg); }
 header.bar .who { margin-left: auto; color: var(--muted); font-size: .85rem; }
 .subnav { display: flex; flex-wrap: wrap; gap: .65rem; margin: -.35rem 0 1rem; font-size: .9rem; }
@@ -404,19 +407,58 @@ all of them, open <a href="/account/sessions">Sessions</a>.</p>
 }
 
 /**
- * @param {{title: string, body: string, email?: string, familyId?: string, current?: string,
- *   scripts?: string, noindex?: boolean}} opts
+ * The count of waiting asks, as a pill inside the Requests link.
+ *
+ * A child who is waiting is the one thing on the portal that needs an answer rather
+ * than a reading, and before this the only page that said so was the one she had to
+ * open first. The number now travels in the frame, so it is on every family page.
+ *
+ * The digits are hidden from the assistive tree and the sentence behind them is not:
+ * read literally the link would be "Requests 2 (2 pending)", the same number twice.
+ * Sighted speech-input users still get "Requests" as the start of the visible label,
+ * which is what WCAG 2.5.3 asks for.
+ *
+ * Zero renders nothing at all — a pill reading 0 is a badge about a problem that does
+ * not exist, and it would sit in the header of every quiet day.
+ *
+ * @param {number} count
  */
-export function layout({ title, body, email = "", familyId = "", current = "", scripts = "", noindex = false }) {
+function requestsBadge(count) {
+  const n = Number(count);
+  // A count is a whole number no smaller than one. A fraction would be a bug upstream,
+  // and rounding it into a badge would turn that bug into a plausible-looking figure.
+  if (!Number.isInteger(n) || n < 1) return "";
+  // The space before the pill separates the two visible parts; the spoken sentence
+  // follows the hidden digits directly, so the link is read "Requests (2 pending)".
+  return ` <span class="pill" aria-hidden="true">${n}</span><span class="sr-only">(${n} pending)</span>`;
+}
+
+/**
+ * @param {{title: string, body: string, email?: string, familyId?: string, current?: string,
+ *   scripts?: string, noindex?: boolean, pendingAsksCount?: number}} opts
+ */
+export function layout({
+  title,
+  body,
+  email = "",
+  familyId = "",
+  current = "",
+  scripts = "",
+  noindex = false,
+  pendingAsksCount = 0,
+}) {
+  // A single-link Account nav is still a nav: the page it points at says so while it is
+  // open, which is the same state the family nav and every subnav carry.
+  const onAccount = current === "account" || current === "passkeys" || current === "sessions";
   const nav = familyId
     ? `<nav aria-label="Family navigation">
          <a href="/f/${familyId}" ${current === "overview" ? 'aria-current="page"' : ""}>Home</a>
-         <a href="/f/${familyId}/requests" ${current === "requests" ? 'aria-current="page"' : ""}>Requests</a>
+         <a href="/f/${familyId}/requests" ${current === "requests" ? 'aria-current="page"' : ""}>Requests${requestsBadge(pendingAsksCount)}</a>
          <a href="/f/${familyId}/reports" ${current === "reports" ? 'aria-current="page"' : ""}>Reports</a>
          <a href="/account">Account</a>
        </nav>`
     : email
-      ? `<nav aria-label="Account navigation"><a href="/account">Account</a></nav>`
+      ? `<nav aria-label="Account navigation"><a href="/account" ${onAccount ? 'aria-current="page"' : ""}>Account</a></nav>`
       : "";
 
   return `<!doctype html>

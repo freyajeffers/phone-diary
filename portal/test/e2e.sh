@@ -570,6 +570,24 @@ REQS=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/requests")
 grep -q "name=\"return_to\" value=\"/f/$FAMILY/requests\"" <<<"$REQS" \
   && pass "the ask on Requests remembers Requests" || bad "the Requests form carries no return_to"
 
+# The count belongs to the frame, not to one page: a parent who is looking at the overview
+# or at the phone has to see that a child is waiting without opening Requests first. The
+# expected number is read from the database, so a row left behind by another block cannot
+# make this assertion quietly mean something else.
+WANT=$("${PSQL[@]}" "select count(*) from public.time_requests where family_id='$FAMILY' and state='pending';" | tr -d '[:space:]')
+[ "${WANT:-0}" -ge 1 ] && pass "the family has $WANT waiting ask(s) to count" || bad "no pending ask to count"
+HOME_NAV=$(curl -s -b "$JAR" "$BASE/f/$FAMILY" | sed -n '/<nav aria-label="Family navigation">/,/<\/nav>/p')
+grep -q "href=\"/f/$FAMILY/requests\"[^>]*>Requests <span class=\"pill\" aria-hidden=\"true\">$WANT</span><span class=\"sr-only\">($WANT pending)</span></a>" <<<"$HOME_NAV" \
+  && pass "the header counts the waiting asks beside Requests" || bad "the header does not count the ask"
+grep -q "href=\"/f/$FAMILY\" aria-current=\"page\">Home</a>" <<<"$HOME_NAV" \
+  && pass "the header marks the page it is on" || bad "the header does not mark the current page"
+PHONE_NAV=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE" | sed -n '/<nav aria-label="Family navigation">/,/<\/nav>/p')
+grep -q "($WANT pending)" <<<"$PHONE_NAV" \
+  && pass "the count travels to the phone's own page" || bad "the count is only on the overview"
+REQ_NAV=$(sed -n '/<nav aria-label="Family navigation">/,/<\/nav>/p' <<<"$REQS")
+grep -q "href=\"/f/$FAMILY/requests\" aria-current=\"page\">Requests" <<<"$REQ_NAV" \
+  && pass "Requests marks itself as the current page" || bad "Requests is not marked current"
+
 echo "== a phone can be removed from the family, and only deliberately =="
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "Remove this phone" <<<"$BODY" && pass "the device page offers removal" || bad "no removal control"
@@ -648,6 +666,14 @@ check "the overview's denial is recorded" "$STATE" "denied"
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "Asks waiting for an answer" <<<"$BODY" && bad "answered request still listed" || pass "the answered request leaves the queue"
 "${PSQL[@]}" "delete from public.time_requests where device_id='$DEVICE';" >/dev/null
+
+# A badge that outlives the ask it counts is worse than no badge: it would send a parent
+# to a page with nothing on it. Read from a page other than the one the answer landed on,
+# so the frame — not that page's own query — has to be what forgot.
+LEFT=$("${PSQL[@]}" "select count(*) from public.time_requests where family_id='$FAMILY' and state='pending';" | tr -d '[:space:]')
+check "no ask is left in the family" "$LEFT" "0"
+QUIET_NAV=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE" | sed -n '/<nav aria-label="Family navigation">/,/<\/nav>/p')
+grep -q "pending)" <<<"$QUIET_NAV" && bad "the header still counts an answered ask" || pass "an answered ask leaves the header count"
 
 echo "== capture settings say whether they saved =="
 # A capture toggle is its own POST with its own sentence: the old route answered a
