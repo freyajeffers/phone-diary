@@ -15,6 +15,7 @@ import {
 import { prettifyPackage } from "./lib/usage.js";
 import { passkeyConfig } from "./auth.js";
 import { PAUSE_PRESETS } from "./lib/portal-controls.js";
+import { pairingQrSvg, spokenCode } from "./lib/qr-svg.js";
 import { CAPTURE_INTERVAL_FIELDS, LOCATION_INTERVAL_FIELD } from "./lib/policy-errors.js";
 import {
   dailyWindowCrossesMidnight,
@@ -222,6 +223,23 @@ ${Array.from({ length: 21 }, (_, i) => `.w${i * 5} { width: ${i * 5}%; }`).join(
 .danger-action > p { margin: .5rem 0 0; }
 .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.35rem;
         letter-spacing: .12em; }
+/* The pairing code twice over: as a square a camera can read and as letters a person
+   can type. They sit side by side when the screen is wide enough and stack when it is
+   not, with the square first because it is the faster path. */
+.pair { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+.pair-qr { flex: 0 0 auto; }
+/* Sized by the stylesheet, not by width/height attributes, so the code stays sharp at
+   any zoom and prints at the page's own scale rather than at a pixel size chosen for a
+   screen. The white square around the modules is inside the SVG: a dark theme that
+   painted the margin would leave a QR with no quiet zone, which is the one part of it
+   that must stay light.
+   Forced colours replace fill and stroke with system colours, which paints the quiet
+   zone and the modules the same and leaves a black rectangle. The meaning of this
+   graphic is its exact two colours, so it opts out — the one place on the portal where
+   that is the accessible choice rather than a shortcut. */
+.pair-qr svg { display: block; width: 10rem; height: 10rem; forced-color-adjust: none; }
+.pair-words { flex: 1 1 14rem; min-width: 0; }
+.pair-words p:first-child { margin-top: 0; }
 .skip-link { position: absolute; left: .75rem; top: -4rem; z-index: 2; padding: .5rem .7rem;
   background: var(--card); color: var(--fg); border: 2px solid var(--accent); border-radius: .4rem; }
 .skip-link:focus { top: .75rem; }
@@ -826,12 +844,25 @@ export function pairingPanel({ csrf, familyId, code = "", expiresAt = "", error 
     // (normalise_pairing_code), so this is cosmetic — but "7NTA9PM2" in one run is a
     // transcription error waiting to happen for someone reading it in drugstore glasses.
     const shown = code.length === 8 ? `${code.slice(0, 4)}-${code.slice(4)}` : code;
+    // The same eight characters as a picture. A camera does in one press what reading a
+    // code aloud does in eight, so the square and the letters sit beside each other and
+    // say the same thing; the letters stay, because a phone with a cracked lens or a
+    // parent on the other end of a phone call cannot use a photograph.
+    const qr = pairingQrSvg(code);
+    const how = qr
+      ? `Point your child's phone camera at the square, or type it into the Phone Diary app,
+      where it says "Pairing code from the parent".`
+      : `Type it into the Phone Diary app, where it says "Pairing code from the parent".`;
     return `<div class="notice ok" role="status">
-  <p><strong>Pairing code: <span class="code">${escapeHtml(shown)}</span></strong></p>
-  <p class="meta">Type it on your child's phone, in the Phone Diary app, where it says
-  "Pairing code from the parent". It works once and expires ${escapeHtml(timeUntil(expiresAt))}.</p>
-  <p class="meta">Asking for a code again replaces this one; the phone can only use the
-  newest.</p>
+  <div class="pair">
+    ${qr ? `<div class="pair-qr">${qr}</div>` : ""}
+    <div class="pair-words">
+      <p><strong aria-hidden="true">Pairing code: <span class="code">${escapeHtml(shown)}</span></strong><span class="sr-only">Pairing code: ${escapeHtml(spokenCode(code))}.</span></p>
+      <p class="meta">${how} It works once and expires ${escapeHtml(timeUntil(expiresAt))}.</p>
+      <p class="meta">Asking for a code again replaces this one; the phone can only use the
+      newest.</p>
+    </div>
+  </div>
 </div>`;
   }
   return `<div class="panel">
