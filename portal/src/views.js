@@ -140,7 +140,8 @@ label { font-size: .9rem; color: var(--muted); }
 .who-text { color: var(--muted); font-size: .9rem; }
 /* A keyboard user must be able to see where they are. */
 a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
-textarea:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+textarea:focus-visible, summary:focus-visible,
+pre.command:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 input, textarea, select, button { font: inherit; padding: .5rem .6rem; border-radius: .4rem;
   min-height: 44px;
   border: 1px solid var(--line); background: var(--card); color: var(--fg); }
@@ -226,6 +227,16 @@ ${Array.from({ length: 21 }, (_, i) => `.w${i * 5} { width: ${i * 5}%; }`).join(
 .block input { display: block; margin-top: .15rem; }
 .check { display: flex; gap: .5rem; align-items: center; }
 .pre { white-space: pre-wrap; }
+/* A command a parent retypes on a computer somewhere else. It gets its own scroll box
+   rather than wrapping, because a shell command broken across lines is a command that
+   runs wrong, and a box that scrolls has to be reachable by a keyboard — WCAG 2.1.1.
+   That is what the tabindex on the element is for; without a focus ring it would be a
+   stop a keyboard user cannot see. */
+pre.command { margin: .55rem 0; padding: .55rem .75rem; overflow-x: auto;
+  background: var(--bg); border: 1px solid var(--line); border-radius: .4rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem;
+  line-height: 1.45; white-space: pre; }
+pre.command code { font: inherit; color: inherit; }
 /* A summary of the phone, not a paragraph about it: three answers a parent checks on
    arriving, each labelled, in the order she asks them. */
 .facts { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
@@ -295,12 +306,13 @@ footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text
     --warn: CanvasText; --bad: CanvasText;
   }
   .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
-  .pill, .danger-action, .confirm, input, select, textarea, table, th, td { border-color: CanvasText; }
+  .pill, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td { border-color: CanvasText; }
   button, .button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
   button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
   .skip-link { border-color: CanvasText; }
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
-  textarea:focus-visible, summary:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+  textarea:focus-visible, summary:focus-visible,
+  pre.command:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
 }
 /* A preference, so it wins over whatever a later wave adds: an animation that only
    fades a card is still motion to a vestibular disorder, and a transition left at
@@ -336,7 +348,9 @@ footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text
   th, td { border-bottom: 1px solid #000; }
   tr:target { background: #fff; outline: 1px solid #000; }
   .meter { background: #000; opacity: 1; }
-  /* A confirmation keeps its rule on paper, where a token's colour is long gone. */
+  /* A command box is a theme surface on screen and would print as a dark rectangle
+     around the one line a parent copies. The confirmation keeps its rule in ink. */
+  pre.command { background: #fff; border-color: #000; }
   .confirm { border-top-color: #000; }
   /* A chart prints as ink: the bars, the hatch lines, the rules and the numbers are all
      the same black, and the hatching still separates the two series without colour. */
@@ -651,7 +665,7 @@ that the limits were switched back on.</p>
   <li>Finish setup, then enable <strong>Developer options → USB debugging</strong>.</li>
   <li>Install the app from the computer: <code>adb install phone-diary.apk</code></li>
   <li>Make it the owner:
-    <pre><code>adb shell dpm set-device-owner ${escapeHtml(component)}</code></pre>
+    <pre class="command" tabindex="0"><code>adb shell dpm set-device-owner ${escapeHtml(component)}</code></pre>
     A line reading <code>Success</code> is what you want.</li>
   <li>Open Phone Diary and pair it to ${escapeHtml(family.name)} with a pairing code, as usual.</li>
 </ol>
@@ -1457,7 +1471,7 @@ Managing the phone lets the app switch them back on.</p>
   <li>Turn on Developer options (tap Build number seven times) and USB debugging.</li>
   <li>Connect it to a computer with the Android tools and run:</li>
 </ol>
-<pre class="command"><code>${escapeHtml(command)}</code></pre>
+<pre class="command" tabindex="0"><code>${escapeHtml(command)}</code></pre>
 <p class="meta">It should answer <code>Success: Device owner set to package
 com.jeffers.phonediary</code>. If it answers that the phone already has accounts, start again
 at the reset.</p>
