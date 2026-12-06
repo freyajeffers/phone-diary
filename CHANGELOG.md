@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.2] — 2026-12-06
+
 ### Added
 
 - **A dropped push registration now repairs itself without the app being opened.** Every sync re-asserts the saved UnifiedPush registration, at most once per 15 minutes. If the distributor still holds it, nothing changes; if it dropped it silently — the case where no callback ever arrives — the distributor issues a new endpoint and the phone re-registers automatically.
