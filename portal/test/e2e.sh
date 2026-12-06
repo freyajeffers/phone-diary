@@ -758,6 +758,29 @@ else
   pass "no reported apps to limit (inventory empty) - skipped the clobber check"
 fi
 
+echo "== a refused interval comes back as the page it was posted from =="
+# The old route dropped the out-of-range interval, published the rest, and said the
+# policy was saved. A refusal now re-renders the advanced editor with the number she
+# typed and a sentence beside the field — and publishes nothing.
+REV_BEFORE_REFUSAL=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+REFUSED=$(curl -s -w '\n%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=editor" --data-urlencode "section=advanced" \
+  --data-urlencode "capture_screen_text=4" --data-urlencode "capture_sync=20" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+REFUSED_CODE=$(tail -1 <<<"$REFUSED")
+REFUSED_BODY=$(sed '$d' <<<"$REFUSED")
+check "an out-of-range interval is refused" "$REFUSED_CODE" "400"
+grep -q "Screen text interval must be between 5 and 600 seconds" <<<"$REFUSED_BODY" \
+  && pass "the sentence names the field and its range" || bad "no field sentence"
+grep -q 'name="capture_screen_text"[^>]*value="4"' <<<"$REFUSED_BODY" \
+  && pass "the number she typed is still in the box" || bad "the refused value was replaced"
+grep -q "How often the phone reports" <<<"$REFUSED_BODY" \
+  && pass "the page is the advanced editor she posted from" || bad "the refusal rendered another page"
+grep -q "Publish these limits" <<<"$REFUSED_BODY" \
+  && bad "the refusal rendered the limits page" || pass "and not the limits page"
+REV_AFTER_REFUSAL=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+check "nothing was published" "$REV_AFTER_REFUSAL" "$REV_BEFORE_REFUSAL"
+
 echo "== nothing depends on inline styles, which the CSP drops =="
 # style-src 'self' means any style="…" is silently discarded: the page renders, just
 # wrong, and no error reaches the parent. Both the templates and the served pages are

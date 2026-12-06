@@ -51,9 +51,10 @@ export const LOCATION_INTERVAL_FIELD = Object.freeze({
 
 /**
  * One thing the form got wrong, named by the input it came from so a page can put the
- * sentence beside that field instead of at the top of the form.
+ * sentence beside that field instead of at the top of the form. `key` is the policy key
+ * the field writes, when there is one: an app-row problem has a field but no single key.
  *
- * @typedef {{field: string, key: string, message: string}} PolicyFieldProblem
+ * @typedef {{field: string, key?: string, message: string}} PolicyFieldProblem
  */
 
 /**
@@ -125,6 +126,10 @@ export function readLocationInterval(form) {
  * reads like two separate mistakes. A wall of text is cut at a length a page can show
  * without scrolling the form away — the first problems are the ones to fix first anyway.
  *
+ * Accepts either a sentence or a `PolicyFieldProblem`: the page that shows each problem
+ * beside its field still needs the summary, and asking the route to flatten two shapes
+ * into strings is how one of them ends up rendered as `[object Object]`.
+ *
  * @param {ReadonlyArray<unknown>} problems
  * @returns {string}
  */
@@ -132,7 +137,7 @@ export function policyProblemsSentence(problems) {
   const seen = new Set();
   const kept = [];
   for (const problem of Array.isArray(problems) ? problems : []) {
-    const text = String(problem ?? "").trim();
+    const text = problemText(problem);
     if (text === "" || seen.has(text)) continue;
     seen.add(text);
     kept.push(text);
@@ -140,6 +145,19 @@ export function policyProblemsSentence(problems) {
 
   const sentence = kept.join("; ");
   return sentence.length > MAX_PROBLEM_SENTENCE ? `${sentence.slice(0, MAX_PROBLEM_SENTENCE - 3)}...` : sentence;
+}
+
+/**
+ * One problem as the words a parent reads.
+ *
+ * @param {unknown} problem
+ * @returns {string}
+ */
+function problemText(problem) {
+  if (problem && typeof problem === "object" && "message" in problem) {
+    return String(/** @type {{message?: unknown}} */ (problem).message ?? "").trim();
+  }
+  return String(problem ?? "").trim();
 }
 
 /** Long enough for four intervals and a few app rows; short enough to stay readable. */
