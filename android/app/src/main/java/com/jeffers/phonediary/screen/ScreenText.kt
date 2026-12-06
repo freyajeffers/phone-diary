@@ -19,6 +19,53 @@ object ScreenText {
         val isEmpty: Boolean get() = text.count { !it.isWhitespace() } < 8
     }
 
+    /**
+     * The buffer an accessibility walk fills, one node at a time.
+     *
+     * An accessibility tree says the same thing twice. A button carries its label in both
+     * `text` and `contentDescription`; a list row's container repeats the title its child
+     * already published; a screen's root repeats the section heading. Appending all of
+     * them spent the 2 KB budget on a sentence the parent then read twice, and made a
+     * capture look longer than the screen was.
+     *
+     * Only a *repeated consecutive* value is dropped. Two people in a group chat can both
+     * be called "Mum", and a message that says a word twice is not a duplicate node — so a
+     * value is compared against the one appended immediately before it, never against the
+     * whole capture.
+     */
+    class Gatherer(
+        private val limit: Int = DEFAULT_LIMIT,
+    ) {
+        private val out = StringBuilder()
+        private var last: String? = null
+
+        /** The walk stops on this rather than walking a tree it would then discard. */
+        val isFull: Boolean get() = out.length >= limit
+
+        /** True until a node contributes something: a blank buffer has no capture in it. */
+        val isEmpty: Boolean get() = out.length == 0
+
+        /**
+         * Appends one value, unless it is blank or the value just appended.
+         *
+         * Trimming before the comparison is deliberate: the same label arrives padded or
+         * with a trailing newline depending on the widget, and two spellings of one label
+         * are one label.
+         */
+        fun append(value: CharSequence?) {
+            val text = value?.toString()?.trim().orEmpty()
+            if (text.isEmpty() || text == last) return
+            last = text
+            out.append(text).append(' ')
+        }
+
+        override fun toString(): String = out.toString()
+    }
+
+    /**
+     * Collapses whitespace, then cuts to [limit] characters without splitting a
+     * surrogate pair.
+     */
     fun normalise(
         raw: String,
         limit: Int = DEFAULT_LIMIT,
@@ -30,8 +77,27 @@ object ScreenText {
         return if (collapsed.length <= limit) {
             Result(collapsed, false)
         } else {
-            Result(collapsed.take(limit), true)
+            Result(cutAt(collapsed, limit), true)
         }
+    }
+
+    /**
+     * The first [limit] characters of [text] — or one fewer when the last one is the
+     * first half of a pair.
+     *
+     * Emoji, flags and much of the world's writing sit outside the BMP and take two
+     * UTF-16 chars. Cutting between them leaves a lone high surrogate: JSON encoders
+     * replace it with U+FFFD, and a reader that does not is handed a string that is not
+     * valid UTF-16 at all. Losing one character at the boundary is invisible; half an
+     * emoji is a corrupt capture.
+     */
+    private fun cutAt(
+        text: String,
+        limit: Int,
+    ): String {
+        if (limit <= 0) return ""
+        val end = if (Character.isHighSurrogate(text[limit - 1])) limit - 1 else limit
+        return text.substring(0, end)
     }
 
     /**
