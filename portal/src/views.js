@@ -476,8 +476,16 @@ export const CSS = `
   /* Above 900px the drawer stays shut and shut means gone: the same four links are in the
      bar. Below it, the last block of this sheet turns it on and turns the bar's copy off. */
   header.bar .nav-drawer { display: none; }
-  .subnav { display: flex; flex-wrap: wrap; gap: .65rem; margin: -.35rem 0 1rem; font-size: var(--text-xs); }
-  .subnav a { color: var(--muted); }
+  /* The sub-navigation is a row of text links, and a text link is a target: at the old
+     size ("Home", "Device status") the glyphs were 13px tall and 10px apart, so WCAG 2.2's
+     2.5.8 — 24 by 24 CSS pixels, or enough space around the target that a 24px circle
+     touches nothing else — was failed by every short label. The padding is what makes the
+     box 24px and the gap is reduced by exactly what the padding adds, so the row looks the
+     same and the thing a thumb lands on is twice as tall. Flex-wrap still handles 320px;
+     the padding is inside each link, so wrapping happens between them as before. */
+  .subnav { display: flex; flex-wrap: wrap; gap: .25rem; margin: -.35rem 0 1rem; font-size: var(--text-xs); }
+  .subnav a { display: inline-flex; align-items: center; min-height: 1.5rem; min-width: 1.5rem;
+    padding: .25rem .5rem; border-radius: 6px; color: var(--muted); }
   .subnav a[aria-current="page"] { color: var(--fg); font-weight: 600; }
   main { max-width: 62rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
   /* Every list of cards is the same grid until it is not: one track per 17rem that fits,
@@ -641,9 +649,16 @@ export const CSS = `
   .theme:hover { color: var(--fg); background: var(--line); }
   .notice { border-left: 3px solid var(--accent); padding: .6rem .8rem; background: var(--card);
     border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin: 0 0 1rem; }
-  .notice.warn { border-color: var(--warn); background: var(--tertiary-soft); }
-  .notice.bad { border-color: var(--bad); background: var(--bad-soft); }
-  .notice.ok { border-color: var(--ok); background: var(--ok-soft); }
+  .notice.warn { border-color: var(--warn); background: var(--tertiary-soft); color: var(--on-tertiary-soft); }
+  .notice.bad { border-color: var(--bad); background: var(--bad-soft); color: var(--on-bad-soft); }
+  .notice.ok { border-color: var(--ok); background: var(--ok-soft); color: var(--on-ok-soft); }
+  /* A notice is a tinted surface, and the quiet ink that works on the page does not
+     automatically work on the tint: in the dark theme, muted on the amber wash is 4.22:1
+     and muted on the sage wash 4.26:1 — both below 4.5, and both invisible to a token test
+     that only measures the page and the card. Each tint therefore states the ink measured
+     against it (the same on-*-soft tokens the matching badge uses), and the .meta sentence
+     inside inherits that ink instead of falling back to --muted. The hierarchy is carried
+     by the border and the wash, not by making the second sentence unreadable. */
   /* A sentence beside the input it is about, not only at the top of the form: a page with
      twenty interval and device-owner fields puts the summary an eye-line away from the one
      number that is wrong. */
@@ -943,6 +958,12 @@ export const CSS = `
      says: this is the layer a page reaches for when it needs one deviation, not a new
      component. */
   .meta { color: var(--muted); font-size: var(--text-xs); }
+  /* The quiet sentence inside a tinted notice inherits the notice's ink. It has to live in
+     this layer, not beside the notice itself: a layer beats specificity, and .meta is a
+     utility, so the same selector written in components loses to this rule however
+     specific it is. Measured: in the dark theme muted-on-amber is 4.22:1 and
+     muted-on-sage 4.26:1, both under 4.5, while each notice's own ink is 9.4+ there. */
+  .notice.warn .meta, .notice.bad .meta, .notice.ok .meta { color: inherit; }
   /* Text that belongs to a screen reader and not to the page: the compact form and the
      spoken form of the same duration cannot both be read aloud without saying it twice. */
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
@@ -972,7 +993,7 @@ export const CSS = `
     table tbody td { white-space: normal; }
     .row > input, .row > select, .row > button { max-width: 100%; }
     .facts { grid-template-columns: 1fr; }
-    .subnav { gap: .5rem; }
+    .subnav { gap: 0; }
   }
   /* A table on a phone is a list of cards, not a sideways scroll. The scroll above is
      the fallback for a table that has not opted in; a table with the table-cards class
@@ -1410,7 +1431,10 @@ ${noindex
   <span class="who">
     <!-- Words, not glyphs. The labels used to be ☀ ☾ ● A with title tooltips, which
          are invisible on a touch screen and unreadable at 12 px for the parent this is
-         built for; the glyphs survive as decoration only. -->
+         built for; the glyphs survive as decoration only. axe cannot measure the contrast
+         of a symbol character — it reports these two as needing review rather than as
+         violations — which is why Pa11y's "needs review" results are warnings in this
+         repository's gate and not errors. -->
     <span class="theme-group" role="group" aria-label="Colour theme">
       <a href="/theme?set=light" class="theme"><span aria-hidden="true">☀</span> Light</a>
       <a href="/theme?set=dark" class="theme"><span aria-hidden="true">☾</span> Dark</a>
