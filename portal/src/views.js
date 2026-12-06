@@ -380,8 +380,18 @@ ${emailSignIn
 <h2>Use a passkey</h2>
 <p class="meta">A passkey lives on your device and cannot be phished or reused elsewhere.</p>
 ${passkeysAvailable
-    ? `<button type="button" id="passkey-signin">Sign in with a passkey</button>
-<div class="notice bad" id="passkey-error" hidden></div>
+    ? `<div id="passkey-panel" aria-busy="false">
+  <button type="button" id="passkey-signin">Sign in with a passkey</button>
+  <p class="meta" id="passkey-status" role="status"></p>
+  <div class="notice bad" id="passkey-error" hidden></div>
+</div>
+<noscript>
+  <div class="notice warn" role="status">
+    <p><strong>Signing in with a passkey needs JavaScript.</strong> The browser runs the
+    ceremony, so the button above will not respond with scripts switched off — use the
+    email link or <em>Continue with Google</em>, which both finish on the server.</p>
+  </div>
+</noscript>
 <script src="/assets/supabase.js"></script>
 <script type="application/json" id="pd-auth-config">${jsonBlock({ action: "passkey-signin", csrf, supabaseUrl: passkeyConfig.supabaseUrl, anonKey: passkeyConfig.anonKey })}</script>
 <script src="/assets/portal-auth.js"></script>`
@@ -556,13 +566,26 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 one you do not recognise.</p>`;
 }
 
-/** @param {{csrf: string, email: string, passkeys?: any[], unavailable?: boolean}} opts */
+/**
+ * Manage passkeys for the signed-in account.
+ *
+ * Two halves of one ceremony. The page is readable with scripts off, so what needs
+ * JavaScript says so in a `<noscript>` rather than leaving a button that quietly does
+ * nothing; and while the browser's own prompt is open the region holding the button is
+ * `aria-busy`, with a status line saying what is being waited for — a disabled button is
+ * not re-announced, so a changed label reaches only the people who can see it.
+ *
+ * @param {{csrf: string, email: string, passkeys?: any[], unavailable?: boolean}} opts
+ */
 export function passkeysPage({ csrf, email, passkeys = [], unavailable = false }) {
   const rows = passkeys
-    .map(
-      (k) => `<tr><td>${escapeHtml(k.friendly_name || "Passkey")}</td>
-      <td class="meta">${escapeHtml(k.created_at || "")}</td></tr>`,
-    )
+    .map((k) => {
+      // `created_at` arrives in whatever shape the provider prints — a `<time datetime>`
+      // needs ISO, and the reader needs words rather than `2026-11-30 10:00:00+00`.
+      const added = k.created_at ? timeElement(k.created_at) : "Not recorded";
+      return `<tr><td>${escapeHtml(k.friendly_name || "Passkey")}</td>
+      <td class="meta">${added}</td></tr>`;
+    })
     .join("");
   const content = unavailable
     ? `<div class="notice bad" role="alert"><p><strong>Passkeys are temporarily unavailable.</strong></p><p>Reload this page to try again. Your existing sign-in methods are unchanged.</p></div>`
@@ -576,9 +599,23 @@ ${accountNavigation("passkeys")}
 <p class="lede">${escapeHtml(email)}</p>
 <h2>Passkeys</h2>
 ${content}
-<p class="meta">A passkey lets you sign in without email, and cannot be reused on another site.</p>
-<button type="button" id="passkey-register">Add a passkey</button>
-<div class="notice bad" id="passkey-error" hidden></div>
+<div id="passkey-panel" aria-busy="false">
+  <p class="meta">A passkey lets you sign in without email, and cannot be reused on another site.</p>
+  <button type="button" id="passkey-register">Add a passkey</button>
+  <p class="meta">Your browser asks for your fingerprint, face, or screen lock. That check
+  happens on this device; the portal only receives the public half.</p>
+  <p class="meta" id="passkey-status" role="status"></p>
+  <div class="notice bad" id="passkey-error" hidden></div>
+</div>
+<noscript>
+  <div class="notice warn" role="status">
+    <p><strong>Adding a passkey needs JavaScript.</strong> Your browser runs the ceremony,
+    and this page cannot start it with scripts switched off — the button above will not
+    respond.</p>
+    <p>You can still sign in with an email link or your Google account, and a passkey you
+    already have keeps working.</p>
+  </div>
+</noscript>
 <script src="/assets/supabase.js"></script>
 <script type="application/json" id="pd-auth-config">${jsonBlock({ action: "passkey-register", csrf, supabaseUrl: passkeyConfig.supabaseUrl, anonKey: passkeyConfig.anonKey })}</script>
 <script src="/assets/portal-auth.js"></script>`;
