@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(10);
+select extensions.plan(11);
 
 -- ---------------------------------------------------------------------------
 -- fixtures: one family, a parent, and two devices
@@ -77,6 +77,11 @@ select extensions.is(
   (select count(*)::int from public.push_endpoints where device_id = 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
   1,
   'one device holds exactly one endpoint');
+
+select extensions.is(
+  (select endpoint from public.push_endpoints where device_id = 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
+  'https://push.example.org/up/device-a',
+  're-registration keeps a single row and replaces the endpoint in place');
 
 -- ---------------------------------------------------------------------------
 -- privacy: the endpoint is a bearer credential
