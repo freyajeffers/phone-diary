@@ -168,13 +168,49 @@ class ConsentAccessSectionTest {
             "the card speaks the three strings it is given as one sentence",
             card.contains("summarySpeech(title, body, status)"),
         )
+        assertFalse(
+            "a bare Button skips the 48dp floor; the section uses the kit's card, which owns one",
+            Regex("(?<![A-Za-z])Button\\(").containsMatchIn(source),
+        )
+    }
+
+    @Test
+    fun `the disclosure gate is the same consent card as a category`() {
+        val source = mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt")
+        val gate = functionBody(source, "private fun GlobalConsentCard(")
+
         assertTrue(
-            "the disclosure card's action is the same 48dp control as everywhere else",
-            source.contains("PrimaryAction("),
+            "v0.5.4's disclosure-acceptance card is the kit's consent card, 56dp and one sentence",
+            gate.contains("PdConsentCard("),
+        )
+        assertTrue(
+            "the acceptance is a label on the card's one forward action, never a switch",
+            gate.contains("actionLabel ="),
         )
         assertFalse(
-            "a bare Button skips the 48dp floor; the section uses PrimaryAction",
-            Regex("(?<![A-Za-z])Button\\(").containsMatchIn(source),
+            "the gate is not a hand-rolled card with its own corner radius and container",
+            Regex("(?<![A-Za-z])Surface\\(").containsMatchIn(gate),
+        )
+        assertFalse("no toggle can take the disclosure back", gate.contains("Switch("))
+        assertFalse("no checkbox can take the disclosure back", gate.contains("Checkbox("))
+        assertEquals(
+            "one card drawing for the gate and for every category",
+            2,
+            Regex("\\bPdConsentCard\\(").findAll(source).count(),
+        )
+    }
+
+    @Test
+    fun `feedback is drawn in the tone it carries and announced`() {
+        val source = codeOnly(mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt"))
+
+        assertTrue(
+            "an answer to an action is the kit's callout, in the tone the answer carries",
+            source.contains("PdCalloutBox(sentence = notice.sentence, tone = notice.tone, announce = true)"),
+        )
+        assertFalse(
+            "a red paragraph was the unannounced version of the same sentence",
+            source.contains("color = MaterialTheme.colorScheme.error"),
         )
     }
 }

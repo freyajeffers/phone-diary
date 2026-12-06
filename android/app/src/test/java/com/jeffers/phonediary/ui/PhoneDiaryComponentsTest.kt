@@ -325,6 +325,12 @@ class PhoneDiaryComponentsTest {
         assertTrue("every category action still comes from the forward-only list", consent.contains("consentActionLabels("))
         assertFalse(consent.contains("Turn off"))
         assertFalse("a bare Button skips the floor", Regex("""(?<![A-Za-z])Button\(""").containsMatchIn(consent))
+        // The disclosure gate was the last card this section drew itself: a Surface with a
+        // chosen corner radius and a container colour. It is the kit's consent card now.
+        assertFalse(
+            "the section draws no card of its own",
+            Regex("""(?<![A-Za-z])Surface\(""").containsMatchIn(consent),
+        )
     }
 
     @Test
