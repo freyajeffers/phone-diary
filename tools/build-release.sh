@@ -83,6 +83,17 @@ fi
 
 echo "verified: $(basename "$APK") signed by the release key and not debuggable"
 
+# The counter is a file, and more than one process can build against different
+# files. A code at or below the highest published one installs as a downgrade and
+# F-Droid offers no update, so refuse before the artifact reaches the repository.
+if [[ "${PD_SKIP_VERSION_ORDER:-0}" == "1" ]]; then
+  echo "warning: skipping the published-versionCode check (PD_SKIP_VERSION_ORDER=1)" >&2
+else
+  "$PROJECT_ROOT/tools/check-version-order.sh" \
+    "${FDROID_REPO_DIR:-$HOME/Projects/fdroid-repo-public/repo}" \
+    "$PACKAGE" "$VERSION_CODE" "$VERSION_NAME"
+fi
+
 # Keep the checked-in Device Owner QR assets bound to the exact release APK just built.
 # The F-Droid watcher publishes this versioned path after the build completes; deriving the
 # URL from the APK prevents the README QR from silently lagging behind a new release.
@@ -91,6 +102,11 @@ PACKAGE=$(sed -n "s/^package: name='\([^']*\)'.*/\1/p" <<<"$BADGING" | head -1)
 VERSION_CODE=$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<<"$BADGING" | head -1)
 if [[ "$PACKAGE" != "com.jeffers.phonediary" || ! "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
   echo "error: could not derive Phone Diary package/version from $APK" >&2
+  exit 1
+fi
+VERSION_NAME=$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<<"$BADGING" | head -1)
+if [[ -z "$VERSION_NAME" ]]; then
+  echo "error: could not derive versionName from $APK" >&2
   exit 1
 fi
 QR_BASE_URL=${PD_DEVICE_OWNER_QR_BASE_URL:-https://fdroid.freyajeffers.rocks/repo}

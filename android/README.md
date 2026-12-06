@@ -22,10 +22,14 @@ the legacy Kotlin Android plugin and compatibility flags are intentionally absen
 
 `versionCode` is allocated by `versioning.gradle.kts` as `YYYYMMDDNN`: local packaging
 uses a locked counter at `~/.config/phone-diary/build-counter.properties`, resetting to
-`01` each day. CI should provide persistent `PD_BUILD_STATE_FILE`, `PD_BUILD_NUMBER`,
-or `PD_VERSION_CODE` rather than a global run number. Use `-PpdVersionCode=...` for a
-reproducible build or run `../tools/test-version-code.sh` to verify allocation and date
-rollover.
+`01` each day. The default path is fixed — it does not follow `XDG_STATE_HOME`, because
+an interactive shell and a service can export different values and two counters for one
+day let a build allocate a code that was already published. CI should provide persistent
+`PD_BUILD_STATE_FILE`, `PD_BUILD_NUMBER`, or `PD_VERSION_CODE` rather than a global run
+number. Use `-PpdVersionCode=...` for a reproducible build or run
+`../tools/test-version-code.sh` to verify allocation and date rollover. A release build
+also refuses a versionCode that is not above the highest published one
+(`tools/check-version-order.sh`, covered by `../tools/test-version-order.sh`).
 
 ## What exists
 

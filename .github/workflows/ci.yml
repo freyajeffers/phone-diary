@@ -132,3 +132,10 @@ jobs:
         run: |
           find app/build/reports -name '*.html' -o -name '*.xml' 2>/dev/null | head -20 || true
           find app/build/test-results -name '*.xml' 2>/dev/null | head -5 | xargs -r head -40 || true
+
+      # The allocator and the published-order guard are shell scripts that need no
+      # device, but they guard a release precondition, so they run in CI too.
+      - name: Version allocator and ordering guard
+        run: |
+          tools/test-version-order.sh
+          tools/test-version-code.sh
