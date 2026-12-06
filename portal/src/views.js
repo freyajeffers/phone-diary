@@ -13,6 +13,7 @@ import {
   timeUntil,
 } from "./lib/format.js";
 import { prettifyPackage } from "./lib/usage.js";
+import { dailyScreenTimeChart, rhythmChart, topAppsChart } from "./lib/charts.js";
 import { passkeyConfig } from "./auth.js";
 import { PAUSE_PRESETS } from "./lib/portal-controls.js";
 import { CAPTURE_INTERVAL_FIELDS, LOCATION_INTERVAL_FIELD } from "./lib/policy-errors.js";
@@ -194,10 +195,30 @@ tr:target { background: var(--highlight, #eef6ff); outline: 2px solid var(--acce
 .pager { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: 1.1rem 0 .4rem; }
 .grow { flex: 1; }
 .wide { width: 100%; }
-.col-bar { width: 40%; }
-.meter { height: .6rem; background: currentColor; opacity: .35; border-radius: 2px; }
+/* A bar a parent reads a number off has to be a bar: at 35% opacity it was a pale
+   suggestion against the card, and the 3:1 non-text contrast WCAG 1.4.11 asks of a
+   graphical object was not there. Full strength, in the row's own ink, beside the figure
+   it repeats — and the number is always in the same cell, so the bar is decoration. */
+.meter { height: .6rem; background: currentColor; opacity: 1; border-radius: 2px; }
 /* One class per step, because a dynamic inline width is exactly what the CSP drops. */
 ${Array.from({ length: 21 }, (_, i) => `.w${i * 5} { width: ${i * 5}%; }`).join(" ")}
+/* Server-rendered charts (lib/charts.js). Every colour here is a theme token, because an
+   SVG presentation attribute cannot read a custom property — fill="var(--accent)" is
+   parsed with SVG's own grammar and silently dropped, so the module writes only classes
+   and these rules give them their paint. .chart-bar-pattern is deliberately absent:
+   its own fill attribute is url(#…), pointing at the hatch, and a rule here would
+   override it. */
+.chart-svg { display: block; width: 100%; height: auto; max-width: 44rem; margin: .3rem 0 .9rem; }
+.chart-bar { fill: var(--accent); }
+.chart-hatch-line { stroke: var(--accent); stroke-width: 2; }
+.chart-grid { stroke: var(--line); stroke-width: 1; }
+.chart-gap { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
+.chart-label { fill: var(--muted); font-size: 10px; }
+.chart-value { fill: var(--fg); font-size: 10px; }
+.chart-legend { display: flex; gap: 1rem; flex-wrap: wrap; margin: .1rem 0 .7rem;
+  color: var(--muted); font-size: .82rem; }
+.chart-key { display: inline-flex; align-items: center; gap: .35rem; }
+.chart-key-svg { width: 12px; height: 12px; }
 .invite { word-break: break-all; font-size: .9rem; }
 .stack { display: grid; gap: .5rem; }
 .block { display: block; margin: .35rem 0; }
@@ -290,6 +311,10 @@ footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text
   th, td { border-bottom: 1px solid #000; }
   tr:target { background: #fff; outline: 1px solid #000; }
   .meter { background: #000; opacity: 1; }
+  /* A chart prints as ink: the bars, the hatch lines, the rules and the numbers are all
+     the same black, and the hatching still separates the two series without colour. */
+  .chart-bar, .chart-value, .chart-label { fill: #000; }
+  .chart-hatch-line, .chart-grid, .chart-gap { stroke: #000; }
   .card, .panel, .facts > div, .notice, .pill-note, tr { break-inside: avoid; }
   thead { display: table-header-group; }
 }
@@ -3618,6 +3643,16 @@ export const DEMO = {
     { local_date: "2026-11-19", events: 62, app_opens: 28, notifications: 32, locations: 2, screen_texts: 0 },
     { local_date: "2026-11-20", events: 48, app_opens: 22, notifications: 24, locations: 2, screen_texts: 0 },
   ],
+  // The screen-time chart's own series. It is separate from `days` on purpose: the stats
+  // RPC counts events and has no per-day foreground figure, so a demo row that carried
+  // both would teach the next reader that `daily[]` has a `seconds` field it has not got.
+  screenTime: [
+    { date: "2026-11-16", seconds: 5040, reported: true },
+    { date: "2026-11-17", seconds: 7320, reported: true },
+    { date: "2026-11-18", seconds: 3960, reported: true },
+    { date: "2026-11-19", seconds: 8160, reported: true },
+    { date: "2026-11-20", seconds: 6120, reported: true },
+  ],
   mix: { notifications: 124, app_opens: 107, app_changes: 3, locations: 10, screen_texts: 0 },
   top_apps: [
     { package: "com.example.chat", label: "Chat", seconds: 7200 },
@@ -3638,42 +3673,52 @@ export const DEMO = {
 };
 
 /**
- * A CSP of `style-src 'self'` forbids an inline width attribute, so the width is a class from
- * a fixed ladder. Five-percent steps are finer than anyone can read off a 60-pixel bar.
+ * One phone's figures, in the order a parent asks the questions: is it working, how much
+ * was it used, what was it doing, and what kind of thing was recorded.
+ *
+ * Two sources, because they answer different questions and neither can stand in for the
+ * other: `rpc_device_stats_v1` counts recorded events, and a day's foreground minutes are
+ * `usage_buckets` summed per local date. The route walks the calendar once (in the phone's
+ * own zone) and hands that series in as `screenTime`, so the charts share one axis — and so
+ * "the phone reported nothing that day" is a different mark from "the phone reported zero".
+ *
+ * @param {{device: any, stats: any, family: any, email?: string, days?: number, demo?: boolean,
+ *   screenTime?: Array<{date: string, seconds?: number|null, reported?: boolean}>}} opts
  */
-function bar(value, max) {
-  const pct = max > 0 ? Math.min(100, Math.round((value / max) * 100)) : 0;
-  const step = Math.round(pct / 5) * 5;
-  return `<div class="meter w${step}"></div>`;
-}
-
-/** @param {{device: any, stats: any, family: any, email?: string, days?: number, demo?: boolean}} opts */
-export function statsPage({ device, stats, family, email, days = 7, demo = false }) {
+export function statsPage({ device, stats, family, email, days = 7, demo = false, screenTime = [] }) {
   const daily = Array.isArray(stats?.daily) ? stats.daily : [];
   const mix = stats?.mix ?? {};
-  const top = Array.isArray(stats?.top_apps) ? stats.top_apps : [];
+  // A phone that has not reported its app inventory (or a package visibility rule that hid
+  // it) leaves `label` null, and the old table printed "com.android.chrome" at a parent.
+  // prettifyPackage() is what every other surface uses to turn a bundle id into a name;
+  // the drawing then has something short enough to fit beside its bar.
+  const top = (Array.isArray(stats?.top_apps) ? stats.top_apps : []).map((/** @type {any} */ app) => ({
+    ...app,
+    label: app?.label || prettifyPackage(app?.package ?? ""),
+  }));
   const health = stats?.health ?? {};
 
-  const maxEvents = daily.reduce((m, d) => Math.max(m, Number(d.events ?? 0)), 0);
-
-  const dayRows = daily
-    .map(
-      (d) => `<tr>
-      <td>${escapeHtml(String(d.local_date))}</td>
-      <td>${escapeHtml(String(d.events))}</td>
-      <td class="col-bar">${bar(Number(d.events ?? 0), maxEvents)}</td>
-      <td class="meta">${escapeHtml(`${d.app_opens ?? 0} opens · ${d.notifications ?? 0} notices · ${d.locations ?? 0} locations${d.screen_texts ? ` · ${d.screen_texts} screen` : ""}`)}</td>
-    </tr>`,
-    )
-    .join("");
-
-  const topRows = top
-    .map(
-      (a) => `<tr><td>${escapeHtml(a.label || a.package)}</td>
-      <td>${Math.round(Number(a.seconds ?? 0) / 60)} min</td>
-      <td class="meta">${escapeHtml(a.package)}</td></tr>`,
-    )
-    .join("");
+  // One day axis for the whole page. The screen-time series has already walked every day in
+  // the window, so it is the axis when the route supplied one; a caller that did not (a
+  // test, the demo) gets the days the stats RPC itself returned.
+  /** @type {Array<{date: string, seconds?: number|null, reported?: boolean}>} */
+  const screen = Array.isArray(screenTime) ? screenTime : [];
+  /** @type {string[]} */
+  const axis = screen.length > 0
+    ? screen.map((day) => String(day.date))
+    : daily.map((row) => String(row.local_date)).sort();
+  const byDate = new Map(daily.map((row) => [String(row.local_date), row]));
+  const rhythm = axis.map((/** @type {string} */ date) => {
+    const row = byDate.get(date) ?? {};
+    return {
+      date,
+      appOpens: row.app_opens,
+      notifications: row.notifications,
+      locations: row.locations,
+      screenTexts: row.screen_texts,
+      events: row.events,
+    };
+  });
 
   const lastEvent = health.last_event_at
     ? `${escapeHtml(relativeTime(health.last_event_at))} (${escapeHtml(String(health.last_event_at).slice(0, 16).replace("T", " "))})`
@@ -3694,8 +3739,13 @@ ${demo ? demoNavigation() : deviceNavigation(family, device, "stats")}
 </tbody></table>
 <p class="meta">Time zone: ${escapeHtml(stats?.timezone ?? "unknown")} — days are the child's days.</p>
 
+<h2>Screen time</h2>
+<p class="lede">Foreground minutes from the phone's own counters. A day it did not report is not a day at zero.</p>
+${dailyScreenTimeChart({ id: "screen-time", days: screen, caption: `Screen time, last ${days} days` })}
+
 <h2>By day</h2>
-${daily.length ? `<table><thead><tr><th>Day</th><th>Events</th><th></th><th></th></tr></thead><tbody>${dayRows}</tbody></table>` : `<p class="meta">Nothing recorded in this window.</p>`}
+<p class="lede">What the phone was doing, day by day.</p>
+${rhythmChart({ id: "rhythm", days: rhythm, caption: "App opens and notifications by day" })}
 
 <h2>What kind</h2>
 <table><tbody>
@@ -3705,7 +3755,8 @@ ${daily.length ? `<table><thead><tr><th>Day</th><th>Events</th><th></th><th></th
 </tbody></table>
 
 <h2>Most used</h2>
-${top.length ? `<table><thead><tr><th>App</th><th>Foreground</th><th>Package</th></tr></thead><tbody>${topRows}</tbody></table>` : `<p class="meta">No usage buckets in this window.</p>`}
+<p class="lede">Foreground time per app, biggest first, for this window.</p>
+${topAppsChart({ id: "top-apps", apps: top, caption: "Foreground time by app" })}
 
 <h2>Take a copy</h2>
 <p class="meta">Every export includes a manifest: how many rows, which window, and a SHA-256 of the file,

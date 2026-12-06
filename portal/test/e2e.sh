@@ -755,6 +755,28 @@ grep -q "Capture health" <<<"$BODY" && pass "the stats page renders health" || b
 grep -q "By day" <<<"$BODY" && pass "the stats page breaks the week into days" || bad "daily table missing"
 grep -q "Take a copy" <<<"$BODY" && pass "the stats page offers an export" || bad "export links missing"
 
+# The three charts, live: an SVG a screen reader can name, the numbers again as a table,
+# a day the phone did not report drawn as a gap, and the second series of the two-series
+# chart separated by hatching rather than by hue alone (WCAG 1.4.1).
+grep -q 'role="img"' <<<"$BODY" && pass "the stats page draws the charts as images" || bad "no accessible chart rendered"
+grep -q 'aria-labelledby="screen-time-title screen-time-desc"' <<<"$BODY" \
+  && pass "the screen-time chart is named by its title and description" || bad "chart has no accessible name"
+grep -q '<caption>Screen time, last 7 days</caption>' <<<"$BODY" \
+  && pass "the chart's numbers are a table with a caption" || bad "screen-time table missing"
+# The seeded phone reported usage on two of the seven days, so the other five must say so
+# instead of drawing a zero.
+grep -q 'No report' <<<"$BODY" && pass "a day the phone did not report is not drawn as zero" || bad "no-report day missing"
+grep -q 'fill="url(#rhythm-hatch)"' <<<"$BODY" \
+  && pass "the two-series chart hatches its second series" || bad "hatch pattern missing"
+grep -q '<th scope="col">App opens</th>' <<<"$BODY" \
+  && pass "the by-day table states the numbers the chart is made of" || bad "by-day columns missing"
+
+# The bar a parent reads a figure off is full strength, and the charts are painted from the
+# theme's own tokens rather than an inline style the CSP would drop.
+CSS_BODY=$(curl -s "$BASE/assets/portal.css")
+grep -q '\.meter {.*opacity: 1' <<<"$CSS_BODY" && pass "the meter bar is drawn at full strength" || bad "meter still faded"
+grep -q '\.chart-bar { fill: var(--accent)' <<<"$CSS_BODY" && pass "the chart bars take their colour from the theme" || bad "chart CSS missing"
+
 # The export must be verifiable: the served bytes and the advertised hash agree.
 curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/export?format=json" -o /tmp/pd-export.json -D /tmp/pd-export.headers
 HEADER_SHA=$(grep -i "^x-manifest-sha256:" /tmp/pd-export.headers | tr -d '\r' | awk '{print $2}')
