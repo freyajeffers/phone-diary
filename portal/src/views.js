@@ -2,7 +2,15 @@
 // Server-rendered HTML. No client framework, no third-party scripts, and no
 // inline style or script, so the CSP can stay `default-src 'self'`.
 
-import { absoluteTime, deviceTimezone, duration, escapeHtml, relativeTime, timeUntil } from "./lib/format.js";
+import {
+  absoluteTime,
+  deviceTimezone,
+  duration,
+  escapeHtml,
+  isoDateTime,
+  relativeTime,
+  timeUntil,
+} from "./lib/format.js";
 import { prettifyPackage } from "./lib/usage.js";
 import { passkeyConfig } from "./auth.js";
 import { PAUSE_PRESETS } from "./lib/portal-controls.js";
@@ -20,6 +28,24 @@ import {
  */
 function jsonBlock(value) {
   return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
+/**
+ * `<time datetime="…">words</time>`, or the words alone when the value is not a time.
+ *
+ * The attribute is a machine-readable format, so it is written from `isoDateTime()` and
+ * never from the stored column: a Postgres timestamp printed with a space is not a
+ * datetime, and the browser drops the whole attribute rather than guessing. A blank or
+ * unreadable value renders as plain text instead of an element with no value, which is
+ * invalid HTML and reads as "the portal knows when, but will not say".
+ *
+ * @param {string|number|Date|null|undefined} value
+ * @param {string} [words] what the reader sees; relative by default, because "3 hours
+ *   ago" is the question a session list answers
+ */
+function timeElement(value, words = relativeTime(value)) {
+  const iso = isoDateTime(value);
+  return iso ? `<time datetime="${escapeHtml(iso)}">${escapeHtml(words)}</time>` : escapeHtml(words);
 }
 
 export const CSS = `
@@ -354,8 +380,18 @@ ${emailSignIn
 <h2>Use a passkey</h2>
 <p class="meta">A passkey lives on your device and cannot be phished or reused elsewhere.</p>
 ${passkeysAvailable
-    ? `<button type="button" id="passkey-signin">Sign in with a passkey</button>
-<div class="notice bad" id="passkey-error" hidden></div>
+    ? `<div id="passkey-panel" aria-busy="false">
+  <button type="button" id="passkey-signin">Sign in with a passkey</button>
+  <p class="meta" id="passkey-status" role="status"></p>
+  <div class="notice bad" id="passkey-error" hidden></div>
+</div>
+<noscript>
+  <div class="notice warn" role="status">
+    <p><strong>Signing in with a passkey needs JavaScript.</strong> The browser runs the
+    ceremony, so the button above will not respond with scripts switched off — use the
+    email link or <em>Continue with Google</em>, which both finish on the server.</p>
+  </div>
+</noscript>
 <script src="/assets/supabase.js"></script>
 <script type="application/json" id="pd-auth-config">${jsonBlock({ action: "passkey-signin", csrf, supabaseUrl: passkeyConfig.supabaseUrl, anonKey: passkeyConfig.anonKey })}</script>
 <script src="/assets/portal-auth.js"></script>`
@@ -467,7 +503,28 @@ a factory reset removes it. That is also why this is worth deciding once, delibe
 provisioned, is in <code>docs/13-guard-hardening.md</code> §24.3.</p>`;
 }
 
-export function accountPage({ email, providers = [], hasEmailIdentity = false, passkeys = 0, notice = "", error = "" }) {
+/**
+ * The account page: which ways in this person has, and the one fact about the browser she
+ * is holding.
+ *
+ * A parent opening `/account` is asking two things — "can I still get in?" and "is this
+ * the browser I think it is?". The first was answered; the second was only a link to a
+ * list she then had to read. The request's own User-Agent answers it in one line, and
+ * nothing here is inferred beyond what the browser itself said: an unknown agent gets
+ * "This browser" rather than a guess, and "Other browser" is not repeated, because the
+ * badge already says which browser this is ("other" than what?).
+ *
+ * @param {{email: string, providers?: string[], hasEmailIdentity?: boolean, passkeys?: number, notice?: string, error?: string, currentUserAgent?: string}} opts
+ */
+export function accountPage({
+  email,
+  providers = [],
+  hasEmailIdentity = false,
+  passkeys = 0,
+  notice = "",
+  error = "",
+  currentUserAgent = "",
+}) {
   // "connected" is the wrong word for a way in that works without being set up: a magic
   // link signs in a Google-only account because GoTrue matches the address, so calling it
   // "not connected" beside a paragraph saying it works was the page arguing with itself.
@@ -475,6 +532,12 @@ export function accountPage({ email, providers = [], hasEmailIdentity = false, p
     `<li>${escapeHtml(name)} — <span class="pill ${
       state === "connected" ? "active" : state === "available" ? "active" : "warn"
     }">${escapeHtml(state)}</span></li>`;
+  // browserLabel() answers "Browser not identified" and "Other browser" for agents it
+  // does not know; beside a "Current session" badge both would read as a contradiction,
+  // so the sentence falls back to the one thing that is certainly true.
+  const agent = browserLabel(currentUserAgent);
+  const named = agent === "Browser not identified" || agent === "Other browser" ? "" : agent;
+  const currentBrowserLine = named ? `${escapeHtml(named)} — this browser, signed in now` : "This browser, signed in now";
   return `<h1>Your account</h1>
 ${accountNavigation("account")}
 <p class="lede">${escapeHtml(email)}</p>
@@ -495,16 +558,34 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
        service; the sign-in page says whether that is working.`}</p>
 
 <h2>Passkeys</h2>
-<p><a href="/account/passkeys">Manage passkeys</a> · <a href="/account/sessions">Where you are signed in</a></p>`;
+<p><a href="/account/passkeys">Manage passkeys</a></p>
+
+<h2>Where you are signed in</h2>
+<p><span class="pill active">Current session</span> ${currentBrowserLine}.</p>
+<p><a href="/account/sessions">Every browser signed in to this account</a>, and a way to end
+one you do not recognise.</p>`;
 }
 
-/** @param {{csrf: string, email: string, passkeys?: any[], unavailable?: boolean}} opts */
+/**
+ * Manage passkeys for the signed-in account.
+ *
+ * Two halves of one ceremony. The page is readable with scripts off, so what needs
+ * JavaScript says so in a `<noscript>` rather than leaving a button that quietly does
+ * nothing; and while the browser's own prompt is open the region holding the button is
+ * `aria-busy`, with a status line saying what is being waited for — a disabled button is
+ * not re-announced, so a changed label reaches only the people who can see it.
+ *
+ * @param {{csrf: string, email: string, passkeys?: any[], unavailable?: boolean}} opts
+ */
 export function passkeysPage({ csrf, email, passkeys = [], unavailable = false }) {
   const rows = passkeys
-    .map(
-      (k) => `<tr><td>${escapeHtml(k.friendly_name || "Passkey")}</td>
-      <td class="meta">${escapeHtml(k.created_at || "")}</td></tr>`,
-    )
+    .map((k) => {
+      // `created_at` arrives in whatever shape the provider prints — a `<time datetime>`
+      // needs ISO, and the reader needs words rather than `2026-11-30 10:00:00+00`.
+      const added = k.created_at ? timeElement(k.created_at) : "Not recorded";
+      return `<tr><td>${escapeHtml(k.friendly_name || "Passkey")}</td>
+      <td class="meta">${added}</td></tr>`;
+    })
     .join("");
   const content = unavailable
     ? `<div class="notice bad" role="alert"><p><strong>Passkeys are temporarily unavailable.</strong></p><p>Reload this page to try again. Your existing sign-in methods are unchanged.</p></div>`
@@ -518,9 +599,23 @@ ${accountNavigation("passkeys")}
 <p class="lede">${escapeHtml(email)}</p>
 <h2>Passkeys</h2>
 ${content}
-<p class="meta">A passkey lets you sign in without email, and cannot be reused on another site.</p>
-<button type="button" id="passkey-register">Add a passkey</button>
-<div class="notice bad" id="passkey-error" hidden></div>
+<div id="passkey-panel" aria-busy="false">
+  <p class="meta">A passkey lets you sign in without email, and cannot be reused on another site.</p>
+  <button type="button" id="passkey-register">Add a passkey</button>
+  <p class="meta">Your browser asks for your fingerprint, face, or screen lock. That check
+  happens on this device; the portal only receives the public half.</p>
+  <p class="meta" id="passkey-status" role="status"></p>
+  <div class="notice bad" id="passkey-error" hidden></div>
+</div>
+<noscript>
+  <div class="notice warn" role="status">
+    <p><strong>Adding a passkey needs JavaScript.</strong> Your browser runs the ceremony,
+    and this page cannot start it with scripts switched off — the button above will not
+    respond.</p>
+    <p>You can still sign in with an email link or your Google account, and a passkey you
+    already have keeps working.</p>
+  </div>
+</noscript>
 <script src="/assets/supabase.js"></script>
 <script type="application/json" id="pd-auth-config">${jsonBlock({ action: "passkey-register", csrf, supabaseUrl: passkeyConfig.supabaseUrl, anonKey: passkeyConfig.anonKey })}</script>
 <script src="/assets/portal-auth.js"></script>`;
@@ -690,11 +785,17 @@ function noticeSentence(notice) {
     // Each one used to land on a page that said nothing about what had just happened —
     // the answer was recorded and the parent could not tell, so she answered again.
     "command-sent": { text: "Command queued. The device applies it on its next check-in." },
+    // Ending one browser is a POST that redirects back to the list it acted on, so the
+    // row it removed is gone by the time the page renders and the page has to say so.
+    "session-ended": { text: "That browser is signed out. It stops on its next click." },
     "time-request-approved": { text: "Time granted. Her phone adds the minutes on its next check-in." },
     "time-request-denied": { text: "No time added. Her phone keeps today's limit for that app." },
     "capture-saved": { text: "Capture settings saved. The phone applies them on its next check-in." },
   };
-  const entry = sentences[notice];
+  // `Object.hasOwn`, not a plain lookup: the key arrives in a URL, and `?notice=constructor`
+  // would otherwise find Object.prototype.constructor and render "undefined" in a green
+  // panel — a sentence the portal never wrote, produced by a string anyone can send.
+  const entry = Object.hasOwn(sentences, notice) ? sentences[notice] : undefined;
   if (!entry) return "";
   const tone = entry.tone ?? "ok";
   return `<div class="notice ${tone}" role="${tone === "bad" ? "alert" : "status"}">${escapeHtml(entry.text)}</div>`;
@@ -744,6 +845,12 @@ export function formErrorSentence(code) {
     // to the control she was using.
     case "capture-failed":
       return "That capture setting was not saved. Nothing changed; try again.";
+    // Signing out one browser is its own POST, and the list is the page that can answer
+    // for it. "Not signed in any more" is what a reloaded tab or a second press means.
+    case "session-missing":
+      return "That browser is not signed in any more. The list below is what is left.";
+    case "session-failed":
+      return "That browser could not be signed out just now. Nothing changed; try again.";
     default:
       return "";
   }
@@ -974,7 +1081,15 @@ export function browserLabel(userAgent) {
  * "Where you are signed in" — the list §13.11 asks for, and the only place a parent can
  * end a session they no longer control (a laptop left at work, a shared tablet).
  *
- * @param {{csrf: string, sessions: any[], email?: string, unavailable?: boolean, error?: string, currentSessionId?: string, currentUserAgent?: string}} opts
+ * Two things the list used to leave the reader to work out. The browser she is holding
+ * was only marked with "(this browser)" inside the label, which reads as part of the
+ * browser's name; it is now a badge in the row, and that row carries no sign-out form —
+ * leaving from here is the sign-out form, which revokes the row and the cookie together.
+ * And every time was a sentence ("2 hours ago") with nothing a machine could read, so the
+ * exact moment was unavailable to a screen reader, a translation, or a copied line: each
+ * one is a `<time datetime>` now.
+ *
+ * @param {{csrf: string, sessions: any[], email?: string, unavailable?: boolean, error?: string, notice?: string, currentSessionId?: string, currentUserAgent?: string}} opts
  */
 export function sessionsPage({
   csrf,
@@ -982,6 +1097,7 @@ export function sessionsPage({
   email = "",
   unavailable = false,
   error = "",
+  notice = "",
   currentSessionId = "",
   currentUserAgent = "",
 }) {
@@ -989,11 +1105,29 @@ export function sessionsPage({
     .map((s) => {
       const current = s.id === currentSessionId;
       const agent = s.user_agent || (current ? currentUserAgent : "");
-      const label = browserLabel(agent) + (current ? " (this browser)" : "");
+      const label = browserLabel(agent);
+      const badge = current ? ` <span class="pill active">Current session</span>` : "";
+      // The row's own start time, not the browser's: "how long has this been open" and
+      // "when was it last used" are different questions, and a session list that answers
+      // only the second cannot explain a machine left signed in since Tuesday.
+      const signedIn = s.started_at
+        ? `<br><span class="meta">Signed in ${timeElement(s.started_at)}</span>`
+        : "";
+      const action = current
+        ? // This row is the browser making the request, so its sign-out is the portal's own
+          // sign-out form — a POST from here would end the row while the cookie stayed, and
+          // the next click would meet a session the server has already revoked.
+          `<a href="/sign-out" aria-label="Sign out of Phone Diary in this browser">Sign out</a>`
+        : `<form method="post" action="/account/sessions/${escapeHtml(String(s.id))}/end">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <button type="submit" class="secondary"
+            aria-label="Sign out ${escapeHtml(spokenBrowser(label))}, last used ${escapeHtml(relativeTime(s.last_seen_at))}">Sign out</button>
+  </form>`;
       return `<tr>
-  <td>${escapeHtml(label)}</td>
-  <td>${escapeHtml(relativeTime(s.last_seen_at))}</td>
-  <td>${escapeHtml(relativeTime(s.idle_expires_at))}</td>
+  <td>${escapeHtml(label)}${badge}${signedIn}</td>
+  <td>${timeElement(s.last_seen_at)}</td>
+  <td>${timeElement(s.idle_expires_at)}</td>
+  <td>${action}</td>
 </tr>`;
     })
     .join("");
@@ -1001,12 +1135,13 @@ export function sessionsPage({
 ${accountNavigation("sessions")}
 <p class="lede">Each entry is a browser holding a working sign-in. Ending one here stops
 it on its next click.</p>
+${noticeSentence(notice)}
 ${error ? badNotice(error) : ""}
 ${
   unavailable
     ? `<div class="notice bad" role="alert">Could not load signed-in sessions. Reload this page to try again.</div>`
     : sessions.length
-      ? `<table><thead><tr><th>Browser</th><th>Last used</th><th>Ends if unused</th></tr></thead>
+      ? `<table><thead><tr><th>Browser</th><th>Last used</th><th>Ends if unused</th><th>Sign out</th></tr></thead>
 <tbody>${rows}</tbody></table>`
       : `<p class="meta">No other browsers are signed in.</p>`
 }
@@ -1015,6 +1150,19 @@ ${
   <button type="submit">Sign out everywhere, including here</button>
 </form>
 <p class="meta">Signed in as ${escapeHtml(email)}.</p>`;
+}
+
+/**
+ * How a row's browser is named in a button label.
+ *
+ * The visible label can say "Browser not identified" because the column beside it lists
+ * browsers; a button's accessible name is read out of context, so the same words would
+ * arrive as a sentence with no noun in it.
+ *
+ * @param {string} label
+ */
+function spokenBrowser(label) {
+  return label === "Browser not identified" ? "the browser that did not name itself" : label;
 }
 
 /**

@@ -129,7 +129,7 @@ test("account and session pages keep an obvious account hierarchy", () => {
   const account = accountPage({ email: "parent@example.com", providers: ["google"], passkeys: 0 });
   const sessions = sessionsPage({ csrf: "csrf", sessions: [], email: "parent@example.com" });
   assert.match(account, /href="\/account\/passkeys"[^>]*>Manage passkeys<\/a>/);
-  assert.match(account, /href="\/account\/sessions"[^>]*>Where you are signed in<\/a>/);
+  assert.match(account, /href="\/account\/sessions"[^>]*>Every browser signed in to this account<\/a>/);
   assert.match(sessions, /href="\/account"\s*>Account<\/a>/);
   assert.match(sessions, /href="\/account\/passkeys"\s*>Passkeys<\/a>/);
   assert.match(sessions, /No other browsers are signed in.*Sign out everywhere/s);
@@ -145,7 +145,10 @@ test("session labels identify the current Chromium browser", () => {
     currentUserAgent: chromium,
     sessions: [{ id: "s1", user_agent: "" }],
   });
-  assert.match(html, /Chromium \(this browser\)/);
+  // The badge, not a parenthetical inside the browser's name: "(this browser)" read as
+  // part of the label, so "Chromium (this browser)" and "Safari" were not a column of
+  // the same thing.
+  assert.match(html, /Chromium <span class="pill active">Current session<\/span>/);
   assert.doesNotMatch(html, /a browser that did not say which/);
 });
 

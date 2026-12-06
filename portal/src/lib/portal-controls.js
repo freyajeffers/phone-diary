@@ -212,6 +212,25 @@ export function sameSitePath(value) {
 }
 
 /**
+ * A portal session id, as `portal_sessions.id` writes it: a UUID.
+ *
+ * The value arrives as a route param and goes straight into `rpc_portal_session_end_v1`,
+ * whose parameter is a `uuid` — so a malformed one is a Postgres cast error rather than a
+ * refusal, and the parent gets a page that says nothing happened for no stated reason.
+ * Held to the alphabet Postgres itself accepts, it is refused here instead.
+ */
+const SESSION_ID_SHAPE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * @param {string | undefined | null} value
+ * @returns {string} the id, or `""` when the value is not one
+ */
+export function sessionId(value) {
+  const text = String(value ?? "").trim();
+  return SESSION_ID_SHAPE.test(text) ? text : "";
+}
+
+/**
  * `path` with `?error=session` — or `&error=session` when it already has a query.
  *
  * @param {string | undefined | null} path

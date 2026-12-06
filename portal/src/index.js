@@ -97,6 +97,7 @@ import {
   inviteToken,
   pauseTtlSeconds,
   restoreCodePath,
+  sessionId,
   themeBackTarget,
 } from "./lib/portal-controls.js";
 import { signInFlash } from "./lib/sign-in-flash.js";
@@ -956,6 +957,9 @@ app.get("/account/sessions", async (c) => {
         sessions: sessionRows,
         unavailable: sessionsUnavailable,
         error: formErrorSentence(c.req.query("error")),
+        // A key, never a sentence: the words live in one allowlist in views.js, and a
+        // URL is something anyone can write.
+        notice: c.req.query("notice") ?? "",
         email: session.email,
         currentSessionId: session.sid,
         currentUserAgent: c.req.header("user-agent") ?? "",
@@ -974,6 +978,37 @@ app.post("/account/sessions/end-all", async (c) => {
   await clientFor(session).rpc("rpc_portal_session_end_all_v1").catch(() => {});
   deleteCookie(c, config.cookieName, { path: "/" });
   return c.redirect("/sign-in?notice=signed-out-everywhere", 303);
+});
+
+/**
+ * End one browser, from the list that names it.
+ *
+ * "Sign out everywhere" was the only way to end a session the parent could see and no
+ * longer control — a laptop left at work, a tablet a child borrowed — so the safe action
+ * cost every browser including the one she was using. The row's own form ends that one
+ * session and leaves the rest alone.
+ *
+ * The id is checked against the uuid shape before the RPC (a bad one would be a Postgres
+ * cast error, not a refusal), and the browser this request is using has no form of its
+ * own: a hand-made POST for it lands on the sign-out form, which revokes the row, the
+ * tokens and the cookie in the order that matters rather than half of them.
+ */
+app.post("/account/sessions/:id/end", async (c) => {
+  const session = await loadSession(c);
+  if (!session) return signInRedirect(c);
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect(formErrorPath("/account/sessions"), 303);
+  }
+  const id = sessionId(c.req.param("id"));
+  if (!id) return c.redirect(formErrorPath("/account/sessions", "session-missing"), 303);
+  if (id === session.sid) return c.redirect("/sign-out", 303);
+
+  const { error } = await clientFor(session).rpc("rpc_portal_session_end_v1", { p_session: id });
+  if (error) {
+    console.error("portal: end session failed:", error.message, "sid=", id);
+    return c.redirect(formErrorPath("/account/sessions", "session-failed"), 303);
+  }
+  return c.redirect("/account/sessions?notice=session-ended", 303);
 });
 
 // ---------------------------------------------------------------------------
@@ -1014,6 +1049,9 @@ app.get("/account", async (c) => {
           c.req.query("notice") === "email-sent"
             ? "Requested. If a confirmation message arrives, click its link to finish."
             : "",
+        // The browser holding this request: /account is where a parent checks that the
+        // machine in front of her is the one signed in.
+        currentUserAgent: c.req.header("user-agent") ?? "",
       }),
     }),
   );

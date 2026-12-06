@@ -28,6 +28,22 @@ export const PORTAL_AUTH_JS = `
     box.hidden = false;
   };
 
+  // WebAuthn takes as long as the person takes. The browser is waiting for a fingerprint,
+  // a face, or a security key, which is often several seconds and sometimes in another
+  // window — and a disabled button is not re-announced, so the label change alone reaches
+  // only the people looking at it. The region says aria-busy and a live line says what is
+  // being waited for, and both are put back however the ceremony ends.
+  //
+  // The error is written after the region is no longer busy: an aria-busy region holds its
+  // changes back, so an alert raised inside one waits for a change that may never come.
+  const setBusy = (busy, message) => {
+    const panel = document.getElementById("passkey-panel");
+    const status = document.getElementById("passkey-status");
+    if (panel) panel.setAttribute("aria-busy", busy ? "true" : "false");
+    if (status) status.textContent = busy ? message : "";
+  };
+  const WAITING = "Waiting for passkey confirmation. Choose the passkey in your browser's prompt.";
+
   const post = async (path, body, csrf) => {
     const response = await fetch(path, {
       method: "POST",
@@ -75,6 +91,12 @@ export const PORTAL_AUTH_JS = `
       const button = document.getElementById("passkey-signin");
       if (!button) return;
       button.addEventListener("click", async () => {
+        // Nothing used to change while the browser waited, so a click that had worked
+        // looked exactly like one that had not.
+        const originalLabel = button.textContent || "Sign in with a passkey";
+        button.disabled = true;
+        button.textContent = "Waiting for passkey confirmation…";
+        setBusy(true, WAITING);
         try {
           const { data, error } = await client().auth.signInWithPasskey();
           if (error || !data?.session) throw new Error(error?.message || "No passkey was used.");
@@ -84,6 +106,9 @@ export const PORTAL_AUTH_JS = `
           }, cfg.csrf);
           location.replace(await nextPath(done));
         } catch (err) {
+          button.disabled = false;
+          button.textContent = originalLabel;
+          setBusy(false);
           showError(String(err && err.message ? err.message : err));
         }
       });
@@ -96,6 +121,7 @@ export const PORTAL_AUTH_JS = `
         const originalLabel = button.textContent || "Add a passkey";
         button.disabled = true;
         button.textContent = "Waiting for passkey confirmation…";
+        setBusy(true, WAITING);
         try {
           const bootstrap = await fetch("/auth/session/token", { headers: { "x-csrf": cfg.csrf } });
           if (!bootstrap.ok) throw new Error("Sign in again before adding a passkey.");
@@ -107,11 +133,15 @@ export const PORTAL_AUTH_JS = `
             friendlyName: navigator.platform || "This device",
           });
           if (error) throw new Error(error.message);
+          // Deliberately still busy: the page is about to be replaced by the list this
+          // passkey now appears in, and a panel that says "not busy" as it reloads would
+          // announce the opposite of what is happening.
           location.reload();
         } catch (err) {
-          showError(String(err && err.message ? err.message : err));
           button.disabled = false;
           button.textContent = originalLabel;
+          setBusy(false);
+          showError(String(err && err.message ? err.message : err));
         }
       });
     },

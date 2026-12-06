@@ -965,6 +965,53 @@ LIVE=$("${PSQL[@]}" "select count(*) from public.portal_sessions s join auth.use
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/account/sessions")
 check "the sessions page renders" "$CODE" "200"
 
+# The list now answers two questions it used to leave implicit: which row is this browser,
+# and how do I end just that other one? "Sign out everywhere" was the only control, so the
+# safe action cost the session the parent was using.
+SESSBODY=$(curl -s -b "$JAR" "$BASE/account/sessions")
+grep -q 'Current session' <<<"$SESSBODY" && pass "the browser holding the session is badged" || bad "no current-session badge"
+grep -qE '<time datetime="[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z">' <<<"$SESSBODY" \
+  && pass "session times are machine-readable" || bad "no <time datetime> on the session list"
+
+# A second sign-in is a second session, and the first one ends it. This is the property
+# that makes the list useful: before it, ending a laptop left at work ended the parent too.
+JAR2=$(mktemp)
+HASH_SESSION=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
+  -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
+  -d "{\"type\":\"magiclink\",\"email\":\"$EMAIL\"}" \
+  | python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token") or "")')
+[ -n "$HASH_SESSION" ] && pass "a second sign-in link was minted" || bad "no second token"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR2" -c "$JAR2" "$BASE/auth/callback?token_hash=$HASH_SESSION&type=magiclink")
+check "the second browser signs in" "$CODE" "303"
+SID2=$(python3 - "$JAR2" <<'PY_SID'
+import base64, json, sys
+for line in open(sys.argv[1]):
+    line = line.replace("#HttpOnly_", "")
+    if line.startswith("#") or not line.strip():
+        continue
+    parts = line.split("\t")
+    if len(parts) < 7:
+        continue
+    value = parts[6].strip()
+    try:
+        data = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
+    except Exception:
+        continue
+    if isinstance(data, dict) and data.get("sid"):
+        print(data["sid"])
+        break
+PY_SID
+)
+[ -n "$SID2" ] && pass "the second session has an id" || bad "no session id in the second cookie"
+CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -d "csrf=$CSRF" "$BASE/account/sessions/$SID2/end")
+check "the first browser ends the second" "$CODE" "303"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR2" "$BASE/f/$FAMILY")
+check "the ended browser is refused" "$CODE" "303"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
+check "…and the browser that ended it is still signed in" "$CODE" "200"
+rm -f "$JAR2"
+
 # The property that made this worth building: a copy of the cookie taken before
 # sign-out must stop working the moment the row is revoked. Deleting a cookie only
 # removes it from the browser that did the deleting.

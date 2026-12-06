@@ -30,6 +30,7 @@ import {
   inviteLink,
   inviteToken,
   restoreCodePath,
+  sessionId,
 } from "../src/lib/portal-controls.js";
 import { devicePage, joinPage, overviewPage } from "../src/views.js";
 
@@ -194,6 +195,49 @@ test("accepting an invite validates the token and answers on the page it came fr
   assert.match(accept, /joinPage\(\{ csrf: ensureCsrf\(c\), token: raw/);
   assert.match(accept, /startPage\(\{ csrf: ensureCsrf\(c\), error: message, pendingToken: raw \}\)/);
   assert.match(accept, /deleteCookie\(c, "pd_invite", \{ path: "\/" \}\)/);
+});
+
+test("the account page is told which browser is holding the session", () => {
+  const get = route('app.get("/account"');
+  assert.match(get, /currentUserAgent: c\.req\.header\("user-agent"\) \?\? ""/);
+});
+
+test("a session id from the URL is checked before the RPC sees it", () => {
+  assert.equal(sessionId("0b7f9d0e-1a2b-4c3d-8e4f-5a6b7c8d9e0f"), "0b7f9d0e-1a2b-4c3d-8e4f-5a6b7c8d9e0f");
+  assert.equal(
+    sessionId("  0B7F9D0E-1A2B-4C3D-8E4F-5A6B7C8D9E0F  "),
+    "0B7F9D0E-1A2B-4C3D-8E4F-5A6B7C8D9E0F",
+    "Postgres accepts either case",
+  );
+  // `rpc_portal_session_end_v1(p_session uuid)` would answer a malformed value with a cast
+  // error, which reads on the page as "nothing happened" for no stated reason.
+  for (const bad of [
+    "",
+    " ",
+    "not-a-uuid",
+    "0b7f9d0e1a2b4c3d8e4f5a6b7c8d9e0f",
+    "0b7f9d0e-1a2b-4c3d-8e4f-5a6b7c8d9e0f;drop",
+    "../0b7f9d0e-1a2b-4c3d-8e4f-5a6b7c8d9e0f",
+    null,
+    undefined,
+  ]) {
+    assert.equal(sessionId(bad), "", String(bad));
+  }
+});
+
+test("ending one browser is a CSRF-checked POST for one id, and this browser goes to sign-out", () => {
+  const end = route('app.post("/account/sessions/:id/end"');
+  assert.match(end, /formValue\(c, "csrf"\) !== getCookie\(c, config\.csrfCookie\)/);
+  assert.match(end, /const id = sessionId\(c\.req\.param\("id"\)\)/);
+  assert.match(end, /formErrorPath\("\/account\/sessions", "session-missing"\)/);
+  // The row that is this browser has no form of its own; a hand-made POST for it must not
+  // half-end anything, so it lands on the sign-out form that revokes row and cookie together.
+  assert.match(end, /if \(id === session\.sid\) return c\.redirect\("\/sign-out", 303\)/);
+  assert.match(end, /rpc\(\s*"rpc_portal_session_end_v1"/);
+  assert.match(end, /formErrorPath\("\/account\/sessions", "session-failed"\)/);
+  assert.match(end, /notice=session-ended/);
+  // A GET must never end a session: a prefetcher or an <img> can fire one.
+  assert.doesNotMatch(source, /app\.get\("\/account\/sessions\/:id\/end"/);
 });
 
 test("the one-time cookie names and lifetime are the documented ones", () => {

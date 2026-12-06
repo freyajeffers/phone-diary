@@ -162,6 +162,28 @@ function partsOf(formatter, date) {
   return parts;
 }
 
+/**
+ * A timestamp as the `datetime` attribute HTML actually defines, or `""` when the value
+ * is not a time.
+ *
+ * `<time datetime>` is a machine-readable value with a grammar of its own, and a
+ * Postgres `timestamptz` printed with a space (`2026-11-30 10:00:00+00`) is not one: the
+ * browser drops the attribute, and the element says nothing a reader, a search engine or
+ * a test can compare. Normalising through `Date` gives the one spelling every consumer
+ * agrees on, and `""` keeps a blank or unreadable column from becoming an empty
+ * attribute, which is invalid too.
+ *
+ * @param {unknown} value
+ * @returns {string} ISO 8601, or `""` when there is no time here
+ */
+export function isoDateTime(value) {
+  // `new Date(null)` is 1970 — a real instant the page would then present as fact — so a
+  // blank column is caught before the constructor sees it, the same rule relativeTime() uses.
+  if (isBlank(value)) return "";
+  const date = parseWhen(value);
+  return date ? date.toISOString() : "";
+}
+
 /** @param {string|number|Date} value @param {string} [timeZone] */
 export function absoluteTime(value, timeZone = undefined) {
   const date = parseWhen(value);

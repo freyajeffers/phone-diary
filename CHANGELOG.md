@@ -12,6 +12,17 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **A parent can end one browser without ending her own.** *Where you are signed in* offered exactly one control — **Sign out everywhere** — so the safe action, ending the laptop left at work, also ended the browser being used to press it. Every other row now carries its own sign-out (`POST /account/sessions/:id/end`, CSRF-checked, the id held to the uuid shape before the RPC so a malformed one is a refusal rather than a Postgres cast error), with an accessible name that says which browser it ends: *Sign out Safari, last used 2 hours ago*. The row that *is* this browser is marked with a `Current session` badge and links to the sign-out form instead — a POST from there would revoke the row while leaving the cookie, and the next click would meet a session the server had already ended — and **Sign out everywhere** stays for "I do not recognise any of this". `/account` answers "is this the machine I think it is?" where the question is asked, naming the request's own browser beside the same badge, and falls back to *This browser* when the User-Agent is one the portal cannot identify ("Other browser — this browser" would be the page arguing with itself). A refusal comes back as a sentence on the list it came from (`?error=session-failed`, `?error=session-missing`), an ended one as `?notice=session-ended`, and `noticeSentence()` now looks keys up with `Object.hasOwn`: `?notice=` is a URL, and `?notice=constructor` used to find `Object.prototype.constructor` and render "undefined" in a green panel.
+
+### Fixed
+
+- **A session's start, its last use and its deadline are times a machine can read.** The session list said "3 hours ago" and nothing else, so the one question a list of browsers exists to answer — since when has this machine been signed in? — could not be asked of it: the start time was in the RPC and never rendered, and a `<time>` element was nowhere on the page. Each value is now `<time datetime="…">` with the relative words as its text, the row carries *Signed in 2 days ago* as well as *Last used*, and the passkey list's *Added* column stopped printing the provider's raw `2026-11-30 10:00:00+00`. The attribute is written by a new `isoDateTime()` in `portal/src/lib/format.js`, because `<time datetime>` has a grammar and a Postgres timestamp printed with a space is not in it — the browser drops the attribute, and the element stops saying anything a reader, a translation or a test can compare. A blank or unreadable value renders as plain text rather than `datetime=""`.
+
+- **A passkey ceremony says it is running, and says what needs JavaScript.** Adding or using a passkey happens in the browser, so with scripts switched off both buttons were dead controls with nothing on the page explaining it. Both pages now carry a `<noscript>` that names the way out that still works — an email link or Google, both of which finish on the server — and the page that lists passkeys says the button above will not respond. While the browser's own prompt is open the region holding the button is `aria-busy="true"` and a `role="status"` line says what is being waited for: a disabled button is not re-announced, so the v0.5.3 label change reached only the people looking at the screen, and sign-in had no waiting state at all. Both are put back in each failure path, and the error sentence is written after the region stops being busy — an `aria-busy` region holds its changes back.
+
+
 ## [0.7.0] — 2026-12-06
 
 ### Added
