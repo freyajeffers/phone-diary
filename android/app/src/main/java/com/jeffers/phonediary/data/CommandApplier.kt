@@ -7,6 +7,7 @@ import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
+import com.jeffers.phonediary.notifications.ParentUpdateNotifier
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
@@ -20,9 +21,9 @@ import java.time.Instant
  * time should be able to see that the phone acted on it, rather than guessing
  * from a usage chart.
  *
- * The only command kind handled here is `bonus_time`; anything else is rejected
- * with `unsupported` rather than silently dropped, so an unimplemented command
- * shows up as a refusal instead of a mystery.
+ * A kind this build does not implement is rejected with `unsupported` rather than
+ * silently dropped, so an unimplemented command shows up as a refusal instead of
+ * a mystery on the parent's side.
  */
 object CommandApplier {
     sealed interface Outcome {
@@ -100,9 +101,9 @@ object CommandApplier {
         if (id == null || kind == null) return CommandResult(error = "malformed command")
 
         return when (kind) {
-            "bonus_time" -> applyBonusTime(api, bonuses, usage, id, command)
-            "pause" -> applyPause(api, pauses, id, command)
-            "resume" -> applyResume(api, pauses, id)
+            "bonus_time" -> applyBonusTime(api, bonuses, usage, context, id, command)
+            "pause" -> applyPause(api, pauses, context, id, command)
+            "resume" -> applyResume(api, pauses, context, id)
             "policy_refresh" -> applyPolicyRefresh(api, id)
             "check_update", "CHECK_UPDATE" -> applyUpdateCheck(api, context, id)
             "unenroll_device_owner", "UNENROLL_DEVICE_OWNER" -> applyUnenroll(api, context, id, command)
@@ -115,6 +116,7 @@ object CommandApplier {
         api: PhoneDiaryApi,
         bonuses: BonusStore,
         usage: UsageLedger,
+        context: Context,
         id: String,
         command: JsonObject,
     ): CommandResult {
@@ -135,6 +137,12 @@ object CommandApplier {
             minutes = minutes,
             usedSeconds = usage.secondsToday(packageName),
         )
+        // The grant is live on the phone before the server hears about it, so the
+        // notice follows the grant rather than the acknowledgement: a failed ack
+        // must not hide a minute the child already has.
+        notifyParentUpdate("bonus_time") {
+            ParentUpdateNotifier.bonusTime(context, packageName, minutes)
+        }
         api.ackCommand(id, "applied", null)
         return CommandResult(applied = true)
     }
@@ -142,6 +150,7 @@ object CommandApplier {
     private fun applyPause(
         api: PhoneDiaryApi,
         pauses: PauseStore,
+        context: Context,
         id: String,
         command: JsonObject,
     ): CommandResult {
@@ -154,6 +163,7 @@ object CommandApplier {
                 ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
                 ?: (System.currentTimeMillis() + DEFAULT_PAUSE_MILLIS)
         pauses.pauseUntil(until)
+        notifyParentUpdate("pause") { ParentUpdateNotifier.pause(context, until) }
         api.ackCommand(id, "applied", null)
         return CommandResult(applied = true)
     }
@@ -161,9 +171,11 @@ object CommandApplier {
     private fun applyResume(
         api: PhoneDiaryApi,
         pauses: PauseStore,
+        context: Context,
         id: String,
     ): CommandResult {
         pauses.resume()
+        notifyParentUpdate("resume") { ParentUpdateNotifier.resume(context) }
         api.ackCommand(id, "applied", null)
         return CommandResult(applied = true)
     }
@@ -251,6 +263,20 @@ object CommandApplier {
     private const val DEFAULT_PAUSE_MILLIS = 60 * 60 * 1000L
 
     private const val TAG = "PD_COMMANDS"
+}
+
+/**
+ * A notice is a courtesy, never a precondition: a phone that cannot post must still
+ * apply and acknowledge the command, so a denied permission or an OEM quirk cannot
+ * turn a granted minute into a failed grant.
+ */
+private fun notifyParentUpdate(
+    kind: String,
+    notice: () -> Unit,
+) {
+    runCatching(notice).onFailure { error ->
+        Log.w("PD_COMMANDS", "$kind applied but its parent-update notice could not be posted", error)
+    }
 }
 
 internal fun resetDevice(

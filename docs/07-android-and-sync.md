@@ -149,6 +149,11 @@ foreground/periodic
 Rules:
 
 - Enforcement never blocks on the network; the queue drains opportunistically.
+- Applied `bonus_time`, `pause`, and `resume` commands post a plain-language notice on the
+  `pd_parent_updates` channel, separate from the guard's *"nothing is being blocked"* notice so a
+  family can silence one without the other. The notice follows the local effect, not the
+  acknowledgement: if it cannot be posted (notifications denied) the command is still applied and
+  acked, and a pause whose deadline already passed posts nothing.
 - Every pass — foreground, periodic, push wake, or the phone's own **Check in now** — runs
   inside one process-wide gate, so two envelopes can never interleave.
 - A failed RPC never deletes queued data.

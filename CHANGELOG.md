@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **The phone says so when a parent changes something.** Extra time, a pause, and a resume now arrive as a notification the child can read and dismiss: *"30 minutes more on YouTube today"*, *"Limits are paused until 3:15 PM. Emergency calls still work."*, *"Limits apply again, starting now."* They live on their own `pd_parent_updates` channel (`IMPORTANCE_DEFAULT`), so a family can silence these messages without silencing the guard's *"nothing is being blocked"* notice. Posting is best-effort: with notifications denied the command still applies and is acknowledged, a deadline that has already passed posts nothing instead of naming a pause that is not there, and a deadline past midnight says *"tomorrow at 3:15 PM"* rather than a clock time that would name the wrong day.
+
 ## [0.6.3] — 2026-12-06
 
 ### Added

@@ -1,0 +1,94 @@
+package com.jeffers.phonediary.notifications
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.time.ZoneId
+import java.util.Locale
+
+/**
+ * The notice text is the whole product here: a wrong minute count or an ambiguous
+ * clock time is a promise the phone then breaks. These read the same strings the
+ * child reads, without an Android runtime.
+ */
+class ParentUpdateNotifierTest {
+    private val zone = ZoneId.of("America/Los_Angeles")
+    private val locale = Locale.US
+
+    /** 2026-12-06 12:00 in Pacific — the local date both deadlines are judged against. */
+    private val noon = 1796587200000L
+
+    /** 2026-12-06 15:15 in Pacific. */
+    private val thisAfternoon = 1796598900000L
+
+    @Test
+    fun `the channel is the one the plan names`() {
+        assertEquals("pd_parent_updates", ParentUpdateNotifier.CHANNEL_ID)
+    }
+
+    @Test
+    fun `a grant names the app and the minutes`() {
+        val message = ParentUpdateMessages.bonus("YouTube", 30)
+
+        assertEquals(ParentUpdateNotifier.NOTIFICATION_ID_BONUS, message.notificationId)
+        assertEquals("Extra time added", message.title)
+        assertTrue(message.text, message.text.contains("30 minutes"))
+        assertTrue(message.text, message.text.contains("YouTube"))
+        assertTrue(message.text, message.text.contains("today"))
+        assertTrue(message.detail, message.detail.contains("30 minutes"))
+    }
+
+    @Test
+    fun `a single granted minute is not pluralised`() {
+        assertEquals("1 minute", ParentUpdateMessages.minutesLabel(1))
+        assertEquals("30 minutes", ParentUpdateMessages.minutesLabel(30))
+        assertTrue(ParentUpdateMessages.bonus("Maps", 1).text.contains("1 minute"))
+    }
+
+    @Test
+    fun `a pause on the same day names the clock time and reassures about emergencies`() {
+        val message = checkNotNull(ParentUpdateMessages.pause(thisAfternoon, noon, zone, locale))
+
+        assertEquals(ParentUpdateNotifier.NOTIFICATION_ID_PAUSE, message.notificationId)
+        assertTrue(message.text, message.text.contains("3:15"))
+        assertTrue(message.text, message.text.contains("PM"))
+        assertTrue(message.text, message.text.contains("Emergency calls still work"))
+    }
+
+    @Test
+    fun `a pause past midnight says tomorrow instead of a bare clock time`() {
+        val message = checkNotNull(ParentUpdateMessages.pause(thisAfternoon + ONE_DAY, noon, zone, locale))
+
+        assertTrue(message.text, message.text.contains("tomorrow at"))
+        assertTrue(message.text, message.text.contains("3:15"))
+    }
+
+    @Test
+    fun `a pause further out carries the date too`() {
+        val message = checkNotNull(ParentUpdateMessages.pause(thisAfternoon + 2 * ONE_DAY, noon, zone, locale))
+
+        assertTrue(message.text, message.text.contains("Dec 8, 2026 at"))
+    }
+
+    @Test
+    fun `a pause that already lapsed announces nothing`() {
+        assertNull(ParentUpdateMessages.pause(noon - 1, noon, zone, locale))
+        assertNull(ParentUpdateMessages.pause(noon, noon, zone, locale))
+    }
+
+    @Test
+    fun `resume has its own id so it does not overwrite the pause notice`() {
+        val pause = checkNotNull(ParentUpdateMessages.pause(thisAfternoon, noon, zone, locale))
+        val resume = ParentUpdateMessages.resume()
+
+        assertEquals(ParentUpdateNotifier.NOTIFICATION_ID_RESUME, resume.notificationId)
+        assertTrue(pause.notificationId != resume.notificationId)
+        assertEquals("Screen time is back on", resume.title)
+        assertTrue(resume.text, resume.text.contains("Limits apply again"))
+    }
+
+    private companion object {
+        const val ONE_DAY = 24L * 60 * 60 * 1000
+    }
+}
