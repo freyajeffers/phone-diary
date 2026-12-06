@@ -651,6 +651,33 @@ export const CSS = `
   .chips:has(input[value="exact"]:checked) .chip-exact { display: inline-flex; }
   .chip-exact input { width: 5.5rem; }
 
+  /* --- Diary: a search you can take apart, and a capture that reads as a quote ------
+     Every narrowing filter on a running search is a chip whose × links back to the same
+     page without that one token. Removal is a URL: it works from the keyboard, with the
+     back button, in a new tab, and with no script at all. The 44px floor is the one every
+     other control on the page keeps. */
+  .filter-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0 .8rem;
+    padding: 0; list-style: none; }
+  .filter-chip { display: inline-flex; align-items: center; gap: .45rem; max-width: 100%;
+    min-height: 44px; padding: .3rem .7rem; border: 1px solid var(--line);
+    border-radius: var(--radius-pill); background: var(--card); color: var(--fg);
+    font-size: var(--text-xs); font-weight: 600; text-decoration: none;
+    overflow-wrap: anywhere; }
+  .filter-chip:hover { border-color: var(--accent); }
+  .filter-chip-x { color: var(--muted); font-size: 1.15em; line-height: 1; }
+  .filter-chip:hover .filter-chip-x { color: var(--fg); }
+  /* A screen capture is a quotation and has to look like one: the row's own meta line
+     says "screen text", and a rule down the side keeps the diary's voice separate from
+     the words it quoted. A long capture scrolls inside its quote rather than pushing the
+     rest of the day off the screen; nothing is truncated in the document, and print —
+     where scrolling does not exist — shows it whole. */
+  .timeline blockquote { margin: .45rem 0 .15rem; padding: .55rem .75rem;
+    border-left: 3px solid var(--accent); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: var(--sunken); color: var(--fg); overflow-wrap: anywhere; }
+  @media screen {
+    .timeline blockquote { max-height: 14rem; overflow: auto; }
+  }
+
   /* --- Switches: an on/off question, not a list -----------------------------------
      A checkbox drawn as a switch for the questions whose answer is on or off ("collect
      location") rather than "which of these". The whole label is the target at the same
@@ -747,6 +774,22 @@ export const CSS = `
   }
   .button { display: inline-block; padding: .6rem .9rem; border-radius: var(--radius-sm);
             background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; }
+  /* The secondary link-button: the same shape without the accent fill. A form button has
+     had a .secondary style since the first stylesheet, but a *link* that was secondary had
+     no rule at all — every pager, retry and recovery link was painted as the page's one
+     primary action, which is the opposite of what the class asks for. */
+  .button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  .button.secondary:hover { border-color: var(--accent); }
+  /* A download is an action, not a decoration: the export buttons keep the 44px floor
+     every other control on the page holds itself to, and sit beside each other until the
+     column is too narrow, at which point they stack rather than shrink. */
+  .export-actions .button { display: inline-flex; align-items: center; min-height: 44px; }
+  /* What the file leaves out, said before it is downloaded rather than discovered as a
+     blank cell: a short list, because three sentences beside two buttons is read and a
+     paragraph is skipped. */
+  .export-notes { display: grid; gap: .4rem; margin: 0 0 1rem; padding-left: 1.1rem;
+    font-size: var(--text-xs); color: var(--muted); }
+  .export-notes strong { color: var(--fg); }
   /* The sign-out control is a form, not a link: a GET can be fired by a prefetcher, by a
      link scanner, or by any page that can include an <img src>. It stays the size of the
      theme links beside it rather than a 44px button, because the header is a toolbar. */
@@ -942,9 +985,12 @@ export const CSS = `
     .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
     .pill, .badge, .empty, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td,
     .nav-drawer > summary, .nav-drawer nav, .chip, .switch-track, .mirror, .bedtime-bar,
-    .policy-actions { border-color: CanvasText; }
+    .filter-chip, .policy-actions { border-color: CanvasText; }
+    /* A quotation is marked by its rule, which colour cannot carry here: the rule is
+       kept and drawn in the system ink like every other border on the page. */
+    .timeline blockquote { background: Canvas; border-left-color: CanvasText; color: CanvasText; }
     button, .button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
-    button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
+    button.secondary, .button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
     /* The two controls whose state is drawn with a background rather than a word: with
        colour taken away an unchecked and a checked chip are the same rectangle, so the
        chosen one is re-drawn in the system's own highlight pair. */
@@ -978,7 +1024,8 @@ export const CSS = `
      near-black rectangles. Cards and rows refuse to split across a page break; a table
      may break between rows, never through one, and repeats its headings. */
   @media print {
-    header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, form, button, .button { display: none; }
+    header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, form, button, .button,
+    .filter-chips { display: none; }
     :root { color-scheme: light; }
     body { background: #fff; color: #000; font-size: 11pt; }
     main { max-width: none; margin: 0; padding: 0; }
@@ -1001,6 +1048,9 @@ export const CSS = `
     /* A command box is a theme surface on screen and would print as a dark rectangle
        around the one line a parent copies. The confirmation keeps its rule in ink. */
     pre.command { background: #fff; border-color: #000; }
+    /* A capture prints whole and in ink: a tinted panel would be a grey block, and the
+       screen-only scroll box is not a thing paper has. */
+    .timeline blockquote { background: #fff; border-left-color: #000; }
     .confirm { border-top-color: #000; }
     /* A chart prints as ink: the bars, the hatch lines, the rules and the numbers are all
        the same black, and the hatching still separates the two series without colour. */
@@ -4595,6 +4645,27 @@ function orList(items) {
 }
 
 /**
+ * The filters a running search is narrowed by, each one a link that drops it.
+ *
+ * The chip is a URL, not a script: removing `in:chat` from `in:chat homework today`
+ * links to the same page with the other two tokens untouched, which is why the parser
+ * records the tokens each filter was spelled with (`q`) instead of asking the view to
+ * rebuild a query. The verb lives in the accessible name — the visible text is the
+ * filter itself, and the × alone would be announced as "multiplication sign".
+ *
+ * @param {{action: string, filters: {token: string, label: string, q: string}[]}} opts
+ */
+function filterChips({ action, filters }) {
+  if (!filters.length) return "";
+  const items = filters.map((filter) => {
+    const href = pageHref(action, { q: filter.q });
+    const remove = `Remove filter: ${filter.label}`;
+    return `<li><a class="filter-chip" href="${escapeHtml(href)}" aria-label="${escapeHtml(remove)}">${escapeHtml(filter.label)}<span class="filter-chip-x" aria-hidden="true">×</span></a></li>`;
+  });
+  return `<ul class="filter-chips" aria-label="Filters narrowing this search">${items.join("")}</ul>`;
+}
+
+/**
  * The diary's search box and its results.
  *
  * The box is rendered whether or not anything was searched for. It used to
@@ -4606,7 +4677,7 @@ function orList(items) {
  * @param {{
  *   action: string, q?: string, results?: any[], total?: number, described?: string,
  *   unknown?: string[], mode?: string, degraded?: boolean, page?: number, pageSize?: number,
- *   recovery?: {label: string, q: string}[],
+ *   recovery?: {label: string, q: string}[], filters?: {token: string, label: string, q: string}[],
  * }} opts
  */
 function searchSection({
@@ -4621,6 +4692,7 @@ function searchSection({
   page = 1,
   pageSize = 25,
   recovery = [],
+  filters = [],
 }) {
   const rows = results
     .map((r) => {
@@ -4696,21 +4768,27 @@ function searchSection({
       })
     : "";
 
-  return `<h2>Search</h2>
+  // A named search landmark, so a screen reader user can jump straight to the box from
+  // anywhere on a page that is mostly a long timeline. The heading stays inside it:
+  // the label names the landmark, the heading names the section a sighted reader scans.
+  return `<section class="diary-search" role="search" aria-label="Search this diary">
+<h2>Search</h2>
 <form method="get" action="${escapeHtml(action)}" class="row row-search">
   <label class="grow">
-    <span class="meta">Words, or <code>in:signal</code>, <code>type:notification</code>, <code>yesterday</code>, <code>-word</code>, <code>channel:messages</code>, <code>mode:semantic</code></span>
+    <span class="meta">Words, or <code>in:signal</code>, <code>type:notification</code>, <code>yesterday</code>, <code>-word</code>, <code>channel:messages</code>, <code>mode:semantic</code>, <code>"two words"</code></span>
     <input name="q" value="${escapeHtml(q)}" placeholder="tracking number yesterday" class="wide">
   </label>
   <button type="submit">Search</button>
 </form>
+${filterChips({ action, filters })}
 ${unknownNote}
 ${degradedNote}
 ${modeNote}
 ${pastEndNote}
 ${zeroResult}
 ${rows ? `<ul class="timeline">${rows}</ul>` : ""}
-${searchPager}`;
+${searchPager}
+</section>`;
 }
 
 /** Fictional data for /demo. Never read from the database, never written to it. */
@@ -4860,10 +4938,17 @@ ${demo
       // A download of invented data would be a file a parent could mistake for a record of
       // a real child, and both links were a redirect to sign-in anyway.
       ? `<p class="meta">In a real family this is where you would download that copy as JSON or CSV.</p>`
-      : `<p class="row">
-  <a href="/f/${family.id}/devices/${device.id}/export?format=json">Export JSON</a>
-  <a href="/f/${family.id}/devices/${device.id}/export?format=csv">Export CSV</a>
-</p>`}`;
+      : `<div class="take-copy">
+  <ul class="export-notes">
+    <li><strong>No passwords, ever.</strong> The phone skips a password field before it reads a character, so no password can appear in this file.</li>
+    <li><strong>A blocked app is missing, not blank.</strong> Events from an app on your block list are never recorded, so they are absent from the file rather than empty rows.</li>
+    <li><strong>Text is stored only with consent.</strong> Notification and screen text appear only with your child's consent; where the text is absent it was withheld, and the manifest reports how many screen captures that affected.</li>
+  </ul>
+  <p class="row export-actions">
+    <a class="button secondary" href="/f/${family.id}/devices/${device.id}/export?format=json" download>Export JSON</a>
+    <a class="button secondary" href="/f/${family.id}/devices/${device.id}/export?format=csv" download>Export CSV</a>
+  </p>
+</div>`}`;
 }
 
 const activityLabels = {
@@ -4917,12 +5002,13 @@ function activityTimeline(activity) {
       // number was rounded to the nearest minute, which overstates a session and turns
       // a full hour into "60 min". W01-01's accessibleDuration floors and counts hours.
       const length = durationSpan(e.duration_seconds);
-      // Screen text is captured only with the child's consent, capped at 2 KB,
-      // and never includes a password field. Showing it verbatim is the point:
-      // the parent sees exactly what was recorded, not a summary of it.
+      // Screen text is captured only with the child's consent, capped at 2 KB, and never
+      // includes a password field. Showing it verbatim is the point: the parent sees
+      // exactly what was recorded, not a summary of it. It is drawn as a quotation —
+      // `blockquote.screen-text` is styled apart from the diary's own voice.
       const quote =
         e.event_type === "SCREEN_TEXT" && e.text
-          ? `<blockquote>${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
+          ? `<blockquote class="screen-text">${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
           : "";
       return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
         · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${length}${quote}</li>`;
@@ -4930,6 +5016,22 @@ function activityTimeline(activity) {
     .join("");
 
   return `<ul class="timeline">${rows}</ul>`;
+}
+
+/**
+ * The zone the diary's days are counted in, said out loud.
+ *
+ * A diary page is full of words that only mean something in a time zone — "yesterday",
+ * "2 minutes ago", the date at the top of a row — and the phone that wrote them may be
+ * in a different one from the parent reading. A family's zone *is* its phone's zone
+ * (`devices.timezone`), so the badge names that zone and the sentence says whose clock
+ * it is: a bare IANA string beside a heading is a puzzle, not a disclosure.
+ *
+ * @param {string} timeZone an IANA zone name
+ */
+function timeZoneBadge(timeZone) {
+  const zone = String(timeZone ?? "").trim() || "UTC";
+  return `<p class="meta diary-zone"><span class="pill">${escapeHtml(zone)}</span> Times and days are the phone's own, not this server's.</p>`;
 }
 
 /**
@@ -4946,10 +5048,11 @@ function activityTimeline(activity) {
  * them.
  *
  * @param {{device: any, entries: any[], family: any, email?: string, csrf?: string,
- *   activity?: any[], page?: number, entriesHasNext?: boolean,
+ *   activity?: any[], page?: number, entriesHasNext?: boolean, timeZone?: string,
  *   search?: null | {q: string, results?: any[], total?: number, described?: string,
  *     unknown?: string[], mode?: string, degraded?: boolean, page?: number,
- *     pageSize?: number, recovery?: {label: string, q: string}[]}}} params
+ *     pageSize?: number, recovery?: {label: string, q: string}[],
+ *     filters?: {token: string, label: string, q: string}[]}}} params
  */
 export function diaryPage({
   device,
@@ -4961,10 +5064,13 @@ export function diaryPage({
   search = null,
   page = 1,
   entriesHasNext = false,
+  timeZone = "UTC",
 }) {
   const currentPage = Number.isSafeInteger(Number(page)) && Number(page) >= 1 ? Number(page) : 1;
   const diaryPath = `/f/${family.id}/devices/${device.id}/diary`;
-  const heading = `<h1>Diary · ${escapeHtml(device.nickname)}</h1>\n${deviceNavigation(family, device, "diary")}`;
+  const heading = `<h1>Diary · ${escapeHtml(device.nickname)}</h1>
+${deviceNavigation(family, device, "diary")}
+${timeZoneBadge(timeZone)}`;
 
   const timeline = `<h2>What happened</h2>${activityTimeline(activity)}`;
   const searchHtml = searchSection({ ...(search ?? {}), action: diaryPath });

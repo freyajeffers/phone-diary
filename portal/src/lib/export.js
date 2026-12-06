@@ -116,6 +116,42 @@ export function toJson(rows) {
 }
 
 /**
+ * What an export does not contain, so the manifest can say it out loud.
+ *
+ * Three things are missing from every file by design, and a blank cell cannot tell a
+ * parent which one they are looking at:
+ *
+ *   * a password field is never read, so no password can appear in any export;
+ *   * an app on the family's block list is never recorded, so its events are absent
+ *     rather than empty;
+ *   * notification and screen text are stored only with the child's consent, and the
+ *     database strips the text when consent is absent.
+ *
+ * The first two are policy, not per-row facts, so they travel as the note. The third is
+ * counted where it is visible: the phone drops an empty capture instead of storing it,
+ * so a SCREEN_TEXT row whose text is not in the file had that text withheld. A
+ * notification without text is *not* counted — a notification genuinely can be empty,
+ * and claiming otherwise would put a number on a guess.
+ *
+ * @param {any[]} rows
+ */
+export function redactionSummary(rows) {
+  let withheld = 0;
+  for (const row of rows ?? []) {
+    if (row?.event_type !== "SCREEN_TEXT") continue;
+    const payload = row.payload ?? {};
+    if (!payload.screen_text && !payload.text) withheld += 1;
+  }
+  return {
+    screen_text_withheld: withheld,
+    note:
+      "Password fields are never captured. Apps on the block list are never recorded. " +
+      "Notification and screen text are stored only with the child's consent, so absent " +
+      "text was withheld rather than empty.",
+  };
+}
+
+/**
  * @param {{device: any, rows: any[], format: "json"|"csv", body: string, from?: string|null, to?: string|null}} input
  */
 export function buildManifest({ device, rows, format, body, from = null, to = null }) {
@@ -127,6 +163,10 @@ export function buildManifest({ device, rows, format, body, from = null, to = nu
     rows: rows.length,
     window: { from, to },
     sha256: sha256Hex(body),
+    // The file is the record, and the manifest is the account of it: what was left out
+    // belongs here rather than in a comment header, because the body is hashed exactly
+    // as served and a header would change the bytes the hash describes.
+    redactions: redactionSummary(rows),
     note:
       "sha256 covers the file body exactly as served. Verify with: sha256sum <file>",
   };

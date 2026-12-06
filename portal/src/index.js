@@ -1866,7 +1866,7 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
 
   const parsed = parseQuery(rawQuery, installed.filter((a) => !a.removed), deviceTimezone(device));
 
-  /** @type {null | {q: string, results: any[], total: number, described: string, unknown: string[], mode: string, degraded: boolean, page: number, pageSize: number, recovery: {label: string, q: string}[]}} */
+  /** @type {null | {q: string, results: any[], total: number, described: string, unknown: string[], mode: string, degraded: boolean, page: number, pageSize: number, filters: {token: string, label: string, q: string}[], recovery: {label: string, q: string}[]}} */
   let search = null;
   if (searching) {
     // Semantic search needs the query embedded, locally. If the model is not
@@ -1908,6 +1908,9 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
       degraded,
       page,
       pageSize: DIARY_PAGE_SIZE,
+      // The filters the query is narrowed by, each with the tokens it was spelled with,
+      // so the page can offer a chip that removes exactly one of them.
+      filters: parsed.filters,
       // Offered only when nothing matched, and only by the view that knows where the
       // diary lives. A degraded semantic search already ran as words, so it is not
       // offered "search by words" as though that were a different answer.
@@ -1927,6 +1930,9 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
         activity,
         search,
         page,
+        // The same zone the query was parsed in, so the badge cannot claim a different
+        // clock from the one "yesterday" was measured against.
+        timeZone: deviceTimezone(device),
         entriesHasNext: !searching && digest.length > entriesPage * DIARY_PAGE_SIZE,
         family,
         email: session.email,
