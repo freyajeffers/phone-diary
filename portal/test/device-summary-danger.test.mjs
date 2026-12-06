@@ -180,6 +180,9 @@ test("a managed phone offers all three actions, each behind its own typed word",
   assert.match(zone, /Type <strong>UNENROLL<\/strong> to confirm/);
   assert.match(zone, /Type <strong>REMOVE<\/strong> to confirm/);
   assert.match(zone, /Type <strong>RESET<\/strong> to confirm/);
+  // The one thing a parent has to know before erasing: pairing the phone again does not
+  // bring back what it cleared.
+  assert.match(zone, /pairing again does not undo\s+what was cleared on the phone/);
   // Every one of them posts its own token; the guardrails require the restore/remove/
   // unenroll forms to keep carrying CSRF.
   assert.equal((zone.match(/<input type="hidden" name="csrf" value="csrf-token">/g) ?? []).length, 3);

@@ -1494,7 +1494,8 @@ function resetSection(device, csrf, familyId) {
   <summary>Start over on this phone</summary>
   <p class="meta">Clears the diary and the pairing on this phone, and returns it to setup.
   The phone reports and applies this on its next check-in. Nothing on the portal is
-  deleted, so the history already synced stays here.</p>
+  deleted, so the history already synced stays here — and pairing again does not undo
+  what was cleared on the phone.</p>
   <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="kind" value="reset_device">
