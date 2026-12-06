@@ -1,17 +1,19 @@
 package com.jeffers.phonediary.device
 
-import android.Manifest
 import android.app.AppOpsManager
 import android.content.Context
-import android.content.pm.PackageManager
 import android.os.Process
 import android.provider.Settings
-import androidx.core.content.ContextCompat
+import android.util.Log
+import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 
 /**
@@ -26,34 +28,47 @@ import kotlinx.serialization.json.put
  * Best effort by design: a phone that cannot report this must still sync its events.
  */
 object CapabilityReporter {
-    private const val ACCESSIBILITY_SERVICE = "com.jeffers.phonediary/com.jeffers.phonediary.guard.AppGuardService"
+    private const val TAG = "PD_CAPABILITIES"
     private const val ENABLED_NOTIFICATION_LISTENERS = "enabled_notification_listeners"
     private const val USAGE_OP = AppOpsManager.OPSTR_GET_USAGE_STATS
 
+    /**
+     * Capability names a server older than this app may not know.
+     *
+     * `rpc_report_capabilities_v1` refuses the whole report when one name is unknown, by
+     * design: an unrenderable row is silence in a new place. That makes a new name a
+     * deploy-order hazard — a phone that ships before its backend loses *every*
+     * capability it used to report, not only the new one. The base set therefore goes on
+     * its own first, and anything here is sent in a second call: an older server refuses
+     * only the second, and the states the portal already renders keep arriving.
+     */
+    private val OPTIONAL_CAPABILITIES = setOf("location_background")
+
     fun snapshot(context: Context): JsonArray =
         describe(
-            location = hasLocationPermission(context),
-            locationPrecise = hasPreciseLocationPermission(context),
+            location = LocationAccess.read(context),
             usageAccess = hasUsageAccess(context),
             notificationAccess = hasNotificationAccess(context),
-            accessibility = hasAccessibility(context),
+            accessibility = AccessibilityState.isOn(context),
         )
 
     /**
      * Pure, so the wire shape is testable without an Android runtime. The server refuses
-     * an unknown capability name, and a refused name would take the whole report with it
-     * — every other capability would silently stop being reported too.
+     * an unknown capability name or state, and a refused name would take the whole report
+     * with it — every other capability would silently stop being reported too.
      */
     fun describe(
-        location: Boolean,
-        locationPrecise: Boolean,
+        location: LocationAccess,
         usageAccess: Boolean,
         notificationAccess: Boolean,
         accessibility: Boolean,
     ): JsonArray =
         buildJsonArray {
-            add(capability("location", state(location)))
-            add(capability("location_precise", state(locationPrecise)))
+            add(capability("location", location.locationState))
+            add(capability("location_precise", location.preciseState))
+            // Not folded into `location`: a phone can read a fix while the app is open and
+            // nothing at all once it is closed, and the two have different fixes.
+            add(capability("location_background", location.backgroundState))
             add(capability("usage_access", state(usageAccess)))
             add(capability("notification_access", state(notificationAccess)))
             add(capability("accessibility", state(accessibility)))
@@ -69,11 +84,29 @@ object CapabilityReporter {
         api: PhoneDiaryApi,
         context: Context,
     ) {
+        val report = snapshot(context)
+        val (optional, base) =
+            report.partition { item ->
+                item.jsonObject["capability"]?.jsonPrimitive?.contentOrNull in OPTIONAL_CAPABILITIES
+            }
+        send(api, JsonArray(base))
+        if (optional.isNotEmpty()) send(api, JsonArray(optional))
+    }
+
+    private fun send(
+        api: PhoneDiaryApi,
+        capabilities: JsonArray,
+    ) {
         runCatching {
             api.rpc(
                 "rpc_report_capabilities_v1",
-                buildJsonObject { put("p_capabilities", snapshot(context)) },
+                buildJsonObject { put("p_capabilities", capabilities) },
             )
+        }.onFailure { error ->
+            // Named rather than silent: a server that does not know one of these yet is a
+            // deploy-order problem an operator can see in the log, while the base report
+            // above has already landed.
+            Log.i(TAG, "capability report refused: ${error.message}")
         }
     }
 
@@ -84,19 +117,6 @@ object CapabilityReporter {
         put("capability", name)
         put("state", state)
     }
-
-    private fun hasLocationPermission(context: Context): Boolean =
-        (
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.ACCESS_COARSE_LOCATION,
-            ) == PackageManager.PERMISSION_GRANTED ||
-                hasPreciseLocationPermission(context)
-        )
-
-    private fun hasPreciseLocationPermission(context: Context): Boolean =
-        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
-            PackageManager.PERMISSION_GRANTED
 
     private fun hasUsageAccess(context: Context): Boolean {
         val ops = context.getSystemService(Context.APP_OPS_SERVICE) as? AppOpsManager ?: return false
@@ -131,14 +151,4 @@ object CapabilityReporter {
             ?.mapNotNull { component -> component.substringBefore('/').takeIf { it.isNotEmpty() } }
             ?.any { it == packageName }
             ?: false
-
-    private fun hasAccessibility(context: Context): Boolean =
-        runCatching {
-            val enabled =
-                Settings.Secure.getString(
-                    context.contentResolver,
-                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
-                ) ?: return false
-            enabled.split(':').any { it.equals(ACCESSIBILITY_SERVICE, ignoreCase = true) }
-        }.getOrDefault(false)
 }

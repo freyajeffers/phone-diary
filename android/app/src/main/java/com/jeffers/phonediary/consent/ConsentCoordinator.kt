@@ -7,10 +7,8 @@ import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.device.CapabilityReporter
 import com.jeffers.phonediary.notifications.ConsentStore
-import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
-import kotlinx.serialization.json.put
 
 /** Local copy of the child-facing app-consent decision. */
 class ConsentPreferences(
@@ -110,10 +108,12 @@ object ConsentCoordinator {
         if (required.isEmpty()) return ConsentSyncResult(emptyList(), emptyList(), emptyList())
 
         val snapshot = CapabilityReporter.snapshot(context)
-        api.rpc(
-            "rpc_report_capabilities_v1",
-            buildJsonObject { put("p_capabilities", snapshot) },
-        )
+        // Through the reporter rather than this file's own RPC call: it sends the base
+        // capabilities before any name a server may not know yet, so an older backend
+        // still sees a fresh `location` row. The consent gate below reads that row, and a
+        // report refused as a whole would have blocked enabling consent for a reason no
+        // parent could see.
+        CapabilityReporter.report(api, context)
         val current = api.currentConsents()
         val states =
             snapshot

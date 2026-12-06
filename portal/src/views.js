@@ -1409,15 +1409,69 @@ const permissionGapExplanations = Object.freeze({
   location_precise: "the location permission is switched off for this app",
 });
 
-/** @param {string[]} categories */
-function collectionPermissionExplanation(categories) {
+/** @param {string[]} categories @param {any[]} capabilities */
+function collectionPermissionExplanation(categories, capabilities = []) {
+  const states = capabilityStates(capabilities);
   const explanations = [...new Set(categories)]
-    .map((category) => permissionGapExplanations[category] ?? "the required Android permission is not enabled");
+    .map((category) => permissionGapExplanation(category, states));
   return [...new Set(explanations)].join("; ");
 }
 
-/** @param {any} gaps @param {boolean} unavailable */
-function collectionSection(gaps, unavailable = false) {
+/** @param {any[]} capabilities @returns {Map<string, string>} */
+function capabilityStates(capabilities) {
+  return new Map((capabilities ?? []).map((c) => [c.capability, c.state]));
+}
+
+/**
+ * Why Android is refusing one policy category.
+ *
+ * The state matters as much as the category. "The permission is switched off" is the
+ * right sentence for `denied` and the wrong one for `unavailable`: a phone reports
+ * `unavailable` when its own Location switch is off, and the fix is in the phone's quick
+ * settings, not the app's permission page. One sentence for both sent a parent to the
+ * screen that already said "allowed".
+ *
+ * @param {string} category
+ * @param {Map<string, string>} states
+ */
+function permissionGapExplanation(category, states) {
+  const capability = requiredCapability[category];
+  const switchOff =
+    (capability === "location" || capability === "location_precise") &&
+    states.get(capability) === "unavailable";
+  if (switchOff) {
+    return "Android's location switch is turned off for the whole phone, so the app cannot read a position even though it has permission";
+  }
+  return permissionGapExplanations[category] ?? "the required Android permission is not enabled";
+}
+
+/**
+ * What to do about a permission gap, which depends on which refusal it is.
+ *
+ * A switch in the phone's own settings is not something a child can "allow in Android":
+ * the app already holds the permission, so sending them through the permission prompt
+ * fixes nothing. Both used to get the same paragraph.
+ *
+ * @param {string[]} categories
+ * @param {any[]} capabilities
+ */
+function collectionPermissionRemedy(categories, capabilities) {
+  const states = capabilityStates(capabilities);
+  const switchOff = categories.some((category) => {
+    const capability = requiredCapability[category];
+    return (
+      (capability === "location" || capability === "location_precise") &&
+      states.get(capability) === "unavailable"
+    );
+  });
+  if (switchOff) {
+    return "Turn Location on for the phone itself, then reload here after the phone's next check-in. The app already holds the permission; the phone's Location switch is what is off.";
+  }
+  return "Ask the child to open Phone Diary → Collection access, choose Allow in Android, complete the Android Settings screen, and return to the app. Nothing is recorded until the permission is on; reload here after the phone's next check-in.";
+}
+
+/** @param {any} gaps @param {boolean} unavailable @param {any[]} capabilities */
+function collectionSection(gaps, unavailable = false, capabilities = []) {
   if (unavailable) {
     return `<div class="notice bad" role="alert">
   <p><strong>Could not load collection status.</strong></p>
@@ -1443,6 +1497,14 @@ function collectionSection(gaps, unavailable = false) {
   const waiting = (Array.isArray(gaps.awaiting) ? gaps.awaiting : []).filter(
     (c) => !missing.includes(c),
   );
+  // The one limitation that is neither a consent gap nor a permission gap: a foreground
+  // grant collects nothing while the app is closed. Saying "everything is being collected"
+  // over that would be the contradiction this section exists to avoid, in a new place.
+  const states = capabilityStates(capabilities);
+  const backgroundLimited =
+    (required.includes("location") || required.includes("location_precise")) &&
+    states.get("location") === "granted" &&
+    states.get("location_background") === "denied";
 
   return `
 <h2>Collection the policy requires</h2>
@@ -1457,10 +1519,8 @@ ${consentGaps.length > 0
 ${permissionGaps.length > 0
     ? `<div class="notice warn"><p><strong>This phone cannot collect everything your policy asks for.</strong></p>
        <p>An Android permission is not ready for:
-       <strong>${collectionLabelList(permissionGaps)}</strong>. ${escapeHtml(collectionPermissionExplanation(permissionGaps))}.
-       Ask the child to open <strong>Phone Diary → Collection access</strong>, choose <strong>Allow in Android</strong>,
-       complete the Android Settings screen, and return to the app. Nothing is recorded until
-       the permission is on; reload here after the phone's next check-in.</p></div>`
+       <strong>${collectionLabelList(permissionGaps)}</strong>. ${escapeHtml(collectionPermissionExplanation(permissionGaps, capabilities))}.</p>
+       <p>${escapeHtml(collectionPermissionRemedy(permissionGaps, capabilities))}</p></div>`
     : ""}
 ${waiting.length > 0
     ? `<div class="notice warn">The phone agreed to <strong>${collectionLabelList(waiting)}</strong>,
@@ -1468,7 +1528,9 @@ ${waiting.length > 0
        not a quiet day — the diary below stays empty until the phone reports.</div>`
     : ""}
 ${missing.length === 0 && waiting.length === 0
-    ? `<p class="meta">Everything required is being collected.</p>`
+    ? (backgroundLimited
+      ? `<p class="meta">Everything the policy requires is being collected while the app is open.</p>`
+      : `<p class="meta">Everything required is being collected.</p>`)
     : ""}`;
 }
 
@@ -1542,6 +1604,38 @@ const requiredCapability = {
 };
 
 /**
+ * The one location limitation that is not a missing permission and has no policy category
+ * of its own: the grant covers "while using the app" only, so every sync that runs with
+ * the app closed records nothing. The phone reports it as `location_background`, which
+ * exists so this can be said without marking a working permission as not granted — that
+ * would have stopped the family enabling location collection at all.
+ */
+const LOCATION_BACKGROUND_SENTENCE =
+  "location while the app is closed — Android only lets this app use location while it is open. " +
+  "To collect while the phone is closed, allow “All the time” in Settings → Apps → Phone Diary → " +
+  "Permissions → Location";
+
+/**
+ * Why one policy category cannot be collected, in the parent's terms.
+ *
+ * The state decides the sentence, not only the capability: `unavailable` is the phone's own
+ * Location switch, `denied` is the permission. Printing the permission sentence for both
+ * sent a parent to the app's permission page, which already said "allowed".
+ *
+ * @param {string} category
+ * @param {Map<string, string>} denied
+ */
+function capabilityMissingSentence(category, denied) {
+  const capability = requiredCapability[category] ?? category;
+  if (denied.get(capability) === "unavailable") {
+    return capability === "location_precise"
+      ? "precise location — Android's location switch is turned off for the whole phone"
+      : "location — Android's location switch is turned off for the whole phone";
+  }
+  return capabilitySentence[category] ?? capabilitySentence[capability];
+}
+
+/**
  * @param {string[]} required
  * @param {any[]} capabilities
  * @param {any} collectionGaps
@@ -1561,12 +1655,21 @@ function capabilityWarnings(required = [], capabilities = [], collectionGaps = n
   const missing = [...new Set(required)]
     .filter((category) => !gapCategories.has(category))
     .filter((category) => requiredCapability[category] && denied.has(requiredCapability[category]))
-    .map((category) => capabilitySentence[category] ?? capabilitySentence[requiredCapability[category]]);
+    .map((category) => capabilityMissingSentence(category, denied));
 
-  if (missing.length === 0) return "";
+  // Only when location is actually asked for and the permission itself is fine: a family
+  // that collects no location is not warned about a location setting, and a phone whose
+  // location is refused outright already gets the sentence above instead of two.
+  const locationAsked = required.includes("location") || required.includes("location_precise");
+  const lines =
+    locationAsked && denied.has("location_background") && !denied.has("location")
+      ? [...missing, LOCATION_BACKGROUND_SENTENCE]
+      : missing;
+
+  if (lines.length === 0) return "";
   return `<div class="notice warn" role="status">
   <p><strong>This phone cannot collect everything your policy asks for.</strong></p>
-  <ul>${missing.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>
+  <ul>${lines.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>
   <p class="meta">Turn it on in the phone's settings, then reload this page — the phone
   reports this on its next check-in.</p>
 </div>`;
@@ -1846,7 +1949,7 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 ${ackNotice(ack)}
 ${enforcementWarning}
 ${capabilityWarnings(required, capabilities, collectionGaps, collectionGapsUnavailable)}
-${collectionSection(collectionGaps, collectionGapsUnavailable)}
+${collectionSection(collectionGaps, collectionGapsUnavailable, capabilities)}
 
 <h2>${usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today"}</h2>
 ${usage?.basis === "since_pairing"

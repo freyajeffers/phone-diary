@@ -1,16 +1,14 @@
 package com.jeffers.phonediary.location
 
-import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
 import android.util.Log
-import androidx.core.content.ContextCompat
+import com.jeffers.phonediary.device.LocationAccess
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -105,11 +103,23 @@ object LocationPrecision {
 class LocationCollector(
     private val context: Context,
 ) {
-    fun hasPermission(): Boolean {
-        val fine = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
-        val coarse = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
-        return fine == PackageManager.PERMISSION_GRANTED || coarse == PackageManager.PERMISSION_GRANTED
-    }
+    /**
+     * The three answers a sample depends on, in one place.
+     *
+     * `permitted` is only the first of them: a phone with the permission granted and the
+     * Location switch off refuses every read, and one granted "while using the app" reads
+     * nothing from a sync that runs with the app closed. Both used to look identical from
+     * inside this class — a null sample and a log line about providers.
+     */
+    fun access(): LocationAccess = LocationAccess.read(context)
+
+    fun hasPermission(): Boolean = access().permitted
+
+    /** Whether the whole phone's Location switch is on. */
+    fun isLocationEnabled(): Boolean = access().masterSwitchOn
+
+    /** Whether the OS lets this app read a position while it is not in the foreground. */
+    fun hasBackgroundLocation(): Boolean = access().backgroundGranted
 
     /**
      * The freshest last-known fix across the available providers, or null when
@@ -125,12 +135,30 @@ class LocationCollector(
         precise: Boolean,
         providers: List<String> = listOf("gps", "network"),
     ): LocationSample? {
-        if (!hasPermission()) {
+        val access = access()
+        if (!access.permitted) {
             Log.i(TAG, "location required but not permitted; skipping")
             return null
         }
 
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+
+        // The switch is a separate refusal from the permission, and the platform answers it
+        // by returning nothing from every provider. Asking anyway costs a twelve-second
+        // timeout per provider on every sync and produces the same null, so it is named
+        // here instead: the reporter turns this same state into "the switch is off" for
+        // the parent, and the phone's settings are where it gets fixed.
+        if (!access.masterSwitchOn) {
+            Log.i(TAG, "location switch is off for the phone; no sample this cycle")
+            return null
+        }
+
+        // Not a reason to skip: a sync with the app open still reads a position, and it is
+        // the only collection this install can do until the grant is changed. Logged
+        // because it explains the gaps between foreground syncs.
+        if (!access.backgroundGranted) {
+            Log.i(TAG, "background location not granted; samples only occur while the app is open")
+        }
 
         // Only the requested providers, and only those this phone actually has: a
         // policy that says "fused" on a de-Googled device must still record, not

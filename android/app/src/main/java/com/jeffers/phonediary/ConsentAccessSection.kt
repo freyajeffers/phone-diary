@@ -356,6 +356,11 @@ private fun statusText(row: ConsentRow): String =
     when {
         row.serverEnabled && row.capabilityState == "granted" ->
             "Enabled on this phone and recorded by the server."
+        // The phone's own switch, not the app's permission: "waiting for Android access"
+        // sent a child back to the permission prompt that already said allowed.
+        row.capabilityState == "unavailable" ->
+            "Android's ${capabilitySettingName(row)} switch is off for the whole phone. " +
+                "Turn it on in Settings, then come back to this screen."
         row.optedIn && row.capabilityState != "granted" ->
             "Waiting for Android ${capabilitySettingName(row)} access."
         row.capabilityState == "granted" ->

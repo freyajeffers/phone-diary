@@ -23,6 +23,13 @@
          boundary for reading app usage. Declaring it does not grant it. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <!-- Samples are taken from the sync worker, which runs with the app closed, so
+         Android refuses every read without this grant — the phone looked broken while
+         the permission page said location was allowed. Declaring it does not grant it
+         and nothing here grants it silently: only Settings can give it ("Allow all the
+         time"), and until it does, the phone reports location_background denied so the
+         portal can name that one setting instead of showing a silent gap. -->
+    <uses-permission android:name="android.permission.ACCESS_BACKGROUND_LOCATION" />
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
