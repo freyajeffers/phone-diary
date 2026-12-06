@@ -6,6 +6,7 @@
 // record), this supplies the request.
 
 import { encryptWebPush } from "./webpush.js";
+import { encodeParentPush } from "./push-copy.js";
 
 /**
  * Reject endpoints that could reach a private network or a cloud metadata
@@ -83,6 +84,8 @@ export const WAKE_PAYLOAD = new TextEncoder().encode(JSON.stringify({ v: 1, t: "
  * @param {Uint8Array} [opts.payload]
  * @param {typeof fetch} [opts.fetchImpl]
  * @param {number} [opts.timeoutMs]
+ * @param {string} [opts.ttl]      seconds the distributor may hold the message
+ * @param {string} [opts.urgency]  WebPush Urgency header
  * @returns {Promise<{ok: boolean, status: number, detail: string}>}
  */
 export async function deliverWake({
@@ -93,6 +96,8 @@ export async function deliverWake({
   payload = WAKE_PAYLOAD,
   fetchImpl = fetch,
   timeoutMs = 8000,
+  ttl = "900",
+  urgency = "high",
 }) {
   try {
     // Validate before encryption or any network call. The endpoint is a
@@ -106,8 +111,8 @@ export async function deliverWake({
 
     /** @type {Record<string,string>} */
     const headers = {
-      TTL: "900",
-      Urgency: "high",
+      TTL: ttl,
+      Urgency: urgency,
       "Content-Type": "application/json",
     };
 
@@ -145,4 +150,52 @@ export async function deliverWake({
   } catch (err) {
     return { ok: false, status: 0, detail: String(err).slice(0, 160) };
   }
+}
+
+/**
+ * Deliver one parent-facing alert through the same vetted POST path.
+ *
+ * This is the only place parent copy becomes a request. It keeps the two push
+ * kinds physically apart: a device wake is WAKE_PAYLOAD, chosen by deliverWake's
+ * default, while everything here is built by push-copy.js and can never fall
+ * back to the wake marker. The copy is formatted before the call, so a payload
+ * that cannot fit the budget is refused without contacting anything.
+ *
+ * Parent alerts are lower urgency than a wake: a wake is waiting on a command,
+ * an alert is news. They are held longer too — a parent who checks her phone an
+ * hour later should still see the sentence rather than a stale-only notice.
+ *
+ * @param {object} opts
+ * @param {string} opts.endpoint
+ * @param {import("./push-copy.js").ParentAlert} opts.alert
+ * @param {string|null} [opts.authSecret]
+ * @param {string|null} [opts.p256dh]
+ * @param {string|null} [opts.auth]
+ * @param {typeof fetch} [opts.fetchImpl]
+ * @param {number} [opts.timeoutMs]
+ * @returns {Promise<{ok: boolean, status: number, detail: string,
+ *   copy: import("./push-copy.js").ParentPush, bytes: number, truncated: boolean}>}
+ */
+export async function deliverParentAlert({
+  endpoint,
+  alert,
+  authSecret = null,
+  p256dh = null,
+  auth = null,
+  fetchImpl = fetch,
+  timeoutMs = 8000,
+}) {
+  const encoded = encodeParentPush(alert);
+  const delivery = await deliverWake({
+    endpoint,
+    authSecret,
+    p256dh,
+    auth,
+    payload: encoded.payload,
+    fetchImpl,
+    timeoutMs,
+    ttl: "3600",
+    urgency: "normal",
+  });
+  return { ...delivery, copy: encoded.copy, bytes: encoded.bytes, truncated: encoded.truncated };
 }
