@@ -45,6 +45,7 @@ import {
   latestGuardEvent,
   latestLocation,
   notificationDigest,
+  pendingAsksCount,
   pendingTimeRequests,
   getFamily,
   getPolicy,
@@ -185,6 +186,24 @@ function html(c, body, status = 200) {
       ? painted.replace(SIGN_OUT_SLOT, () => signOutForm(ensureCsrf(c)))
       : painted;
   return c.html(signed, status);
+}
+
+/**
+ * The frame for a page inside a family: `layout()`, plus the number of asks waiting.
+ *
+ * The count is read from the request rather than passed by each of the twenty-odd
+ * family routes. It belongs to the frame — the same badge appears on every one of them —
+ * and the `/f/*` guard has already asked the database once for the whole family, so a
+ * route that passed its own would be a route that could disagree with the page beside it.
+ * A route that used `layout()` directly would be a page where a waiting child is
+ * invisible, which is the defect this badge exists to fix; the header test enforces that
+ * no family route does.
+ *
+ * @param {any} c
+ * @param {any} opts
+ */
+function familyLayout(c, opts) {
+  return layout({ ...opts, pendingAsksCount: c.get("pendingAsksCount") ?? 0 });
 }
 
 // Read once: the browser needs a client to run WebAuthn, and serving it from our
@@ -962,6 +981,7 @@ app.get("/account/sessions", async (c) => {
     layout({
       title: "Where you are signed in",
       email: session.email,
+      current: "sessions",
       body: sessionsPage({
         csrf: ensureCsrf(c),
         sessions: sessionRows,
@@ -1046,6 +1066,7 @@ app.get("/account", async (c) => {
     layout({
       title: "Your account",
       email: session.email,
+      current: "account",
       body: accountPage({
         email: session.email ?? "",
         providers,
@@ -1078,6 +1099,7 @@ app.get("/account/passkeys", async (c) => {
     layout({
       title: "Your account",
       email: session.email,
+      current: "passkeys",
       body: passkeysPage({ csrf: ensureCsrf(c), email: session.email, passkeys, unavailable }),
     }),
   );
@@ -1230,6 +1252,18 @@ app.use("/f/*", async (c, next) => {
   c.set("session", session);
   c.set("client", client);
   c.set("family", family);
+
+  // One count for the whole family, for the badge every family page shows in its header.
+  // Asked here rather than by each route because the badge is part of the frame, and a
+  // page that forgot would be a page where a child who is waiting is invisible — the
+  // defect this number exists to remove. A failure renders the page without the badge:
+  // a count is decoration, and decoration must not turn a working page into an error.
+  try {
+    c.set("pendingAsksCount", await pendingAsksCount(client, family.id));
+  } catch {
+    c.set("pendingAsksCount", 0);
+  }
+
   await next();
 });
 
@@ -1295,7 +1329,7 @@ app.get("/f/:familyId", async (c) => {
 
   return html(
     c,
-    layout({
+    familyLayout(c, {
       title: family.name,
       email: session.email,
       familyId: family.id,
@@ -1507,7 +1541,7 @@ app.post("/f/:familyId/pairing-code", async (c) => {
     const devices = await listDevices(client, family.id);
     return html(
       c,
-      layout({
+      familyLayout(c, {
         title: family.name,
         email: session.email,
         familyId: family.id,
@@ -1542,11 +1576,11 @@ app.get("/f/:familyId/devices/:deviceId/managed", async (c) => {
   // reading the device by id alone renders the other household's phone under this one's
   // name and navigation. The device has to be this family's, or it is not here.
   const device = await deviceInFamily(c.get("client"), family, c.req.param("deviceId"));
-  if (!device) return html(c, layout({ title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }), 404);
+  if (!device) return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }), 404);
 
   return html(
     c,
-    layout({
+    familyLayout(c, {
       title: "Fully managed",
       email: session.email,
       familyId: family.id,
@@ -1624,7 +1658,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
 
   const device = await getDevice(client, c.req.param("deviceId"));
   if (!device || device.family_id !== family.id) {
-    return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
+    return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
   // Issued by the POST into a two-minute cookie scoped to this device's page: read once,
@@ -1674,7 +1708,7 @@ app.get("/f/:familyId/devices/:deviceId", async (c) => {
 
   return html(
     c,
-    layout({
+    familyLayout(c, {
       title: device.nickname,
       email: session.email,
       familyId: family.id,
@@ -1748,7 +1782,7 @@ app.get("/f/:familyId/devices/:deviceId/owner", async (c) => {
 
   return html(
     c,
-    layout({
+    familyLayout(c, {
       title: `Managed phone · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
@@ -1790,7 +1824,7 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
   if (!device) {
     return html(
       c,
-      layout({ title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
+      familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
       404,
     );
   }
@@ -1868,7 +1902,7 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
 
   return html(
     c,
-    layout({
+    familyLayout(c, {
       title: `Diary · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
@@ -1948,7 +1982,7 @@ app.get("/f/:familyId/devices/:deviceId/stats", async (c) => {
   if (!device) {
     return html(
       c,
-      layout({
+      familyLayout(c, {
         title: "Not found",
         email: session.email,
         body: errorPage({ message: "That device is not part of this family." }),
@@ -1976,7 +2010,7 @@ app.get("/f/:familyId/devices/:deviceId/stats", async (c) => {
 
   return html(
     c,
-    layout({
+    familyLayout(c, {
       title: `Stats · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
@@ -2154,7 +2188,7 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
   if (!device) {
     return html(
       c,
-      layout({
+      familyLayout(c, {
         title: "Not found",
         email: session.email,
         body: errorPage({ message: "That device is not part of this family." }),
@@ -2222,7 +2256,7 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
     console.error("portal: unenrollment signing failed:", err.message);
     return html(
       c,
-      layout({
+      familyLayout(c, {
         title: "Command failed",
         email: session.email,
         familyId: family.id,
@@ -2243,7 +2277,7 @@ app.post("/f/:familyId/devices/:deviceId/commands", async (c) => {
     console.error("portal: command RPC failed:", error.message);
     return html(
       c,
-      layout({
+      familyLayout(c, {
         title: "Command failed",
         email: session.email,
         familyId: family.id,
@@ -2301,7 +2335,7 @@ app.post("/f/:familyId/time-requests/:requestId", async (c) => {
     console.error("portal: time-request RPC failed:", error.message);
     return html(
       c,
-      layout({
+      familyLayout(c, {
         title: "Could not answer",
         email: session.email,
         familyId: family.id,
@@ -2333,7 +2367,7 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
   const device = await getDevice(client, c.req.param("deviceId"));
 
   if (!device || device.family_id !== family.id) {
-    return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
+    return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
   const [policy, revision, installedApps, ack, usedPackages] = await Promise.all([
@@ -2356,7 +2390,7 @@ app.get("/f/:familyId/devices/:deviceId/policy", async (c) => {
 
   return html(
     c,
-    layout({
+    familyLayout(c, {
       title: `Policy · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
@@ -2380,7 +2414,7 @@ app.get("/f/:familyId/devices/:deviceId/policy/advanced", async (c) => {
   const device = await getDevice(client, c.req.param("deviceId"));
 
   if (!device || device.family_id !== family.id) {
-    return html(c, layout({ title: "Not found", email: session.email, body: errorPage({}) }), 404);
+    return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({}) }), 404);
   }
 
   const [policy, revision, ack] = await Promise.all([
@@ -2391,7 +2425,7 @@ app.get("/f/:familyId/devices/:deviceId/policy/advanced", async (c) => {
 
   return html(
     c,
-    layout({
+    familyLayout(c, {
       title: `Advanced · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
@@ -2417,7 +2451,7 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
   if (!(await deviceInFamily(client, family, deviceId))) {
     return html(
       c,
-      layout({
+      familyLayout(c, {
         title: "Not found",
         email: session.email,
         body: errorPage({ message: "That device is not part of this family." }),
@@ -2460,7 +2494,7 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       : policyPage({ ...shared, installedApps, usageOnlyApps: usedPackages });
     return html(
       c,
-      layout({ title: "Policy", email: session.email, familyId: family.id, body }),
+      familyLayout(c, { title: "Policy", email: session.email, familyId: family.id, body }),
       400,
     );
   };
@@ -2705,7 +2739,7 @@ app.get("/f/:familyId/requests", async (c) => {
 
   return html(
     c,
-    layout({
+    familyLayout(c, {
       title: "Requests",
       email: session.email,
       familyId: family.id,
@@ -2743,7 +2777,7 @@ app.get("/f/:familyId/reports", async (c) => {
 
   return html(
     c,
-    layout({
+    familyLayout(c, {
       title: "Reports",
       email: session.email,
       familyId: family.id,
@@ -2762,7 +2796,7 @@ app.notFound((c) => {
   const session = readSessionCookie(c.req.raw);
   return html(
     c,
-    layout({
+    familyLayout(c, {
       title: "Page not found",
       email: session?.email ?? "",
       body: notFoundPage({ signedIn: Boolean(session) }),
@@ -2790,7 +2824,7 @@ app.onError((err, c) => {
   const session = readSessionCookie(c.req.raw);
   return html(
     c,
-    layout({
+    familyLayout(c, {
       title: "Error",
       email: session?.email ?? "",
       body: serverErrorPage({

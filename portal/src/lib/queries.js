@@ -164,6 +164,30 @@ export async function pendingTimeRequests(client, deviceId) {
 }
 
 /**
+ * How many asks are waiting in this family, for the header badge.
+ *
+ * Counted across the whole family rather than per phone: the badge sits in the frame
+ * every family page shares, and it has to answer "is a child waiting on me?" in one
+ * number, not in one number per phone the parent would then add up. The rows carry
+ * `family_id`, and the read policy on `time_requests` is `is_family_member(family_id)`,
+ * so this is the same set of rows the per-device query returns — only wider.
+ *
+ * `head: true` asks PostgREST for the count without the rows: the badge needs a number,
+ * not a list of asks it would then throw away.
+ *
+ * @param {any} client @param {string} familyId
+ */
+export async function pendingAsksCount(client, familyId) {
+  const { count, error } = await client
+    .from("time_requests")
+    .select("id", { count: "exact", head: true })
+    .eq("family_id", familyId)
+    .eq("state", "pending");
+  if (error) throw new Error(error.message);
+  return count ?? 0;
+}
+
+/**
  * The phone's most recent statement about whether limits can be enforced at all.
  *
  * Reads the transition the watchdog writes, not the device's current setting: the point is
