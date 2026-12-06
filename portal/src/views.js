@@ -102,6 +102,10 @@ p.lede { color: var(--muted); margin: -.4rem 0 1.2rem; }
    the overview and on Requests, so a fix to one is a fix to both. */
 .asks form { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0; }
 .meta { color: var(--muted); font-size: .87rem; }
+/* Text that belongs to a screen reader and not to the page: the compact form and the
+   spoken form of the same duration cannot both be read aloud without saying it twice. */
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .pill { display: inline-block; font-size: .78rem; padding: .1rem .45rem; border-radius: 999px;
   border: 1px solid var(--line); color: var(--muted); }
 .pill.active { color: var(--accent); border-color: currentColor; }
@@ -3606,6 +3610,22 @@ const activityLabels = {
   GUARD_ENABLED: "time limits switched back on",
 };
 
+/**
+ * A duration as the figure a parent scans, with its spoken twin beside it.
+ *
+ * Floored, never rounded (see `accessibleDuration`): this number is a claim about a
+ * child's session, and overstating it is worse than understating it. Nothing is
+ * drawn when there is no duration to state, which is different from drawing "0m".
+ *
+ * @param {number|string|null|undefined} seconds
+ */
+function durationSpan(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value <= 0) return "";
+  const shown = accessibleDuration(value);
+  return ` · <span class="meta"><span aria-hidden="true">${escapeHtml(shown.text)}</span><span class="sr-only">${escapeHtml(shown.label)}</span></span>`;
+}
+
 function activityTimeline(activity) {
   if (!activity || activity.length === 0) {
     return `<p class="meta">No app activity recorded yet. Installs, removals and opens appear here once the phone has synced.</p>`;
@@ -3615,9 +3635,10 @@ function activityTimeline(activity) {
     .map((e) => {
       const what = activityLabels[e.event_type] ?? e.event_type;
       const app = e.label || e.package || e.title || (e.event_type?.startsWith("SCREEN") || e.event_type === "UNLOCK" || e.event_type === "LOCK" || e.event_type === "BOOT" ? "Phone" : "—");
-      const length = Number(e.duration_seconds) > 0
-        ? ` · ${Math.round(Number(e.duration_seconds) / 60)} min`
-        : "";
+      // The row used to say "· 2 min" for anything between 90 and 149 seconds: the
+      // number was rounded to the nearest minute, which overstates a session and turns
+      // a full hour into "60 min". W01-01's accessibleDuration floors and counts hours.
+      const length = durationSpan(e.duration_seconds);
       // Screen text is captured only with the child's consent, capped at 2 KB,
       // and never includes a password field. Showing it verbatim is the point:
       // the parent sees exactly what was recorded, not a summary of it.
@@ -3626,7 +3647,7 @@ function activityTimeline(activity) {
           ? `<blockquote>${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
           : "";
       return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
-        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${quote}</li>`;
+        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${length}${quote}</li>`;
     })
     .join("");
 
