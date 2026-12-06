@@ -191,8 +191,9 @@ test("device status offers an explicit signed app-update check", () => {
     usageRows: [],
     commands: [],
   });
-  assert.match(html, /option value="check_update">Check for app update now/);
-  assert.match(html, /signed F-Droid update/i);
+  assert.match(html, /name="kind" value="check_update"/);
+  assert.match(html, />Check for app update</);
+  assert.match(html, /signed F-Droid repository/i);
 });
 
 test("managed offboarding states explain what the parent should do next", () => {
