@@ -1,0 +1,202 @@
+package com.jeffers.phonediary.ui
+
+import androidx.compose.ui.semantics.LiveRegionMode
+import com.jeffers.phonediary.backup.RestoreGate
+import com.jeffers.phonediary.codeOnly
+import com.jeffers.phonediary.functionBody
+import com.jeffers.phonediary.mainSource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The transfer screens' accessibility contract, in the two parts a JVM test can hold:
+ *
+ * 1. the tone-to-live-region mapping and the restore-code hint, which are arithmetic on
+ *    strings and enums and can be tested exactly;
+ * 2. where the semantics and the 48dp floor are attached, which is structure and is
+ *    therefore read out of the composables' own bodies — the same way
+ *    `OnboardingAccessibilityTest` reads the setup screen and `WindowThemeTest` reads the
+ *    launch window out of the resources.
+ *
+ * What this cannot prove is how TalkBack sounds on a handset: this repository has no Compose
+ * test runtime, and the child's phone holds a release-signed build. It proves that a silent
+ * status line, an assertive "Saving…", a credential field without an error description or a
+ * recovery control under 48dp cannot come back without a failing test.
+ */
+class BackupAccessibilityTest {
+    private fun mainActivity(): String = mainSource("java/com/jeffers/phonediary/MainActivity.kt")
+
+    private fun components(): String = mainSource("java/com/jeffers/phonediary/ui/BackupAccessibility.kt")
+
+    @Test
+    fun `work and success wait their turn while a warning and a refusal interrupt`() {
+        assertEquals(LiveRegionMode.Polite, liveRegionFor(BackupNotice.Tone.Working))
+        assertEquals(LiveRegionMode.Polite, liveRegionFor(BackupNotice.Tone.Calm))
+        assertEquals(LiveRegionMode.Assertive, liveRegionFor(BackupNotice.Tone.Warning))
+        assertEquals(LiveRegionMode.Assertive, liveRegionFor(BackupNotice.Tone.Failed))
+    }
+
+    @Test
+    fun `each kind of notice keeps its sentence and gets its own tone`() {
+        assertEquals("Writing the backup…", BackupNotice.working("Writing the backup…").sentence)
+        assertEquals(BackupNotice.Tone.Working, BackupNotice.working("x").tone)
+        assertEquals(BackupNotice.Tone.Calm, BackupNotice.calm("x").tone)
+        assertEquals(BackupNotice.Tone.Warning, BackupNotice.warning("x").tone)
+        assertEquals(BackupNotice.Tone.Failed, BackupNotice.failed("x").tone)
+    }
+
+    @Test
+    fun `an empty field asks for the code rather than reporting a fault`() {
+        val hint = restoreCodeHint("")
+        assertFalse("nothing typed is not an error", hint.isProblem)
+        assertTrue(hint.sentence, hint.sentence.startsWith("10 characters"))
+    }
+
+    @Test
+    fun `a code still being typed says how much is there and nothing else`() {
+        val hint = restoreCodeHint("ABCDE")
+        assertFalse("a short code is a code in progress, not a mistake", hint.isProblem)
+        assertEquals("5 of 10 characters.", hint.sentence)
+    }
+
+    @Test
+    fun `a code longer than a restore code is a problem with an action in it`() {
+        val hint = restoreCodeHint("ABCDEFGHIJK")
+        assertTrue(hint.isProblem)
+        assertTrue(hint.sentence, hint.sentence.contains("longer than a restore code"))
+        assertTrue(hint.sentence, hint.sentence.contains("Check it against the portal"))
+    }
+
+    @Test
+    fun `a full-length code is accepted as a shape and says it is spent on use`() {
+        val hint = restoreCodeHint("ABCDEFGHIJ")
+        assertFalse(hint.isProblem)
+        assertTrue(hint.sentence, hint.sentence.contains("importing spends it"))
+    }
+
+    @Test
+    fun `the hint reads a code the way the gate does`() {
+        // Dashes, spaces and lowercase are what a phone keyboard adds to a code read off a
+        // screen; the gate normalises them away, so the hint has to count the same way.
+        assertEquals(10, RestoreGate.normalize("abcd-efgh-ij").length)
+        assertFalse(restoreCodeHint("abcd-efgh-ij").isProblem)
+        assertTrue(restoreCodeHint("abcd-efgh-ij").sentence.startsWith("10 characters"))
+        assertEquals(
+            "${RestoreGate.normalize("abcd efgh i").length} of 10 characters.",
+            restoreCodeHint("abcd efgh i").sentence,
+        )
+    }
+
+    @Test
+    fun `the length comes from the gate rather than a second copy of it`() {
+        val hint = functionBody(components(), "fun restoreCodeHint(")
+        assertTrue(
+            "a code length typed here would drift from the one the gate refuses on",
+            hint.contains("RestoreGate.RESTORE_CODE_LENGTH"),
+        )
+        assertFalse("the field may not spell the length itself", hint.contains("10 characters"))
+    }
+
+    @Test
+    fun `the transfer screen speaks its progress, its result and its refusals`() {
+        val screen = functionBody(mainActivity(), "fun BackupSection(")
+
+        assertTrue("the status line has to be a live region", screen.contains("BackupNoticeLine(notice = notice)"))
+        assertTrue("progress is said, not just spun", screen.contains("BackupNotice.working("))
+        assertTrue(screen.contains("BackupNotice.calm("))
+        assertTrue(screen.contains("BackupNotice.failed("))
+        assertTrue("the merge warning is a consequence of a choice", screen.contains("BackupNotice.warning("))
+        assertTrue("a restore code is a field with a hint", screen.contains("RestoreCodeField("))
+        assertTrue("the merge choice is one focus stop on the floor", screen.contains("BackupChoiceRow("))
+        assertTrue(screen.contains("PrimaryAction("))
+        assertTrue(screen.contains("TextAction("))
+        assertFalse("a message plus a busy flag can disagree about what is running", screen.contains("busy = true"))
+        assertFalse("a plain status string is never announced", screen.contains("status ="))
+    }
+
+    @Test
+    fun `no control on the transfer screen skips the floor or the live region`() {
+        val screen = functionBody(mainActivity(), "fun BackupSection(")
+        listOf("Button(", "TextButton(", "Checkbox(", "OutlinedTextField(", "CircularProgressIndicator(").forEach { bare ->
+            assertFalse(
+                "a bare $bare on this screen skips the 48dp floor or the announcement that replaces it",
+                Regex("(?<![A-Za-z])${Regex.escape(bare)}").containsMatchIn(screen),
+            )
+        }
+        val transfer = functionBody(mainActivity(), "fun TransferScreen(")
+        assertTrue("the way back is a control too", transfer.contains("TextAction("))
+        assertFalse(
+            "a bare TextButton skips the floor",
+            Regex("(?<![A-Za-z])TextButton\\(").containsMatchIn(transfer),
+        )
+    }
+
+    @Test
+    fun `the child's copy is a live region on the same floor`() {
+        val screen = functionBody(mainActivity(), "fun PairedScreen(")
+
+        assertTrue(screen.contains("BackupNoticeLine(notice = exportNotice)"))
+        assertTrue("reading a whole diary takes long enough to say so", screen.contains("BackupNotice.working("))
+        assertTrue(screen.contains("BackupNotice.calm("))
+        assertTrue(screen.contains("BackupNotice.failed("))
+        assertFalse("a plain string status is silent to a screen reader", screen.contains("exportState"))
+        // The two recovery controls on this screen: pairing again, which is the way out of a
+        // phone whose setup lapsed, as a primary action and behind its own confirmation.
+        assertTrue(
+            screen.contains("PrimaryAction(label = \"Pair this phone again\", onClick = onPairAgain)"),
+        )
+        assertTrue(screen.contains("TextAction(label = \"Pair this phone again\") { confirming = true }"))
+        assertTrue("the child's export is the one action that writes a file", screen.contains("PrimaryAction("))
+    }
+
+    @Test
+    fun `the shared components carry the semantics they promise`() {
+        val source = components()
+
+        val line = functionBody(source, "fun BackupNoticeLine(")
+        assertTrue(
+            "a notice that is not a live region is a sentence nobody hears",
+            line.contains("liveRegion = liveRegionFor(notice.tone)"),
+        )
+        assertTrue("the sentence and its spinner are one announcement", line.contains("mergeDescendants = true"))
+        assertTrue(
+            "the spinner is decoration beside the words, not a second focus stop",
+            line.contains("clearAndSetSemantics"),
+        )
+
+        val field = functionBody(source, "fun RestoreCodeField(")
+        assertTrue(
+            "the reason a code is wrong has to be reachable from the field",
+            field.contains("error(hint.sentence)"),
+        )
+        assertTrue(field.contains("supportingText = { Text(hint.sentence) }"))
+        assertTrue("a restore code is a credential read aloud", field.contains("PasswordVisualTransformation()"))
+        assertTrue("the keyboard may not rewrite a code nobody can proof-read", field.contains("autoCorrectEnabled = false"))
+        assertTrue(field.contains("isError = hint.isProblem"))
+
+        val choice = functionBody(source, "fun BackupChoiceRow(")
+        assertTrue("the row, not the tick, is the control", choice.contains("toggleable("))
+        assertTrue(choice.contains("role = Role.Checkbox"))
+        assertTrue("the tick is decoration once the row is toggled", choice.contains("onCheckedChange = null"))
+        assertTrue("the row carries the 48dp floor", choice.contains("minimumTouchTarget()"))
+        assertFalse(
+            "a second floor declaration would be a second number to keep in step",
+            source.contains("val MinimumTouchTarget"),
+        )
+    }
+
+    @Test
+    fun `the app still declares its functions under the detekt cap`() {
+        // W02-08's hard invariant. The detekt rule is what fails the gate; this pins the
+        // reason the components went into their own file rather than into the screen.
+        val source = codeOnly(mainActivity())
+        val functions =
+            Regex("(?m)^\\s*(override\\s+)?(private\\s+|internal\\s+|public\\s+)?fun\\s+")
+                .findAll(source)
+                .count()
+        assertTrue("MainActivity declares $functions functions; detekt's cap is 11", functions <= 11)
+        assertTrue("the transfer section is still here until W02-26 moves it", source.contains("fun BackupSection("))
+    }
+}
