@@ -15,9 +15,13 @@ import {
 import { prettifyPackage } from "./lib/usage.js";
 import { passkeyConfig } from "./auth.js";
 import { PAUSE_PRESETS } from "./lib/portal-controls.js";
+import { CAPTURE_INTERVAL_FIELDS, LOCATION_INTERVAL_FIELD } from "./lib/policy-errors.js";
 import {
+  dailyWindowCrossesMidnight,
+  dailyWindowMinutes,
   managedDevicePolicyDefaults,
   POLICY_COLLECTION_FORM_TOKENS,
+  policyEditorDefaults,
 } from "./lib/policy-editor.js";
 
 /**
@@ -151,6 +155,9 @@ button.secondary { background: transparent; color: var(--fg); border: 1px solid 
    twenty interval and device-owner fields puts the summary an eye-line away from the one
    number that is wrong. */
 .field-error { display: block; margin-top: .25rem; color: var(--bad); font-size: .87rem; }
+/* The sentence a field points at with aria-describedby: on screen under the input, and
+   read as part of the field rather than as the next thing on the page. */
+.field-hint { display: block; margin-top: .2rem; }
 /* Arriving from an app name on the family card: the row that answers it should be
    visible without hunting, and without a colour that reads as a warning. */
 tr:target { background: var(--highlight, #eef6ff); outline: 2px solid var(--accent);
@@ -2815,37 +2822,66 @@ function fieldErrorHtml(problem, field) {
     : "";
 }
 
-/** @param {{field: string, message: string} | null} problem @param {string} field */
-function fieldInvalid(problem, field) {
-  return problem ? ` aria-invalid="true" aria-describedby="${field}-error"` : "";
+/**
+ * `aria-invalid` and every id that describes a field, in one attribute.
+ *
+ * A field can be described by the sentence that refused it *and* by the hint that says
+ * what it wants, and `aria-describedby` is a single attribute: writing it twice keeps
+ * only the last one, so the refused number would lose its hint, or the hint would swallow
+ * the refusal. One helper writes both, in the order a reader should hear them.
+ *
+ * @param {{field: string, message: string} | null} problem
+ * @param {string} field
+ * @param {ReadonlyArray<string>} [hints] ids of the hint sentences beside the field
+ */
+function fieldAria(problem, field, hints = []) {
+  const ids = [...(problem ? [`${field}-error`] : []), ...hints].filter(Boolean);
+  return `${problem ? ` aria-invalid="true"` : ""}${ids.length ? ` aria-describedby="${ids.join(" ")}"` : ""}`;
 }
 
 /**
+ * The sentence a field points at with `aria-describedby`.
+ *
+ * @param {string} id
+ * @param {string} text
+ */
+function hintHtml(id, text) {
+  return `<span class="meta field-hint" id="${id}">${escapeHtml(text)}</span>`;
+}
+
+/** How the advanced page words each interval: the unit is part of the question. */
+/** @type {Readonly<Record<string, string>>} */
+const CAPTURE_FIELD_LABELS = Object.freeze({
+  capture_screen_text: "Screen text every (seconds)",
+  capture_app_open: "App opens every (seconds)",
+  capture_usage_reseed: "Re-read usage every (seconds)",
+  capture_sync: "Sync every (minutes)",
+});
+
+/**
  * The intervals the advanced page edits.
+ *
+ * The bounds and the unit come from `policy-errors.js`, which is the same table the route
+ * range-checks against, so the hint a screen reader reads, the `min`/`max` the browser
+ * enforces and the sentence a refusal shows are one opinion rather than three.
  *
  * @param {any} body
  * @param {{draft?: any, problems?: ReadonlyArray<any>}} [opts]
  */
 function captureFieldsHtml(body, { draft = null, problems = [] } = {}) {
-  const capture = body?.rules?.capture ?? {};
-  return [
-    ["capture_screen_text", "screen_text_seconds", "Screen text every (seconds)", capture.screen_text_seconds ?? 10, 5, 600],
-    ["capture_app_open", "app_open_seconds", "App opens every (seconds)", capture.app_open_seconds ?? 10, 1, 3600],
-    ["capture_usage_reseed", "usage_reseed_seconds", "Re-read usage every (seconds)", capture.usage_reseed_seconds ?? 600, 60, 3600],
-    ["capture_sync", "sync_minutes", "Sync every (minutes)", capture.sync_minutes ?? 15, 15, 240],
-  ]
-    .map(
-      ([name, key, label, value, min, max]) => {
-        const problem = fieldProblem(problems, name);
-        const shown = draftValue(draft, name) ?? String(value);
-        return `<label class="block" for="${name}">
-        <span class="meta">${escapeHtml(label)}</span>
-        <input id="${name}" name="${name}" type="number" inputmode="numeric" min="${min}" max="${max}" step="1" value="${escapeHtml(shown)}"${fieldInvalid(problem, name)}>
+  const capture = policyEditorDefaults(body).capture;
+  return CAPTURE_INTERVAL_FIELDS.map((item) => {
+    const name = item.field;
+    const problem = fieldProblem(problems, name);
+    const shown = draftValue(draft, name) ?? String(capture[item.key] ?? "");
+    const hint = `${name}-hint`;
+    return `<label class="block" for="${name}">
+        <span class="meta">${escapeHtml(CAPTURE_FIELD_LABELS[name] ?? item.label)}</span>
+        <input id="${name}" name="${name}" type="number" inputmode="numeric" min="${item.min}" max="${item.max}" step="1" value="${escapeHtml(shown)}"${fieldAria(problem, name, [hint])}>
         ${fieldErrorHtml(problem, name)}
+        ${hintHtml(hint, `Between ${item.min} and ${item.max} ${item.unit}.`)}
       </label>`;
-      },
-    )
-    .join("");
+  }).join("");
 }
 
 function collectionBoxesHtml(body) {
@@ -2892,18 +2928,20 @@ function locationFieldsHtml(body, { draft = null, problems = [] } = {}) {
   ]
     .map(
       ([value, label]) => `<label class="check">
-        <input type="checkbox" name="location_provider" value="${value}" ${chosen.has(value) ? "checked" : ""}>
+        <input type="checkbox" name="location_provider" value="${value}" aria-describedby="location-provider-hint" ${chosen.has(value) ? "checked" : ""}>
         <span>${escapeHtml(label)}</span>
       </label>`,
     )
     .join("");
-  const problem = fieldProblem(problems, "capture_location_minutes");
-  const shown = draftValue(draft, "capture_location_minutes") ?? String(minutes);
-  return `<label class="block" for="capture_location_minutes">
-    <span class="meta">Every how many minutes (1–1440)</span>
-    <input id="capture_location_minutes" name="capture_location_minutes" type="number" inputmode="numeric" min="1" max="1440" step="1" value="${escapeHtml(shown)}"${fieldInvalid(problem, "capture_location_minutes")}>
-    ${fieldErrorHtml(problem, "capture_location_minutes")}
+  const problem = fieldProblem(problems, LOCATION_INTERVAL_FIELD.field);
+  const shown = draftValue(draft, LOCATION_INTERVAL_FIELD.field) ?? String(minutes);
+  return `<label class="block" for="${LOCATION_INTERVAL_FIELD.field}">
+    <span class="meta">Every how many minutes (${LOCATION_INTERVAL_FIELD.min}–${LOCATION_INTERVAL_FIELD.max})</span>
+    <input id="${LOCATION_INTERVAL_FIELD.field}" name="${LOCATION_INTERVAL_FIELD.field}" type="number" inputmode="numeric" min="${LOCATION_INTERVAL_FIELD.min}" max="${LOCATION_INTERVAL_FIELD.max}" step="1" value="${escapeHtml(shown)}"${fieldAria(problem, LOCATION_INTERVAL_FIELD.field, ["capture_location_minutes-hint"])}>
+    ${fieldErrorHtml(problem, LOCATION_INTERVAL_FIELD.field)}
+    ${hintHtml("capture_location_minutes-hint", "How often the phone reads its location. A shorter interval shows more and costs more battery.")}
   </label>
+  <p class="meta field-hint" id="location-provider-hint">Tick every source the phone may use. The phone still needs the child's location permission.</p>
   <div class="stack">${boxes}</div>`;
 }
 
@@ -2972,6 +3010,19 @@ export function policyPage({
   const known = new Set(present.map((a) => a.package));
   const offPhone = apps.filter((a) => a.package && !known.has(a.package));
 
+  // What the phone is limited to, before the list. A parent opening this page to check
+  // "did my limit save?" should not have to add up rows to find out, and the answer is
+  // also the one thing the page could not previously say at all. Read from the draft
+  // document when a publish was refused, so the count is of the numbers on screen.
+  // "Nothing set" is left to `inForceSentence`, which already says it in the page's own
+  // words; a second sentence saying it would be noise.
+  /** @type {any[]} */
+  const limited = apps.filter((a) => a?.package && Number.isFinite(Number(a.daily_budget_seconds)));
+  const limitedMinutes = limited.reduce((total, a) => total + Math.round(Number(a.daily_budget_seconds) / 60), 0);
+  const limitsCount = limited.length === 0
+    ? ""
+    : `<p class="meta" id="limits-count" role="status">${limited.length === 1 ? "1 app limit" : `${limited.length} app limits`} set: ${limitedMinutes === 1 ? "1 minute" : `${limitedMinutes} minutes`} a day${limited.length === 1 ? "" : " in total"}.</p>`;
+
   const row = (a) => {
     const k = key(a.package);
     const posted = draftValue(draft, `minutes_${k}`);
@@ -2984,7 +3035,7 @@ export function policyPage({
       <td><label class="check"><input type="checkbox" name="pick_${k}" ${ticked ? "checked" : ""}>
         <span>${escapeHtml(a.label || a.package)}</span></label></td>
       <td class="meta">${escapeHtml(a.package)}${a.usedOnly ? `<br><span class="pill warn" title="The phone reports which apps are installed; this one appears only in its usage totals, which happens when the phone cannot see it as installed. It can still be limited.">used, not listed</span>` : ""}</td>
-      <td><input name="minutes_${k}" type="number" inputmode="numeric" min="0" max="1440" step="5" value="${escapeHtml(String(minutes))}"${fieldInvalid(problem, `minutes_${k}`)}
+      <td><input name="minutes_${k}" type="number" inputmode="numeric" min="0" max="1440" step="5" value="${escapeHtml(String(minutes))}"${fieldAria(problem, `minutes_${k}`, ["daily-limits-hint"])}
         aria-label="Minutes per day for ${escapeHtml(a.label || a.package)}">${fieldErrorHtml(problem, `minutes_${k}`)}</td>
     </tr>`;
   };
@@ -3024,6 +3075,7 @@ ${system.length ? `<details><summary class="meta">System apps (${system.length})
 <h1>Limits · ${escapeHtml(device.nickname)}</h1>
 ${deviceNavigation(family, device, "limits")}
 ${inForceSentence(policy, revision, ack)}
+${limitsCount}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
 ${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">Return to the policy editor and try again</a>` : ""}</div>` : ""}
@@ -3036,7 +3088,11 @@ ${appSearch}
   <input type="hidden" name="mode" value="editor">
   <input type="hidden" name="section" value="limits">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
-  ${appTables}
+  <fieldset class="stack">
+    <legend>Daily limits</legend>
+    <p class="meta field-hint" id="daily-limits-hint">Minutes a day for each app, counted across the whole day. Emergency calls are always allowed.</p>
+    ${appTables}
+  </fieldset>
   <div class="row">
     <button type="submit">Publish these limits</button>
     <a href="/f/${family.id}/devices/${device.id}/policy/advanced">Advanced settings</a>
@@ -3048,12 +3104,51 @@ ${appSearch}
 Emergency calls are always allowed, whatever you set.</p>`;
 }
 
-/** @param {any} body @param {any} device @param {any} family */
-function deviceOwnerFieldsHtml(body, device, family) {
+/**
+ * What a pair of clock times adds up to, in words.
+ *
+ * "21:00 to 07:00" looks backwards, and that is exactly the pair a parent second-guesses
+ * before saving it. The sentence says whether the window crosses midnight and how long it
+ * lasts, so the form answers the question instead of leaving the reader to work it out.
+ * A window that is blank, half-typed or degenerate gets no sentence: there is no length
+ * to report, and the field's own problem says why.
+ *
+ * @param {{start: string, end: string}} window
+ * @param {string} label
+ * @param {string} id
+ */
+function dayWindowSentence(window, label, id) {
+  const minutes = dailyWindowMinutes(window);
+  if (minutes === null) return "";
+  const crossing = dailyWindowCrossesMidnight(window);
+  const span = accessibleDuration(minutes * 60).label;
+  return `<p class="meta" id="${id}">${escapeHtml(label)} runs from ${escapeHtml(window.start)} to ${escapeHtml(window.end)}${crossing ? ", crossing midnight" : ""} — ${escapeHtml(span)}.</p>`;
+}
+
+/**
+ * The managed-device block.
+ *
+ * `draft` and `problems` are a refused publish: the posted body, so a half-typed bedtime
+ * keeps the time she chose even though the managed block drops an incomplete window, and
+ * the sentences to put beside the field they came from. Both are optional — a GET renders
+ * from the document alone.
+ *
+ * @param {any} body @param {any} device @param {any} family
+ * @param {{draft?: any, problems?: ReadonlyArray<any>}} [opts]
+ */
+function deviceOwnerFieldsHtml(body, device, family, { draft = null, problems = [] } = {}) {
   const managed = managedDevicePolicyDefaults(body);
   const checked = (value) => value ? "checked" : "";
   const text = (values) => escapeHtml(values.join("\\n"));
   const owner = String(device?.info?.device_owner ?? "") === "true";
+  // A refused publish can carry a window the managed block would not keep, so the inputs
+  // read the posted body first and the document second.
+  const focusStart = draftValue(draft, "device_owner_focus_start") ?? managed.focus_start;
+  const focusEnd = draftValue(draft, "device_owner_focus_end") ?? managed.focus_end;
+  const bedtimeStart = draftValue(draft, "device_owner_bedtime_start") ?? managed.bedtime_start;
+  const bedtimeEnd = draftValue(draft, "device_owner_bedtime_end") ?? managed.bedtime_end;
+  const bedtimeStartProblem = fieldProblem(problems, "device_owner_bedtime_start");
+  const bedtimeEndProblem = fieldProblem(problems, "device_owner_bedtime_end");
   return `<fieldset class="stack">
     <legend>Managed device controls</legend>
     <p class="meta">These settings apply only when this phone is a fully managed Device Owner.
@@ -3108,22 +3203,30 @@ function deviceOwnerFieldsHtml(body, device, family) {
     <label class="block" for="device_owner_focus_packages"><span class="meta">Focus Mode allowlist packages, one per line (dialer remains available)</span>
       <textarea id="device_owner_focus_packages" name="device_owner_focus_packages" rows="3" placeholder="com.example.study">${text(managed.focus_packages)}</textarea>
     </label>
+    <p class="meta field-hint" id="focus-window-hint">Both times use the phone's own clock. A Focus window may cross midnight.</p>
     <div class="row">
       <label class="block" for="device_owner_focus_start"><span class="meta">Focus starts (local time)</span>
-        <input id="device_owner_focus_start" name="device_owner_focus_start" type="time" value="${escapeHtml(managed.focus_start)}">
+        <input id="device_owner_focus_start" name="device_owner_focus_start" type="time" value="${escapeHtml(focusStart)}"${fieldAria(null, "device_owner_focus_start", ["focus-window-hint"])}>
       </label>
       <label class="block" for="device_owner_focus_end"><span class="meta">Focus ends (local time)</span>
-        <input id="device_owner_focus_end" name="device_owner_focus_end" type="time" value="${escapeHtml(managed.focus_end)}">
+        <input id="device_owner_focus_end" name="device_owner_focus_end" type="time" value="${escapeHtml(focusEnd)}"${fieldAria(null, "device_owner_focus_end", ["focus-window-hint"])}>
       </label>
     </div>
-    <div class="row">
-      <label class="block" for="device_owner_bedtime_start"><span class="meta">Bedtime starts (local time)</span>
-        <input id="device_owner_bedtime_start" name="device_owner_bedtime_start" type="time" value="${escapeHtml(managed.bedtime_start)}">
-      </label>
-      <label class="block" for="device_owner_bedtime_end"><span class="meta">Bedtime ends (local time)</span>
-        <input id="device_owner_bedtime_end" name="device_owner_bedtime_end" type="time" value="${escapeHtml(managed.bedtime_end)}">
-      </label>
-    </div>
+    <fieldset class="stack">
+      <legend>Bedtime</legend>
+      <p class="meta field-hint" id="bedtime-hint">Both times use the phone's own clock. A bedtime may cross midnight — 21:00 to 07:00 is one night, not a mistake. Leave both blank for no bedtime.</p>
+      <div class="row">
+        <label class="block" for="device_owner_bedtime_start"><span class="meta">Bedtime starts (local time)</span>
+          <input id="device_owner_bedtime_start" name="device_owner_bedtime_start" type="time" value="${escapeHtml(bedtimeStart)}"${fieldAria(bedtimeStartProblem, "device_owner_bedtime_start", ["bedtime-hint"])}>
+          ${fieldErrorHtml(bedtimeStartProblem, "device_owner_bedtime_start")}
+        </label>
+        <label class="block" for="device_owner_bedtime_end"><span class="meta">Bedtime ends (local time)</span>
+          <input id="device_owner_bedtime_end" name="device_owner_bedtime_end" type="time" value="${escapeHtml(bedtimeEnd)}"${fieldAria(bedtimeEndProblem, "device_owner_bedtime_end", ["bedtime-hint"])}>
+          ${fieldErrorHtml(bedtimeEndProblem, "device_owner_bedtime_end")}
+        </label>
+      </div>
+      ${dayWindowSentence({ start: bedtimeStart, end: bedtimeEnd }, "Bedtime", "bedtime-window")}
+    </fieldset>
 
     <h3>Network and recovery</h3>
     <label class="block" for="device_owner_private_dns_host"><span class="meta">Private DNS hostname only (blank returns to automatic)</span>
@@ -3202,12 +3305,14 @@ page and are not changed here.</p>
     ${locationFieldsHtml(body, { draft, problems })}
   </fieldset>
 
-  ${deviceOwnerFieldsHtml(body, device, family)}
+  ${deviceOwnerFieldsHtml(body, device, family, { draft, problems })}
 
   <details>
     <summary class="meta">Edit the policy document directly</summary>
-    <p class="meta">If this is filled in, it replaces everything above.</p>
-    <textarea name="raw_body" spellcheck="false" placeholder="Leave blank to use the fields above">${escapeHtml(draftValue(draft, "raw_body") ?? "")}</textarea>
+    <p class="meta" id="raw-body-hint">If this is filled in, it replaces everything above.</p>
+    <label class="block"><span class="meta">Policy document</span>
+      <textarea name="raw_body" spellcheck="false" aria-describedby="raw-body-hint" placeholder="Leave blank to use the fields above">${escapeHtml(draftValue(draft, "raw_body") ?? "")}</textarea>
+    </label>
     <p class="meta">Current document:</p>
     <pre class="meta pre">${escapeHtml(JSON.stringify(body, null, 2))}</pre>
   </details>

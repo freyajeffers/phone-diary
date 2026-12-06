@@ -221,6 +221,126 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
   return next;
 }
 
+/**
+ * The bedtime the managed-device block edits.
+ *
+ * The field names live beside the rule that reads them, so the route that validates a
+ * publish and the page that renders the form cannot spell them differently.
+ */
+export const BEDTIME_WINDOW = Object.freeze({
+  startField: "device_owner_bedtime_start",
+  endField: "device_owner_bedtime_end",
+  label: "Bedtime",
+});
+
+/** A whole day, in minutes. */
+const DAY_MINUTES = 24 * 60;
+
+/** `HH:MM` on a 24-hour clock — the shape `input type="time"` posts when seconds are not asked for. */
+const CLOCK_TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+/**
+ * Minutes past midnight for a clock time, or `null` when the text is not one.
+ *
+ * @param {unknown} value
+ * @returns {number | null}
+ */
+export function clockMinutes(value) {
+  const match = CLOCK_TIME.exec(String(value ?? "").trim());
+  if (!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+/**
+ * One daily window — bedtime, Focus — as the editor posts it.
+ *
+ * A window is two clock times the phone compares against its own clock, and the pair that
+ * matters is the one that looks wrong: `start > end` is **not** an error. 21:00 to 07:00
+ * is one night, and it is the normal bedtime; refusing it would make the overnight case —
+ * the only case a bedtime exists for — unsettable. What cannot mean anything is
+ * `start === end`: zero minutes, or a whole day, and the phone has to pick one, so the
+ * window is dropped there and the parent is told beside the field.
+ *
+ * Both blank is "no window", which is how one is removed and is not a problem. One blank
+ * is a half-typed window: it is kept out of the policy (a start with no end is not a
+ * window) and named here rather than silently discarded.
+ *
+ * @param {{get?: (name: string) => unknown} | null | undefined} form
+ * @param {{startField: string, endField: string, label: string}} [window]
+ * @returns {{window: {start: string, end: string} | null, problems: {field: string, message: string}[]}}
+ */
+export function readDailyWindow(form, window = BEDTIME_WINDOW) {
+  const start = clockField(form, window.startField);
+  const end = clockField(form, window.endField);
+  /** @type {{field: string, message: string}[]} */
+  const problems = [];
+
+  if (start.text === "" && end.text === "") return { window: null, problems };
+  if (start.text === "") {
+    problems.push({ field: window.startField, message: `${window.label} needs a start time, like 21:00` });
+  } else if (start.minutes === null) {
+    problems.push({ field: window.startField, message: `${window.label} start must be a clock time, like 21:00` });
+  }
+  if (end.text === "") {
+    problems.push({ field: window.endField, message: `${window.label} needs an end time, like 07:00` });
+  } else if (end.minutes === null) {
+    problems.push({ field: window.endField, message: `${window.label} end must be a clock time, like 07:00` });
+  }
+  if (problems.length > 0) return { window: null, problems };
+
+  if (start.minutes === end.minutes) {
+    return {
+      window: null,
+      problems: [{ field: window.endField, message: `${window.label} must end at a different time than it starts` }],
+    };
+  }
+
+  return { window: { start: start.text, end: end.text }, problems };
+}
+
+/**
+ * How long a window lasts, in minutes, counting a wrap past midnight as one night.
+ *
+ * `null` when either time is missing or unreadable, or when the two are equal — there is
+ * no honest length to report for a window that is either nothing or everything.
+ *
+ * @param {{start?: unknown, end?: unknown} | null | undefined} window
+ * @returns {number | null}
+ */
+export function dailyWindowMinutes(window) {
+  const start = clockMinutes(window?.start);
+  const end = clockMinutes(window?.end);
+  if (start === null || end === null || start === end) return null;
+  return (end - start + DAY_MINUTES) % DAY_MINUTES;
+}
+
+/**
+ * Whether a window passes midnight on its way to its end.
+ *
+ * @param {{start?: unknown, end?: unknown} | null | undefined} window
+ * @returns {boolean}
+ */
+export function dailyWindowCrossesMidnight(window) {
+  const start = clockMinutes(window?.start);
+  const end = clockMinutes(window?.end);
+  return start !== null && end !== null && start > end;
+}
+
+/**
+ * One clock field as text and as minutes, keeping blank and malformed apart: a blank
+ * field is "she did not set this" and a malformed one is "she typed something that is not
+ * a time", and the two want different sentences.
+ *
+ * @param {{get?: (name: string) => unknown} | null | undefined} form
+ * @param {string} name
+ * @returns {{text: string, minutes: number | null}}
+ */
+function clockField(form, name) {
+  const value = typeof form?.get === "function" ? form.get(name) : null;
+  const text = value === null || value === undefined ? "" : String(value).trim();
+  return { text, minutes: text === "" ? null : clockMinutes(text) };
+}
+
 /** @param {any} body */
 export function policyEditorDefaults(body = {}) {
   const capture = body?.rules?.capture ?? {};
