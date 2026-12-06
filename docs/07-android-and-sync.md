@@ -162,6 +162,18 @@ Rules:
   saying "for now".
 - Every pass — foreground, periodic, push wake, or the phone's own **Check in now** — runs
   inside one process-wide gate, so two envelopes can never interleave.
+- A policy the phone refuses is recorded as a sync problem, not a failed sync: the pass
+  completes, the queue is preserved, and the setup screen says the new limits were not
+  applied while the rules already stored still apply. The refusal is acknowledged with a
+  stable reason code — `incomplete_envelope`, `key_changed`, `hash_mismatch`,
+  `signature_invalid`, `signature_not_base64`, or `hardening_failed: <platform detail>` —
+  and the portal translates the code into a parent's sentence instead of showing it. A
+  `key_changed` is the one the phone can name the fix for: only pairing it again replaces
+  the pinned key.
+- Re-pairing wipes the previous family's pause, queued events and capture receipt after the
+  new enrollment is saved and before push registration, so a push wake-up cannot start a
+  sync into the old queue. The trusted-clock anchor is not part of the wipe: it is what
+  makes a pause deadline survive a clock change, and a re-pair must not reset it.
 - A failed RPC never deletes queued data.
 - `409`/`412` are terminal for that item: log, drop, surface a diagnostic.
 - `429` is retryable with `Retry-After` or exponential backoff.

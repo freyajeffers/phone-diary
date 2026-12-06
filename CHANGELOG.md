@@ -12,6 +12,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A limit update the phone refuses is now said out loud, on the phone as well as the parent's page.** The phone has always acknowledged a refusal to the server, so the portal could explain it — but the phone's own screen said nothing, and a policy refused every fifteen minutes looked exactly like a healthy phone. The setup screen now says that a new copy of the limits arrived and this phone would not accept it, that the limits already on the phone still apply, and, when the family's signing key has changed, that pairing the phone again is the only fix. The parent's copy is no longer a bare reason code either: every refusal the phone can send is translated into a sentence with an action — an unreadable signature, one that does not match the file, a missing one, a changed key, or a phone that could not switch on the management rules that came with the policy. That last case previously put a platform exception's message where a reason code belongs; it now reports a stable `hardening_failed` code with the detail after it for the log, and the portal keeps the detail out of the parent's sentence.
+- **Pairing a phone again leaves nothing of the previous family behind.** A re-pair already cleared the stored policy, granted bonus time and the usage ledger; it now also clears a parent's pause, the queue of events waiting to upload, and the child's own capture receipt. Left behind, those kept an app blocked because a stranger had paused it, sent one household's diary into another household's page, and showed the child a receipt for a family they had left. The wipe runs only after the new enrollment is saved — a pairing that fails part-way leaves the previous enrollment whole, the same rule the Keystore migration follows — and before push registration, because a push wake-up can start a sync immediately and that pass must not find the old queue. The trusted-clock anchor is deliberately kept: it is what makes a pause deadline survive a clock change, and re-pairing must not be able to reset it.
+
 ## [0.6.4] — 2026-12-06
 
 ### Fixed
