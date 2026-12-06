@@ -5,6 +5,7 @@ import {
   absoluteTime,
   accessibleDuration,
   duration,
+  isoDateTime,
   relativeTime,
   timeUntil,
   todayInLocalZone,
@@ -160,4 +161,19 @@ test("todayInLocalZone keeps the (when, zone) order its call sites use", () => {
   assert.equal(todayInLocalZone(new Date("2026-12-06T07:30:00Z"), "America/Los_Angeles"), "2026-12-05");
   assert.equal(todayInLocalZone("2026-12-06T07:30:00Z", "UTC"), "2026-12-06");
   assert.match(todayInLocalZone(undefined, "UTC"), /^\d{4}-\d{2}-\d{2}$/);
+});
+
+// `<time datetime>` is a machine-readable value, and the value the database hands over is
+// not one: PostgREST prints a timestamptz with a space, and a browser drops an attribute
+// it cannot parse. One normalisation, so every new <time> agrees with every other.
+test("a datetime attribute is ISO 8601 whatever shape the column arrived in", () => {
+  assert.equal(isoDateTime("2026-11-30 10:00:00+00"), "2026-11-30T10:00:00.000Z");
+  assert.equal(isoDateTime("2026-11-30T10:00:00.000Z"), "2026-11-30T10:00:00.000Z");
+  assert.equal(isoDateTime(new Date("2026-11-30T10:00:00Z")), "2026-11-30T10:00:00.000Z");
+  // Absent, blank and unreadable are all "no attribute at all" — an empty datetime is
+  // invalid HTML, and 1970 would be a fact the page invented.
+  assert.equal(isoDateTime(""), "");
+  assert.equal(isoDateTime(null), "");
+  assert.equal(isoDateTime(undefined), "");
+  assert.equal(isoDateTime("not a date"), "");
 });
