@@ -223,4 +223,65 @@ export function readCookie(req, name) {
   return null;
 }
 
+/**
+ * Where a signed-out parent was trying to go.
+ *
+ * Sign-in used to land everyone on `/`, so a parent who followed a bookmark to a device
+ * page, or opened a link to a report, signed in and then had to find the page again. The
+ * path is parked in this cookie for ten minutes, before the redirect to `/sign-in`, and
+ * the first successful sign-in consumes it.
+ */
+export const RETURN_TO_COOKIE = "pd_return_to";
+
+/**
+ * A same-origin path that is safe to send a browser to after sign-in, or "" when the
+ * value is not one.
+ *
+ * The value is a cookie, and a cookie is client-controlled, so this is the only place
+ * that decides. It has to be a path — `/f/abc`, not a URL — because a redirect to
+ * `//evil.com` or `https://evil.com` turns the portal's own sign-in into an open
+ * redirect that a phishing link can point at its own copy of the sign-in page. It starts
+ * with exactly one `/`, carries no backslashes (browsers read `\` as `/`, so `/\evil.com`
+ * is `//evil.com`), no control characters (a header split is a response-splitting bug),
+ * and it is checked both as it arrives and after percent-decoding, so `/%2F%2Fevil.com`
+ * is refused too. Auth machinery is not a destination: returning to `/sign-in`,
+ * `/auth/callback` or `/sign-out` would either loop or throw the sign-in away.
+ *
+ * @param {unknown} value
+ * @returns {string} the path to navigate to, or "" when there is none
+ */
+export function safeReturnPath(value) {
+  const raw = String(value ?? "");
+  if (!raw || raw.length > 512) return "";
+  if (!raw.startsWith("/") || raw.startsWith("//")) return "";
+  if (raw.includes("\\")) return "";
+  if (/[\u0000-\u001f\u007f]/.test(raw)) return "";
+  if (notADestination(raw)) return "";
+
+  /** @type {string} */
+  let decoded = "";
+  try {
+    decoded = decodeURIComponent(raw);
+  } catch {
+    // A malformed escape is a reason to refuse, not to guess at what was meant.
+    return "";
+  }
+  if (!decoded.startsWith("/") || decoded.startsWith("//")) return "";
+  if (decoded.includes("\\")) return "";
+  if (/[\u0000-\u001f\u007f]/.test(decoded)) return "";
+  if (notADestination(decoded)) return "";
+  return raw;
+}
+
+/**
+ * True for the paths that are part of signing in rather than somewhere to go afterwards.
+ * The boundary matters: `/sign-in-help` is a page someone could legitimately return to,
+ * and it is only the root-level segments that are the machinery.
+ *
+ * @param {string} path
+ */
+function notADestination(path) {
+  return /^\/(?:sign-in|sign-out|auth|assets|health)(?:[/?#]|$)/i.test(path);
+}
+
 export { enc };

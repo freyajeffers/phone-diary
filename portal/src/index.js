@@ -24,6 +24,8 @@ import {
   readSessionCookie,
   refreshSession,
   sessionExpired,
+  safeReturnPath,
+  RETURN_TO_COOKIE,
 } from "./session.js";
 import {
   familyCommands,
@@ -190,6 +192,54 @@ function emailSignInOffered() {
   if (mode === "on") return true;
   if (mode === "off") return false;
   return !mailLooksBroken();
+}
+
+/**
+ * Sends this browser to sign in, remembering the page it was trying to reach.
+ *
+ * Every signed-out redirect goes through here rather than spelling out
+ * `c.redirect("/sign-in", 303)`: a bookmark to a device page or a link to a report used
+ * to sign a parent in and then drop her on `/`, where the page she wanted is not. The
+ * path is parked in `pd_return_to` for ten minutes — long enough to read an email, short
+ * enough that a stale cookie cannot ambush next month's sign-in — and only
+ * `safeReturnPath` may write it, so a crafted URL cannot turn sign-in into an open
+ * redirect.
+ *
+ * @param {any} c
+ */
+function signInRedirect(c) {
+  const url = new URL(c.req.url);
+  // Only a GET names a page that can be reopened. A POST to /start/join has no page to
+  // return to, and redirecting there would replay a form — or 404, because it is a POST.
+  const target = c.req.method === "GET" ? safeReturnPath(`${url.pathname}${url.search}`) : "";
+  // "/" is where sign-in lands anyway; a cookie for it would only be noise.
+  if (target && target !== "/") {
+    // The cookie serializer encodes the value and the reader decodes it, so this is the
+    // path itself — encoding it here would be encoded a second time on the wire.
+    setCookie(c, RETURN_TO_COOKIE, target, {
+      httpOnly: true,
+      sameSite: "Lax",
+      path: "/",
+      secure: config.secureCookies,
+      maxAge: 600,
+    });
+  }
+  return c.redirect("/sign-in", 303);
+}
+
+/**
+ * Reads and clears the page remembered by `signInRedirect`, for use after a successful
+ * sign-in. Always answers with somewhere to go: "/" when nothing was remembered, the
+ * value was not a safe path, or it is still sitting there after being consumed once.
+ *
+ * @param {any} c
+ * @returns {string}
+ */
+function consumeReturnTo(c) {
+  const stored = getCookie(c, RETURN_TO_COOKIE) ?? "";
+  if (stored) deleteCookie(c, RETURN_TO_COOKIE, { path: "/" });
+  // getCookie has already decoded the value; `safeReturnPath` decides what it is worth.
+  return safeReturnPath(stored) || "/";
 }
 
 /** @param {any} c @param {string} name */
@@ -494,7 +544,7 @@ function deviceErrorSentence(code) {
 
 app.get("/start", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
 
   const client = clientFor(session);
   const families = await listFamilies(client);
@@ -516,7 +566,7 @@ app.get("/start", async (c) => {
 
 app.post("/start/family", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
     return html(
       c,
@@ -553,7 +603,7 @@ app.post("/start/family", async (c) => {
 
 app.post("/start/join", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
     return html(
       c,
@@ -603,7 +653,8 @@ app.get("/join/:token", async (c) => {
     maxAge: 60 * 60 * 24,
   });
   const session = await loadSession(c);
-  return c.redirect(session ? "/start" : "/sign-in", 303);
+  if (!session) return signInRedirect(c);
+  return c.redirect("/start", 303);
 });
 
 app.get("/sign-in", (c) => {
@@ -724,7 +775,7 @@ app.post("/sign-in", async (c) => {
   }
 
   await issueSessionCookie(c, result.session);
-  return c.redirect("/", 303);
+  return c.redirect(consumeReturnTo(c), 303);
 });
 
 app.get("/auth/google", async (c) => {
@@ -775,7 +826,8 @@ app.get("/auth/callback", async (c) => {
   }
 
   await issueSessionCookie(c, result.session);
-  return c.redirect("/", 303);
+  // Back to the page that asked her to sign in, if it remembered one.
+  return c.redirect(consumeReturnTo(c), 303);
 });
 
 /**
@@ -812,7 +864,10 @@ app.post("/auth/session", async (c) => {
   } catch (error) {
     return c.json({ error: String(error?.message ?? error) }, 503);
   }
-  return c.json({ ok: true });
+  // The page navigates after this, so it needs the same destination the server-rendered
+  // callback would have used. `consumeReturnTo` is the only source, and it only ever
+  // returns a same-origin path.
+  return c.json({ ok: true, next: consumeReturnTo(c) });
 });
 
 /** The signed-in session, handed to the browser only to register a new passkey. */
@@ -827,7 +882,7 @@ app.get("/auth/session/token", (c) => {
 
 app.get("/account/sessions", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
   const client = clientFor(session);
   let sessionRows = [];
   let sessionsUnavailable = false;
@@ -858,7 +913,7 @@ app.get("/account/sessions", async (c) => {
 
 app.post("/account/sessions/end-all", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
     return html(
       c,
@@ -877,7 +932,7 @@ app.post("/account/sessions/end-all", async (c) => {
 
 app.get("/account", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
 
   const client = clientFor(session);
   const { data } = await client.auth.getUser();
@@ -916,7 +971,7 @@ app.get("/account", async (c) => {
 
 app.get("/account/passkeys", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
 
   const client = clientFor(session);
   const { passkeys, unavailable } = await loadPasskeys(client, session);
@@ -964,7 +1019,7 @@ app.get("/assets/supabase.js", (c) => {
  */
 app.get("/sign-out", (c) => {
   const session = readSessionCookie(c.req.raw);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
   return html(
     c,
     layout({
@@ -984,7 +1039,7 @@ app.post("/sign-out", async (c) => {
   // rather than losing it to an expired token. ensureCsrf() below hands the retry a
   // token that matches the cookie that is actually here.
   if (!expected || formValue(c, "csrf") !== expected) {
-    if (!session) return c.redirect("/sign-in", 303);
+    if (!session) return signInRedirect(c);
     return html(
       c,
       layout({
@@ -1019,7 +1074,7 @@ app.post("/sign-out", async (c) => {
 // ---------------------------------------------------------------------------
 app.get("/", async (c) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
 
   const client = clientFor(session);
   const families = await listFamilies(client);
@@ -1045,7 +1100,7 @@ app.get("/", async (c) => {
 // ---------------------------------------------------------------------------
 app.use("/f/*", async (c, next) => {
   const session = await loadSession(c);
-  if (!session) return c.redirect("/sign-in", 303);
+  if (!session) return signInRedirect(c);
 
   const client = clientFor(session);
 
