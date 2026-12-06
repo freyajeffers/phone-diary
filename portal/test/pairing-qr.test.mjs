@@ -388,6 +388,11 @@ test("the markup is two shapes and a label, and nothing the CSP would drop", () 
   assert.match(svg, /xmlns="http:\/\/www\.w3\.org\/2000\/svg"/);
   assert.match(svg, /role="img"/);
   assert.match(svg, /aria-label="Pairing QR code"/);
+  // The same sentence again as SVG's own title: `role="img"` with a `<title>` is how a
+  // drawing is named in the format itself, and it is what the portal's offline audit
+  // requires of every inline SVG that is not decorative. The aria-label still wins where
+  // both are understood, so the square is announced once.
+  assert.match(svg, /<title>Pairing QR code<\/title>/);
   assert.match(svg, /shape-rendering="crispEdges"/, "a blurred module boundary is a worse scan");
   assert.doesNotMatch(svg, / style="/, "the CSP drops inline style");
   assert.doesNotMatch(svg, /<script/, "no client script");

@@ -644,7 +644,12 @@ export function qrSvg(text, options = {}) {
   }
 
   const label = escapeAttr(options.label ?? "QR code");
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${span} ${span}" role="img" aria-label="${label}" shape-rendering="crispEdges"><rect width="${span}" height="${span}" fill="#ffffff"/><path fill="#000000" d="${runs.join("")}"/></svg>`;
+  // `role="img"` with a `<title>` is the drawing's name in SVG's own terms, and the
+  // `aria-label` beside it is the same sentence stated in ARIA — the attribute wins where
+  // both are supported, so the square is announced once, as what it is for. The `<title>`
+  // is also what makes the symbol a named image to a consumer that reads markup rather
+  // than the accessibility tree (the portal's offline audit is one).
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${span} ${span}" role="img" aria-label="${label}" shape-rendering="crispEdges"><title>${label}</title><rect width="${span}" height="${span}" fill="#ffffff"/><path fill="#000000" d="${runs.join("")}"/></svg>`;
 }
 
 /**
