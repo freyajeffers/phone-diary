@@ -33,7 +33,10 @@ import java.io.File
 // 4. **The limit bar announces the number it draws.** The whole row is one node, the range
 //    is attached only to an installed app, and the range is `LimitsSummary.progress` — a
 //    pure function this test calls, so the announcement cannot drift from the bar.
-// 5. **No screen carries a colour literal.** Only the theme module (`PhoneDiaryPalette.kt`
+// 5. **The child home is six cards, in the order a child reads them.** A status header, the
+//    limits, the guard that says whether limits can stop anything, the receipt, the name and
+//    the copy — each one drawn by the kit, none of them hand-rolled.
+// 6. **No screen carries a colour literal.** Only the theme module (`PhoneDiaryPalette.kt`
 //    and the `PhoneDiaryTheme.kt` that composes it) may spell `Color(0x…`.
 //
 // What this cannot prove is how TalkBack sounds on a handset — no Compose test runtime
@@ -276,7 +279,100 @@ class ComposeSemanticsContractTest {
     }
 
     // -----------------------------------------------------------------------
-    // 5. Colours
+    // 5. The child home's six cards
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun `the child home is six cards, in the order a child reads them`() {
+        val screen = functionBody(sourceOf("MainActivity.kt"), "fun PairedScreen(")
+        val cards =
+            listOf(
+                // 1. What state this phone is in.
+                "PdStatusBanner(",
+                // 2. What is left today.
+                "LimitsSection(",
+                // 3. Whether a limit can stop anything yet.
+                "GuardSection(",
+                // 4. What has been recorded.
+                "ChildReceipt(",
+                // 5. What this phone is called.
+                "DeviceNameCard(",
+                // 6. What is recorded, and the child's own copy of it.
+                "DiaryCopyCard(",
+            )
+        val positions = cards.map { card -> screen.indexOf(card) }
+        assertTrue(
+            "the paired screen does not draw ${cards.filterIndexed { index, _ -> positions[index] < 0 }}",
+            positions.none { it < 0 },
+        )
+        assertEquals(
+            "the six cards are drawn in the order a child reads them, not the order they were built in",
+            positions.sorted(),
+            positions,
+        )
+    }
+
+    @Test
+    fun `every card on the child home is the kit's card`() {
+        val main = sourceOf("MainActivity.kt")
+        listOf(
+            "private fun ChildReceipt(" to "the receipt",
+            "private fun DeviceNameCard(" to "the name",
+            "private fun DiaryCopyCard(" to "the copy",
+        ).forEach { (signature, what) ->
+            assertTrue(
+                "$what is a card with its own heading rather than a heading in a column",
+                functionBody(main, signature).contains("PdCard(title = "),
+            )
+        }
+        assertTrue(
+            "the limits are one card of the six",
+            sourceOf("ui/LimitsSection.kt").contains("PdCard("),
+        )
+        assertTrue(
+            "the status header is the kit's banner",
+            functionBody(main, "fun PairedScreen(").contains("PdStatusBanner("),
+        )
+    }
+
+    @Test
+    fun `the guard banner interrupts when a limit cannot stop anything`() {
+        val guard = functionBody(sourceOf("PermissionCards.kt"), "internal fun GuardSection(")
+        assertTrue("the guard is the kit's banner, not a red box drawn by hand", guard.contains("PdStatusBanner("))
+        assertTrue("a phone that cannot block anything is the failure tone", guard.contains("PdBadgeTone.Bad"))
+        assertTrue(
+            "the guard that just went off interrupts the reader instead of waiting its turn",
+            guard.contains("announce = true"),
+        )
+        assertTrue(
+            "the banner carries the one action that fixes it",
+            guard.contains("action = {") && guard.contains("PdPrimaryButton("),
+        )
+        val banner = functionBody(sourceOf("ui/PhoneDiaryComponents.kt"), "fun PdStatusBanner(")
+        assertTrue(
+            "politeness follows the tone, as it does for a callout",
+            banner.contains("if (announce) liveRegion = pdLiveRegion(tone)"),
+        )
+        assertTrue(
+            "the action is drawn inside the banner rather than beside it",
+            banner.contains("if (action != null)"),
+        )
+    }
+
+    @Test
+    fun `the receipt collapses and says which way it is`() {
+        val receipt = functionBody(sourceOf("MainActivity.kt"), "private fun ChildReceipt(")
+        assertTrue("one control, and it is a kit control", receipt.contains("PdSecondaryButton("))
+        assertTrue(
+            "a screen reader hears the state rather than having to try the control",
+            receipt.contains("stateDescription = if (expanded) \"Expanded\" else \"Collapsed\""),
+        )
+        assertTrue("TalkBack can expand it from the actions menu", receipt.contains("expand {"))
+        assertTrue("and collapse it the same way", receipt.contains("collapse {"))
+    }
+
+    // -----------------------------------------------------------------------
+    // 6. Colours
     // -----------------------------------------------------------------------
 
     @Test

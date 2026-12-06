@@ -135,20 +135,24 @@ class BackupAccessibilityTest {
 
     @Test
     fun `the child's copy is a live region on the same floor`() {
-        val screen = functionBody(mainActivity(), "fun PairedScreen(")
+        // The export is the sixth card of the child home — "Your copy of this diary" — and the
+        // recovery controls belong to the screen that draws all six.
+        val copy = functionBody(mainActivity(), "private fun DiaryCopyCard(")
 
-        assertTrue(screen.contains("BackupNoticeLine(notice = exportNotice)"))
-        assertTrue("reading a whole diary takes long enough to say so", screen.contains("BackupNotice.working("))
-        assertTrue(screen.contains("BackupNotice.calm("))
-        assertTrue(screen.contains("BackupNotice.failed("))
-        assertFalse("a plain string status is silent to a screen reader", screen.contains("exportState"))
-        // The two recovery controls on this screen: pairing again, which is the way out of a
+        assertTrue(copy.contains("BackupNoticeLine(notice = exportNotice)"))
+        assertTrue("reading a whole diary takes long enough to say so", copy.contains("BackupNotice.working("))
+        assertTrue(copy.contains("BackupNotice.calm("))
+        assertTrue(copy.contains("BackupNotice.failed("))
+        assertFalse("a plain string status is silent to a screen reader", copy.contains("exportState"))
+        assertTrue("the child's export is the one action that writes a file", copy.contains("PrimaryAction("))
+
+        // The two recovery controls on the screen: pairing again, which is the way out of a
         // phone whose setup lapsed, as a primary action and behind its own confirmation.
+        val screen = functionBody(mainActivity(), "fun PairedScreen(")
         assertTrue(
             screen.contains("PrimaryAction(label = \"Pair this phone again\", onClick = onPairAgain)"),
         )
         assertTrue(screen.contains("TextAction(label = \"Pair this phone again\") { confirming = true }"))
-        assertTrue("the child's export is the one action that writes a file", screen.contains("PrimaryAction("))
     }
 
     @Test
@@ -189,14 +193,21 @@ class BackupAccessibilityTest {
 
     @Test
     fun `the app still declares its functions under the detekt cap`() {
-        // W02-08's hard invariant. The detekt rule is what fails the gate; this pins the
-        // reason the components went into their own file rather than into the screen.
+        // W02-08's hard invariant, counted the way detekt counts it: one budget for the file's
+        // own declarations and a separate, larger one for the activity's members. The regex is
+        // anchored for that reason — an indented `fun` is a class member, and counting those
+        // against the file's eleven made a screen look over budget while detekt reported zero.
         val source = codeOnly(mainActivity())
-        val functions =
-            Regex("(?m)^\\s*(override\\s+)?(private\\s+|internal\\s+|public\\s+)?fun\\s+")
+        val fileFunctions =
+            Regex("(?m)^(private\\s+|internal\\s+|public\\s+)?fun\\s+")
                 .findAll(source)
                 .count()
-        assertTrue("MainActivity declares $functions functions; detekt's cap is 11", functions <= 11)
+        assertTrue("MainActivity declares $fileFunctions functions; detekt's file cap is 11", fileFunctions <= 11)
+        val members =
+            Regex("(?m)^\\s+(override\\s+)?(private\\s+|internal\\s+|public\\s+)?fun\\s+")
+                .findAll(source)
+                .count()
+        assertTrue("the activity declares $members members; detekt's class cap is 25", members <= 25)
         assertTrue("the transfer section is still here until W02-26 moves it", source.contains("fun BackupSection("))
     }
 }

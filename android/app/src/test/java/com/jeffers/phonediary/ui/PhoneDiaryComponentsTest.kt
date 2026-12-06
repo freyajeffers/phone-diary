@@ -280,6 +280,23 @@ class PhoneDiaryComponentsTest {
     }
 
     @Test
+    fun `a banner can interrupt, and can carry the action that answers it`() {
+        val banner = body("fun PdStatusBanner(")
+        assertTrue(
+            "standing state is not announced; a guard that has just gone off is",
+            banner.contains("if (announce) liveRegion = pdLiveRegion(tone)"),
+        )
+        assertTrue(
+            "the action belongs inside the banner that names the state, not beside it",
+            banner.contains("if (action != null)"),
+        )
+        assertFalse(
+            "a banner draws no control of its own — the caller names the verb",
+            Regex("""\bPd(?:Primary|Secondary|Danger)Button\(""").containsMatchIn(banner),
+        )
+    }
+
+    @Test
     fun `politeness follows the tone rather than the call site`() {
         assertEquals(LiveRegionMode.Assertive, pdLiveRegion(PdBadgeTone.Warn))
         assertEquals(LiveRegionMode.Assertive, pdLiveRegion(PdBadgeTone.Bad))

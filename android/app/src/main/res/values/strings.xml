@@ -20,6 +20,26 @@
          budget through Allowance; this line explains the longer bar instead of letting
          extra time appear on its own. -->
     <string name="limits_bonus_added">Your parent added %1$d min today.</string>
+    <!-- The four states a row's badge can name. Words, not the plan's OK/LOW/SPENT/REMOVED:
+         a child reads these, and "SPENT" is not a sentence. The tone each one carries is in
+         LimitUrgency, so the badge a child sees and the colour it is drawn in cannot
+         disagree. -->
+    <string name="limits_urgency_ok">Plenty left</string>
+    <string name="limits_urgency_low">Running low</string>
+    <string name="limits_urgency_spent">Used up today</string>
+    <string name="limits_urgency_removed">App removed</string>
+
+    <!-- The guard's own state. Enforcement runs in the accessibility service, so a published
+         limit stops nothing until it is switched on — the one thing on the child's screen
+         that is worth interrupting a screen reader for. The notification permission is a
+         warning rather than a failure: blocking still works without it, a notice is missed. -->
+    <string name="guard_off_title">Limits cannot stop apps yet</string>
+    <string name="guard_off_sentence">Time limits only work once they are switched on. Open Settings, turn on Phone Diary under Accessibility, then come back — this message goes away when it is on.</string>
+    <string name="guard_off_action">Turn on app blocking</string>
+    <string name="guard_notifications_title">Notifications are off</string>
+    <string name="guard_notifications_sentence">Phone Diary needs notifications to show limit and safety notices. You can change this permission at any time.</string>
+    <string name="guard_notifications_action">Allow notifications</string>
+    <string name="guard_notifications_settings_action">Open notification settings</string>
 
     <!-- Notifications. Calm and factual: what happened, and what happens next. No
          exclamation marks, no alarm words, no blame — NotificationCopyTest reads this

@@ -1,12 +1,14 @@
 package com.jeffers.phonediary.ui
 
+import com.jeffers.phonediary.functionBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
 
 /**
- * The bar a child reads at a glance, and the value a screen reader reads in its place.
+ * The bar a child reads at a glance, the value a screen reader reads in its place, and the
+ * badge that says which of the four states the row is in.
  *
  * The ratio is the whole point of this file. A bar that measured *use* would sit at one
  * third beside a sentence that says "20 of 30 min left today", and both are on screen at
@@ -14,12 +16,17 @@ import java.io.File
  * numbers the sentence is built from, including the two cases that used to have no good
  * answer: a budget already overspent, and no budget at all.
  *
+ * The urgency threshold is checked on both sides of itself, because a boundary is the
+ * only place a threshold can be wrong without looking wrong: at exactly a fifth gone, a
+ * row says it is running low, and one second earlier it does not.
+ *
  * The Compose wiring has no renderer in this repository — there is no Robolectric and no
- * screenshot test — so the last three tests read the source, the way `PhoneDiaryThemeTest`
+ * screenshot test — so the last tests read the source, the way `PhoneDiaryThemeTest`
  * and `WindowThemeTest` read the resource files they can reach. They can prove the bar is
- * the Material 3 one, with round caps and the progress attached to the merged row; they
- * cannot prove what TalkBack says, which is why the announced value is a pure function and
- * a test of its own.
+ * the Material 3 one, with round caps and the progress attached to the merged row, and that
+ * the badge is drawn inside that same merged row rather than beside it; they cannot prove
+ * what TalkBack says, which is why the announced value is a pure function and a test of its
+ * own.
  */
 class LimitsProgressTest {
     private fun listed(
@@ -120,6 +127,112 @@ class LimitsProgressTest {
         assertEquals("This limit no longer applies — the app was removed", LimitsSummary.sentence(removed))
     }
 
+    // -----------------------------------------------------------------------
+    // The four urgencies
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun `a budget with most of it left is OK`() {
+        assertEquals(LimitUrgency.OK, LimitsSummary.urgency(listed()))
+        assertEquals(LimitUrgency.OK, LimitsSummary.urgency(listed(used = 600)))
+    }
+
+    @Test
+    fun `exactly a fifth left is the line between OK and running low`() {
+        // 1800 seconds of budget, 360 left: the threshold is inclusive, so the row says it
+        // is running low at the fifth rather than waiting until it is under it. One second
+        // earlier is still OK, which is the only side that can be wrong silently.
+        assertEquals(LimitUrgency.LOW, LimitsSummary.urgency(listed(used = 1440)))
+        assertEquals(LimitUrgency.OK, LimitsSummary.urgency(listed(used = 1439)))
+    }
+
+    @Test
+    fun `a budget nearly gone is running low, not spent`() {
+        assertEquals(LimitUrgency.LOW, LimitsSummary.urgency(listed(used = 1700)))
+        assertEquals("2 of 30 min left today", LimitsSummary.sentence(listed(used = 1700)))
+    }
+
+    @Test
+    fun `a spent budget is spent rather than low`() {
+        assertEquals(LimitUrgency.SPENT, LimitsSummary.urgency(listed(used = 1800)))
+    }
+
+    @Test
+    fun `overspending is spent, never a fifth of a bar`() {
+        assertEquals(LimitUrgency.SPENT, LimitsSummary.urgency(listed(used = 5000)))
+    }
+
+    @Test
+    fun `a rule whose app is gone reads as removed, whatever is left of it`() {
+        assertEquals(LimitUrgency.REMOVED, LimitsSummary.urgency(listed(installed = false)))
+        // Removed wins over spent: the sentence says the limit no longer applies, and a
+        // "used up" badge beside it would be a claim about an app that is not here.
+        assertEquals(LimitUrgency.REMOVED, LimitsSummary.urgency(listed(used = 1800, installed = false)))
+    }
+
+    @Test
+    fun `a row with no budget is spent rather than quietly OK`() {
+        assertEquals(LimitUrgency.SPENT, LimitsSummary.urgency(listed(effectiveBudget = 0)))
+    }
+
+    @Test
+    fun `every urgency owns a tone and a word, and no two share either`() {
+        assertEquals(PdBadgeTone.Ok, LimitUrgency.OK.tone)
+        assertEquals(PdBadgeTone.Warn, LimitUrgency.LOW.tone)
+        assertEquals(PdBadgeTone.Bad, LimitUrgency.SPENT.tone)
+        assertEquals("a rule for a gone app is history, not a failure", PdBadgeTone.Neutral, LimitUrgency.REMOVED.tone)
+        val words = LimitUrgency.entries.map { it.labelRes }
+        assertTrue("no urgency may be wordless", words.none { it == 0 })
+        assertEquals("four states, four words", 4, words.toSet().size)
+    }
+
+    @Test
+    fun `every urgency word is declared in strings xml`() {
+        // The words live in strings.xml like the rest of this section's copy; the resource id
+        // is carried by the enum, so a missing string would be a badge with no word at all.
+        val strings = File("src/main/res/values/strings.xml").readText()
+        val source = File("src/main/java/com/jeffers/phonediary/ui/LimitsSummary.kt").readText()
+        val used = Regex("R\\.string\\.(\\w+)").findAll(source).map { it.groupValues[1] }.toSet()
+        assertTrue("LimitsSummary should name the urgencies' words in strings.xml", used.isNotEmpty())
+        used.forEach { name ->
+            assertTrue("strings.xml has no <string name=\"$name\">", strings.contains("name=\"$name\""))
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // The screen and the kit
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun `the limits section is one card and hands each row its urgency`() {
+        val limits = limitsScreenSource()
+        assertTrue(
+            "the child home is six cards, and this is the one about time",
+            limits.contains("PdCard("),
+        )
+        assertTrue(
+            "each row's urgency comes from LimitsSummary, not from the screen's own arithmetic",
+            limits.contains("urgency = LimitsSummary.urgency(row)"),
+        )
+    }
+
+    @Test
+    fun `the urgency badge is drawn inside the merged row, so the row is still one swipe`() {
+        val row = functionBody(limitsComponentSource(), "fun PdLimitProgressRow(")
+        assertTrue(
+            "the row should draw the kit's badge rather than a second drawing of a state",
+            row.contains("PdStatusBadge("),
+        )
+        assertTrue(
+            "a badge outside the merged container would be a second swipe for the same fact",
+            row.indexOf("mergeDescendants = true") < row.indexOf("PdStatusBadge("),
+        )
+        assertTrue(
+            "the badge's word and tone come from the urgency it was handed",
+            row.contains("stringResource(urgency.labelRes)") && row.contains("tone = urgency.tone"),
+        )
+    }
+
     @Test
     fun `the limits screen draws the Material 3 bar with rounded caps`() {
         val source = limitsSectionSource()
@@ -163,15 +276,25 @@ class LimitsProgressTest {
     }
 
     /**
-     * The limits screen and the kit component that draws its rows.
+     * The limits screen, and the kit component that draws its rows.
      *
      * The bar itself moved into `PhoneDiaryComponents.kt` when the component kit landed, so
      * these assertions read both files: the screen still decides what a row says and hands
-     * over the range, and `PdLimitProgressRow` draws the bar and attaches the range.
+     * over the range and the urgency, and `PdLimitProgressRow` draws the bar and the badge
+     * and attaches the range. The two are also read apart, because "the section is a card"
+     * is a fact about the screen and "the badge rides inside the row" is a fact about the
+     * component — asserting either against the concatenation would let a match in the other
+     * file stand in for it.
      */
-    private fun limitsSectionSource(): String {
-        val screen = File("src/main/java/com/jeffers/phonediary/ui/LimitsSection.kt")
-        val component = File("src/main/java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt")
-        return screen.readText() + component.readText()
+    private fun limitsScreenSource(): String {
+        val path = "src/main/java/com/jeffers/phonediary/ui/LimitsSection.kt"
+        return File(path).readText()
     }
+
+    private fun limitsComponentSource(): String {
+        val path = "src/main/java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt"
+        return File(path).readText()
+    }
+
+    private fun limitsSectionSource(): String = limitsScreenSource() + limitsComponentSource()
 }

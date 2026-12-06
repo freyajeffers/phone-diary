@@ -373,14 +373,21 @@ fun PdDangerButton(
 }
 
 /**
- * One budget: the sentence, the bar, and — when time was granted today — where it came from.
+ * One budget: the sentence, the badge that names its state, the bar, and — when time was
+ * granted today — where it came from.
  *
- * The whole row is a single accessibility node. `mergeDescendants` turns the sentence and
- * the bar into one swipe, and the range is attached to that node, so a screen reader hears
- * the number the bar draws instead of a second opinion from an unlabelled progress widget.
- * [announced] is null for an app that is no longer installed: its rule survives, but there
- * is no remaining time to draw and a full bar under "This limit no longer applies" would be
- * a claim the sentence denies.
+ * The whole row is a single accessibility node. `mergeDescendants` turns the sentence, the
+ * badge and the bar into one swipe, and the range is attached to that node, so a screen
+ * reader hears the number the bar draws instead of a second opinion from an unlabelled
+ * progress widget. [announced] is null for an app that is no longer installed: its rule
+ * survives, but there is no remaining time to draw and a full bar under "This limit no
+ * longer applies" would be a claim the sentence denies.
+ *
+ * [urgency] is the third channel over the same fact — a word and a silhouette for the reader
+ * who cannot compare a bar's length or a tint's hue — and it is drawn *inside* the merged
+ * row on purpose: a badge beside the merged node would be a second swipe that says the same
+ * thing as the first. It is the caller's decision and the enum's vocabulary, so the badge
+ * cannot name one state while the bar draws another.
  *
  * The bar shows what is *left*, from full to empty, because that is what the sentence
  * counts. The numbers are set in tabular figures so a countdown that ticks from 10 to 9
@@ -397,6 +404,7 @@ fun PdLimitProgressRow(
     modifier: Modifier = Modifier,
     announced: ProgressBarRangeInfo? = null,
     note: String? = null,
+    urgency: LimitUrgency? = null,
 ) {
     Column(
         modifier =
@@ -407,11 +415,27 @@ fun PdLimitProgressRow(
                 },
         verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs),
     ) {
-        Text(
-            text = sentence,
-            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm),
+        ) {
+            Text(
+                text = sentence,
+                // The sentence takes whatever the badge does not need, so the two share a line
+                // on a normal phone and the sentence wraps rather than pushing the badge off
+                // the edge at 200% font scale.
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            if (urgency != null) {
+                PdStatusBadge(
+                    label = stringResource(urgency.labelRes),
+                    tone = urgency.tone,
+                )
+            }
+        }
         if (announced != null) {
             LinearProgressIndicator(
                 progress = { fraction },
@@ -512,6 +536,17 @@ fun PdReasonChipGroup(
  * the paired screen its title is that screen's `h1` — the same landmark a reader navigates
  * by — while a banner inside a longer page is a section title. [title] goes through
  * [SectionHeading] either way, so the heading landmark is kept at both sizes.
+ *
+ * [announce] follows the same rule as [PdCalloutBox]: the caller says *whether* this banner
+ * is news, and [pdLiveRegion] says how loudly. Standing state — "this phone is set up" — is
+ * not news and is not announced, because a live region that fires on first composition reads
+ * the page aloud. A phone that has just discovered it cannot enforce anything is news, and
+ * its tone makes the announcement an interruption.
+ *
+ * [action] is the verb that answers the state, drawn inside the same container so the
+ * sentence and the control that fixes it are one thing rather than a notice with a button
+ * somewhere below it. The button stays its own focus stop: the banner's merged node is the
+ * sentence, and a control inside a merged node could not be pressed.
  */
 @Composable
 fun PdStatusBanner(
@@ -520,6 +555,8 @@ fun PdStatusBanner(
     modifier: Modifier = Modifier,
     sentence: String? = null,
     titleStyle: TextStyle = MaterialTheme.typography.titleLarge,
+    announce: Boolean = false,
+    action: (@Composable () -> Unit)? = null,
 ) {
     val colors = pdBadgeColors(tone)
     Surface(
@@ -528,36 +565,46 @@ fun PdStatusBanner(
         color = colors.container,
         border = BorderStroke(PhoneDiarySpacing.Hairline, colors.border),
     ) {
-        Row(
-            modifier =
-                Modifier
-                    .padding(PhoneDiarySpacing.Lg)
-                    .semantics(mergeDescendants = true) {},
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Md),
+        Column(
+            modifier = Modifier.padding(PhoneDiarySpacing.Lg),
+            verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Md),
         ) {
-            Canvas(Modifier.size(PdComponentMetrics.MarkSize)) {
-                drawPdBadgeMark(tone.shape, colors.content)
-            }
-            Icon(
-                painter = painterResource(tone.icon),
-                contentDescription = null,
-                tint = colors.icon,
-                modifier = Modifier.size(PdComponentMetrics.GlyphSize),
-            )
-            Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
-                SectionHeading(
-                    text = title,
-                    style = titleStyle,
-                    color = colors.content,
+            Row(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {
+                            if (announce) liveRegion = pdLiveRegion(tone)
+                        },
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Md),
+            ) {
+                Canvas(Modifier.size(PdComponentMetrics.MarkSize)) {
+                    drawPdBadgeMark(tone.shape, colors.content)
+                }
+                Icon(
+                    painter = painterResource(tone.icon),
+                    contentDescription = null,
+                    tint = colors.icon,
+                    modifier = Modifier.size(PdComponentMetrics.GlyphSize),
                 )
-                if (sentence != null) {
-                    Text(
-                        text = sentence,
-                        style = MaterialTheme.typography.bodyMedium,
+                Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
+                    SectionHeading(
+                        text = title,
+                        style = titleStyle,
                         color = colors.content,
                     )
+                    if (sentence != null) {
+                        Text(
+                            text = sentence,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.content,
+                        )
+                    }
                 }
+            }
+            if (action != null) {
+                action()
             }
         }
     }
