@@ -20,6 +20,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The block screen reads a time limit in the unit the policy stores it in.** A rule's daily budget is stored in seconds, and the screen was treating that number as minutes and multiplying by sixty — so a one-minute limit behaved like an hour and the screen dismissed itself while the phone still had the app suspended. Releasing the app also no longer runs on the main thread, so the screen cannot stall while the platform answers.
 - **Two sync passes can no longer run at the same time.** Resuming the app, the periodic worker, the guarded block screen and an explicit check-in each started a pass directly. The queue is read with `EventStore.peek()` and advanced by the accepted count, so two overlapping passes uploaded the same events twice and the second trim removed events it had never sent — diary rows disappearing with no error on either side. Every pass now goes through `SyncGate`, which is what §16.6 of the sync protocol already required.
 
 ## [0.6.2] — 2026-12-06

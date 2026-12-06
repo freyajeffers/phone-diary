@@ -183,18 +183,16 @@ class BlockActivity : ComponentActivity() {
     /** False once the granted time has caught up with the usage the guard counted. */
     private fun stillBlocked(pkg: String): Boolean =
         runCatching {
-            val limitMinutes = PolicyStore(applicationContext).rules()[pkg] ?: return@runCatching true
+            // `rules()` is already seconds: PolicyApplier reads `daily_budget_seconds`.
+            // Multiplying by sixty here made a one-minute limit an hour.
+            val limitSeconds = PolicyStore(applicationContext).rules()[pkg] ?: return@runCatching true
             val bonuses = BonusStore(applicationContext)
-            val budget =
-                Allowance.effectiveBudgetSeconds(
-                    limitSeconds = limitMinutes * 60,
-                    bonusMinutes = bonuses.bonusToday(pkg),
-                    floorSeconds = bonuses.floorToday(pkg),
-                )
-            BlockReleasePolicy.shouldRemainBlocked(
+            BlockReleasePolicy.shouldRemainBlockedForLimit(
                 paused = PauseStore(applicationContext).isPaused(),
                 usedSeconds = UsageLedger(applicationContext).secondsToday(pkg),
-                budgetSeconds = budget,
+                limitSeconds = limitSeconds,
+                bonusMinutes = bonuses.bonusToday(pkg),
+                floorSeconds = bonuses.floorToday(pkg),
             )
         }.getOrDefault(true)
 
@@ -214,10 +212,16 @@ class BlockActivity : ComponentActivity() {
             lastCheckAt = now
             withContext(Dispatchers.IO) { runCatching { SyncWorker.runNow(applicationContext) } }
         }
-        if (!stillBlocked(pkg)) {
-            DeviceOwnerPackageController.unsuspend(applicationContext, setOf(pkg))
-            finish()
-        }
+        // Deciding reads the policy file and the usage ledger, and releasing the app is a
+        // binder call into the platform. All of it is I/O: none of it may hold the frame a
+        // child is staring at, which is what happened when the unsuspend ran on Main.
+        val released =
+            withContext(Dispatchers.IO) {
+                val blocked = stillBlocked(pkg)
+                if (!blocked) DeviceOwnerPackageController.unsuspend(applicationContext, setOf(pkg))
+                !blocked
+            }
+        if (released) finish()
     }
 
     override fun onPause() {
