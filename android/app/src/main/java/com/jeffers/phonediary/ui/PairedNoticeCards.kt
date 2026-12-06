@@ -1,9 +1,6 @@
 package com.jeffers.phonediary.ui
 
 import android.app.Activity
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -41,19 +38,26 @@ fun PairedNoticeCards(canChooseDistributor: Boolean) {
             )
         }
 
-    Text(
-        "Optional push wake-ups never contain diary data; this phone still uses periodic and " +
-            "foreground sync when push is unavailable.",
-        style = MaterialTheme.typography.bodyMedium,
+    // A standing explanation, not an answer to anything: it is a callout so it reads as a
+    // note rather than as body text that happens to be nearby, and it is not a live region
+    // because nothing just happened.
+    PdCalloutBox(
+        sentence =
+            "Optional push wake-ups never contain diary data; this phone still uses periodic " +
+                "and foreground sync when push is unavailable.",
+        tone = PdBadgeTone.Neutral,
     )
     PdStatusBadge(
         label = message,
         tone = if (chosen) PdBadgeTone.Ok else PdBadgeTone.Neutral,
     )
-    Button(
+    // Outlined, not filled: a wake-up is optional and *Check in now* is the screen's own
+    // verb, so this control must not compete with it for the first press.
+    PdSecondaryButton(
+        label = if (chosen) "Refresh push registration" else "Enable push wake-ups",
         enabled = canChooseDistributor && context is Activity,
         onClick = {
-            val activity = context as? Activity ?: return@Button
+            val activity = context as? Activity ?: return@PdSecondaryButton
             message = "Selecting a push service…"
             UnifiedPushRegistrar.chooseDistributor(activity) { available ->
                 chosen = available
@@ -65,7 +69,5 @@ fun PairedNoticeCards(canChooseDistributor: Boolean) {
                     }
             }
         },
-    ) {
-        Text(if (chosen) "Refresh push registration" else "Enable push wake-ups")
-    }
+    )
 }

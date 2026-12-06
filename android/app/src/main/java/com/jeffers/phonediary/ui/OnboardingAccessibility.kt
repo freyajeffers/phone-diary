@@ -1,6 +1,5 @@
 package com.jeffers.phonediary.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -8,10 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -75,16 +71,11 @@ fun SectionHeading(
 }
 
 /**
- * A warm-paper card: one sheet lifted off the page, with a heading that is a heading.
+ * The v0.5 name for [PdCard], kept for the screens that were written before the kit.
  *
- * The fill is `surfaceBright`, which is the one container role that is *brighter than the
- * surface it sits on in both schemes* — near-white on warm paper, a lighter charcoal at
- * night. `surfaceContainerLowest` is the white card in light mode but the darkest step in
- * dark mode, so a card drawn on it would look pressed into the page at night; picking a
- * role by its brightness instead of its name is what keeps one composable correct in both.
- * The hairline border is decorative: it draws the edge (1.5:1, the same rule the portal's
- * `--line` follows) while grouping is carried by the heading and the inset, so nothing
- * depends on seeing a 1.5:1 line.
+ * The drawing lives in the kit now — one card, one corner radius, one fill, one place to
+ * change — and this name is the compatibility surface for the setup screen and the
+ * collection rows. A screen added from here on should say `PdCard`.
  *
  * [title] may be null for a card whose first line is already a merged summary — the
  * collection rows do that, and a heading repeating their label would be read twice.
@@ -95,20 +86,7 @@ fun WarmPaperCard(
     title: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceBright,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            if (title != null) SectionHeading(text = title)
-            content()
-        }
-    }
+    PdCard(modifier = modifier, title = title, content = content)
 }
 
 /**
@@ -179,7 +157,14 @@ internal fun summarySpeech(vararg parts: String): String =
         .filter(String::isNotEmpty)
         .joinToString(" ") { part -> if (part.last() in SENTENCE_ENDS) part else "$part." }
 
-/** The one line a primary action needs: its label, its floor, and whether it can be pressed. */
+/**
+ * The v0.5 name for [PdPrimaryButton], kept for the screens that were written before the kit.
+ *
+ * The button — its floor, its inline spinner and its content colour — is drawn in the kit
+ * now, so a screen that says `PrimaryAction` and one that says `PdPrimaryButton` press the
+ * same control. [PdPrimaryButton] additionally takes `loading`, which the transfer screen's
+ * busy states were spelling out as a sentence.
+ */
 @Composable
 fun PrimaryAction(
     label: String,
@@ -187,11 +172,7 @@ fun PrimaryAction(
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
-    Button(
-        onClick = onClick,
-        modifier = modifier.minimumTouchTarget(),
-        enabled = enabled,
-    ) { Text(label) }
+    PdPrimaryButton(label = label, modifier = modifier, enabled = enabled, onClick = onClick)
 }
 
 /** A quiet action — a link out of the screen rather than its main verb — with the same floor. */

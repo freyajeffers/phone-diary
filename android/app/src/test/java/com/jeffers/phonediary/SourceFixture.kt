@@ -19,12 +19,66 @@ internal fun mainSource(relativePath: String): String = File("src/main/$relative
  * enforces: this card's own KDoc names `surfaceBright`, and the consent code explains
  * which control it refuses to draw. Comments are allowed to talk about what the code may
  * not do; only the code is held to it.
+ *
+ * Strings are read as strings, not as syntax. A regular expression over the whole file
+ * looked simpler and was wrong: the import picker's wildcard MIME type is written
+ * `arrayOf("` + a star, a slash and a star — which contains a comment opener — so the
+ * block-comment pattern opened a comment in the middle of a string literal and closed it at
+ * the next real terminator, deleting sixty-odd lines of code from every guard that read
+ * that file: silently, and in the direction of passing. The scan below walks the source
+ * once, keeps string and character literals verbatim, and replaces each comment with the
+ * newlines it contained so line numbers still match what a person sees in an editor.
  */
-internal fun codeOnly(source: String): String =
-    source
-        .replace(Regex("/\\*.*?\\*/", RegexOption.DOT_MATCHES_ALL), "")
-        .lines()
-        .joinToString("\n") { line -> line.substringBefore("//") }
+internal fun codeOnly(source: String): String {
+    val kept = StringBuilder(source.length)
+    var index = 0
+    var inString = false
+    var inCharacter = false
+    var escaped = false
+    while (index < source.length) {
+        val character = source[index]
+        val next = source.getOrNull(index + 1)
+        when {
+            inString || inCharacter -> {
+                kept.append(character)
+                when {
+                    escaped -> escaped = false
+                    character == '\\' -> escaped = true
+                    inString && character == '"' -> inString = false
+                    inCharacter && character == '\'' -> inCharacter = false
+                }
+                index++
+            }
+            character == '"' -> {
+                inString = true
+                kept.append(character)
+                index++
+            }
+            character == '\'' -> {
+                inCharacter = true
+                kept.append(character)
+                index++
+            }
+            character == '/' && next == '/' -> {
+                val end = source.indexOf('\n', index).takeIf { it >= 0 } ?: source.length
+                index = end
+            }
+            character == '/' && next == '*' -> {
+                var cursor = index + 2
+                while (cursor < source.length && !(source[cursor] == '*' && source.getOrNull(cursor + 1) == '/')) {
+                    if (source[cursor] == '\n') kept.append('\n')
+                    cursor++
+                }
+                index = (cursor + 2).coerceAtMost(source.length)
+            }
+            else -> {
+                kept.append(character)
+                index++
+            }
+        }
+    }
+    return kept.toString()
+}
 
 /**
  * The body of one function, found by [signature] and closed by brace matching.

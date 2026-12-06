@@ -20,6 +20,9 @@ class BlockScreenContractTest {
     private val code = codeOnly(mainSource("java/com/jeffers/phonediary/guard/BlockActivity.kt"))
     private val screen = functionBody(code, "private fun BlockScreen(")
 
+    /** The component kit, where the chips and the floor are drawn now. */
+    private fun kit(): String = codeOnly(mainSource("java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt"))
+
     @Test
     fun `BlockScreen stays under the four-parameter ceiling`() {
         val count = parameterCount()
@@ -29,33 +32,43 @@ class BlockScreenContractTest {
     }
 
     @Test
-    fun `the reasons are Material chips in a wrapping row`() {
+    fun `the reasons are the kit's chips in a wrapping row`() {
+        assertTrue("the screen draws its reasons through the kit", screen.contains("PdReasonChipGroup("))
         // A Row would clip the fifth chip at 200% font scale on a narrow phone, and a
-        // clipped chip is a reason the child cannot give.
-        assertTrue("the chips must wrap", screen.contains("FlowRow("))
-        assertTrue("the reasons must be chips", screen.contains("FilterChip("))
+        // clipped chip is a reason the child cannot give; a Material chip is 32dp tall, and
+        // the plan asks for a 48dp target. Both live in the component now.
+        val chips = functionBody(kit(), "fun PdReasonChipGroup(")
+        assertTrue("the chips must wrap", chips.contains("FlowRow("))
+        assertTrue("the reasons must be chips", chips.contains("FilterChip("))
     }
 
     @Test
     fun `every chip carries its selected state and a 48dp target`() {
-        assertTrue(screen, screen.contains("selected = selected"))
+        val chips = functionBody(kit(), "fun PdReasonChipGroup(")
+        assertTrue(chips, chips.contains("selected = isSelected"))
         assertTrue(
             "a Material chip is 32dp tall; the plan asks for a 48dp target",
-            screen.contains("modifier = Modifier.heightIn(min = 48.dp),"),
+            chips.contains("modifier = Modifier.minimumTouchTarget()"),
         )
+        assertTrue("the screen hands the group the child's choice", screen.contains("selected = state.selectedReason"))
     }
 
     @Test
     fun `tapping the chosen chip again clears it`() {
+        val chips = functionBody(kit(), "fun PdReasonChipGroup(")
         assertTrue(
-            screen,
-            screen.contains("BlockUiEvent.ChooseReason(if (selected) null else reason)"),
+            "the group owns the toggle: a second tap on the chosen chip means no reason",
+            chips.contains("onSelect(if (isSelected) null else reason)"),
+        )
+        assertTrue(
+            "and the screen turns that nullable answer into the event",
+            screen.contains("BlockUiEvent.ChooseReason(reason)"),
         )
     }
 
     @Test
     fun `a chip's words come from strings xml, not from the composable`() {
-        assertTrue(screen, screen.contains("Text(stringResource(reason))"))
+        assertTrue(functionBody(kit(), "fun PdReasonChipGroup(").contains("Text(stringResource(reason))"))
         assertFalse("a chip label is spelled inline", screen.contains("\"Homework\""))
     }
 

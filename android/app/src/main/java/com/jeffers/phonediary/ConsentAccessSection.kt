@@ -7,7 +7,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,11 +38,11 @@ import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.device.CapabilityReporter
+import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdCalloutBox
+import com.jeffers.phonediary.ui.PdConsentCard
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.SectionHeading
-import com.jeffers.phonediary.ui.SummaryBlock
-import com.jeffers.phonediary.ui.WarmPaperCard
-import com.jeffers.phonediary.ui.summarySpeech
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -51,6 +50,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
+
+/** The one capability state that means Android reports the access as granted. */
+private const val CAPABILITY_GRANTED = "granted"
 
 private data class ConsentRow(
     val category: String,
@@ -270,8 +272,10 @@ fun ConsentAccessSection(enrollment: Enrollment) {
                 onAccept = ::acceptGlobalConsent,
             )
         }
+        // A failed read is not "no categories": the section says so in the failure tone,
+        // rather than rendering an empty list that a child would read as permission.
         state.error?.let { message ->
-            Text(message, style = MaterialTheme.typography.bodySmall)
+            PdCalloutBox(sentence = message, tone = PdBadgeTone.Bad, announce = true)
         }
         actionMessage?.let { message ->
             Text(
@@ -287,10 +291,28 @@ fun ConsentAccessSection(enrollment: Enrollment) {
             )
         }
         state.rows.forEach { row ->
-            ConsentRowCard(
-                row = row,
-                busy = busyCategory != null,
-                onEnable = ::enable,
+            PdConsentCard(
+                title = row.label,
+                body = row.description,
+                status = statusText(row),
+                // "Enabled" is the whole sentence's meaning: the server recorded it *and*
+                // Android reports the access, which is what statusText() already says in
+                // words. The tick is the same fact, drawn.
+                checked = row.serverEnabled && row.capabilityState == CAPABILITY_GRANTED,
+                // Forward-only: `consentActionLabels` can name the action that enables a
+                // category, never one that takes consent back. The server refuses the
+                // revocation outright, so a switch here would be a control it cannot honour.
+                actionLabel =
+                    consentActionLabels(
+                        serverEnabled = row.serverEnabled,
+                        optedIn = row.optedIn,
+                        capabilityState = row.capabilityState,
+                    ).firstOrNull(),
+                busy = busyCategory == row.category,
+                // One sync at a time: while a category is being enabled the other rows wait
+                // rather than racing a second grant into the same RPC.
+                enabled = busyCategory == null,
+                onAction = { enable(row.category) },
             )
         }
     }
@@ -333,61 +355,18 @@ private fun GlobalConsentCard(
     }
 }
 
-@Composable
-private fun ConsentRowCard(
-    row: ConsentRow,
-    busy: Boolean,
-    onEnable: (String) -> Unit,
-) {
-    WarmPaperCard {
-        // One swipe per category rather than three. The name, what it records and where it
-        // stands are one fact; as three separate focus stops the status arrives after the
-        // listener has already moved on. The sentence is built from the same strings the
-        // block draws, so the spoken and the visible one cannot drift.
-        SummaryBlock(speech = summarySpeech(row.label, row.description, statusText(row))) {
-            Text(row.label, style = MaterialTheme.typography.bodyLarge)
-            Text(
-                row.description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                statusText(row),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            // Forward-only: `consentActionLabels` can name the action that enables a
-            // category, never one that takes consent back. The server refuses the
-            // revocation outright, so a switch here would be a control it cannot honour.
-            consentActionLabels(
-                serverEnabled = row.serverEnabled,
-                optedIn = row.optedIn,
-                capabilityState = row.capabilityState,
-            ).forEach { actionLabel ->
-                PrimaryAction(
-                    label = actionLabel,
-                    enabled = !busy,
-                    onClick = { onEnable(row.category) },
-                )
-            }
-        }
-    }
-}
-
 private fun statusText(row: ConsentRow): String =
     when {
-        row.serverEnabled && row.capabilityState == "granted" ->
+        row.serverEnabled && row.capabilityState == CAPABILITY_GRANTED ->
             "Enabled on this phone and recorded by the server."
         // The phone's own switch, not the app's permission: "waiting for Android access"
         // sent a child back to the permission prompt that already said allowed.
         row.capabilityState == "unavailable" ->
             "Android's ${capabilitySettingName(row)} switch is off for the whole phone. " +
                 "Turn it on in Settings, then come back to this screen."
-        row.optedIn && row.capabilityState != "granted" ->
+        row.optedIn && row.capabilityState != CAPABILITY_GRANTED ->
             "Waiting for Android ${capabilitySettingName(row)} access."
-        row.capabilityState == "granted" ->
+        row.capabilityState == CAPABILITY_GRANTED ->
             "Android access is granted; collection is not enabled until you choose Enable."
         else -> "Not enabled."
     }
@@ -404,7 +383,7 @@ private fun capabilitySettingName(row: ConsentRow): String =
 private fun isCapabilityGranted(
     rows: List<ConsentRow>,
     category: String,
-): Boolean = rows.firstOrNull { it.category == category }?.capabilityState == "granted"
+): Boolean = rows.firstOrNull { it.category == category }?.capabilityState == CAPABILITY_GRANTED
 
 private fun authenticatedApi(enrollment: Enrollment): PhoneDiaryApi =
     PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY).also {

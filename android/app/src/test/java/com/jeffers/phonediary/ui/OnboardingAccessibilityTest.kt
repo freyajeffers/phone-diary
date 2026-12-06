@@ -129,12 +129,16 @@ class OnboardingAccessibilityTest {
             "the floor is applied through heightIn so a taller control stays taller",
             components.contains("heightIn(min = MinimumTouchTarget)"),
         )
-        listOf("fun PrimaryAction(", "fun TextAction(").forEach { action ->
-            assertTrue(
-                "$action must apply the touch floor",
-                functionBody(components, action).contains("minimumTouchTarget()"),
-            )
-        }
+        assertTrue(
+            "TextAction must apply the touch floor",
+            functionBody(components, "fun TextAction(").contains("minimumTouchTarget()"),
+        )
+        // PrimaryAction is a delegation now: the floor it promises belongs to the kit's
+        // button, and `PhoneDiaryComponentsTest` holds that button to it.
+        assertTrue(
+            "PrimaryAction must delegate to the kit's button",
+            functionBody(components, "fun PrimaryAction(").contains("PdPrimaryButton("),
+        )
     }
 
     @Test
@@ -151,10 +155,11 @@ class OnboardingAccessibilityTest {
                 .sorted()
                 .toList()
         assertEquals(
-            // The palette declares the role, the theme hands it to Material, and
-            // WarmPaperCard is the one composable that draws it.
-            "surfaceBright belongs to the palette, the theme's declaration and to WarmPaperCard",
-            listOf("OnboardingAccessibility.kt", "PhoneDiaryPalette.kt", "PhoneDiaryTheme.kt"),
+            // The palette declares the role, the theme hands it to Material, and PdCard is
+            // the one composable that draws it — WarmPaperCard is that card under its older
+            // name, which is why OnboardingAccessibility.kt is no longer one of the homes.
+            "surfaceBright belongs to the palette, the theme's declaration and to PdCard",
+            listOf("PhoneDiaryComponents.kt", "PhoneDiaryPalette.kt", "PhoneDiaryTheme.kt"),
             owners,
         )
     }

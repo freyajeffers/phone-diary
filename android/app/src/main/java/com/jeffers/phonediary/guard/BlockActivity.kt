@@ -6,17 +6,12 @@ import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,6 +37,10 @@ import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.sync.SyncWorker
+import com.jeffers.phonediary.ui.PdPrimaryButton
+import com.jeffers.phonediary.ui.PdReasonChipGroup
+import com.jeffers.phonediary.ui.PdSecondaryButton
+import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -327,43 +326,28 @@ private fun BlockScreen(
                 modifier = Modifier.padding(top = 24.dp),
             )
 
-            // FlowRow, not a Row: at 200% font scale the five labels cannot share one line
-            // on any phone, and a clipped chip is a reason the child cannot give.
-            FlowRow(
+            // The chips wrap and carry the floor in the component kit, so this screen cannot
+            // get either wrong: at 200% font scale the five labels cannot share one line on
+            // any phone, and a clipped chip is a reason the child cannot give. Once the
+            // request is in flight or already waiting, the reason is in the family's hands;
+            // letting a chip move would promise a change nothing will deliver.
+            PdReasonChipGroup(
+                reasons = state.reasons,
+                selected = state.selectedReason,
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                for (reason in state.reasons) {
-                    val selected = state.selectedReason == reason
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onEvent(BlockUiEvent.ChooseReason(if (selected) null else reason)) },
-                        label = { Text(stringResource(reason)) },
-                        // Once the request is in flight or already waiting, the reason is in
-                        // the family's hands; letting a chip move would promise a change
-                        // nothing will deliver.
-                        enabled = state.askEnabled,
-                        // A chip's Material height is 32dp; a child's thumb needs the
-                        // 48dp floor the plan asks for, applied to the control itself.
-                        modifier = Modifier.heightIn(min = 48.dp),
-                    )
-                }
-            }
-
-            Button(
-                onClick = { onEvent(BlockUiEvent.Ask) },
+                        .padding(top = PhoneDiarySpacing.Sm),
                 enabled = state.askEnabled,
-                modifier =
-                    Modifier
-                        .padding(top = 16.dp)
-                        .heightIn(min = 48.dp),
-            ) {
-                Text(stringResource(R.string.block_ask_button, REQUEST_MINUTES))
-            }
+                onSelect = { reason -> onEvent(BlockUiEvent.ChooseReason(reason)) },
+            )
+
+            PdPrimaryButton(
+                label = stringResource(R.string.block_ask_button, REQUEST_MINUTES),
+                modifier = Modifier.padding(top = PhoneDiarySpacing.Lg),
+                enabled = state.askEnabled,
+                onClick = { onEvent(BlockUiEvent.Ask) },
+            )
 
             // The status's own sentence: "Asking…", "Asked…", or the classified failure
             // that says the limit still applies and names the one action that helps. It is
@@ -382,15 +366,11 @@ private fun BlockScreen(
             }
         }
 
-        Button(
+        PdSecondaryButton(
+            label = "Close",
+            modifier = Modifier.padding(top = if (state.canAsk) PhoneDiarySpacing.Lg else PhoneDiarySpacing.Xxl),
             onClick = { onEvent(BlockUiEvent.Close) },
-            modifier =
-                Modifier
-                    .padding(top = if (state.canAsk) 16.dp else 32.dp)
-                    .heightIn(min = 48.dp),
-        ) {
-            Text("Close")
-        }
+        )
     }
 }
 

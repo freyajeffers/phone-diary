@@ -73,6 +73,9 @@ import com.jeffers.phonediary.ui.BulletLine
 import com.jeffers.phonediary.ui.DeviceOwnerStatusScreen
 import com.jeffers.phonediary.ui.LimitsSection
 import com.jeffers.phonediary.ui.PairedNoticeCards
+import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdDangerButton
+import com.jeffers.phonediary.ui.PdStatusBanner
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import com.jeffers.phonediary.ui.PrimaryAction
 import com.jeffers.phonediary.ui.RestoreCodeField
@@ -782,7 +785,9 @@ private fun BackupSection() {
                 )
             },
             confirmButton = {
-                TextAction(label = "Export and clear") {
+                // Destructive, and drawn as such: the one control that erases this phone must
+                // not look like the quiet link that opens a settings page.
+                PdDangerButton(label = "Export and clear") {
                     confirmClear = false
                     createDocument.launch("phone-diary-backup.pdb")
                 }
@@ -913,18 +918,22 @@ fun PairedScreen(
                 enrollment.policyRevision,
             )
         val blocking = SyncProblem.isBlocking(problem)
-        Text(
-            if (blocking) "This phone needs setting up again" else "This phone is set up",
-            style = MaterialTheme.typography.headlineSmall,
-        )
-        Text(
-            SyncProblem.sentence(
-                problem,
-                enrollment.familyName,
-                enrollment.lastSyncAtEpochMillis,
-                System.currentTimeMillis(),
-            ),
-            style = MaterialTheme.typography.bodyMedium,
+        // One strip, three channels: the tone (sage when the phone is set up, brick when its
+        // place in the family is in question), the silhouette and glyph that survive a
+        // reader who cannot tell those two hues apart, and the sentence SyncProblem already
+        // classifies. The title stays the screen's own heading size, because on this screen
+        // the banner *is* the h1 a listener navigates by.
+        PdStatusBanner(
+            tone = if (blocking) PdBadgeTone.Bad else PdBadgeTone.Ok,
+            title = if (blocking) "This phone needs setting up again" else "This phone is set up",
+            sentence =
+                SyncProblem.sentence(
+                    problem,
+                    enrollment.familyName,
+                    enrollment.lastSyncAtEpochMillis,
+                    System.currentTimeMillis(),
+                ),
+            titleStyle = MaterialTheme.typography.headlineSmall,
         )
         // The action sits under the sentence it changes. A phone that looks quiet may be
         // merely between windows, and this is the one way its owner can find out.

@@ -2,7 +2,6 @@ package com.jeffers.phonediary.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,8 +46,12 @@ fun SyncNowSection(
     var receipt by remember { mutableStateOf("") }
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(
+        PdPrimaryButton(
+            label = if (running) "Checking in…" else "Check in now",
             enabled = !running,
+            // The spinner and the verb say the same thing twice on purpose: one is read at a
+            // glance, the other is heard, and a disabled button with no reason is a dead end.
+            loading = running,
             onClick = {
                 running = true
                 receipt = ""
@@ -77,9 +80,7 @@ fun SyncNowSection(
                     if (enrollment != null) onEnrollmentChanged(enrollment)
                 }
             },
-        ) {
-            Text(if (running) "Checking in…" else "Check in now")
-        }
+        )
         Text(
             "Sends what this phone has recorded right now, instead of waiting for the next " +
                 "automatic check-in.",

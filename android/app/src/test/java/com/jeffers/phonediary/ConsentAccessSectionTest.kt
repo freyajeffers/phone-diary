@@ -152,9 +152,22 @@ class ConsentAccessSectionTest {
         )
         assertTrue(
             "a category's name, what it records and where it stands are one sentence",
-            source.contains("SummaryBlock(speech = summarySpeech(row.label, row.description, statusText(row)))"),
+            source.contains("title = row.label") &&
+                source.contains("body = row.description") &&
+                source.contains("status = statusText(row)"),
         )
-        assertTrue("the collection rows are warm-paper cards", source.contains("WarmPaperCard {"))
+        // The row is a consent card now, and the card is where the sentence is built and the
+        // action is put on the floor.
+        assertTrue("the collection rows are consent cards", source.contains("PdConsentCard("))
+        val card =
+            functionBody(
+                mainSource("java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt"),
+                "fun PdConsentCard(",
+            )
+        assertTrue(
+            "the card speaks the three strings it is given as one sentence",
+            card.contains("summarySpeech(title, body, status)"),
+        )
         assertTrue(
             "the disclosure card's action is the same 48dp control as everywhere else",
             source.contains("PrimaryAction("),
