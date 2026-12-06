@@ -4,6 +4,23 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.os.Build
 
+/** What offboarding does with one captured baseline, given what the platform says about it. */
+internal enum class BaselineRestore {
+    /** The phone no longer has this package: there is nothing to restore, and nothing to fail. */
+    SKIP,
+    RESTORE,
+
+    /** The platform would not say whether it has the package, so the owner stays in place. */
+    FAIL,
+}
+
+internal fun baselineRestoreAction(installed: PackageInstallState): BaselineRestore =
+    when (installed) {
+        PackageInstallState.NOT_INSTALLED -> BaselineRestore.SKIP
+        PackageInstallState.INSTALLED -> BaselineRestore.RESTORE
+        PackageInstallState.UNREADABLE -> BaselineRestore.FAIL
+    }
+
 /** Restores only state captured before Phone Diary applied a managed-device policy. */
 object DeviceOwnerStateRestorer {
     internal fun suspensionStateMatches(
@@ -24,14 +41,13 @@ object DeviceOwnerStateRestorer {
         val errors = mutableListOf<String>()
 
         state.packageBaselines.forEach { baseline ->
-            when (InstalledPackage.state(context.packageManager, baseline.packageName)) {
+            when (baselineRestoreAction(InstalledPackage.state(context.packageManager, baseline.packageName))) {
                 // Offboarding must never replay a suspension for a package the phone no longer
                 // has: the write is refused, the read-back can never match, and the mismatch
                 // would keep the Device Owner in place forever.
-                PackageInstallState.NOT_INSTALLED -> Unit
-                PackageInstallState.UNREADABLE -> errors += "restore_installed:${baseline.packageName}"
-                PackageInstallState.INSTALLED ->
-                    errors += restorePackageBaseline(context, manager, admin, baseline)
+                BaselineRestore.SKIP -> Unit
+                BaselineRestore.FAIL -> errors += "restore_installed:${baseline.packageName}"
+                BaselineRestore.RESTORE -> errors += restorePackageBaseline(context, manager, admin, baseline)
             }
         }
 
