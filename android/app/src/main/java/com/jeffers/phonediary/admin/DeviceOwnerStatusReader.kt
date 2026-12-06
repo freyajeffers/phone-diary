@@ -142,21 +142,22 @@ object DeviceOwnerStatusReader {
         readErrors: MutableList<String>,
     ): PackageState {
         val packageManager = context.packageManager
+        // The inventory includes packages stripped from this user, with their data kept. Only
+        // the suspension read needs them filtered: they cannot be suspended, and asking makes
+        // the platform throw (PackageSuspension).
         val flags = PackageManager.MATCH_UNINSTALLED_PACKAGES or PackageManager.MATCH_DISABLED_COMPONENTS
         val packages =
             runCatching { packageManager.getInstalledApplications(flags) }
                 .onFailure { readErrors += "package_inventory" }
                 .getOrDefault(emptyList())
-        val suspended =
-            packages.mapNotNull { info ->
-                if (info.packageName == BuildConfig.APPLICATION_ID) {
-                    null
-                } else {
-                    runCatching {
-                        if (packageManager.isPackageSuspended(info.packageName)) info.packageName else null
-                    }.onFailure { readErrors += "suspended:${info.packageName}" }.getOrNull()
-                }
-            }
+        val suspension =
+            PackageSuspension.read(
+                packages = packages,
+                applicationId = BuildConfig.APPLICATION_ID,
+                isSuspended = packageManager::isPackageSuspended,
+            )
+        readErrors += suspension.readErrors
+        val suspended = suspension.suspended
         val hidden =
             packages.mapNotNull { info ->
                 if (info.packageName == BuildConfig.APPLICATION_ID) {
