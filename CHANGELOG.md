@@ -12,6 +12,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A screen capture no longer says everything twice.** Accessibility trees repeat themselves: a button carries its label in both its text and its spoken description, a list row's container repeats the title its child already published, and a screen's root repeats its own heading. Since a capture is capped at 2 KB, that repetition spent half the budget on a screen the parent then read twice. A value identical to the one appended immediately before it is now taken once. Only *consecutive* repeats are dropped — two people in a group chat can both be called *Mum*, and a message can repeat a word — so the buffer compares against the previous value, never against the whole capture. A node with no text also no longer contributes the padding a widget put there for a screen reader, including a non-breaking space.
+- **A capture that reaches its limit no longer ends in half an emoji.** The 2 KB cap counts UTF-16 chars, and an emoji, a flag, or a character from most non-Latin scripts is two of them; cutting between the halves left a lone surrogate, which JSON encoders turn into `�` and stricter readers reject outright — a corrupt row instead of a short one. The cut now steps back one character when it would land inside a pair, so a truncated capture is always valid UTF-16. Both changes live in `ScreenText` (`Gatherer` for the walk, `cutAt` for the cap) and are pinned by `GuardDialerHeadsUpAndScreenTextTest`, which cuts an emoji string at every possible length.
+
 ## [0.6.4] — 2026-12-06
 
 ### Fixed
