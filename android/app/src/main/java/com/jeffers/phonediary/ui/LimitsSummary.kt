@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.ui
 
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import com.jeffers.phonediary.R
 
 /** One app with a daily budget, and how much of it is gone. */
 data class LimitRow(
@@ -35,6 +36,39 @@ data class LimitRow(
 }
 
 /**
+ * How much of a budget is left, in the four states the child's screen can name.
+ *
+ * The bar already says this as a length and the sentence says it as minutes; the badge is the
+ * third channel, and the one that survives a glance at a phone held at arm's length, a
+ * greyscale screenshot, and a screen reader. Four states rather than a colour ramp, because
+ * a child cannot compare two shades of one tint to answer "how bad is this" — and because
+ * `spent` and `removed` are different facts with different next steps: one is about time,
+ * the other about an app that is no longer on the phone at all.
+ *
+ * Each state owns its own word and its own tone, so a badge cannot be drawn as sage and read
+ * as a failure. The words live in `strings.xml` with the rest of this section's copy and
+ * reach the screen through [labelRes]; the tone is the kit's own vocabulary
+ * ([PdBadgeTone]), which carries a silhouette and a glyph as well as a colour, so the state
+ * survives colour blindness and a black-and-white print.
+ */
+enum class LimitUrgency(
+    val tone: PdBadgeTone,
+    val labelRes: Int,
+) {
+    /** Most of the budget is still there. */
+    OK(PdBadgeTone.Ok, R.string.limits_urgency_ok),
+
+    /** A fifth or less is left: enough to notice, not enough to forget about. */
+    LOW(PdBadgeTone.Warn, R.string.limits_urgency_low),
+
+    /** Today's budget is gone. */
+    SPENT(PdBadgeTone.Bad, R.string.limits_urgency_spent),
+
+    /** The app was uninstalled: the rule survives, and is history rather than a limit. */
+    REMOVED(PdBadgeTone.Neutral, R.string.limits_urgency_removed),
+}
+
+/**
  * The child's side of a rule.
  *
  * §22.12 left one question open: does the child see the rules applied to them? The
@@ -55,6 +89,17 @@ object LimitsSummary {
      * limit and must not be shown as one (it would read as "35791394 min left").
      */
     const val UNLIMITED: Int = Int.MAX_VALUE
+
+    /**
+     * The share of a budget at or below which a row says it is running low.
+     *
+     * A fifth, not a minute count: 6 minutes of 30 and 18 of 90 are the same warning, and a
+     * fixed number would let a 90-minute budget go unremarked until it was nearly gone. It is
+     * a threshold rather than a ramp because the badge has four states and no intermediate
+     * shades — and it is inclusive, so exactly a fifth left already says so instead of
+     * waiting until it is under.
+     */
+    const val LOW_WATER: Float = 0.2f
 
     fun rows(
         rules: Map<String, Int>,
@@ -97,6 +142,29 @@ object LimitsSummary {
             !row.isInstalled -> "This limit no longer applies — the app was removed"
             row.isSpent -> "No time left today"
             else -> "${minutes(row.remainingSeconds)} of ${minutes(row.budgetSeconds)} min left today"
+        }
+
+    /**
+     * Which of the four states a row is in.
+     *
+     * The order of the branches is the decision. A removed app is out of the question before
+     * anything else: its rule survives in the stored policy, but "used up" would be a claim
+     * about an app that is not on the phone, and the sentence beside the badge already says
+     * the limit no longer applies. Then a spent budget, which is the one state where there is
+     * nothing left to ask about. Then the warning band, on the share that is left rather than
+     * the seconds, so the same warning means the same thing on a 30-minute budget and a
+     * 90-minute one.
+     *
+     * A row with no budget at all — a caller that could not work one out — is spent rather
+     * than OK. Nothing is left by the numbers, and a calm badge over an empty bar would be
+     * the one combination that reads as permission.
+     */
+    fun urgency(row: LimitRow): LimitUrgency =
+        when {
+            !row.isInstalled -> LimitUrgency.REMOVED
+            row.isSpent -> LimitUrgency.SPENT
+            row.remainingFraction <= LOW_WATER -> LimitUrgency.LOW
+            else -> LimitUrgency.OK
         }
 
     /**

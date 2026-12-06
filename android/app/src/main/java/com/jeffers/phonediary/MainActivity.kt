@@ -22,12 +22,10 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,8 +38,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -78,6 +79,7 @@ import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdDangerButton
 import com.jeffers.phonediary.ui.PdPrimaryButton
+import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PdStatusBanner
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import com.jeffers.phonediary.ui.PrimaryAction
@@ -816,11 +818,19 @@ private fun BackupSection() {
 }
 
 /**
- * "What this phone has recorded" — the child's side of the transparency promise.
+ * "What this phone has recorded" — the child's side of the transparency promise, and the
+ * fourth of the child home's six cards.
  *
  * Deliberately a receipt, not a copy of the diary: the categories, the times, and the
  * app, never the words. A second copy of every notification body on the child's own
  * phone would be the opposite of a privacy feature.
+ *
+ * It is collapsible because the summary is the answer to the question a child actually
+ * asks — "is it recording me right now?" — and thirty timestamped lines are the follow-up.
+ * The disclosure is a real disclosure, not a toggle that lies about its state: the control
+ * carries a `stateDescription`, and `expand`/`collapse` are attached to it, so TalkBack says
+ * "collapsed" when it is, and a switch-access user can open the list from the actions menu
+ * without hunting for the control that happens to be on screen.
  */
 @Composable
 private fun ChildReceipt(active: Boolean) {
@@ -840,8 +850,7 @@ private fun ChildReceipt(active: Boolean) {
     val records = remember(tick, expanded) { log.all() }
     val today = remember(records) { log.today() }
 
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("What this phone has recorded", style = MaterialTheme.typography.titleMedium)
+    PdCard(title = "What this phone has recorded") {
         if (today.isEmpty()) {
             // "Recording starts when this phone next connects" used to sit here under a
             // header that had just said "Synced just now" — two true sentences that read
@@ -865,9 +874,27 @@ private fun ChildReceipt(active: Boolean) {
                 "Your parent sees the same things. None of it is hidden from you.",
                 style = MaterialTheme.typography.bodySmall,
             )
-            TextButton(onClick = { expanded = !expanded }) {
-                Text(if (expanded) "Hide the list" else "See the list")
-            }
+            PdSecondaryButton(
+                label = if (expanded) "Hide the list" else "See the list",
+                modifier =
+                    Modifier.semantics {
+                        stateDescription = if (expanded) "Expanded" else "Collapsed"
+                        // The actions menu is the difference between a list a switch-access
+                        // user can open and one they can only stare at.
+                        if (expanded) {
+                            collapse {
+                                expanded = false
+                                true
+                            }
+                        } else {
+                            expand {
+                                expanded = true
+                                true
+                            }
+                        }
+                    },
+                onClick = { expanded = !expanded },
+            )
             if (expanded) {
                 val stamp = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -895,10 +922,24 @@ private fun ChildReceipt(active: Boolean) {
 /**
  * The screen a paired phone returns to.
  *
- * It exists because the alternative was a lie: the app used to render onboarding
- * forever, so a phone that was reporting to a family looked exactly like one that had
- * never been set up. Here it says who it reports to, what it is called, and when
- * recording starts — the three questions a parent has after typing a code.
+ * It exists because the alternative was a lie: the app used to render onboarding forever, so
+ * a phone that was reporting to a family looked exactly like one that had never been set up.
+ *
+ * The child home is six cards, in the order a child asks the questions:
+ *
+ * 1. **what state this phone is in** — the banner, with the check-in action under it, because
+ *    the sentence the banner draws is the sentence that action changes;
+ * 2. **what is left today** — `LimitsSection`: a sentence, a badge and a bar per app;
+ * 3. **whether a limit can stop anything yet** — `GuardSection`, which draws nothing at all
+ *    when the answer is "yes";
+ * 4. **what has been recorded** — the receipt, collapsed until it is asked for;
+ * 5. **what this phone is called**;
+ * 6. **what is recorded, and the child's own copy of it**.
+ *
+ * The surfaces that are their own thing — collection consent, device management, the
+ * backup/transfer flow — follow the six cards rather than interrupt them, and each is drawn by
+ * the file that owns it. Folding a section of consent cards into one more card would nest
+ * cards, and the transfer flow is a card of its own in `W02-26`.
  */
 @Composable
 fun PairedScreen(
@@ -907,11 +948,6 @@ fun PairedScreen(
     /** The pass wrote a new enrollment; the caller owns the state the header reads. */
     onCheckedIn: (Enrollment) -> Unit = {},
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(enrollment.deviceName.ifBlank { defaultDeviceName() }) }
-    var saveState by remember { mutableStateOf("") }
-
     Column(
         modifier =
             Modifier
@@ -920,9 +956,9 @@ fun PairedScreen(
                 .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // What the phone says has to match what the server does. It used to be a static
-        // promise made from a local file, so a phone whose family was deleted went on
-        // claiming it was recording.
+        // 1. What state this phone is in. What the phone says has to match what the server
+        // does. It used to be a static promise made from a local file, so a phone whose family
+        // was deleted went on claiming it was recording.
         val problem =
             SyncProblem.effective(
                 enrollment.syncProblem,
@@ -931,8 +967,8 @@ fun PairedScreen(
             )
         val blocking = SyncProblem.isBlocking(problem)
         // One strip, three channels: the tone (sage when the phone is set up, brick when its
-        // place in the family is in question), the silhouette and glyph that survive a
-        // reader who cannot tell those two hues apart, and the sentence SyncProblem already
+        // place in the family is in question), the silhouette and glyph that survive a reader
+        // who cannot tell those two hues apart, and the sentence SyncProblem already
         // classifies. The title stays the screen's own heading size, because on this screen
         // the banner *is* the h1 a listener navigates by.
         PdStatusBanner(
@@ -950,31 +986,101 @@ fun PairedScreen(
         // The action sits under the sentence it changes. A phone that looks quiet may be
         // merely between windows, and this is the one way its owner can find out.
         SyncNowSection(onEnrollmentChanged = onCheckedIn)
-        // The wake-up notices and the one control they lead to live in their own file now;
-        // the rest of this screen is a receipt of the family's rules, not an explanation of
-        // how a notification is delivered.
+        // How this phone is told, which is not the same question as what it is allowed: the
+        // wake-up notices live in their own file, and the rest of this screen is a receipt of
+        // the family's rules.
         PairedNoticeCards(canChooseDistributor = !blocking)
-        // The child's own view of the rules, directly under the status sentence:
-        // "what am I allowed?" is the first question this screen should answer, and a
-        // budget that only appears as a wall is a trap. Shown even when sync is failing,
-        // because the guard keeps enforcing the stored policy either way — hiding the
-        // rules exactly when the phone is detached would hide what is still happening
-        // to the child. The section renders nothing at all if no policy is stored.
+
+        // 2. What is left today, directly under the status sentence: "what am I allowed?" is
+        // the first question this screen should answer, and a budget that only appears as a
+        // wall is a trap. Shown even when sync is failing, because the guard keeps enforcing
+        // the stored policy either way — hiding the rules exactly when the phone is detached
+        // would hide what is still happening to the child. The section draws nothing at all if
+        // no policy is stored.
         LimitsSection()
-        MissingPermissionCards()
+
+        // 3. Whether a limit can stop anything yet. Enforcement runs in the accessibility
+        // service, so this is the one card that explains a budget which appears to do nothing;
+        // it stops drawing itself the moment the service is on.
+        GuardSection()
+
+        // 4. What has been recorded: the README's promise, on the one screen a child can look
+        // at rather than the parent's portal.
+        ChildReceipt(active = !blocking)
+
+        // 5. What this phone is called.
+        DeviceNameCard(enrollment)
+
+        // 6. What is recorded, and the child's own copy of it.
+        DiaryCopyCard(enrollment)
+
+        // The surfaces below the six cards are their own thing and own their own drawing:
+        // device management is a status list, consent is a section of consent cards, and the
+        // backup/transfer flow arrives from `W02-26`.
         DeviceOwnerStatusScreen()
         ConsentAccessSection(enrollment)
+
         if (blocking) {
             PrimaryAction(label = "Pair this phone again", onClick = onPairAgain)
         }
 
-        // The README promises the child can see what is recorded, and until now that
-        // promise lived only in the parent's portal — the one place a child cannot look.
-        // This is their own receipt: what kind of thing, when, for which app, and never
-        // the content.
-        ChildReceipt(active = !blocking)
+        // Without this, a phone whose family was removed or reset keeps a session that
+        // fails every call, and the only way out the app offered was uninstalling it —
+        // which erases a diary that may not have been exported.
+        var confirming by remember { mutableStateOf(false) }
+        if (confirming) {
+            AlertDialog(
+                onDismissRequest = { confirming = false },
+                title = { Text("Pair this phone again?") },
+                text = {
+                    Text(
+                        "This forgets what is stored on this phone and takes you back to " +
+                            "setup, where you enter a new code. Anything not exported is lost.",
+                    )
+                },
+                confirmButton = {
+                    TextAction(label = "Pair again") {
+                        confirming = false
+                        onPairAgain()
+                    }
+                },
+                dismissButton = {
+                    TextAction(label = "Keep this phone") { confirming = false }
+                },
+            )
+        }
+        TextAction(label = "Pair this phone again") { confirming = true }
 
-        Text("What this phone is called", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(4.dp))
+        BackupSection()
+    }
+}
+
+/**
+ * 5. What this phone is called.
+ *
+ * The name the family's portal shows beside this phone, and the one place a child can change
+ * it. A card of its own rather than a field at the bottom of another one, because the answer
+ * is theirs: `Build.MODEL` is the name a parent already uses ("Pixel 7a"), and a family with
+ * two phones of the same model needs the child to be able to say which is which.
+ *
+ * The answer to a save is a callout in its own tone and it is announced, because it arrives
+ * while the eye is still on the button that produced it — a sentence in the quiet ink under a
+ * control is a sentence nobody reads and a screen reader never mentions. Everything the press
+ * touches (the session, the server, the stored name, and the inventory fingerprint that has to
+ * be sent again) is one `runCatching`, so a failure leaves the card saying so instead of a
+ * button that claims it is still saving.
+ */
+@Composable
+private fun DeviceNameCard(enrollment: Enrollment) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf(enrollment.deviceName.ifBlank { defaultDeviceName() }) }
+    var saving by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(false) }
+    var saveState by remember { mutableStateOf("") }
+
+    PdCard(title = "What this phone is called") {
         OutlinedTextField(
             value = name,
             onValueChange = { name = it.take(60) },
@@ -982,41 +1088,105 @@ fun PairedScreen(
             singleLine = true,
             modifier = Modifier.fillMaxWidth(),
         )
-        Button(
+        PdPrimaryButton(
+            label = if (saving) "Saving…" else "Save name",
+            enabled = name.trim().isNotEmpty(),
+            loading = saving,
             onClick = {
-                saveState = "Saving…"
+                saving = true
+                saveState = ""
                 scope.launch {
-                    saveState =
+                    val outcome =
                         withContext(Dispatchers.IO) {
-                            val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
-                            api.restoreSession(enrollment.toSession())
-                            api.persistSessionTo(DeviceStore(context))
-                            runCatching { api.renameDevice(enrollment.deviceId, name.trim()) }
-                                .fold(
-                                    onSuccess = {
-                                        DeviceStore(context).save(enrollment.copy(deviceName = name.trim()))
-                                        // A freshly paired phone must introduce itself again:
-                                        // the server may be one this device has never spoken to.
-                                        context
-                                            .getSharedPreferences("inventory", 0)
-                                            .edit()
-                                            .remove("fingerprint")
-                                            .remove("sent_at")
-                                            .apply()
-                                        "Saved."
-                                    },
-                                    onFailure = { ErrorText.forRename(it) },
-                                )
+                            runCatching {
+                                val api =
+                                    PhoneDiaryApi(
+                                        BuildConfig.SUPABASE_URL,
+                                        BuildConfig.SUPABASE_ANON_KEY,
+                                    )
+                                api.restoreSession(enrollment.toSession())
+                                api.persistSessionTo(DeviceStore(context))
+                                api.renameDevice(enrollment.deviceId, name.trim())
+                                DeviceStore(context).save(enrollment.copy(deviceName = name.trim()))
+                                // A freshly paired phone must introduce itself again: the
+                                // server may be one this device has never spoken to.
+                                context
+                                    .getSharedPreferences("inventory", 0)
+                                    .edit()
+                                    .remove("fingerprint")
+                                    .remove("sent_at")
+                                    .apply()
+                            }
                         }
+                    saved = outcome.isSuccess
+                    saveState =
+                        outcome.fold(
+                            onSuccess = { "Saved." },
+                            onFailure = { ErrorText.forRename(it) },
+                        )
+                    saving = false
                 }
             },
-            enabled = name.trim().isNotEmpty() && saveState != "Saving…",
-        ) { Text("Save name") }
+        )
         if (saveState.isNotBlank()) {
-            Text(saveState, style = MaterialTheme.typography.bodySmall)
+            PdCalloutBox(
+                sentence = saveState,
+                tone = if (saved) PdBadgeTone.Ok else PdBadgeTone.Bad,
+                announce = true,
+            )
+        }
+    }
+}
+
+/**
+ * 6. What is recorded, and the child's own copy of it.
+ *
+ * Two facts and one verb. The facts are the transparency paragraph — which categories, and
+ * that the family sees the same thing — and the sentence about the file's first line, which is
+ * written for the person holding the phone rather than the person who writes the format. The
+ * verb saves the same file the portal can download, wherever the child chooses to keep it.
+ *
+ * The rows are fetched before the picker opens. Fetching after it meant a refusal — a stale
+ * enrollment, say — left a 0-byte file that looked like a saved copy; that is exactly what the
+ * test phone produced the first time this ran. The answer is a live region through
+ * `BackupNoticeLine`: reading and writing a file takes long enough to need saying, and a
+ * failure has to be heard rather than found.
+ */
+@Composable
+private fun DiaryCopyCard(enrollment: Enrollment) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var exportNotice by remember { mutableStateOf<BackupNotice?>(null) }
+    var pendingRows by remember { mutableStateOf<List<ExportRow>?>(null) }
+    val saveCopy =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.CreateDocument("text/csv"),
+        ) { uri ->
+            val rows = pendingRows
+            pendingRows = null
+            if (uri == null || rows == null) return@rememberLauncherForActivityResult
+            exportNotice = BackupNotice.working("Saving your copy…")
+            scope.launch {
+                exportNotice =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val now =
+                                java.time.Instant
+                                    .now()
+                                    .toString()
+                            val text = DeviceExport.build(rows, enrollment.deviceId, "all", now)
+                            context.contentResolver.openOutputStream(uri)?.use { out ->
+                                out.write(text.toByteArray(Charsets.UTF_8))
+                            } ?: error("that file could not be opened")
+                            BackupNotice.calm("Saved ${rows.size} entries to the file you chose.")
+                        }.getOrElse {
+                            BackupNotice.failed("Could not write the file: ${it.message ?: "unknown error"}")
+                        }
+                    }
+            }
         }
 
-        Text("What is recorded", style = MaterialTheme.typography.titleMedium)
+    PdCard(title = "Your copy of this diary") {
         Text(
             "Which apps are open and for how long, screen on and off, unlocks, what is " +
                 "installed, and notifications — and location or screen text only when your " +
@@ -1028,42 +1198,6 @@ fun PairedScreen(
             "Your family can see this too. Nothing here is recorded secretly.",
             style = MaterialTheme.typography.bodySmall,
         )
-
-        // The child's half of the export decision: the same file the parent can
-        // download, saved wherever the child chooses.
-        //
-        // The rows are fetched before the picker opens. Fetching after it meant a refusal
-        // — a stale enrollment, say — left a 0-byte file that looked like a saved copy;
-        // that is exactly what the test phone produced the first time this ran.
-        var exportNotice by remember { mutableStateOf<BackupNotice?>(null) }
-        var pendingRows by remember { mutableStateOf<List<ExportRow>?>(null) }
-        val saveCopy =
-            rememberLauncherForActivityResult(
-                ActivityResultContracts.CreateDocument("text/csv"),
-            ) { uri ->
-                val rows = pendingRows
-                pendingRows = null
-                if (uri == null || rows == null) return@rememberLauncherForActivityResult
-                exportNotice = BackupNotice.working("Saving your copy…")
-                scope.launch {
-                    exportNotice =
-                        withContext(Dispatchers.IO) {
-                            runCatching {
-                                val now =
-                                    java.time.Instant
-                                        .now()
-                                        .toString()
-                                val text = DeviceExport.build(rows, enrollment.deviceId, "all", now)
-                                context.contentResolver.openOutputStream(uri)?.use { out ->
-                                    out.write(text.toByteArray(Charsets.UTF_8))
-                                } ?: error("that file could not be opened")
-                                BackupNotice.calm("Saved ${rows.size} entries to the file you chose.")
-                            }.getOrElse {
-                                BackupNotice.failed("Could not write the file: ${it.message ?: "unknown error"}")
-                            }
-                        }
-                }
-            }
         PrimaryAction(
             label = "Save my copy of this diary",
             onClick = {
@@ -1105,46 +1239,16 @@ fun PairedScreen(
             },
         )
         Text(
-            // "checksum" is a word for the person who writes the file, not the one
-            // holding the phone: say what it does instead of what it is called.
+            // "checksum" is a word for the person who writes the file, not the one holding
+            // the phone: say what it does instead of what it is called.
             "A file with everything this phone has sent, in the same shape your family " +
                 "can download. The first line is a kind of fingerprint, so you can tell " +
                 "whether anyone changed the file after you saved it.",
             style = MaterialTheme.typography.bodySmall,
         )
-        // The child's copy is a transfer like any other: reading and writing a file takes
-        // long enough to need saying, and a failure has to be heard rather than found.
+        // The child's copy is a transfer like any other: a failure has to be heard rather
+        // than found.
         BackupNoticeLine(notice = exportNotice)
-
-        // Without this, a phone whose family was removed or reset keeps a session that
-        // fails every call, and the only way out the app offered was uninstalling it —
-        // which erases a diary that may not have been exported.
-        var confirming by remember { mutableStateOf(false) }
-        if (confirming) {
-            AlertDialog(
-                onDismissRequest = { confirming = false },
-                title = { Text("Pair this phone again?") },
-                text = {
-                    Text(
-                        "This forgets what is stored on this phone and takes you back to " +
-                            "setup, where you enter a new code. Anything not exported is lost.",
-                    )
-                },
-                confirmButton = {
-                    TextAction(label = "Pair again") {
-                        confirming = false
-                        onPairAgain()
-                    }
-                },
-                dismissButton = {
-                    TextAction(label = "Keep this phone") { confirming = false }
-                },
-            )
-        }
-        TextAction(label = "Pair this phone again") { confirming = true }
-
-        Spacer(Modifier.height(4.dp))
-        BackupSection()
     }
 }
 

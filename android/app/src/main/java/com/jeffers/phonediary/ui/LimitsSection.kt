@@ -1,7 +1,5 @@
 package com.jeffers.phonediary.ui
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -13,7 +11,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.UsageCollector
@@ -26,7 +23,8 @@ import kotlinx.coroutines.delay
 private const val REFRESH_MILLIS = 30_000L
 
 /**
- * "Your limits" — the child's view of the budgets the guard enforces.
+ * "Your limits" — the child's view of the budgets the guard enforces, and the second of the
+ * child home's six cards.
  *
  * Reads `PolicyStore` (the verified policy, not a copy) and `UsageLedger` (the same
  * counter the guard measures against), so what the screen says is what the phone does.
@@ -38,12 +36,13 @@ private const val REFRESH_MILLIS = 30_000L
  * the only place that decision is checked. The copy lives in `strings.xml` so the
  * sentence a child reads has one home rather than being scattered through this file.
  *
- * Each row is a bar as well as a sentence, and both measure the same thing — what is
- * left. The sentence is the answer that survives a colour-blind reader, a screen reader
- * and a glance at a black-and-white screenshot; the bar is the one that answers in a
- * second. Neither is decoration for the other, and neither is drawn here: the row is
- * `PdLimitProgressRow` from the component kit, so the bar a child reads on this screen is
- * the same bar the next screen gets.
+ * Each row is a sentence, a badge and a bar, and all three measure the same thing — what is
+ * left. The sentence is the answer that survives a colour-blind reader, a screen reader and a
+ * glance at a black-and-white screenshot; the bar answers in a second; the badge names the
+ * state in a word for the reader who can do neither of those comparisons. None is decoration
+ * for the others, and none is drawn here: the row is `PdLimitProgressRow` from the component
+ * kit, so the bar and the badge a child reads on this screen are the same ones the next
+ * screen gets, and the urgency is decided once in [LimitsSummary].
  */
 @Composable
 fun LimitsSection(modifier: Modifier = Modifier) {
@@ -106,13 +105,10 @@ fun LimitsSection(modifier: Modifier = Modifier) {
             )
         }
 
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-
+    // One of the child home's six cards, and the one that answers "how much time do I have?".
+    // The title is the card's heading — a landmark a screen reader can jump between — rather
+    // than a paragraph that happens to be set larger.
+    PdCard(modifier = modifier, title = title) {
         if (rows.isEmpty()) {
             PdEmptyState(
                 illustration = R.drawable.ill_pd_quiet_day,
@@ -125,13 +121,14 @@ fun LimitsSection(modifier: Modifier = Modifier) {
                     fraction = row.remainingFraction,
                     announced = if (row.isInstalled) LimitsSummary.progress(row) else null,
                     note = bonusNote(row),
+                    urgency = LimitsSummary.urgency(row),
                 )
             }
         }
 
         Text(
             // Not "and applied by this phone": with the accessibility service off, nothing is
-            // applied, and that banner sits three lines below saying so.
+            // applied, and the guard card below says so in its own tone.
             setByParent,
             style = MaterialTheme.typography.bodySmall,
             // The quiet tone is the theme's, and the theme test holds it above 4.5:1 on
