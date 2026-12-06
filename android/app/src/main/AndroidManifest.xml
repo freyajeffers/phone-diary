@@ -46,6 +46,18 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- A pause must never take the phone away. The guard resolves this device's
+             dialer rather than trusting a hard-coded list of AOSP names, and a Samsung
+             handset answers ACTION_DIAL with com.samsung.android.dialer — a package the
+             app cannot even see without this entry once visibility filtering applies.
+             Telecom reports the in-call screen separately on such images, so its service
+             action is declared too. -->
+        <intent>
+            <action android:name="android.intent.action.DIAL" />
+        </intent>
+        <intent>
+            <action android:name="android.telecom.InCallService" />
+        </intent>
     </queries>
 
     <application

@@ -75,6 +75,15 @@ class AppGuardService : AccessibilityService() {
     /** Launcher, system UI, keyboards, and this app: never paused, never budgeted. */
     private var exemptPackages: Set<String> = emptySet()
 
+    /**
+     * The dialer, everything that answers `ACTION_DIAL`, and the in-call screen this device
+     * actually has. Resolved once at connect for the same reason as [exemptPackages]: the
+     * package manager does not change while the service runs, and asking it on every window
+     * change would be wasteful. Reconnecting the service (any accessibility toggle, a reboot)
+     * re-resolves it, which is when a changed default dialer would land.
+     */
+    private var dialerPackages: Set<String> = emptySet()
+
     private val screenReceiver =
         com.jeffers.phonediary.apps
             .ScreenStateReceiver { action ->
@@ -146,12 +155,14 @@ class AppGuardService : AccessibilityService() {
         bonuses = BonusStore(applicationContext)
         pauses = PauseStore(applicationContext)
         exemptPackages = resolveExemptPackages()
+        dialerPackages = DialerPackages.resolve(applicationContext)
         registerScreenReceiver()
         registerAccessibilitySettingsObserver()
         scheduleBudgetTick()
         Log.i(
             TAG,
-            "guard connected; managed=${policy.rules().keys} homeResolved=$homeResolved exempt=$exemptPackages",
+            "guard connected; managed=${policy.rules().keys} homeResolved=$homeResolved " +
+                "exempt=$exemptPackages dialers=$dialerPackages",
         )
         seedFromPlatformStats(force = true)
     }
@@ -526,7 +537,10 @@ class AppGuardService : AccessibilityService() {
 
         // A pause is checked before the managed-app lookup, because "all" means
         // apps with no rule are paused too. The scope and the emergency allowlist
-        // live in PauseScope so the rule can be tested without a device.
+        // live in PauseScope so the rule can be tested without a device. The dialer
+        // set is resolved from this handset (DialerPackages) because the hard-coded
+        // list only knows AOSP and Google spellings, and an OEM dialer is still a
+        // phone call (T41).
         // With no home app identified, `all` degrades to `managed`: a pause must
         // not be able to strand someone with no way back to a usable phone.
         var scope = policy.pauseScope()
@@ -535,7 +549,9 @@ class AppGuardService : AccessibilityService() {
             scope = PauseScope.MANAGED
         }
 
-        if (pauses.isPaused() && PauseScope.shouldBlock(pkg, scope, rules.keys, exemptPackages)) {
+        if (pauses.isPaused() &&
+            PauseScope.shouldBlock(pkg, scope, rules.keys, exemptPackages, dialerPackages)
+        ) {
             block(pkg, budgetSeconds = 0, usedSeconds = ledger.secondsToday(pkg), paused = true)
             return
         }

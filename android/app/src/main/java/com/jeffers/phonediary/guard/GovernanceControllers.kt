@@ -9,12 +9,13 @@ object PackageSuspensionController {
         candidates: Set<String>,
         phoneDiaryPackage: String,
         launcherPackage: String?,
-        dialerPackage: String?,
+        dialerPackages: Set<String>,
         imePackages: Set<String>,
         emergencyPackages: Set<String>,
     ): Set<String> =
         candidates -
-            setOfNotNull(phoneDiaryPackage, launcherPackage, dialerPackage).minus(emergencyPackages) -
+            setOfNotNull(phoneDiaryPackage, launcherPackage).minus(emergencyPackages) -
+            dialerPackages -
             imePackages -
             emergencyPackages
 }
