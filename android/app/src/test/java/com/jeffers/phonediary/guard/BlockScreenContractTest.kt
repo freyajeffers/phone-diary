@@ -9,61 +9,90 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The block screen's structure, read from the composable's own body.
+ * The block screen's structure, read from the composables' own bodies.
  *
  * This repository has no Compose test runtime, so the things a device test cannot check
- * cheaply — that the chips wrap, that they are chips and not buttons, that each is a 48dp
- * target, that the ask button answers to the state — are read where they are written, the
- * same idiom `WindowThemeTest` uses for the launch window.
+ * cheaply — the four-parameter ceiling, that the cause badge never relies on colour, that
+ * the status band speaks the politeness its tone implies, that a second block is one
+ * assignment — are read where they are written, the same idiom `WindowThemeTest` uses for
+ * the launch window.
  */
 class BlockScreenContractTest {
-    private val code = codeOnly(mainSource("java/com/jeffers/phonediary/guard/BlockActivity.kt"))
-    private val screen = functionBody(code, "private fun BlockScreen(")
+    private val screenCode = codeOnly(mainSource("java/com/jeffers/phonediary/guard/BlockScreen.kt"))
+    private val activityCode = codeOnly(mainSource("java/com/jeffers/phonediary/guard/BlockActivity.kt"))
+    private val screen = functionBody(screenCode, "internal fun BlockScreen(")
 
-    /** The component kit, where the chips and the floor are drawn now. */
+    /** The component kit, where the chips, the bar and the buttons are drawn. */
     private fun kit(): String = codeOnly(mainSource("java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt"))
 
     @Test
-    fun `BlockScreen stays under the four-parameter ceiling`() {
-        val count = parameterCount()
-
-        assertTrue("BlockScreen takes $count parameters; the plan's ceiling is four", count <= 4)
-        assertTrue("the screen must be driven by the one state value", code.contains("state: BlockUiState"))
+    fun `BlockScreen takes four parameters, the plan's ceiling`() {
+        assertEquals(4, parameterCount())
+        assertTrue(
+            "the guard's facts and the ask's progress travel as named bundles",
+            screenCode.contains("state: BlockScreenState"),
+        )
+        assertTrue(
+            "the reason bundle is part of the screen state, not a sixth argument",
+            screen.contains("state.request."),
+        )
     }
 
     @Test
-    fun `the reasons are the kit's chips in a wrapping row`() {
-        assertTrue("the screen draws its reasons through the kit", screen.contains("PdReasonChipGroup("))
-        // A Row would clip the fifth chip at 200% font scale on a narrow phone, and a
-        // clipped chip is a reason the child cannot give; a Material chip is 32dp tall, and
-        // the plan asks for a 48dp target. Both live in the component now.
+    fun `a block cause is drawn with a glyph and a word, not a colour`() {
+        val badge = functionBody(screenCode, "private fun CauseBadge(")
+
+        assertTrue("the badge names the cause", badge.contains("cause.badgeLabel"))
+        assertTrue("the badge draws a glyph", badge.contains("causeIcon(cause)"))
+        assertEquals(
+            "every cause has its own icon",
+            BlockCause.entries.size,
+            Regex("""BlockCause\.\w+ -> R\.drawable\.\w+""").findAll(functionBody(screenCode, "private fun causeIcon(")).count(),
+        )
+    }
+
+    @Test
+    fun `the headline is a heading through the one owner, and the causes differ`() {
+        val summary = functionBody(screenCode, "private fun BlockSummaryCard(")
+        assertTrue(summary.contains("SectionHeading("))
+        assertFalse(
+            "heading() belongs to SectionHeading, never to this screen",
+            summary.contains("heading()"),
+        )
+        val stateSource = codeOnly(mainSource("java/com/jeffers/phonediary/guard/BlockScreenState.kt"))
+        val headlines = functionBody(stateSource, "internal fun headlineFor(")
+        for (cause in BlockCause.entries) {
+            assertTrue("no headline for $cause", headlines.contains("BlockCause.${cause.name} ->"))
+        }
+    }
+
+    @Test
+    fun `the bar is drawn only for a daily limit`() {
+        val summary = functionBody(screenCode, "private fun BlockSummaryCard(")
+        assertTrue(summary.contains("state.cause == BlockCause.DAILY_LIMIT && state.budgetSeconds > 0"))
+        assertTrue(summary.contains("PdLimitProgressRow("))
+        assertTrue(
+            "the bar announces the numbers it draws",
+            summary.contains("announced ="),
+        )
+    }
+
+    @Test
+    fun `the reasons are the kit's chips, and only while they can still matter`() {
+        assertTrue(screen.contains("PdReasonChipGroup("))
+        assertTrue(
+            "a chip that cannot change the ask is hidden, not merely locked",
+            screen.contains("if (state.request.showsReasonSelector)"),
+        )
         val chips = functionBody(kit(), "fun PdReasonChipGroup(")
         assertTrue("the chips must wrap", chips.contains("FlowRow("))
         assertTrue("the reasons must be chips", chips.contains("FilterChip("))
-    }
-
-    @Test
-    fun `every chip carries its selected state and a 48dp target`() {
-        val chips = functionBody(kit(), "fun PdReasonChipGroup(")
-        assertTrue(chips, chips.contains("selected = isSelected"))
+        assertTrue("every chip carries the 48dp floor", chips.contains(".minimumTouchTarget()"))
         assertTrue(
-            "a Material chip is 32dp tall; the plan asks for a 48dp target",
-            chips.contains("modifier = Modifier.minimumTouchTarget()"),
+            "a selected chip says so without relying on the fill",
+            chips.contains("stateDescription = if (isSelected) \"Selected\" else \"Not selected\""),
         )
-        assertTrue("the screen hands the group the child's choice", screen.contains("selected = state.selectedReason"))
-    }
-
-    @Test
-    fun `tapping the chosen chip again clears it`() {
-        val chips = functionBody(kit(), "fun PdReasonChipGroup(")
-        assertTrue(
-            "the group owns the toggle: a second tap on the chosen chip means no reason",
-            chips.contains("onSelect(if (isSelected) null else reason)"),
-        )
-        assertTrue(
-            "and the screen turns that nullable answer into the event",
-            screen.contains("BlockUiEvent.ChooseReason(reason)"),
-        )
+        assertTrue("a selected chip grows a check mark", chips.contains("leadingIcon"))
     }
 
     @Test
@@ -77,71 +106,120 @@ class BlockScreenContractTest {
         assertEquals(
             "the button and the chips both lock once a request is on its way",
             2,
-            Regex("enabled = state\\.askEnabled").findAll(screen).count(),
+            Regex("""enabled = state\.request\.canSubmit""").findAll(screen).count(),
         )
-        assertTrue(screen, screen.contains("BlockUiEvent.Ask"))
+        assertTrue(screen.contains("PdPrimaryButton("))
+        assertTrue(screen.contains("PdSecondaryButton("))
+        assertTrue(
+            "the send spinner rides the button",
+            screen.contains("loading = state.request.status is AskStatus.Sending"),
+        )
     }
 
     @Test
-    fun `the sentence under the button is the state's own, and it is announced`() {
-        assertTrue(screen, screen.contains("state.askSentence?.let"))
+    fun `every status state has a tone and a message the band can speak`() {
+        val band = functionBody(screenCode, "private fun AskStatusBanner(")
+        val tone = functionBody(screenCode, "private fun toneFor(")
+
+        assertTrue(band.contains("liveRegion = pdLiveRegion(tone)"))
+        assertTrue("the band is one spoken sentence", band.contains("contentDescription = announcement"))
+        assertTrue(band.contains("mergeDescendants = true"))
         assertTrue(
-            "a sentence that appears silently is not an answer the child hears",
-            screen.contains("liveRegion = LiveRegionMode.Polite"),
+            "a failure is announced assertively",
+            tone.contains("is AskStatus.OfflineError -> PdBadgeTone.Bad"),
         )
+        for (status in listOf("is AskStatus.Sent", "is AskStatus.Approved", "is AskStatus.Sending", "is AskStatus.Denied")) {
+            assertTrue("$status has no tone", tone.contains(status))
+        }
+    }
+
+    @Test
+    fun `the band is hidden while nothing has been asked`() {
+        assertTrue(screen.contains("if (state.request.status !is AskStatus.Idle)"))
     }
 
     @Test
     fun `the screen scrolls so Close cannot be pushed off the bottom`() {
-        assertTrue(screen, screen.contains("verticalScroll(rememberScrollState())"))
+        assertTrue(screen.contains("verticalScroll(rememberScrollState())"))
     }
 
     @Test
-    fun `a second block replaces the whole session in one assignment`() {
-        val newIntent = functionBody(code, "override fun onNewIntent(intent: Intent)")
+    fun `a second block replaces the whole screen in one assignment`() {
+        val newIntent = functionBody(activityCode, "override fun onNewIntent(intent: Intent)")
 
-        assertTrue(
-            newIntent,
-            newIntent.contains("session = session.nextBlock(readBlock(intent))"),
-        )
+        assertTrue(newIntent, newIntent.contains("showBlock(readBlock(intent))"))
         assertFalse(
             "a field-by-field reset is the bug this card fixes: one field is always forgotten",
-            newIntent.contains("askState"),
+            newIntent.contains("selectedReason ="),
         )
+        assertTrue(
+            "the in-flight ask is cancelled with the block it belonged to",
+            newIntent.contains("askJob?.cancel()"),
+        )
+        assertTrue(newIntent.contains("requestGeneration++"))
     }
 
     @Test
     fun `the counters come from the new intent alone`() {
         val readBlock =
-            code
+            activityCode
                 .substringAfter("private fun readBlock(intent: Intent): BlockRequest")
-                .substringBefore("override fun onCreate")
+                .substringBefore("private fun showBlock(")
 
         assertFalse(
             "an extra the intent does not carry must not inherit the previous block's number",
-            readBlock.contains("session"),
+            readBlock.contains("state."),
         )
         assertTrue(readBlock, readBlock.contains("getIntExtra(EXTRA_BUDGET_SECONDS, 0)"))
         assertTrue(readBlock, readBlock.contains("getIntExtra(EXTRA_USED_SECONDS, 0)"))
         assertTrue(readBlock, readBlock.contains("getStringExtra(EXTRA_PACKAGE).orEmpty()"))
+        assertTrue("the cause travels with the block", readBlock.contains("getStringExtra(EXTRA_BLOCK_CAUSE)"))
     }
 
     @Test
-    fun `a failed ask reaches the child as a sentence, not as a server message`() {
-        assertTrue(code, code.contains("session.failed(error)"))
-        assertFalse("the raw error message must not be interpolated", code.contains("Could not ask:"))
-        assertFalse("no server code belongs on this screen", code.contains("CONFLICT_STATE"))
+    fun `a result that arrives after the child moved on is dropped`() {
+        assertTrue(activityCode.contains("requestGeneration != generation"))
+        assertTrue(activityCode.contains("state.packageName != askedFor"))
+        assertTrue("a failed ask reaches the child as a sentence", activityCode.contains("AskStatus.fromResult(result)"))
+        assertFalse("the raw error message must not be interpolated", activityCode.contains("Could not ask:"))
+        assertFalse("no server code belongs on this screen", activityCode.contains("CONFLICT_STATE"))
+    }
+
+    @Test
+    fun `a parent's answer is read, and a denial has somewhere to land`() {
+        assertTrue(activityCode.contains("latestTimeRequestState(pkg)"))
+        assertTrue(activityCode.contains("verdict == \"denied\""))
+        assertTrue(activityCode.contains("AskStatus.Denied()"))
+        assertTrue(
+            "a yes is shown for one beat so the child sees why the screen closed",
+            activityCode.contains("AskStatus.Approved("),
+        )
+        assertTrue(activityCode.contains("delay(APPROVED_DISMISS_DELAY_MS)"))
+    }
+
+    @Test
+    fun `the guard classifies every block it launches`() {
+        val service = codeOnly(mainSource("java/com/jeffers/phonediary/guard/AppGuardService.kt"))
+
+        assertTrue(service.contains("cause = BlockCause.PARENT_PAUSE"))
+        assertTrue(service.contains("cause = BlockCause.BEDTIME_DOWNTIME"))
+        assertTrue(service.contains("BlockCause.ALWAYS_BLOCKED else BlockCause.DAILY_LIMIT"))
+        assertTrue(
+            "the screen is told which cause it is showing",
+            service.contains("putExtra(BlockActivity.EXTRA_BLOCK_CAUSE, cause.wireValue)"),
+        )
+        assertTrue(service.contains("putExtra(BlockActivity.EXTRA_WINDOW_END_MILLIS, windowEndMillis)"))
     }
 
     /** How many parameters `BlockScreen` declares, counting only top-level commas. */
     private fun parameterCount(): Int {
-        val signature = code.indexOf("private fun BlockScreen(")
+        val signature = screenCode.indexOf("internal fun BlockScreen(")
         require(signature >= 0) { "BlockScreen is gone" }
-        val open = code.indexOf('(', signature)
+        val open = screenCode.indexOf('(', signature)
         var depth = 0
         var close = -1
-        for (index in open until code.length) {
-            when (code[index]) {
+        for (index in open until screenCode.length) {
+            when (screenCode[index]) {
                 '(' -> depth++
                 ')' -> {
                     depth--
@@ -155,7 +233,7 @@ class BlockScreenContractTest {
         require(close > open) { "BlockScreen's parameter list is unbalanced" }
         // The declaration ends with a trailing comma (ktlint's rule), which is not a
         // parameter and must not be counted as one.
-        val parameters = code.substring(open + 1, close).trimEnd().removeSuffix(",")
+        val parameters = screenCode.substring(open + 1, close).trimEnd().removeSuffix(",")
         if (parameters.isBlank()) return 0
         var nested = 0
         var commas = 0
@@ -167,12 +245,5 @@ class BlockScreenContractTest {
             }
         }
         return commas + 1
-    }
-
-    @Test
-    fun `the parameter counter counts a union-typed parameter as one`() {
-        // The counter is what enforces the ceiling, so it is worth knowing it is right:
-        // `onEvent: (BlockUiEvent) -> Unit` contains parentheses and must still count once.
-        assertEquals(2, parameterCount())
     }
 }

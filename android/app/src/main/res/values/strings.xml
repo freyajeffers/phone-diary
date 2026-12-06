@@ -52,10 +52,7 @@
          words here are read by both sides of the family and the order is a contract
          (BlockRequestReasonsTest reads this file). Appended after the notification block;
          never replace that block. -->
-    <string name="block_ask_button">Ask for %1$d more minutes</string>
-    <string name="block_ask_asking">Asking…</string>
-    <string name="block_ask_sent">Asked. A parent will see it on the family page.</string>
-    <string name="block_reason_label">Add a reason (optional)</string>
+    <string name="block_reason_label">Why do you need more time? (optional)</string>
     <string name="block_reason_homework">Homework</string>
     <string name="block_reason_message">Finishing a message</string>
     <string name="block_reason_music">Listening to music</string>

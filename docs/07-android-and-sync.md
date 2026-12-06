@@ -158,12 +158,20 @@ Rules:
   (overlay and Device Owner suspension alike): one silent notice per app per day on the
   `pd_limit_heads_up` channel, spent against the same usage day the ledger counts into so a clock
   change cannot buy a second warning, and retired when a pause or a removed limit takes the
-  countdown away. The block screen names a pause's end in the phone's own timezone rather than
-  saying "for now", and its ask-for-more-time flow offers five reason chips whose tapped label
-  travels as the `time_requests.note` the family page prints — a tap, not a keyboard. A re-block
-  replaces the whole per-block state (`BlockSession`), so a second app never shows the first
-  app's chip or answer, and a failed ask says why through `ErrorText.forTimeRequest` and lets the
-  child try again.
+  countdown away. The block screen says which of four causes closed the app — a spent daily
+  limit, bedtime, a parent's pause, or an app set to not available — with its own glyph,
+  headline and explanation, and names a pause's or a bedtime's end in the phone's own
+  timezone rather than saying "for now" (a pause with no deadline still says so). Its
+  ask-for-more-time flow offers five reason chips whose tapped label travels as the
+  `time_requests.note` the family page prints — a tap, not a keyboard — and only under a
+  daily limit: a pause, a bedtime and an always-blocked app have nothing to negotiate. A
+  re-block replaces the whole per-block state (`BlockScreenState.forBlock`), so a second app
+  never shows the first app's chip or answer, and the ask's progress is a six-state
+  `AskStatus` (`Idle`, `Sending`, `Sent`, `Approved`, `Denied`, `OfflineError`) whose
+  failure sentence comes from `ErrorText.forTimeRequest` and re-enables the button; a
+  denial, which issues no command, is read from the request row the device may select so
+  the child is not left watching "Sent". Bedtime is enforced on overlay-mode phones through
+  the same `ScheduleEvaluator` window the Device Owner path uses.
 - Every pass — foreground, periodic, push wake, or the phone's own **Check in now** — runs
   inside one process-wide gate, so two envelopes can never interleave.
 - A policy the phone refuses is recorded as a sync problem, not a failed sync: the pass

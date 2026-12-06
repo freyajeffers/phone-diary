@@ -90,6 +90,16 @@ class PolicyStore(
         }.getOrDefault(emptyMap())
 
     /**
+     * The bedtime window the owner policy carries, or null when it has none.
+     *
+     * Read through [ManagedDevicePolicy] rather than a second JSON walk so a new field in
+     * the signed policy has one parser; a malformed body answers null, which is the safe
+     * direction — no window means no bedtime block, never a permanent one.
+     */
+    fun bedtimeWindow(): ManagedDevicePolicy.DailyWindow? =
+        runCatching { load()?.let { ManagedDevicePolicy.fromBody(it.body).bedtime } }.getOrNull()
+
+    /**
      * Categories the current policy requires collected.
      *
      * A requirement is not consent: the device still needs the child's agreement

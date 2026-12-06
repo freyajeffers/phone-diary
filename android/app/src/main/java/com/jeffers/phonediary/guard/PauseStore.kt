@@ -88,7 +88,17 @@ class PauseStore(
         )
     }
 
-    fun isPaused(clock: TrustedClock = clock()): Boolean = deadline()?.active(clock) ?: false
+    fun isPaused(clock: TrustedClock = clock()): Boolean = activeDeadline(clock) != null
+
+    /**
+     * The pause that is in force right now, or null.
+     *
+     * The deadline is what the screen needs: [pausedUntil] returns the stored instant even
+     * after it has passed, so a block launched in the second a pause lapses would name an
+     * hour already gone. Asking for the active deadline keeps "is it paused?" and "until
+     * when?" the same computation.
+     */
+    fun activeDeadline(clock: TrustedClock = clock()): PauseDeadline? = deadline()?.takeIf { it.active(clock) }
 
     fun pausedUntil(): Long = prefs.getLong(KEY_UNTIL, 0L)
 

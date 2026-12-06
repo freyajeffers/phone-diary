@@ -104,7 +104,7 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `the block screen reaches the floor for every control it draws`() {
-        val screen = functionBody(sourceOf("guard/BlockActivity.kt"), "private fun BlockScreen(")
+        val screen = functionBody(sourceOf("guard/BlockScreen.kt"), "internal fun BlockScreen(")
         // Five reason chips, the ask button, and Close: the screen draws none of them any
         // more, and each of the kit's controls carries the floor itself.
         listOf("PdReasonChipGroup(", "PdPrimaryButton(", "PdSecondaryButton(").forEach { control ->
@@ -215,10 +215,19 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `the block screen announces the answer to an ask`() {
-        val screen = functionBody(sourceOf("guard/BlockActivity.kt"), "private fun BlockScreen(")
+        val screen = functionBody(sourceOf("guard/BlockScreen.kt"), "private fun AskStatusBanner(")
         assertTrue(
-            "the ask's sentence must be a polite live region, or the answer arrives silently",
-            screen.contains("liveRegion = LiveRegionMode.Polite"),
+            "the ask's answer must be a live region, or it arrives silently",
+            screen.contains("liveRegion = pdLiveRegion(tone)"),
+        )
+        assertTrue(
+            "the band is one spoken sentence, prefix included",
+            screen.contains("contentDescription = announcement"),
+        )
+        assertTrue(
+            "a failure is the state that interrupts the reader",
+            functionBody(sourceOf("guard/BlockScreen.kt"), "private fun toneFor(")
+                .contains("is AskStatus.OfflineError -> PdBadgeTone.Bad"),
         )
     }
 

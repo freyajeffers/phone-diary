@@ -101,21 +101,25 @@ class BlockRequestReasonsTest {
     }
 
     @Test
-    fun `the ask copy is calm, and its placeholder is filled by the button`() {
-        val ask = listOf("block_ask_button", "block_ask_asking", "block_ask_sent", "block_reason_label")
+    fun `the reason line above the chips is one calm question`() {
+        val label = strings["block_reason_label"] ?: error("strings.xml has no block_reason_label")
 
-        for (name in ask) {
-            val value = strings[name] ?: error("strings.xml has no $name")
-            assertFalse("$name shouts: $value", value.contains("!"))
-            assertTrue("$name is blank", value.isNotBlank())
-        }
+        assertFalse("the question shouts: $label", label.contains("!"))
+        assertTrue("the question is blank", label.isNotBlank())
+        assertTrue("the chips are optional and the line must say so", label.contains("(optional)"))
+    }
+
+    @Test
+    fun `the ask button says how many minutes it asks for`() {
+        val state = codeOnly(mainSource("java/com/jeffers/phonediary/guard/BlockRequestUiState.kt"))
+
         assertTrue(
-            "the ask button must say how many minutes it asks for",
-            strings.getValue("block_ask_button").contains("%1\$d"),
+            "the button must name the number it asks for",
+            state.contains("\"Ask for \$BLOCK_REQUEST_MINUTES more minutes\""),
         )
         assertTrue(
-            "a request that is already waiting has to read as a finished sentence",
-            strings.getValue("block_ask_sent").endsWith("."),
+            "the number is one constant, so the button and the request cannot disagree",
+            state.contains("internal const val BLOCK_REQUEST_MINUTES = 15"),
         )
     }
 }

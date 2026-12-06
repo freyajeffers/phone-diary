@@ -335,8 +335,8 @@ class PhoneDiaryComponentsTest {
 
     @Test
     fun `the block screen draws its chips and buttons from the kit`() {
-        val block = screen("guard/BlockActivity.kt")
-        val screenBody = functionBody(block, "private fun BlockScreen(")
+        val block = screen("guard/BlockScreen.kt")
+        val screenBody = functionBody(block, "internal fun BlockScreen(")
         assertTrue(screenBody.contains("PdReasonChipGroup("))
         assertTrue(screenBody.contains("PdPrimaryButton("))
         assertTrue(screenBody.contains("PdSecondaryButton("))
@@ -345,7 +345,7 @@ class PhoneDiaryComponentsTest {
         assertEquals(
             "the chips and the ask button still answer to the status",
             2,
-            Regex("""enabled = state\.askEnabled""").findAll(screenBody).count(),
+            Regex("""enabled = state\.request\.canSubmit""").findAll(screenBody).count(),
         )
     }
 
