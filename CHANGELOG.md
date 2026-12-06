@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.6] — 2026-12-06
+
 ### Fixed
 
 - **A phone whose batch was only partly stored no longer stops recording.** The upload queue advanced only when the server accepted every event in the envelope, but `accepted` counts the rows it actually inserted: a replay of an event it already had, an app the parent blocked, and a malformed or too-old event are reported separately, as `rejected` or `blocked`. One such event anywhere in a 500-event batch therefore held the whole queue — every check-in re-sent the same events, the server discarded them again, and the diary stopped growing while every screen still said the phone was set up. The queue now advances by what the server has finished with, stored or discarded for good (`accepted + rejected + blocked` accounts for the whole batch), which also recovers the documented crash case where the app was killed after the server's 200 OK and before the trim: those events come back as replays and are settled instead of being retried for ever. A server old enough not to report rejections still drops only what it explicitly accepted, and the location sample that rides in the envelope but never in the queue can no longer take a stored event out of it.
