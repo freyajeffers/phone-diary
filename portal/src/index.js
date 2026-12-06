@@ -98,6 +98,12 @@ import { mailLooksBroken, recordMailFailure, recordMailSuccess } from "./lib/mai
 import { topApps } from "./lib/usage.js";
 import { requestPolicySignature } from "./lib/policy-signing.js";
 import {
+  policyProblemsSentence,
+  policySignFailureMessage,
+  readCaptureIntervals,
+  readLocationInterval,
+} from "./lib/policy-errors.js";
+import {
   editorRequiredCategories,
   managedDevicePolicyFromEditorFields,
 } from "./lib/policy-editor.js";
@@ -2394,47 +2400,36 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       }
     }
 
+    // Every value the form carried is range-checked here as well as on the server: a bad
+    // number should be a form error that names the field, not a publish the phone will
+    // refuse. The ranges come from `policy-errors.js`, which is the same list the editor
+    // renders, so the input and the check cannot disagree.
+    const capture = { ...(current?.rules?.capture ?? {}) };
+    if (editsCollection) {
+      const intervals = readCaptureIntervals(form);
+      Object.assign(capture, intervals.values);
+      for (const problem of intervals.problems) problems.push(problem.message);
+
+      // Location is entered in minutes because that is how a parent thinks about it,
+      // and stored in seconds because that is what the device reads.
+      const location = readLocationInterval(form);
+      if (location.problem) problems.push(location.problem.message);
+      if (location.seconds !== null) capture.location_seconds = location.seconds;
+
+      /** @type {unknown[]} */
+      const providerValues = form?.getAll("location_provider") ?? [];
+      const providers = providerValues.map((value) => String(value).trim()).filter(Boolean);
+      if (providers.length > 0) {
+        capture.location_providers = providers;
+      }
+    }
+
+    // Answered before anything is signed or published, and after every field has been
+    // read. The old order checked the app rows, stopped on their problems, and only then
+    // read the capture fields — so an out-of-range interval never reached this check, was
+    // dropped from the policy, and the page said the policy had been saved.
     if (problems.length > 0) {
-      return render({ error: problems.join("; ") });
-    }
-
-    // Only the four known keys are read, and each is range-checked here as well as
-    // on the server: a bad number should be a form error, not a failed publish.
-    const capture = editsCollection
-      ? { ...(current?.rules?.capture ?? {}) }
-      : { ...(current?.rules?.capture ?? {}) };
-    const captureSpec = [
-      ["capture_screen_text", "screen_text_seconds", 5, 600],
-      ["capture_app_open", "app_open_seconds", 1, 3600],
-      ["capture_usage_reseed", "usage_reseed_seconds", 60, 3600],
-      ["capture_sync", "sync_minutes", 15, 240],
-    ];
-    for (const [field, key, min, max] of (editsCollection ? captureSpec : [])) {
-      const raw = form?.get(field);
-      if (raw === null || raw === undefined || String(raw).trim() === "") continue;
-      const value = Number(raw);
-      if (!Number.isFinite(value) || value < min || value > max) {
-        problems.push(`${key} must be between ${min} and ${max}`);
-        continue;
-      }
-      capture[key] = Math.round(value);
-    }
-
-    // Location is entered in minutes because that is how a parent thinks about it,
-    // and stored in seconds because that is what the device reads.
-    const locationMinutes = editsCollection ? form?.get("capture_location_minutes") : null;
-    if (locationMinutes !== null && locationMinutes !== undefined && String(locationMinutes).trim() !== "") {
-      const value = Number(locationMinutes);
-      if (!Number.isFinite(value) || value < 1 || value > 1440) {
-        problems.push("location_seconds must be between 1 and 1440 minutes");
-      } else {
-        capture.location_seconds = Math.round(value * 60);
-      }
-    }
-
-    const providers = (editsCollection ? form?.getAll("location_provider") ?? [] : []).map((v) => String(v).trim()).filter(Boolean);
-    if (providers.length > 0) {
-      capture.location_providers = providers;
+      return render({ error: policyProblemsSentence(problems) });
     }
 
     parsed = {
@@ -2461,10 +2456,10 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
     request: { device_id: deviceId, body: parsed },
   });
   if (!signResult.ok) {
-    const message = signResult.reason === "unavailable"
-      ? "Policy signing is temporarily unavailable. Nothing was published. Return to the editor and try again."
-      : "The policy could not be signed. Nothing was published. Return to the editor and try again.";
-    return render({ error: message, retryHref: c.req.path });
+    // One sentence per reason, from policy-errors.js: the same failure described two ways
+    // in two places is how "nothing was published" starts reading like "try again and it
+    // might have worked".
+    return render({ error: policySignFailureMessage(signResult.reason), retryHref: c.req.path });
   }
   const { signed } = signResult;
 

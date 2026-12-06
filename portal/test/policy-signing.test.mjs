@@ -50,3 +50,50 @@ test("a signed response is returned only when it contains a signature", async ()
   });
   assert.deepEqual(result, { ok: true, signed });
 });
+
+// A publish that waits is worse than one that fails: the parent cannot tell a spinning
+// form from a saved policy, and the phone keeps the limits she believes she replaced.
+test("a signing call that never answers is abandoned, not waited on", async () => {
+  const started = Date.now();
+  const result = await requestPolicySignature({
+    url: "https://example.test/sign-policy",
+    request,
+    timeoutMs: 25,
+    fetchImpl: (_url, init) =>
+      new Promise((_resolve, reject) => {
+        // `AbortSignal.timeout`'s own timer does not hold the event loop open, so the
+        // test holds it instead — otherwise the process exits before the deadline does.
+        const keepAlive = setInterval(() => {}, 5);
+        init.signal.addEventListener("abort", () => {
+          clearInterval(keepAlive);
+          reject(init.signal.reason);
+        });
+      }),
+  });
+  assert.deepEqual(result, { ok: false, reason: "timeout" });
+  assert.ok(Date.now() - started < 2000, "the bound is the timeout's, not the transport's");
+});
+
+test("a transport that reports its own timeout is a timeout, not an outage", async () => {
+  const result = await requestPolicySignature({
+    url: "https://example.test/sign-policy",
+    request,
+    fetchImpl: async () => {
+      throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
+    },
+  });
+  assert.deepEqual(result, { ok: false, reason: "timeout" });
+});
+
+test("every signing call carries a deadline", async () => {
+  let seen = null;
+  await requestPolicySignature({
+    url: "https://example.test/sign-policy",
+    request,
+    fetchImpl: async (_url, init) => {
+      seen = init;
+      return response(200, { signature: "sig" });
+    },
+  });
+  assert.ok(seen?.signal instanceof AbortSignal, "the request must be cancelable");
+});
