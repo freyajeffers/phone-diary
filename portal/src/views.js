@@ -849,8 +849,9 @@ export const CSS = `
   .chart-gap-cell { fill: none; stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 3 2; }
   /* The allowance rule. Its dash is longer than a no-report gap's on purpose: a gap is a
      mark where a bar would be, and this is a ruler across the whole plot, so the two must
-     not read as the same kind of line. */
-  .chart-budget { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 5 4; }
+     not read as the same kind of line. It carries the hatch's weight: the drawing is 372
+     units wide and 333 pixels on a phone, where 1.5 units is a hairline a reader hunts for. */
+  .chart-budget { stroke: var(--muted); stroke-width: 2; stroke-dasharray: 5 4; }
   .chart-label { fill: var(--muted); font-size: 10px; }
   .chart-value { fill: var(--fg); font-size: 10px; }
   .chart-key-svg { width: 12px; height: 12px; }
@@ -3931,7 +3932,9 @@ function policyBody(revision) {
 function appBudgets(revision) {
   /** @type {Map<string, number>} */
   const budgets = new Map();
-  for (const app of policyBody(revision)?.rules?.apps ?? []) {
+  const apps = policyBody(revision)?.rules?.apps;
+  if (!Array.isArray(apps)) return budgets;
+  for (const app of apps) {
     const pkg = String(app?.package ?? "");
     const seconds = Math.round(Number(app?.daily_budget_seconds));
     if (pkg && Number.isFinite(seconds) && seconds > 0) budgets.set(pkg, seconds);

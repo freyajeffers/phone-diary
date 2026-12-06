@@ -210,6 +210,60 @@ test("an app's daily limit becomes a window allowance before it is compared", ()
   assert.match(html, /Video used more than its limit allowed for this window/);
 });
 
+test("a chart describes only the marks it actually draws", () => {
+  // An app under its allowance still gets the dashed mark — a limit a reader can only see
+  // once it is broken teaches nothing — but nothing is hatched, so nothing may say it is.
+  const html = topAppsChart({
+    id: "top-apps",
+    apps: [{ package: "com.example.chat", label: "Chat", seconds: 600, budgetSeconds: 3600 }],
+    windowDays: 7,
+  });
+  assert.match(html, /class="chart-budget"/, "the allowance is still marked");
+  // The mark is only drawable because the axis reaches the allowance: this bar is a
+  // four-hundredth of its own limit, and a track scaled to the bar alone would put the
+  // rule past the end of the drawing, where the chart would claim not to have it.
+  const tick = html.match(/<line class="chart-budget" x1="(\d+)" x2="(\d+)"/);
+  assert.ok(tick, "the allowance is drawn as a dashed rule");
+  assert.equal(Number(tick[1]), 104 + 184, "the allowance sits at the end of a plot that spans it");
+  assert.doesNotMatch(html, /chart-bar-pattern/, "nothing is hatched");
+  assert.match(html, /The dashed mark in a row is that app&#39;s allowance for the same 7 days/);
+  assert.doesNotMatch(html, /hatched/i, "the description may not claim a hatch that is not there");
+  assert.doesNotMatch(html, /used more than its limit/);
+});
+
+test("a tick at the end of the track keeps its distance from the figure", () => {
+  // The allowance is drawn at the axis edge when it is the largest number in the drawing,
+  // which is exactly where a full bar stops. Four units of white between that rule and the
+  // duration is one crowded glyph at a phone's width, so the figure column starts clear.
+  const html = topAppsChart({
+    id: "top-apps",
+    apps: [{ package: "com.example.chat", label: "Chat", seconds: 600, budgetSeconds: 3600 }],
+    windowDays: 7,
+  });
+  const tick = html.match(/<line class="chart-budget" x1="(\d+)"/);
+  assert.ok(tick, "the allowance is drawn");
+  const value = html.match(/<text class="chart-value" x="(\d+)"/);
+  assert.ok(value, "the figure is drawn");
+  const gap = Number(value[1]) - Number(tick[1]);
+  assert.ok(gap >= 10, `the figure starts ${gap} units after the rule, not on top of it`);
+});
+
+test("a policy body the portal cannot read costs the allowance, not the page", () => {
+  // The body comes from the database and is validated on publish, but a stats page must not
+  // 500 because one row is shaped wrong: no budgets means no line, which is the honest
+  // drawing of "the portal cannot say what the limits are".
+  const page = statsPage({
+    device: { id: "d1", nickname: "Child" },
+    family: { id: "f1" },
+    days: 7,
+    stats: { daily: [], mix: {}, top_apps: [], health: {} },
+    screenTime: [{ date: "2026-11-16", seconds: 3600, reported: true }],
+    revision: { revision: 1, body: { rules: { apps: { "com.example.chat": 3600 } } } },
+  });
+  assert.doesNotMatch(page, /chart-budget/);
+  assert.doesNotMatch(page, /Allowed, this window/);
+});
+
 test("an app with no rule has no allowance and is never hatched", () => {
   const html = topAppsChart({
     id: "top-apps",
@@ -380,7 +434,9 @@ test("the stats page's three charts keep their ids, their names and their tables
     stats: {
       daily: [{ local_date: "2026-11-16", events: 4, app_opens: 2, notifications: 2 }],
       mix: { notifications: 2 },
-      top_apps: [{ package: "com.example.video", label: "Video", seconds: 3600 }],
+      // Over its window allowance (30 minutes a day, seven days), so this chart hatches
+      // too and the two drawings' pattern ids are both in play at once.
+      top_apps: [{ package: "com.example.video", label: "Video", seconds: 30000 }],
       health: {},
       timezone: "UTC",
     },

@@ -282,9 +282,9 @@ function hatchDefs(id) {
  * summary, so a printed page carries the figures whether or not someone had collapsed
  * them.
  *
- * @param {{caption: string, columns: string[], rows: Array<{label: string, cells: string[]}>, note?: string}} opts
+ * @param {{caption: string, columns: string[], rows: Array<{label: string, cells: string[]}>}} opts
  */
-function dataTable({ caption, columns, rows, note = "" }) {
+function dataTable({ caption, columns, rows }) {
   const head = columns.map((column) => `<th scope="col">${escapeHtml(column)}</th>`).join("");
   // `data-label` is what the narrow-screen rule prints beside each cell when the table
   // becomes a list of cards: a four-column chart table at 360px is otherwise a sideways
@@ -300,11 +300,10 @@ function dataTable({ caption, columns, rows, note = "" }) {
           .join("")}</tr>`,
     )
     .join("\n    ");
-  const captionNote = note ? ` — ${escapeHtml(note)}` : "";
   return `<details class="chart-table" open>
   <summary>The numbers behind this chart</summary>
   <table class="chart-data table-cards">
-  <caption>${escapeHtml(caption)}${captionNote}</caption>
+  <caption>${escapeHtml(caption)}</caption>
   <thead><tr>${head}</tr></thead>
   <tbody>
     ${body}
@@ -500,9 +499,15 @@ export function topAppsChart({ id = "top-apps", apps = [], caption = "Most used 
   if (rows.length === 0) return emptyState("No app usage has been reported in this window yet.");
 
   const longest = rows[0].seconds;
+  // The axis reaches every allowance, for the reason the screen-time chart's ceiling does:
+  // a rule drawn past the end of a track is a rule the chart claims not to have, and an
+  // app that stayed inside its limit is exactly the week a parent needs to see was fine.
+  // Bars share that axis, so a generous limit compresses them — the value labels and the
+  // table still carry every number at full resolution.
+  const axis = rows.reduce((widest, app) => Math.max(widest, app.allowance), longest);
   const height = rows.length * ROW + 6;
   const widthOf = (/** @type {number} */ seconds) =>
-    Math.max(2, Math.round((seconds / longest) * TRACK_WIDTH));
+    Math.max(2, Math.round((seconds / axis) * TRACK_WIDTH));
 
   const marks = rows
     .map((app, index) => {
@@ -512,28 +517,34 @@ export function topAppsChart({ id = "top-apps", apps = [], caption = "Most used 
       const banded = barWidth - solid;
       // The allowance is drawn even when the app stayed under it: a rule a reader can only
       // see once it is broken teaches nothing about the week that was fine.
-      const allowanceTick = app.allowance > 0 && app.allowance <= longest
+      const allowanceTick = app.allowance > 0
         ? `<line class="chart-budget" x1="${TRACK + widthOf(app.allowance)}" x2="${TRACK + widthOf(app.allowance)}" y1="${y - 3}" y2="${y + 15}"/>`
         : "";
+      // The figure sits clear of the track's end: an allowance at the axis edge draws a
+      // tick exactly where the longest bar stops, and four units of air between a dashed
+      // rule and the number reads as one crowded glyph at a phone's width.
       return `<text class="chart-label" x="0" y="${y + 10}">${escapeHtml(clip(app.label, 15))}</text>
   ${allowanceTick}<rect class="chart-bar" x="${TRACK}" y="${y}" width="${solid}" height="12" rx="2"/>${
     banded > 0 ? `\n  <rect class="chart-bar-pattern" fill="url(#${hatch})" x="${TRACK + solid}" y="${y}" width="${banded}" height="12"/>` : ""
   }
-  <text class="chart-value" x="292" y="${y + 10}">${escapeHtml(duration(app.seconds))}</text>`;
+  <text class="chart-value" x="300" y="${y + 10}">${escapeHtml(duration(app.seconds))}</text>`;
     })
     .join("\n  ");
 
   const limited = rows.filter((app) => app.allowance > 0);
   const over = limited.filter((app) => app.seconds > app.allowance);
   const spoken = rows.map((app) => `${app.label} ${accessibleDuration(app.seconds).label}`).join(", ");
+  // The description names the vocabulary only when the drawing uses it: a chart with no
+  // rule and no hatch must not describe either.
   const allowanceSpoken = limited.length
-    ? ` Hatched beyond the dashed mark: the part of a bar above that app's allowance for the same ${days} ${days === 1 ? "day" : "days"}.`
+    ? ` The dashed mark in a row is that app's allowance for the same ${days} ${days === 1 ? "day" : "days"}.` +
+      (over.length ? " The part of a bar beyond it is hatched." : "")
     : "";
 
   const svg = `<svg class="chart-svg" viewBox="0 0 ${WIDTH} ${height}" role="img" aria-labelledby="${chartId}-title ${chartId}-desc">
   <title id="${chartId}-title">${escapeHtml(caption)}</title>
   <desc id="${chartId}-desc">${escapeHtml(`Foreground time per app: ${spoken}.${allowanceSpoken}`)}</desc>
-  ${limited.length ? `${hatchDefs(hatch)}\n  ` : ""}${marks}
+  ${over.length ? `${hatchDefs(hatch)}\n  ` : ""}${marks}
 </svg>`;
 
   const columns = limited.length ? ["App", "Foreground", "Allowed, this window", "Package"] : ["App", "Foreground", "Package"];
