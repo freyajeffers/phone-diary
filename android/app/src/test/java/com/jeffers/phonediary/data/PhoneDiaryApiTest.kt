@@ -188,6 +188,55 @@ class PhoneDiaryApiTest {
         }
     }
 
+    @Test
+    fun `the latest time request is read from the device's own rows`() {
+        ServerSocket(0).use { server ->
+            val requestLine = arrayOfNulls<String>(1)
+            val worker =
+                thread(start = true) {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                        requestLine[0] = reader.readLine()
+                        readHeaders(reader)
+                        val body = """[{"state":"denied"}]"""
+                        val bytes = body.toByteArray(StandardCharsets.UTF_8)
+                        socket.getOutputStream().bufferedWriter(StandardCharsets.UTF_8).use { writer ->
+                            writer.write("HTTP/1.1 200 OK\r\n")
+                            writer.write("Content-Type: application/json\r\n")
+                            writer.write("Content-Length: ${bytes.size}\r\n")
+                            writer.write("Connection: close\r\n")
+                            writer.write("\r\n")
+                            writer.write(body)
+                        }
+                    }
+                }
+
+            val api = PhoneDiaryApi("http://127.0.0.1:${server.localPort}", "test-key")
+            api.restoreSession(Session("test-token", null, "device-user", 0L))
+            val state = api.latestTimeRequestState("com.example.game")
+
+            assertEquals("denied", state)
+            val line = requestLine[0].orEmpty()
+            assertTrue(line, line.startsWith("GET /rest/v1/time_requests?"))
+            assertTrue("the read asks for the state only", line.contains("select=state"))
+            assertTrue("the read is scoped to the package", line.contains("package_name=eq.com.example.game"))
+            assertTrue("the newest row wins", line.contains("order=created_at.desc"))
+            assertTrue(line.contains("limit=1"))
+            server.close()
+            worker.join()
+        }
+    }
+
+    @Test
+    fun `a time request the phone cannot read leaves the screen where it was`() {
+        withHttpResponse(status = 200, body = "[]") { baseUrl ->
+            val api = PhoneDiaryApi(baseUrl, "test-key")
+            api.restoreSession(Session("test-token", null, "device-user", 0L))
+
+            assertEquals(null, api.latestTimeRequestState("com.example.game"))
+        }
+    }
+
     private fun withHttpResponse(
         status: Int,
         body: String,
