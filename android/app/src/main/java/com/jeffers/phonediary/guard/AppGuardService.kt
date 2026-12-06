@@ -263,7 +263,7 @@ class AppGuardService : AccessibilityService() {
         // The active root is preferred: event.source is often a container whose
         // children are not populated yet, which is how the first attempt stored an
         // empty capture.
-        val raw = StringBuilder()
+        val raw = ScreenText.Gatherer()
         val active = runCatching { rootInActiveWindow }.getOrNull()
         if (active != null) {
             try {
@@ -274,7 +274,7 @@ class AppGuardService : AccessibilityService() {
             }
         }
 
-        if (raw.isBlank()) {
+        if (raw.isEmpty) {
             val source = event.source
             if (source != null) {
                 try {
@@ -331,23 +331,21 @@ class AppGuardService : AccessibilityService() {
      * Walks the visible tree. Returning early on a password node is the important
      * line: a password field's text is never copied into the buffer at all, so it
      * cannot be sent even if everything downstream fails.
+     *
+     * The buffer drops a value it has just taken, which is how a button that spells its
+     * label in both `text` and `contentDescription`, and a row whose container repeats
+     * its child's title, reach the parent once instead of twice.
      */
     private fun gatherText(
         node: android.view.accessibility.AccessibilityNodeInfo?,
         depth: Int,
-        out: StringBuilder,
+        out: ScreenText.Gatherer,
     ) {
-        if (node == null || depth > 25 || out.length >= ScreenText.DEFAULT_LIMIT) return
+        if (node == null || depth > 25 || out.isFull) return
         if (node.isPassword) return
 
-        node.text
-            ?.toString()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { out.append(it).append(' ') }
-        node.contentDescription
-            ?.toString()
-            ?.takeIf { it.isNotBlank() }
-            ?.let { out.append(it).append(' ') }
+        out.append(node.text)
+        out.append(node.contentDescription)
 
         for (index in 0 until node.childCount) {
             gatherText(node.getChild(index), depth + 1, out)

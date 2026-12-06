@@ -14,8 +14,8 @@ import org.junit.Test
  *
  * The detail for the first two lives beside the code that makes them — [GuardDialerExemptionTest]
  * for the resolved dialer, [LimitHeadsUpTest] for the warning's day — so only the headline
- * each card promised is repeated here. The third (`T60`) is new: a capture that ended in
- * the middle of an emoji was not a valid string.
+ * each card promised is repeated here. The third (`T60`) is new: an accessibility tree says
+ * the same thing twice, and a capture that ended mid-emoji was not a valid string.
  */
 class GuardDialerHeadsUpAndScreenTextTest {
     // --- T41: a pause still leaves a phone that can call -------------------------
@@ -39,6 +39,79 @@ class GuardDialerHeadsUpAndScreenTextTest {
     fun `the five minute warning is still spent once per day`() {
         assertEquals(Action.POST, LimitHeadsUp.decide(300, NoticeState.NONE))
         assertEquals(Action.NONE, LimitHeadsUp.decide(299, NoticeState.POSTED))
+    }
+
+    // --- T60: a tree that repeats itself is stored once -------------------------
+
+    @Test
+    fun `a button that spells its label twice contributes it once`() {
+        // The commonest duplicate in a real tree: a clickable node often carries the same
+        // words in both `text` and `contentDescription`, which the walk appends back to back.
+        val gathered = ScreenText.Gatherer()
+        gathered.append("Call Mum")
+        gathered.append("Call Mum")
+
+        assertEquals("Call Mum", ScreenText.normalise(gathered.toString()).text)
+    }
+
+    @Test
+    fun `a row that repeats its child's title is read once`() {
+        // A list row's container usually repeats the title its child already published, and
+        // the screen root repeats the section heading above it.
+        val gathered = ScreenText.Gatherer()
+        gathered.append("Mum")
+        gathered.append("Mum")
+        gathered.append("today at 7pm")
+        gathered.append("today at 7pm")
+
+        assertEquals("Mum today at 7pm", ScreenText.normalise(gathered.toString()).text)
+    }
+
+    @Test
+    fun `the same words apart are not a duplicate`() {
+        // Two people in a group chat can both be called "Mum", and a message can repeat a
+        // word. Only the value appended immediately before this one is a duplicate.
+        val gathered = ScreenText.Gatherer()
+        gathered.append("Mum")
+        gathered.append("today at 7pm")
+        gathered.append("Mum")
+
+        assertEquals("Mum today at 7pm Mum", ScreenText.normalise(gathered.toString()).text)
+    }
+
+    @Test
+    fun `padding and newlines do not make a second label`() {
+        val gathered = ScreenText.Gatherer()
+        gathered.append("Mum ")
+        gathered.append(" Mum\n")
+
+        assertEquals("Mum", ScreenText.normalise(gathered.toString()).text)
+    }
+
+    @Test
+    fun `blank nodes do not open a gap in the capture`() {
+        // A node with no text is not a separator. A non-breaking space is what a widget
+        // puts where a screen reader expects a pause, and it is still not content.
+        val gathered = ScreenText.Gatherer()
+        gathered.append(null)
+        gathered.append("")
+        gathered.append("   ")
+        gathered.append("\u00A0")
+
+        assertTrue(gathered.isEmpty)
+        assertEquals("", ScreenText.normalise(gathered.toString()).text)
+    }
+
+    @Test
+    fun `the buffer reports itself full so the walk can stop`() {
+        // The walk returns on `isFull`; if that never turned true it would traverse a whole
+        // tree whose text it is going to throw away.
+        assertFalse(ScreenText.Gatherer(limit = 5).isFull)
+
+        val gathered = ScreenText.Gatherer(limit = 5)
+        gathered.append("abcdef")
+
+        assertTrue(gathered.isFull)
     }
 
     // --- T60: a cut never lands inside a surrogate pair ------------------------
