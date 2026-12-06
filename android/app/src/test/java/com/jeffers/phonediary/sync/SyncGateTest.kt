@@ -9,7 +9,7 @@ import org.junit.Test
 /**
  * The single-flight rule from §16.6 of the sync protocol.
  *
- * The queue is read with `EventStore.peek()` and advanced with `removeFirst(accepted)`, so
+ * The queue is read with `EventStore.peek()` and advanced with `EventStore.removeFirst()`, so
  * two overlapping passes both upload the same events and both trim them; the second trim
  * deletes events that were never in its envelope. These tests are the guard against that
  * being reintroduced by the next caller that thinks a sync is just a function call.

@@ -186,7 +186,11 @@ private suspend fun performSyncOnce(context: Context): ListenableWorker.Result {
 
     val usage = UsageCollector(context).todayBuckets()
     val events = EventStore(context)
-    val pending = events.peek().toMutableList()
+    // Only what came out of the store can be removed from it: the location sample below is
+    // held in memory for this envelope, and counting it as queued would drop a stored event
+    // on the strength of an event the store never had.
+    val queued = events.peek()
+    val pending = queued.toMutableList()
     appendLocationSample(context, pending)
 
     val envelope =
@@ -203,7 +207,7 @@ private suspend fun performSyncOnce(context: Context): ListenableWorker.Result {
                 ),
         )
 
-    return uploadAndApply(context, api, store, events, pending, envelope)
+    return uploadAndApply(context, api, store, events, queued.size, pending, envelope)
 }
 
 /** What this phone can actually read, every cycle. */
@@ -393,6 +397,7 @@ private suspend fun uploadAndApply(
     api: PhoneDiaryApi,
     store: DeviceStore,
     events: EventStore,
+    queued: Int,
     pending: List<DeviceEvent>,
     envelope: SyncEnvelope,
 ): ListenableWorker.Result =
@@ -409,20 +414,22 @@ private suspend fun uploadAndApply(
                 ?.toIntOrNull() ?: 0
         store.markSynced(System.currentTimeMillis(), policyRevision)
 
-        // Only drop what the server actually accepted. A failed upload keeps the queue,
-        // so a network blip cannot lose the diary.
-        val accepted =
-            result["events"]
-                ?.jsonObject
-                ?.get("accepted")
-                ?.jsonPrimitive
-                ?.contentOrNull
-                ?.toIntOrNull() ?: 0
+        // The server answers for the whole batch: `accepted` rows it stored, `rejected` rows
+        // it will never store (malformed, too old, or a replay it already has), `blocked`
+        // rows a parent asked it not to keep. All three are final answers, so all three
+        // leave the queue. Waiting for `accepted == sent` was what pinned a phone whose
+        // envelope held one blocked or already-stored event: every pass re-sent the same
+        // events, the server discarded them again, and the queue never moved.
+        val settlement = QueueAdvance.settled(queued, pending.size, result)
+        if (settlement.removable > 0) events.removeFirst(settlement.removable)
         if (pending.isNotEmpty()) {
-            Log.i("PD_SYNC", "accepted $accepted of ${pending.size} events")
-        }
-        if (pending.isNotEmpty() && accepted == pending.size) {
-            events.removeFirst(accepted)
+            Log.i(
+                "PD_SYNC",
+                "events accepted ${settlement.accepted}, " +
+                    "rejected ${settlement.rejected ?: "unreported"}, " +
+                    "blocked ${settlement.blocked ?: 0} of ${pending.size}; " +
+                    "dropping ${settlement.removable} from the queue",
+            )
         }
 
         // Verification happens on the device, after the upload: the policy is only

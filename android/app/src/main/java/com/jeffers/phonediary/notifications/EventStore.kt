@@ -110,9 +110,11 @@ class EventStore private constructor(
     fun peek(max: Int = SyncLimits.MAX_EVENTS): List<DeviceEvent> = peekAll().take(max)
 
     /**
-     * Removes the events that were sent. Called only after the server accepted
-     * the batch: a failed upload keeps everything, so nothing is lost to a
-     * network blip.
+     * Removes events the server has finished with — stored, or discarded for good.
+     *
+     * Called only after an upload came back, never on a failed one: a network blip keeps
+     * everything, so nothing is lost to it. How far the queue may advance is
+     * [com.jeffers.phonediary.sync.QueueAdvance]'s decision, not this class's.
      */
     fun removeFirst(count: Int) {
         runCatching {
