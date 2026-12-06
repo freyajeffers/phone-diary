@@ -1,5 +1,7 @@
 package com.jeffers.phonediary.ui
 
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+
 /** One app with a daily budget, and how much of it is gone. */
 data class LimitRow(
     val packageName: String,
@@ -8,9 +10,28 @@ data class LimitRow(
     val usedSeconds: Int,
     /** False when the app was uninstalled: the rule survives, the app does not. */
     val isInstalled: Boolean = true,
+    /**
+     * Minutes a parent granted for this app today, in seconds.
+     *
+     * Display only: [budgetSeconds] already holds whatever `Allowance` decided the grant
+     * was worth, and a second copy of the arithmetic here would be a second answer. This
+     * is the grant itself, so the row can say why the budget is larger than the rule the
+     * child remembers.
+     */
+    val bonusSeconds: Int = 0,
 ) {
     val remainingSeconds: Int get() = (budgetSeconds - usedSeconds).coerceAtLeast(0)
     val isSpent: Boolean get() = remainingSeconds == 0
+
+    /**
+     * The bar's share, from 1f (nothing used) down to 0f (spent or over).
+     *
+     * Deliberately the same ratio [LimitsSummary.sentence] spells out: 20 of 30 minutes
+     * left is two thirds of a bar. A bar that measured *use* would sit at one third
+     * beside a sentence that says two, and a child reads both at once.
+     */
+    val remainingFraction: Float
+        get() = if (budgetSeconds <= 0) 0f else remainingSeconds.toFloat() / budgetSeconds.toFloat()
 }
 
 /**
@@ -44,11 +65,21 @@ object LimitsSummary {
         // policy's limit (see Allowance). Showing the raw limit told a child "30 of 30 min
         // left" while the guard was blocking her at 118 minutes.
         budgetSeconds: (String) -> Int = { pkg -> rules[pkg] ?: 0 },
+        // Only so the row can say a grant happened: the budget above already contains
+        // it, and the arithmetic stays in Allowance where the guard reads it.
+        bonusSeconds: (String) -> Int = { 0 },
     ): List<LimitRow> =
         rules
             .filterValues { it > 0 && it != UNLIMITED }
             .map { (pkg, _) ->
-                LimitRow(pkg, label(pkg), budgetSeconds(pkg), usedSeconds(pkg), installed(pkg))
+                LimitRow(
+                    packageName = pkg,
+                    label = label(pkg),
+                    budgetSeconds = budgetSeconds(pkg),
+                    usedSeconds = usedSeconds(pkg),
+                    isInstalled = installed(pkg),
+                    bonusSeconds = bonusSeconds(pkg).coerceAtLeast(0),
+                )
             }
             // Apps still on the phone first, tightest of those at the top: the app about to
             // close is the one worth knowing about. A rule for a removed app is history.
@@ -67,6 +98,23 @@ object LimitsSummary {
             row.isSpent -> "No time left today"
             else -> "${minutes(row.remainingSeconds)} of ${minutes(row.budgetSeconds)} min left today"
         }
+
+    /**
+     * The value a screen reader announces for the row's bar.
+     *
+     * The range is the whole of today's budget and the value is what is *left*, so the
+     * announcement carries the sentence's ratio rather than its complement. `steps` stays
+     * zero, which leaves the bar continuous and has TalkBack say a percentage; the minutes
+     * a child needs arrive in [sentence], which is part of the same merged node.
+     *
+     * A row with no budget — a caller that could not work one out — gets a one-second
+     * range rather than an empty one, so the value is still inside it.
+     */
+    fun progress(row: LimitRow): ProgressBarRangeInfo =
+        ProgressBarRangeInfo(
+            current = row.remainingSeconds.toFloat(),
+            range = 0f..row.budgetSeconds.coerceAtLeast(1).toFloat(),
+        )
 
     /**
      * Round up. With 30 seconds left, "1 min left" is true and "0 min left" is not —
