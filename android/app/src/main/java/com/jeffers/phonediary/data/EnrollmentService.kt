@@ -3,7 +3,9 @@ package com.jeffers.phonediary.data
 import android.content.Context
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.guard.BonusStore
+import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
+import com.jeffers.phonediary.notifications.EventStore
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.DeviceKeys
@@ -68,17 +70,28 @@ object EnrollmentService {
                 )
 
             DeviceStore(context).save(enrollment)
-            // Registration is optional and now has a durable enrollment to authenticate with.
-            UnifiedPushRegistrar.registerIfAvailable(context)
 
-            // Pairing binds this phone to a (possibly different) account, so any
-            // policy, granted bonus, or usage ledger left from a previous
-            // enrollment belongs to someone else. Leaving them would make the new
-            // device trust an old policy — and refuse its own revision 1 as "not
-            // newer than revision 6".
+            // Pairing binds this phone to a (possibly different) account, so any policy,
+            // granted bonus, usage ledger, pause, queued event, or capture receipt left
+            // from a previous enrollment belongs to someone else. Leaving them would make
+            // the new device trust an old policy — and refuse its own revision 1 as "not
+            // newer than revision 6" — keep an app blocked because a stranger paused it,
+            // or upload one family's diary into another family's page.
+            //
+            // After the save, never before: a pairing that fails part-way must leave the
+            // previous enrollment whole, the same rule the v0.5.3 Keystore migration
+            // follows when wrapping the private key temporarily throws.
             PolicyStore(context).clear()
             BonusStore(context).clear()
             UsageLedger(context).clear()
+            PauseStore(context).clear()
+            EventStore(context).clear()
+            CaptureLog.forContext(context).clear()
+
+            // Registration is optional and now has a durable, already-cleaned enrollment
+            // to authenticate with. It runs after the wipe because a push wake-up starts
+            // a sync immediately, and that pass must not find the previous family's queue.
+            UnifiedPushRegistrar.registerIfAvailable(context)
 
             enrollment
         }

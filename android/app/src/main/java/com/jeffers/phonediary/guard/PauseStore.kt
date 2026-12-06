@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.guard
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.os.SystemClock
 import com.jeffers.phonediary.security.TrustedClock
 
@@ -21,9 +22,11 @@ import com.jeffers.phonediary.security.TrustedClock
  * Emergency calling is not a managed app and is never paused, by design.
  */
 class PauseStore(
-    context: Context,
+    private val prefs: SharedPreferences,
 ) {
-    private val prefs = context.getSharedPreferences("pause_state", Context.MODE_PRIVATE)
+    constructor(context: Context) : this(
+        context.getSharedPreferences("pause_state", Context.MODE_PRIVATE),
+    )
 
     /** A new boot is inferred when elapsedRealtime goes backwards. */
     private fun bootEpoch(): Long {
@@ -105,6 +108,26 @@ class PauseStore(
             .edit()
             .remove(KEY_UNTIL)
             .remove(KEY_UNTIL_ELAPSED)
+            .apply()
+    }
+
+    /**
+     * Forgets any pause left by a previous enrollment.
+     *
+     * Called when this phone is paired again: a pause is a fact about one family, and
+     * carrying it into a new one would keep a stranger's app blocked on the child's phone.
+     *
+     * Only the pause keys go. The boot counter and the trusted-clock anchor are device
+     * state, not family state — clearing them here would hand a re-pair the power to
+     * reset the anti-tamper anchor, and a child cannot re-pair without a parent's code
+     * anyway.
+     */
+    fun clear() {
+        prefs
+            .edit()
+            .remove(KEY_UNTIL)
+            .remove(KEY_UNTIL_ELAPSED)
+            .remove(KEY_BOOT_WHEN_PAUSED)
             .apply()
     }
 
