@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.14.0] — 2026-12-06
+
 ### Fixed
 
 - **Forgetting home takes a confirmation now.** *Forget where home is* was a button sitting under the sentence saying home was set, so a thumb scrolling the family page could delete the one place the family ever declared and read the consequence afterwards. It is a `<details class="confirm">` disclosure now — closed until asked, the same shape as the Danger Zone's confirmations, and native HTML, so it opens with scripts off and needs no handler to do it. The sentence inside says what goes and what stays, because *forget* sounds larger than it is: the places already in the diary are untouched, and home can be set again from the last place the phone reports. The rule that separates it from the sentence above it reads the theme's line token on screen, `CanvasText` in Windows High Contrast and black on paper, so the confirmation is visibly a separate thing in all three. `portal/test/home.test.mjs` pins the disclosure starting closed, the one form that reaches `/f/<family>/home/clear`, the CSRF token it carries, and the explanation arriving before the button; `portal/test/confirm-disclosure.test.mjs` pins the stylesheet rules and their two fallbacks.
