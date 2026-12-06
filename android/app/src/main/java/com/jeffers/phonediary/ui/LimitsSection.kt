@@ -2,9 +2,6 @@ package com.jeffers.phonediary.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -14,11 +11,8 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.progressBarRangeInfo
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.PolicyStore
@@ -47,7 +41,9 @@ private const val REFRESH_MILLIS = 30_000L
  * Each row is a bar as well as a sentence, and both measure the same thing — what is
  * left. The sentence is the answer that survives a colour-blind reader, a screen reader
  * and a glance at a black-and-white screenshot; the bar is the one that answers in a
- * second. Neither is decoration for the other.
+ * second. Neither is decoration for the other, and neither is drawn here: the row is
+ * `PdLimitProgressRow` from the component kit, so the bar a child reads on this screen is
+ * the same bar the next screen gets.
  */
 @Composable
 fun LimitsSection(modifier: Modifier = Modifier) {
@@ -123,7 +119,14 @@ fun LimitsSection(modifier: Modifier = Modifier) {
                 title = noneToday,
             )
         } else {
-            rows.forEach { row -> LimitProgressRow(row) }
+            rows.forEach { row ->
+                PdLimitProgressRow(
+                    sentence = stringResource(R.string.limits_row, row.label, LimitsSummary.sentence(row)),
+                    fraction = row.remainingFraction,
+                    announced = if (row.isInstalled) LimitsSummary.progress(row) else null,
+                    note = bonusNote(row),
+                )
+            }
         }
 
         Text(
@@ -139,60 +142,15 @@ fun LimitsSection(modifier: Modifier = Modifier) {
 }
 
 /**
- * One limit: the sentence, the bar, and — when a parent has granted time today — the line
- * that says where the extra time came from.
+ * The line under a bar that says where extra time came from.
  *
- * The whole row is a single accessibility node. `mergeDescendants` turns the sentence,
- * the grant note and the bar into one swipe, and the range is attached to that node, so a
- * screen reader hears the same number the bar draws instead of a second opinion from an
- * unlabelled progress widget. The bar is hidden for an app that is no longer installed:
- * its rule survives, but there is no remaining time left to draw, and a full bar under
- * "This limit no longer applies" would be a claim the sentence denies.
- *
- * The bar shows what is left, from full to empty, because that is what the sentence
- * counts. The numbers are set in tabular figures so a countdown that ticks from 10 to 9
- * minutes does not shift the sentence under the child's eyes.
+ * Null when nothing was granted today, and null when the app has been removed: a removed
+ * app's rule survives in the policy, but there is no remaining time to explain a grant
+ * against. A grant is carried in seconds and displayed in minutes, which is the unit the
+ * sentence above the bar counts in.
  */
 @Composable
-private fun LimitProgressRow(
-    row: LimitRow,
-    modifier: Modifier = Modifier,
-) {
-    Column(
-        modifier =
-            modifier
-                .fillMaxWidth()
-                .semantics(mergeDescendants = true) {
-                    if (row.isInstalled) {
-                        progressBarRangeInfo = LimitsSummary.progress(row)
-                    }
-                },
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        Text(
-            stringResource(R.string.limits_row, row.label, LimitsSummary.sentence(row)),
-            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        if (row.isInstalled) {
-            LinearProgressIndicator(
-                progress = { row.remainingFraction },
-                modifier = Modifier.fillMaxWidth().height(8.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                strokeCap = StrokeCap.Round,
-                // The bar is a budget, not a media player: no gap between the fill and the
-                // track, and no stop dot at the end for a child to read as a bug.
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
-            if (row.bonusSeconds > 0) {
-                Text(
-                    stringResource(R.string.limits_bonus_added, LimitsSummary.minutes(row.bonusSeconds)),
-                    style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
+private fun bonusNote(row: LimitRow): String? {
+    if (!row.isInstalled || row.bonusSeconds <= 0) return null
+    return stringResource(R.string.limits_bonus_added, LimitsSummary.minutes(row.bonusSeconds))
 }

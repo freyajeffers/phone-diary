@@ -72,13 +72,28 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `the kit's own controls carry the floor`() {
-        val onboarding = sourceOf("ui/OnboardingAccessibility.kt")
-        listOf("fun PrimaryAction(", "fun TextAction(").forEach { component ->
+        val components = sourceOf("ui/PhoneDiaryComponents.kt")
+        listOf(
+            "fun PdPrimaryButton(",
+            "fun PdSecondaryButton(",
+            "fun PdDangerButton(",
+            "fun PdReasonChipGroup(",
+        ).forEach { component ->
             assertTrue(
                 "$component must apply minimumTouchTarget()",
-                functionBody(onboarding, component).contains("minimumTouchTarget()"),
+                functionBody(components, component).contains("minimumTouchTarget()"),
             )
         }
+        // The v0.5 names are delegations now, so the floor they promise is the kit's.
+        val onboarding = sourceOf("ui/OnboardingAccessibility.kt")
+        assertTrue(
+            "PrimaryAction must delegate to the kit's button rather than drawing a second one",
+            functionBody(onboarding, "fun PrimaryAction(").contains("PdPrimaryButton("),
+        )
+        assertTrue(
+            "TextAction is still the quiet text button, so it carries its own floor",
+            functionBody(onboarding, "fun TextAction(").contains("minimumTouchTarget()"),
+        )
         val backup = sourceOf("ui/BackupAccessibility.kt")
         assertTrue(
             "BackupChoiceRow must put the whole row on the floor, not just its checkbox",
@@ -87,13 +102,18 @@ class ComposeSemanticsContractTest {
     }
 
     @Test
-    fun `the block screen reaches the floor for every control it draws itself`() {
-        val block = sourceOf("guard/BlockActivity.kt")
-        val screen = functionBody(block, "private fun BlockScreen(")
-        // Five reason chips, the ask button, and Close: each is drawn by this screen, so
-        // each has to carry the floor itself — it cannot import the onboarding kit.
-        val floors = Regex("""heightIn\(min = 48\.dp\)""").findAll(screen).count()
-        assertTrue("BlockScreen should apply the 48dp floor to its chips and buttons, found $floors", floors >= 3)
+    fun `the block screen reaches the floor for every control it draws`() {
+        val screen = functionBody(sourceOf("guard/BlockActivity.kt"), "private fun BlockScreen(")
+        // Five reason chips, the ask button, and Close: the screen draws none of them any
+        // more, and each of the kit's controls carries the floor itself.
+        listOf("PdReasonChipGroup(", "PdPrimaryButton(", "PdSecondaryButton(").forEach { control ->
+            assertTrue("BlockScreen must draw its controls through $control", screen.contains(control))
+        }
+        val components = sourceOf("ui/PhoneDiaryComponents.kt")
+        assertTrue(
+            "the kit applies the floor once per control rather than per screen",
+            Regex("""minimumTouchTarget\(\)""").findAll(components).count() >= 4,
+        )
     }
 
     // -----------------------------------------------------------------------
@@ -115,10 +135,15 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `a card title goes through the heading, not around it`() {
+        val components = sourceOf("ui/PhoneDiaryComponents.kt")
+        assertTrue(
+            "PdCard must render its title as a SectionHeading",
+            functionBody(components, "fun PdCard(").contains("SectionHeading(text = title)"),
+        )
         val onboarding = sourceOf("ui/OnboardingAccessibility.kt")
         assertTrue(
-            "WarmPaperCard must render its title as a SectionHeading",
-            functionBody(onboarding, "fun WarmPaperCard(").contains("SectionHeading(text = title)"),
+            "WarmPaperCard is the kit's card under its older name",
+            functionBody(onboarding, "fun WarmPaperCard(").contains("PdCard("),
         )
     }
 
@@ -128,9 +153,7 @@ class ComposeSemanticsContractTest {
         assertTrue("the setup screen should draw warm-paper cards", setup.contains("WarmPaperCard("))
         assertTrue("the setup screen should use SectionHeading", setup.contains("SectionHeading("))
         val consent = sourceOf("ConsentAccessSection.kt")
-        // A trailing-lambda call (`WarmPaperCard { … }`) has no parenthesis, which is the
-        // form the collection rows use.
-        assertTrue("collection rows should be cards", consent.contains("WarmPaperCard"))
+        assertTrue("collection rows should be consent cards", consent.contains("PdConsentCard("))
         assertTrue("collection rows should be titled sections", consent.contains("SectionHeading("))
     }
 
@@ -157,10 +180,15 @@ class ComposeSemanticsContractTest {
     @Test
     fun `the collection rows speak their name, description and state as one sentence`() {
         val consent = sourceOf("ConsentAccessSection.kt")
-        assertTrue("collection rows must be SummaryBlocks", consent.contains("SummaryBlock("))
         assertTrue(
-            "the spoken sentence must be built from the rows' own strings",
-            consent.contains("summarySpeech("),
+            "the row hands the card the three strings it draws",
+            consent.contains("status = statusText(row)") && consent.contains("title = row.label"),
+        )
+        val card = functionBody(sourceOf("ui/PhoneDiaryComponents.kt"), "fun PdConsentCard(")
+        assertTrue("the card is one merged focus stop", card.contains("SummaryBlock("))
+        assertTrue(
+            "the spoken sentence is built from the card's own three strings",
+            card.contains("summarySpeech(title, body, status)"),
         )
     }
 
@@ -194,15 +222,19 @@ class ComposeSemanticsContractTest {
     @Test
     fun `the limit row is one node and its announced range is the drawn range`() {
         val limits = sourceOf("ui/LimitsSection.kt")
-        val row = functionBody(limits, "private fun LimitProgressRow(")
+        val row = functionBody(sourceOf("ui/PhoneDiaryComponents.kt"), "fun PdLimitProgressRow(")
         assertTrue("the row must merge its descendants", row.contains("mergeDescendants = true"))
         assertTrue(
-            "the announced range must come from LimitsSummary.progress",
-            row.contains("progressBarRangeInfo = LimitsSummary.progress(row)"),
+            "the screen hands the row the range LimitsSummary computed",
+            limits.contains("announced = if (row.isInstalled) LimitsSummary.progress(row) else null"),
+        )
+        assertTrue(
+            "the row attaches the range it was handed, so it cannot drift from the sentence",
+            row.contains("progressBarRangeInfo = range"),
         )
         assertTrue(
             "an uninstalled app keeps its sentence and loses its bar, so it must lose the range too",
-            row.contains("if (row.isInstalled)"),
+            row.contains("if (announced != null)"),
         )
 
         val example = LimitRow(packageName = "com.example.app", label = "Example", budgetSeconds = 1800, usedSeconds = 600)

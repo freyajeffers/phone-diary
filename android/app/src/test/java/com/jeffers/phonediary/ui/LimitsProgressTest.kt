@@ -128,8 +128,8 @@ class LimitsProgressTest {
             source.contains("LinearProgressIndicator("),
         )
         assertTrue(
-            "the bar should take its share from the row's remaining fraction",
-            source.contains("progress = { row.remainingFraction }"),
+            "the bar should take its share from the fraction the screen computed",
+            source.contains("progress = { fraction }"),
         )
         assertTrue(
             "the bar's caps should be round, not the platform's default",
@@ -145,8 +145,12 @@ class LimitsProgressTest {
             source.contains("mergeDescendants = true"),
         )
         assertTrue(
-            "the merged node should announce the same value the bar draws",
-            source.contains("progressBarRangeInfo = LimitsSummary.progress(row)"),
+            "the screen computes the announced range once, from the same row it draws",
+            source.contains("announced = if (row.isInstalled) LimitsSummary.progress(row) else null"),
+        )
+        assertTrue(
+            "the merged node announces the same value the bar draws",
+            source.contains("progressBarRangeInfo = range"),
         )
     }
 
@@ -158,8 +162,16 @@ class LimitsProgressTest {
         )
     }
 
+    /**
+     * The limits screen and the kit component that draws its rows.
+     *
+     * The bar itself moved into `PhoneDiaryComponents.kt` when the component kit landed, so
+     * these assertions read both files: the screen still decides what a row says and hands
+     * over the range, and `PdLimitProgressRow` draws the bar and attaches the range.
+     */
     private fun limitsSectionSource(): String {
-        val source = File("src/main/java/com/jeffers/phonediary/ui/LimitsSection.kt")
-        return source.readText()
+        val screen = File("src/main/java/com/jeffers/phonediary/ui/LimitsSection.kt")
+        val component = File("src/main/java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt")
+        return screen.readText() + component.readText()
     }
 }
