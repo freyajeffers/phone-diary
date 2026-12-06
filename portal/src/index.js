@@ -250,11 +250,16 @@ async function loadSession(c) {
   if (!session) return null;
   if (sessionExpired(session)) {
     const refreshed = await refreshSession(session.refresh_token);
-    if (!refreshed) {
+    // An explicit refusal ends the session here. A server that did not answer does not:
+    // the cookie is neither new nor proven dead, and signing a parent out over an auth
+    // blip is the failure this whole module is written to avoid. Leave it alone and let
+    // the next request try the refresh again.
+    if (refreshed.status === "refused") {
       deleteCookie(c, config.cookieName, { path: "/" });
       return null;
     }
-    session = refreshed;
+    if (refreshed.status === "unreachable") return session;
+    session = refreshed.session;
     setCookie(c, config.cookieName, encodeSession(session), cookieAttributes(session));
   }
   // The cookie names a row; the row decides. An explicit refusal (revoked, expired,
