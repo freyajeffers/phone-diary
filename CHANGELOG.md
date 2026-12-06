@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **Explicit push-registration refresh now rotates the UnifiedPush connector instance.** If Sunup has deleted an endpoint while the app's wrapped state still looks healthy, the Moto can create a fresh endpoint generation and clean up the old server registration without relying on the idempotent skip path.
+
 ## [0.6.0] — 2026-12-05
 
 ### Added

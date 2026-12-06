@@ -61,10 +61,43 @@ object UnifiedPushRegistrar {
         onComplete: (available: Boolean) -> Unit,
     ) {
         UnifiedPush.tryUseCurrentOrDefaultDistributor(activity) { available ->
-            if (available) registerIfAvailable(activity.applicationContext)
+            if (available) refreshRegistrationIfAvailable(activity.applicationContext)
             onComplete(available)
         }
     }
+
+    /**
+     * Explicitly rotates the connector registration. The distributor may have
+     * removed its registration while the local wrapped endpoint still exists,
+     * so the normal idempotent registration path is intentionally insufficient.
+     */
+    internal fun refreshRegistrationIfAvailable(context: Context): PushConnectorRegistrationAttempt =
+        runCatching {
+            val appContext = context.applicationContext
+            val enrollment = DeviceStore(appContext).load() ?: return PushConnectorRegistrationAttempt.SKIP
+            if (
+                UnifiedPush.getSavedDistributor(appContext).isNullOrBlank()
+            ) {
+                return PushConnectorRegistrationAttempt.SKIP
+            }
+            val current = PushEndpointStore.load(appContext)
+            val plan = PushRegistrationRefreshPolicy.plan(current)
+            if (plan.cleanupCurrent && current != null) {
+                if (PendingPushCleanupStore.load(appContext) == null) {
+                    PendingPushCleanupStore.save(appContext, enrollment, current.connectorInstance)
+                }
+                PushEndpointStore.markPendingUnregistration(appContext)
+                PushRegistrationWorker.cancelRegistration(appContext)
+                PushRegistrationWorker.enqueueUnregistration(appContext)
+                unregisterDistributor(appContext, plan.connectorInstanceToUnregister)
+            }
+            if (plan.startNewRegistration) {
+                UnifiedPush.register(appContext, UUID.randomUUID().toString())
+                PushConnectorRegistrationAttempt.STARTED
+            } else {
+                PushConnectorRegistrationAttempt.SKIP
+            }
+        }.getOrDefault(PushConnectorRegistrationAttempt.RETRY)
 
     /** Sends a local distributor unregistration request when possible. */
     fun unregisterDistributor(
