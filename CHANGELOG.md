@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] — 2026-12-06
+
 ### Added
 
 - **A parent can end one browser without ending her own.** *Where you are signed in* offered exactly one control — **Sign out everywhere** — so the safe action, ending the laptop left at work, also ended the browser being used to press it. Every other row now carries its own sign-out (`POST /account/sessions/:id/end`, CSRF-checked, the id held to the uuid shape before the RPC so a malformed one is a refusal rather than a Postgres cast error), with an accessible name that says which browser it ends: *Sign out Safari, last used 2 hours ago*. The row that *is* this browser is marked with a `Current session` badge and links to the sign-out form instead — a POST from there would revoke the row while leaving the cookie, and the next click would meet a session the server had already ended — and **Sign out everywhere** stays for "I do not recognise any of this". `/account` answers "is this the machine I think it is?" where the question is asked, naming the request's own browser beside the same badge, and falls back to *This browser* when the User-Agent is one the portal cannot identify ("Other browser — this browser" would be the page arguing with itself). A refusal comes back as a sentence on the list it came from (`?error=session-failed`, `?error=session-missing`), an ended one as `?notice=session-ended`, and `noticeSentence()` now looks keys up with `Object.hasOwn`: `?notice=` is a URL, and `?notice=constructor` used to find `Object.prototype.constructor` and render "undefined" in a green panel.
