@@ -12,6 +12,14 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- **The portal can be read on paper, in Windows High Contrast, and without motion.** The stylesheet honoured none of the three settings a reader may already have chosen, so printing a page produced the header, the theme switcher and every button in whatever colours the screen happened to be using, a forced-colours session lost the card borders and the focus ring, and any animation added later would have played for someone who asked the system not to. There is now one token for text on a filled accent (`--on-accent`, declared beside each of the five `--accent` values and measured at 4.5:1 or better by `portal/test/system-accessibility.test.mjs`; `--accent-fg` remains as its alias so nothing reading the old name changes meaning). `@media print` drops the chrome, the navigation and every form and action, prints one ink on white, refuses to split a card or a table row across a page break and repeats table headings; `@media (forced-colors: active)` names card and field boundaries `CanvasText`, the focus ring `Highlight` and filled controls `ButtonFace`/`ButtonText`, so Windows High Contrast cannot lose a boundary; and `@media (prefers-reduced-motion: reduce)` shortens animation and transition durations to a hundredth of a millisecond with no delay and disables smooth scrolling. None of it adds an inline style or fetches anything off-site: the stylesheet is still `default-src 'self'`.
+
+### Changed
+
+- **Every notification the phone posts reads its words from `strings.xml`.** The guard's notice, the two notification-channel names and descriptions, and the three parent updates (extra time, paused, resumed) were spelled inline in Kotlin, so the sentences a child reads on the lock screen had no single home and no test that their tone was still calm. All fifteen now live in one `notification_*` block — the words themselves are unchanged — and the Kotlin builders take them as a `ParentUpdateCopy` resolved from resources, which keeps the part that can be wrong (a pause that says 3:15 PM when the parent meant tomorrow) a pure function. `NotificationCopyTest` reads `strings.xml` itself: it fails on an exclamation mark, an alarm word ("alert", "warning", "violation", …), a sentence without a full stop, a declared string nothing reads, or a placeholder the builder does not fill.
+
 ## [0.8.0] — 2026-12-06
 
 ### Added
