@@ -72,8 +72,15 @@ import {
 } from "./auth.js";
 import { buildManifest, exportFileName, toCsv, toJson } from "./lib/export.js";
 import { DEMO } from "./views.js";
-import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
-import { deviceTimezone, familyTimezone, reportDates, todayInLocalZone } from "./lib/format.js";
+import { embed, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
+import {
+  deviceTimezone,
+  familyTimezone,
+  parsePageParam,
+  parseWindowDays,
+  reportDates,
+  todayInLocalZone,
+} from "./lib/format.js";
 import { familyChooserPage } from "./lib/family-chooser.js";
 import { magicLinkFailure, callbackErrorKey } from "./lib/magic-link.js";
 import {
@@ -1740,7 +1747,7 @@ app.get("/f/:familyId/devices/:deviceId/diary", async (c) => {
     let degraded = false;
 
     if (wantsSemantic) {
-      const vector = await embedOne(parsed.terms.join(" ") || rawQuery);
+      const vector = await embed(parsed.terms.join(" ") || rawQuery);
       if (vector) embedding = toVectorLiteral(vector);
       else degraded = true;
     }
