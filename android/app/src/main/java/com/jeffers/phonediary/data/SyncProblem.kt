@@ -159,15 +159,38 @@ object SyncProblem {
                                 .coerceAtLeast(0)
                         when {
                             minutes < 2 -> "Synced just now. Recording to $family."
-                            minutes < 90 -> "Recording to $family. Last synced $minutes minutes ago."
-                            else -> {
-                                val hours = minutes / 60
-                                "Recording to $family, but it has not synced for $hours hours. " +
+                            minutes < 60 -> "Recording to $family. Last synced ${staleFor(minutes)} ago."
+                            else ->
+                                "Recording to $family, but it has not synced for ${staleFor(minutes)}. " +
                                     "That usually means the phone has been off or offline."
-                            }
                         }
                     }
                 }
         }
     }
+
+    private const val DAY_MINUTES = 24L * 60
+
+    /**
+     * A length of quiet as a person says it: `1 hour`, `5 hours`, `1 day`, `2 days`.
+     *
+     * The stale sentence was assembled from a bare hour count, so the second half of the
+     * first day read "1 hours" and a phone off overnight read "24 hours" — two numbers
+     * the reader has to divide before they mean anything, in the one sentence that exists
+     * to say how long the phone has been quiet. Rounding down is on purpose: twenty-three
+     * hours and fifty-nine minutes is not a day.
+     */
+    fun staleFor(minutes: Long): String {
+        val span = minutes.coerceAtLeast(0)
+        return when {
+            span < 60 -> count(span, "minute")
+            span < DAY_MINUTES -> count(span / 60, "hour")
+            else -> count(span / DAY_MINUTES, "day")
+        }
+    }
+
+    private fun count(
+        amount: Long,
+        unit: String,
+    ): String = if (amount == 1L) "1 $unit" else "$amount ${unit}s"
 }

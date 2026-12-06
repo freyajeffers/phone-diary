@@ -14,12 +14,15 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 
 /**
- * The receipt a child reads about herself, and the sentence the block screen gives when a
- * request for more time cannot be sent.
+ * The words a child meets on the phone: the receipt that says what was recorded, the
+ * block screen that says why an app will not open, and the setup screen that says how
+ * long the phone has been quiet.
  *
- * Neither may read as an error a child has to interpret. A day means her day, not the
- * server's; a full receipt keeps what happened most recently; and a failed request never
- * reads as though asking had granted the time.
+ * Three different surfaces, one standard. A day means the child's day and not the
+ * server's; a cap on the receipt drops the oldest line rather than the newest; and no
+ * failure of a request for more time ever reads as though the limit had lifted. Each of
+ * those is a promise the product makes to the person holding the phone, and each used to
+ * be broken in a way no screen would show as an error.
  */
 class ChildTransparencyCopyTest {
     private val pacific = ZoneId.of("America/Los_Angeles")
@@ -186,5 +189,51 @@ class ChildTransparencyCopyTest {
     fun `a sentence the phone wrote for the child is passed through`() {
         val own = object : IOException("Ask a parent for a new code."), PersonFacing {}
         assertEquals("Ask a parent for a new code.", timeText(own))
+    }
+
+    // ------------------------------------------------------------------ stale sync
+
+    private val now = 1_700_000_000_000L
+
+    private val family = "Winslow House"
+
+    private fun quietFor(minutes: Long): String = SyncProblem.sentence("", family, now - minutes * 60_000, now)
+
+    @Test
+    fun `an hour of quiet says one hour, not one hours`() {
+        val text = quietFor(60)
+        assertTrue(text, text.contains("has not synced for 1 hour."))
+        assertFalse("the unit still has to agree with the number: $text", text.contains("1 hours"))
+    }
+
+    @Test
+    fun `hours keep their plural`() {
+        assertTrue(quietFor(5 * 60).contains("has not synced for 5 hours"))
+    }
+
+    @Test
+    fun `a day of quiet says one day, not twenty-four hours`() {
+        val day = quietFor(24 * 60)
+        assertTrue(day, day.contains("has not synced for 1 day."))
+        assertFalse("a number the reader has to divide is not a sentence: $day", day.contains("24 hours"))
+        assertTrue(quietFor(48 * 60).contains("has not synced for 2 days"))
+    }
+
+    @Test
+    fun `the hour-to-day boundary rounds down`() {
+        assertEquals("23 hours", SyncProblem.staleFor(24 * 60 - 1))
+        assertEquals("1 day", SyncProblem.staleFor(24 * 60))
+        assertEquals("2 days", SyncProblem.staleFor(48 * 60))
+        assertEquals("1 hour", SyncProblem.staleFor(60))
+        assertEquals("59 minutes", SyncProblem.staleFor(59))
+        assertEquals("1 minute", SyncProblem.staleFor(1))
+    }
+
+    @Test
+    fun `minutes below the hour keep their own unit and never read as one minutes`() {
+        assertTrue(quietFor(10).contains("Last synced 10 minutes ago"))
+        val justNow = quietFor(1)
+        assertTrue(justNow, justNow.contains("Synced just now"))
+        assertFalse(justNow, justNow.contains("1 minutes"))
     }
 }
