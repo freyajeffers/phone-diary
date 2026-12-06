@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.22.0] — 2026-12-06
+
 ### Added
 
 - **An update is a card above the diary, not a dialog in front of it.** The self-updater used to interrupt with a modal the moment it found a release: it covered whatever the child was reading, it could not be looked at again, and on a phone whose updater checks on every resume it was the first thing on screen. The offer is now a `PdCard` at the top of the page — version first, because that is the question, then the values the installer itself re-checks: the artifact's name, its size in the same decimal units the F-Droid page prints, its SHA-256, and the certificate digest it is signed by. *Not now* leaves the phone exactly as it was and the periodic checker keeps running, so declining is never the last chance. The installing and failed states are cards too: the button that was pressed carries the spinner and says which version is being verified, and a failure is a `PdCalloutBox` announced in its own tone with a *Dismiss* beside it. Nothing here is a dialog, so an update can never be the reason a child cannot open the diary.
