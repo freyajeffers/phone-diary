@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { accountPage } from "../src/views.js";
+import { accountPage, formErrorSentence, sessionsPage } from "../src/views.js";
 
 // GoTrue signs in by email, not by identity row: an account created by Google with no
 // email identity still accepts a magic link and lands on the same user. Verified on the
@@ -28,4 +28,116 @@ test("passkeys are counted in words, not as 1 passkeys", () => {
   assert.match(accountPage({ email: "p@example.com", passkeys: 1 }), /Passkey — /);
   assert.match(accountPage({ email: "p@example.com", passkeys: 2 }), /Passkeys — /);
   assert.match(accountPage({ email: "p@example.com", passkeys: 0 }), /Passkeys — <span class="pill warn">none yet/);
+});
+
+// ---------------------------------------------------------------------------
+// Where you are signed in: one badge, real times, and one form per other browser
+// ---------------------------------------------------------------------------
+
+const CHROMIUM =
+  "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36";
+const SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_7) AppleWebKit/605.1.15 Version/18.1 Safari/605.1.15";
+const CURRENT = "0b7f9d0e-1a2b-4c3d-8e4f-5a6b7c8d9e0f";
+const OTHER = "1c8e0f1a-2b3c-4d5e-9f60-6b7c8d9e0f1a";
+
+test("the browser holding this request is a badge, not part of the browser's name", () => {
+  const html = sessionsPage({
+    csrf: "csrf",
+    email: "parent@example.com",
+    currentSessionId: CURRENT,
+    currentUserAgent: CHROMIUM,
+    sessions: [
+      {
+        id: CURRENT,
+        user_agent: "",
+        started_at: "2026-12-06T16:00:00Z",
+        last_seen_at: "2026-12-06T18:00:00Z",
+        idle_expires_at: "2026-12-06T18:30:00Z",
+      },
+      {
+        id: OTHER,
+        user_agent: SAFARI,
+        started_at: "2026-12-05T10:00:00Z",
+        last_seen_at: "2026-12-06T09:00:00Z",
+        idle_expires_at: "2026-12-06T09:30:00Z",
+      },
+    ],
+  });
+  assert.match(html, /Chrome on Android <span class="pill active">Current session<\/span>/);
+  assert.doesNotMatch(html, /\(this browser\)/);
+  // The row that names this browser has no POST of its own: a form here would end the row
+  // while the cookie stayed, so it links to the sign-out form, which revokes both.
+  assert.doesNotMatch(html, new RegExp(`action="/account/sessions/${CURRENT}/end"`));
+  const currentRow = html.match(new RegExp(`<td>Chrome on Android[\\s\\S]*?</tr>`))?.[0] ?? "";
+  assert.match(currentRow, /<a href="\/sign-out" aria-label="Sign out of Phone Diary in this browser">Sign out<\/a>/);
+  assert.match(html, new RegExp(`<form method="post" action="/account/sessions/${OTHER}/end">`));
+});
+
+test("each other browser gets its own CSRF-protected sign-out naming it", () => {
+  const html = sessionsPage({
+    csrf: "csrf-token",
+    email: "parent@example.com",
+    currentSessionId: CURRENT,
+    currentUserAgent: CHROMIUM,
+    sessions: [{ id: OTHER, user_agent: SAFARI, last_seen_at: "2026-12-06T09:00:00Z" }],
+  });
+  const form =
+    html.match(new RegExp(`<form method="post" action="/account/sessions/${OTHER}/end">[\\s\\S]*?</form>`))?.[0] ??
+    "";
+  assert.match(form, /<input type="hidden" name="csrf" value="csrf-token">/);
+  // The button says "Sign out" because the row already says which browser it is; the
+  // accessible name says both, because a screen reader reads the button alone.
+  assert.match(form, />Sign out<\/button>/);
+  assert.match(form, /aria-label="Sign out Safari, last used [^"]+"/);
+});
+
+test("session times are <time datetime> values, in ISO whatever shape the row arrived in", () => {
+  const html = sessionsPage({
+    csrf: "csrf",
+    email: "parent@example.com",
+    currentSessionId: CURRENT,
+    currentUserAgent: CHROMIUM,
+    sessions: [
+      {
+        id: CURRENT,
+        user_agent: "",
+        // PostgREST prints a timestamptz with a space, which is not a datetime value.
+        started_at: "2026-11-30 10:00:00+00",
+        last_seen_at: "2026-12-06T18:00:00Z",
+        idle_expires_at: "2026-12-06T18:30:00Z",
+      },
+    ],
+  });
+  assert.match(html, /Signed in <time datetime="2026-11-30T10:00:00.000Z">/);
+  assert.match(html, /<time datetime="2026-12-06T18:00:00.000Z">/);
+  assert.match(html, /<time datetime="2026-12-06T18:30:00.000Z">/);
+  // A column that is not a time is plain text: `<time datetime="">` is invalid HTML and
+  // claims a fact the portal does not have.
+  assert.doesNotMatch(html, /datetime=""/);
+});
+
+test("the list says what happened after one browser was ended", () => {
+  const ended = sessionsPage({ csrf: "csrf", sessions: [], email: "parent@example.com", notice: "session-ended" });
+  assert.match(ended, /role="status">That browser is signed out\. It stops on its next click\./);
+  // Looked up, never echoed: a key out of a URL cannot put words on the page. A plain
+  // object lookup would find Object.prototype.constructor and render "undefined".
+  assert.doesNotMatch(
+    sessionsPage({ csrf: "csrf", sessions: [], email: "p@example.com", notice: "constructor" }),
+    /undefined/,
+  );
+  assert.doesNotMatch(
+    sessionsPage({ csrf: "csrf", sessions: [], email: "p@example.com", notice: "<script>x</script>" }),
+    /script/,
+  );
+});
+
+test("a refusal to end one browser says nothing changed", () => {
+  // The route resolves the key through the allowlist; the page renders the sentence it is
+  // given, so both halves are pinned: an unknown key is no sentence at all.
+  const failed = formErrorSentence("session-failed");
+  assert.match(failed, /^That browser could not be signed out just now\. Nothing changed; try again\.$/);
+  const html = sessionsPage({ csrf: "csrf", sessions: [], email: "p@example.com", error: failed });
+  assert.match(html, /<div class="notice bad" role="alert">That browser could not be signed out just now\./);
+  assert.match(formErrorSentence("session-missing"), /not signed in any more/);
+  assert.equal(formErrorSentence("somebody-elses-words"), "");
 });

@@ -145,7 +145,10 @@ test("session labels identify the current Chromium browser", () => {
     currentUserAgent: chromium,
     sessions: [{ id: "s1", user_agent: "" }],
   });
-  assert.match(html, /Chromium \(this browser\)/);
+  // The badge, not a parenthetical inside the browser's name: "(this browser)" read as
+  // part of the label, so "Chromium (this browser)" and "Safari" were not a column of
+  // the same thing.
+  assert.match(html, /Chromium <span class="pill active">Current session<\/span>/);
   assert.doesNotMatch(html, /a browser that did not say which/);
 });
 

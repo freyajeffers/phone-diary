@@ -2,7 +2,15 @@
 // Server-rendered HTML. No client framework, no third-party scripts, and no
 // inline style or script, so the CSP can stay `default-src 'self'`.
 
-import { absoluteTime, deviceTimezone, duration, escapeHtml, relativeTime, timeUntil } from "./lib/format.js";
+import {
+  absoluteTime,
+  deviceTimezone,
+  duration,
+  escapeHtml,
+  isoDateTime,
+  relativeTime,
+  timeUntil,
+} from "./lib/format.js";
 import { prettifyPackage } from "./lib/usage.js";
 import { passkeyConfig } from "./auth.js";
 import { PAUSE_PRESETS } from "./lib/portal-controls.js";
@@ -20,6 +28,24 @@ import {
  */
 function jsonBlock(value) {
   return JSON.stringify(value).replace(/</g, "\\u003c");
+}
+
+/**
+ * `<time datetime="…">words</time>`, or the words alone when the value is not a time.
+ *
+ * The attribute is a machine-readable format, so it is written from `isoDateTime()` and
+ * never from the stored column: a Postgres timestamp printed with a space is not a
+ * datetime, and the browser drops the whole attribute rather than guessing. A blank or
+ * unreadable value renders as plain text instead of an element with no value, which is
+ * invalid HTML and reads as "the portal knows when, but will not say".
+ *
+ * @param {string|number|Date|null|undefined} value
+ * @param {string} [words] what the reader sees; relative by default, because "3 hours
+ *   ago" is the question a session list answers
+ */
+function timeElement(value, words = relativeTime(value)) {
+  const iso = isoDateTime(value);
+  return iso ? `<time datetime="${escapeHtml(iso)}">${escapeHtml(words)}</time>` : escapeHtml(words);
 }
 
 export const CSS = `
@@ -690,11 +716,17 @@ function noticeSentence(notice) {
     // Each one used to land on a page that said nothing about what had just happened —
     // the answer was recorded and the parent could not tell, so she answered again.
     "command-sent": { text: "Command queued. The device applies it on its next check-in." },
+    // Ending one browser is a POST that redirects back to the list it acted on, so the
+    // row it removed is gone by the time the page renders and the page has to say so.
+    "session-ended": { text: "That browser is signed out. It stops on its next click." },
     "time-request-approved": { text: "Time granted. Her phone adds the minutes on its next check-in." },
     "time-request-denied": { text: "No time added. Her phone keeps today's limit for that app." },
     "capture-saved": { text: "Capture settings saved. The phone applies them on its next check-in." },
   };
-  const entry = sentences[notice];
+  // `Object.hasOwn`, not a plain lookup: the key arrives in a URL, and `?notice=constructor`
+  // would otherwise find Object.prototype.constructor and render "undefined" in a green
+  // panel — a sentence the portal never wrote, produced by a string anyone can send.
+  const entry = Object.hasOwn(sentences, notice) ? sentences[notice] : undefined;
   if (!entry) return "";
   const tone = entry.tone ?? "ok";
   return `<div class="notice ${tone}" role="${tone === "bad" ? "alert" : "status"}">${escapeHtml(entry.text)}</div>`;
@@ -744,6 +776,12 @@ export function formErrorSentence(code) {
     // to the control she was using.
     case "capture-failed":
       return "That capture setting was not saved. Nothing changed; try again.";
+    // Signing out one browser is its own POST, and the list is the page that can answer
+    // for it. "Not signed in any more" is what a reloaded tab or a second press means.
+    case "session-missing":
+      return "That browser is not signed in any more. The list below is what is left.";
+    case "session-failed":
+      return "That browser could not be signed out just now. Nothing changed; try again.";
     default:
       return "";
   }
@@ -974,7 +1012,15 @@ export function browserLabel(userAgent) {
  * "Where you are signed in" — the list §13.11 asks for, and the only place a parent can
  * end a session they no longer control (a laptop left at work, a shared tablet).
  *
- * @param {{csrf: string, sessions: any[], email?: string, unavailable?: boolean, error?: string, currentSessionId?: string, currentUserAgent?: string}} opts
+ * Two things the list used to leave the reader to work out. The browser she is holding
+ * was only marked with "(this browser)" inside the label, which reads as part of the
+ * browser's name; it is now a badge in the row, and that row carries no sign-out form —
+ * leaving from here is the sign-out form, which revokes the row and the cookie together.
+ * And every time was a sentence ("2 hours ago") with nothing a machine could read, so the
+ * exact moment was unavailable to a screen reader, a translation, or a copied line: each
+ * one is a `<time datetime>` now.
+ *
+ * @param {{csrf: string, sessions: any[], email?: string, unavailable?: boolean, error?: string, notice?: string, currentSessionId?: string, currentUserAgent?: string}} opts
  */
 export function sessionsPage({
   csrf,
@@ -982,6 +1028,7 @@ export function sessionsPage({
   email = "",
   unavailable = false,
   error = "",
+  notice = "",
   currentSessionId = "",
   currentUserAgent = "",
 }) {
@@ -989,11 +1036,29 @@ export function sessionsPage({
     .map((s) => {
       const current = s.id === currentSessionId;
       const agent = s.user_agent || (current ? currentUserAgent : "");
-      const label = browserLabel(agent) + (current ? " (this browser)" : "");
+      const label = browserLabel(agent);
+      const badge = current ? ` <span class="pill active">Current session</span>` : "";
+      // The row's own start time, not the browser's: "how long has this been open" and
+      // "when was it last used" are different questions, and a session list that answers
+      // only the second cannot explain a machine left signed in since Tuesday.
+      const signedIn = s.started_at
+        ? `<br><span class="meta">Signed in ${timeElement(s.started_at)}</span>`
+        : "";
+      const action = current
+        ? // This row is the browser making the request, so its sign-out is the portal's own
+          // sign-out form — a POST from here would end the row while the cookie stayed, and
+          // the next click would meet a session the server has already revoked.
+          `<a href="/sign-out" aria-label="Sign out of Phone Diary in this browser">Sign out</a>`
+        : `<form method="post" action="/account/sessions/${escapeHtml(String(s.id))}/end">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <button type="submit" class="secondary"
+            aria-label="Sign out ${escapeHtml(spokenBrowser(label))}, last used ${escapeHtml(relativeTime(s.last_seen_at))}">Sign out</button>
+  </form>`;
       return `<tr>
-  <td>${escapeHtml(label)}</td>
-  <td>${escapeHtml(relativeTime(s.last_seen_at))}</td>
-  <td>${escapeHtml(relativeTime(s.idle_expires_at))}</td>
+  <td>${escapeHtml(label)}${badge}${signedIn}</td>
+  <td>${timeElement(s.last_seen_at)}</td>
+  <td>${timeElement(s.idle_expires_at)}</td>
+  <td>${action}</td>
 </tr>`;
     })
     .join("");
@@ -1001,12 +1066,13 @@ export function sessionsPage({
 ${accountNavigation("sessions")}
 <p class="lede">Each entry is a browser holding a working sign-in. Ending one here stops
 it on its next click.</p>
+${noticeSentence(notice)}
 ${error ? badNotice(error) : ""}
 ${
   unavailable
     ? `<div class="notice bad" role="alert">Could not load signed-in sessions. Reload this page to try again.</div>`
     : sessions.length
-      ? `<table><thead><tr><th>Browser</th><th>Last used</th><th>Ends if unused</th></tr></thead>
+      ? `<table><thead><tr><th>Browser</th><th>Last used</th><th>Ends if unused</th><th>Sign out</th></tr></thead>
 <tbody>${rows}</tbody></table>`
       : `<p class="meta">No other browsers are signed in.</p>`
 }
@@ -1015,6 +1081,19 @@ ${
   <button type="submit">Sign out everywhere, including here</button>
 </form>
 <p class="meta">Signed in as ${escapeHtml(email)}.</p>`;
+}
+
+/**
+ * How a row's browser is named in a button label.
+ *
+ * The visible label can say "Browser not identified" because the column beside it lists
+ * browsers; a button's accessible name is read out of context, so the same words would
+ * arrive as a sentence with no noun in it.
+ *
+ * @param {string} label
+ */
+function spokenBrowser(label) {
+  return label === "Browser not identified" ? "the browser that did not name itself" : label;
 }
 
 /**
