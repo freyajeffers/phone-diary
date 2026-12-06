@@ -1,0 +1,249 @@
+package com.jeffers.phonediary.ui
+
+import com.jeffers.phonediary.codeOnly
+import com.jeffers.phonediary.functionBody
+import com.jeffers.phonediary.mainSource
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+// The Android half of the Stage 1A exit gate.
+//
+// This repository has no Robolectric and no Compose test runtime, so a screen's semantics
+// are checked where they are written: the composable's own source. That is the idiom
+// `OnboardingAccessibilityTest`, `BackupAccessibilityTest` and `WindowThemeTest` already
+// use; what this suite adds is a single place that holds the *vocabulary* together, so a
+// later screen cannot re-implement a heading, a merged status card, a progress announcement
+// or the 48dp floor differently and still pass.
+//
+// Five contracts:
+//
+// 1. **The floor is 48dp and it is declared once.** `MinimumTouchTarget` has one home in
+//    `ui/OnboardingAccessibility.kt`, `minimumTouchTarget()` applies it to a control, and
+//    the kit's own controls — plus the block screen, which predates the kit and cannot
+//    depend on it — carry it.
+// 2. **A title is a heading, not just larger type.** `heading()` is declared exactly once,
+//    inside `SectionHeading`; `WarmPaperCard` renders its title through it; the setup and
+//    collection screens reach for the kit instead of drawing their own titles.
+// 3. **A status is one spoken fact.** `SummaryBlock` merges its children and carries the
+//    sentence `summarySpeech` builds; the bullet and the transfer spinner are cleared from
+//    the tree; a transfer's status is a live region whose politeness comes from its tone.
+// 4. **The limit bar announces the number it draws.** The whole row is one node, the range
+//    is attached only to an installed app, and the range is `LimitsSummary.progress` — a
+//    pure function this test calls, so the announcement cannot drift from the bar.
+// 5. **No screen carries a colour literal.** Only the theme module (`PhoneDiaryPalette.kt`
+//    and the `PhoneDiaryTheme.kt` that composes it) may spell `Color(0x…`.
+//
+// What this cannot prove is how TalkBack sounds on a handset — no Compose test runtime
+// exists here. It proves a screen cannot silently lose one of these without a failing test.
+
+class ComposeSemanticsContractTest {
+    private fun appSources(): List<File> =
+        File("src/main/java")
+            .walkTopDown()
+            .filter { file -> file.isFile && file.extension == "kt" }
+            .toList()
+
+    private fun sourceOf(relativePath: String): String = codeOnly(mainSource("java/com/jeffers/phonediary/$relativePath"))
+
+    // -----------------------------------------------------------------------
+    // 1. The 48dp floor
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun `the touch floor is forty-eight dp with one declaration`() {
+        assertEquals(48f, MinimumTouchTarget.value, 0f)
+        val declarations =
+            appSources().filter { file ->
+                Regex("""\bval MinimumTouchTarget\b""").containsMatchIn(codeOnly(file.readText()))
+            }
+        assertEquals(
+            "MinimumTouchTarget must be declared once, in the shared kit; also found in $declarations",
+            1,
+            declarations.size,
+        )
+        val onboarding = sourceOf("ui/OnboardingAccessibility.kt")
+        assertTrue(
+            "minimumTouchTarget() must apply the floor rather than a second number",
+            onboarding.contains("fun Modifier.minimumTouchTarget(): Modifier = heightIn(min = MinimumTouchTarget)"),
+        )
+    }
+
+    @Test
+    fun `the kit's own controls carry the floor`() {
+        val onboarding = sourceOf("ui/OnboardingAccessibility.kt")
+        listOf("fun PrimaryAction(", "fun TextAction(").forEach { component ->
+            assertTrue(
+                "$component must apply minimumTouchTarget()",
+                functionBody(onboarding, component).contains("minimumTouchTarget()"),
+            )
+        }
+        val backup = sourceOf("ui/BackupAccessibility.kt")
+        assertTrue(
+            "BackupChoiceRow must put the whole row on the floor, not just its checkbox",
+            functionBody(backup, "fun BackupChoiceRow(").contains("minimumTouchTarget()"),
+        )
+    }
+
+    @Test
+    fun `the block screen reaches the floor for every control it draws itself`() {
+        val block = sourceOf("guard/BlockActivity.kt")
+        val screen = functionBody(block, "private fun BlockScreen(")
+        // Five reason chips, the ask button, and Close: each is drawn by this screen, so
+        // each has to carry the floor itself — it cannot import the onboarding kit.
+        val floors = Regex("""heightIn\(min = 48\.dp\)""").findAll(screen).count()
+        assertTrue("BlockScreen should apply the 48dp floor to its chips and buttons, found $floors", floors >= 3)
+    }
+
+    // -----------------------------------------------------------------------
+    // 2. Headings
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun `heading semantics have one owner, and it is the shared kit`() {
+        val owners =
+            appSources().filter { file -> Regex("""\bheading\(\)""").containsMatchIn(codeOnly(file.readText())) }
+        assertEquals("heading() belongs in SectionHeading only; also found in $owners", 1, owners.size)
+        assertEquals("OnboardingAccessibility.kt", owners.single().name)
+        val heading = functionBody(sourceOf("ui/OnboardingAccessibility.kt"), "fun SectionHeading(")
+        assertTrue(
+            "SectionHeading must attach heading() semantics",
+            Regex("""semantics\s*\{\s*heading\(\)\s*}""").containsMatchIn(heading),
+        )
+    }
+
+    @Test
+    fun `a card title goes through the heading, not around it`() {
+        val onboarding = sourceOf("ui/OnboardingAccessibility.kt")
+        assertTrue(
+            "WarmPaperCard must render its title as a SectionHeading",
+            functionBody(onboarding, "fun WarmPaperCard(").contains("SectionHeading(text = title)"),
+        )
+    }
+
+    @Test
+    fun `the setup and collection screens use the kit for their titles`() {
+        val setup = sourceOf("MainActivity.kt")
+        assertTrue("the setup screen should draw warm-paper cards", setup.contains("WarmPaperCard("))
+        assertTrue("the setup screen should use SectionHeading", setup.contains("SectionHeading("))
+        val consent = sourceOf("ConsentAccessSection.kt")
+        // A trailing-lambda call (`WarmPaperCard { … }`) has no parenthesis, which is the
+        // form the collection rows use.
+        assertTrue("collection rows should be cards", consent.contains("WarmPaperCard"))
+        assertTrue("collection rows should be titled sections", consent.contains("SectionHeading("))
+    }
+
+    // -----------------------------------------------------------------------
+    // 3. Spoken statuses
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun `a summary block is one focus stop with one sentence`() {
+        val onboarding = sourceOf("ui/OnboardingAccessibility.kt")
+        val block = functionBody(onboarding, "fun SummaryBlock(")
+        assertTrue("SummaryBlock must merge its descendants", block.contains("mergeDescendants = true"))
+        assertTrue(
+            "SummaryBlock must carry the sentence summarySpeech builds",
+            block.contains("contentDescription = speech"),
+        )
+        // The bullet is decoration: five of them in a row must not be five focus stops.
+        assertTrue(
+            "BulletLine must clear the bullet from the semantics tree",
+            functionBody(onboarding, "fun BulletLine(").contains("clearAndSetSemantics"),
+        )
+    }
+
+    @Test
+    fun `the collection rows speak their name, description and state as one sentence`() {
+        val consent = sourceOf("ConsentAccessSection.kt")
+        assertTrue("collection rows must be SummaryBlocks", consent.contains("SummaryBlock("))
+        assertTrue(
+            "the spoken sentence must be built from the rows' own strings",
+            consent.contains("summarySpeech("),
+        )
+    }
+
+    @Test
+    fun `a transfer status is a live region whose tone decides its politeness`() {
+        val backup = sourceOf("ui/BackupAccessibility.kt")
+        val line = functionBody(backup, "fun BackupNoticeLine(")
+        assertTrue(
+            "BackupNoticeLine must take its live-region mode from the notice's tone",
+            line.contains("liveRegion = liveRegionFor(notice.tone)"),
+        )
+        assertTrue(
+            "the spinner is decoration beside a sentence that says the same thing",
+            line.contains("clearAndSetSemantics"),
+        )
+    }
+
+    @Test
+    fun `the block screen announces the answer to an ask`() {
+        val screen = functionBody(sourceOf("guard/BlockActivity.kt"), "private fun BlockScreen(")
+        assertTrue(
+            "the ask's sentence must be a polite live region, or the answer arrives silently",
+            screen.contains("liveRegion = LiveRegionMode.Polite"),
+        )
+    }
+
+    // -----------------------------------------------------------------------
+    // 4. The progress announcement
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun `the limit row is one node and its announced range is the drawn range`() {
+        val limits = sourceOf("ui/LimitsSection.kt")
+        val row = functionBody(limits, "private fun LimitProgressRow(")
+        assertTrue("the row must merge its descendants", row.contains("mergeDescendants = true"))
+        assertTrue(
+            "the announced range must come from LimitsSummary.progress",
+            row.contains("progressBarRangeInfo = LimitsSummary.progress(row)"),
+        )
+        assertTrue(
+            "an uninstalled app keeps its sentence and loses its bar, so it must lose the range too",
+            row.contains("if (row.isInstalled)"),
+        )
+
+        val example = LimitRow(packageName = "com.example.app", label = "Example", budgetSeconds = 1800, usedSeconds = 600)
+        val progress = LimitsSummary.progress(example)
+        assertEquals("what is left, not what is used", 1200f, progress.current, 0f)
+        assertEquals(0f, progress.range.start, 0f)
+        assertEquals(1800f, progress.range.endInclusive, 0f)
+        assertEquals("a continuous bar announces a percentage", 0, progress.steps)
+        assertEquals(
+            "the announced value and the drawn fraction are the same ratio",
+            example.remainingFraction,
+            progress.current / progress.range.endInclusive,
+            0.0001f,
+        )
+    }
+
+    @Test
+    fun `a spent budget announces zero and never a negative`() {
+        val spent = LimitRow(packageName = "com.example.app", label = "Example", budgetSeconds = 600, usedSeconds = 900)
+        val progress = LimitsSummary.progress(spent)
+        assertEquals(0f, progress.current, 0f)
+        assertEquals(0f, spent.remainingFraction, 0f)
+    }
+
+    // -----------------------------------------------------------------------
+    // 5. Colours
+    // -----------------------------------------------------------------------
+
+    @Test
+    fun `no screen carries a colour literal`() {
+        val themeFiles = setOf("PhoneDiaryPalette.kt", "PhoneDiaryTheme.kt")
+        themeFiles.forEach { name ->
+            assertTrue(
+                "the theme module owns the palette, so $name must exist",
+                File("src/main/java/com/jeffers/phonediary/ui/$name").isFile,
+            )
+        }
+        val offenders =
+            appSources()
+                .filter { file -> file.name !in themeFiles && codeOnly(file.readText()).contains("Color(0x") }
+                .map { file -> file.path }
+        assertTrue("colour literals belong in $themeFiles; also found in $offenders", offenders.isEmpty())
+    }
+}
