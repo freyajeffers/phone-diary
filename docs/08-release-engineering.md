@@ -213,6 +213,19 @@ thing and half another. Restoring requires:
 3. the **key**, which the server releases only for that code and only after the
    provenance check.
 
+The order is the safety property. Everything the file declares about itself — that it
+is a Phone Diary backup, which format, which mode, how large — is checked **before** the
+code is sent, so a foreign, truncated or passphrase-sealed file is refused without
+spending anything. Only then is the code spent, and the digest sent with it is the
+digest of the same read that is later decrypted: a document provider that swaps the file
+between two reads cannot have a registered hash compared against different content.
+Decryption, schema, package-name and device-identity checks all run before a single
+preference is cleared, so a payload that fails them costs the code and nothing else, and
+the failure says so rather than inviting a retry with a spent code. The code itself is
+typed into a masked field on a password-type keyboard — no suggestions or autocorrect,
+which would otherwise rewrite characters nobody can proof-read through the mask — and
+cleared from the field once the restore succeeds.
+
 Then local state is cleared (default) and the backup written. An option exists to
 keep what is on the phone and merge, but it is off by default and labelled as not
 recommended: two devices' state merged is a device that is neither.
