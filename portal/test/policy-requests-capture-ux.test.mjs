@@ -258,6 +258,20 @@ test("the policy route re-renders the half it was posted to, with the draft", ()
   assert.match(handler, /c\.redirect\(`\$\{pagePath\}\?ok=published`, 303\)/);
 });
 
+test("a raw publish that fails to sign cannot take the editor down", () => {
+  // `parsed` is whatever the raw box contained, and JSON.parse accepts null, a string
+  // and an array as readily as an object. A sign failure re-renders the page from it,
+  // so every shape has to render rather than answer 500 on top of the failure.
+  const shapes = [null, "hello", [], { rules: null }, {
+    rules: { apps: "x", capture: { location_providers: "gps" }, exceptions: "y", collection: { required: "z" } },
+  }];
+  for (const draftBody of shapes) {
+    const draft = form({ raw_body: "{}" });
+    assert.doesNotThrow(() => advanced({ draftBody, draft }), `advanced page threw for ${JSON.stringify(draftBody)}`);
+    assert.doesNotThrow(() => limits({ draftBody, draft }), `limits page threw for ${JSON.stringify(draftBody)}`);
+  }
+});
+
 /* -------------------------------------------------------------------------- */
 /* T39: an answer goes back to the page it was given on                       */
 /* -------------------------------------------------------------------------- */
