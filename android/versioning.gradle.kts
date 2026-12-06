@@ -158,10 +158,15 @@ val dateCode =
             ?: LocalDate.now(ZoneId.of(System.getenv("PD_BUILD_TIMEZONE") ?: "America/Los_Angeles"))
                 .format(DATE_FORMAT),
     )
+// The counter is shared mutable state, so its default path must not depend on the
+// ambient environment. An interactive shell and a systemd service can export
+// different XDG_STATE_HOME values and then keep two independent counters for the
+// same day; the lower one can hand out a versionCode that was already published.
+// The path is fixed and documented, and CI or an alternate host selects its own
+// file with PD_BUILD_STATE_FILE (-PpdBuildStateFile).
 val stateFile =
     Paths.get(
         configuredValue("pdBuildStateFile", "PD_BUILD_STATE_FILE")
-            ?: System.getenv("XDG_STATE_HOME")?.let { "$it/phone-diary/build-counter.properties" }
             ?: "${System.getProperty("user.home")}/.config/phone-diary/build-counter.properties",
     )
 val allocateOverride = configuredValue("pdAllocateBuild", "PD_ALLOCATE_BUILD")?.equals("true", ignoreCase = true)
@@ -205,5 +210,6 @@ tasks.register("phoneDiaryVersion") {
         println("PHONE_DIARY_VERSION_CODE=$resolvedVersionCode")
         println("PHONE_DIARY_VERSION_DATE=$dateCode")
         println("PHONE_DIARY_BUILD_NUMBER=${resolvedBuildNumber ?: "explicit"}")
+        println("PHONE_DIARY_STATE_FILE=${stateFile.toAbsolutePath()}")
     }
 }
