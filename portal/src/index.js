@@ -73,7 +73,8 @@ import { DEMO } from "./views.js";
 import { embedOne, embedderAvailable, embedSettings, toVectorLiteral } from "./lib/embed.js";
 import { todayInLocalZone } from "./lib/format.js";
 import { familyChooserPage } from "./lib/family-chooser.js";
-import { magicLinkFailure } from "./lib/magic-link.js";
+import { magicLinkFailure, callbackErrorKey } from "./lib/magic-link.js";
+import { signInFlash } from "./lib/sign-in-flash.js";
 import { loadPasskeys } from "./lib/passkeys.js";
 import { mailLooksBroken, recordMailFailure, recordMailSuccess } from "./lib/mailHealth.js";
 import { topApps } from "./lib/usage.js";
@@ -607,41 +608,31 @@ app.get("/join/:token", async (c) => {
 
 app.get("/sign-in", (c) => {
   const csrf = ensureCsrf(c);
-  const passwordLogin = config.devPasswordLogin;
-  const error = String(c.req.query("error") ?? "");
-  // Notices arrive as keys, so a redirect can carry a stable identifier and the sentence
-  // lives in one place rather than in a URL.
-  /** @type {Record<string, string>} */
-  const NOTICES = {
-    "session-elsewhere":
-      "That sign-in was for a different Phone Diary installation, so it was cleared. Sign in again here.",
-    "signed-out": "You are signed out in this browser. The phone is still recording.",
-  };
   // A session ended by the server (revoked, idle, expired) leaves its reason in a
-  // two-minute cookie; the sentence is written here rather than in a redirect parameter
-  // so the page cannot be made to say anything by editing the URL.
-  /** @type {Record<string, string>} */
-  const SIGNED_OUT = {
-    revoked: "You were signed out because that session was ended — possibly from another device.",
-    idle: "You were signed out after a while without use, to keep the portal safe on a shared device.",
-    expired: "That sign-in had been open long enough; sign in again.",
-    not_yours: "That sign-in did not belong to this account.",
-    unknown: "That sign-in is no longer valid; sign in again.",
-  };
+  // two-minute cookie; the sentence is written in `sign-in-flash.js` rather than in a
+  // redirect parameter, so the page cannot be made to say anything by editing the URL.
   const signedOutReason = getCookie(c, "pd_signed_out") ?? "";
   if (signedOutReason) deleteCookie(c, "pd_signed_out", { path: "/" });
 
-  const raw = String(c.req.query("notice") ?? "");
-  const notice = SIGNED_OUT[signedOutReason] ?? NOTICES[raw] ?? raw;
+  // Both query keys are looked up in a static allowlist and an unknown one says nothing.
+  // They are URL text: reflecting them would let a link someone else wrote put a sentence
+  // of their choosing on the real sign-in page, and the provider's own error text
+  // ("Email link is invalid or has expired") came through the same door.
+  const flash = signInFlash({
+    notice: String(c.req.query("notice") ?? ""),
+    error: String(c.req.query("error") ?? ""),
+    signedOut: signedOutReason,
+  });
+
   return html(
     c,
     layout({
       title: "Sign in",
       body: signInPage({
         csrf,
-        error,
-        notice,
-        passwordLogin,
+        error: flash.error,
+        notice: flash.notice,
+        passwordLogin: config.devPasswordLogin,
         emailSignIn: emailSignInOffered(),
       }),
     }),
@@ -759,7 +750,13 @@ app.get("/auth/callback", async (c) => {
   const type = String(c.req.query("type") ?? "magiclink");
   const errorDescription = String(c.req.query("error_description") ?? c.req.query("error") ?? "");
 
-  if (errorDescription) return c.redirect(`/sign-in?error=${encodeURIComponent(errorDescription)}`, 303);
+  // The provider's sentence is logged, not forwarded: it is written for developers and it
+  // can carry whatever the provider decided to include. The sign-in page is given a key
+  // and reads the sentence it already owns.
+  if (errorDescription) {
+    console.warn("portal: sign-in callback refused:", errorDescription);
+    return c.redirect(`/sign-in?error=${callbackErrorKey(errorDescription)}`, 303);
+  }
 
   if (!code && !tokenHash) {
     // Implicit flow: the tokens are in the fragment, so hand the page to the
@@ -773,7 +770,8 @@ app.get("/auth/callback", async (c) => {
   const result = code ? await exchangeCode(code) : await verifyTokenHash(tokenHash, type);
 
   if (!result.session) {
-    return c.redirect(`/sign-in?error=${encodeURIComponent(result.error ?? "Sign-in failed")}`, 303);
+    console.warn("portal: sign-in callback failed:", result.error ?? "");
+    return c.redirect(`/sign-in?error=${callbackErrorKey(result.error) || "sign-in-failed"}`, 303);
   }
 
   await issueSessionCookie(c, result.session);
@@ -870,7 +868,7 @@ app.post("/account/sessions/end-all", async (c) => {
   }
   await clientFor(session).rpc("rpc_portal_session_end_all_v1").catch(() => {});
   deleteCookie(c, config.cookieName, { path: "/" });
-  return c.redirect("/sign-in?notice=Signed%20out%20everywhere.", 303);
+  return c.redirect("/sign-in?notice=signed-out-everywhere", 303);
 });
 
 // ---------------------------------------------------------------------------

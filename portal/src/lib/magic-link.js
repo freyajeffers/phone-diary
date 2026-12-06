@@ -34,5 +34,47 @@ export function magicLinkFailure(error) {
     };
   }
 
-  return { status: 502, message: `Could not send the link: ${text}` };
+  // The provider's own text never reaches the page. It used to end up here verbatim
+  // (`Could not send the link: ${text}`), which put things like
+  // "AuthApiError: invalid claim: missing sub claim" in front of a parent, and anything
+  // the provider chose to include — a URL, a project ref — along with it. The detail is
+  // logged by the caller; the page gets a sentence that names the route which still works.
+  return {
+    status: 502,
+    message:
+      "Could not send the link. The portal's mail service did not answer, so nothing was sent — " +
+      "use Continue with Google, which signs you in without email. The owner can check the " +
+      "mail settings.",
+  };
+}
+
+/**
+ * The sign-in page's key for a callback that failed, or "" when there is nothing to say.
+ *
+ * A callback failure arrives as the provider's `error_description` — a sentence written
+ * for developers ("Email link is invalid or has expired", "invalid request: both auth
+ * code and code verifier should be non-empty") — and `/auth/callback` used to forward it
+ * into `/sign-in?error=` verbatim. The page then printed it. This maps every flavour onto
+ * one of the keys in `sign-in-flash.js`, so the page can only say a sentence we wrote.
+ *
+ * Order matters: an expired link is also "invalid", and "expired" is the more useful
+ * thing to tell someone; a PKCE mismatch is also an "invalid request", and telling a
+ * parent to start again from this browser is the instruction that fixes it.
+ *
+ * @param {string|null|undefined} error
+ * @returns {string} one of the keys of `ERRORS`, or "" for an empty error
+ */
+export function callbackErrorKey(error) {
+  const text = String(error ?? "").toLowerCase();
+  if (!text) return "";
+  if (/expir/.test(text)) return "link-expired";
+  // Word boundaries: "connection refused" contains "used" and is not a spent link.
+  if (/\balready\b|\bused\b|\bconsumed\b/.test(text)) return "link-used";
+  if (/denied|cancel/.test(text)) return "cancelled";
+  if (/state|nonce|pkce|code.?verifier/.test(text)) return "state-mismatch";
+  if (/rate.?limit|too many|429/.test(text)) return "rate-limited";
+  if (/invalid|malformed|not valid|unsupported|missing|unsupported_grant/.test(text)) {
+    return "link-invalid";
+  }
+  return "sign-in-failed";
 }

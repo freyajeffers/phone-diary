@@ -287,7 +287,7 @@ function accountNavigation(current = "") {
     .join(" · ")}</nav>`;
 }
 
-/** @param {{csrf: string, error?: string}} opts */
+/** @param {{csrf: string, error?: string, notice?: string, passkeysAvailable?: boolean, passwordLogin?: boolean, emailSignIn?: boolean}} opts */
 export function signInPage({ csrf, error = "", notice = "", passkeysAvailable = true, passwordLogin = false, emailSignIn = true }) {
   return `
 <h1>Sign in</h1>
@@ -297,8 +297,8 @@ export function signInPage({ csrf, error = "", notice = "", passkeysAvailable = 
     : emailSignIn
       ? "There is no password. Use a link, your Google account, or a passkey."
       : "There is no password. Use your Google account or a passkey."}</p>
-${error ? `<div class="notice bad">${escapeHtml(error)}</div>` : ""}
-${notice ? `<div class="notice">${escapeHtml(notice)}</div>` : ""}
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+${notice ? `<div class="notice" role="status">${escapeHtml(notice)}</div>` : ""}
 
 ${emailSignIn
     ? `<h2>Email me a link</h2>
