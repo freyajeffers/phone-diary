@@ -45,8 +45,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
@@ -68,12 +66,16 @@ import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.ui.AppSurface
+import com.jeffers.phonediary.ui.BackupChoiceRow
+import com.jeffers.phonediary.ui.BackupNotice
+import com.jeffers.phonediary.ui.BackupNoticeLine
 import com.jeffers.phonediary.ui.BulletLine
 import com.jeffers.phonediary.ui.DeviceOwnerStatusScreen
 import com.jeffers.phonediary.ui.LimitsSection
 import com.jeffers.phonediary.ui.PairedNoticeCards
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import com.jeffers.phonediary.ui.PrimaryAction
+import com.jeffers.phonediary.ui.RestoreCodeField
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.SyncNowSection
 import com.jeffers.phonediary.ui.TextAction
@@ -555,13 +557,13 @@ private fun TransferScreen(onBack: () -> Unit) {
         modifier = Modifier.fillMaxWidth().padding(top = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("Moving to a new phone", style = MaterialTheme.typography.titleMedium)
+        SectionHeading(text = "Moving to a new phone")
         Text(
             "Restore a diary from another phone, or export this one before you uninstall.",
             style = MaterialTheme.typography.bodySmall,
         )
         BackupSection()
-        TextButton(onClick = onBack) { Text("Back to setup") }
+        TextAction(label = "Back to setup", onClick = onBack)
     }
 }
 
@@ -584,15 +586,19 @@ private fun BackupSection() {
     var restoreCode by remember { mutableStateOf("") }
     var confirmClear by remember { mutableStateOf(false) }
     var keepExisting by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
+    // What this screen is saying, and how loudly. One piece of state rather than a message
+    // plus a separate busy flag: the controls are busy exactly while the line says a job is
+    // running, so a spinner and an enabled button cannot disagree about it, and every
+    // sentence the screen produces — progress, result, refusal — is announced once.
+    var notice by remember { mutableStateOf<BackupNotice?>(null) }
+    val busy = notice?.tone == BackupNotice.Tone.Working
 
     val createDocument =
         rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("application/octet-stream"),
         ) { uri ->
             if (uri != null) {
-                busy = true
+                notice = BackupNotice.working("Writing the backup…")
                 scope.launch {
                     // Dispatched inside exportBackup: the write, the registration and the
                     // teardown that erases this phone are all blocking work and none of
@@ -605,17 +611,20 @@ private fun BackupSection() {
                                 api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY),
                             )
                         }
-                    busy = false
-                    status =
+                    notice =
                         outcome.fold(
                             onSuccess = { result ->
-                                buildString {
-                                    append("Backup written: ")
-                                    append("${result.prefFiles} settings files, ${result.prefEntries} values")
-                                    if (result.deviceRestored) append(", device identity included")
-                                }
+                                BackupNotice.calm(
+                                    buildString {
+                                        append("Backup written: ")
+                                        append("${result.prefFiles} settings files, ${result.prefEntries} values")
+                                        if (result.deviceRestored) append(", device identity included")
+                                    },
+                                )
                             },
-                            onFailure = { "Export failed: ${it.message}" },
+                            // A platform message read aloud is "open failed: EACCES", so the
+                            // export table phrases it before the live region speaks it.
+                            onFailure = { BackupNotice.failed(ErrorText.forExport(it)) },
                         )
                 }
             }
@@ -627,7 +636,7 @@ private fun BackupSection() {
         ) { uri ->
             if (uri != null) {
                 val code = restoreCode
-                busy = true
+                notice = BackupNotice.working("Reading the backup…")
                 scope.launch {
                     // The order lives in restoreBackup: the file's own header is checked
                     // before the code is named to the server, and nothing local is
@@ -644,20 +653,24 @@ private fun BackupSection() {
                                 clearExisting = !keepExisting,
                             )
                         }
-                    busy = false
-                    status =
+                    notice =
                         outcome.fold(
                             onSuccess = { result ->
                                 // A spent code left in the field invites a second tap
                                 // that fails as "not valid", which reads like a bug.
                                 restoreCode = ""
-                                if (result.deviceRestored) {
-                                    "Restored. This phone keeps its identity — sync will resume."
-                                } else {
-                                    "Settings restored, but no device identity was in that backup. Pair again."
-                                }
+                                BackupNotice.calm(
+                                    if (result.deviceRestored) {
+                                        "Restored. This phone keeps its identity — sync will resume."
+                                    } else {
+                                        "Settings restored, but no device identity was in that backup. Pair again."
+                                    },
+                                )
                             },
-                            onFailure = { ErrorText.forRestore(it) },
+                            // A refusal, not a status: a spent code, a refused payload or a
+                            // file that is not a backup interrupts whatever is being read
+                            // instead of waiting behind it.
+                            onFailure = { BackupNotice.failed(ErrorText.forRestore(it)) },
                         )
                 }
             }
@@ -670,14 +683,12 @@ private fun BackupSection() {
     // here; open during onboarding, where restoring is how a phone moves.
     var showBuildTools by remember { mutableStateOf(!paired) }
     if (!showBuildTools) {
-        TextButton(onClick = { showBuildTools = true }) {
-            Text("Moving to a new phone")
-        }
+        TextAction(label = "Moving to a new phone") { showBuildTools = true }
         return
     }
 
     Spacer(Modifier.height(8.dp))
-    Text("Moving to another build", style = MaterialTheme.typography.titleMedium)
+    SectionHeading(text = "Moving to another build")
     Text(
         "A debug and a release build cannot install over each other, and uninstalling " +
             "erases everything. Export here first, install the other build, then import " +
@@ -696,26 +707,12 @@ private fun BackupSection() {
             style = MaterialTheme.typography.bodySmall,
         )
     } else {
-        OutlinedTextField(
+        // The field carries the masking, the keyboard and the hint about what a code looks
+        // like; the words about what a code *means* stay here, on the screen.
+        RestoreCodeField(
             value = restoreCode,
             onValueChange = { restoreCode = it },
-            label = { Text("Restore code from the parent portal") },
-            singleLine = true,
             enabled = !busy,
-            // A restore code is a one-time credential read aloud by a parent: masked so
-            // the next person looking at the screen does not get it, and typed on a
-            // keyboard that cannot silently rewrite it. Password-type input turns off
-            // the IME's suggestions and autocorrect, which is what would otherwise
-            // replace characters in a code nobody can proof-read through the mask.
-            visualTransformation = PasswordVisualTransformation(),
-            keyboardOptions =
-                KeyboardOptions(
-                    keyboardType = KeyboardType.Password,
-                    capitalization = KeyboardCapitalization.Characters,
-                    autoCorrectEnabled = false,
-                    imeAction = ImeAction.Done,
-                ),
-            modifier = Modifier.fillMaxWidth(),
         )
         Text(
             "Restoring needs a one-time code from the parent portal. It is spent on use, " +
@@ -731,43 +728,46 @@ private fun BackupSection() {
         style = MaterialTheme.typography.bodySmall,
     )
 
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Button(
-            onClick = { confirmClear = true },
-            enabled = !busy,
-        ) { Text("Export backup") }
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PrimaryAction(label = "Export backup", enabled = !busy, onClick = { confirmClear = true })
         if (!paired) {
-            Button(
-                onClick = { openDocument.launch(arrayOf("*/*")) },
+            PrimaryAction(
+                label = "Import backup",
                 enabled = !busy && restoreCode.isNotBlank(),
-            ) { Text("Import backup") }
+                onClick = { openDocument.launch(arrayOf("*/*")) },
+            )
         }
     }
 
     if (!paired) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(
-                checked = keepExisting,
-                onCheckedChange = { keepExisting = it },
-                enabled = !busy,
+        // One control rather than a tick beside a sentence: the sentence is what the
+        // choice means, so it is part of the target, and the row carries the 48dp floor.
+        BackupChoiceRow(
+            label = "Keep what is already on this phone (not recommended)",
+            checked = keepExisting,
+            enabled = !busy,
+            onCheckedChange = { keepExisting = it },
+        )
+        if (keepExisting) {
+            // The consequence of a choice the person just made, so it interrupts rather
+            // than waiting to be swiped to — this is the one option that can leave a phone
+            // holding two phones' state.
+            BackupNoticeLine(
+                notice =
+                    BackupNotice.warning(
+                        "Import will merge the backup into this phone's current data. Two devices' " +
+                            "state merged is a device that is neither.",
+                    ),
             )
+        } else {
             Text(
-                "Keep what is already on this phone (not recommended)",
+                "Import clears this phone first, then writes the backup: the default.",
                 style = MaterialTheme.typography.bodySmall,
             )
         }
-        Text(
-            if (keepExisting) {
-                "Import will merge the backup into this phone's current data. Two devices' " +
-                    "state merged is a device that is neither."
-            } else {
-                "Import clears this phone first, then writes the backup: the default."
-            },
-            style = MaterialTheme.typography.bodySmall,
-        )
     }
 
     if (confirmClear) {
@@ -782,19 +782,20 @@ private fun BackupSection() {
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                TextAction(label = "Export and clear") {
                     confirmClear = false
                     createDocument.launch("phone-diary-backup.pdb")
-                }) { Text("Export and clear") }
+                }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("Cancel") }
+                TextAction(label = "Cancel") { confirmClear = false }
             },
         )
     }
 
-    if (busy) CircularProgressIndicator()
-    status?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+    // Progress, the result and the refusal in one line, as a live region: a person who
+    // cannot see the spinner is not left in silence while a whole diary moves.
+    BackupNoticeLine(notice = notice)
 }
 
 /**
@@ -943,7 +944,7 @@ fun PairedScreen(
         DeviceOwnerStatusScreen()
         ConsentAccessSection(enrollment)
         if (blocking) {
-            Button(onClick = onPairAgain) { Text("Pair this phone again") }
+            PrimaryAction(label = "Pair this phone again", onClick = onPairAgain)
         }
 
         // The README promises the child can see what is recorded, and until now that
@@ -1013,7 +1014,7 @@ fun PairedScreen(
         // The rows are fetched before the picker opens. Fetching after it meant a refusal
         // — a stale enrollment, say — left a 0-byte file that looked like a saved copy;
         // that is exactly what the test phone produced the first time this ran.
-        var exportState by remember { mutableStateOf("") }
+        var exportNotice by remember { mutableStateOf<BackupNotice?>(null) }
         var pendingRows by remember { mutableStateOf<List<ExportRow>?>(null) }
         val saveCopy =
             rememberLauncherForActivityResult(
@@ -1022,9 +1023,9 @@ fun PairedScreen(
                 val rows = pendingRows
                 pendingRows = null
                 if (uri == null || rows == null) return@rememberLauncherForActivityResult
-                exportState = "Saving…"
+                exportNotice = BackupNotice.working("Saving your copy…")
                 scope.launch {
-                    exportState =
+                    exportNotice =
                         withContext(Dispatchers.IO) {
                             runCatching {
                                 val now =
@@ -1035,14 +1036,17 @@ fun PairedScreen(
                                 context.contentResolver.openOutputStream(uri)?.use { out ->
                                     out.write(text.toByteArray(Charsets.UTF_8))
                                 } ?: error("that file could not be opened")
-                                "Saved ${rows.size} entries to the file you chose."
-                            }.getOrElse { "Could not write the file: ${it.message ?: "unknown error"}" }
+                                BackupNotice.calm("Saved ${rows.size} entries to the file you chose.")
+                            }.getOrElse {
+                                BackupNotice.failed("Could not write the file: ${it.message ?: "unknown error"}")
+                            }
                         }
                 }
             }
-        Button(
+        PrimaryAction(
+            label = "Save my copy of this diary",
             onClick = {
-                exportState = "Reading…"
+                exportNotice = BackupNotice.working("Reading your diary…")
                 scope.launch {
                     val outcome =
                         withContext(Dispatchers.IO) {
@@ -1060,7 +1064,9 @@ fun PairedScreen(
                     outcome.fold(
                         onSuccess = { rows ->
                             pendingRows = rows
-                            exportState = ""
+                            // The picker is the next thing the person sees; a status line
+                            // saying "Reading…" behind it would be a stale claim by then.
+                            exportNotice = null
                             // The name the portal would give the same file, so a copy kept on
                             // the phone and one downloaded from the portal sort together;
                             // seconds rather than minutes keep two saves out of the same name.
@@ -1072,11 +1078,11 @@ fun PairedScreen(
                                 ),
                             )
                         },
-                        onFailure = { exportState = ErrorText.forExport(it) },
+                        onFailure = { exportNotice = BackupNotice.failed(ErrorText.forExport(it)) },
                     )
                 }
             },
-        ) { Text("Save my copy of this diary") }
+        )
         Text(
             // "checksum" is a word for the person who writes the file, not the one
             // holding the phone: say what it does instead of what it is called.
@@ -1085,9 +1091,9 @@ fun PairedScreen(
                 "whether anyone changed the file after you saved it.",
             style = MaterialTheme.typography.bodySmall,
         )
-        if (exportState.isNotBlank()) {
-            Text(exportState, style = MaterialTheme.typography.bodySmall)
-        }
+        // The child's copy is a transfer like any other: reading and writing a file takes
+        // long enough to need saying, and a failure has to be heard rather than found.
+        BackupNoticeLine(notice = exportNotice)
 
         // Without this, a phone whose family was removed or reset keeps a session that
         // fails every call, and the only way out the app offered was uninstalling it —
@@ -1104,21 +1110,17 @@ fun PairedScreen(
                     )
                 },
                 confirmButton = {
-                    androidx.compose.material3.TextButton(onClick = {
+                    TextAction(label = "Pair again") {
                         confirming = false
                         onPairAgain()
-                    }) { Text("Pair again") }
+                    }
                 },
                 dismissButton = {
-                    androidx.compose.material3.TextButton(onClick = { confirming = false }) {
-                        Text("Keep this phone")
-                    }
+                    TextAction(label = "Keep this phone") { confirming = false }
                 },
             )
         }
-        androidx.compose.material3.TextButton(onClick = { confirming = true }) {
-            Text("Pair this phone again")
-        }
+        TextAction(label = "Pair this phone again") { confirming = true }
 
         Spacer(Modifier.height(4.dp))
         BackupSection()
