@@ -347,6 +347,26 @@ test("a notice nobody wrote a sentence for is not an empty green box", () => {
   assert.doesNotMatch(html, /role="status"/);
 });
 
+test("every flash key a POST writes has words on the page that receives it", () => {
+  // A key without a sentence renders nothing: the redirect says "done" and the page
+  // says nothing at all, which is this whole file one level down. The pages are asked
+  // for the sentence, not for their own status regions (the device page always has one).
+  const pages = [
+    [FLASH_KEYS.commandSent, devicePageOf({ notice: FLASH_KEYS.commandSent })],
+    [FLASH_KEYS.captureSaved, devicePageOf({ notice: FLASH_KEYS.captureSaved })],
+    [FLASH_KEYS.timeRequestApproved, requestsPage({
+      family, commands: [], devices: [device], email: "parent@example.com", csrf: "csrf", asks: [], notice: FLASH_KEYS.timeRequestApproved,
+    })],
+    [FLASH_KEYS.timeRequestDenied, requestsPage({
+      family, commands: [], devices: [device], email: "parent@example.com", csrf: "csrf", asks: [], notice: FLASH_KEYS.timeRequestDenied,
+    })],
+  ];
+  for (const [key, html] of pages) {
+    assert.match(html, /class="notice ok" role="status"/, `${key} rendered no confirmation`);
+  }
+  assert.match(formErrorSentence(FLASH_KEYS.captureFailed), /./);
+});
+
 /* -------------------------------------------------------------------------- */
 /* T46: a capture toggle says whether it saved                                */
 /* -------------------------------------------------------------------------- */
