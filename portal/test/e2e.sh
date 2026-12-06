@@ -246,6 +246,43 @@ BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "com.android.chrome" <<<"$BODY" && pass "usage table lists the package" || bad "package row missing"
 grep -q "Revision $REV_BEFORE" <<<"$BODY" && pass "current revision shown ($REV_BEFORE)" || bad "revision missing"
 
+echo "== the phone page's summary and Danger Zone =="
+# The three facts, as labelled pairs. A parent opening this page asked which phone, when
+# it last spoke, what day it is keeping, and whether a limit can hold; the first of those
+# is the heading, the other three are this list.
+grep -q '<dl class="facts">' <<<"$BODY" && pass "the summary is a description list" || bad "the summary is not a <dl>"
+for FACT in "Last check-in" "Its own time zone" "Will a limit hold?"; do
+  grep -qF "<dt>$FACT</dt>" <<<"$BODY" && pass "the summary states '$FACT'" || bad "the summary omits '$FACT'"
+done
+grep -qE '<time datetime="[0-9]{4}-' <<<"$BODY" && pass "the last check-in is a machine-readable time" || bad "last check-in has no <time datetime>"
+
+# The destructive controls, in one box, ordered by what they cost. The positions are
+# what is asserted: remove used to be a disclosure *inside* start over, so the check is
+# that the erase disclosure's own markup contains no remove form.
+DANGER_AT=$(grep -bo 'id="danger-zone"' <<<"$BODY" | head -1 | cut -d: -f1)
+UNENROLL_AT=$(grep -bo 'id="unenroll"' <<<"$BODY" | head -1 | cut -d: -f1)
+REMOVE_AT=$(grep -bo 'id="remove-phone"' <<<"$BODY" | head -1 | cut -d: -f1)
+START_OVER_AT=$(grep -bo 'id="start-over"' <<<"$BODY" | head -1 | cut -d: -f1)
+PAUSE_AT=$(grep -bo 'id="pause_minutes"' <<<"$BODY" | head -1 | cut -d: -f1)
+if [ -n "$DANGER_AT" ] && [ -n "$PAUSE_AT" ] && [ "$DANGER_AT" -gt "$PAUSE_AT" ]; then
+  pass "the Danger Zone follows the ordinary controls"
+else
+  bad "no Danger Zone after the pause controls (danger=$DANGER_AT pause=$PAUSE_AT)"
+fi
+if [ -n "$REMOVE_AT" ] && [ -n "$START_OVER_AT" ] && [ "$REMOVE_AT" -gt "$DANGER_AT" ] && [ "$START_OVER_AT" -gt "$REMOVE_AT" ]; then
+  pass "remove sits between stop-managing and start-over, in cost order"
+else
+  bad "danger order is wrong (unenroll=$UNENROLL_AT remove=$REMOVE_AT start-over=$START_OVER_AT zone=$DANGER_AT)"
+fi
+if [ -n "$START_OVER_AT" ]; then
+  AFTER_START_OVER=$(tail -c +"$START_OVER_AT" <<<"$BODY")
+  if grep -q "devices/$DEVICE/remove" <<<"$AFTER_START_OVER"; then
+    bad "remove is nested inside start over again"
+  else
+    pass "removing the phone is its own disclosure, not one inside start over"
+  fi
+fi
+
 echo "== a restore code is shown once, and never in the URL =="
 # A restore code takes a phone's diary back, so it must not appear in a Location header,
 # in the address bar, or in the browser history of a shared device. It travels in a
