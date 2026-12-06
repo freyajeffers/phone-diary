@@ -375,6 +375,39 @@ layout does not know the page path — the return address is the request's `Refe
 the path is not `/theme` itself. Without that check the switch would be an open redirect
 handed to anyone who can put a link in front of a parent.
 
+#### A child's ask is a landmark, not a row with two unlabelled buttons
+
+An unanswered ask is the one thing on the portal that is a person waiting rather than a
+number to read, and it was laid out twice: buttons reading "Give 15 min" and "No" that a
+screen reader heard once per row with nothing to tell the rows apart, a duration written
+"15 min" and spoken "fifteen min", and a relative phrase where a machine-readable time
+belonged. `timeRequestTriage()` in `portal/src/views.js` renders it once for both pages
+that can answer one — the family overview, which leads with it, and Requests, where it
+sits above the commands — so the two cannot drift apart again.
+
+- **The overview leads with the ask.** It is the page a parent opens first, and the ask
+  used to be one click away on Requests, so a waiting child was invisible to anyone who
+  did not go looking. The section renders between the page's notices and its device
+  summary, and only when something is waiting: no empty section, no zero-count banner.
+- **The section is a landmark with a machine-readable time.** `<section class="card asks"
+  aria-labelledby="asks-waiting">` names its `<h2>` ("1 ask waiting for an answer"), and
+  the *When* column is a `<time datetime>` built by `isoDateTime()` — a Postgres timestamp
+  printed with a space is not a `datetime`, and the browser drops the attribute rather
+  than guessing at it.
+- **The amount is a duration, spoken.** `accessibleDuration()` gives "15 minutes" and
+  "1 hour 30 minutes" from the same arithmetic `duration()` displays, so the amount column
+  and the button that grants it cannot disagree. Nothing in the views used it before this.
+- **Every answer names the app and the phone.** The visible words are "Approve 15 minutes"
+  and "Deny"; the accessible name is "Approve 15 minutes for YouTube on Freya phone". Five
+  rows of a bare "Approve" are a list a screen-reader or speech-input user cannot navigate,
+  and WCAG 2.5.3 is why the visible words are the start of the spoken name rather than
+  replaced by it.
+- **Answering needs no script and comes back where it was given.** Each answer is its own
+  POST form carrying `csrf`, the page it was answered on, and the minutes asked for.
+  `timeRequestReturnTarget()` accepts the family overview (`/f/<family>`, matched exactly —
+  not `/f/<family>/reports`) because the overview shows the ask and repeats the
+  confirmation; every other path still lands on Requests, which can always explain.
+
 #### "Is she home?"
 
 Answered on the family card, per phone, once a parent has declared home:

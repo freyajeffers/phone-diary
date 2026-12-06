@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **A child's request for more time now appears on the page a parent opens first, and each answer names the app it is about.** The block screen tells a child to ask for more time; that ask could only be answered on Requests or on the phone's own page, so a parent who opened the family overview saw a family at peace while a child was waiting. The overview now leads with the waiting asks — above its own summary, and only when there is one, so an ordinary day gains no empty box. Both pages draw that section from one renderer, and each row is a landmark with a heading a screen reader can jump to ("1 ask waiting for an answer"), the app's real name, the child's own words, the amount as a spoken duration ("15 minutes", not "15 min"), and a `<time datetime>` where a relative phrase used to be. The answer buttons were "Give 15 min" and "No", repeated once per row; they are now "Approve 15 minutes" and "Deny" with spoken names that add the app and the phone ("Approve 15 minutes for YouTube on Freya phone"), because five buttons called *Approve* are a list a screen-reader or speech-input user cannot tell apart — and the visible words are the start of the spoken name, so saying what you see still works. Answering still needs no script: each is a POST form with the double-submit token and the page it was answered on, and the family overview has joined the pages that can accept that answer, so the confirmation appears where the question was rather than one page away. `timeRequestReturnTarget()` matches the overview exactly (`/f/<family>`, never `/f/<family>/reports`) and still sends anything else to Requests.
+
 ## [0.10.0] — 2026-12-06
 
 ### Changed
