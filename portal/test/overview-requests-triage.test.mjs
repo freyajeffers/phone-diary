@@ -82,10 +82,10 @@ test("a timestamp is a <time datetime>, not a phrase a machine cannot read", () 
 
 test("the amount is written as a duration, in words, not as an abbreviation", () => {
   const section = asksSection(overview({ asks: [ask()], appLabels: labels }));
-  assert.match(section, /<td>15 minutes<\/td>/);
+  assert.match(section, /<td data-label="Asked for">15 minutes<\/td>/);
   // 90 minutes is the shape that used to read "90 min"; the same helper says the hours.
   const longer = asksSection(overview({ asks: [ask({ minutes_requested: 90 })], appLabels: labels }));
-  assert.match(longer, /<td>1 hour 30 minutes<\/td>/);
+  assert.match(longer, /<td data-label="Asked for">1 hour 30 minutes<\/td>/);
 });
 
 test("each answer names the app and the phone, so five buttons are not five Approves", () => {
@@ -115,15 +115,20 @@ test("what is written on the button is the start of what is spoken", () => {
 
 test("the ask says who said what, when, and what it is asking for", () => {
   const section = asksSection(overview({ asks: [ask()], appLabels: labels }));
-  assert.match(section, /<td>Freya phone<\/td>/);
-  assert.match(section, /<td title="com\.google\.android\.youtube">YouTube<\/td>/);
-  assert.match(section, /<td class="meta">one more video<\/td>/);
+  assert.match(section, /<td data-label="Phone">Freya phone<\/td>/);
+  assert.match(section, /<td data-label="App" title="com\.google\.android\.youtube">YouTube<\/td>/);
+  assert.match(section, /<td data-label="They said" class="meta">one more video<\/td>/);
   assert.match(section, /<th scope="col">Asked for<\/th>/);
+  // Every cell carries the heading it belongs to, because on a phone the table becomes a
+  // card and the header row is gone.
+  for (const label of ["Phone", "App", "Asked for", "They said", "When", "Answer"]) {
+    assert.match(section, new RegExp(`data-label="${label}"`), `the ${label} cell has no mobile label`);
+  }
 });
 
 test("an ask with no note is a dash, not an empty cell that reads as a mistake", () => {
   const section = asksSection(overview({ asks: [ask({ note: null })], appLabels: labels }));
-  assert.match(section, /<td class="meta">—<\/td>/);
+  assert.match(section, /<td data-label="They said" class="meta">—<\/td>/);
 });
 
 test("both pages carry the same landmark and the same rules", () => {

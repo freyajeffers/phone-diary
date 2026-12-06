@@ -171,11 +171,16 @@ test("a pause the backend would refuse is clamped, not sent to fail", () => {
 
 test("the device page offers the presets with no JavaScript", () => {
   const html = devicePageOf();
-  assert.match(html, /<select id="pause_minutes" name="pause_minutes">/);
+  // A row of chips over a radio group rather than a select: on a phone the native picker
+  // is a second screen for four words, and a radio is still one form value.
+  assert.match(html, /<fieldset class="chips" id="pause_minutes">/);
   for (const preset of PAUSE_PRESETS) {
-    assert.match(html, new RegExp(`<option value="${preset.value}"`));
-    assert.match(html, new RegExp(`>${preset.label.replace(/[()]/g, "\\$&")}</option>`));
+    assert.match(html, new RegExp(`<input type="radio" name="pause_minutes" value="${preset.value}"`));
+    assert.match(html, new RegExp(`>${preset.short}</span>`), `${preset.value} has no chip label`);
+    // The visible word is short; the accessible name still says the whole duration.
+    assert.match(html, new RegExp(`— ${preset.label.replace(/[()]/g, "\\$&")}</span>`));
   }
+  assert.match(html, /name="pause_minutes" value="60" checked/, "the form starts on an hour");
   // The command kind travels in the form rather than in a select that has to mean two
   // different things depending on which option is chosen.
   assert.match(html, /<input type="hidden" name="kind" value="pause">/);

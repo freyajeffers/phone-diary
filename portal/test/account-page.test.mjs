@@ -101,7 +101,7 @@ test("the browser holding this request is a badge, not part of the browser's nam
   // The row that names this browser has no POST of its own: a form here would end the row
   // while the cookie stayed, so it links to the sign-out form, which revokes both.
   assert.doesNotMatch(html, new RegExp(`action="/account/sessions/${CURRENT}/end"`));
-  const currentRow = html.match(new RegExp(`<td>Chrome on Android[\\s\\S]*?</tr>`))?.[0] ?? "";
+  const currentRow = html.match(new RegExp(`<td data-label="Browser">Chrome on Android[\\s\\S]*?</tr>`))?.[0] ?? "";
   assert.match(currentRow, /<a href="\/sign-out" aria-label="Sign out of Phone Diary in this browser">Sign out<\/a>/);
   assert.match(html, new RegExp(`<form method="post" action="/account/sessions/${OTHER}/end">`));
 });

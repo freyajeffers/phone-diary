@@ -109,7 +109,7 @@ test("late evening in the Pacific is the newest column, not tomorrow in UTC", ()
   });
   assert.match(html, /<th scope="col">12-05<\/th>/);
   assert.doesNotMatch(html, /<th scope="col">12-06<\/th>/);
-  assert.match(html, /<td>2h 15m<\/td>/);
+  assert.match(html, /<td data-label="2026-12-05">2h 15m<\/td>/);
 });
 
 test("the reports route takes its window from the URL", () => {

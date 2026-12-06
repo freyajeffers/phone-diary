@@ -4,6 +4,9 @@ import test from "node:test";
 import { advancedPolicyPage, devicePage, policyPage } from "../src/views.js";
 import {
   BEDTIME_WINDOW,
+  APP_BUDGET_EXACT,
+  APP_BUDGET_PRESETS,
+  appBudgetPreset,
   clockMinutes,
   dailyWindowCrossesMidnight,
   dailyWindowMinutes,
@@ -12,6 +15,7 @@ import {
   managedDevicePolicyFromEditorFields,
   policyEditorDefaults,
   policyFromEditorFields,
+  readAppBudget,
   readDailyWindow,
 } from "../src/lib/policy-editor.js";
 
@@ -520,4 +524,75 @@ test("every control the policy editors draw can be named and explained", () => {
   }
   // Four capture intervals, the location interval and the two windows: nine, plus a row.
   assert.ok(hinted >= 10, `the pages should carry number and time fields at all (saw ${hinted})`);
+});
+
+// ---------------------------------------------------------------------------
+// A daily budget posted as a preset
+// ---------------------------------------------------------------------------
+//
+// The limits page posts one of five words or an Exact number beside it; an older form
+// posts the number itself. All three shapes reach the route, so all three are read here
+// rather than in the route, which a unit test cannot import.
+
+/** @param {Record<string, string>} fields */
+function budgetForm(fields) {
+  const form = new URLSearchParams();
+  for (const [name, value] of Object.entries(fields)) form.set(name, value);
+  return form;
+}
+
+test("a budget is a preset, an exact number, a plain number, or nothing", () => {
+  // The five presets the page offers, and what each stores.
+  for (const preset of APP_BUDGET_PRESETS) {
+    const read = readAppBudget(budgetForm({ minutes_app: preset.value }), "app");
+    if (preset.minutes === null) {
+      assert.equal(read.limit, "unlimited", `${preset.label} should carry no rule at all`);
+    } else {
+      assert.deepEqual(read, { limit: "minutes", minutes: preset.minutes }, preset.label);
+    }
+  }
+
+  // `unlimited` is not 1440 minutes: a whole-day budget is a limit the phone enforces and
+  // the page counts, and "no limit" is the absence of a rule.
+  assert.equal(APP_BUDGET_PRESETS.find((preset) => preset.value === "unlimited")?.minutes, null);
+
+  // Exact reads the box beside it.
+  assert.deepEqual(
+    readAppBudget(budgetForm({ minutes_app: APP_BUDGET_EXACT, minutes_exact_app: "45" }), "app"),
+    { limit: "minutes", minutes: 45 },
+  );
+  assert.equal(readAppBudget(budgetForm({ minutes_app: APP_BUDGET_EXACT, minutes_exact_app: "" }), "app").limit, "invalid");
+  assert.equal(readAppBudget(budgetForm({ minutes_app: APP_BUDGET_EXACT, minutes_exact_app: "1441" }), "app").limit, "invalid");
+
+  // An older form posts the number itself, and that still publishes.
+  assert.deepEqual(readAppBudget(budgetForm({ minutes_app: "45" }), "app"), { limit: "minutes", minutes: 45 });
+  assert.deepEqual(readAppBudget(budgetForm({ minutes_app: "0" }), "app"), { limit: "minutes", minutes: 0 });
+
+  // Anything else is refused rather than guessed: a number the route cannot read is a
+  // sentence naming the app, not a silent default of an hour.
+  for (const value of ["", "nonsense", "1441", "-5", "45.5 minutes"]) {
+    assert.equal(
+      readAppBudget(budgetForm({ minutes_app: value }), "app").limit,
+      "invalid",
+      `"${value}" should be refused`,
+    );
+  }
+  assert.equal(readAppBudget(budgetForm({}), "app").limit, "invalid", "a row that posted nothing is not a budget");
+});
+
+test("a stored budget is shown as the chip that means it", () => {
+  assert.equal(appBudgetPreset(15), "15");
+  assert.equal(appBudgetPreset(30), "30");
+  assert.equal(appBudgetPreset(60), "60");
+  assert.equal(appBudgetPreset(0), "blocked");
+  // No rule at all is Unlimited; a number that is not a preset is Exact.
+  assert.equal(appBudgetPreset(null), "unlimited");
+  assert.equal(appBudgetPreset(undefined), "unlimited");
+  assert.equal(appBudgetPreset(45), APP_BUDGET_EXACT);
+  assert.equal(appBudgetPreset(1440), APP_BUDGET_EXACT, "a whole day is a limit, not an absence of one");
+  // And the round trip: every preset's own minutes map back to its own chip.
+  for (const preset of APP_BUDGET_PRESETS) {
+    if (preset.minutes === null) continue;
+    assert.equal(appBudgetPreset(preset.minutes), preset.value, preset.label);
+  }
 });
