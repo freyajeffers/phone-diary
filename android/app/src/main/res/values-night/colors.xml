@@ -2,8 +2,8 @@
 <resources>
     <!--
       The night launch window: the same value as PhoneDiaryDarkColors.background
-      (PhoneDiaryPalette.Night). See values/colors.xml for why it is a token rather than a
+      (PhoneDiaryPalette.Dark). See values/colors.xml for why it is a token rather than a
       literal inside the style.
     -->
-    <color name="window_background">#17140F</color>
+    <color name="window_background">#16171A</color>
 </resources>
