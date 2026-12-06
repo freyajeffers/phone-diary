@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(12);
+select extensions.plan(18);
 
 insert into auth.users (id) values
   ('66666666-6666-6666-6666-666666666666'),
@@ -101,6 +101,53 @@ select extensions.is(
   'and leaves none live');
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"66666666-6666-6666-6666-666666666666","role":"authenticated"}';
+
+-- ---------------------------------------------------------------------------
+-- sign out other sessions: keep the one in hand
+-- ---------------------------------------------------------------------------
+-- The row's own form and "sign out everywhere" bracket the ordinary case without
+-- covering it: one needs the parent to identify the browser, the other costs the session
+-- they are reading the list in. This operation ends the many and keeps the one that asked.
+create temp table keeping as select public.rpc_portal_session_start_v1('keep-me') as j;
+create temp table losing as select public.rpc_portal_session_start_v1('lose-me') as j;
+
+select extensions.is(
+  (public.rpc_portal_session_end_others_v1((select (j ->> 'session_id')::uuid from keeping))) ->> 'ended',
+  '1',
+  'sign out other sessions ends the browsers it was not asked to keep');
+
+select extensions.is(
+  (public.rpc_portal_session_touch_v1((select (j ->> 'session_id')::uuid from keeping))) ->> 'ok',
+  'true',
+  '…and leaves the session in hand signed in');
+
+select extensions.is(
+  (public.rpc_portal_session_touch_v1((select (j ->> 'session_id')::uuid from losing))) ->> 'reason',
+  'revoked',
+  '…while the other browser stops on its next request');
+
+-- The keep-this-one argument is a uuid chosen by the caller, so it must not be able to
+-- name another account's session: if it could, a stranger would be asking to preserve a
+-- session that is not theirs. The caller's own rows are the whole domain of the update.
+set local request.jwt.claims = '{"sub":"77777777-7777-7777-7777-777777777777","role":"authenticated"}';
+create temp table theirs as select public.rpc_portal_session_start_v1('theirs') as j;
+
+select extensions.is(
+  (public.rpc_portal_session_end_others_v1((select (j ->> 'session_id')::uuid from keeping))) ->> 'ended',
+  '1',
+  'another account''s keep-argument ends only that account''s own rows');
+
+select extensions.is(
+  (public.rpc_portal_session_touch_v1((select (j ->> 'session_id')::uuid from theirs))) ->> 'reason',
+  'revoked',
+  '…so the row it tried to keep is the one that ends');
+
+set local request.jwt.claims = '{"sub":"66666666-6666-6666-6666-666666666666","role":"authenticated"}';
+
+select extensions.is(
+  (public.rpc_portal_session_touch_v1((select (j ->> 'session_id')::uuid from keeping))) ->> 'ok',
+  'true',
+  '…and the session it named is untouched');
 
 -- ---------------------------------------------------------------------------
 -- expiry: idle and absolute, both refused with distinct reasons

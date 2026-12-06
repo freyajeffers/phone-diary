@@ -1234,8 +1234,8 @@ check "the sessions page renders" "$CODE" "200"
 # safe action cost the session the parent was using.
 SESSBODY=$(curl -s -b "$JAR" "$BASE/account/sessions")
 grep -q 'Current session' <<<"$SESSBODY" && pass "the browser holding the session is badged" || bad "no current-session badge"
-grep -qE '<time datetime="[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z">' <<<"$SESSBODY" \
-  && pass "session times are machine-readable" || bad "no <time datetime> on the session list"
+grep -qE '<time datetime="[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+Z" title="[^"]+ UTC">' <<<"$SESSBODY" \
+  && pass "session times are machine-readable, and name the exact moment" || bad "no titled <time datetime> on the session list"
 
 # A second sign-in is a second session, and the first one ends it. This is the property
 # that makes the list useful: before it, ending a laptop left at work ended the parent too.
@@ -1275,6 +1275,32 @@ check "the ended browser is refused" "$CODE" "303"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
 check "…and the browser that ended it is still signed in" "$CODE" "200"
 rm -f "$JAR2"
+
+# The ordinary case, which neither existing control covered: a laptop left at work while
+# the parent reads the list on the phone in their hand. "Sign out everywhere" would end
+# the session doing the signing, and ending rows one at a time means guessing which
+# browser is the missing one. One press ends the others and keeps this one.
+JAR3=$(mktemp)
+HASH_OTHER=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
+  -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
+  -d "{\"type\":\"magiclink\",\"email\":\"$EMAIL\"}" \
+  | python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token") or "")')
+[ -n "$HASH_OTHER" ] && pass "a third sign-in link was minted" || bad "no third token"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR3" -c "$JAR3" "$BASE/auth/callback?token_hash=$HASH_OTHER&type=magiclink")
+check "the third browser signs in" "$CODE" "303"
+WITH_OTHER=$(curl -s -b "$JAR" "$BASE/account/sessions")
+grep -q 'action="/account/sessions/end-others"' <<<"$WITH_OTHER" \
+  && pass "the list offers to sign out the other sessions" || bad "no bulk sign-out while another session is live"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -d "csrf=$CSRF" "$BASE/account/sessions/end-others")
+check "signing out the other sessions redirects to the list" "$CODE" "303"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR3" "$BASE/f/$FAMILY")
+check "…the other browser stops on its next click" "$CODE" "303"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
+check "…and the browser that pressed it is still signed in" "$CODE" "200"
+OTHERS_ENDED=$("${PSQL[@]}" "select count(*) from public.portal_sessions s join auth.users u on u.id = s.user_id
+  where u.email = '$EMAIL' and s.revoked_reason = 'signed out other sessions'" | tr -d ' ')
+[ "${OTHERS_ENDED:-0}" -ge 1 ] && pass "the rows record which action ended them ($OTHERS_ENDED)" || bad "no 'signed out other sessions' row"
+rm -f "$JAR3"
 
 # The property that made this worth building: a copy of the cookie taken before
 # sign-out must stop working the moment the row is revoked. Deleting a cookie only

@@ -1020,12 +1020,45 @@ app.post("/account/sessions/end-all", async (c) => {
 });
 
 /**
+ * End every browser but this one.
+ *
+ * "Sign out everywhere" costs the browser the parent is reading the list in, so the action
+ * they actually want when a laptop is left at work — end that, keep this — had no button:
+ * keeping the session meant ending rows one at a time and guessing which browser was
+ * which. The RPC takes this request's own session id as the one to keep, so the safe bulk
+ * action cannot name a row that is not the caller's.
+ */
+app.post("/account/sessions/end-others", async (c) => {
+  const session = await loadSession(c);
+  if (!session) return signInRedirect(c);
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect(formErrorPath("/account/sessions"), 303);
+  }
+  // Without a session id there is no "this one" to keep, and passing null would turn the
+  // safe action into "sign out everywhere". A cookie that predates portal_sessions is
+  // upgraded by loadSession, so this is a damaged-session branch, not the ordinary one.
+  if (!session.sid) return c.redirect(formErrorPath("/account/sessions", "session-missing"), 303);
+
+  const { data, error } = await clientFor(session).rpc("rpc_portal_session_end_others_v1", {
+    p_session: session.sid,
+  });
+  if (error) {
+    console.error("portal: end other sessions failed:", error.message, "sid=", session.sid);
+    return c.redirect(formErrorPath("/account/sessions", "session-others-failed"), 303);
+  }
+  // The RPC reports how many rows it ended, so a stale page that has nothing left to end
+  // says so instead of claiming to have signed out browsers that were already gone.
+  const ended = Number(data?.ended ?? 0);
+  return c.redirect(`/account/sessions?notice=${ended > 0 ? "sessions-ended" : "sessions-none"}`, 303);
+});
+
+/**
  * End one browser, from the list that names it.
  *
- * "Sign out everywhere" was the only way to end a session the parent could see and no
- * longer control — a laptop left at work, a tablet a child borrowed — so the safe action
- * cost every browser including the one she was using. The row's own form ends that one
- * session and leaves the rest alone.
+ * Before the row's own form existed, "sign out everywhere" was the only way to end a
+ * session the parent could see and no longer control — a laptop left at work, a tablet a
+ * child borrowed — so the safe action cost every browser including the one she was using.
+ * The row's own form ends that one session and leaves the rest alone.
  *
  * The id is checked against the uuid shape before the RPC (a bad one would be a Postgres
  * cast error, not a refusal), and the browser this request is using has no form of its

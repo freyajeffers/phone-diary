@@ -94,5 +94,5 @@ test("the home panel talks about a child, not a daughter", () => {
 });
 
 test("when home was set is a timestamp, not only a phrase", () => {
-  assert.match(withHome(), /<time datetime="2026-12-06T10:00:00\.000Z">/);
+  assert.match(withHome(), /<time datetime="2026-12-06T10:00:00\.000Z" title="[^"]+ UTC">/);
 });

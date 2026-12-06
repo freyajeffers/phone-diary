@@ -57,7 +57,8 @@ function jsonBlock(value) {
 }
 
 /**
- * `<time datetime="…">words</time>`, or the words alone when the value is not a time.
+ * `<time datetime="…" title="…">words</time>`, or the words alone when the value is not a
+ * time.
  *
  * The attribute is a machine-readable format, so it is written from `isoDateTime()` and
  * never from the stored column: a Postgres timestamp printed with a space is not a
@@ -65,13 +66,23 @@ function jsonBlock(value) {
  * unreadable value renders as plain text instead of an element with no value, which is
  * invalid HTML and reads as "the portal knows when, but will not say".
  *
+ * `title` is the moment itself, because the visible words are relative and a relative
+ * time is the one fact a reader cannot turn back into a date: "Signed in 3 days ago" says
+ * nothing a parent can compare with a bank statement, and a session list is exactly where
+ * someone checks a machine against a date they remember. It is UTC rather than the
+ * reader's zone — the server renders this page and does not know where the reader is, and
+ * a title that claimed to be local while printing UTC would be worse than naming it.
+ *
  * @param {string|number|Date|null|undefined} value
  * @param {string} [words] what the reader sees; relative by default, because "3 hours
  *   ago" is the question a session list answers
  */
 function timeElement(value, words = relativeTime(value)) {
   const iso = isoDateTime(value);
-  return iso ? `<time datetime="${escapeHtml(iso)}">${escapeHtml(words)}</time>` : escapeHtml(words);
+  if (!iso) return escapeHtml(words);
+  const exact = absoluteTime(value, "UTC");
+  const title = exact ? ` title="${escapeHtml(`${exact} UTC`)}"` : "";
+  return `<time datetime="${escapeHtml(iso)}"${title}>${escapeHtml(words)}</time>`;
 }
 
 /**
@@ -1459,7 +1470,23 @@ function demoNavigation() {
     .join(" · ")}</nav>`;
 }
 
-function accountNavigation(current = "") {
+/**
+ * The one navigation the three account pages share.
+ *
+ * They are one place — who you are, how you get in, and where you are signed in — reached
+ * from three links in the header, and each page used to end at its own edge: a parent who
+ * signed in on a laptop and wanted to end that session had to go back to the header to
+ * find the way. The same three links in the same order on all three pages make the group
+ * navigable, and `aria-current="page"` is the only thing that changes between them — the
+ * control tells a screen reader which page this is, rather than relying on a visual
+ * highlight that a high-contrast theme or a screen reader user never sees.
+ *
+ * Exported so a test can hold all three pages to one navigation instead of pinning three
+ * copies of the same markup.
+ *
+ * @param {string} [current] the page being rendered: "account", "passkeys" or "sessions"
+ */
+export function accountSubNav(current = "") {
   const links = [
     ["Account", "/account", "account"],
     ["Passkeys", "/account/passkeys", "passkeys"],
@@ -1667,7 +1694,7 @@ export function accountPage({
   const named = agent === "Browser not identified" || agent === "Other browser" ? "" : agent;
   const currentBrowserLine = named ? `${escapeHtml(named)} — this browser, signed in now` : "This browser, signed in now";
   return `<h1>Your account</h1>
-${accountNavigation("account")}
+${accountSubNav("account")}
 <p class="lede">${escapeHtml(email)}</p>
 ${notice ? `<div class="notice ok" role="status">${escapeHtml(notice)}</div>` : ""}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
@@ -1723,7 +1750,7 @@ export function passkeysPage({ csrf, email, passkeys = [], unavailable = false }
 
   return `
 <h1>Your account</h1>
-${accountNavigation("passkeys")}
+${accountSubNav("passkeys")}
 <p class="lede">${escapeHtml(email)}</p>
 <h2>Passkeys</h2>
 ${content}
@@ -1957,6 +1984,10 @@ function noticeSentence(notice) {
     // Ending one browser is a POST that redirects back to the list it acted on, so the
     // row it removed is gone by the time the page renders and the page has to say so.
     "session-ended": { text: "That browser is signed out. It stops on its next click." },
+    // The bulk action is the same shape, and its rows are gone by the time the page
+    // renders, so the sentence is the only record of what just happened.
+    "sessions-ended": { text: "The other browsers are signed out. They stop on their next click." },
+    "sessions-none": { text: "Nothing was left to sign out. This browser is the only one signed in." },
     "time-request-approved": { text: "Time granted. The phone adds the minutes on its next check-in." },
     "time-request-denied": { text: "No time added. The phone keeps today's limit for that app." },
     "capture-saved": { text: "Capture settings saved. The phone applies them on its next check-in." },
@@ -2022,6 +2053,11 @@ export function formErrorSentence(code) {
       return "That browser is not signed in any more. The list below is what is left.";
     case "session-failed":
       return "That browser could not be signed out just now. Nothing changed; try again.";
+    // The bulk action can fail as a whole, and its sentence is about the many rather than
+    // the one: "that browser could not be signed out" beside a button that ends all of
+    // them would be a page answering a different question.
+    case "session-others-failed":
+      return "The other browsers could not be signed out just now. Nothing changed; try again.";
     default:
       return "";
   }
@@ -2285,6 +2321,13 @@ export function browserLabel(userAgent) {
  * exact moment was unavailable to a screen reader, a translation, or a copied line: each
  * one is a `<time datetime>` now.
  *
+ * The two bulk actions are not the same action. *Sign out everywhere, including here* is
+ * for "I do not recognise any of this" and costs the browser the parent is reading the
+ * page in; *Sign out other sessions* is for the ordinary case — a laptop left at work, a
+ * tablet a child borrowed — and keeps the session in hand. That second one is drawn only
+ * when there is another browser to end, because a control with nothing to act on reads as
+ * a broken button.
+ *
  * @param {{csrf: string, sessions: any[], email?: string, unavailable?: boolean, error?: string, notice?: string, currentSessionId?: string, currentUserAgent?: string}} opts
  */
 export function sessionsPage({
@@ -2327,8 +2370,12 @@ export function sessionsPage({
 </tr>`;
     })
     .join("");
+  // How many browsers are signed in besides this one. The bulk action is only drawn when
+  // there is something for it to end, and the count in its sentence is this same number,
+  // so the button and the words beside it cannot disagree about how many it means.
+  const others = sessions.filter((s) => s.id !== currentSessionId).length;
   return `<h1>Where you are signed in</h1>
-${accountNavigation("sessions")}
+${accountSubNav("sessions")}
 <p class="lede">Each entry is a browser holding a working sign-in. Ending one here stops
 it on its next click.</p>
 ${noticeSentence(notice)}
@@ -2341,9 +2388,18 @@ ${
 <tbody>${rows}</tbody></table>`
       : `<p class="meta">No other browsers are signed in.</p>`
 }
+${
+  others > 0
+    ? `<form class="stack" method="post" action="/account/sessions/end-others">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <button type="submit">Sign out other sessions</button>
+  <p class="meta">Ends ${others === 1 ? "the other browser" : `the other ${others} browsers`} and leaves this one signed in.</p>
+</form>`
+    : ""
+}
 <form method="post" action="/account/sessions/end-all">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <button type="submit">Sign out everywhere, including here</button>
+  <button type="submit" class="secondary">Sign out everywhere, including here</button>
 </form>
 <p class="meta">Signed in as ${escapeHtml(email)}.</p>`;
 }

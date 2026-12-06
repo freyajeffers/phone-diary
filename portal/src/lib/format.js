@@ -184,7 +184,7 @@ export function isoDateTime(value) {
   return date ? date.toISOString() : "";
 }
 
-/** @param {string|number|Date} value @param {string} [timeZone] */
+/** @param {string|number|Date|null|undefined} value @param {string} [timeZone] */
 export function absoluteTime(value, timeZone = undefined) {
   const date = parseWhen(value);
   if (!date) return "";

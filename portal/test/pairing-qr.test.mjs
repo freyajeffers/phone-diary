@@ -457,7 +457,7 @@ test("the code expires at a machine-readable time, and can be replaced without a
   const html = pairingPanel({ csrf: "csrf", familyId: "family-1", code: "7NTA9PM2", expiresAt, firstPhone: false });
 
   // A phrase is not a time: a reader that can use a timestamp is given one.
-  assert.match(html, new RegExp(`<time datetime="${expiresAt}">in 15 minutes</time>`));
+  assert.match(html, new RegExp(`<time datetime="${expiresAt}" title="[^"]+ UTC">in 15 minutes</time>`));
   // The refresh lives in the panel. Once a code is on screen the button that issued it is
   // gone from the page, so replacing a lapsed code meant reloading and hoping the
   // one-time cookie handed the button back.

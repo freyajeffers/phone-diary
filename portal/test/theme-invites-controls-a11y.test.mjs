@@ -436,7 +436,7 @@ test("an invite link is a panel with a heading and a timestamp", () => {
   const html = invitePanel({ csrf: "c", familyId: "f1", link: "https://portal.test/join/tok", expiresAt });
 
   assert.match(html, /<section class="panel" id="invite">\s*<h2>Add the other parent<\/h2>/);
-  assert.match(html, new RegExp(`<time datetime="${expiresAt}">in 7 days</time>`));
+  assert.match(html, new RegExp(`<time datetime="${expiresAt}" title="[^"]+ UTC">in 7 days</time>`));
   assert.match(html, /<code class="invite">https:\/\/portal\.test\/join\/tok<\/code>/);
   // The link is a bearer credential: it is in the page a signed-in parent asked for, and
   // nowhere else. A copy button would need a script, so the code element is the control.

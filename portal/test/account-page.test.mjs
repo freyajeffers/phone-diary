@@ -141,9 +141,9 @@ test("session times are <time datetime> values, in ISO whatever shape the row ar
       },
     ],
   });
-  assert.match(html, /Signed in <time datetime="2026-11-30T10:00:00.000Z">/);
-  assert.match(html, /<time datetime="2026-12-06T18:00:00.000Z">/);
-  assert.match(html, /<time datetime="2026-12-06T18:30:00.000Z">/);
+  assert.match(html, /Signed in <time datetime="2026-11-30T10:00:00.000Z" title="[^"]+ UTC">/);
+  assert.match(html, /<time datetime="2026-12-06T18:00:00.000Z" title="[^"]+ UTC">/);
+  assert.match(html, /<time datetime="2026-12-06T18:30:00.000Z" title="[^"]+ UTC">/);
   // A column that is not a time is plain text: `<time datetime="">` is invalid HTML and
   // claims a fact the portal does not have.
   assert.doesNotMatch(html, /datetime=""/);
