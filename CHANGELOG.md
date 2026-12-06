@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] — 2026-12-06
+
 ### Added
 
 - **The portal can be read on paper, in Windows High Contrast, and without motion.** The stylesheet honoured none of the three settings a reader may already have chosen, so printing a page produced the header, the theme switcher and every button in whatever colours the screen happened to be using, a forced-colours session lost the card borders and the focus ring, and any animation added later would have played for someone who asked the system not to. There is now one token for text on a filled accent (`--on-accent`, declared beside each of the five `--accent` values and measured at 4.5:1 or better by `portal/test/system-accessibility.test.mjs`; `--accent-fg` remains as its alias so nothing reading the old name changes meaning). `@media print` drops the chrome, the navigation and every form and action, prints one ink on white, refuses to split a card or a table row across a page break and repeats table headings; `@media (forced-colors: active)` names card and field boundaries `CanvasText`, the focus ring `Highlight` and filled controls `ButtonFace`/`ButtonText`, so Windows High Contrast cannot lose a boundary; and `@media (prefers-reduced-motion: reduce)` shortens animation and transition durations to a hundredth of a millisecond with no delay and disables smooth scrolling. None of it adds an inline style or fetches anything off-site: the stylesheet is still `default-src 'self'`.
