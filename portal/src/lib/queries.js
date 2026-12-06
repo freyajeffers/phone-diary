@@ -34,7 +34,10 @@ export async function listDevices(client, familyId) {
   const { data, error } = await client
     .from("devices")
     .select(
-      "id, nickname, nickname_set_by, model, platform, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, created_at",
+      // `timezone` is the phone's own IANA zone, written by ingest from its first report.
+      // Every "today" on a page is that phone's today, so a projection without it made
+      // the device page ask for the server's date instead of the child's.
+      "id, nickname, nickname_set_by, model, platform, timezone, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, created_at",
     )
     .eq("family_id", familyId)
     // A revoked device is one the family no longer has: listing it beside a live phone
@@ -50,7 +53,11 @@ export async function getDevice(client, deviceId) {
   const { data, error } = await client
     .from("devices")
     .select(
-      "id, family_id, nickname, nickname_set_by, model, platform, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, os_version, key_fingerprint, created_at, info",
+      // `timezone` belongs beside `os_version` and `info`: it is what the phone says
+      // about itself, and it decides which day every usage figure on this page is filed
+      // under. Without it the device page and the diary's "yesterday" ran on the
+      // server's zone.
+      "id, family_id, nickname, nickname_set_by, model, platform, timezone, enrollment_state, policy_state, last_seen_at, last_policy_revision, app_version, os_version, key_fingerprint, created_at, info",
     )
     .eq("id", deviceId)
     .maybeSingle();
