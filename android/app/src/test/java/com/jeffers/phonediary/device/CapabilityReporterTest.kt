@@ -8,11 +8,32 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * The exact payload the phone posts. The server refuses an unknown capability name with
- * PT400, which fails the whole report — so one typo would stop every capability being
- * reported, and the parent's page would go back to silence.
+ * The exact payload the phone posts. The server refuses an unknown capability name or
+ * state with PT400, which fails the whole report — so one typo would stop every
+ * capability being reported, and the parent's page would go back to silence.
  */
 class CapabilityReporterTest {
+    private val grantedLocation =
+        LocationAccess(
+            permitted = true,
+            precise = true,
+            masterSwitchOn = true,
+            backgroundGranted = true,
+        )
+
+    private fun report(
+        location: LocationAccess,
+        usageAccess: Boolean = true,
+        notificationAccess: Boolean = true,
+        accessibility: Boolean = true,
+    ): Map<String, String> =
+        CapabilityReporter
+            .describe(location, usageAccess, notificationAccess, accessibility)
+            .associate {
+                val obj = it.jsonObject
+                obj["capability"]!!.jsonPrimitive.content to obj["state"]!!.jsonPrimitive.content
+            }
+
     @Test
     fun `notification listener parser accepts a granted service with nested class name`() {
         val enabled =
@@ -40,50 +61,99 @@ class CapabilityReporterTest {
     @Test
     fun `all capabilities the portal understands are reported`() {
         val names =
-            CapabilityReporter
-                .describe(true, true, true, true, true)
-                .map { it.jsonObject["capability"]!!.jsonPrimitive.content }
+            report(grantedLocation).keys.toList()
         assertEquals(
-            listOf("location", "location_precise", "usage_access", "notification_access", "accessibility"),
+            listOf(
+                "location",
+                "location_precise",
+                "location_background",
+                "usage_access",
+                "notification_access",
+                "accessibility",
+            ),
             names,
         )
     }
 
     @Test
     fun `each capability carries a state the server accepts`() {
-        val granted =
-            CapabilityReporter
-                .describe(true, true, true, true, true)
-                .map { it.jsonObject["state"]!!.jsonPrimitive.content }
-                .toSet()
-        assertEquals(setOf("granted"), granted)
+        assertEquals(setOf("granted"), report(grantedLocation).values.toSet())
 
         val denied =
-            CapabilityReporter
-                .describe(false, false, false, false, false)
-                .map { it.jsonObject["state"]!!.jsonPrimitive.content }
-                .toSet()
-        assertEquals(setOf("denied"), denied)
+            report(
+                LocationAccess(
+                    permitted = false,
+                    precise = false,
+                    masterSwitchOn = true,
+                    backgroundGranted = false,
+                ),
+                usageAccess = false,
+                notificationAccess = false,
+                accessibility = false,
+            )
+        assertEquals(setOf("denied"), denied.values.toSet())
+    }
+
+    @Test
+    fun `a granted permission with the phone's location switch off is unavailable, not denied`() {
+        val reported =
+            report(
+                LocationAccess(
+                    permitted = true,
+                    precise = true,
+                    masterSwitchOn = false,
+                    backgroundGranted = false,
+                ),
+            )
+
+        // The distinction the portal needed: the permission is fine, so sending a parent to
+        // the app's permission page is the wrong fix. `unavailable` is the phone's switch.
+        assertEquals("unavailable", reported["location"])
+        assertEquals("unavailable", reported["location_precise"])
+    }
+
+    @Test
+    fun `a foreground-only grant is reported as its own capability instead of being hidden`() {
+        val reported =
+            report(
+                LocationAccess(
+                    permitted = true,
+                    precise = true,
+                    masterSwitchOn = true,
+                    backgroundGranted = false,
+                ),
+            )
+
+        // `location` stays granted on purpose: collection works while the app is open, and
+        // the consent gate reads `granted` as "this category may be enabled". Blocking that
+        // here would leave a family unable to turn location collection on at all, over a
+        // setting they can change in the phone's permission page.
+        assertEquals("granted", reported["location"])
+        assertEquals("denied", reported["location_background"])
     }
 
     @Test
     fun `a mixed phone reports each capability on its own`() {
-        val reported =
-            CapabilityReporter
-                .describe(true, false, false, true, true)
-                .associate {
-                    val obj = it.jsonObject
-                    obj["capability"]!!.jsonPrimitive.content to obj["state"]!!.jsonPrimitive.content
-                }
         assertEquals(
             mapOf(
                 "location" to "granted",
                 "location_precise" to "denied",
+                "location_background" to "denied",
                 "usage_access" to "denied",
                 "notification_access" to "granted",
                 "accessibility" to "granted",
             ),
-            reported,
+            report(
+                LocationAccess(
+                    permitted = true,
+                    precise = false,
+                    masterSwitchOn = true,
+                    backgroundGranted = false,
+                ),
+                usageAccess = false,
+                notificationAccess = true,
+                accessibility = true,
+            ),
         )
     }
 }

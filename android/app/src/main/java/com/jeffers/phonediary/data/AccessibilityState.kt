@@ -1,5 +1,8 @@
 package com.jeffers.phonediary.data
 
+import android.content.Context
+import android.provider.Settings
+
 /**
  * Whether the guard — an accessibility service — is switched on.
  *
@@ -15,6 +18,33 @@ package com.jeffers.phonediary.data
 object AccessibilityState {
     /** The component this app registers in its manifest. */
     const val COMPONENT = "com.jeffers.phonediary/com.jeffers.phonediary.guard.AppGuardService"
+
+    /**
+     * The answer for a live phone, read from the two settings Android stores it in.
+     *
+     * Both halves matter. The component list says which services a person switched on;
+     * the master flag says whether accessibility is switched on at all. A phone can hold
+     * our component in the list while the master switch is off, and a caller that reads
+     * only the list reports "granted" for a service that never runs — which is how a
+     * parent ends up looking at a limit that does nothing and a screen that says it does.
+     *
+     * Never throws: a settings read that fails is "off", because claiming the guard works
+     * when it cannot be verified is the failure this object exists to prevent.
+     */
+    fun isOn(context: Context): Boolean =
+        runCatching {
+            isOn(
+                Settings.Secure.getString(
+                    context.contentResolver,
+                    Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                ),
+                Settings.Secure.getInt(
+                    context.contentResolver,
+                    Settings.Secure.ACCESSIBILITY_ENABLED,
+                    0,
+                ),
+            )
+        }.getOrDefault(false)
 
     /**
      * @param enabledServices `Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES`, or null
