@@ -17,7 +17,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 import { deliverWake } from "../_shared/deliver.js";
-import { classifyPushOutcome } from "./dispatch.js";
+import { classifyPushOutcome, preflightTarget } from "./dispatch.js";
 
 import { corsHeaders, handleCors } from "../_shared/cors.js";
 
@@ -81,12 +81,20 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const errors: Array<{ device_id: string; status: number; detail: string; disabled: boolean }> = [];
 
   for (const t of targets) {
-    const result = await deliverWake({
-      endpoint: t.endpoint,
-      authSecret: t.auth_secret,
-      p256dh: t.p256dh,
-      auth: t.auth,
-    });
+    // An endpoint that fails the SSRF policy is refused here, before
+    // deliverWake builds headers or performs any WebPush encryption. The
+    // refusal is still a delivery attempt as far as the job is concerned, so
+    // it is recorded through the same outcome path and counts toward the
+    // endpoint's failure budget.
+    const preflight = preflightTarget(t.endpoint);
+    const result = preflight.ok
+      ? await deliverWake({
+          endpoint: t.endpoint,
+          authSecret: t.auth_secret,
+          p256dh: t.p256dh,
+          auth: t.auth,
+        })
+      : { ok: false, status: 0, detail: preflight.detail };
 
     const { data: outcome, error: outcomeError } = await admin.rpc("job_push_outcome_v1", {
       p_device: t.device_id,

@@ -1,6 +1,21 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { classifyPushOutcome } from "./dispatch.js";
+import { classifyPushOutcome, preflightTarget } from "./dispatch.js";
+
+test("preflight passes a public endpoint and refuses a private one", () => {
+  assert.deepEqual(preflightTarget("https://push.example.org/up/device"), { ok: true, detail: "" });
+
+  for (const endpoint of [
+    "http://push.example.org/x",
+    "https://169.254.169.254/latest/meta-data/",
+    "https://10.0.0.1/path",
+    "https://localhost/path",
+  ]) {
+    const verdict = preflightTarget(endpoint);
+    assert.equal(verdict.ok, false, `${endpoint} must not be contacted`);
+    assert.match(verdict.detail, /unsupported push endpoint/i);
+  }
+});
 
 test("a delivery with failed outcome persistence is retriable, not sent", () => {
   const result = classifyPushOutcome({

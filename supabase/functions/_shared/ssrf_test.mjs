@@ -69,4 +69,22 @@ for (const endpoint of ["https://169.254.169.254/latest/meta-data/", "http://pus
 }
 console.log("no request to private endpoints: PASS");
 
+// --- validation before encryption ------------------------------------------
+// T23: a blocked endpoint must not reach RFC 8291 at all. The keys below are
+// deliberately unusable, so if encryption ran first this would fail while
+// parsing the key pair; the endpoint sentence is the proof that it did not.
+{
+  calls = 0;
+  const refused = await deliverWake({
+    endpoint: "https://169.254.169.254/latest/meta-data/",
+    p256dh: "not-a-key",
+    auth: "not-a-secret",
+    fetchImpl: fakeFetch,
+  });
+  assert.equal(refused.ok, false);
+  assert.match(refused.detail, /unsupported push endpoint/i);
+  assert.equal(calls, 0);
+}
+console.log("refused before encryption   : PASS");
+
 console.log("\nSSRF policy test: PASS");
