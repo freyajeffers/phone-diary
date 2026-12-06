@@ -309,7 +309,7 @@ Ordering rationale: acknowledgements first so the server state stops reporting a
 | `command_ack` rejected `PT410` | mark command expired locally |
 | Media URL issued but upload failed | re-request in the next cycle; do not retry the URL forever |
 
-The device queue is only trimmed for items the server explicitly accepted. "Sent" is not "accepted".
+The device queue is trimmed for items the server has settled: stored, or discarded for good. `accepted + rejected + blocked` accounts for every event in the batch, so a batch that is fully accounted for leaves the queue even when some of its events were never stored — a replay, a blocked app, or an event the server will never accept would otherwise be re-sent on every cycle for ever. A server that does not report `rejected` predates that column, and a shortfall there cannot be told apart from "not processed", so only the items it explicitly accepted are dropped.
 
 ### 16.5 Media batching
 
@@ -337,6 +337,7 @@ Rules:
 | Queue reaches 80% of caps | send early, even in background |
 | Policy push received | fetch policy; piggyback any queued acks in the same call |
 | App start | send pending queue before scheduling new work |
+| Policy changes `sync_minutes` | re-arm the periodic request when the policy is stored, so the new interval applies to the next pass instead of the next launch |
 | **Check in now** on the phone | one envelope inline, through the same gate; a pass already running finishes first |
 
 One envelope in flight at a time. A second cycle waits for the first to complete or time out, so cycles cannot interleave and reorder acknowledgements.
@@ -352,4 +353,4 @@ One envelope in flight at a time. A second cycle waits for the first to complete
 | Policy ack for stale revision | `PT412` on that collection, others succeed |
 | Media manifest with 3 items | 3 URLs, all expiring |
 | Upload interrupted mid-batch | resume/defer without duplicating the artifact |
-| App killed after 200 OK, before queue trim | next cycle re-sends; server dedupes |
+| App killed after 200 OK, before queue trim | next cycle re-sends; the server reports the replays as settled and the queue drains |

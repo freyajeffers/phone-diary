@@ -12,6 +12,11 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **A phone whose batch was only partly stored no longer stops recording.** The upload queue advanced only when the server accepted every event in the envelope, but `accepted` counts the rows it actually inserted: a replay of an event it already had, an app the parent blocked, and a malformed or too-old event are reported separately, as `rejected` or `blocked`. One such event anywhere in a 500-event batch therefore held the whole queue — every check-in re-sent the same events, the server discarded them again, and the diary stopped growing while every screen still said the phone was set up. The queue now advances by what the server has finished with, stored or discarded for good (`accepted + rejected + blocked` accounts for the whole batch), which also recovers the documented crash case where the app was killed after the server's 200 OK and before the trim: those events come back as replays and are settled instead of being retried for ever. A server old enough not to report rejections still drops only what it explicitly accepted, and the location sample that rides in the envelope but never in the queue can no longer take a stored event out of it.
+- **A change to how often the phone checks in now takes effect on the next check-in.** `rules.capture.sync_minutes` is only learned inside a sync pass, and nothing re-armed the periodic request the app had scheduled at first launch or at pairing — so a parent moving a phone from every four hours to every fifteen minutes waited out the four hours, which on the parent's page is indistinguishable from a phone that stopped. Both places a policy is applied — the pass itself and the `policy_refresh` command — now re-arm periodic sync when the stored cadence changed, and only then: a refused policy stores nothing and leaves the schedule alone, while one that was saved before a failed acknowledgement still re-arms.
+
 ## [0.6.5] — 2026-12-06
 
 ### Fixed
