@@ -2,15 +2,9 @@ package com.jeffers.phonediary.update
 
 import android.content.Context
 import android.util.Log
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,17 +12,81 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
+import com.jeffers.phonediary.ui.PdActionFlow
+import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdCalloutBox
+import com.jeffers.phonediary.ui.PdCard
+import com.jeffers.phonediary.ui.PdPrimaryButton
+import com.jeffers.phonediary.ui.PdSecondaryButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 
 private const val TAG = "PD_UPDATE"
+
+/**
+ * The inset every screen in this app draws its copy against, so the offer lines up with the
+ * page under it instead of floating against the window's own edge.
+ */
+private val CardInset = 24.dp
+
+/**
+ * A download in the units a person compares downloads in.
+ *
+ * Decimal units, because that is what the F-Droid page prints beside the file: a card that
+ * said "35.9 MiB" beside a repository that says "37.7 MB" would invite a comparison between
+ * two numbers that are the same size. Pure, so the format is measured rather than eyeballed.
+ */
+internal fun updateSizeText(bytes: Long): String =
+    when {
+        bytes < 1_000L -> "$bytes bytes"
+        bytes < 1_000_000L -> String.format(Locale.US, "%.1f kB", bytes / 1_000.0)
+        else -> String.format(Locale.US, "%.1f MB", bytes / 1_000_000.0)
+    }
+
+/**
+ * The facts a person can check against the F-Droid page before installing anything.
+ *
+ * A card that says only "an update is available" asks for trust. These are the values the
+ * installer itself re-checks — the version, the artifact's name, its size and its SHA-256,
+ * and the certificate digest the APK is signed by — printed so the offer can be compared
+ * with the repository the phone is configured against rather than believed.
+ */
+internal fun releaseFacts(release: FdroidRelease): List<String> {
+    val facts =
+        mutableListOf(
+            "Version ${release.versionName} (build ${release.versionCode})",
+            "File ${release.fileName}",
+            "Size ${updateSizeText(release.size)}",
+            "SHA-256 ${release.sha256}",
+        )
+    release.signerDigests
+        .sorted()
+        .firstOrNull()
+        ?.let { digest -> facts.add("Signed by $digest") }
+    return facts
+}
+
+/**
+ * What Android will do when the update is accepted, in this phone's own terms.
+ *
+ * A managed phone installs silently; an unmanaged one shows the platform's confirmation
+ * screen. Saying which one is about to happen is the difference between an update someone
+ * chose and one that appears to arrive on its own.
+ */
+internal fun installSentence(managed: Boolean): String =
+    if (managed) {
+        "This managed phone can install it without another confirmation."
+    } else {
+        "Android will show its normal confirmation screen before installing it."
+    }
 
 internal sealed interface SelfUpdateUiState {
     data object Idle : SelfUpdateUiState
@@ -48,7 +106,18 @@ internal sealed interface SelfUpdateUiState {
     ) : SelfUpdateUiState
 }
 
-/** Checks once whenever the app enters the foreground and offers a transparent update choice. */
+/**
+ * Checks once whenever the app enters the foreground and offers an inline, dismissible update
+ * card.
+ *
+ * The offer used to be a modal dialog, which is a strange shape for a question nobody has to
+ * answer now: it covered the diary, it could not be read later, and on a phone whose updater
+ * checked on every resume it was the first thing a child saw. It is a card above the screen
+ * instead — the same kit card the screens are made of, saying the version, what can be
+ * verified about it, and what Android will do when it is accepted. *Not now* leaves the
+ * phone exactly as it was; the periodic checker keeps running either way, so declining is
+ * never the last chance to update.
+ */
 @Composable
 internal fun SelfUpdatePrompt(context: Context) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -85,7 +154,7 @@ internal fun SelfUpdatePrompt(context: Context) {
 
     when (val current = state) {
         is SelfUpdateUiState.Available ->
-            UpdateAvailableDialog(
+            UpdateAvailableCard(
                 context = context,
                 release = current.release,
                 onDismiss = { state = SelfUpdateUiState.Idle },
@@ -128,31 +197,11 @@ internal fun SelfUpdatePrompt(context: Context) {
                     }
                 },
             )
-        is SelfUpdateUiState.Installing ->
-            AlertDialog(
-                onDismissRequest = {},
-                title = { Text("Starting update") },
-                text = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CircularProgressIndicator()
-                        Text("Verifying and preparing version ${current.release.versionName}…")
-                    }
-                },
-                confirmButton = {},
-            )
+        is SelfUpdateUiState.Installing -> StartingUpdateCard(current.release)
         is SelfUpdateUiState.Failed ->
-            AlertDialog(
-                onDismissRequest = { state = SelfUpdateUiState.Idle },
-                title = { Text("Update not started") },
-                text = { Text(current.message) },
-                confirmButton = {
-                    TextButton(onClick = { state = SelfUpdateUiState.Idle }) {
-                        Text("OK")
-                    }
-                },
+            UpdateFailedCard(
+                message = current.message,
+                onDismiss = { state = SelfUpdateUiState.Idle },
             )
         SelfUpdateUiState.Checking,
         SelfUpdateUiState.Idle,
@@ -160,37 +209,81 @@ internal fun SelfUpdatePrompt(context: Context) {
     }
 }
 
+/**
+ * The offer, as a card rather than a dialog.
+ *
+ * It names the version first because that is the question — *is this newer than mine?* — and
+ * then the facts that can be checked, which is the part a dialog never had room for. The two
+ * actions are a flow, so at 200% font scale *Not now* keeps its whole label instead of being
+ * clipped beside *Update now*.
+ */
 @Composable
-private fun UpdateAvailableDialog(
+private fun UpdateAvailableCard(
     context: Context,
     release: FdroidRelease,
     onDismiss: () -> Unit,
     onInstall: () -> Unit,
 ) {
-    val installDescription =
-        if (DeviceOwnerGuard.isOwner(context)) {
-            "This managed phone can install it without another confirmation."
-        } else {
-            "Android will show its normal confirmation screen before installing it."
+    val managed = DeviceOwnerGuard.isOwner(context)
+    PdCard(
+        modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
+        title = "Update available",
+    ) {
+        Text("Version ${release.versionName} is ready to install.")
+        releaseFacts(release).forEach { fact -> Text(fact, style = MaterialTheme.typography.bodySmall) }
+        Text(installSentence(managed), style = MaterialTheme.typography.bodySmall)
+        Text(
+            "These are the values the installer checks against the signed repository before " +
+                "Android receives the file.",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        PdActionFlow {
+            PdPrimaryButton(label = "Update now", onClick = onInstall)
+            PdSecondaryButton(label = "Not now", onClick = onDismiss)
         }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Phone Diary update available") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Version ${release.versionName} is ready to install.")
-                Text(installDescription, style = MaterialTheme.typography.bodySmall)
-                Text(
-                    "The APK will be checked against the signed repository before Android receives it.",
-                    style = MaterialTheme.typography.bodySmall,
-                )
-            }
-        },
-        confirmButton = {
-            Button(onClick = onInstall) { Text("Update now") }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Wait for scheduled update") }
-        },
-    )
+    }
+}
+
+/**
+ * The card between the press and Android's own installer.
+ *
+ * Nothing can be pressed here, and nothing needs to be: the button that was pressed carries
+ * its own spinner, and the sentence says which version is being checked so a slow download
+ * is distinguishable from one that never started.
+ */
+@Composable
+private fun StartingUpdateCard(release: FdroidRelease) {
+    PdCard(
+        modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
+        title = "Starting update",
+    ) {
+        Text(
+            "Verifying version ${release.versionName} against the signed repository…",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        PdPrimaryButton(label = "Starting update", enabled = false, loading = true, onClick = {})
+    }
+}
+
+/**
+ * What went wrong, said where the offer was.
+ *
+ * The card is still dismissible and the periodic updater is still scheduled, so a failed
+ * app-open attempt is a sentence rather than a dead end — and it is announced
+ * (`announce = true`), because it appears while the eye is still on the button that produced it.
+ */
+@Composable
+private fun UpdateFailedCard(
+    message: String,
+    onDismiss: () -> Unit,
+) {
+    PdCard(
+        modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
+        title = "Update not started",
+    ) {
+        PdCalloutBox(sentence = message, tone = PdBadgeTone.Warn, announce = true)
+        PdActionFlow {
+            PdSecondaryButton(label = "Dismiss", onClick = onDismiss)
+        }
+    }
 }
