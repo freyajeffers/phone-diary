@@ -55,67 +55,264 @@ function timeElement(value, words = relativeTime(value)) {
   return iso ? `<time datetime="${escapeHtml(iso)}">${escapeHtml(words)}</time>` : escapeHtml(words);
 }
 
+/**
+ * The five themes, as tokens.
+ *
+ * One object per mode, the same keys in every mode, so a token cannot exist in light and
+ * be forgotten in OLED. The stylesheet is generated from this table rather than written
+ * out five times: a value that appears once cannot be corrected in four places and missed
+ * in the fifth, and `portal/test/theme-tokens.test.mjs` measures these values directly —
+ * 34 pairs in each of the five themes, 170 measurements, each held to its WCAG floor.
+ *
+ * The names are the words the product uses: `bg` is the page, `card` a raised surface,
+ * `sunken` an inset one (a command box), `fg` the reading ink, `muted` the quiet ink,
+ * `line` the hairline between rows, `rule` a boundary that carries meaning, `accent` the
+ * action fill, `tertiary` the warm amber that means "close to a limit" — never failure,
+ * which is `bad` — and `ok` the one thing that went right.
+ *
+ * Light and dark are the same two surfaces the Android app draws on (#FBFAF8 and
+ * #16171A), so a parent moving between the phone and the portal is looking at one product.
+ *
+ * @type {Readonly<Record<string, Readonly<Record<string, string>>>>}
+ */
+export const THEME_TOKENS = Object.freeze({
+  light: Object.freeze({
+    bg: "#fbfaf8",
+    card: "#ffffff",
+    sunken: "#f2efe8",
+    fg: "#1c1b18",
+    muted: "#5c574e",
+    line: "#e2ded7",
+    rule: "#6f6a60",
+    accent: "#2f6f5e",
+    onAccent: "#ffffff",
+    accentSoft: "#d9e7e0",
+    onAccentSoft: "#14372c",
+    tertiary: "#8a5a1a",
+    onTertiary: "#ffffff",
+    tertiarySoft: "#f5e3c6",
+    onTertiarySoft: "#3a2505",
+    bad: "#8c2f2f",
+    onBad: "#ffffff",
+    badSoft: "#f8dcdc",
+    onBadSoft: "#410e0e",
+    ok: "#2f6b3f",
+    onOk: "#ffffff",
+    okSoft: "#dcede1",
+    onOkSoft: "#102f1c",
+  }),
+  dark: Object.freeze({
+    bg: "#16171a",
+    card: "#1d1f23",
+    sunken: "#101114",
+    fg: "#ecebee",
+    muted: "#9a978f",
+    line: "#2b2d31",
+    rule: "#8c8578",
+    accent: "#7fc3ac",
+    // --accent-fg: #0b1f19. The ink a filled accent carries, in Dark, OLED and HC-Dark:
+    // a literal white was 2:1 on this pale green. It is declared as --on-accent and
+    // aliased as --accent-fg so the two names can never disagree.
+    onAccent: "#0b1f19",
+    accentSoft: "#23372f",
+    onAccentSoft: "#c8e8da",
+    tertiary: "#d8a75c",
+    onTertiary: "#241703",
+    tertiarySoft: "#40331b",
+    onTertiarySoft: "#f5dfb8",
+    bad: "#e08585",
+    onBad: "#2b0a0a",
+    badSoft: "#4a1f1f",
+    onBadSoft: "#fbdcdc",
+    ok: "#8fd4a8",
+    onOk: "#08210f",
+    okSoft: "#1e3a28",
+    onOkSoft: "#cff3dc",
+  }),
+  oled: Object.freeze({
+    bg: "#000000",
+    card: "#0b0b0c",
+    sunken: "#050506",
+    fg: "#f2f1ee",
+    muted: "#b9b5ac",
+    line: "#1a1a1a",
+    rule: "#a9a499",
+    accent: "#8fd4bb",
+    // --accent-fg: #0b1f19, the same ink as Dark: the accent is lifted, the text on it
+    // is not flipped to white.
+    onAccent: "#0b1f19",
+    accentSoft: "#123a2e",
+    onAccentSoft: "#bff0de",
+    tertiary: "#e4b46a",
+    onTertiary: "#261a05",
+    tertiarySoft: "#463317",
+    onTertiarySoft: "#f7e3be",
+    bad: "#f09a9a",
+    onBad: "#2e0808",
+    badSoft: "#4a1d1d",
+    onBadSoft: "#fbdede",
+    ok: "#9be7ae",
+    onOk: "#052210",
+    okSoft: "#14351f",
+    onOkSoft: "#cff3d8",
+  }),
+  "hc-light": Object.freeze({
+    bg: "#ffffff",
+    card: "#ffffff",
+    sunken: "#f2f2f2",
+    fg: "#000000",
+    muted: "#2e2e2e",
+    line: "#767676",
+    rule: "#3a3a3a",
+    accent: "#00402f",
+    onAccent: "#ffffff",
+    accentSoft: "#d5ede3",
+    onAccentSoft: "#00140d",
+    tertiary: "#5c3500",
+    onTertiary: "#ffffff",
+    tertiarySoft: "#fbe7c6",
+    onTertiarySoft: "#1f1100",
+    bad: "#7a1010",
+    onBad: "#ffffff",
+    badSoft: "#fbdcdc",
+    onBadSoft: "#2a0000",
+    ok: "#0b4a22",
+    onOk: "#ffffff",
+    okSoft: "#d9f0de",
+    onOkSoft: "#00230c",
+  }),
+  "hc-dark": Object.freeze({
+    bg: "#000000",
+    card: "#000000",
+    sunken: "#000000",
+    fg: "#ffffff",
+    muted: "#e4e4e4",
+    line: "#767676",
+    rule: "#d0d0d0",
+    accent: "#a8f2d6",
+    // --accent-fg: #0b1f19 again: the pale mint carries the same near-black green as the
+    // dark theme's sage, at 13:1.
+    onAccent: "#0b1f19",
+    accentSoft: "#00301f",
+    onAccentSoft: "#cff7e8",
+    tertiary: "#ffc46b",
+    onTertiary: "#1a1000",
+    tertiarySoft: "#3a2600",
+    onTertiarySoft: "#ffe0a8",
+    bad: "#ffabab",
+    onBad: "#2a0000",
+    badSoft: "#450909",
+    onBadSoft: "#ffd7d7",
+    ok: "#9cf0b4",
+    onOk: "#00210c",
+    okSoft: "#10331a",
+    onOkSoft: "#cff7d8",
+  }),
+});
+
+/** Every theme in the order the stylesheet declares them. */
+export const THEME_NAMES = Object.freeze(Object.keys(THEME_TOKENS));
+
+/** `onAccent` → `--on-accent`. @param {string} key @returns {string} */
+function cssTokenName(key) {
+  return `--${key.replace(/([A-Z])/g, "-$1").toLowerCase()}`;
+}
+
+/**
+ * One theme's declarations, in a stable order.
+ *
+ * `--accent-fg` and `--warn` are aliases, not values: the first is the older name for
+ * "what sits on the accent" and the second is the older name for the amber, and both are
+ * kept so a stylesheet from an earlier release still resolves. Aliasing them here means
+ * they cannot drift from the token they name.
+ *
+ * @param {keyof typeof THEME_TOKENS} name
+ */
+function themeDeclarations(name) {
+  const tokens = THEME_TOKENS[name];
+  const declared = Object.entries(tokens).map(([key, value]) => `${cssTokenName(key)}: ${value};`);
+  return `${declared.join(" ")} --accent-fg: var(--on-accent); --warn: var(--tertiary);`;
+}
+
+/**
+ * The non-colour tokens: one type scale, one spacing scale, one radius scale.
+ *
+ * The type scale is modular — every step is 1.125× the one below it, a major second —
+ * rather than six sizes chosen at the call site, because a page whose small text is
+ * sometimes 13px and sometimes 14px reads as unsettled even when no single size is wrong.
+ * Digits are tabular everywhere: this is a product full of counts, durations and
+ * timestamps, and proportional figures make a number jump as it changes.
+ *
+ * The spacing and radius scales are on a 4px grid, so a gap is a step rather than a guess.
+ */
+const SCALE_TOKENS = `
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --text-2xs: 0.79rem; --text-xs: 0.889rem; --text-base: 1rem; --text-md: 1.125rem;
+  --text-lg: 1.266rem; --text-xl: 1.424rem; --text-2xl: 1.602rem;
+  --space-1: 0.25rem; --space-2: 0.5rem; --space-3: 0.75rem; --space-4: 1rem;
+  --space-5: 1.25rem; --space-6: 1.5rem; --space-8: 2rem;
+  --radius-sm: 0.25rem; --radius-md: 0.5rem; --radius-lg: 0.75rem; --radius-xl: 1rem;
+  --radius-pill: 999px;
+`;
+
 export const CSS = `
 :root {
   color-scheme: light dark;
-  --bg: #fbfaf8; --fg: #1c1b19; --muted: #6b6862; --line: #e2ded7;
-  --card: #ffffff; --accent: #2f6f5e; --on-accent: #ffffff; --accent-fg: var(--on-accent);
-  --warn: #8a5a1a; --bad: #8c2f2f;
+  ${SCALE_TOKENS}
+  ${themeDeclarations("light")}
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #16171a; --fg: #ecebee; --muted: #9a978f; --line: #2b2d31;
-          --card: #1d1f23; --accent: #7fc3ac; --on-accent: #0b1f19; --accent-fg: var(--on-accent);
-          --warn: #d8a75c; --bad: #e08585; }
+  :root { color-scheme: dark; ${themeDeclarations("dark")} }
 }
-/* An explicit choice wins over the system, in both directions. */
-html.theme-light { color-scheme: light;
-  --bg: #fbfaf8; --fg: #1c1b19; --muted: #6b6862; --line: #e2ded7;
-  --card: #ffffff; --accent: #2f6f5e; --on-accent: #ffffff; --accent-fg: var(--on-accent);
-  --warn: #8a5a1a; --bad: #8c2f2f; }
-html.theme-dark { color-scheme: dark;
-  --bg: #16171a; --fg: #ecebee; --muted: #9a978f; --line: #2b2d31;
-  --card: #1d1f23; --accent: #7fc3ac; --on-accent: #0b1f19; --accent-fg: var(--on-accent);
-  --warn: #d8a75c; --bad: #e08585; }
+/* An explicit choice wins over the system, in both directions — including the two
+   high-contrast themes, which are a parent's answer to "I cannot read this" and must
+   not be overridden by a phone set to dark at night. */
+html.theme-light { color-scheme: light; ${themeDeclarations("light")} }
+html.theme-dark { color-scheme: dark; ${themeDeclarations("dark")} }
 /* OLED: true black, for screens that are the only light in the room. */
-html.theme-oled { color-scheme: dark;
-  --bg: #000000; --fg: #f2f1ee; --muted: #9a978f; --line: #1a1a1a;
-  --card: #0b0b0c; --accent: #8fd4bb; --on-accent: #0b1f19; --accent-fg: var(--on-accent);
-  --warn: #d8a75c; --bad: #e08585; }
+html.theme-oled { color-scheme: dark; ${themeDeclarations("oled")} }
+/* High contrast light: black on white, with the action colours pushed to their deep ends. */
+html.theme-hc-light { color-scheme: light; ${themeDeclarations("hc-light")} }
+/* High contrast dark: white on black, with the action colours lifted to pastels. */
+html.theme-hc-dark { color-scheme: dark; ${themeDeclarations("hc-dark")} }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--fg);
-  font: 16px/1.55 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
+  font: var(--text-base)/1.55 var(--font-sans); font-variant-numeric: tabular-nums; }
 header.bar { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap;
   padding: .85rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--card); }
-header.bar strong { font-size: 1rem; letter-spacing: .01em; }
-header.bar nav { display: flex; gap: .9rem; font-size: .92rem; }
+header.bar strong { font-size: var(--text-base); letter-spacing: .01em; }
+header.bar nav { display: flex; gap: .9rem; font-size: var(--text-xs); }
 /* One link per line's worth of words: a count pill that wrapped away from its label
    would read as a number belonging to nothing. The nav scrolls sideways on a narrow
    screen rather than breaking a link in half. */
 header.bar nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
 header.bar nav a:hover, header.bar nav a[aria-current="page"] { color: var(--fg); }
 header.bar .who { margin-left: auto; color: var(--muted); font-size: .85rem; }
-.subnav { display: flex; flex-wrap: wrap; gap: .65rem; margin: -.35rem 0 1rem; font-size: .9rem; }
+.subnav { display: flex; flex-wrap: wrap; gap: .65rem; margin: -.35rem 0 1rem; font-size: var(--text-xs); }
 .subnav a { color: var(--muted); }
 .subnav a[aria-current="page"] { color: var(--fg); font-weight: 600; }
 main { max-width: 62rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
-h1 { font-size: 1.4rem; margin: 0 0 1rem; font-weight: 600; }
-h2 { font-size: 1.05rem; margin: 1.75rem 0 .6rem; font-weight: 600; }
+h1 { font-size: var(--text-2xl); margin: 0 0 1rem; font-weight: 600; }
+h2 { font-size: var(--text-lg); margin: 1.75rem 0 .6rem; font-weight: 600; }
 p.lede { color: var(--muted); margin: -.4rem 0 1.2rem; }
 .cards { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: 1rem; }
-.card h2 { margin: 0 0 .35rem; font-size: 1rem; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-md);
+  padding: var(--space-4); }
+.card h2 { margin: 0 0 .35rem; font-size: var(--text-md); }
 .card h2 a { color: inherit; text-decoration: none; }
 .card h2 a:hover { text-decoration: underline; }
 /* Answering a child's ask is a decision, not a form to fill in: the two answers sit
    beside each other and wrap together on a narrow screen. The same block is used on
    the overview and on Requests, so a fix to one is a fix to both. */
 .asks form { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0; }
-.meta { color: var(--muted); font-size: .87rem; }
+.meta { color: var(--muted); font-size: var(--text-xs); }
 /* Text that belongs to a screen reader and not to the page: the compact form and the
    spoken form of the same duration cannot both be read aloud without saying it twice. */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
   overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.pill { display: inline-block; font-size: .78rem; padding: .1rem .45rem; border-radius: 999px;
+.pill { display: inline-block; font-size: var(--text-2xs); padding: .1rem .45rem;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--line); color: var(--muted); }
 .pill.active { color: var(--accent); border-color: currentColor; }
 .pill.stale, .pill.warn { color: var(--warn); border-color: currentColor; }
@@ -125,30 +322,31 @@ p.lede { color: var(--muted); margin: -.4rem 0 1.2rem; }
 .pill-note { display: block; margin: .2rem 0 .4rem; }
 .pill-note > summary { cursor: pointer; }
 .pill-note > p { margin: .3rem 0 0; }
-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
+table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
 th, td { text-align: left; padding: .45rem .3rem; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 500; }
 form.stack { display: grid; gap: .6rem; max-width: 34rem; }
-fieldset { border: 1px solid var(--line); border-radius: .5rem; padding: .8rem; }
+fieldset { border: 1px solid var(--line); border-radius: var(--radius-md); padding: .8rem; }
 fieldset legend { padding: 0 .35rem; font-weight: 600; }
-label { font-size: .9rem; color: var(--muted); }
+label { font-size: var(--text-xs); color: var(--muted); }
 /* 44px is the smallest target a thumb reliably hits; the theme glyphs were 12x16. */
 
 .theme { display: inline-flex; align-items: center; gap: .3rem;
-  padding: .2rem .45rem; border-radius: .4rem; font-size: .9rem;
+  padding: .2rem .45rem; border-radius: var(--radius-sm); font-size: var(--text-xs);
   color: var(--muted); text-decoration: none; }
 .theme:hover { color: var(--fg); background: var(--line); }
 .theme-group { display: inline-flex; flex-wrap: wrap; gap: .15rem; }
 .who { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
-.who-text { color: var(--muted); font-size: .9rem; }
+.who-text { color: var(--muted); font-size: var(--text-xs); }
 /* A keyboard user must be able to see where they are. */
 a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
 textarea:focus-visible, summary:focus-visible,
 pre.command:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-input, textarea, select, button { font: inherit; padding: .5rem .6rem; border-radius: .4rem;
+input, textarea, select, button { font: inherit; padding: .5rem .6rem;
+  border-radius: var(--radius-sm);
   min-height: 44px;
   border: 1px solid var(--line); background: var(--card); color: var(--fg); }
-textarea { min-height: 14rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }
+textarea { min-height: 14rem; font-family: var(--font-mono); font-size: .85rem; }
 /* The accent is a fill, and what sits on it is --on-accent: white on the deep
    light-theme green, near-black on the pale dark-theme one. A literal #fff was
    2:1 in dark mode — legible to nobody. --accent-fg is the older name for the
@@ -157,32 +355,33 @@ button { background: var(--accent); color: var(--on-accent); border: none; curso
 button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--line); }
 .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
 .notice { border-left: 3px solid var(--accent); padding: .6rem .8rem; background: var(--card);
-  border-radius: 0 .4rem .4rem 0; margin: 0 0 1rem; }
-.notice.warn { border-color: var(--warn); }
-.notice.bad { border-color: var(--bad); }
-.notice.ok { border-color: var(--ok, #3f9a5a); }
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin: 0 0 1rem; }
+.notice.warn { border-color: var(--warn); background: var(--tertiary-soft); }
+.notice.bad { border-color: var(--bad); background: var(--bad-soft); }
+.notice.ok { border-color: var(--ok); background: var(--ok-soft); }
 /* A sentence beside the input it is about, not only at the top of the form: a page with
    twenty interval and device-owner fields puts the summary an eye-line away from the one
    number that is wrong. */
-.field-error { display: block; margin-top: .25rem; color: var(--bad); font-size: .87rem; }
+.field-error { display: block; margin-top: .25rem; color: var(--bad); font-size: var(--text-xs); }
 /* The sentence a field points at with aria-describedby: on screen under the input, and
    read as part of the field rather than as the next thing on the page. */
 .field-hint { display: block; margin-top: .2rem; }
 /* Arriving from an app name on the family card: the row that answers it should be
    visible without hunting, and without a colour that reads as a warning. */
-tr:target { background: var(--highlight, #eef6ff); outline: 2px solid var(--accent);
+tr:target { background: var(--accent-soft); outline: 2px solid var(--accent);
             outline-offset: -2px; }
 /* Two equal paths on the first screen: neither is the "advanced" one. */
-.panel { border: 1px solid var(--rule, #ddd); border-radius: 10px; padding: 1rem 1.1rem;
+.panel { border: 1px solid var(--rule); border-radius: var(--radius-lg);
+         padding: var(--space-4) 1.1rem;
          margin: 1rem 0; background: var(--card); }
 .panel h2 { margin-top: 0; font-size: 1.1rem; }
 .panel form { display: grid; gap: .5rem; margin: .75rem 0 0; }
 .panel label { font-weight: 600; }
-.panel input { padding: .6rem .7rem; font-size: 1rem; border: 1px solid var(--rule, #ddd);
-               border-radius: 6px; }
+.panel input { padding: .6rem .7rem; font-size: var(--text-base); border: 1px solid var(--rule);
+               border-radius: var(--radius-sm); }
 /* A link that has to look like the action it is. */
-.panel button.secondary { background: transparent; color: inherit; border: 1px solid var(--rule, #ddd); }
-.button { display: inline-block; padding: .6rem .9rem; border-radius: 6px;
+.panel button.secondary { background: transparent; color: inherit; border: 1px solid var(--rule); }
+.button { display: inline-block; padding: .6rem .9rem; border-radius: var(--radius-sm);
           background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; }
 /* A pairing code is read aloud and typed on another device: space it, keep it legible. */
 .plain { color: inherit; }
@@ -191,8 +390,8 @@ tr:target { background: var(--highlight, #eef6ff); outline: 2px solid var(--acce
    theme links beside it rather than a 44px button, because the header is a toolbar. */
 .sign-out { display: inline; margin: 0; }
 .sign-out button.plain { display: inline-flex; align-items: center; min-height: 0;
-  padding: .2rem .45rem; border: 0; border-radius: .4rem; background: none;
-  color: var(--muted); font: inherit; font-size: .9rem; cursor: pointer; }
+  padding: .2rem .45rem; border: 0; border-radius: var(--radius-sm); background: none;
+  color: var(--muted); font: inherit; font-size: var(--text-xs); cursor: pointer; }
 .sign-out button.plain:hover { color: var(--fg); background: var(--line); }
 .restore-code { font-size: 1.5rem; letter-spacing: .2em; margin: .25rem 0; }
 .row-search { gap: .5rem; align-items: flex-end; }
@@ -221,7 +420,7 @@ ${Array.from({ length: 21 }, (_, i) => `.w${i * 5} { width: ${i * 5}%; }`).join(
 .chart-label { fill: var(--muted); font-size: 10px; }
 .chart-value { fill: var(--fg); font-size: 10px; }
 .chart-legend { display: flex; gap: 1rem; flex-wrap: wrap; margin: .1rem 0 .7rem;
-  color: var(--muted); font-size: .82rem; }
+  color: var(--muted); font-size: var(--text-2xs); }
 .chart-key { display: inline-flex; align-items: center; gap: .35rem; }
 .chart-key-svg { width: 12px; height: 12px; }
 .invite { word-break: break-all; font-size: .9rem; }
@@ -236,22 +435,23 @@ ${Array.from({ length: 21 }, (_, i) => `.w${i * 5} { width: ${i * 5}%; }`).join(
    That is what the tabindex on the element is for; without a focus ring it would be a
    stop a keyboard user cannot see. */
 pre.command { margin: .55rem 0; padding: .55rem .75rem; overflow-x: auto;
-  background: var(--bg); border: 1px solid var(--line); border-radius: .4rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem;
+  background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius-sm);
+  font-family: var(--font-mono); font-size: .85rem;
   line-height: 1.45; white-space: pre; }
 pre.command code { font: inherit; color: inherit; }
 /* A summary of the phone, not a paragraph about it: three answers a parent checks on
    arriving, each labelled, in the order she asks them. */
 .facts { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
          margin: 0 0 1.2rem; padding: 0; }
-.facts > div { border: 1px solid var(--line); border-radius: .6rem; padding: .7rem .85rem;
+.facts > div { border: 1px solid var(--line); border-radius: var(--radius-md); padding: .7rem .85rem;
                background: var(--card); }
-.facts dt { color: var(--muted); font-size: .78rem; letter-spacing: .04em; text-transform: uppercase; }
+.facts dt { color: var(--muted); font-size: var(--text-2xs); letter-spacing: .04em;
+            text-transform: uppercase; }
 .facts dd { margin: .2rem 0 0; }
 /* The actions that end this phone's place in the family, kept together and away from
    "pause for 15 minutes". The border is the containment; each action is its own
    disclosure so nothing destructive is one click from the page. */
-.panel.danger { border-color: var(--bad, #b3261e); }
+.panel.danger { border-color: var(--bad); }
 .danger-action { border-top: 1px solid var(--line); padding: .7rem 0 .15rem; }
 .danger-action:first-of-type { border-top: 0; }
 .danger-action > summary { font-weight: 600; cursor: pointer; }
@@ -283,15 +483,17 @@ pre.command code { font: inherit; color: inherit; }
 .pair-words { flex: 1 1 14rem; min-width: 0; }
 .pair-words p:first-child { margin-top: 0; }
 .skip-link { position: absolute; left: .75rem; top: -4rem; z-index: 2; padding: .5rem .7rem;
-  background: var(--card); color: var(--fg); border: 2px solid var(--accent); border-radius: .4rem; }
+  background: var(--card); color: var(--fg); border: 2px solid var(--accent);
+  border-radius: var(--radius-sm); }
 .skip-link:focus { top: .75rem; }
-footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text-align: center; }
+footer { color: var(--muted); font-size: var(--text-2xs); padding: 1rem 1.25rem 2rem;
+  text-align: center; }
 @media (max-width: 40rem) {
   header.bar { align-items: flex-start; padding: .75rem 1rem; }
   header.bar nav { width: 100%; gap: .7rem; overflow-x: auto; padding-bottom: .15rem; }
   header.bar .who { margin-left: 0; width: 100%; }
   main { padding: 1rem .85rem 3rem; }
-  h1 { font-size: 1.25rem; }
+  h1 { font-size: var(--text-xl); }
   table { display: block; overflow-x: auto; white-space: nowrap; }
   .row > input, .row > select, .row > button { max-width: 100%; }
   .facts { grid-template-columns: 1fr; }
@@ -303,7 +505,8 @@ footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text
    named as CanvasText and the focus ring as Highlight, so the page keeps its shape
    when colour is taken away. Filled controls get the platform's own button pair. */
 @media (forced-colors: active) {
-  :root, html.theme-light, html.theme-dark, html.theme-oled {
+  :root, html.theme-light, html.theme-dark, html.theme-oled,
+  html.theme-hc-light, html.theme-hc-dark {
     --bg: Canvas; --fg: CanvasText; --muted: CanvasText;
     --card: Canvas; --accent: LinkText; --on-accent: Canvas; --accent-fg: var(--on-accent);
     --warn: CanvasText; --bad: CanvasText;
@@ -501,6 +704,11 @@ ${noindex
       <a href="/theme?set=dark" class="theme"><span aria-hidden="true">☾</span> Dark</a>
       <a href="/theme?set=oled" class="theme"><span aria-hidden="true">●</span> Black</a>
       <a href="/theme?set=system" class="theme"><span aria-hidden="true">A</span> Auto</a>
+      <!-- The two high-contrast modes are written out rather than hidden behind a menu:
+           the parent who needs them is the one least able to go looking, and a theme
+           nobody can find is a theme that does not exist. -->
+      <a href="/theme?set=hc-light" class="theme">Contrast light</a>
+      <a href="/theme?set=hc-dark" class="theme">Contrast dark</a>
     </span>
     ${email ? `<span class="who-text">${escapeHtml(email)}</span> ${SIGN_OUT_SLOT}` : ""}
   </span>

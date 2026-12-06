@@ -885,6 +885,12 @@ done <<<"$DEMO_LINKS"
 THEME_LOC=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' "$BASE/theme?set=oled&back=/demo")
 [ "${THEME_LOC%% *}" = "303" ] && pass "theme switching redirects back" || bad "theme switch returned ${THEME_LOC%% *}"
 curl -s -b "pd_theme=oled" "$BASE/demo" | grep -q 'class="theme-oled"' && pass "the chosen theme is painted" || bad "theme class missing"
+# W02-19's two high-contrast modes are themes like the other three: the route stores the
+# cookie and the document carries the class the stylesheet paints.
+HC_LOC=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/theme?set=hc-dark&back=/demo")
+[ "$HC_LOC" = "303" ] && pass "the high-contrast theme is accepted" || bad "hc-dark switch returned $HC_LOC"
+curl -s -b "pd_theme=hc-light" "$BASE/demo" | grep -q 'class="theme-hc-light"' && pass "the high-contrast theme is painted" || bad "hc-light class missing"
+curl -s "$BASE/demo" | grep -q 'href="/theme?set=hc-dark"' && pass "the header offers the high-contrast modes" || bad "no high-contrast theme link"
 
 # An open redirect here would be handed to a parent in an email, so it must refuse.
 EVIL=$(curl -s -o /dev/null -D - "$BASE/theme?set=dark&back=//evil.example" | grep -i "^location:" | tr -d '\r' | awk '{print $2}')

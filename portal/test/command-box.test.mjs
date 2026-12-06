@@ -31,7 +31,10 @@ test("a command scrolls instead of wrapping, in a face a command is read in", ()
   const command = rule("pre.command");
   assert.match(command, /overflow-x:\s*auto/);
   assert.match(command, /white-space:\s*pre\b/, "wrapping a shell command changes what it runs");
-  assert.match(command, /font-family:[^;]*monospace/);
+  // The face comes from the mono token, and that token is a monospace stack: a command set
+  // in a proportional face loses the column alignment that makes it readable.
+  assert.match(command, /font-family:\s*var\(--font-mono\)/);
+  assert.match(CSS, /--font-mono:[^;]*monospace/);
 });
 
 test("a box that scrolls is reachable and visible from the keyboard", () => {

@@ -213,7 +213,11 @@ const SUPABASE_UMD = readFileSync(
   "utf8",
 );
 
-const THEMES = new Set(["system", "light", "dark", "oled"]);
+// The themes a `pd_theme` cookie may name. `hc-light` and `hc-dark` are the two the
+// stylesheet declares beside the three that were here first; a value outside this set
+// falls back to `system`, so a stale or hand-edited cookie can never paint a class the
+// stylesheet does not define.
+const THEMES = new Set(["system", "light", "dark", "oled", "hc-light", "hc-dark"]);
 
 /**
  * Ensures a CSRF cookie exists and returns its value.
