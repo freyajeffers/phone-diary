@@ -4,6 +4,23 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import android.os.Build
 
+/** What offboarding does with one captured baseline, given what the platform says about it. */
+internal enum class BaselineRestore {
+    /** The phone no longer has this package: there is nothing to restore, and nothing to fail. */
+    SKIP,
+    RESTORE,
+
+    /** The platform would not say whether it has the package, so the owner stays in place. */
+    FAIL,
+}
+
+internal fun baselineRestoreAction(installed: PackageInstallState): BaselineRestore =
+    when (installed) {
+        PackageInstallState.NOT_INSTALLED -> BaselineRestore.SKIP
+        PackageInstallState.INSTALLED -> BaselineRestore.RESTORE
+        PackageInstallState.UNREADABLE -> BaselineRestore.FAIL
+    }
+
 /** Restores only state captured before Phone Diary applied a managed-device policy. */
 object DeviceOwnerStateRestorer {
     internal fun suspensionStateMatches(
@@ -24,33 +41,14 @@ object DeviceOwnerStateRestorer {
         val errors = mutableListOf<String>()
 
         state.packageBaselines.forEach { baseline ->
-            runCatching { manager.setApplicationHidden(admin, baseline.packageName, baseline.hidden) }
-                .onFailure { errors += "restore_hidden:${baseline.packageName}" }
-            runCatching { manager.setUninstallBlocked(admin, baseline.packageName, baseline.uninstallBlocked) }
-                .onFailure { errors += "restore_uninstall:${baseline.packageName}" }
-            runCatching {
-                val refused =
-                    manager.setPackagesSuspended(
-                        admin,
-                        arrayOf(baseline.packageName),
-                        baseline.suspended,
-                    )
-                if (refused.contains(baseline.packageName)) error("package_refused")
-            }.onFailure { errors += "restore_suspended:${baseline.packageName}" }
-            runCatching {
-                check(manager.isApplicationHidden(admin, baseline.packageName) == baseline.hidden)
-            }.onFailure { errors += "restore_hidden_readback:${baseline.packageName}" }
-            runCatching {
-                check(manager.isUninstallBlocked(admin, baseline.packageName) == baseline.uninstallBlocked)
-            }.onFailure { errors += "restore_uninstall_readback:${baseline.packageName}" }
-            runCatching {
-                check(
-                    suspensionStateMatches(
-                        expected = baseline.suspended,
-                        actual = context.packageManager.isPackageSuspended(baseline.packageName),
-                    ),
-                )
-            }.onFailure { errors += "restore_suspended_readback:${baseline.packageName}" }
+            when (baselineRestoreAction(InstalledPackage.state(context.packageManager, baseline.packageName))) {
+                // Offboarding must never replay a suspension for a package the phone no longer
+                // has: the write is refused, the read-back can never match, and the mismatch
+                // would keep the Device Owner in place forever.
+                BaselineRestore.SKIP -> Unit
+                BaselineRestore.FAIL -> errors += "restore_installed:${baseline.packageName}"
+                BaselineRestore.RESTORE -> errors += restorePackageBaseline(context, manager, admin, baseline)
+            }
         }
 
         if (state.userControlCaptured && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
@@ -66,6 +64,44 @@ object DeviceOwnerStateRestorer {
                 )
             }.onFailure { errors += "restore_user_control" }
         }
+        return errors
+    }
+
+    /** Restores one captured package baseline and proves each control read back as captured. */
+    private fun restorePackageBaseline(
+        context: Context,
+        manager: DevicePolicyManager,
+        admin: android.content.ComponentName,
+        baseline: DeviceOwnerPackageBaseline,
+    ): List<String> {
+        val errors = mutableListOf<String>()
+        runCatching { manager.setApplicationHidden(admin, baseline.packageName, baseline.hidden) }
+            .onFailure { errors += "restore_hidden:${baseline.packageName}" }
+        runCatching { manager.setUninstallBlocked(admin, baseline.packageName, baseline.uninstallBlocked) }
+            .onFailure { errors += "restore_uninstall:${baseline.packageName}" }
+        runCatching {
+            val refused =
+                manager.setPackagesSuspended(
+                    admin,
+                    arrayOf(baseline.packageName),
+                    baseline.suspended,
+                )
+            if (refused.contains(baseline.packageName)) error("package_refused")
+        }.onFailure { errors += "restore_suspended:${baseline.packageName}" }
+        runCatching {
+            check(manager.isApplicationHidden(admin, baseline.packageName) == baseline.hidden)
+        }.onFailure { errors += "restore_hidden_readback:${baseline.packageName}" }
+        runCatching {
+            check(manager.isUninstallBlocked(admin, baseline.packageName) == baseline.uninstallBlocked)
+        }.onFailure { errors += "restore_uninstall_readback:${baseline.packageName}" }
+        runCatching {
+            check(
+                suspensionStateMatches(
+                    expected = baseline.suspended,
+                    actual = context.packageManager.isPackageSuspended(baseline.packageName),
+                ),
+            )
+        }.onFailure { errors += "restore_suspended_readback:${baseline.packageName}" }
         return errors
     }
 

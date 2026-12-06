@@ -237,7 +237,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
             OwnerLifecycleControls()
         } else if (status.readState == DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL) {
             Text(
-                "Unavailable checks: ${status.readErrors.joinToString().ifBlank { "unknown" }}",
+                "Unavailable checks: ${unavailableChecksLabel(status.readErrors)}",
                 style = MaterialTheme.typography.bodySmall,
             )
         }

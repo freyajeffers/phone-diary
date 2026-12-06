@@ -347,21 +347,25 @@ object DeviceOwnerStateLedger {
                     .asSequence()
                     .filter { it !in existingNames }
                     .forEach { packageName ->
-                        val present =
-                            runCatching {
-                                context.packageManager.getApplicationInfo(
-                                    packageName,
-                                    android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES or
-                                        android.content.pm.PackageManager.MATCH_DISABLED_COMPONENTS,
-                                )
-                            }.isSuccess
+                        // A stripped or removed package cannot be hidden, unsuspended or restored.
+                        // Recording it would leave offboarding a suspension to replay for a package
+                        // that no longer exists, and the read-back for it would never match.
+                        val installed = InstalledPackage.state(context.packageManager, packageName)
+                        if (installed == PackageInstallState.NOT_INSTALLED) {
+                            return@forEach
+                        }
                         val hidden =
                             runCatching { manager.isApplicationHidden(admin, packageName) }.getOrNull()
                         val uninstallBlocked =
                             runCatching { manager.isUninstallBlocked(admin, packageName) }.getOrNull()
                         val suspended =
-                            runCatching { context.packageManager.isPackageSuspended(packageName) }.getOrNull()
-                        if (!present || hidden == null || uninstallBlocked == null || suspended == null) {
+                            PackageSuspension.readState(packageName, context.packageManager::isPackageSuspended)
+                        if (
+                            installed != PackageInstallState.INSTALLED ||
+                            hidden == null ||
+                            uninstallBlocked == null ||
+                            suspended == null
+                        ) {
                             captureFailed = true
                             return@forEach
                         }
