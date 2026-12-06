@@ -1,14 +1,13 @@
 package com.jeffers.phonediary.data
 
 import android.app.AppOpsManager
-import android.app.usage.UsageStats
+import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.os.Process
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.TimeZone
 
 /**
  * Today's foreground time, read from the platform's own usage store.
@@ -37,40 +36,35 @@ class UsageCollector(
     }
 
     /**
-     * @param now epoch millis; injectable so a test does not depend on the clock.
+     * @param now the instant this pass reports on; injectable so a test does not depend
+     *        on the clock. The day is derived from *this* instant, not from "today".
      * @param zone the device's zone — "today" is the child's day, not UTC's.
      */
     fun todayBuckets(
-        now: Long = System.currentTimeMillis(),
+        now: Instant = Instant.now(),
         zone: ZoneId = ZoneId.systemDefault(),
     ): List<UsageBucket> {
         if (!hasAccess()) return emptyList()
 
-        val startOfDay =
-            LocalDate
-                .now(zone)
-                .atStartOfDay(zone)
-                .toInstant()
-                .toEpochMilli()
+        val bounds = UsageWindow.of(now, zone)
         val manager =
             context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
                 ?: return emptyList()
 
-        // DAILY rather than BEST: BEST guesses an interval that may not line up
-        // with the child's local day, which is exactly the boundary that matters.
-        val stats: List<UsageStats> =
-            runCatching {
-                manager.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, startOfDay, now)?.toList()
-            }.getOrNull() ?: return emptyList()
+        // Transitions rather than pre-summed buckets: `queryUsageStats(INTERVAL_DAILY, …)`
+        // rounds its answer outwards to an interval boundary of the platform's choosing,
+        // so its total can include time from before the local midnight it is filed under.
+        // The events are the same source, unsummarised, and [UsageWindow] clamps them.
+        val events =
+            runCatching { foregroundEvents(manager, bounds) }.getOrNull()
+                ?: return emptyList()
 
-        return stats
-            .filter { it.packageName != null && it.totalTimeInForeground > 0 }
-            .groupBy { it.packageName }
-            .map { (packageName, entries) ->
-                val millis = entries.sumOf { it.totalTimeInForeground }
+        return UsageWindow
+            .foregroundMillis(events, bounds)
+            .map { (packageName, millis) ->
                 UsageBucket(
-                    localDate = LocalDate.now(zone).toString(),
-                    timezone = TimeZone.getDefault().id,
+                    localDate = bounds.localDate,
+                    timezone = zone.id,
                     packageName = packageName,
                     // Category mapping is deliberately absent: a wrong category is
                     // worse than none, and the portal can group by package.
@@ -83,6 +77,35 @@ class UsageCollector(
             }.filter { it.foregroundSeconds > 0 }
             .sortedByDescending { it.foregroundSeconds }
             .take(SyncLimits.MAX_USAGE_BUCKETS)
+    }
+
+    /**
+     * Android's half: replay the window's foreground transitions for [UsageWindow].
+     *
+     * Only two event types bound a span — resumed starts one, paused or stopped ends
+     * one — and everything else in the stream (notifications, shortcuts) is not time
+     * spent in front of an app.
+     */
+    private fun foregroundEvents(
+        manager: UsageStatsManager,
+        bounds: UsageWindow.Bounds,
+    ): List<UsageWindow.Event> {
+        val replay = manager.queryEvents(bounds.startMillis, bounds.endMillis) ?: return emptyList()
+        val event = UsageEvents.Event()
+        val events = ArrayList<UsageWindow.Event>()
+        while (replay.hasNextEvent()) {
+            replay.getNextEvent(event)
+            val kind =
+                when (event.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> UsageWindow.Kind.RESUMED
+                    UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED ->
+                        UsageWindow.Kind.PAUSED
+                    else -> continue
+                }
+            val packageName = event.packageName ?: continue
+            events += UsageWindow.Event(packageName, event.timeStamp, kind)
+        }
+        return events
     }
 
     fun todayIsoDate(zone: ZoneId = ZoneId.systemDefault()): String = LocalDate.now(zone).toString()
