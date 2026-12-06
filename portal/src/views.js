@@ -2,7 +2,7 @@
 // Server-rendered HTML. No client framework, no third-party scripts, and no
 // inline style or script, so the CSP can stay `default-src 'self'`.
 
-import { absoluteTime, duration, escapeHtml, relativeTime, timeUntil } from "./lib/format.js";
+import { absoluteTime, deviceTimezone, duration, escapeHtml, relativeTime, timeUntil } from "./lib/format.js";
 import { prettifyPackage } from "./lib/usage.js";
 import { passkeyConfig } from "./auth.js";
 import { PAUSE_PRESETS } from "./lib/portal-controls.js";
@@ -156,7 +156,22 @@ ${Array.from({ length: 21 }, (_, i) => `.w${i * 5} { width: ${i * 5}%; }`).join(
 .block input { display: block; margin-top: .15rem; }
 .check { display: flex; gap: .5rem; align-items: center; }
 .pre { white-space: pre-wrap; }
+/* A summary of the phone, not a paragraph about it: three answers a parent checks on
+   arriving, each labelled, in the order she asks them. */
+.facts { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+         margin: 0 0 1.2rem; padding: 0; }
+.facts > div { border: 1px solid var(--line); border-radius: .6rem; padding: .7rem .85rem;
+               background: var(--card); }
+.facts dt { color: var(--muted); font-size: .78rem; letter-spacing: .04em; text-transform: uppercase; }
+.facts dd { margin: .2rem 0 0; }
+/* The actions that end this phone's place in the family, kept together and away from
+   "pause for 15 minutes". The border is the containment; each action is its own
+   disclosure so nothing destructive is one click from the page. */
 .panel.danger { border-color: var(--bad, #b3261e); }
+.danger-action { border-top: 1px solid var(--line); padding: .7rem 0 .15rem; }
+.danger-action:first-of-type { border-top: 0; }
+.danger-action > summary { font-weight: 600; cursor: pointer; }
+.danger-action > p { margin: .5rem 0 0; }
 .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.35rem;
         letter-spacing: .12em; }
 .skip-link { position: absolute; left: .75rem; top: -4rem; z-index: 2; padding: .5rem .7rem;
@@ -171,6 +186,7 @@ footer { color: var(--muted); font-size: .8rem; padding: 1rem 1.25rem 2rem; text
   h1 { font-size: 1.25rem; }
   table { display: block; overflow-x: auto; white-space: nowrap; }
   .row > input, .row > select, .row > button { max-width: 100%; }
+  .facts { grid-template-columns: 1fr; }
   .subnav { gap: .5rem; }
 }
 `;
@@ -1125,22 +1141,30 @@ at the reset.</p>
 }
 
 /**
- * Whether this app can put the time-limit switch back on by itself.
+ * Whether this app can put the time-limit switch back on by itself — the third fact on
+ * the summary card.
  *
  * The distinction a parent needs: an ordinary install can only report that limits are off, a
  * managed phone can re-enable them. Naming which one they have is the difference between a
  * warning they can act on and one they cannot.
+ *
+ * It reads as the value of a <dt>/<dd> pair, so it returns the sentence rather than a
+ * paragraph: the fact's `<dd>` is the block. It used to sit five sections down, under the
+ * pause controls, where a parent had already decided the page said nothing about it.
+ *
+ * @param {any} device
+ * @param {any} family
  */
 function guardStanding(device, family) {
   const revoked = String(device.enrollment_state ?? "") === "revoked";
   if (revoked) {
-    return `<p class="meta"><span class="pill bad">removed</span> This phone was removed from the family. Its synced history remains readable, but it no longer receives commands.</p>`;
+    return `<span class="pill bad">removed</span> This phone was removed from the family. Its synced history remains readable, but it no longer receives commands.`;
   }
   const managed = String(device.info?.device_owner ?? "") === "true";
   const href = `/f/${family.id}/devices/${device.id}/owner`;
   return managed
-    ? `<p class="meta"><span class="pill active">managed phone</span> Limits that are switched off are switched back on by the app, and the child sees that it happened. <a href="${href}">Details</a></p>`
-    : `<p class="meta"><span class="pill warn">not managed</span> Anyone can switch time limits off in Settings, and the app can only report it. <a href="${href}">Make limits enforceable</a></p>`;
+    ? `<span class="pill active">managed phone</span> Limits that are switched off are switched back on by the app, and the child sees that it happened. <a href="${href}">Details</a>`
+    : `<span class="pill warn">not managed</span> Anyone can switch time limits off in Settings, and the app can only report it. <a href="${href}">Make limits enforceable</a>`;
 }
 
 // Reason codes the device can report. The parent should never see a bare
@@ -1179,6 +1203,7 @@ function rejectionSentence(code) {
  */
 const SILENT_AFTER_SECONDS = 3 * 15 * 60;
 
+/** @type {Record<string, [string, string]>} */
 const policyLabel = {
   // `policy_state` is what the DEVICE has applied, not what the parent published. The
   // old label said "no limits yet" beside "Revision 1 · published a minute ago", which
@@ -1455,26 +1480,34 @@ ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${
  * Remote on purpose: doing it from the device would let whoever holds the phone
  * erase the diary, which is the opposite of the point. The confirmation is typed
  * because it is the only action here with nothing to undo.
+ *
+ * A disclosure rather than a heading and a bare form: it is the last thing in the
+ * Danger Zone and the only one that destroys anything, and a button a scroll away from
+ * "Pause the phone" is a button pressed by mistake.
+ *
  * @param {any} device
  * @param {string} csrf
  * @param {string} familyId
  */
 function resetSection(device, csrf, familyId) {
-  return `<h2>Start over</h2>
-<p class="meta">Clears the diary and the pairing on this phone, and returns it to setup.
-The phone reports and applies this on its next check-in. Nothing on the portal is
- deleted, so the history already synced stays here.</p>
-<form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
-  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <input type="hidden" name="kind" value="reset_device">
-  <label for="reset-confirm">Type <strong>RESET</strong> to confirm</label>
-  <input id="reset-confirm" name="confirm" autocomplete="off" required>
-  <button type="submit">Clear this phone and restart setup</button>
-</form>`;
+  return `<details id="start-over" class="danger-action">
+  <summary>Start over on this phone</summary>
+  <p class="meta">Clears the diary and the pairing on this phone, and returns it to setup.
+  The phone reports and applies this on its next check-in. Nothing on the portal is
+  deleted, so the history already synced stays here — and pairing again does not undo
+  what was cleared on the phone.</p>
+  <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <input type="hidden" name="kind" value="reset_device">
+    <label for="reset-confirm">Type <strong>RESET</strong> to confirm</label>
+    <input id="reset-confirm" name="confirm" autocomplete="off" required>
+    <button type="submit">Clear this phone and restart setup</button>
+  </form>
+</details>`;
 }
 
 function unenrollSection({ csrf, familyId, device }) {
-  return `<details id="unenroll" class="panel danger">
+  return `<details id="unenroll" class="danger-action">
   <summary>Stop managing this phone</summary>
   <p class="meta">This sends a one-use, expiring request to remove Device Owner management.
   The phone restores only settings that Phone Diary recorded. If any restore or read-back
@@ -1494,16 +1527,16 @@ function unenrollSection({ csrf, familyId, device }) {
 /**
  * Removing a phone from the family.
  *
- * Deliberately milder than "Start over" and placed below it: this stops a phone
- * reporting without touching what is on it, which is the right answer when a handset
- * was replaced or an app was reinstalled and left a stale row behind. Mirrors the
- * typed-confirmation pattern, because a parent with two identically named phones can
- * click the wrong one.
+ * This stops a phone reporting without touching what is on it, which is the right answer
+ * when a handset was replaced or an app was reinstalled and left a stale row behind. It
+ * sits above "Start over" in the Danger Zone because it costs less: the diary on the
+ * phone survives, and the only loss is the connection. It mirrors the typed-confirmation
+ * pattern, because a parent with two identically named phones can click the wrong one.
  *
  * @param {{csrf: string, familyId: string, device: any}} opts
  */
 function removeSection({ csrf, familyId, device }) {
-  return `<details class="panel">
+  return `<details id="remove-phone" class="danger-action">
   <summary>Remove this phone from the family</summary>
   <p class="meta">Removing stops this phone reporting and takes it out of your list. Its
   history stays in the diary. The phone is not wiped — your child's other apps are
@@ -1515,6 +1548,46 @@ function removeSection({ csrf, familyId, device }) {
     <button type="submit">Remove this phone</button>
   </form>
 </details>`;
+}
+
+/**
+ * The actions that end this phone's place in the family, in one labelled box.
+ *
+ * They were in two places and one was inside the other: "Remove this phone from the
+ * family" was a disclosure nested inside "Start over on this phone", so a parent who
+ * opened the erase confirmation read a second, different action's consequences in the
+ * middle of it — and both sat a half-screen below "Pause for 15 minutes" with nothing
+ * but a border colour between an ordinary control and an irreversible one.
+ *
+ * Inside the zone they are ordered by what they cost: stop managing (reversible, and
+ * only offered when the phone is managed), remove (the phone keeps everything, the
+ * family loses the phone), start over (the phone loses everything). Each is its own
+ * `<details>` with its own typed word, so no action is one click from the page.
+ *
+ * A revoked phone gets no zone: every control in it would target a phone that no longer
+ * receives commands, and the summary card already says it was removed. The demo page
+ * keeps the box and its explanation, because its whole purpose is to show what a real
+ * family's page holds.
+ *
+ * @param {{device: any, family: any, csrf: string, managed?: boolean, readOnly?: boolean}} opts
+ */
+function dangerZone({ device, family, csrf, managed = false, readOnly = false }) {
+  if (String(device.enrollment_state ?? "") === "revoked") return "";
+  const actions = [
+    managed && !readOnly ? unenrollSection({ csrf, familyId: family.id, device }) : "",
+    readOnly ? "" : removeSection({ csrf, familyId: family.id, device }),
+    readOnly ? "" : resetSection(device, csrf, family.id),
+  ].filter(Boolean);
+
+  return `<section id="danger-zone" class="panel danger" aria-labelledby="danger-zone-heading">
+  <h2 id="danger-zone-heading">Danger Zone</h2>
+  <p class="meta">These change or end this phone's place in the family. Each asks you to type
+  a word first, and none of them can be undone from this page.</p>
+  ${readOnly
+    ? `<p class="meta">In a real family this is where you would stop managing this phone,
+  remove it from the family, or start over on it.</p>`
+    : actions.join("\n")}
+</section>`;
 }
 
 /**
@@ -1930,6 +2003,76 @@ export function unenrollCommandStatus(command, now = Date.now()) {
   };
 }
 
+/**
+ * The three facts a parent checks on arriving, as a description list.
+ *
+ * Each of these used to live somewhere else. Last check-in was one clause in a lede
+ * made of the model, the policy pill and the clock; the phone's own time zone was
+ * inside the collapsed "Phone details" drawer, though it decides which calendar day
+ * every figure on the page is filed under; and whether a limit can actually hold was
+ * five sections further down, under the pause controls.
+ *
+ * A `<dl>` with a `<div>` per fact is the shape for this: the label is a label, not a
+ * bold paragraph (a screen reader reads "Last check-in, 2 minutes ago"), and the CSS
+ * can lay the facts out as cards without faking a table.
+ *
+ * The time zone is only claimed when the phone reported one. `deviceTimezone()` falls
+ * back to UTC so the day arithmetic has a zone to use, but printing "UTC" where the
+ * phone said nothing would be the page inventing a fact.
+ *
+ * @param {any} device
+ * @param {any} family
+ */
+function deviceSummaryFacts(device, family) {
+  const zone = deviceTimezone(device);
+  const zoneReported = typeof device.timezone === "string" && device.timezone.trim() !== "";
+  const lastSeen = device.last_seen_at
+    ? `<time datetime="${escapeHtml(device.last_seen_at)}">${escapeHtml(relativeTime(device.last_seen_at))}</time><br>
+   <span class="meta">${escapeHtml(absoluteTime(device.last_seen_at, zone))}</span>`
+    : `Not yet — this phone has not checked in since it was paired.`;
+
+  return `<dl class="facts">
+  <div>
+    <dt>Last check-in</dt>
+    <dd>${lastSeen}</dd>
+  </div>
+  <div>
+    <dt>Its own time zone</dt>
+    <dd>${zoneReported
+      ? `${escapeHtml(zone)}<br>
+   <span class="meta">The day below is this phone's own, not the server's.</span>`
+      : `Not reported yet<br>
+   <span class="meta">Until the phone says, days are counted in UTC and can be a day out.</span>`}</dd>
+  </div>
+  <div>
+    <dt>Will a limit hold?</dt>
+    <dd>${guardStanding(device, family)}</dd>
+  </div>
+</dl>`;
+}
+
+/**
+ * The summary block the live refresh replaces, rendered once for both callers.
+ *
+ * `data-refresh-target` means the 15-second fragment swaps this element wholesale, so
+ * the page and the fragment have to agree on what is in it. They did not: the page's
+ * summary carried the enforcement and collection warnings and the fragment's did not,
+ * so a page left open quietly lost them on the first refresh. The facts and the wrapper
+ * are now one function and the caller supplies only what it owns (the usage table, or
+ * the empty/unavailable sentences for it).
+ *
+ * @param {{device: any, family: any, refreshUrl?: string, body?: string}} opts
+ */
+function deviceSummarySection({ device, family, refreshUrl = "", body = "" }) {
+  const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
+  const refresh = refreshUrl ? ` data-refresh-url="${escapeHtml(refreshUrl)}"` : "";
+  return `<section id="device-live-summary" data-refresh-target="device-live-summary" aria-label="This phone at a glance"${refresh}>
+<p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span></p>
+${deviceSummaryFacts(device, family)}
+${body}
+</section>`;
+}
+
 /** @param {{device: any, family: any, usageRows?: any[], usageDate?: string, usageIsToday?: boolean, usageStatus?: string, usage?: any, commands?: any[], installedApps?: any[], refreshUrl?: string}} options */
 export function deviceLiveFragment({
   device,
@@ -1943,9 +2086,7 @@ export function deviceLiveFragment({
   installedApps = [],
   refreshUrl = "",
 }) {
-  const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const target = (id) => ` id="${id}" data-refresh-target="${id}"`;
-  const refresh = refreshUrl ? ` data-refresh-url="${escapeHtml(refreshUrl)}"` : "";
   const appLabels = new Map((installedApps ?? []).map((/** @type {any} */ a) => [a.package_name, a.label]));
   const prettyName = (pkg) => appLabels.get(pkg) || humanPackage(pkg);
   const rows = [...(usageRows ?? [])].sort(
@@ -2006,12 +2147,14 @@ export function deviceLiveFragment({
 </table>`
     : `<p class="meta">No commands issued yet.</p>`;
 
-  return `<section${target("device-live-summary")}${refresh}>
-  <p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span> · last check-in ${escapeHtml(relativeTime(device.last_seen_at))}</p>
-  <h2>${usageHeading}</h2>
+  return `${deviceSummarySection({
+    device,
+    family,
+    refreshUrl,
+    body: `<h2>${usageHeading}</h2>
   ${usageBasis}
-  ${usageState}
-</section>
+  ${usageState}`,
+  })}
 <section${target("device-live-commands")}>
   <h2>Recent commands</h2>
   ${commandRows}
@@ -2076,7 +2219,6 @@ export function devicePage({
   factory reset, so read that page before deciding.</p>
 </div>`
       : "";
-  const [label, tone] = policyLabel[device.policy_state] ?? ["unknown", ""];
   const managed = !revoked && String(device.info?.device_owner ?? "") === "true";
   const managementLinkLabel = managed ? "Management details" : "Make this phone managed";
   const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
@@ -2142,12 +2284,17 @@ export function devicePage({
   // Ordered the way a parent asks: what happened, what is limited, then the knobs.
   // The hardware table used to be first — SDK, ABI, density — before anything they
   // came for, and "Start over" sat among ordinary controls.
+  //
+  // The notices sit outside `#device-live-summary` on purpose. That element is replaced
+  // wholesale every fifteen seconds by `/live`, and the fragment cannot rebuild a
+  // capability warning or a collection gap without re-running the RPCs that produced
+  // them: inside the section they vanished on the first refresh. What the fragment does
+  // own — the facts and the usage table — is rendered by deviceSummarySection() for both
+  // callers, so the two cannot drift apart again.
   return `
 <h1>${escapeHtml(device.nickname)}</h1>${namedByPill(device)}
 ${deviceNavigation(family, device, "status")}
 <p id="device-refresh-status" data-refresh-status class="meta" role="status" aria-live="polite">Live data refresh is active while this page is visible.</p>
-<section id="device-live-summary" data-refresh-target="device-live-summary"${liveRefreshUrl ? ` data-refresh-url="${escapeHtml(liveRefreshUrl)}"` : ""}>
-<p class="lede">${escapeHtml(device.model ?? "Android device")} · <span class="pill ${tone}">${label}</span> · last check-in ${escapeHtml(relativeTime(device.last_seen_at))}</p>
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
@@ -2155,14 +2302,17 @@ ${ackNotice(ack)}
 ${enforcementWarning}
 ${capabilityWarnings(required, capabilities, collectionGaps, collectionGapsUnavailable)}
 ${collectionSection(collectionGaps, collectionGapsUnavailable, capabilities)}
-
-<h2>${usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today"}</h2>
+${deviceSummarySection({
+    device,
+    family,
+    refreshUrl: liveRefreshUrl,
+    body: `<h2>${usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today"}</h2>
 ${usage?.basis === "since_pairing"
       ? `<p class="meta">${usageAge}Android keeps these totals itself, so some of them may be use from before this app was installed.</p>`
       : ""}
 ${usageDayNotice}
-${usageTable}
-</section>
+${usageTable}`,
+  })}
 
 ${readOnly ? "" : `<section class="panel" aria-labelledby="manual-sync-heading">
   <h2 id="manual-sync-heading">Check in now</h2>
@@ -2222,7 +2372,6 @@ ${managed ? `<p class="meta">The update check uses the signed F-Droid repository
 
 ${locationSection(location, { locationRequired })}
 ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
-${guardStanding(device, family)}
 
 <details class="panel">
   <summary>Phone details</summary>
@@ -2234,15 +2383,7 @@ ${guardStanding(device, family)}
   <summary>Moving to a new phone</summary>
   ${viewReadOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
 </details>
-${managed && !viewReadOnly ? unenrollSection({ csrf, familyId: family.id, device }) : ""}
-
-<details class="panel danger">
-  <summary>Start over on this phone</summary>
-  <p class="meta">This clears the diary and the pairing on the phone itself. The history
-  already synced stays here. It is not undone by pairing again.</p>
-  ${viewReadOnly ? `<p class="meta">In a real family this control would be here, behind a typed confirmation.</p>` : resetSection(device, csrf, family.id)}
-  ${viewReadOnly ? "" : removeSection({ csrf, familyId: family.id, device })}
-</details>
+${dangerZone({ device, family, csrf, managed, readOnly: viewReadOnly })}
 
 <section id="device-live-commands" data-refresh-target="device-live-commands">
 <h2>Recent commands</h2>

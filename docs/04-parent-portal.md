@@ -468,6 +468,45 @@ Notes worth keeping:
 are therefore blocked by that CSP. Move them onto `/assets/portal-auth.js` (`action:
 passkey-signin` / `passkey-register` are already implemented there).
 
+### What the device page says first
+
+The page used to open with one line carrying the model, the policy pill and the clock,
+put the phone's own time zone inside the collapsed *Phone details* drawer, and answer
+"is a limit actually enforced?" five sections further down under the pause controls.
+Those are the three things a parent opens the page to check, so they are now a
+description list (`<dl class="facts">`) at the top: **Last check-in** (relative, with the
+absolute time in the phone's own zone on a `<time datetime>` element), **Its own time
+zone** (only claimed when the phone reported one — `deviceTimezone()` falls back to UTC
+for the day arithmetic, but the card says "not reported yet" rather than passing UTC off
+as the phone's zone), and **Will a limit hold?** (managed phone versus not managed, with
+the link that explains or fixes it).
+
+That block is the `#device-live-summary` refresh target, so it is rendered by one
+function (`deviceSummarySection()`) for both the page and the fifteen-second `/live`
+fragment: the two had drifted, and a page left open lost its enforcement and collection
+warnings on the first refresh because only the page rendered them. Notices that depend on
+RPCs the fragment does not run (capability warnings, collection gaps, the enforcement
+warning) now sit outside the refreshed element, where a tick cannot erase them.
+
+### The Danger Zone
+
+Everything that ends or changes this phone's place in the family is in one bordered,
+labelled `<section id="danger-zone">`, ordered by what it costs and kept away from
+*Pause the phone*:
+
+1. **Stop managing this phone** — Device Owner offboarding, typed `UNENROLL`, offered
+   only when the phone reports that it is managed.
+2. **Remove this phone from the family** — typed `REMOVE`, cancels queued commands and
+   revokes the pairing; the diary on the phone survives.
+3. **Start over on this phone** — typed `RESET`, clears the diary and the pairing on the
+   phone.
+
+Each is its own `<details>` with its own typed word, and *Remove* is no longer nested
+inside *Start over* (it was, so opening the erase confirmation read a second action's
+consequences in the middle of it). A revoked phone gets no zone at all: every control in
+it would target a phone that no longer receives commands, and the summary card already
+says it was removed.
+
 ### Removing a phone from the family
 
 A phone that was replaced, or whose app was reinstalled (a reinstall is correctly a *new*
@@ -489,8 +528,10 @@ clear a stale handset.
 
 ### Restoring a phone, and starting over
 
-The device page carries two destructive-shaped controls, both deliberately
-parent-only:
+The device page carries two disruptive-shaped controls, both deliberately parent-only.
+The restore code is its own *Moving to a new phone* disclosure because it hands something
+back rather than taking it away; *Start over* is the last item in the Danger Zone above,
+because it is the only one with nothing to undo:
 
 - **Generate a restore code** — shown once, valid fifteen minutes, one use. It is
   what lets a re-installed app take its diary and identity back; see §20.6. The code is
