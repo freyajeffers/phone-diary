@@ -117,6 +117,7 @@ import {
   BEDTIME_WINDOW,
   editorRequiredCategories,
   managedDevicePolicyFromEditorFields,
+  readAppBudget,
   readDailyWindow,
 } from "./lib/policy-editor.js";
 import {
@@ -2557,12 +2558,18 @@ app.post("/f/:familyId/devices/:deviceId/policy", async (c) => {
       const key = String(app.package).replace(/[^A-Za-z0-9]/g, "_");
       if (!form?.get(`pick_${key}`)) continue;
 
-      const value = Number(form?.get(`minutes_${key}`));
-      if (!Number.isFinite(value) || value < 0 || value > 1440) {
+      // The row posts one of the presets (15, 30, 60, unlimited, blocked) or `exact`
+      // beside its number box; an older form posts the number itself, and all three
+      // shapes have to keep publishing. `unlimited` is a ticked row that carries no
+      // rule at all — storing 1440 minutes instead would count and enforce a limit the
+      // parent just said she does not want.
+      const budget = readAppBudget(form, key);
+      if (budget.limit === "invalid") {
         problems.push({ field: `minutes_${key}`, message: `minutes for ${app.package} must be between 0 and 1440` });
         continue;
       }
-      apps.push({ package: app.package, daily_budget_seconds: Math.round(value * 60) });
+      if (budget.limit === "unlimited") continue;
+      apps.push({ package: app.package, daily_budget_seconds: Math.round(budget.minutes * 60) });
     }
 
     packages.forEach((pkg, index) => {

@@ -394,3 +394,93 @@ export function editorRequiredCategories(form, body, editsCollection) {
   if (!editsCollection) return policyEditorDefaults(body).required;
   return form.getAll("require_category").map(categoryFromEditorValue).filter(Boolean);
 }
+
+// ---------------------------------------------------------------------------
+// A daily budget, as a preset rather than a number
+// ---------------------------------------------------------------------------
+//
+// The limits page used to ask for one number per app in a box that said "60", which
+// meant every parent had to know that 0 closes the app for the day and that 1440 is a
+// day. The five answers a parent actually gives — a quarter of an hour, half an hour,
+// an hour, no limit, closed — are presets, and the sixth (`exact`) keeps the number box
+// for the parent who wants forty-five minutes.
+//
+// The values are the words the form posts; the minutes are what the policy stores. Both
+// live here so the page that renders the chips, the route that reads a publish and the
+// tests cannot spell "unlimited" three ways.
+
+/**
+ * The daily-budget answers, in the order they are offered.
+ *
+ * `minutes: null` is "no limit" — it is not 1440 minutes, which is a limit that happens
+ * to be a whole day and which would be counted, enforced and reported as one.
+ *
+ * @type {ReadonlyArray<{value: string, minutes: number | null, label: string}>}
+ */
+export const APP_BUDGET_PRESETS = Object.freeze([
+  { value: "15", minutes: 15, label: "15m" },
+  { value: "30", minutes: 30, label: "30m" },
+  { value: "60", minutes: 60, label: "1h" },
+  { value: "unlimited", minutes: null, label: "Unlimited" },
+  { value: "blocked", minutes: 0, label: "Blocked" },
+]);
+
+/** The value that reveals the number box. @type {string} */
+export const APP_BUDGET_EXACT = "exact";
+
+/** One day, the most minutes a budget can name. */
+const MAX_BUDGET_MINUTES = 24 * 60;
+
+/**
+ * Which chip a stored budget is shown as.
+ *
+ * `null`/`undefined` is "no rule for this app", which is Unlimited rather than a default
+ * number: a row that showed 1h selected for an app with no limit would be a page that
+ * disagrees with the policy it is editing. A budget that is not one of the presets is
+ * Exact, which is where the number box takes over.
+ *
+ * @param {unknown} minutes
+ * @returns {string}
+ */
+export function appBudgetPreset(minutes) {
+  if (minutes === null || minutes === undefined || minutes === "") return "unlimited";
+  const value = Number(minutes);
+  if (!Number.isFinite(value)) return "unlimited";
+  const preset = APP_BUDGET_PRESETS.find((item) => item.minutes === value);
+  return preset ? preset.value : APP_BUDGET_EXACT;
+}
+
+/**
+ * The minutes one app row asks for.
+ *
+ * Three shapes arrive here and all three have to keep working: the preset an editor
+ * posts (`15`…`blocked`), the `exact` value beside its number box, and the plain number
+ * an older bookmarked form — or a harness posting fields directly — still sends. A
+ * value that is none of those is `invalid`, and the caller names the app in the
+ * sentence rather than this function guessing which package it is looking at.
+ *
+ * @param {{get?: (name: string) => unknown} | null | undefined} form
+ * @param {string} key the package's form-safe key (`minutes_<key>`)
+ * @returns {{limit: "minutes" | "unlimited" | "invalid", minutes: number}}
+ */
+export function readAppBudget(form, key) {
+  const raw = String(form?.get?.(`minutes_${key}`) ?? "").trim();
+
+  if (raw === "unlimited") return { limit: "unlimited", minutes: 0 };
+  if (raw === "blocked") return { limit: "minutes", minutes: 0 };
+
+  if (raw === APP_BUDGET_EXACT) {
+    const typed = String(form?.get?.(`minutes_exact_${key}`) ?? "").trim();
+    const value = Number(typed);
+    if (typed === "" || !Number.isFinite(value) || value < 0 || value > MAX_BUDGET_MINUTES) {
+      return { limit: "invalid", minutes: 0 };
+    }
+    return { limit: "minutes", minutes: Math.round(value) };
+  }
+
+  const value = Number(raw);
+  if (raw === "" || !Number.isFinite(value) || value < 0 || value > MAX_BUDGET_MINUTES) {
+    return { limit: "invalid", minutes: 0 };
+  }
+  return { limit: "minutes", minutes: Math.round(value) };
+}

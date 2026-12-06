@@ -222,14 +222,18 @@ test("a refused app limit keeps the minutes on the row, ticked", () => {
 
   assert.match(html, /id="app-com_example_app"/);
   assert.match(html, /name="pick_com_example_app" checked/);
-  assert.match(html, /name="minutes_com_example_app"[^>]*value="9999"/);
+  // 9999 is not one of the presets, so the row reopens on Exact carrying the number she
+  // typed. Losing it would re-render the old limit beside a sentence about the new one.
+  assert.match(html, /name="minutes_com_example_app" value="exact" checked/);
+  assert.match(html, /name="minutes_exact_com_example_app"[^>]*value="9999"/);
   assert.match(html, /id="minutes_com_example_app-error"/);
   assert.match(html, /Publish these limits/);
 });
 
 test("a page that was not refused renders the stored document and no field errors", () => {
   const html = limits();
-  assert.match(html, /name="minutes_com_example_app"[^>]*value="30"/);
+  // 1800 seconds is half an hour, and half an hour is the chip the page opens on.
+  assert.match(html, /name="minutes_com_example_app" value="30" checked/);
   assert.match(html, /name="pick_com_example_app" checked/);
   assert.doesNotMatch(html, /field-error/);
   assert.doesNotMatch(html, /aria-invalid/);
