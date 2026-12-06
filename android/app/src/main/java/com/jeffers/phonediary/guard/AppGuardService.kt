@@ -19,6 +19,7 @@ import com.jeffers.phonediary.screen.ScreenText
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
+import java.time.ZonedDateTime
 import java.util.UUID
 
 /**
@@ -577,14 +578,40 @@ class AppGuardService : AccessibilityService() {
             scope = PauseScope.MANAGED
         }
 
-        if (pauses.isPaused() &&
+        val used = ledger.secondsToday(pkg)
+        val activePause = pauses.activeDeadline()
+        if (activePause != null &&
             PauseScope.shouldBlock(pkg, scope, rules.keys, exemptPackages, dialerPackages)
         ) {
-            block(pkg, budgetSeconds = 0, usedSeconds = ledger.secondsToday(pkg), paused = true)
+            block(
+                pkg,
+                budgetSeconds = 0,
+                usedSeconds = used,
+                cause = BlockCause.PARENT_PAUSE,
+                windowEndMillis = activePause.untilWall,
+            )
             return
         }
 
         val limit = rules[pkg] ?: return
+
+        // Bedtime is a rule about managed apps, like a budget is, so it is checked once the
+        // app is known to be managed and before the budget: a spent budget and an active
+        // bedtime can both be true, and bedtime is the cause a child can act on (sleep)
+        // rather than one they can negotiate. Until this card only the Device Owner
+        // reconcile path enforced bedtime, so an overlay-mode phone honoured the window in
+        // the portal and not on the phone.
+        val bedtimeEnd = BlockCause.bedtimeEndMillis(ZonedDateTime.now(), policy.bedtimeWindow())
+        if (bedtimeEnd != null) {
+            block(
+                pkg,
+                budgetSeconds = 0,
+                usedSeconds = used,
+                cause = BlockCause.BEDTIME_DOWNTIME,
+                windowEndMillis = bedtimeEnd,
+            )
+            return
+        }
 
         // A parent's yes adds to today's allowance and raises a floor measured from the
         // moment of the grant, so "fifteen more minutes" is worth fifteen more minutes even
@@ -595,7 +622,6 @@ class AppGuardService : AccessibilityService() {
                 bonusMinutes = bonuses.bonusToday(pkg),
                 floorSeconds = bonuses.floorToday(pkg),
             )
-        val used = ledger.secondsToday(pkg)
         if (used < budget) return
 
         val now = SystemClock.elapsedRealtime()
@@ -607,34 +633,41 @@ class AppGuardService : AccessibilityService() {
         }
 
         lastBlockAtMillis = now
+        // A rule of zero seconds is not a budget that ran out — it is an app this family
+        // set to "not available", and the screen must not offer fifteen minutes for it.
+        val cause = if (limit <= 0 && budget <= 0) BlockCause.ALWAYS_BLOCKED else BlockCause.DAILY_LIMIT
         // Pass the *gap* between budget and limit, not the counted bonus: a grant leaves
         // a floor behind even after its minutes stop counting today, and a parent who set
         // one minute then reads "59 minutes" on the block screen with no explanation.
-        block(pkg, budget, used, grantedSeconds = (budget - limit).coerceAtLeast(0))
+        block(pkg, budget, used, cause = cause, grantedSeconds = (budget - limit).coerceAtLeast(0))
     }
 
     private fun block(
         pkg: String,
         budgetSeconds: Int,
         usedSeconds: Int,
-        paused: Boolean = false,
+        cause: BlockCause,
+        windowEndMillis: Long = 0L,
         grantedSeconds: Int = 0,
     ) {
-        Log.i(TAG, "blocking $pkg (used=${usedSeconds}s budget=${budgetSeconds}s)")
-        recordLimitReached(pkg, budgetSeconds, usedSeconds, paused)
+        Log.i(TAG, "blocking $pkg (used=${usedSeconds}s budget=${budgetSeconds}s cause=${cause.wireValue})")
+        recordLimitReached(pkg, budgetSeconds, usedSeconds, cause)
         val intent =
             Intent(this, BlockActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 putExtra(BlockActivity.EXTRA_PACKAGE, pkg)
                 putExtra(BlockActivity.EXTRA_BUDGET_SECONDS, budgetSeconds)
                 putExtra(BlockActivity.EXTRA_USED_SECONDS, usedSeconds)
-                putExtra(BlockActivity.EXTRA_PAUSED, paused)
+                putExtra(BlockActivity.EXTRA_PAUSED, cause == BlockCause.PARENT_PAUSE)
                 putExtra(BlockActivity.EXTRA_GRANTED_SECONDS, grantedSeconds)
-                // Only meaningful during a pause, and only when the pause has an end: the
-                // screen names the hour instead of leaving the child to guess.
+                // The cause and the window end are what let the screen say "bedtime" or
+                // "paused until 8:30" instead of "time's up for everything".
+                putExtra(BlockActivity.EXTRA_BLOCK_CAUSE, cause.wireValue)
+                putExtra(BlockActivity.EXTRA_WINDOW_END_MILLIS, windowEndMillis)
+                // Kept for the screen's older fallback: only a pause has an end of its own.
                 putExtra(
                     BlockActivity.EXTRA_PAUSED_UNTIL,
-                    if (paused) pauses.pausedUntil() else 0L,
+                    if (cause == BlockCause.PARENT_PAUSE) windowEndMillis else 0L,
                 )
             }
         startActivity(intent)
@@ -652,7 +685,7 @@ class AppGuardService : AccessibilityService() {
         pkg: String,
         budgetSeconds: Int,
         usedSeconds: Int,
-        paused: Boolean,
+        cause: BlockCause,
     ) {
         val now = SystemClock.elapsedRealtime()
         val previous = lastLimitEventAt[pkg]
@@ -679,7 +712,10 @@ class AppGuardService : AccessibilityService() {
                             put("label", appLabel)
                             put("budget_seconds", budgetSeconds)
                             put("used_seconds", usedSeconds)
-                            put("paused", paused)
+                            put("paused", cause == BlockCause.PARENT_PAUSE)
+                            // The parent's diary should say *why* an app closed: a pause, a
+                            // bedtime and a spent budget look identical in the numbers.
+                            put("cause", cause.wireValue)
                         },
                 ),
             )

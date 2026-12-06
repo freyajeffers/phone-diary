@@ -55,5 +55,11 @@ data class PauseDeadline(
                 .ofLocalizedTime(FormatStyle.SHORT)
                 .withLocale(locale)
                 .format(Instant.ofEpochMilli(untilWallMillis).atZone(zone))
+                // ICU 72+ separates the time from "AM"/"PM" with a narrow no-break space,
+                // and Android 14+ formats through it. The same instant must read the same on
+                // the phone and in this repository's JVM tests, so the two exotic spaces
+                // become the plain one a child can also search for.
+                .replace('\u202F', ' ')
+                .replace('\u00A0', ' ')
     }
 }

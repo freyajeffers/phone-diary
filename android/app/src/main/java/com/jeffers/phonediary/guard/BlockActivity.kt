@@ -1,54 +1,30 @@
 package com.jeffers.phonediary.guard
 
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import com.jeffers.phonediary.BuildConfig
-import com.jeffers.phonediary.R
 import com.jeffers.phonediary.admin.DeviceOwnerPackageController
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.latestTimeRequestState
 import com.jeffers.phonediary.sync.SyncWorker
 import com.jeffers.phonediary.ui.AppSurface
-import com.jeffers.phonediary.ui.PdPrimaryButton
-import com.jeffers.phonediary.ui.PdReasonChipGroup
-import com.jeffers.phonediary.ui.PdSecondaryButton
-import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** Small enough that a parent says yes without thinking twice. */
-private const val REQUEST_MINUTES = 15
+import java.time.ZonedDateTime
 
 /** A parent's answer is worth a check, not a poll: the screen is reopened constantly. */
 private const val CHECK_INTERVAL_MS = 60_000L
@@ -56,52 +32,85 @@ private const val CHECK_INTERVAL_MS = 60_000L
 /** How often the screen asks whether the answer has arrived, without touching the network. */
 private const val RECHECK_INTERVAL_MS = 20_000L
 
+/** One calm beat after a parent says yes, so the child sees why the screen closed. */
+private const val APPROVED_DISMISS_DELAY_MS = 1_200L
+
 /**
  * The block screen.
  *
- * Deliberately not punitive and not mysterious: it names the app, says how much
- * time was allowed, and offers a way to ask a parent — plus a way to leave. A child
- * who understands why an app closed is being told the truth; a child who sees a
- * silent crash is being lied to, and will learn to work around it.
+ * Deliberately not punitive and not mysterious: it names the app, says why it closed, and
+ * offers a way to ask a parent — plus a way to leave. A child who understands why an app
+ * closed is being told the truth; a child who sees a silent crash is being lied to, and
+ * will learn to work around it.
  *
- * The limits shown come from the verified policy on this device, so what the
- * screen claims is what the device actually enforced.
- *
- * What it says is a [BlockUiState]: the activity owns the facts, the state owns the
- * sentences. That split is why the composable takes two arguments instead of nine,
- * and why the words can be tested without a device.
+ * The facts shown come from the verified policy on this device and from the guard's own
+ * classification of the block ([BlockCause]), so what the screen claims is what the device
+ * actually enforced. What it says is a [BlockScreenState]: the activity owns the facts, the
+ * state owns the sentences. That split is why the composable takes four arguments instead
+ * of nine, and why the words can be tested without a device.
  */
 class BlockActivity : ComponentActivity() {
-    // One value, not five fields: the guard's facts for this block, the chip the child
-    // chose and the ask's own progress all describe the same block, so a new block
-    // replaces them together. See BlockSession.nextBlock — the earlier split left the
+    // One value, not five fields: the guard's facts, the cause, the app's name, the chip the
+    // child chose and the ask's own progress all describe the same block, so a new block
+    // replaces them together. See BlockScreenState.forBlock — the earlier split left the
     // reused activity quoting the first block's figures and its "already asked" line.
-    private var session by mutableStateOf(BlockSession())
+    private var state by mutableStateOf(BlockScreenState())
+
+    /** Whether this phone is paired. A new block on this instance cannot change that. */
+    private var enrolled = false
 
     private var lastCheckAt = 0L
+
+    /** Bumped on every block and every ask, so a stale answer cannot write over a new screen. */
+    private var requestGeneration = 0L
+
+    private var askJob: Job? = null
 
     /**
      * The block an intent describes, and nothing else.
      *
      * Every extra defaults to "nothing was carried" rather than to the previous block's
-     * value. The guard always writes all of them, so a missing one means a caller this
-     * screen does not know — and inheriting the last app's usage would put a true-looking
-     * number about a different app in front of the child.
+     * value. The guard writes all of them, so a missing one means a caller this screen does
+     * not know — and inheriting the last app's usage would put a true-looking number about a
+     * different app in front of the child.
+     *
+     * The window end falls back once: an intent from before this card carries only the
+     * pause's own deadline, and an old caller that carries neither still gets the pause's
+     * real end from the store rather than "for now".
      */
-    private fun readBlock(intent: Intent): BlockRequest =
-        BlockRequest(
+    private fun readBlock(intent: Intent): BlockRequest {
+        val budgetSeconds = intent.getIntExtra(EXTRA_BUDGET_SECONDS, 0)
+        val paused = intent.getBooleanExtra(EXTRA_PAUSED, false)
+        val cause = BlockCause.resolve(intent.getStringExtra(EXTRA_BLOCK_CAUSE), paused, budgetSeconds)
+        val carried = intent.getLongExtra(EXTRA_WINDOW_END_MILLIS, 0L)
+        val legacyPauseEnd = if (paused) intent.getLongExtra(EXTRA_PAUSED_UNTIL, 0L) else 0L
+        val windowEnd =
+            when {
+                carried > 0L -> carried
+                legacyPauseEnd > 0L -> legacyPauseEnd
+                cause == BlockCause.PARENT_PAUSE -> PauseStore(applicationContext).activeDeadline()?.untilWall ?: 0L
+                else -> 0L
+            }
+        return BlockRequest(
             packageName = intent.getStringExtra(EXTRA_PACKAGE).orEmpty(),
-            budgetSeconds = intent.getIntExtra(EXTRA_BUDGET_SECONDS, 0),
+            budgetSeconds = budgetSeconds,
             usedSeconds = intent.getIntExtra(EXTRA_USED_SECONDS, 0),
-            paused = intent.getBooleanExtra(EXTRA_PAUSED, false),
             grantedSeconds = intent.getIntExtra(EXTRA_GRANTED_SECONDS, 0),
-            pausedUntilMillis = intent.getLongExtra(EXTRA_PAUSED_UNTIL, 0L),
+            cause = cause,
+            windowEndMillis = windowEnd,
         )
+    }
+
+    /** Draw one block, replacing every part of the last one in a single assignment. */
+    private fun showBlock(request: BlockRequest) {
+        state = state.forBlock(request, appLabelFor(packageManager, request.packageName), enrolled)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        session = session.nextBlock(readBlock(intent))
+        enrolled = DeviceStore(this).load() != null
+        showBlock(readBlock(intent))
 
         // Re-check while she waits, not only when she comes back to the screen.
         lifecycleScope.launch {
@@ -112,68 +121,56 @@ class BlockActivity : ComponentActivity() {
                 }
             }
         }
-        val enrolled = DeviceStore(this).load() != null
 
-        // The child's side of the bargain: the screen says to ask a parent, so it
-        // has to offer a way to ask. Deliberately not a free-time button — the
-        // request is a question, and a person answers it.
+        // The child's side of the bargain: the screen says to ask a parent, so it has to
+        // offer a way to ask. Deliberately not a free-time button — the request is a
+        // question, and a person answers it.
         fun askForMore() {
-            // Read at the tap, not at onCreate: this activity is reused for a second
-            // block, and the request has to name the app on screen now — not the one
-            // that happened to open the screen first.
-            val askedFor = session.request.packageName
-            if (askedFor.isBlank()) return
-            // The chip the child tapped is the note the parent reads. Resolved at the tap
-            // so the words are the ones on screen, in the phone's own language.
-            val note = session.reason?.let { BlockRequestReasons.noteFor(getString(it)) }
-            session = session.asking(getString(R.string.block_ask_asking))
-            lifecycleScope.launch {
-                val result =
-                    withContext(Dispatchers.IO) {
-                        runCatching {
-                            val store = DeviceStore(applicationContext)
-                            val enrollment = store.load() ?: error("not paired")
-                            val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
-                            api.restoreSession(enrollment.toSession())
-                            api.requestTime(askedFor, REQUEST_MINUTES, note)
+            // Read at the tap, not at onCreate: this activity is reused for a second block,
+            // and the request has to name the app on screen now — not the one that happened
+            // to open the screen first.
+            val askedFor = state.packageName
+            if (!state.request.canSubmit || askedFor.isBlank()) return
+            // The chip the child tapped is the note the parent reads. Resolved at the tap so
+            // the words are the ones on screen, in the phone's own language.
+            val note = state.request.selectedReason?.let { BlockRequestReasons.noteFor(getString(it)) }
+            val generation = ++requestGeneration
+            state = state.withStatus(AskStatus.Sending())
+            askJob?.cancel()
+            askJob =
+                lifecycleScope.launch {
+                    val result =
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                val store = DeviceStore(applicationContext)
+                                val enrollment = store.load() ?: error("not paired")
+                                val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                                api.restoreSession(enrollment.toSession())
+                                api.requestTime(askedFor, BLOCK_REQUEST_MINUTES, note)
+                            }
                         }
-                    }
-                // A second block may have arrived while this one was in flight. Its screen
-                // owns the answer; the block the child has left must not write on it.
-                if (session.request.packageName != askedFor) return@launch
-                session =
-                    result.fold(
-                        onSuccess = { session.asked(getString(R.string.block_ask_sent)) },
-                        onFailure = { error -> session.failed(error) },
-                    )
-            }
-        }
-
-        fun onScreenEvent(event: BlockUiEvent) {
-            when (event) {
-                is BlockUiEvent.ChooseReason -> session = session.withReason(event.reason)
-                // The status decides, not the tap: while a request is in flight or waiting
-                // the family would refuse a second one, and the button is drawn disabled.
-                BlockUiEvent.Ask -> if (session.status.canAsk) askForMore()
-                BlockUiEvent.Close -> goHome()
-            }
+                    // A second block may have arrived while this one was in flight, and the
+                    // same app may have been asked again after a failure. Only the ask that
+                    // is still on screen may write its answer there.
+                    if (requestGeneration != generation || state.packageName != askedFor) return@launch
+                    state = state.withStatus(AskStatus.fromResult(result))
+                }
         }
 
         setContent {
             PhoneDiaryTheme {
-                // The same window as the app's own screen: edge to edge, clear of the
-                // status bar and the gesture area, and a 600dp column in the middle of a
-                // tablet rather than one sentence stretched across it. Blocking is still
-                // the whole screen — the paper fills the window, only the words are capped.
+                // The same window as the app's own screen: edge to edge, clear of the status
+                // bar and the gesture area, and a 600dp column in the middle of a tablet
+                // rather than one sentence stretched across it. Blocking is still the whole
+                // screen — the paper fills the window, only the words are capped.
                 AppSurface {
                     BlockScreen(
-                        state =
-                            blockUiState(
-                                session = session,
-                                appLabel = labelFor(packageManager, session.request.packageName),
-                                enrolled = enrolled,
-                            ),
-                        onEvent = ::onScreenEvent,
+                        state = state,
+                        onSelectReason = { reason ->
+                            if (state.request.canSubmit) state = state.withReason(reason)
+                        },
+                        onAsk = { askForMore() },
+                        onClose = { goHome() },
                     )
                 }
             }
@@ -181,17 +178,19 @@ class BlockActivity : ComponentActivity() {
     }
 
     /**
-     * The activity is singleInstance with CLEAR_TOP, so a second block reuses
-     * this instance instead of creating one. Without resetting, the chip and the
-     * sentence under the button would follow the child to the next app, and the
-     * ask button would stay disabled after a first ask.
+     * The activity is singleInstance with CLEAR_TOP, so a second block reuses this instance
+     * instead of creating one. Without resetting, the chip and the sentence under the button
+     * would follow the child to the next app, and the ask button would stay disabled after a
+     * first ask; without cancelling the job, the first app's answer could land on the second
+     * app's screen.
      */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        // One assignment, so no part of the previous block can survive the reset: the
-        // counters, the chip and the answer all belong to the block that is gone.
-        session = session.nextBlock(readBlock(intent))
+        askJob?.cancel()
+        askJob = null
+        requestGeneration++
+        showBlock(readBlock(intent))
     }
 
     override fun onResume() {
@@ -203,20 +202,46 @@ class BlockActivity : ComponentActivity() {
         lifecycleScope.launch { checkAndMaybeFinish() }
     }
 
-    /** False once the granted time has caught up with the usage the guard counted. */
-    private fun stillBlocked(pkg: String): Boolean =
+    /**
+     * Whether the cause that opened this screen is still in force.
+     *
+     * The question is cause-shaped, not limit-shaped: a pause ends, a bedtime window
+     * closes, a rule can be lifted, and an always-blocked app never stops being blocked.
+     * Reading it through the budget alone left a paused phone sitting on this screen after
+     * a parent had resumed it, and released an app whose rule was set to zero seconds.
+     */
+    private fun stillBlocked(
+        pkg: String,
+        cause: BlockCause,
+    ): Boolean =
         runCatching {
-            // `rules()` is already seconds: PolicyApplier reads `daily_budget_seconds`.
-            // Multiplying by sixty here made a one-minute limit an hour.
-            val limitSeconds = PolicyStore(applicationContext).rules()[pkg] ?: return@runCatching true
-            val bonuses = BonusStore(applicationContext)
-            BlockReleasePolicy.shouldRemainBlockedForLimit(
-                paused = PauseStore(applicationContext).isPaused(),
-                usedSeconds = UsageLedger(applicationContext).secondsToday(pkg),
-                limitSeconds = limitSeconds,
-                bonusMinutes = bonuses.bonusToday(pkg),
-                floorSeconds = bonuses.floorToday(pkg),
-            )
+            val store = PolicyStore(applicationContext)
+            val rules = store.rules()
+            when (cause) {
+                BlockCause.PARENT_PAUSE ->
+                    PauseStore(applicationContext).activeDeadline() != null &&
+                        PauseScope.shouldBlock(pkg, store.pauseScope(), rules.keys, emptySet(), emptySet())
+                BlockCause.BEDTIME_DOWNTIME ->
+                    BlockCause.bedtimeEndMillis(ZonedDateTime.now(), store.bedtimeWindow()) != null
+                BlockCause.ALWAYS_BLOCKED -> true
+                BlockCause.DAILY_LIMIT -> {
+                    // A policy that cannot be read is not a policy that lifted the limit:
+                    // staying blocked is the answer that cannot be wrong about the child's
+                    // safety, and the screen still offers a parent and Close.
+                    if (store.load() == null) return@runCatching true
+                    // A removed rule is a lifted limit — the parent took the app off the
+                    // list, and leaving the screen up would be the limit outliving its rule.
+                    val limitSeconds = rules[pkg] ?: return@runCatching false
+                    val bonuses = BonusStore(applicationContext)
+                    BlockReleasePolicy.shouldRemainBlockedForLimit(
+                        paused = false,
+                        usedSeconds = UsageLedger(applicationContext).secondsToday(pkg),
+                        limitSeconds = limitSeconds,
+                        bonusMinutes = bonuses.bonusToday(pkg),
+                        floorSeconds = bonuses.floorToday(pkg),
+                    )
+                }
+            }
         }.getOrDefault(true)
 
     /**
@@ -226,25 +251,52 @@ class BlockActivity : ComponentActivity() {
      * while it was up: the grant sat queued and the child was told to ask for help that
      * could not arrive until she happened to reopen the app. The sync is throttled; the
      * local check is free, so the screen can look as often as it likes.
+     *
+     * The same beat carries the ask's answer. A denial produces no command at all, so the
+     * only way a child learns that a parent said no — instead of watching "Sent" forever —
+     * is to read the request row the device is allowed to see.
      */
     private suspend fun checkAndMaybeFinish() {
-        val pkg = session.request.packageName
+        val pkg = state.packageName
         if (pkg.isBlank()) return
         val now = System.currentTimeMillis()
         if (now - lastCheckAt >= CHECK_INTERVAL_MS) {
             lastCheckAt = now
             withContext(Dispatchers.IO) { runCatching { SyncWorker.runNow(applicationContext) } }
+            if (state.request.status is AskStatus.Sent) {
+                val verdict =
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            val enrollment = DeviceStore(applicationContext).load() ?: error("not paired")
+                            val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                            api.restoreSession(enrollment.toSession())
+                            api.latestTimeRequestState(pkg)
+                        }.getOrNull()
+                    }
+                // "expired" is the same news as "denied" from the child's side: nobody
+                // added time. Approval needs no branch here — the grant itself is what
+                // releases the app, and the release path below says so.
+                if (state.packageName == pkg && (verdict == "denied" || verdict == "expired")) {
+                    state = state.withStatus(AskStatus.Denied())
+                }
+            }
         }
         // Deciding reads the policy file and the usage ledger, and releasing the app is a
         // binder call into the platform. All of it is I/O: none of it may hold the frame a
         // child is staring at, which is what happened when the unsuspend ran on Main.
+        val cause = state.cause
         val released =
             withContext(Dispatchers.IO) {
-                val blocked = stillBlocked(pkg)
+                val blocked = stillBlocked(pkg, cause)
                 if (!blocked) DeviceOwnerPackageController.unsuspend(applicationContext, setOf(pkg))
                 !blocked
             }
-        if (released) finish()
+        if (state.packageName != pkg || !released) return
+        if (state.request.status is AskStatus.Sent) {
+            state = state.withStatus(AskStatus.Approved("A parent added more time. Returning to ${state.appLabel}…"))
+            delay(APPROVED_DISMISS_DELAY_MS)
+        }
+        if (state.packageName == pkg) finish()
     }
 
     override fun onPause() {
@@ -253,6 +305,7 @@ class BlockActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        askJob?.cancel()
         super.onDestroy()
         BlockState.showing = false
     }
@@ -273,133 +326,13 @@ class BlockActivity : ComponentActivity() {
         const val EXTRA_GRANTED_SECONDS = "granted_seconds"
         const val EXTRA_PAUSED = "paused"
 
-        /** The parent's pause deadline, so the screen can name the hour it ends. */
+        /** The guard's own classification: `daily_limit`, `bedtime_downtime`, … */
+        const val EXTRA_BLOCK_CAUSE = "block_cause"
+
+        /** When the pause or the bedtime window ends, so the screen can name the hour. */
+        const val EXTRA_WINDOW_END_MILLIS = "window_end_millis"
+
+        /** The pause's own deadline, kept for callers written before [EXTRA_WINDOW_END_MILLIS]. */
         const val EXTRA_PAUSED_UNTIL = "paused_until"
     }
 }
-
-/**
- * The screen itself: one value in, one event out.
- *
- * Two parameters, because everything it draws was already decided by [BlockUiState] — the
- * v7 plan's ceiling is four, and a screen that takes nine arguments is a screen whose call
- * site can silently pass the wrong one.
- *
- * The column scrolls. Five chips wrap to three rows at 200% font scale, and a Close button
- * pushed off the bottom of a blocking screen is a child trapped in an app that will not
- * close.
- */
-@Composable
-private fun BlockScreen(
-    state: BlockUiState,
-    onEvent: (BlockUiEvent) -> Unit,
-) {
-    Column(
-        modifier =
-            Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 32.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = state.title,
-            style = MaterialTheme.typography.headlineSmall,
-            textAlign = TextAlign.Center,
-        )
-
-        Text(
-            text = state.summary,
-            style = MaterialTheme.typography.bodyMedium,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 16.dp),
-        )
-
-        Text(
-            text = state.footnote,
-            style = MaterialTheme.typography.bodySmall,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 24.dp),
-        )
-
-        if (state.canAsk) {
-            Text(
-                text = stringResource(R.string.block_reason_label),
-                style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 24.dp),
-            )
-
-            // The chips wrap and carry the floor in the component kit, so this screen cannot
-            // get either wrong: at 200% font scale the five labels cannot share one line on
-            // any phone, and a clipped chip is a reason the child cannot give. Once the
-            // request is in flight or already waiting, the reason is in the family's hands;
-            // letting a chip move would promise a change nothing will deliver.
-            PdReasonChipGroup(
-                reasons = state.reasons,
-                selected = state.selectedReason,
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = PhoneDiarySpacing.Sm),
-                enabled = state.askEnabled,
-                onSelect = { reason -> onEvent(BlockUiEvent.ChooseReason(reason)) },
-            )
-
-            PdPrimaryButton(
-                label = stringResource(R.string.block_ask_button, REQUEST_MINUTES),
-                modifier = Modifier.padding(top = PhoneDiarySpacing.Lg),
-                enabled = state.askEnabled,
-                onClick = { onEvent(BlockUiEvent.Ask) },
-            )
-
-            // The status's own sentence: "Asking…", "Asked…", or the classified failure
-            // that says the limit still applies and names the one action that helps. It is
-            // a polite live region because the child pressed a button and is waiting for an
-            // answer: a sentence that appears silently might as well not appear.
-            state.askSentence?.let { sentence ->
-                Text(
-                    text = sentence,
-                    style = MaterialTheme.typography.bodySmall,
-                    textAlign = TextAlign.Center,
-                    modifier =
-                        Modifier
-                            .padding(top = 12.dp)
-                            .semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
-        }
-
-        PdSecondaryButton(
-            label = "Close",
-            modifier = Modifier.padding(top = if (state.canAsk) PhoneDiarySpacing.Lg else PhoneDiarySpacing.Xxl),
-            onClick = { onEvent(BlockUiEvent.Close) },
-        )
-    }
-}
-
-/**
- * The app's own name, as the launcher shows it. A package id is not a word a child uses.
- *
- * File-level rather than a method because the activity sits at its detekt function ceiling,
- * and this needs nothing from it beyond the package manager it is handed.
- */
-private fun labelFor(
-    packageManager: PackageManager,
-    packageName: String,
-): String =
-    runCatching {
-        // ApplicationInfoFlags is API 33 and this app ships to 31: the old int-based
-        // call is deprecated but is the only one an Android 12 device understands.
-        val info =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                packageManager.getApplicationInfo(
-                    packageName,
-                    PackageManager.ApplicationInfoFlags.of(0),
-                )
-            } else {
-                @Suppress("DEPRECATION")
-                packageManager.getApplicationInfo(packageName, 0)
-            }
-        packageManager.getApplicationLabel(info).toString()
-    }.getOrDefault(packageName)

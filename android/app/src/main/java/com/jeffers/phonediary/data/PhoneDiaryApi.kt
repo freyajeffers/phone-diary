@@ -443,7 +443,7 @@ class PhoneDiaryApi(
         if (shouldNotify) onSessionChanged?.invoke(renewed)
     }
 
-    private fun requireSessionToken(): String =
+    internal fun requireSessionToken(): String =
         session?.accessToken ?: throw ApiException(ApiError.UNAUTHENTICATED, "no session: sign in first")
 
     /**
@@ -461,7 +461,7 @@ class PhoneDiaryApi(
     // Transport
     // -----------------------------------------------------------------------
 
-    private fun request(
+    internal fun request(
         method: String,
         path: String,
         body: String?,

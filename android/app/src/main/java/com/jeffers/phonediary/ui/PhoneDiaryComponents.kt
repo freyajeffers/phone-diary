@@ -47,8 +47,10 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.R
 
 // The v7 component kit: the shapes a phone screen is assembled from.
 //
@@ -448,6 +450,11 @@ fun PdLimitProgressRow(
  * a child who picked "Homework" by mistake must be able to say nothing rather than being
  * stuck with the first answer they touched. [reasons] are string resources, so the words
  * live in `strings.xml` and this file never spells a reason.
+ *
+ * Selection is said twice, because a fill alone is not a state a colour-blind reader can
+ * see: the chosen chip grows a check mark, and every chip carries a `stateDescription` so
+ * TalkBack says "Selected" or "Not selected" rather than leaving the reader to guess from
+ * the tint.
  */
 @Composable
 fun PdReasonChipGroup(
@@ -468,8 +475,25 @@ fun PdReasonChipGroup(
                 selected = isSelected,
                 onClick = { onSelect(if (isSelected) null else reason) },
                 label = { Text(stringResource(reason)) },
+                leadingIcon =
+                    if (isSelected) {
+                        {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_pd_check),
+                                contentDescription = null,
+                                modifier = Modifier.size(PdComponentMetrics.GlyphSize),
+                            )
+                        }
+                    } else {
+                        null
+                    },
                 enabled = enabled,
-                modifier = Modifier.minimumTouchTarget(),
+                modifier =
+                    Modifier
+                        .minimumTouchTarget()
+                        .semantics {
+                            stateDescription = if (isSelected) "Selected" else "Not selected"
+                        },
             )
         }
     }
