@@ -158,6 +158,12 @@ class PhoneDiaryThemeTest {
             Triple("onErrorContainer on errorContainer", scheme.onErrorContainer, scheme.errorContainer),
             Triple("primary as text on background", scheme.primary, scheme.background),
             Triple("primary as text on surface", scheme.primary, scheme.surface),
+            // The warm-paper card (ui/OnboardingAccessibility.kt) draws on surfaceBright, so
+            // every colour a card can put on it is measured here rather than assumed.
+            Triple("onSurface on surfaceBright", scheme.onSurface, scheme.surfaceBright),
+            Triple("onSurfaceVariant on surfaceBright", scheme.onSurfaceVariant, scheme.surfaceBright),
+            Triple("primary as text on surfaceBright", scheme.primary, scheme.surfaceBright),
+            Triple("error as text on surfaceBright", scheme.error, scheme.surfaceBright),
             Triple("inverseOnSurface on inverseSurface", scheme.inverseOnSurface, scheme.inverseSurface),
         )
 

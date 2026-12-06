@@ -83,9 +83,13 @@ class OnboardingRendersTest {
             // The consent box and the code field each drew their label as a separate
             // Text, so both announced nothing: an unnamed "unchecked" box and an
             // unnamed edit field. These two assertions are what stop that returning.
+            // The box's name is the sentence beside it, so the wording has to follow
+            // the copy: this looked for the old "I understand what this phone shares"
+            // long after the label had become an agreement rather than a comprehension
+            // test, and would have failed a screen that was announcing the right thing.
             assertTrue(
                 "The consent box has no accessible name.",
-                device.hasObject(By.descContains("I understand what this phone shares")),
+                device.hasObject(By.descContains("I agree that this phone records")),
             )
             assertTrue(
                 "The pairing field has no accessible name.",

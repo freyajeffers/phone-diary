@@ -68,11 +68,17 @@ import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.ui.AppSurface
+import com.jeffers.phonediary.ui.BulletLine
 import com.jeffers.phonediary.ui.DeviceOwnerStatusScreen
 import com.jeffers.phonediary.ui.LimitsSection
 import com.jeffers.phonediary.ui.PairedNoticeCards
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
+import com.jeffers.phonediary.ui.PrimaryAction
+import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.SyncNowSection
+import com.jeffers.phonediary.ui.TextAction
+import com.jeffers.phonediary.ui.WarmPaperCard
+import com.jeffers.phonediary.ui.minimumTouchTarget
 import com.jeffers.phonediary.update.SelfUpdatePrompt
 import com.jeffers.phonediary.update.SelfUpdateScheduler
 import kotlinx.coroutines.Dispatchers
@@ -337,6 +343,23 @@ fun OnboardingScreen(
     val sendable = diagnosis.code
     val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
+    // The block list is shown here because it is a rule about this phone's
+    // owner, not a secret held over them.
+    // Read through CapturePolicy, which tolerates retention being stored as either
+    // an Int (what the sync worker writes) or a String. Calling getString directly
+    // crashed the app on launch with a ClassCastException on any phone that had
+    // already synced a policy — the worst possible place for it, since this is the
+    // screen a parent sees while setting the phone up.
+    val capture =
+        com.jeffers.phonediary.apps
+            .CapturePolicy(context)
+    val blocked = capture.blocked().joinToString(", ")
+    val retention = capture.retentionDays()
+
+    // One card per question, in the order a parent asks it: what is recorded, what is
+    // kept, what they are agreeing to, and the one action that starts it. The cards are
+    // not decoration — each title is a heading a screen reader can jump between, so the
+    // screen stops being one long run of sentences read from the top.
     Column(
         modifier =
             Modifier
@@ -345,158 +368,164 @@ fun OnboardingScreen(
                 .padding(24.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        Text("Phone Diary", style = MaterialTheme.typography.headlineSmall)
+        SectionHeading(
+            "Phone Diary",
+            style = MaterialTheme.typography.headlineSmall,
+        )
         Text(
             "This phone keeps a diary of what happens on it, and shares it with a parent.",
             style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        Text("What is recorded", style = MaterialTheme.typography.titleMedium)
-        DISCLOSURE.forEach { line ->
-            Row(verticalAlignment = Alignment.Top) {
-                Text("•  ", style = MaterialTheme.typography.bodyMedium)
-                Text(line, style = MaterialTheme.typography.bodyMedium)
+        WarmPaperCard(title = "What is recorded") {
+            DISCLOSURE.forEach { line -> BulletLine(line) }
+            Text(
+                "You can see everything that is recorded. The app cannot record audio or " +
+                    "video, cannot read passwords, and cannot take screenshots.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        WarmPaperCard(title = "What is kept") {
+            Text(
+                "The diary keeps $retention days of activity.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                if (blocked.isBlank()) {
+                    "No apps are blocked from recording."
+                } else {
+                    "Not recorded, at your family's request: " + blocked.split(',').joinToString(", ")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        WarmPaperCard(title = "Your agreement") {
+            // The label is a sibling Text, so an unmerged row is announced as an unnamed
+            // "unchecked" box: the one control that must be understood before anything is
+            // recorded is the one a screen reader could not describe. Toggling the whole row
+            // also makes the sentence itself tappable, which is the larger target.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .minimumTouchTarget()
+                        .toggleable(
+                            value = consented,
+                            role = Role.Checkbox,
+                            onValueChange = { consented = it },
+                        ).semantics(mergeDescendants = true) {
+                            // The field's own text semantics win over a modifier, so the name has
+                            // to sit on a merged node.
+                            contentDescription = CONSENT_LABEL
+                        },
+            ) {
+                Checkbox(checked = consented, onCheckedChange = null)
+                Text(CONSENT_LABEL, style = MaterialTheme.typography.bodyMedium)
+            }
+
+            // A disabled button with no explanation is a dead end: the parent taps, nothing
+            // happens, and nothing says why. The consent tick is the usual reason, so the
+            // sentence sits under the tick rather than under the button it disables.
+            if (!consented) {
+                Text(
+                    "Tick the box above first. Pairing starts the diary, and nothing is " +
+                        "recorded until you agree to what it records.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        WarmPaperCard(title = "Pair this phone") {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "Pairing code from the parent"
+                        },
+            ) {
+                OutlinedTextField(
+                    value = code,
+                    // Room for a whole invite link: truncating one to twelve characters would
+                    // turn "you pasted the link" into a code that is silently wrong.
+                    onValueChange = { code = it.take(MAX_TYPED_CHARS) },
+                    label = { Text("Pairing code from the parent") },
+                    singleLine = true,
+                    isError = diagnosis.isProblem,
+                    supportingText = {
+                        // The field says which character to look at, so the sentence under it is
+                        // the thing to read — one line, always about this input.
+                        if (diagnosis.sentence.isNotEmpty()) Text(diagnosis.sentence)
+                    },
+                    keyboardOptions =
+                        KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Done,
+                        ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PrimaryAction(
+                    label = "Pair this phone",
+                    enabled = consented && sendable != null && state !is PairState.Working && configured,
+                    onClick = {
+                        val toSend = sendable ?: return@PrimaryAction
+                        state = PairState.Working
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { pairDevice(context, toSend, consented) }
+                            state = result
+                            // Switch screens immediately; waiting for the next launch is what
+                            // made a successful pairing look like a failure.
+                            (result as? PairState.Done)?.let { onPaired(it.enrollment) }
+                        }
+                    },
+                )
+
+                if (state is PairState.Working) CircularProgressIndicator()
+            }
+
+            when (val current = state) {
+                is PairState.Done ->
+                    Text(
+                        "Paired. This phone is part of the family now, and the parent can see what it records. " +
+                            "Recording starts on the next sync.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                is PairState.Failed ->
+                    Text(
+                        current.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                else -> Unit
+            }
+
+            if (!configured) {
+                Text(
+                    "This build has no backend configured, so pairing is disabled.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
         Text(
-            "You can see everything that is recorded. The app cannot record audio or " +
-                "video, cannot read passwords, and cannot take screenshots.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-
-        // The block list is shown here because it is a rule about this phone's
-        // owner, not a secret held over them.
-        // Read through CapturePolicy, which tolerates retention being stored as either
-        // an Int (what the sync worker writes) or a String. Calling getString directly
-        // crashed the app on launch with a ClassCastException on any phone that had
-        // already synced a policy — the worst possible place for it, since this is the
-        // screen a parent sees while setting the phone up.
-        val capture =
-            com.jeffers.phonediary.apps
-                .CapturePolicy(context)
-        val blocked = capture.blocked().joinToString(", ")
-        val retention = capture.retentionDays()
-        Text("What is kept", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "The diary keeps $retention days of activity.",
-            style = MaterialTheme.typography.bodySmall,
-        )
-        Text(
-            if (blocked.isBlank()) {
-                "No apps are blocked from recording."
-            } else {
-                "Not recorded, at your family's request: " + blocked.split(',').joinToString(", ")
-            },
-            style = MaterialTheme.typography.bodySmall,
-        )
-
-        // The label is a sibling Text, so an unmerged row is announced as an unnamed
-        // "unchecked" box: the one control that must be understood before anything is
-        // recorded is the one a screen reader could not describe. Toggling the whole row
-        // also makes the sentence itself tappable, which is the larger target.
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier =
-                Modifier
-                    .toggleable(
-                        value = consented,
-                        role = Role.Checkbox,
-                        onValueChange = { consented = it },
-                    ).semantics(mergeDescendants = true) {
-                        // The field's own text semantics win over a modifier, so the name has
-                        // to sit on a merged node.
-                        contentDescription = CONSENT_LABEL
-                    },
-        ) {
-            Checkbox(checked = consented, onCheckedChange = null)
-            Text(CONSENT_LABEL, style = MaterialTheme.typography.bodyMedium)
-        }
-
-        Box(
-            modifier =
-                Modifier
-                    .fillMaxWidth()
-                    .semantics(mergeDescendants = true) {
-                        contentDescription = "Pairing code from the parent"
-                    },
-        ) {
-            OutlinedTextField(
-                value = code,
-                // Room for a whole invite link: truncating one to twelve characters would
-                // turn "you pasted the link" into a code that is silently wrong.
-                onValueChange = { code = it.take(MAX_TYPED_CHARS) },
-                label = { Text("Pairing code from the parent") },
-                singleLine = true,
-                isError = diagnosis.isProblem,
-                supportingText = {
-                    // The field says which character to look at, so the sentence under it is
-                    // the thing to read — one line, always about this input.
-                    if (diagnosis.sentence.isNotEmpty()) Text(diagnosis.sentence)
-                },
-                keyboardOptions =
-                    KeyboardOptions(
-                        capitalization = KeyboardCapitalization.Characters,
-                        imeAction = ImeAction.Done,
-                    ),
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Button(
-                onClick = {
-                    val toSend = sendable ?: return@Button
-                    state = PairState.Working
-                    scope.launch {
-                        val result = withContext(Dispatchers.IO) { pairDevice(context, toSend, consented) }
-                        state = result
-                        // Switch screens immediately; waiting for the next launch is what
-                        // made a successful pairing look like a failure.
-                        (result as? PairState.Done)?.let { onPaired(it.enrollment) }
-                    }
-                },
-                enabled = consented && sendable != null && state !is PairState.Working && configured,
-            ) { Text("Pair this phone") }
-
-            if (state is PairState.Working) CircularProgressIndicator()
-        }
-
-        // A disabled button with no explanation is a dead end: the parent taps, nothing
-        // happens, and nothing says why. The consent tick is the usual reason.
-        if (!consented) {
-            Text(
-                "Tick the box above first. Pairing starts the diary, and nothing is " +
-                    "recorded until you agree to what it records.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-
-        when (val current = state) {
-            is PairState.Done ->
-                Text(
-                    "Paired. This phone is part of the family now, and the parent can see what it records. " +
-                        "Recording starts on the next sync.",
-                    style = MaterialTheme.typography.bodyMedium,
-                )
-            is PairState.Failed -> Text(current.message, style = MaterialTheme.typography.bodySmall)
-            else -> Unit
-        }
-
-        if (!configured) {
-            Text(
-                "This build has no backend configured, so pairing is disabled.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-
-        Spacer(Modifier.height(4.dp))
-        Text(
             "Nothing is uploaded until you pair, and nothing is recorded before you agree.",
             style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
         // Restore, export and the debug/release note used to sit here, in the middle of
@@ -506,8 +535,8 @@ fun OnboardingScreen(
         if (showTransfer) {
             TransferScreen(onBack = { showTransfer = false })
         } else {
-            TextButton(onClick = { showTransfer = true }) {
-                Text("Moving to a new phone? Restore or export a diary")
+            TextAction(label = "Moving to a new phone? Restore or export a diary") {
+                showTransfer = true
             }
         }
     }
