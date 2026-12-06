@@ -774,6 +774,16 @@ export const CSS = `
   }
   .button { display: inline-block; padding: .6rem .9rem; border-radius: var(--radius-sm);
             background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; }
+  /* A download is an action, not a decoration: the export buttons keep the 44px floor
+     every other control on the page holds itself to, and sit beside each other until the
+     column is too narrow, at which point they stack rather than shrink. */
+  .export-actions .button { display: inline-flex; align-items: center; min-height: 44px; }
+  /* What the file leaves out, said before it is downloaded rather than discovered as a
+     blank cell: a short list, because three sentences beside two buttons is read and a
+     paragraph is skipped. */
+  .export-notes { display: grid; gap: .4rem; margin: 0 0 1rem; padding-left: 1.1rem;
+    font-size: var(--text-xs); color: var(--muted); }
+  .export-notes strong { color: var(--fg); }
   /* The sign-out control is a form, not a link: a GET can be fired by a prefetcher, by a
      link scanner, or by any page that can include an <img src>. It stays the size of the
      theme links beside it rather than a 44px button, because the header is a toolbar. */
@@ -4922,10 +4932,17 @@ ${demo
       // A download of invented data would be a file a parent could mistake for a record of
       // a real child, and both links were a redirect to sign-in anyway.
       ? `<p class="meta">In a real family this is where you would download that copy as JSON or CSV.</p>`
-      : `<p class="row">
-  <a href="/f/${family.id}/devices/${device.id}/export?format=json">Export JSON</a>
-  <a href="/f/${family.id}/devices/${device.id}/export?format=csv">Export CSV</a>
-</p>`}`;
+      : `<div class="take-copy">
+  <ul class="export-notes">
+    <li><strong>No passwords, ever.</strong> The phone skips a password field before it reads a character, so no password can appear in this file.</li>
+    <li><strong>A blocked app is missing, not blank.</strong> Events from an app on your block list are never recorded, so they are absent from the file rather than empty rows.</li>
+    <li><strong>Text is stored only with consent.</strong> Notification and screen text appear only with your child's consent; where the text is absent it was withheld, and the manifest reports how many screen captures that affected.</li>
+  </ul>
+  <p class="row export-actions">
+    <a class="button secondary" href="/f/${family.id}/devices/${device.id}/export?format=json" download>Export JSON</a>
+    <a class="button secondary" href="/f/${family.id}/devices/${device.id}/export?format=csv" download>Export CSV</a>
+  </p>
+</div>`}`;
 }
 
 const activityLabels = {
