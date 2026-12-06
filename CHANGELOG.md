@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.5] — 2026-12-06
+
 ### Fixed
 
 - **The sign-in page can only say what the portal wrote.** The page reflected `?notice=` and `?error=` straight back at whoever opened it, so a link someone else wrote could put a sentence of their choosing on the real domain — a convincing *"your session ended, sign in again here"* is a phishing page that is genuinely on the portal. Both keys now resolve through static allowlists (`portal/src/lib/sign-in-flash.js`) and an unknown one renders nothing at all. The provider's own error text no longer reaches the page either: the callback maps GoTrue's `error_description` onto one of those keys and logs the original, so a parent reads *"That sign-in link has expired. Links work once and only for a short time"* instead of *"Email link is invalid or has expired"*, and an unclassifiable mailer failure says *"Could not send the link"* with the route that still works instead of appending whatever the provider said. The refusal is also announced to a screen reader now (`role="alert"`), and a notice is a status rather than an alert.
