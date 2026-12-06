@@ -94,30 +94,36 @@ export async function deliverWake({
   fetchImpl = fetch,
   timeoutMs = 8000,
 }) {
-  /** @type {Record<string,string>} */
-  const headers = {
-    TTL: "900",
-    Urgency: "high",
-    "Content-Type": "application/json",
-  };
-
-  let body = payload;
-
-  // RFC 8291 when the distributor issued WebPush keys; plain body otherwise
-  // (ntfy-style distributors accept an unencrypted POST).
-  if (p256dh && auth) {
-    const encrypted = await encryptWebPush({ plaintext: payload, p256dh, auth });
-    body = encrypted.body;
-    headers["Content-Type"] = "application/octet-stream";
-    headers["Content-Encoding"] = "aes128gcm";
-  }
-
-  if (authSecret) headers["Authorization"] = `Bearer ${authSecret}`;
-
   try {
-    // Validate before encryption or any network call: a bad endpoint must not
-    // spend CPU on WebPush or reach inside the network.
+    // Validate before encryption or any network call. The endpoint is a
+    // device-owned string, and a blocked one must cost nothing: the RFC 8291
+    // path generates an ECDH key pair and imports the user agent's key, which
+    // is wasted work on a URL that will never be contacted (T23). This runs
+    // before the first byte of payload is touched, so the ordering is visible
+    // from outside as well — an invalid key pair plus a private endpoint
+    // reports the endpoint, not the key.
     const target = validateEndpoint(endpoint);
+
+    /** @type {Record<string,string>} */
+    const headers = {
+      TTL: "900",
+      Urgency: "high",
+      "Content-Type": "application/json",
+    };
+
+    let body = payload;
+
+    // RFC 8291 when the distributor issued WebPush keys; plain body otherwise
+    // (ntfy-style distributors accept an unencrypted POST).
+    if (p256dh && auth) {
+      const encrypted = await encryptWebPush({ plaintext: payload, p256dh, auth });
+      body = encrypted.body;
+      headers["Content-Type"] = "application/octet-stream";
+      headers["Content-Encoding"] = "aes128gcm";
+    }
+
+    if (authSecret) headers["Authorization"] = `Bearer ${authSecret}`;
+
     const res = await fetchImpl(target.href, {
       method: "POST",
       headers,
