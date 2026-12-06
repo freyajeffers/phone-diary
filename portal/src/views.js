@@ -266,368 +266,440 @@ const SCALE_TOKENS = `
   --radius-pill: 999px;
 `;
 
+/**
+ * The portal's only stylesheet, in eight cascade layers.
+ *
+ * The order is declared once, at the top, and is the whole point of the file: `reset`
+ * normalises the browser, `tokens` and `themes` paint, `base` styles elements, `layout`
+ * places the page's blocks, `components` styles the named pieces, `utilities` carries the
+ * one-off classes, and `overrides` holds the queries that must win — the narrow-screen
+ * drawer, high contrast, reduced motion and print. A rule moved between layers changes
+ * what beats what without changing its specificity, so the layer a rule belongs to is the
+ * decision, not an accident of where it was typed.
+ *
+ * Two rules of the house: no inline style attributes and no remote or `data:` asset, so
+ * the CSP can stay `default-src 'self'`; and every rule the tests pin by name — the
+ * 40rem block, the forced-colours block, the theme blocks — stays recognisable in the
+ * text, because a stylesheet this size is only testable while it is legible.
+ */
 export const CSS = `
-:root {
-  color-scheme: light dark;
-  ${SCALE_TOKENS}
-  ${themeDeclarations("light")}
-}
-@media (prefers-color-scheme: dark) {
-  :root { color-scheme: dark; ${themeDeclarations("dark")} }
-}
-/* An explicit choice wins over the system, in both directions — including the two
-   high-contrast themes, which are a parent's answer to "I cannot read this" and must
-   not be overridden by a phone set to dark at night. */
-html.theme-light { color-scheme: light; ${themeDeclarations("light")} }
-html.theme-dark { color-scheme: dark; ${themeDeclarations("dark")} }
-/* OLED: true black, for screens that are the only light in the room. */
-html.theme-oled { color-scheme: dark; ${themeDeclarations("oled")} }
-/* High contrast light: black on white, with the action colours pushed to their deep ends. */
-html.theme-hc-light { color-scheme: light; ${themeDeclarations("hc-light")} }
-/* High contrast dark: white on black, with the action colours lifted to pastels. */
-html.theme-hc-dark { color-scheme: dark; ${themeDeclarations("hc-dark")} }
-* { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--fg);
-  font: var(--text-base)/1.55 var(--font-sans); font-variant-numeric: tabular-nums; }
-header.bar { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap;
-  padding: .85rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--card); }
-header.bar strong { font-size: var(--text-base); letter-spacing: .01em; }
-header.bar nav { display: flex; gap: .9rem; font-size: var(--text-xs); }
-/* One link per line's worth of words: a count pill that wrapped away from its label
-   would read as a number belonging to nothing. The nav scrolls sideways on a narrow
-   screen rather than breaking a link in half. */
-header.bar nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
-header.bar nav a:hover, header.bar nav a[aria-current="page"] { color: var(--fg); }
-header.bar .who { margin-left: auto; color: var(--muted); font-size: .85rem; }
-.subnav { display: flex; flex-wrap: wrap; gap: .65rem; margin: -.35rem 0 1rem; font-size: var(--text-xs); }
-.subnav a { color: var(--muted); }
-.subnav a[aria-current="page"] { color: var(--fg); font-weight: 600; }
-main { max-width: 62rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
-h1 { font-size: var(--text-2xl); margin: 0 0 1rem; font-weight: 600; }
-h2 { font-size: var(--text-lg); margin: 1.75rem 0 .6rem; font-weight: 600; }
-p.lede { color: var(--muted); margin: -.4rem 0 1.2rem; }
-.cards { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-md);
-  padding: var(--space-4); }
-.card h2 { margin: 0 0 .35rem; font-size: var(--text-md); }
-.card h2 a { color: inherit; text-decoration: none; }
-.card h2 a:hover { text-decoration: underline; }
-/* Answering a child's ask is a decision, not a form to fill in: the two answers sit
-   beside each other and wrap together on a narrow screen. The same block is used on
-   the overview and on Requests, so a fix to one is a fix to both. */
-.asks form { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0; }
-.meta { color: var(--muted); font-size: var(--text-xs); }
-/* Text that belongs to a screen reader and not to the page: the compact form and the
-   spoken form of the same duration cannot both be read aloud without saying it twice. */
-.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
-  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
-.pill { display: inline-block; font-size: var(--text-2xs); padding: .1rem .45rem;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--line); color: var(--muted); }
-.pill.active { color: var(--accent); border-color: currentColor; }
-.pill.stale, .pill.warn { color: var(--warn); border-color: currentColor; }
-.pill.bad { color: var(--bad); border-color: currentColor; }
-/* A pill that explains itself on activation rather than on hover: a title tooltip is
-   reachable by a mouse and by nothing else. */
-.pill-note { display: block; margin: .2rem 0 .4rem; }
-.pill-note > summary { cursor: pointer; }
-.pill-note > p { margin: .3rem 0 0; }
-/* --- Status badges ------------------------------------------------------------
-   A state is carried by three things at once: a shape, a glyph and the word. The
-   shape differs in geometry, not in hue, so a reader who cannot separate sage from
-   amber still tells "in force" from "not on the phone yet" — WCAG 1.4.1's actual
-   demand, rather than a colour that has been checked for contrast and then trusted
-   to carry the meaning alone. The label sits on the tone's soft container at 9.4:1
-   or better in every theme; portal/test/badges-empty-states.test.mjs measures all
-   five rather than trusting this sentence. */
-.badge { display: inline-flex; align-items: center; gap: .35rem;
-  padding: .15rem .5rem .15rem .4rem; border-radius: var(--radius-pill);
-  border: 1px solid var(--rule); font-size: var(--text-2xs); font-weight: 600;
-  line-height: 1.6; white-space: nowrap; }
-.badge .pd-icon { width: 1em; height: 1em; flex: none; color: var(--badge-icon, currentColor); }
-.badge-shape { width: .8em; height: .8em; flex: none; fill: currentColor; }
-.badge-ok { background: var(--ok-soft); color: var(--on-ok-soft); --badge-icon: var(--ok); }
-.badge-warn { background: var(--tertiary-soft); color: var(--on-tertiary-soft); --badge-icon: var(--tertiary); }
-.badge-bad { background: var(--bad-soft); color: var(--on-bad-soft); --badge-icon: var(--bad); }
-.badge-active { background: var(--accent-soft); color: var(--on-accent-soft); --badge-icon: var(--accent); }
-.badge-neutral { background: var(--sunken); color: var(--fg); --badge-icon: var(--muted); }
-/* Base sizing for every inline icon: the width/height attributes are the fallback
-   when a stylesheet has not loaded, and lose to these rules when one has. */
-svg.pd-icon { display: inline-block; vertical-align: -.15em; }
+@layer reset, tokens, themes, base, layout, components, utilities, overrides;
 
-/* --- Illustrations and empty states --------------------------------------------
-   The drawings are decorative: every empty state still says its sentence in words,
-   and the picture is the calm version of the same fact. A dashed rule rather than a
-   coloured one says "nothing here yet" without saying "something is wrong". */
-.pd-illustration { display: block; width: 9rem; height: auto; }
-.pd-illustration .ill-parchment { fill: var(--tertiary-soft); }
-.pd-illustration .ill-parchment-deep { fill: var(--parchment-deep); }
-.pd-illustration .ill-sage { fill: var(--accent); }
-.pd-illustration .ill-sage-soft { fill: var(--accent-soft); }
-.pd-illustration .ill-line { fill: var(--rule); }
-.pd-illustration [data-stroke] { fill: none; }
-.pd-illustration [data-stroke="parchment"] { stroke: var(--tertiary-soft); }
-.pd-illustration [data-stroke="sage"] { stroke: var(--accent); }
-.pd-illustration [data-stroke="line"] { stroke: var(--rule); }
-.empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4);
-  margin: 0 0 1rem; padding: var(--space-4); background: var(--card);
-  border: 1px dashed var(--rule); border-radius: var(--radius-md); }
-/* A notice that lands inside an empty state is the sentence, not a second frame: the
-   dashed block already says "this is the whole of what is here", and a 3px accent edge
-   beside a drawing reads as a divider between them rather than as emphasis. */
-.empty .notice { border-left-width: 0; padding-left: 0; background: transparent; }
-.empty > .pd-illustration { width: 7rem; flex: none; }
-.empty-copy { flex: 1 1 14rem; min-width: 0; }
-.empty-copy > :first-child { margin-top: 0; }
-.empty-copy > :last-child { margin-bottom: 0; }
-table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
-th, td { text-align: left; padding: .45rem .3rem; border-bottom: 1px solid var(--line); }
-th { color: var(--muted); font-weight: 500; }
-form.stack { display: grid; gap: .6rem; max-width: 34rem; }
-fieldset { border: 1px solid var(--line); border-radius: var(--radius-md); padding: .8rem; }
-fieldset legend { padding: 0 .35rem; font-weight: 600; }
-label { font-size: var(--text-xs); color: var(--muted); }
-/* 44px is the smallest target a thumb reliably hits; the theme glyphs were 12x16. */
-
-.theme { display: inline-flex; align-items: center; gap: .3rem;
-  padding: .2rem .45rem; border-radius: var(--radius-sm); font-size: var(--text-xs);
-  color: var(--muted); text-decoration: none; }
-.theme:hover { color: var(--fg); background: var(--line); }
-.theme-group { display: inline-flex; flex-wrap: wrap; gap: .15rem; }
-.who { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
-.who-text { color: var(--muted); font-size: var(--text-xs); }
-/* A keyboard user must be able to see where they are. */
-a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
-textarea:focus-visible, summary:focus-visible,
-pre.command:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-input, textarea, select, button { font: inherit; padding: .5rem .6rem;
-  border-radius: var(--radius-sm);
-  min-height: 44px;
-  border: 1px solid var(--line); background: var(--card); color: var(--fg); }
-textarea { min-height: 14rem; font-family: var(--font-mono); font-size: .85rem; }
-/* The accent is a fill, and what sits on it is --on-accent: white on the deep
-   light-theme green, near-black on the pale dark-theme one. A literal #fff was
-   2:1 in dark mode — legible to nobody. --accent-fg is the older name for the
-   same token, kept as an alias so nothing that reads it starts lying. */
-button { background: var(--accent); color: var(--on-accent); border: none; cursor: pointer; }
-button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--line); }
-.row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
-.notice { border-left: 3px solid var(--accent); padding: .6rem .8rem; background: var(--card);
-  border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin: 0 0 1rem; }
-.notice.warn { border-color: var(--warn); background: var(--tertiary-soft); }
-.notice.bad { border-color: var(--bad); background: var(--bad-soft); }
-.notice.ok { border-color: var(--ok); background: var(--ok-soft); }
-/* A sentence beside the input it is about, not only at the top of the form: a page with
-   twenty interval and device-owner fields puts the summary an eye-line away from the one
-   number that is wrong. */
-.field-error { display: block; margin-top: .25rem; color: var(--bad); font-size: var(--text-xs); }
-/* The sentence a field points at with aria-describedby: on screen under the input, and
-   read as part of the field rather than as the next thing on the page. */
-.field-hint { display: block; margin-top: .2rem; }
-/* Arriving from an app name on the family card: the row that answers it should be
-   visible without hunting, and without a colour that reads as a warning. */
-tr:target { background: var(--accent-soft); outline: 2px solid var(--accent);
-            outline-offset: -2px; }
-/* Two equal paths on the first screen: neither is the "advanced" one. */
-.panel { border: 1px solid var(--rule); border-radius: var(--radius-lg);
-         padding: var(--space-4) 1.1rem;
-         margin: 1rem 0; background: var(--card); }
-.panel h2 { margin-top: 0; font-size: 1.1rem; }
-.panel form { display: grid; gap: .5rem; margin: .75rem 0 0; }
-.panel label { font-weight: 600; }
-.panel input { padding: .6rem .7rem; font-size: var(--text-base); border: 1px solid var(--rule);
-               border-radius: var(--radius-sm); }
-/* A link that has to look like the action it is. */
-.panel button.secondary { background: transparent; color: inherit; border: 1px solid var(--rule); }
-.button { display: inline-block; padding: .6rem .9rem; border-radius: var(--radius-sm);
-          background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; }
-/* A pairing code is read aloud and typed on another device: space it, keep it legible. */
-.plain { color: inherit; }
-/* The sign-out control is a form, not a link: a GET can be fired by a prefetcher, by a
-   link scanner, or by any page that can include an <img src>. It stays the size of the
-   theme links beside it rather than a 44px button, because the header is a toolbar. */
-.sign-out { display: inline; margin: 0; }
-.sign-out button.plain { display: inline-flex; align-items: center; min-height: 0;
-  padding: .2rem .45rem; border: 0; border-radius: var(--radius-sm); background: none;
-  color: var(--muted); font: inherit; font-size: var(--text-xs); cursor: pointer; }
-.sign-out button.plain:hover { color: var(--fg); background: var(--line); }
-.restore-code { font-size: 1.5rem; letter-spacing: .2em; margin: .25rem 0; }
-.row-search { gap: .5rem; align-items: flex-end; }
-/* Server-rendered paging: two anchors and a page number, no script. */
-.pager { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: 1.1rem 0 .4rem; }
-.grow { flex: 1; }
-.wide { width: 100%; }
-/* A bar a parent reads a number off has to be a bar: at 35% opacity it was a pale
-   suggestion against the card, and the 3:1 non-text contrast WCAG 1.4.11 asks of a
-   graphical object was not there. Full strength, in the row's own ink, beside the figure
-   it repeats — and the number is always in the same cell, so the bar is decoration. */
-.meter { height: .6rem; background: currentColor; opacity: 1; border-radius: 2px; }
-/* One class per step, because a dynamic inline width is exactly what the CSP drops. */
-${Array.from({ length: 21 }, (_, i) => `.w${i * 5} { width: ${i * 5}%; }`).join(" ")}
-/* Server-rendered charts (lib/charts.js). Every colour here is a theme token, because an
-   SVG presentation attribute cannot read a custom property — fill="var(--accent)" is
-   parsed with SVG's own grammar and silently dropped, so the module writes only classes
-   and these rules give them their paint. .chart-bar-pattern is deliberately absent:
-   its own fill attribute is url(#…), pointing at the hatch, and a rule here would
-   override it. */
-.chart-svg { display: block; width: 100%; height: auto; max-width: 44rem; margin: .3rem 0 .9rem; }
-.chart-bar { fill: var(--accent); }
-.chart-hatch-line { stroke: var(--accent); stroke-width: 2; }
-.chart-grid { stroke: var(--line); stroke-width: 1; }
-.chart-gap { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
-.chart-label { fill: var(--muted); font-size: 10px; }
-.chart-value { fill: var(--fg); font-size: 10px; }
-.chart-legend { display: flex; gap: 1rem; flex-wrap: wrap; margin: .1rem 0 .7rem;
-  color: var(--muted); font-size: var(--text-2xs); }
-.chart-key { display: inline-flex; align-items: center; gap: .35rem; }
-.chart-key-svg { width: 12px; height: 12px; }
-.invite { word-break: break-all; font-size: .9rem; }
-.stack { display: grid; gap: .5rem; }
-.block { display: block; margin: .35rem 0; }
-.block input { display: block; margin-top: .15rem; }
-.check { display: flex; gap: .5rem; align-items: center; }
-.pre { white-space: pre-wrap; }
-/* A command a parent retypes on a computer somewhere else. It gets its own scroll box
-   rather than wrapping, because a shell command broken across lines is a command that
-   runs wrong, and a box that scrolls has to be reachable by a keyboard — WCAG 2.1.1.
-   That is what the tabindex on the element is for; without a focus ring it would be a
-   stop a keyboard user cannot see. */
-pre.command { margin: .55rem 0; padding: .55rem .75rem; overflow-x: auto;
-  background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius-sm);
-  font-family: var(--font-mono); font-size: .85rem;
-  line-height: 1.45; white-space: pre; }
-pre.command code { font: inherit; color: inherit; }
-/* A summary of the phone, not a paragraph about it: three answers a parent checks on
-   arriving, each labelled, in the order she asks them. */
-.facts { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
-         margin: 0 0 1.2rem; padding: 0; }
-.facts > div { border: 1px solid var(--line); border-radius: var(--radius-md); padding: .7rem .85rem;
-               background: var(--card); }
-.facts dt { color: var(--muted); font-size: var(--text-2xs); letter-spacing: .04em;
-            text-transform: uppercase; }
-.facts dd { margin: .2rem 0 0; }
-/* The actions that end this phone's place in the family, kept together and away from
-   "pause for 15 minutes". The border is the containment; each action is its own
-   disclosure so nothing destructive is one click from the page. */
-.panel.danger { border-color: var(--bad); }
-.danger-action { border-top: 1px solid var(--line); padding: .7rem 0 .15rem; }
-.danger-action:first-of-type { border-top: 0; }
-.danger-action > summary { font-weight: 600; cursor: pointer; }
-.danger-action > p { margin: .5rem 0 0; }
-/* The same shape for a control that forgets something rather than ending something:
-   closed until asked, and separated from the sentence above it by the same rule. A
-   button reading "forget" under a paragraph is a button pressed while scrolling. */
-.confirm { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .55rem; }
-.confirm > summary { font-weight: 600; cursor: pointer; }
-.confirm > p { margin: .5rem 0 0; }
-.confirm > form { margin: .6rem 0 0; }
-.code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.35rem;
-        letter-spacing: .12em; }
-/* The pairing code twice over: as a square a camera can read and as letters a person
-   can type. They sit side by side when the screen is wide enough and stack when it is
-   not, with the square first because it is the faster path. */
-.pair { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
-.pair-qr { flex: 0 0 auto; }
-/* Sized by the stylesheet, not by width/height attributes, so the code stays sharp at
-   any zoom and prints at the page's own scale rather than at a pixel size chosen for a
-   screen. The white square around the modules is inside the SVG: a dark theme that
-   painted the margin would leave a QR with no quiet zone, which is the one part of it
-   that must stay light.
-   Forced colours replace fill and stroke with system colours, which paints the quiet
-   zone and the modules the same and leaves a black rectangle. The meaning of this
-   graphic is its exact two colours, so it opts out — the one place on the portal where
-   that is the accessible choice rather than a shortcut. */
-.pair-qr svg { display: block; width: 10rem; height: 10rem; forced-color-adjust: none; }
-.pair-words { flex: 1 1 14rem; min-width: 0; }
-.pair-words p:first-child { margin-top: 0; }
-.skip-link { position: absolute; left: .75rem; top: -4rem; z-index: 2; padding: .5rem .7rem;
-  background: var(--card); color: var(--fg); border: 2px solid var(--accent);
-  border-radius: var(--radius-sm); }
-.skip-link:focus { top: .75rem; }
-footer { color: var(--muted); font-size: var(--text-2xs); padding: 1rem 1.25rem 2rem;
-  text-align: center; }
-@media (max-width: 40rem) {
-  header.bar { align-items: flex-start; padding: .75rem 1rem; }
-  header.bar nav { width: 100%; gap: .7rem; overflow-x: auto; padding-bottom: .15rem; }
-  header.bar .who { margin-left: 0; width: 100%; }
-  main { padding: 1rem .85rem 3rem; }
-  h1 { font-size: var(--text-xl); }
-  table { display: block; overflow-x: auto; white-space: nowrap; }
-  .row > input, .row > select, .row > button { max-width: 100%; }
-  .facts { grid-template-columns: 1fr; }
-  .subnav { gap: .5rem; }
+@layer reset {
+  * { box-sizing: border-box; }
+  /* Nothing on a portal page needs to be dragged sideways, and a stray wide child used to
+     be able to push the whole document. Clipping the root in the inline axis contains it
+     without turning the page into a scroll container, which is what an overflow rule of
+     hidden would do. The two scroll paddings are WCAG 2.2 AA 2.4.11: an element focused
+     from a link or a fragment lands clear of the top of the window, and clear of the
+     bottom edge a phone draws its own bars over. */
+  html { overflow-x: clip; scroll-padding-top: 5rem; scroll-padding-bottom: 5.5rem; }
 }
-/* Windows High Contrast replaces colour with a handful of system keywords, and a
-   border drawn from a custom property is not one of them: the card outlines and the
-   focus ring survived only because they happened to be dark enough. Boundaries are
-   named as CanvasText and the focus ring as Highlight, so the page keeps its shape
-   when colour is taken away. Filled controls get the platform's own button pair. */
-@media (forced-colors: active) {
-  :root, html.theme-light, html.theme-dark, html.theme-oled,
-  html.theme-hc-light, html.theme-hc-dark {
-    --bg: Canvas; --fg: CanvasText; --muted: CanvasText;
-    --card: Canvas; --accent: LinkText; --on-accent: Canvas; --accent-fg: var(--on-accent);
-    --warn: CanvasText; --bad: CanvasText;
+
+@layer tokens {
+  :root {
+    color-scheme: light dark;
+    ${SCALE_TOKENS}
+    ${themeDeclarations("light")}
+    /* The inner half of the focus halo: a ring of the page's own colour, drawn between
+       the control and the accent ring, so the indicator stays legible on a control that is
+       already filled with the accent. */
+    --focus-inner: var(--bg);
   }
-  .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
-  .pill, .badge, .empty, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td { border-color: CanvasText; }
-  button, .button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
-  button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
-  .skip-link { border-color: CanvasText; }
+}
+
+@layer themes {
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; ${themeDeclarations("dark")} }
+  }
+  /* An explicit choice wins over the system, in both directions — including the two
+     high-contrast themes, which are a parent's answer to "I cannot read this" and must
+     not be overridden by a phone set to dark at night. */
+  html.theme-light { color-scheme: light; ${themeDeclarations("light")} }
+  html.theme-dark { color-scheme: dark; ${themeDeclarations("dark")} }
+  /* OLED: true black, for screens that are the only light in the room. */
+  html.theme-oled { color-scheme: dark; ${themeDeclarations("oled")} }
+  /* High contrast light: black on white, with the action colours pushed to their deep ends. */
+  html.theme-hc-light { color-scheme: light; ${themeDeclarations("hc-light")} }
+  /* High contrast dark: white on black, with the action colours lifted to pastels. */
+  html.theme-hc-dark { color-scheme: dark; ${themeDeclarations("hc-dark")} }
+}
+
+@layer base {
+  body { margin: 0; background: var(--bg); color: var(--fg);
+    font: var(--text-base)/1.55 var(--font-sans); font-variant-numeric: tabular-nums; }
+  h1 { font-size: var(--text-2xl); margin: 0 0 1rem; font-weight: 600; }
+  h2 { font-size: var(--text-lg); margin: 1.75rem 0 .6rem; font-weight: 600; }
+  p.lede { color: var(--muted); margin: -.4rem 0 1.2rem; }
+  table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
+  th, td { text-align: left; padding: .45rem .3rem; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  fieldset { border: 1px solid var(--line); border-radius: var(--radius-md); padding: .8rem; }
+  fieldset legend { padding: 0 .35rem; font-weight: 600; }
+  label { font-size: var(--text-xs); color: var(--muted); }
+  /* 44px is the smallest target a thumb reliably hits; the theme glyphs were 12x16. */
+  input, textarea, select, button { font: inherit; padding: .5rem .6rem;
+    border-radius: var(--radius-sm);
+    min-height: 44px;
+    border: 1px solid var(--line); background: var(--card); color: var(--fg); }
+  textarea { min-height: 14rem; font-family: var(--font-mono); font-size: .85rem; }
+  /* The accent is a fill, and what sits on it is --on-accent: white on the deep
+     light-theme green, near-black on the pale dark-theme one. A literal #fff was
+     2:1 in dark mode — legible to nobody. --accent-fg is the older name for the
+     same token, kept as an alias so nothing that reads it starts lying. */
+  button { background: var(--accent); color: var(--on-accent); border: none; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--fg); border: 1px solid var(--line); }
+  footer { color: var(--muted); font-size: var(--text-2xs); padding: 1rem 1.25rem 2rem;
+    text-align: center; }
+  /* A keyboard user must be able to see where they are: the inner ring is the surface the
+     control sits on, the outer ring is the accent. Both are drawn outside the border box,
+     so neither eats into the control's own edge. */
   a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
-  textarea:focus-visible, summary:focus-visible,
-  pre.command:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
-}
-/* A preference, so it wins over whatever a later wave adds: an animation that only
-   fades a card is still motion to a vestibular disorder, and a transition left at
-   0.01ms is not a transition at all. The delay is zeroed too, because a zero duration
-   with a delay still leaves the page waiting. */
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-delay: 0s !important;
-    animation-duration: .01ms !important;
-    animation-iteration-count: 1 !important;
-    scroll-behavior: auto !important;
-    transition-delay: 0s !important;
-    transition-duration: .01ms !important;
+  textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible,
+  pre.command:focus-visible {
+    outline: 2px solid var(--accent); outline-offset: 2px;
+    box-shadow: 0 0 0 2px var(--focus-inner);
   }
 }
-/* Paper is not a screen. The chrome, the theme switcher and every form disappear so a
-   printed page is the record rather than a screenshot of an app; the theme's colours
-   are replaced with one ink on white, because a dark scheme printed as-is is a page of
-   near-black rectangles. Cards and rows refuse to split across a page break; a table
-   may break between rows, never through one, and repeats its headings. */
-@media print {
-  header.bar, footer, .subnav, .skip-link, .pager, form, button, .button { display: none; }
-  :root { color-scheme: light; }
-  body { background: #fff; color: #000; font-size: 11pt; }
-  main { max-width: none; margin: 0; padding: 0; }
-  h1, h2, h3 { color: #000; break-after: avoid; }
-  a, a:visited { color: #000; text-decoration: underline; }
-  .card, .panel, .panel.danger, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok {
-    background: #fff; border-color: #000;
+
+@layer layout {
+  /* The header is the page's frame, and the containing block for the phone menu that drops
+     out of it: an absolutely positioned drawer measures itself against this bar. */
+  header.bar { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap;
+    position: relative;
+    padding: .85rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--card); }
+  header.bar strong { font-size: var(--text-base); letter-spacing: .01em; }
+  header.bar nav { display: flex; gap: .9rem; font-size: var(--text-xs); }
+  /* One link per line's worth of words: a count pill that wrapped away from its label
+     would read as a number belonging to nothing. The nav scrolls sideways on a narrow
+     screen rather than breaking a link in half. */
+  header.bar nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+  header.bar nav a:hover, header.bar nav a[aria-current="page"] { color: var(--fg); }
+  header.bar .who { margin-left: auto; color: var(--muted); font-size: .85rem; }
+  .who { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
+  .theme-group { display: inline-flex; flex-wrap: wrap; gap: .15rem; }
+  .who-text { color: var(--muted); font-size: var(--text-xs); }
+  .subnav { display: flex; flex-wrap: wrap; gap: .65rem; margin: -.35rem 0 1rem; font-size: var(--text-xs); }
+  .subnav a { color: var(--muted); }
+  .subnav a[aria-current="page"] { color: var(--fg); font-weight: 600; }
+  main { max-width: 62rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+  .cards { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+  .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+  .row-search { gap: .5rem; align-items: flex-end; }
+  /* Answering a child's ask is a decision, not a form to fill in: the two answers sit
+     beside each other and wrap together on a narrow screen. The same block is used on
+     the overview and on Requests, so a fix to one is a fix to both. */
+  .asks form { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0; }
+  /* A summary of the phone, not a paragraph about it: three answers a parent checks on
+     arriving, each labelled, in the order she asks them. */
+  .facts { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+           margin: 0 0 1.2rem; padding: 0; }
+  .facts > div { border: 1px solid var(--line); border-radius: var(--radius-md); padding: .7rem .85rem;
+                 background: var(--card); }
+  .facts dt { color: var(--muted); font-size: var(--text-2xs); letter-spacing: .04em;
+              text-transform: uppercase; }
+  .facts dd { margin: .2rem 0 0; }
+  /* The pairing code twice over: as a square a camera can read and as letters a person
+     can type. They sit side by side when the screen is wide enough and stack when it is
+     not, with the square first because it is the faster path. */
+  .pair { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+  .pair-qr { flex: 0 0 auto; }
+  .pair-words { flex: 1 1 14rem; min-width: 0; }
+  .pair-words p:first-child { margin-top: 0; }
+  /* Server-rendered paging: two anchors and a page number, no script. */
+  .pager { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: 1.1rem 0 .4rem; }
+  /* A vertical form keeps its own slightly looser gap: form.stack is a more specific
+     selector than .stack, so it wins inside one layer, and it has to stay in this layer
+     for that to remain true — a layer boundary would beat the specificity. */
+  form.stack { display: grid; gap: .6rem; max-width: 34rem; }
+  .stack { display: grid; gap: .5rem; }
+  .block { display: block; margin: .35rem 0; }
+  .block input { display: block; margin-top: .15rem; }
+  .check { display: flex; gap: .5rem; align-items: center; }
+  .chart-legend { display: flex; gap: 1rem; flex-wrap: wrap; margin: .1rem 0 .7rem;
+    color: var(--muted); font-size: var(--text-2xs); }
+  .chart-key { display: inline-flex; align-items: center; gap: .35rem; }
+}
+
+@layer components {
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-md);
+    padding: var(--space-4); }
+  .card h2 { margin: 0 0 .35rem; font-size: var(--text-md); }
+  .card h2 a { color: inherit; text-decoration: none; }
+  .card h2 a:hover { text-decoration: underline; }
+  /* A pill is one label and never breaks inside itself: a count that wrapped onto a second
+     line under its own frame would read as a number belonging to nothing. */
+  .pill { display: inline-block; font-size: var(--text-2xs); padding: .1rem .45rem;
+    border-radius: var(--radius-pill); white-space: nowrap;
+    border: 1px solid var(--line); color: var(--muted); }
+  .pill.active { color: var(--accent); border-color: currentColor; }
+  .pill.stale, .pill.warn { color: var(--warn); border-color: currentColor; }
+  .pill.bad { color: var(--bad); border-color: currentColor; }
+  /* A pill that explains itself on activation rather than on hover: a title tooltip is
+     reachable by a mouse and by nothing else. */
+  .pill-note { display: block; margin: .2rem 0 .4rem; }
+  .pill-note > summary { cursor: pointer; }
+  .pill-note > p { margin: .3rem 0 0; }
+  /* --- Status badges ------------------------------------------------------------
+     A state is carried by three things at once: a shape, a glyph and the word. The
+     shape differs in geometry, not in hue, so a reader who cannot separate sage from
+     amber still tells "in force" from "not on the phone yet" — WCAG 1.4.1's actual
+     demand, rather than a colour that has been checked for contrast and then trusted
+     to carry the meaning alone. The label sits on the tone's soft container at 9.4:1
+     or better in every theme; portal/test/badges-empty-states.test.mjs measures all
+     five rather than trusting this sentence. */
+  .badge { display: inline-flex; align-items: center; gap: .35rem;
+    padding: .15rem .5rem .15rem .4rem; border-radius: var(--radius-pill);
+    border: 1px solid var(--rule); font-size: var(--text-2xs); font-weight: 600;
+    line-height: 1.6; white-space: nowrap; }
+  .badge .pd-icon { width: 1em; height: 1em; flex: none; color: var(--badge-icon, currentColor); }
+  .badge-shape { width: .8em; height: .8em; flex: none; fill: currentColor; }
+  .badge-ok { background: var(--ok-soft); color: var(--on-ok-soft); --badge-icon: var(--ok); }
+  .badge-warn { background: var(--tertiary-soft); color: var(--on-tertiary-soft); --badge-icon: var(--tertiary); }
+  .badge-bad { background: var(--bad-soft); color: var(--on-bad-soft); --badge-icon: var(--bad); }
+  .badge-active { background: var(--accent-soft); color: var(--on-accent-soft); --badge-icon: var(--accent); }
+  .badge-neutral { background: var(--sunken); color: var(--fg); --badge-icon: var(--muted); }
+  /* Base sizing for every inline icon: the width/height attributes are the fallback
+     when a stylesheet has not loaded, and lose to these rules when one has. */
+  svg.pd-icon { display: inline-block; vertical-align: -.15em; }
+
+  /* --- Illustrations and empty states --------------------------------------------
+     The drawings are decorative: every empty state still says its sentence in words,
+     and the picture is the calm version of the same fact. A dashed rule rather than a
+     coloured one says "nothing here yet" without saying "something is wrong". */
+  .pd-illustration { display: block; width: 9rem; height: auto; }
+  .pd-illustration .ill-parchment { fill: var(--tertiary-soft); }
+  .pd-illustration .ill-parchment-deep { fill: var(--parchment-deep); }
+  .pd-illustration .ill-sage { fill: var(--accent); }
+  .pd-illustration .ill-sage-soft { fill: var(--accent-soft); }
+  .pd-illustration .ill-line { fill: var(--rule); }
+  .pd-illustration [data-stroke] { fill: none; }
+  .pd-illustration [data-stroke="parchment"] { stroke: var(--tertiary-soft); }
+  .pd-illustration [data-stroke="sage"] { stroke: var(--accent); }
+  .pd-illustration [data-stroke="line"] { stroke: var(--rule); }
+  .empty { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-4);
+    margin: 0 0 1rem; padding: var(--space-4); background: var(--card);
+    border: 1px dashed var(--rule); border-radius: var(--radius-md); }
+  /* A notice that lands inside an empty state is the sentence, not a second frame: the
+     dashed block already says "this is the whole of what is here", and a 3px accent edge
+     beside a drawing reads as a divider between them rather than as emphasis. */
+  .empty .notice { border-left-width: 0; padding-left: 0; background: transparent; }
+  .empty > .pd-illustration { width: 7rem; flex: none; }
+  .empty-copy { flex: 1 1 14rem; min-width: 0; }
+  .empty-copy > :first-child { margin-top: 0; }
+  .empty-copy > :last-child { margin-bottom: 0; }
+
+  .theme { display: inline-flex; align-items: center; gap: .3rem;
+    padding: .2rem .45rem; border-radius: var(--radius-sm); font-size: var(--text-xs);
+    color: var(--muted); text-decoration: none; }
+  .theme:hover { color: var(--fg); background: var(--line); }
+  .notice { border-left: 3px solid var(--accent); padding: .6rem .8rem; background: var(--card);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin: 0 0 1rem; }
+  .notice.warn { border-color: var(--warn); background: var(--tertiary-soft); }
+  .notice.bad { border-color: var(--bad); background: var(--bad-soft); }
+  .notice.ok { border-color: var(--ok); background: var(--ok-soft); }
+  /* A sentence beside the input it is about, not only at the top of the form: a page with
+     twenty interval and device-owner fields puts the summary an eye-line away from the one
+     number that is wrong. */
+  .field-error { display: block; margin-top: .25rem; color: var(--bad); font-size: var(--text-xs); }
+  /* The sentence a field points at with aria-describedby: on screen under the input, and
+     read as part of the field rather than as the next thing on the page. */
+  .field-hint { display: block; margin-top: .2rem; }
+  /* Arriving from an app name on the family card: the row that answers it should be
+     visible without hunting, and without a colour that reads as a warning. */
+  tr:target { background: var(--accent-soft); outline: 2px solid var(--accent);
+              outline-offset: -2px; }
+  /* Two equal paths on the first screen: neither is the "advanced" one. A panel measures
+     itself for its contents the same way a card does: the one control a panel usually
+     holds is a button, and a button stretched the width of a desktop panel reads as the
+     panel's only action rather than as a form's submit. On a phone it keeps the whole
+     width, because there the panel is the whole screen and the whole width is the target. */
+  .panel { border: 1px solid var(--rule); border-radius: var(--radius-lg);
+           padding: var(--space-4) 1.1rem;
+           margin: 1rem 0; background: var(--card); }
+  .panel h2 { margin-top: 0; font-size: 1.1rem; }
+  .panel form { display: grid; gap: .5rem; margin: .75rem 0 0; }
+  .panel label { font-weight: 600; }
+  .panel input { padding: .6rem .7rem; font-size: var(--text-base); border: 1px solid var(--rule);
+                 border-radius: var(--radius-sm); }
+  /* A link that has to look like the action it is. */
+  .panel button.secondary { background: transparent; color: inherit; border: 1px solid var(--rule); }
+  .button { display: inline-block; padding: .6rem .9rem; border-radius: var(--radius-sm);
+            background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; }
+  /* The sign-out control is a form, not a link: a GET can be fired by a prefetcher, by a
+     link scanner, or by any page that can include an <img src>. It stays the size of the
+     theme links beside it rather than a 44px button, because the header is a toolbar. */
+  .sign-out { display: inline; margin: 0; }
+  .sign-out button.plain { display: inline-flex; align-items: center; min-height: 0;
+    padding: .2rem .45rem; border: 0; border-radius: var(--radius-sm); background: none;
+    color: var(--muted); font: inherit; font-size: var(--text-xs); cursor: pointer; }
+  .sign-out button.plain:hover { color: var(--fg); background: var(--line); }
+  .restore-code { font-size: 1.5rem; letter-spacing: .2em; margin: .25rem 0; }
+  /* A bar a parent reads a number off has to be a bar: at 35% opacity it was a pale
+     suggestion against the card, and the 3:1 non-text contrast WCAG 1.4.11 asks of a
+     graphical object was not there. Full strength, in the row's own ink, beside the figure
+     it repeats — and the number is always in the same cell, so the bar is decoration. */
+  .meter { height: .6rem; background: currentColor; opacity: 1; border-radius: 2px; }
+  /* Server-rendered charts (lib/charts.js). Every colour here is a theme token, because an
+     SVG presentation attribute cannot read a custom property — fill="var(--accent)" is
+     parsed with SVG's own grammar and silently dropped, so the module writes only classes
+     and these rules give them their paint. .chart-bar-pattern is deliberately absent:
+     its own fill attribute is url(#…), pointing at the hatch, and a rule here would
+     override it. */
+  .chart-svg { display: block; width: 100%; height: auto; max-width: 44rem; margin: .3rem 0 .9rem; }
+  .chart-bar { fill: var(--accent); }
+  .chart-hatch-line { stroke: var(--accent); stroke-width: 2; }
+  .chart-grid { stroke: var(--line); stroke-width: 1; }
+  .chart-gap { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 2 2; }
+  .chart-label { fill: var(--muted); font-size: 10px; }
+  .chart-value { fill: var(--fg); font-size: 10px; }
+  .chart-key-svg { width: 12px; height: 12px; }
+  .invite { word-break: break-all; font-size: .9rem; }
+  /* A command a parent retypes on a computer somewhere else. It gets its own scroll box
+     rather than wrapping, because a shell command broken across lines is a command that
+     runs wrong, and a box that scrolls has to be reachable by a keyboard — WCAG 2.1.1.
+     That is what the tabindex on the element is for; without a focus ring it would be a
+     stop a keyboard user cannot see. */
+  pre.command { margin: .55rem 0; padding: .55rem .75rem; overflow-x: auto;
+    background: var(--sunken); border: 1px solid var(--line); border-radius: var(--radius-sm);
+    font-family: var(--font-mono); font-size: .85rem;
+    line-height: 1.45; white-space: pre; }
+  pre.command code { font: inherit; color: inherit; }
+  /* The actions that end this phone's place in the family, kept together and away from
+     "pause for 15 minutes". The border is the containment; each action is its own
+     disclosure so nothing destructive is one click from the page. */
+  .panel.danger { border-color: var(--bad); }
+  .danger-action { border-top: 1px solid var(--line); padding: .7rem 0 .15rem; }
+  .danger-action:first-of-type { border-top: 0; }
+  .danger-action > summary { font-weight: 600; cursor: pointer; }
+  .danger-action > p { margin: .5rem 0 0; }
+  /* The same shape for a control that forgets something rather than ending something:
+     closed until asked, and separated from the sentence above it by the same rule. A
+     button reading "forget" under a paragraph is a button pressed while scrolling. */
+  .confirm { border-top: 1px solid var(--line); margin-top: 1rem; padding-top: .55rem; }
+  .confirm > summary { font-weight: 600; cursor: pointer; }
+  .confirm > p { margin: .5rem 0 0; }
+  .confirm > form { margin: .6rem 0 0; }
+  .code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 1.35rem;
+          letter-spacing: .12em; }
+  /* Sized by the stylesheet, not by width/height attributes, so the code stays sharp at
+     any zoom and prints at the page's own scale rather than at a pixel size chosen for a
+     screen. The white square around the modules is inside the SVG: a dark theme that
+     painted the margin would leave a QR with no quiet zone, which is the one part of it
+     that must stay light.
+     Forced colours replace fill and stroke with system colours, which paints the quiet
+     zone and the modules the same and leaves a black rectangle. The meaning of this
+     graphic is its exact two colours, so it opts out — the one place on the portal where
+     that is the accessible choice rather than a shortcut. */
+  .pair-qr svg { display: block; width: 10rem; height: 10rem; forced-color-adjust: none; }
+  .skip-link { position: absolute; left: .75rem; top: -4rem; z-index: 2; padding: .5rem .7rem;
+    background: var(--card); color: var(--fg); border: 2px solid var(--accent);
+    border-radius: var(--radius-sm); }
+  .skip-link:focus { top: .75rem; }
+}
+
+@layer utilities {
+  /* Single-purpose classes, last before the overrides so a utility always means what it
+     says: this is the layer a page reaches for when it needs one deviation, not a new
+     component. */
+  .meta { color: var(--muted); font-size: var(--text-xs); }
+  /* Text that belongs to a screen reader and not to the page: the compact form and the
+     spoken form of the same duration cannot both be read aloud without saying it twice. */
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+  .grow { flex: 1; }
+  .wide { width: 100%; }
+  /* A pairing code is read aloud and typed on another device: space it, keep it legible. */
+  .plain { color: inherit; }
+  .pre { white-space: pre-wrap; }
+  /* One class per step, because a dynamic inline width is exactly what the CSP drops. */
+  ${Array.from({ length: 21 }, (_, i) => `.w${i * 5} { width: ${i * 5}%; }`).join(" ")}
+}
+
+@layer overrides {
+  @media (max-width: 40rem) {
+    header.bar { align-items: flex-start; padding: .75rem 1rem; }
+    header.bar nav { width: 100%; gap: .7rem; overflow-x: auto; padding-bottom: .15rem; }
+    header.bar .who { margin-left: 0; width: 100%; }
+    main { padding: 1rem .85rem 3rem; }
+    h1 { font-size: var(--text-xl); }
+    table { display: block; overflow-x: auto; white-space: nowrap; }
+    .row > input, .row > select, .row > button { max-width: 100%; }
+    .facts { grid-template-columns: 1fr; }
+    .subnav { gap: .5rem; }
   }
-  .facts dt, .meta, p.lede, th, .pill, .pill.active, .pill.stale, .pill.warn, .pill.bad,
-  .badge, .badge-ok, .badge-warn, .badge-bad, .badge-active, .badge-neutral { color: #000; }
-  .pill, .pill.active, .pill.stale, .pill.warn, .pill.bad, .badge, .empty { border-color: #000; }
-  /* A badge prints as an outlined label: the soft container is a screen cue, and on
-     paper the shape, the glyph and the word are what carry the state. */
-  .badge { background: #fff; }
-  .pd-illustration .ill-parchment, .pd-illustration .ill-parchment-deep { fill: #eee; }
-  .pd-illustration .ill-sage, .pd-illustration .ill-sage-soft, .pd-illustration .ill-line { fill: #000; }
-  th, td { border-bottom: 1px solid #000; }
-  tr:target { background: #fff; outline: 1px solid #000; }
-  .meter { background: #000; opacity: 1; }
-  /* A command box is a theme surface on screen and would print as a dark rectangle
-     around the one line a parent copies. The confirmation keeps its rule in ink. */
-  pre.command { background: #fff; border-color: #000; }
-  .confirm { border-top-color: #000; }
-  /* A chart prints as ink: the bars, the hatch lines, the rules and the numbers are all
-     the same black, and the hatching still separates the two series without colour. */
-  .chart-bar, .chart-value, .chart-label { fill: #000; }
-  .chart-hatch-line, .chart-grid, .chart-gap { stroke: #000; }
-  .card, .panel, .facts > div, .notice, .pill-note, tr { break-inside: avoid; }
-  thead { display: table-header-group; }
+  /* Windows High Contrast replaces colour with a handful of system keywords, and a
+     border drawn from a custom property is not one of them: the card outlines and the
+     focus ring survived only because they happened to be dark enough. Boundaries are
+     named as CanvasText and the focus ring as Highlight, so the page keeps its shape
+     when colour is taken away. Filled controls get the platform's own button pair. */
+  @media (forced-colors: active) {
+    :root, html.theme-light, html.theme-dark, html.theme-oled,
+    html.theme-hc-light, html.theme-hc-dark {
+      --bg: Canvas; --fg: CanvasText; --muted: CanvasText;
+      --card: Canvas; --accent: LinkText; --on-accent: Canvas; --accent-fg: var(--on-accent);
+      --warn: CanvasText; --bad: CanvasText;
+    }
+    .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
+    .pill, .badge, .empty, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td,
+    button, .button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
+    button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
+    .skip-link { border-color: CanvasText; }
+    a:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible,
+    textarea:focus-visible, summary:focus-visible, [tabindex]:focus-visible,
+    pre.command:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; box-shadow: none; }
+  }
+  /* A preference, so it wins over whatever a later wave adds: an animation that only
+     fades a card is still motion to a vestibular disorder, and a transition left at
+     0.01ms is not a transition at all. The delay is zeroed too, because a zero duration
+     with a delay still leaves the page waiting. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-delay: 0s !important;
+      animation-duration: .01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+      transition-delay: 0s !important;
+      transition-duration: .01ms !important;
+    }
+  }
+  /* Paper is not a screen. The chrome, the theme switcher and every form disappear so a
+     printed page is the record rather than a screenshot of an app; the theme's colours
+     are replaced with one ink on white, because a dark scheme printed as-is is a page of
+     near-black rectangles. Cards and rows refuse to split across a page break; a table
+     may break between rows, never through one, and repeats its headings. */
+  @media print {
+    header.bar, footer, .subnav, .skip-link, .pager, form, button, .button { display: none; }
+    :root { color-scheme: light; }
+    body { background: #fff; color: #000; font-size: 11pt; }
+    main { max-width: none; margin: 0; padding: 0; }
+    h1, h2, h3 { color: #000; break-after: avoid; }
+    a, a:visited { color: #000; text-decoration: underline; }
+    .card, .panel, .panel.danger, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok {
+      background: #fff; border-color: #000;
+    }
+    .facts dt, .meta, p.lede, th, .pill, .pill.active, .pill.stale, .pill.warn, .pill.bad,
+    .badge, .badge-ok, .badge-warn, .badge-bad, .badge-active, .badge-neutral { color: #000; }
+    .pill, .pill.active, .pill.stale, .pill.warn, .pill.bad, .badge, .empty { border-color: #000; }
+    /* A badge prints as an outlined label: the soft container is a screen cue, and on
+       paper the shape, the glyph and the word are what carry the state. */
+    .badge { background: #fff; }
+    .pd-illustration .ill-parchment, .pd-illustration .ill-parchment-deep { fill: #eee; }
+    .pd-illustration .ill-sage, .pd-illustration .ill-sage-soft, .pd-illustration .ill-line { fill: #000; }
+    th, td { border-bottom: 1px solid #000; }
+    tr:target { background: #fff; outline: 1px solid #000; }
+    .meter { background: #000; opacity: 1; }
+    /* A command box is a theme surface on screen and would print as a dark rectangle
+       around the one line a parent copies. The confirmation keeps its rule in ink. */
+    pre.command { background: #fff; border-color: #000; }
+    .confirm { border-top-color: #000; }
+    /* A chart prints as ink: the bars, the hatch lines, the rules and the numbers are all
+       the same black, and the hatching still separates the two series without colour. */
+    .chart-bar, .chart-value, .chart-label { fill: #000; }
+    .chart-hatch-line, .chart-grid, .chart-gap { stroke: #000; }
+    .card, .panel, .facts > div, .notice, .pill-note, tr { break-inside: avoid; }
+    thead { display: table-header-group; }
+  }
 }
 `;
 
