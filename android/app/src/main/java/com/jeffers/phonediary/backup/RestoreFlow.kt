@@ -1,5 +1,7 @@
 package com.jeffers.phonediary.backup
 
+import com.jeffers.phonediary.data.PersonFacing
+
 /**
  * The order a restore has to run in, as code rather than a comment.
  *
@@ -35,7 +37,8 @@ internal class RestoreFlow<A, V, R>(
     class PayloadRejected(
         detail: String?,
         cause: Throwable,
-    ) : Exception(rejectedMessage(detail), cause)
+    ) : Exception(rejectedMessage(detail), cause),
+        PersonFacing
 
     /**
      * @throws BackupCrypto.NotBackup when the file is refused before anything is spent.

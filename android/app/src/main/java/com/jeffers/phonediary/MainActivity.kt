@@ -580,7 +580,7 @@ private fun BackupSection() {
                                     "Settings restored, but no device identity was in that backup. Pair again."
                                 }
                             },
-                            onFailure = { "Import failed: ${it.message}" },
+                            onFailure = { ErrorText.forImport(it) },
                         )
                 }
             }

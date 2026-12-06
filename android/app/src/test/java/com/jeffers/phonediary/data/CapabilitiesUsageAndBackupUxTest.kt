@@ -4,13 +4,17 @@ import android.content.Intent
 import com.jeffers.phonediary.apps.AppBroadcast
 import com.jeffers.phonediary.apps.AppInventory
 import com.jeffers.phonediary.apps.AppLabels
+import com.jeffers.phonediary.backup.BackupCrypto
+import com.jeffers.phonediary.backup.BackupScratch
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
@@ -348,5 +352,113 @@ class CapabilitiesUsageAndBackupUxTest {
             "the cache shares a preferences file with the upload bookkeeping",
             remembered.keys.any { it == "fingerprint" || it == "sent_at" },
         )
+    }
+
+    // --------------------------------------------------------- backup scratch (T58)
+
+    @Test
+    fun `a scratch file does not outlive its export`() {
+        val dir = BackupScratch.directory(temp.root)
+        val seen =
+            BackupScratch.withFile(dir, "export", 1_000L) { file ->
+                file.writeBytes(byteArrayOf(1, 2, 3))
+                assertTrue("the container is built in the scratch file", file.isFile)
+                file
+            }
+
+        assertFalse("no scratch file may be left behind", seen.exists())
+        assertEquals(0, dir.listFiles().orEmpty().size)
+    }
+
+    @Test
+    fun `a scratch file is removed even when sealing fails`() {
+        val dir = BackupScratch.directory(temp.root)
+        var path: File? = null
+
+        try {
+            BackupScratch.withFile(dir, "export", 1_000L) { file ->
+                path = file
+                error("the payload did not encode")
+            }
+            fail("the failure must reach the caller")
+        } catch (expected: IllegalStateException) {
+            assertTrue(expected.message!!.contains("did not encode"))
+        }
+
+        assertFalse("a failed export must not leave its scratch file", path!!.exists())
+    }
+
+    @Test
+    fun `an abandoned scratch file is swept and a fresh one is left alone`() {
+        val dir = BackupScratch.directory(temp.root)
+        assertTrue(dir.mkdirs())
+        val now = 10 * BackupScratch.MAX_AGE_MILLIS
+        val abandoned = scratchIn(dir, "export-1", now - 2 * BackupScratch.MAX_AGE_MILLIS)
+        val inFlight = scratchIn(dir, "export-2", now - 1_000L)
+        val notOurs =
+            File(dir, "something-else.txt").apply {
+                writeBytes(byteArrayOf(9))
+                setLastModified(0)
+            }
+
+        assertEquals("only the abandoned scratch file is debris", 1, BackupScratch.sweep(dir, now))
+        assertFalse(abandoned.exists())
+        assertTrue("an export in flight must keep its file", inFlight.exists())
+        assertTrue("nothing this object did not write is ever deleted", notOurs.exists())
+    }
+
+    @Test
+    fun `sweeping a directory that was never created is not a failure`() {
+        assertEquals(0, BackupScratch.sweep(File(temp.root, "never-written"), 1_000L))
+    }
+
+    private fun scratchIn(
+        dir: File,
+        token: String,
+        modifiedAt: Long,
+    ): File =
+        File(dir, "$token${BackupScratch.SUFFIX}").apply {
+            writeBytes(byteArrayOf(1))
+            setLastModified(modifiedAt)
+        }
+
+    // ------------------------------------------------------- import error text (T58)
+
+    @Test
+    fun `a refusal written for the person is passed through unchanged`() {
+        // By the time a payload is refused the code has been spent; replacing this with
+        // a generic sentence would hide the half that says a parent must issue a new one.
+        val spoken = BackupCrypto.NotBackup("That file is empty. Nothing was used.")
+
+        assertEquals("That file is empty. Nothing was used.", ErrorText.forImport(spoken))
+    }
+
+    @Test
+    fun `every server refusal on the import path has a sentence of its own`() {
+        val sentences =
+            ApiError.entries.map { error ->
+                ErrorText.forImport(ApiException(error, "PT${error.name}"))
+            }
+
+        assertEquals("each refusal needs text of its own", ApiError.entries.size, sentences.toSet().size)
+        assertTrue("a sentence must explain, not label", sentences.all { it.length > 25 })
+    }
+
+    @Test
+    fun `an import sentence never leaks the server's vocabulary`() {
+        for (error in ApiError.entries) {
+            val text = ErrorText.forImport(ApiException(error, "PT400 ${error.name}"))
+            for (leak in listOf("PT4", "NOT_FOUND", "CONFLICT", "VALIDATION", "ApiException")) {
+                assertFalse("$error leaked $leak: $text", text.contains(leak))
+            }
+        }
+    }
+
+    @Test
+    fun `a platform failure is not shown raw`() {
+        val text = ErrorText.forImport(RuntimeException("open failed: ENOENT (No such file or directory)"))
+
+        assertFalse("a filesystem message is not a sentence for a parent", text.contains("ENOENT"))
+        assertTrue(text.contains("try again", ignoreCase = true))
     }
 }
