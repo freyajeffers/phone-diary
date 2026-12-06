@@ -280,3 +280,16 @@ test("answering needs no script, and a fragment swap cannot take an ask away", (
   assert.match(source, /data-refresh-target="device-live-summary"/);
   assert.match(source, /data-refresh-target="device-live-commands"/);
 });
+
+test("a command's issued time is machine-readable too", () => {
+  const html = requests({
+    commands: [{ device_id: "d1", kind: "pause", state: "queued", issued_at: "2026-12-06 18:00:00+00" }],
+  });
+  assert.match(html, /<time datetime="2026-12-06T18:00:00\.000Z">/);
+  assert.doesNotMatch(html, /datetime="2026-12-06 18:00/, "a Postgres timestamp is not a datetime value");
+  // The commands table restates its headers on a phone like every other table here.
+  for (const label of ["Device", "Command", "State", "Issued"]) {
+    assert.match(html, new RegExp(`<th scope="col">${label}</th>`));
+    assert.match(html, new RegExp(`data-label="${label}"`));
+  }
+});
