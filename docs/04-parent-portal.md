@@ -403,8 +403,16 @@ the decision behind that.
   a CSRF-protected `POST`, because a GET can be fired by a prefetcher, a link scanner, or
   any page able to embed an image; a `GET /sign-out` renders a confirmation page and ends
   nothing.
-- **Where you are signed in** (`/account/sessions`) lists the live sessions and offers
-  **Sign out everywhere**, which revokes all of them and then drops this browser's cookie.
+- **Where you are signed in** (`/account/sessions`) lists the live sessions, marks the row
+  that is the browser making the request with a `Current session` badge, and renders each
+  session's start, last use and idle deadline as a `<time datetime>` (relative in the
+  text, ISO in the attribute — `isoDateTime()` normalises whatever shape PostgREST
+  printed). Every other row carries its own CSRF-protected `POST
+  /account/sessions/:id/end`, so signing out a laptop left at work no longer costs the
+  parent the browser she is using; the row that *is* this browser links to the sign-out
+  form instead, because a POST there would revoke the row and leave the cookie behind.
+  **Sign out everywhere** is still there for "I do not recognise any of this", and it
+  revokes all of them before dropping this browser's cookie.
 - Invite acceptance requires the authenticated email to match the invite email exactly.
 - Recovery uses verified email plus MFA reset policy; recovery events are audited and shown in the session list.
 - CSP with no `unsafe-inline` in production, `frame-ancestors 'none'`, HSTS, and `Referrer-Policy: no-referrer`.
@@ -464,9 +472,14 @@ Notes worth keeping:
    configuration from a `<script type="application/json">` block. Any new page that
    adds an inline script will silently do nothing.
 
-**Known gap:** the passkey sign-in and registration buttons still use inline scripts and
-are therefore blocked by that CSP. Move them onto `/assets/portal-auth.js` (`action:
-passkey-signin` / `passkey-register` are already implemented there).
+The passkey buttons are on that asset (`action: passkey-signin` / `passkey-register`),
+which is why they work under that policy. While the browser's own prompt is open the
+region holding the button is `aria-busy="true"` and a `role="status"` line says what is
+being waited for — a disabled button is not re-announced, so the label change alone
+reached only the people looking at the screen. The error sentence is written *after* the
+region stops being busy: an `aria-busy` region holds its changes back. With scripts off
+both pages carry a `<noscript>` that names the way out that still works (an email link or
+Google, both of which finish on the server) instead of leaving a button that does nothing.
 
 ### What the device page says first
 
