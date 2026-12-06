@@ -217,8 +217,11 @@ fun PdEmptyState(
  * A Canvas rather than an image so the shape is crisp at any density and carries the
  * label's own colour — the mark and the word are one ink, which is why the shape adds
  * no second contrast requirement to measure.
+ *
+ * Shared with `PdStatusBanner`: a banner is the same state vocabulary at page-header size,
+ * and two drawings of "the triangle means look at this" would eventually disagree.
  */
-private fun DrawScope.drawPdBadgeMark(
+internal fun DrawScope.drawPdBadgeMark(
     shape: PdBadgeShape,
     color: Color,
 ) {
