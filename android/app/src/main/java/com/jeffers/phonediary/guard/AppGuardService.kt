@@ -632,6 +632,12 @@ class AppGuardService : AccessibilityService() {
                 putExtra(BlockActivity.EXTRA_USED_SECONDS, usedSeconds)
                 putExtra(BlockActivity.EXTRA_PAUSED, paused)
                 putExtra(BlockActivity.EXTRA_GRANTED_SECONDS, grantedSeconds)
+                // Only meaningful during a pause, and only when the pause has an end: the
+                // screen names the hour instead of leaving the child to guess.
+                putExtra(
+                    BlockActivity.EXTRA_PAUSED_UNTIL,
+                    if (paused) pauses.pausedUntil() else 0L,
+                )
             }
         startActivity(intent)
     }
