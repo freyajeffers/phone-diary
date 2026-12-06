@@ -68,7 +68,9 @@ function timeElement(value, words = relativeTime(value)) {
  *
  * The names are the words the product uses: `bg` is the page, `card` a raised surface,
  * `sunken` an inset one (a command box), `fg` the reading ink, `muted` the quiet ink,
- * `line` the hairline between rows, `rule` a boundary that carries meaning, `accent` the
+ * `line` the hairline between rows, `cardEdge` the edge of a raised surface — a hairline
+ * everywhere, and on OLED a step lighter than `line`, because true black has no room for a
+ * shadow and the edge is the only elevation there is — `rule` a boundary that carries meaning, `accent` the
  * action fill, `tertiary` the warm amber that means "close to a limit" — never failure,
  * which is `bad` — and `ok` the one thing that went right.
  *
@@ -85,6 +87,7 @@ export const THEME_TOKENS = Object.freeze({
     fg: "#1c1b18",
     muted: "#5c574e",
     line: "#e2ded7",
+    cardEdge: "#e2ded7",
     rule: "#6f6a60",
     accent: "#2f6f5e",
     onAccent: "#ffffff",
@@ -114,6 +117,7 @@ export const THEME_TOKENS = Object.freeze({
     fg: "#ecebee",
     muted: "#9a978f",
     line: "#2b2d31",
+    cardEdge: "#2b2d31",
     rule: "#8c8578",
     accent: "#7fc3ac",
     // --accent-fg: #0b1f19. The ink a filled accent carries, in Dark, OLED and HC-Dark:
@@ -143,6 +147,7 @@ export const THEME_TOKENS = Object.freeze({
     fg: "#f2f1ee",
     muted: "#b9b5ac",
     line: "#1a1a1a",
+    cardEdge: "#262626",
     rule: "#a9a499",
     accent: "#8fd4bb",
     // --accent-fg: #0b1f19, the same ink as Dark: the accent is lifted, the text on it
@@ -171,6 +176,7 @@ export const THEME_TOKENS = Object.freeze({
     fg: "#000000",
     muted: "#2e2e2e",
     line: "#767676",
+    cardEdge: "#767676",
     rule: "#3a3a3a",
     accent: "#00402f",
     onAccent: "#ffffff",
@@ -197,6 +203,7 @@ export const THEME_TOKENS = Object.freeze({
     fg: "#ffffff",
     muted: "#e4e4e4",
     line: "#767676",
+    cardEdge: "#767676",
     rule: "#d0d0d0",
     accent: "#a8f2d6",
     // --accent-fg: #0b1f19 again: the pale mint carries the same near-black green as the
@@ -367,7 +374,7 @@ export const CSS = `
      out of it: an absolutely positioned drawer measures itself against this bar. */
   header.bar { display: flex; gap: 1rem; align-items: baseline; flex-wrap: wrap;
     position: relative;
-    padding: .85rem 1.25rem; border-bottom: 1px solid var(--line); background: var(--card); }
+    padding: .85rem 1.25rem; border-bottom: 1px solid var(--card-edge); background: var(--card); }
   header.bar strong { font-size: var(--text-base); letter-spacing: .01em; }
   header.bar nav { display: flex; gap: .9rem; font-size: var(--text-xs); }
   /* One link per line's worth of words: a count pill that wrapped away from its label
@@ -379,11 +386,24 @@ export const CSS = `
   .who { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
   .theme-group { display: inline-flex; flex-wrap: wrap; gap: .15rem; }
   .who-text { color: var(--muted); font-size: var(--text-xs); }
+  /* Above 900px the drawer stays shut and shut means gone: the same four links are in the
+     bar. Below it, the last block of this sheet turns it on and turns the bar's copy off. */
+  header.bar .nav-drawer { display: none; }
   .subnav { display: flex; flex-wrap: wrap; gap: .65rem; margin: -.35rem 0 1rem; font-size: var(--text-xs); }
   .subnav a { color: var(--muted); }
   .subnav a[aria-current="page"] { color: var(--fg); font-weight: 600; }
   main { max-width: 62rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
-  .cards { display: grid; gap: .9rem; grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+  /* Every list of cards is the same grid until it is not: one track per 17rem that fits,
+     then the leftover divided evenly. The family page adds .dashboard-grid and counts its
+     tracks in twelfths above 1200px, because twelve columns at 900px is arithmetic
+     pretending to be a layout. The cards themselves measure their own width for their
+     internal arrangement — that is what the container queries further down are for. */
+  .cards, .dashboard-grid { display: grid; gap: .9rem;
+    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+  @media (min-width: 75rem) {
+    .dashboard-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--space-4); }
+    .dashboard-grid > .card { grid-column: span 4; }
+  }
   .row { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
   .row-search { gap: .5rem; align-items: flex-end; }
   /* Answering a child's ask is a decision, not a form to fill in: the two answers sit
@@ -422,8 +442,24 @@ export const CSS = `
 }
 
 @layer components {
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-md);
-    padding: var(--space-4); }
+  .card { background: var(--card); border: 1px solid var(--card-edge); border-radius: var(--radius-md);
+    padding: var(--space-4);
+    container: card / inline-size; }
+  /* The title and the badge that qualifies it share a line when the card has the room,
+     and stack when it has not. The measurement is the card's own inline size: a card is a
+     third of the dashboard on a laptop and the whole page on a phone, and a viewport query
+     cannot know which one it is looking at. */
+  .card-head { display: flex; flex-wrap: wrap; align-items: baseline;
+    justify-content: space-between; gap: var(--space-2); }
+  .card-head > :first-child { margin-bottom: 0; }
+  /* A note that opens spans the card rather than the width of its own badge: the pill is
+     a label, the sentence under it is a paragraph, and a paragraph the width of a pill is
+     four words a line. */
+  .card-head > .pill-note[open] { flex-basis: 100%; }
+  @container card (max-width: 16rem) {
+    .card-head { display: block; }
+    .card-head > :first-child { margin-bottom: var(--space-1); }
+  }
   .card h2 { margin: 0 0 .35rem; font-size: var(--text-md); }
   .card h2 a { color: inherit; text-decoration: none; }
   .card h2 a:hover { text-decoration: underline; }
@@ -516,7 +552,8 @@ export const CSS = `
      width, because there the panel is the whole screen and the whole width is the target. */
   .panel { border: 1px solid var(--rule); border-radius: var(--radius-lg);
            padding: var(--space-4) 1.1rem;
-           margin: 1rem 0; background: var(--card); }
+           margin: 1rem 0; background: var(--card);
+           container: panel / inline-size; }
   .panel h2 { margin-top: 0; font-size: 1.1rem; }
   .panel form { display: grid; gap: .5rem; margin: .75rem 0 0; }
   .panel label { font-weight: 600; }
@@ -524,6 +561,9 @@ export const CSS = `
                  border-radius: var(--radius-sm); }
   /* A link that has to look like the action it is. */
   .panel button.secondary { background: transparent; color: inherit; border: 1px solid var(--rule); }
+  @container panel (min-width: 30rem) {
+    .panel form > button { justify-self: start; }
+  }
   .button { display: inline-block; padding: .6rem .9rem; border-radius: var(--radius-sm);
             background: var(--accent); color: var(--on-accent); text-decoration: none; font-weight: 600; }
   /* The sign-out control is a form, not a link: a GET can be fired by a prefetcher, by a
@@ -619,6 +659,9 @@ export const CSS = `
 @layer overrides {
   @media (max-width: 40rem) {
     header.bar { align-items: flex-start; padding: .75rem 1rem; }
+    /* The account nav, and any nav still in the bar: the family's four links are in the
+       drawer at this width, and the drawer's own rules (further down) give its list its
+       geometry. */
     header.bar nav { width: 100%; gap: .7rem; overflow-x: auto; padding-bottom: .15rem; }
     header.bar .who { margin-left: 0; width: 100%; }
     main { padding: 1rem .85rem 3rem; }
@@ -627,6 +670,45 @@ export const CSS = `
     .row > input, .row > select, .row > button { max-width: 100%; }
     .facts { grid-template-columns: 1fr; }
     .subnav { gap: .5rem; }
+  }
+  /* The phone menu: a <details> because the CSP allows no script, and a <details> opens
+     without one. It is the same four links as the bar, rendered from the same list, so the
+     two cannot disagree about where they go or which page is marked as open. This block
+     comes after the narrow-screen block above so its geometry wins there. */
+  @media (max-width: 900px) {
+    header.bar { align-items: center; }
+    header.bar .nav-drawer { display: block; }
+    header.bar > .bar-nav { display: none; }
+    header.bar .nav-drawer > summary {
+      display: inline-flex; align-items: center; gap: .4rem;
+      min-height: 44px; padding: .35rem .65rem;
+      border: 1px solid var(--card-edge); border-radius: var(--radius-sm);
+      background: var(--card); color: var(--fg);
+      font-size: var(--text-xs); font-weight: 600;
+      list-style: none; cursor: pointer;
+    }
+    header.bar .nav-drawer > summary::-webkit-details-marker { display: none; }
+    header.bar .nav-drawer > summary::after { content: "▾"; font-size: .8em; line-height: 1; }
+    header.bar .nav-drawer[open] > summary { background: var(--sunken); }
+    header.bar .nav-drawer[open] > summary::after { content: "▴"; }
+    /* The panel drops out of the bar rather than pushing the page down: opening a menu
+       must not move the content a parent is reading. */
+    header.bar .nav-drawer nav {
+      position: absolute; left: 1rem; right: 1rem; top: calc(100% - .3rem); z-index: 3;
+      width: auto;
+      display: grid; gap: .1rem; padding: .4rem;
+      background: var(--card); border: 1px solid var(--card-edge);
+      border-radius: var(--radius-md); font-size: var(--text-base);
+    }
+    header.bar .nav-drawer nav a {
+      display: flex; align-items: center; gap: .4rem;
+      min-height: 44px; padding: 0 .5rem;
+      border-radius: var(--radius-sm); color: var(--fg);
+    }
+    header.bar .nav-drawer nav a:hover { background: var(--sunken); }
+    header.bar .nav-drawer nav a[aria-current="page"] {
+      background: var(--accent-soft); color: var(--on-accent-soft);
+    }
   }
   /* Windows High Contrast replaces colour with a handful of system keywords, and a
      border drawn from a custom property is not one of them: the card outlines and the
@@ -642,6 +724,7 @@ export const CSS = `
     }
     .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
     .pill, .badge, .empty, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td,
+    .nav-drawer > summary, .nav-drawer nav { border-color: CanvasText; }
     button, .button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
     button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
     .skip-link { border-color: CanvasText; }
@@ -669,7 +752,7 @@ export const CSS = `
      near-black rectangles. Cards and rows refuse to split across a page break; a table
      may break between rows, never through one, and repeats its headings. */
   @media print {
-    header.bar, footer, .subnav, .skip-link, .pager, form, button, .button { display: none; }
+    header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, form, button, .button { display: none; }
     :root { color-scheme: light; }
     body { background: #fff; color: #000; font-size: 11pt; }
     main { max-width: none; margin: 0; padding: 0; }
@@ -908,13 +991,26 @@ export function layout({
   // A single-link Account nav is still a nav: the page it points at says so while it is
   // open, which is the same state the family nav and every subnav carry.
   const onAccount = current === "account" || current === "passkeys" || current === "sessions";
-  const nav = familyId
-    ? `<nav aria-label="Family navigation">
+  // The four destinations, written once. The bar shows them above 900px and the drawer
+  // shows them below it — the same list, rendered twice, because a link that existed in
+  // one and not the other would be a page a parent cannot reach from the phone she is
+  // holding. The drawer is a <details> for the same reason the sign-out control is a
+  // form: the CSP allows no script, so a menu that needed one would be a menu that is
+  // missing.
+  const familyLinks = familyId
+    ? `
          <a href="/f/${familyId}" ${current === "overview" ? 'aria-current="page"' : ""}>Home</a>
          <a href="/f/${familyId}/requests" ${current === "requests" ? 'aria-current="page"' : ""}>Requests${requestsBadge(pendingAsksCount)}</a>
          <a href="/f/${familyId}/reports" ${current === "reports" ? 'aria-current="page"' : ""}>Reports</a>
          <a href="/account">Account</a>
-       </nav>`
+       `
+    : "";
+  const nav = familyId
+    ? `<details class="nav-drawer">
+  <summary>Menu${requestsBadge(pendingAsksCount)}</summary>
+  <nav aria-label="Family navigation">${familyLinks}</nav>
+</details>
+     <nav class="bar-nav" aria-label="Family navigation">${familyLinks}</nav>`
     : email
       ? `<nav aria-label="Account navigation"><a href="/account" ${onAccount ? 'aria-current="page"' : ""}>Account</a></nav>`
       : "";
@@ -2260,8 +2356,12 @@ export function overviewPage({
         home,
       );
 
+      // The title and the badge that qualifies it are one row when the card has room for
+      // both and two when it has not. The measurement is the card's own width, in the
+      // stylesheet: a card is a third of the dashboard on a laptop and the whole page on a
+      // phone, and a viewport query cannot know which one it is looking at.
       return `<article class="card">
-  <h2><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a></h2>${namedByPill(d)}
+  <div class="card-head"><h2><a href="/f/${family.id}/devices/${d.id}">${escapeHtml(d.nickname)}</a></h2>${namedByPill(d)}</div>
   <p class="meta">${d.model && d.model !== d.nickname ? `${escapeHtml(d.model)} · ` : ""}${pillBadge(label, tone)}</p>
   <p class="meta">${checkIn}</p>
   ${silence}
@@ -2286,7 +2386,7 @@ ${timeRequestTriage({ asks, devices, appLabels, family, csrf, returnTo: `/f/${fa
 <p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>
 ${devices.length === 0
     ? pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError })
-    : `<div class="cards">${cards}</div>
+    : `<div class="cards dashboard-grid">${cards}</div>
 <details class="panel" ${pairingCode || pairingError ? "open" : ""}>
   <summary>Add another phone</summary>
   ${pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError })}

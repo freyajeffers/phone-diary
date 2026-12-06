@@ -183,6 +183,136 @@ test("the focus indicator is two rings, and High Contrast names them in system c
 });
 
 // ---------------------------------------------------------------------------
+// The menu
+// ---------------------------------------------------------------------------
+
+/** The links of one `<nav>` in a rendered page, as hrefs. @param {string} html @param {number} at */
+function navLinks(html, at) {
+  const section = html.slice(at).match(/<nav[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(section, "the nav should render");
+  return [...section[1].matchAll(/<a href="([^"]+)"/g)].map((match) => match[1]);
+}
+
+test("the phone menu is a details element carrying the same links as the bar", () => {
+  const html = layout({ title: "Home", familyId: "fam1", current: "requests", pendingAsksCount: 2, body: "" });
+  assert.match(html, /<details class="nav-drawer">/, "the menu is a disclosure, not a scripted button");
+  // The count a parent needs before opening anything: the summary says how many asks wait.
+  assert.match(html, /<summary>Menu <span class="pill" aria-hidden="true">2<\/span><span class="sr-only">\(2 pending\)<\/span><\/summary>/);
+
+  const drawer = html.indexOf('<details class="nav-drawer">');
+  const bar = html.indexOf('<nav class="bar-nav"');
+  assert.ok(drawer > 0 && bar > drawer, "both navigations are rendered, the drawer first");
+  assert.deepEqual(navLinks(html, drawer), navLinks(html, bar), "one list, so the two cannot disagree about where they go");
+  assert.deepEqual(navLinks(html, drawer), ["/f/fam1", "/f/fam1/requests", "/f/fam1/reports", "/account"]);
+
+  // Exactly one current page per nav, and it is the same one in both.
+  for (const at of [drawer, bar]) {
+    const section = html.slice(at).match(/<nav[^>]*>([\s\S]*?)<\/nav>/)?.[1];
+    assert.ok(section, "both navigations render");
+    assert.equal((section.match(/aria-current="page"/g) ?? []).length, 1, "one page is the current one");
+  }
+  assert.match(html.slice(drawer, bar), /href="\/f\/fam1\/requests" aria-current="page"/);
+});
+
+test("only one of the two navigations is ever shown", () => {
+  // Above 900px the bar carries the links and the drawer is gone; below it, the reverse.
+  // A page that showed both would be two identical landmarks to a screen reader.
+  const wideRule = declarations(CSS, "header.bar .nav-drawer {");
+  assert.match(wideRule, /display:\s*none/);
+
+  const narrow = block(CSS, "@media (max-width: 900px)").body;
+  assert.match(narrow, /header\.bar \.nav-drawer \{ display: block/);
+  assert.match(narrow, /header\.bar > \.bar-nav \{ display: none/);
+
+  // The drawer is for a family's four destinations. An account page has one link and no
+  // menu to hide it behind.
+  const account = layout({ title: "Your account", email: "parent@example.com", body: "" });
+  assert.doesNotMatch(account, /nav-drawer/);
+});
+
+test("a phone can open the menu without a script and without a 28px target", () => {
+  const narrow = block(CSS, "@media (max-width: 900px)").body;
+  // The target: 44px is the floor the rest of the portal already uses for a thumb.
+  assert.match(narrow, /header\.bar \.nav-drawer > summary \{[\s\S]*?min-height: 44px/);
+  assert.match(narrow, /header\.bar \.nav-drawer nav a \{[\s\S]*?min-height: 44px/);
+  // Open, the panel drops out of the bar instead of pushing the page down.
+  assert.match(narrow, /header\.bar \.nav-drawer nav \{[\s\S]*?position: absolute/);
+  assert.match(narrow, /header\.bar \.nav-drawer nav \{[\s\S]*?background: var\(--card\)/);
+  // The marker is drawn by the stylesheet on the summary, so no image and no element.
+  assert.match(narrow, /header\.bar \.nav-drawer > summary::after \{ content: "▾"/);
+  assert.match(narrow, /header\.bar \.nav-drawer\[open\] > summary::after \{ content: "▴"/);
+});
+
+// ---------------------------------------------------------------------------
+// Container queries
+// ---------------------------------------------------------------------------
+
+test("a card and a panel measure themselves, not the window", () => {
+  // The card's own inline size is the query container: three cards across a laptop are a
+  // third of the page each and the same card on a phone is the whole width, and a media
+  // query cannot tell those apart.
+  assert.match(declarations(CSS, ".card {"), /container:\s*card \/ inline-size/);
+  assert.match(declarations(CSS, ".panel {"), /container:\s*panel \/ inline-size/);
+
+  const narrowCard = block(CSS, "@container card (max-width: 16rem)").body;
+  assert.match(narrowCard, /\.card-head \{ display: block/);
+  // The default is the one line arrangement; the query is what stacks it.
+  assert.match(declarations(CSS, ".card-head {"), /display:\s*flex/);
+  assert.doesNotMatch(declarations(CSS, ".card-head {"), /display:\s*block/);
+
+  // And the panel's one control stops being the width of a desktop panel.
+  const widePanel = block(CSS, "@container panel (min-width: 30rem)").body;
+  assert.match(widePanel, /\.panel form > button \{ justify-self: start/);
+});
+
+// ---------------------------------------------------------------------------
+// The dashboard grid and the OLED hairline
+// ---------------------------------------------------------------------------
+
+test("the family page counts its columns in twelfths above 1200px", () => {
+  const wide = block(CSS, "@media (min-width: 75rem)").body;
+  assert.match(wide, /\.dashboard-grid \{[\s\S]*?grid-template-columns: repeat\(12, minmax\(0, 1fr\)\)/);
+  assert.match(wide, /\.dashboard-grid > \.card \{ grid-column: span 4/);
+  // Below that breakpoint it is the same auto-fill grid as every other card list.
+  assert.match(declarations(CSS, ".cards, .dashboard-grid {"), /repeat\(auto-fill, minmax\(17rem, 1fr\)\)/);
+
+  const html = overviewPage({
+    devices: [{ id: "d1", nickname: "Phone", model: "Pixel", policy_state: "active" }],
+    usage: {},
+    family: { id: "fam1", name: "House" },
+    email: "parent@example.com",
+    csrf: "csrf",
+  });
+  assert.match(html, /<div class="cards dashboard-grid">/, "the overview is the dashboard");
+});
+
+test("OLED draws its elevation as a hairline, because a shadow on true black is nothing", () => {
+  for (const [name, tokens] of Object.entries(THEME_TOKENS)) {
+    assert.match(tokens.cardEdge, /^#[0-9a-f]{6}$/, `${name} has no card edge`);
+  }
+  // The edge is the theme's own hairline everywhere except OLED, where it is lifted a step
+  // so a card on #000 still has an edge to see.
+  for (const name of ["light", "dark", "hc-light", "hc-dark"]) {
+    assert.equal(THEME_TOKENS[name].cardEdge, THEME_TOKENS[name].line, `${name} should not invent a second hairline`);
+  }
+  assert.ok(
+    luminance(THEME_TOKENS.oled.cardEdge) > luminance(THEME_TOKENS.oled.line),
+    "the OLED edge has to be lighter than the row hairline, or the card is a hole",
+  );
+  assert.match(block(CSS, "html.theme-oled {").body, /--card-edge: #262626/);
+  // The surface reads the token, and the stylesheet owns no elevation shadow at all: the
+  // only box-shadow in the file is the focus halo.
+  assert.match(declarations(CSS, ".card {"), /border:\s*1px solid var\(--card-edge\)/);
+  const shadows = [...code(CSS).matchAll(/box-shadow:[^;}]*/g)].map((match) => match[0]);
+  for (const shadow of shadows) {
+    assert.ok(
+      /box-shadow:\s*(none|0 0 0 2px var\(--focus-inner\))/.test(shadow),
+      `${shadow} — elevation is a hairline, not a shadow`,
+    );
+  }
+});
+
+// ---------------------------------------------------------------------------
 // The CSP
 // ---------------------------------------------------------------------------
 
