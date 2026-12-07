@@ -39,7 +39,7 @@
 
 #### Privacy classification
 
-- **Class A — operational:** app version, policy revision, health heartbeat, permission state. Short/medium retention.
+- **Class A — operational:** app version, policy revision, health heartbeat, permission state, battery percentage (one number, used to decide whether a silence alert would be a false alarm). Short/medium retention.
 - **Class B — usage:** package name, durations, schedules, enforcement decisions. Medium retention, aggregated by default.
 - **Class C — contextual:** location, sensors, network totals, notification metadata. Opt-in, short raw retention, field-level redaction.
 - **Class D — content/media:** notification body, screenshots, audio, video, exports. Off by default, encrypted, shortest retention, explicit access audit.

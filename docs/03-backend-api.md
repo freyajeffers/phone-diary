@@ -71,17 +71,21 @@ Every function is `security definer`, pins `search_path`, is revoked from `publi
 | `rpc_cancel_command_v1(command_id)` | issuer | cancel while queued |
 | `rpc_request_export_v1(scope, format)` | owner/parent | queue export job |
 | `rpc_request_deletion_v1(scope, target_id)` | owner | queue deletion job |
-| `rpc_ack_alert_v1(alert_id)` | owner/parent | acknowledge alert |
+| `rpc_ack_alert_v1(alert_id)` | owner/parent | acknowledge a silence alert (idempotent, audited) |
 | `rpc_enroll_device_v1(code, nickname, public_key_pem, key_fingerprint, install_id, attestation_token)` | anonymous device | bind `auth.uid()` to a device row; records the attested security level when a portal verdict is supplied |
 | `rpc_heartbeat_v1(state)` | device | last-seen, capabilities, policy state |
 | `rpc_sync_v1(envelope, idempotency_key)` | device | batched events, usage, acks, and media manifest in one call; returns policy and commands (§16) |
-| `rpc_ingest_events_v1(batch)` | device | validate + idempotent insert ≤500 |
+| `rpc_ingest_events_v1(batch)` | device | validate + idempotent insert ≤500, refused with `PT429` past 2,000 events in a rolling hour |
 | `rpc_ingest_usage_v1(batch)` | device | upsert ≤200 buckets |
 | `rpc_fetch_policy_v1()` | device | signed envelope at current revision |
 | `rpc_ack_policy_v1(revision, result, reason_code)` | device | record apply/reject |
 | `rpc_fetch_commands_v1()` | device | pending, non-expired commands |
 | `rpc_ack_command_v1(command_id, state, rejection_code)` | device | command state transition |
-| `job_aggregate_day(device_id, local_date)`, `job_retention()`, `job_alerts()`, `job_keepalive()`, `job_email_digest()` | `pg_cron` | scheduled work, never exposed |
+| `job_run_v1(retention \| heartbeats \| storage \| liveness)` | `pg_cron` | the cron entry point: runs one scheduled job and records the run (and its failure) in `job_runs` |
+| `job_retention_v1()`, `job_offload_expired_v1()`, `job_offload_excess_v1()` | `pg_cron` | retention: age windows, then the per-device row budget |
+| `job_check_device_heartbeats_v1()` | `pg_cron` | open/resolve `DEVICE_SILENT` alerts for phones quiet past the threshold |
+| `job_storage_circuit_breaker_v1()` | `pg_cron` | watch `pg_database_size` at 75/85/95% and shed archived history under pressure |
+| `job_check_job_liveness_v1()` | `pg_cron` | alert when a scheduled job is three cadences past its last success |
 
 Function rules:
 

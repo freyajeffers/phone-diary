@@ -55,9 +55,11 @@ Implementation requirements:
 | Policy fanout | publish | event-driven | `(policy_id, revision, device_id)` |
 | Command delivery retry | command queued | 1 min backoff ladder | `(command_id, attempt)` |
 | Aggregation | schedule + ingest threshold | 15 min | `(device_id, local_date, version)` |
-| Stale device detector | schedule | 10 min | `(device_id, bucket)` |
-| Alert generation | aggregation | 15 min | `(family_id, alert_key, cooldown)` |
-| Retention sweep | schedule | hourly | row deadline |
+| Stale device detector | schedule | 10 min | `(family_id, 'DEVICE_SILENT:<device>')`, one open row |
+| Alert generation | stays with the detector and the breaker | — | `(dedupe_key)` partial unique on the open state |
+| Retention sweep | schedule | twice an hour (`7,37`) | row deadline, then the per-device row budget |
+| Storage circuit breaker | schedule | twice an hour (`13,43`) | `(dedupe_key = 'STORAGE_PRESSURE')`, severity escalates in place |
+| Job liveness | schedule | quarter-hourly (`5,20,35,50`) | `(dedupe_key = 'JOB_STALE:<job>')` |
 | Export processor | export queued | continuous | `export_id` |
 | Deletion processor | deletion queued | continuous | `deletion_id` |
 | Backup verification | schedule | daily | `(backup_id, date)` |
@@ -69,7 +71,7 @@ Execution mapping:
 - Each invocation claims a bounded batch from `jobs` with `select ... for update skip locked`, processes it, and returns counts.
 - A chunk that cannot finish writes a cursor and returns; the next tick resumes it.
 - `jobs` rows provide leases, attempt counts, and visibility; `pg_cron` provides only the tick.
-- Missed runs are detected by comparing `last_success_at` against the expected cadence and alerting.
+- Missed runs are detected by comparing `last_success_at` against the expected cadence and alerting — `job_runs` holds that `last_success_at` for the cron-owned jobs, `job_check_job_liveness_v1` compares it against `cadence * 3`, and a `JOB_STALE` operator alert is the result. Retention, heartbeats and storage run through `job_run_v1()`, which records success *and* failure (the failure path commits the row, states a warning and returns the error rather than re-raising, because an exception would roll the record back with the work).
 - Backups and oversized exports run on the host, because neither fits a function.
 - `pg_net` is used only for outbound email and keepalive checks, never to call our own functions.
 
@@ -81,6 +83,26 @@ Job infrastructure requirements:
 - a dead-letter state with an operator-visible count and an alert threshold;
 - every job logs a stable correlation id and never logs payload content;
 - workers expose a heartbeat so a stalled worker is visible rather than silently idle.
+
+#### Where alerts land
+
+Two tables, deliberately not one, because the audiences and the access rules differ:
+
+| Table | Audience | Written by | Read by |
+|---|---|---|---|
+| `alerts` | a parent | `job_check_device_heartbeats_v1()` (definer) | the family (`is_family_member` RLS), acknowledged through `rpc_ack_alert_v1` |
+| `ops_alerts` | the operator | the storage breaker and the liveness check (definer) | `service_role` only; no grant to `anon` or `authenticated` |
+
+Both deduplicate on a partial unique index over the non-resolved state, so a week of
+silence or a week above 75% is one row whose evidence is refreshed, not a queue of rows to
+scroll past. Neither carries content: evidence is counts, bytes, timestamps and the job
+name. A family alert resolves itself when the phone speaks again; an operator alert
+resolves itself when the condition clears.
+
+`tools/ops/status.sh` is the read path an operator has today — one read-only transaction
+that prints the database's share of the budget, open operator alerts, each job's last
+success and cadence, and any open family alert. It needs `DATABASE_URL` in the
+environment (the session pooler) and never writes.
 
 ### 13.18 Backend and portal test plan
 

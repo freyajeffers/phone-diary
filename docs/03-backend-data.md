@@ -354,18 +354,49 @@ create table device_push_tokens (
   unique (device_id, token)
 );
 
-create table alerts (
+create table alerts (                      -- family-facing; RLS by membership
   id uuid primary key,
   family_id uuid not null references families(id) on delete cascade,
   device_id uuid references devices(id) on delete cascade,
-  kind text not null,
+  kind text not null check (kind in ('DEVICE_SILENT')),
   severity text not null check (severity in ('info','warning','critical')),
   dedupe_key text not null,
   state text not null default 'open' check (state in ('open','acknowledged','resolved')),
+  evidence jsonb not null default '{}'::jsonb,   -- counts and timestamps, never content
+  created_at timestamptz not null default now(),
+  acknowledged_at timestamptz,
+  acknowledged_by uuid references users(id) on delete set null,
+  resolved_at timestamptz
+);
+
+-- One open row per (family, dedupe key). A cooldown column would let a second row in
+-- beside the first; a partial unique index cannot.
+create unique index alerts_open_key on alerts (family_id, dedupe_key)
+  where state <> 'resolved';
+
+create table ops_alerts (                  -- operator-facing; service_role only
+  id uuid primary key,
+  kind text not null,                      -- STORAGE_PRESSURE, JOB_STALE
+  severity text not null check (severity in ('info','warning','critical')),
+  dedupe_key text not null,
+  state text not null default 'open' check (state in ('open','resolved')),
   evidence jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
-  resolved_at timestamptz,
-  unique (family_id, dedupe_key, created_at)
+  last_seen_at timestamptz not null default now(),
+  resolved_at timestamptz
+);
+
+create table job_runs (                    -- one row per scheduled job
+  job text primary key,
+  cadence interval not null,
+  since timestamptz not null default now(),      -- when monitoring began
+  last_started_at timestamptz,
+  last_success_at timestamptz,
+  last_failure_at timestamptz,
+  last_error text,
+  last_result jsonb not null default '{}'::jsonb,
+  runs bigint not null default 0,
+  failures bigint not null default 0
 );
 ```
 
