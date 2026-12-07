@@ -45,8 +45,11 @@ select extensions.throws_ok(
 -- with the work.
 select public.job_run_record('storage', false, '{}'::jsonb, 'simulated outage');
 
+-- The last success is not asserted to be null: this database may already have a successful
+-- storage run from cron before the test started, and a failure must not erase it. What a
+-- failure changes is the failure columns.
 select extensions.ok(
-  (select failures >= 1 and last_error = 'simulated outage' and last_success_at is null
+  (select last_error = 'simulated outage' and last_failure_at is not null and failures >= 1
      from public.job_runs where job = 'storage'),
   'a failed run records its failure and the reason');
 

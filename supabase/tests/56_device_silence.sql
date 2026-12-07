@@ -116,6 +116,9 @@ reset app.device_silent_after_seconds;
 grant usage on schema extensions to authenticated;
 grant execute on all functions in schema extensions to authenticated;
 
+create temporary table acks_before on commit drop as
+  select count(*)::int as n from public.audit_log where action = 'ALERT_ACKNOWLEDGED';
+
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a6000000-0000-0000-0000-000000000001","role":"authenticated"}';
 
@@ -164,7 +167,8 @@ select extensions.throws_ok(
 reset role;
 
 select extensions.is(
-  (select count(*)::int from public.audit_log where action = 'ALERT_ACKNOWLEDGED'),
+  (select count(*)::int from public.audit_log where action = 'ALERT_ACKNOWLEDGED')
+    - (select n from acks_before),
   1,
   'one acknowledgement writes exactly one audit row');
 

@@ -58,9 +58,13 @@ values ('c7000000-0000-0000-0000-000000000001', 'd7000000-0000-0000-0000-0000000
         gen_random_uuid(), 'APP_FOREGROUND_STARTED', now() - interval '9 days',
         now() - interval '9 days', now() - interval '1 day');
 
--- An audit row: the one thing the breaker is forbidden to touch.
+-- An audit row: the one thing the breaker is forbidden to touch. The count is taken
+-- rather than assumed, because a seeded development database already has audit rows and
+-- this file must pass there too.
 select public.append_audit('c7000000-0000-0000-0000-000000000001', 'system', null,
                            'STORAGE_PROBE', null, null, '{}'::jsonb);
+create temporary table audit_before on commit drop as
+  select count(*)::int as n from public.audit_log;
 
 -- ---------------------------------------------------------------------------
 -- Each band is one invocation, captured: re-running the breaker to read a second field
@@ -173,7 +177,7 @@ select extensions.is(
 
 select extensions.is(
   (select count(*)::int from public.audit_log),
-  1,
+  (select n from audit_before),
   'the audit log is untouched at the critical band');
 
 select extensions.is(

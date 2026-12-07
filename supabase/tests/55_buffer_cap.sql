@@ -182,15 +182,18 @@ select extensions.ok(
 
 -- Take the count rather than assume an empty world: the claim is "the trim leaves the
 -- audit trail alone", and that is only provable against rows that exist.
+create temporary table audit_before on commit drop as
+  select count(*)::int as n from public.audit_log;
+
 select public.append_audit(
   'c5000000-0000-0000-0000-000000000001', 'system', null, 'BUFFER_TRIM_PROBE', null, null,
   '{}'::jsonb);
 select public.job_offload_excess_v1(1, 100);
 
 select extensions.is(
-  (select count(*)::int from public.audit_log),
+  (select count(*)::int from public.audit_log) - (select n from audit_before),
   1,
-  'trimming events never writes or removes an audit row');
+  'trimming events neither writes an audit row nor removes one');
 
 select * from extensions.finish();
 
