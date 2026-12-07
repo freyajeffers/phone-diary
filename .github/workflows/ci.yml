@@ -144,6 +144,19 @@ jobs:
             ktlintCheck detekt lintDebug \
             :app:testDebugUnitTest :app:assembleDebug
 
+      # The compiled manifest, because source-level review cannot see a receiver the
+      # manifest merger renamed, a build-type flag, or an APK that predates the change.
+      # CI has no release key, so --allow-debug skips only the signing pin (DPC-07); the
+      # other six checks run on the debug APK, and the release pipeline runs the same
+      # script with no flags on the signed artifact. The negative controls run first:
+      # a gate that cannot reject a test-only manifest is decoration.
+      - name: DPC manifest gate
+        working-directory: android
+        run: |
+          ../tools/test-verify-dpc-manifest.sh
+          ../tools/verify-dpc-manifest.sh --allow-debug \
+            --apk app/build/outputs/apk/debug/app-debug.apk
+
       # The Stage 1B exit gate for the Android surface: five themes x three widths x
       # 100%/200% font, rendered through Robolectric's native graphics and compared against
       # the committed PNGs in `app/src/test/screenshots`. The filter keeps the step to the

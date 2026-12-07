@@ -81,6 +81,15 @@ if "$AAPT2" dump badging "$APK" 2>/dev/null | grep -q application-debuggable; th
   exit 1
 fi
 
+# The compiled manifest, not the source tree: the Device Owner contract is a set of
+# components the manifest merger has to keep, and `android:testOnly="true"` would make the
+# installer refuse the APK on every phone. This is the seven-check form of the gate —
+# the same script CI runs with --allow-debug, here with the signing pin enforced.
+"$PROJECT_ROOT/tools/verify-dpc-manifest.sh" --apk "$APK" || {
+  echo "  (the APK was left in place so the failure can be inspected)" >&2
+  exit 1
+}
+
 echo "verified: $(basename "$APK") signed by the release key and not debuggable"
 
 # Derive the artifact identity first; the published-versionCode guard needs it.
