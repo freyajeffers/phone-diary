@@ -42,6 +42,14 @@ android {
             "SUPABASE_ANON_KEY",
             "\"${project.findProperty("pdAnonKey") ?: ""}\"",
         )
+        // Where key attestation happens (§19.3). Blank is a real state: a phone built
+        // without it enrolls unattested, which the server records as `unknown` rather
+        // than refusing the pairing.
+        buildConfigField(
+            "String",
+            "PORTAL_URL",
+            "\"${project.findProperty("pdPortalUrl") ?: ""}\"",
+        )
     }
 
     buildFeatures {

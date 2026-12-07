@@ -174,6 +174,7 @@ class PhoneDiaryApi(
         publicKeyPem: String,
         keyFingerprint: String,
         installId: String? = null,
+        attestationToken: String? = null,
     ): JsonObject =
         rpc(
             "rpc_enroll_device_v1",
@@ -185,6 +186,12 @@ class PhoneDiaryApi(
                 // Optional so an older build still pairs; new builds send it so a second
                 // tap adopts this phone's row rather than creating another device.
                 if (!installId.isNullOrBlank()) put("p_install_id", installId)
+                // Optional for the same reason: a phone that could not attest (an
+                // emulator, a vendor without keymaster attestation) still enrolls, and
+                // the server records the level as unknown rather than refusing it.
+                if (!attestationToken.isNullOrBlank()) {
+                    put("p_attestation_token", attestationToken)
+                }
             },
         )
 
