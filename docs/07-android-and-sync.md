@@ -124,9 +124,14 @@ Device enrollment sequence:
 
 1. Parent creates an enrollment code in the portal.
 2. Device calls `signInAnonymously()`.
-3. Device calls `rpc_enroll_device_v1(code, publicKey, model, os, appVersion)`.
-4. Function validates the code hash, expiry, and single use; inserts the device with `user_id = auth.uid()`.
-5. Device stores the refresh token in encrypted storage; the session is the device identity.
+3. Device asks the portal for an attestation challenge and creates a Keystore key with it
+   (§19.3); `POST /attest` answers a short-lived token, or nothing at all when the phone
+   cannot attest, the portal is unreachable, or the build carries no `PORTAL_URL`.
+4. Device calls `rpc_enroll_device_v1(code, nickname, publicKeyPem, fingerprint,
+   installId, attestationToken?)`.
+5. Function validates the code hash, expiry, and single use; inserts the device with `user_id = auth.uid()`,
+   recording `attestation_level` when the token verifies.
+6. Device stores the refresh token in encrypted storage; the session is the device identity.
 
 Idempotency: the device sends `p_install_id`, a random per-installation value. Pairing
 is keyed on it, not on the account, because every pairing attempt signs in a *fresh*
@@ -135,6 +140,12 @@ was a second device row for one phone. A repeat call adopts the existing row, re
 to the new account, and returns `reused: true`. The response also carries
 `family_name`, so the phone can name the family it joined instead of showing an
 unchanged screen.
+
+Attestation never blocks pairing. `AttestationEnroller` turns every failure — no challenge,
+no Keystore support, a refused chain, a thrown exception — into "enroll unattested", and
+the server records `unknown`. A deployment that wants the strict behaviour sets
+`app.attestation_required` to `on` and every unattested phone is refused with
+`PT422 ATTESTATION_REQUIRED`.
 
 Consequences to design for:
 

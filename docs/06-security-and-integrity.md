@@ -499,6 +499,20 @@ create index on device_attestations (device_id, observed_at desc);
 
 Attestation verdicts are recorded, not trusted blindly. A `software` security level is a signal that the device cannot meaningfully attest; the parent sees that on the device card.
 
+**As built.** `POST /attest/challenge` on the portal mints 32 random bytes and returns them
+with an HMAC token that expires in ten minutes; the phone creates an EC P-256 key inside
+its Keystore with that challenge (StrongBox first, TEE fallback) and posts the resulting
+chain to `POST /attest`. The portal checks every signature up to a pinned Google anchor,
+decodes the `KeyDescription`, and answers with a short-lived `pda1` token naming the
+security level, boot state and package. `rpc_enroll_device_v1` verifies that token with
+`extensions.hmac` against `app.attestation_secret`, records `devices.attestation_level`,
+and writes a `device_attestations` row holding only the level and whether the claim was
+verified. Setting `app.attestation_required` to `on` makes a verdict mandatory; it is off
+by default because a phone that cannot attest (an emulator, a vendor without keymaster
+attestation, a Waydroid test device) must still be able to pair, and §19.3 asks for that
+opt-in by name. The verification code is `portal/src/lib/attest.js`; `tools/attest/verify.mjs`
+imports it, so an operator checking a chain by hand runs exactly what the server runs.
+
 ### 18.5 Request signing and replay defense
 
 Every `rpc_sync_v1` call carries:

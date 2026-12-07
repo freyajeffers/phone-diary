@@ -1,55 +1,83 @@
-# Attestation verification prototype
+# Attestation verification
 
-Proves the host-side half of §19.3: given a certificate chain and a pinned root, verify the chain and find the Android key-attestation extension before any enrollment is accepted.
+The host-side half of §19.3 and §19.8: given a certificate chain, a challenge and a pinned
+root, decide whether an Android keymaster attested *this* app on *this* hardware, and say
+at what security level.
 
-This is a **prototype of the verification path**, not the final implementation. It demonstrates the mechanics with an OpenSSL-generated chain; the Android `KeyDescription` fields are parsed in Phase 0 against a chain produced by a real device.
+This is no longer a prototype. `verify.mjs` imports the same module the portal's
+`POST /attest` route uses (`portal/src/lib/attest.js`), so what an operator runs by hand
+and what the server accepts cannot drift apart. The chain walking, the KeyDescription
+decoder and the verdict rules live in that one file.
 
-## Generate a synthetic chain
+## What is checked
+
+| Check | Failure reason |
+| :-- | :-- |
+| every certificate is issued and signed by the next | `not_issued_by_parent`, `signature_invalid` |
+| the chain reaches one of Google's published anchors | `root_not_pinned` |
+| every certificate is inside its validity window | `expired` |
+| the leaf carries the attestation extension (`1.3.6.1.4.1.11129.2.1.17`) | `extension_missing` |
+| the challenge in the extension is the one the server issued | `challenge_mismatch` |
+| the attested package is `com.jeffers.phonediary` | `package_mismatch` |
+
+Reported but **not** refused: `attestationSecurityLevel` (`software` / `tee` /
+`strongbox`), `verifiedBootState`, `deviceLocked`, the attested OS version, and the
+application version code. An unlocked bootloader or a software key is a signal for the
+parent, not proof of tampering. `--allow-software=false` (the route's `allowSoftware`
+option) turns a software key into a refusal when a deployment wants that.
+
+Per §19.3, a chain that verifies cryptographically but whose extension cannot be decoded
+is **accepted with `security_level = 'unknown'`**. A decoder gap degrades metadata; it
+does not deny a real phone.
+
+## Verify a chain you captured
 
 ```bash
-openssl ecparam -name prime256v1 -genkey -noout -out root.key
-openssl req -x509 -new -key root.key -sha256 -days 3650 -out root.pem \
-  -subj "/CN=Test Attestation Root" \
-  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign"
-
-openssl ecparam -name prime256v1 -genkey -noout -out leaf.key
-openssl req -new -key leaf.key -out leaf.csr -subj "/CN=Test Device Key"
-printf 'basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n1.3.6.1.4.1.11129.2.1.17=DER:30:03:02:01:01\n' > leaf.ext
-openssl x509 -req -in leaf.csr -CA root.pem -CAkey root.key -CAcreateserial \
-  -days 365 -sha256 -extfile leaf.ext -out leaf.pem
+node tools/attest/verify.mjs \
+  --chain leaf.pem,intermediate.pem \
+  --challenge <base64url-from-the-portal> \
+  [--root extra-anchor.pem] [--package com.jeffers.phonediary] [--allow-software]
 ```
 
-The `DER:` form matters: the extension value must be the DER of a `KeyDescription` SEQUENCE, not a nested OCTET STRING.
+`--chain` takes a comma-separated list of PEM files (leaf first); each file may hold more
+than one certificate. `--challenge` accepts base64url or hex. `--root` *adds* an anchor to
+Google's two; it does not replace them. Exit status is 0 only when `accepted` is true, so
+the command can gate a deployment step.
 
-## Run
+## Reproduce the whole matrix without a device
 
 ```bash
-node verify.mjs
+node tools/attest/verify.mjs --demo
 ```
 
-## Observed result
+`--demo` builds chains in memory with `synthetic-chain.mjs` — the same builder
+`portal/test/attest.test.mjs` uses — and prints one verdict per case: trusted chain,
+challenge the key was not created with, rogue root, missing extension, another package.
+It exits non-zero if any case answers wrongly.
 
-```json
-{ "label": "trusted root",        "issued_by_root": true,  "signature_valid": true,
-  "attestation_extension": { "present": true, "parsable": true, "attestationVersion": 1 },
-  "accepted": true }
+## The anchors
 
-{ "label": "untrusted/rogue root", "issued_by_root": false, "signature_valid": false,
-  "attestation_extension": { "present": true, "parsable": true, "attestationVersion": 1 },
-  "accepted": false }
-```
+`portal/src/lib/attest-roots.js` pins Google's two published anchors
+(`https://android.googleapis.com/attestation/root`, fetched 2026-12-07) by
+SubjectPublicKeyInfo digest:
 
-## What this establishes
+- the 2022 RSA root (`feb2ea75…`), which signs the classic TEE/StrongBox chains;
+- the 2025 EC *Key Attestation CA1* (`3ee44512…`), which newer devices chain to.
 
-- chain verification and signature checking work with `node:crypto` alone, no third-party X.509 library;
-- the attestation OID can be found and walked in raw DER, so extension extraction is feasible;
-- an untrusted root is rejected on signature *and* issuer checks, not on a heuristic;
-- `accepted` requires chain validity, so the cryptographic gate is fail-closed.
+Rotation means adding a digest, never loosening the check. A chain that reaches the same
+public key is anchored by that key, so re-encoding a certificate does not matter.
 
-## What it does not establish
+## What this still does not do
 
-- the real Android `KeyDescription` (attestationChallenge, securityLevel, verified boot state, OS version) is not parsed here;
-- revocation and Google root rotation are not handled;
-- no device-generated chain has been validated yet — the SM-F741U on `127.0.0.1:3000` is the Phase 0 target.
-
-Per §19.3, a chain that verifies but cannot be decoded is accepted with `security_level = 'unknown'` and flagged, so a decoder gap degrades metadata rather than denying service.
+- **No emulator chains.** Only Google's two hardware anchors are trusted, so the Android
+  emulator's software attestation root is refused with `root_not_pinned` — which is the
+  point of the check, and the reason `app.attestation_required` must stay off on a host
+  that tests with Waydroid or an emulator.
+- **No revocation.** A chain whose keys were reported compromised still verifies.
+- **No replay window beyond the challenge.** A challenge token is valid for ten minutes;
+  replaying the same token and chain inside that window produces the same verdict.
+- **No device-generated chain has been validated here yet.** The decoder is exercised
+  against chains built to the Keymaster schema (including the high-tag-number encoding
+  and the nested DER in `attestationApplicationId`); the first real phone chain is what
+  confirms it. A real chain that fails to decode is accepted as `unknown` and should be
+  reported with the DER attached.

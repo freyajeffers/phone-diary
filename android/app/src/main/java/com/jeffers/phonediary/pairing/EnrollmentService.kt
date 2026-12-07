@@ -2,6 +2,7 @@ package com.jeffers.phonediary.pairing
 
 import android.content.Context
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.data.AttestationClient
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
@@ -46,6 +47,18 @@ object EnrollmentService {
             val publicPem = DeviceKeys.publicKeyPem(keys)
             val fingerprint = DeviceKeys.fingerprint(keys)
 
+            // Attestation is evidence, not a precondition: a phone that cannot produce a
+            // chain (an emulator, a vendor without keymaster attestation, no portal URL in
+            // this build) enrolls anyway and the server records `unknown`.
+            val attestationToken =
+                AttestationEnroller.token(
+                    transport =
+                        BuildConfig.PORTAL_URL
+                            .takeIf { it.isNotBlank() }
+                            ?.let { AttestationClient(it) },
+                    appVersion = BuildConfig.VERSION_NAME,
+                )
+
             val result =
                 api.enrollDevice(
                     pairingCode = code,
@@ -55,6 +68,7 @@ object EnrollmentService {
                     // Makes pairing idempotent for this installation: a second tap adopts the
                     // existing device row instead of adding another phone to the family.
                     installId = InstallId.of(context),
+                    attestationToken = attestationToken,
                 )
 
             val enrollment =

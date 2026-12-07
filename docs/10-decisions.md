@@ -288,7 +288,7 @@ Consequences:
 | 14 | `com.jeffers.phonediary` is unused | grep across projects; F-Droid metadata holds only notimindlite and pantrycraft | verified |
 | 15 | Internal cross-references resolve | scripted §-scan over all docs: 76 references, 0 dangling | verified |
 | 16 | Device ceiling on a 500 MB database | PostgreSQL 17 loaded with the shipping schema, 100 devices, `pg_total_relation_size` per table (`tools/capacity/run.sh`) | **measured**: 19.1 MB/device → ~27 devices; alarm at ~19. The earlier 2.97 MB/device figure counted a table that never existed and predated semantic search (§19.4) |
-| 17 | Attestation verification is implementable on the host | prototype against an OpenSSL chain carrying the Android attestation OID: trusted root accepted, rogue root rejected, extension walked | **prototyped** (synthetic chain; real KeyDescription pending) |
+| 17 | Attestation verification is implementable on the host | `portal/src/lib/attest.js` decodes the real `KeyDescription` and both `AuthorizationList`s, pins Google's two anchors by SPKI digest, and is exercised by 32 tests over chains built to the Keymaster schema | **implemented and tested** against synthetic chains; a chain produced by a real handset has not been captured yet |
 | 18 | Migrations 0001–0004 apply and the grant floor holds on the hosted project | applied to `raqtetzymzzqskhukgzp`; grant/RLS queries and a cross-family isolation test run against it | **verified on Supabase** (see `supabase/README.md`) |
 | 19 | Supabase grants API roles full rights on new `postgres`-owned tables | `pg_default_acl` inspection of the hosted project | **confirmed**; closed by `20261122001514_default_privileges.sql`, probe table now shows `NONE` |
 | 20 | Local and hosted migration histories agree | `supabase migration list --remote` pairs 4↔4; `db push --dry-run --remote` reports `upToDate`; catalog fingerprint `5ef048fc…` identical on both | **verified after linking** |
@@ -321,7 +321,7 @@ Also verified and repaired during this pass: the backend split had dropped the `
 | Item | Status | Mitigation |
 |---|---|---|
 | COPPA/CCPA legal review | **external, outstanding** | no public release before written review; consent record design is ready for counsel |
-| Key Attestation: real Android KeyDescription decode | chain verification and extension walking prototyped; Android ASN.1 fields unverified on hardware | Phase 0 spike on the connected SM-F741U; decode failure degrades to `security_level='unknown'`, not refusal |
+| Key Attestation: real Android KeyDescription decode | the decoder reads every field Android documents (attestationVersion, security levels, challenge, `RootOfTrust`, `attestationApplicationId`, OS/patch levels) and is fed the same high-tag-number encoding keymaster uses; no chain from a physical handset has been captured and checked yet | capture one from the SM-F741U (`tools/attest/verify.mjs --chain …`) and add it as a fixture; decode failure already degrades to `security_level='unknown'`, not refusal |
 | `targetSdk 37` migration | deferred | ship on 36, migrate after a full device pass |
 | `pg_net` beta for email and keepalive | accepted risk | keepalive is also driven from the host `ops` timer; email failure degrades to in-app alerts |
 | Device ceiling | measured at ~27 per 500 MB (19.1 MB/device) with the alarm at ~19; semantic search is 85% of it | re-measure after any schema, index or retention change with `tools/capacity/run.sh`; levers in §19.4 |

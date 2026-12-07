@@ -1,87 +1,162 @@
-// Prototype of the host-side attestation check described in §19.3 / §19.8.
-// Scope: chain validity + attestation-extension presence + minimal KeyDescription parse.
-// Not in scope: the Android-specific ASN.1 fields (verified in Phase 0 against a device chain).
-import { readFileSync } from 'node:fs';
-import { X509Certificate } from 'node:crypto';
+#!/usr/bin/env node
+// @ts-check
+/**
+ * Verify an Android key-attestation chain the way the portal does.
+ *
+ * This is the same code path `POST /attest` runs — it imports `portal/src/lib/attest.js`
+ * rather than re-implementing it, so a chain an operator checks by hand and a chain the
+ * server accepts can never disagree.
+ *
+ *   node verify.mjs --chain leaf.pem,intermediate.pem [--root pinned.pem] \
+ *                   [--challenge <base64url|hex>] [--package com.jeffers.phonediary]
+ *
+ * Exit status is 0 only when the verdict is `accepted`, so it can gate a deployment step.
+ * `--demo` builds a synthetic chain in memory and prints the accept/reject matrix; it
+ * needs no files and no device.
+ */
 
-const ATTESTATION_OID = '1.3.6.1.4.1.11129.2.1.17';
+import { readFileSync } from "node:fs";
 
-function encodeOID(dotted) {
-  const parts = dotted.split('.').map(Number);
-  const out = [parts[0] * 40 + parts[1]];
-  for (const p of parts.slice(2)) {
-    const stack = [p & 0x7f];
-    let v = p >>> 7;
-    while (v > 0) { stack.unshift((v & 0x7f) | 0x80); v >>>= 7; }
-    out.push(...stack);
+import {
+  ATTESTATION_OID,
+  PACKAGE_NAME,
+  verifyKeyAttestation,
+} from "../../portal/src/lib/attest.js";
+import { buildAttestationChain, createCa } from "./synthetic-chain.mjs";
+
+/** @param {string[]} argv */
+function parseArgs(argv) {
+  /** @type {Record<string, string | boolean>} */
+  const args = {};
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    if (!arg.startsWith("--")) continue;
+    const key = arg.slice(2);
+    const next = argv[i + 1];
+    if (next && !next.startsWith("--")) {
+      args[key] = next;
+      i++;
+    } else {
+      args[key] = true;
+    }
   }
-  return Buffer.from([0x06, out.length, ...out]);
+  return args;
 }
 
-const OID_DER = encodeOID(ATTESTATION_OID);
-
-function readTLV(buf, offset) {
-  const tag = buf[offset];
-  let len = buf[offset + 1];
-  let header = 2;
-  if (len & 0x80) {
-    const n = len & 0x7f;
-    len = 0;
-    for (let i = 0; i < n; i++) len = (len << 8) | buf[offset + 2 + i];
-    header = 2 + n;
+/**
+ * Challenges arrive as base64url from the portal; hex is accepted because that is how
+ * one is usually copied out of a log or a DER dump.
+ *
+ * @param {string} value
+ */
+function decodeChallenge(value) {
+  if (/^[0-9a-fA-F]+$/.test(value) && value.length % 2 === 0) {
+    return Buffer.from(value, "hex");
   }
-  return { tag, len, start: offset + header, end: offset + header + len, headerLen: header };
+  return Buffer.from(value, "base64url");
 }
 
-function extractAttestationExtension(rawDer) {
-  const at = rawDer.indexOf(OID_DER);
-  if (at === -1) return { present: false };
+/** @param {string} path */
+function readPems(path) {
+  const text = readFileSync(path, "utf8");
+  const matches = text.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g);
+  if (!matches) throw new Error(`${path} contains no CERTIFICATE block`);
+  return matches.map((block) => `${block}\n`);
+}
 
-  // After the OID comes the extension value as an OCTET STRING.
-  const maybeOctet = readTLV(rawDer, at + OID_DER.length);
-  if (maybeOctet.tag !== 0x04) return { present: true, parsable: false, reason: 'extension value is not an OCTET STRING' };
+function runDemo() {
+  const challenge = Buffer.from("0123456789abcdef0123456789abcdef", "hex");
+  const ca = createCa();
+  const built = buildAttestationChain({ challenge, ca });
+  const rogue = createCa({ commonName: "Rogue Root" });
+  const forged = buildAttestationChain({ challenge, ca: rogue });
+  const roots = [{ pem: ca.pem }];
 
-  const keyDescription = rawDer.subarray(maybeOctet.start, maybeOctet.end);
-  const seq = readTLV(keyDescription, 0);
-  if (seq.tag !== 0x30) return { present: true, parsable: false, reason: 'KeyDescription is not a SEQUENCE' };
+  const cases = [
+    {
+      label: "trusted chain",
+      verdict: verifyKeyAttestation({ chain: built.chain, challenge, trustedRoots: roots }),
+    },
+    {
+      label: "challenge the key was not created with",
+      verdict: verifyKeyAttestation({
+        chain: built.chain,
+        challenge: Buffer.alloc(32, 0x42),
+        trustedRoots: roots,
+      }),
+    },
+    {
+      label: "untrusted/rogue root",
+      verdict: verifyKeyAttestation({ chain: forged.chain, challenge, trustedRoots: roots }),
+    },
+    {
+      label: "no attestation extension",
+      verdict: verifyKeyAttestation({
+        chain: buildAttestationChain({ challenge, ca, withExtension: false }).chain,
+        challenge,
+        trustedRoots: roots,
+      }),
+    },
+    {
+      label: "another package",
+      verdict: verifyKeyAttestation({
+        chain: buildAttestationChain({ challenge, ca, packageName: "com.example.repackaged" }).chain,
+        challenge,
+        trustedRoots: roots,
+      }),
+    },
+  ];
 
-  const version = readTLV(keyDescription, seq.start);
-  let attestationVersion = null;
-  if (version.tag === 0x02) {
-    let v = 0;
-    for (let i = version.start; i < version.end; i++) v = (v << 8) | keyDescription[i];
-    attestationVersion = v;
+  for (const entry of cases) {
+    const { verdict } = entry;
+    console.log(
+      JSON.stringify(
+        {
+          label: entry.label,
+          accepted: verdict.accepted,
+          reasons: verdict.reasons,
+          security_level: verdict.security_level,
+          verified_boot_state: verdict.verified_boot_state,
+          package_name: verdict.package_name,
+        },
+        null,
+        2,
+      ),
+    );
   }
-  return { present: true, parsable: true, attestationVersion, bytes: maybeOctet.len };
+
+  return cases.every((entry) =>
+    entry.label === "trusted chain" ? entry.verdict.accepted : !entry.verdict.accepted,
+  )
+    ? 0
+    : 1;
 }
 
-function verify({ leafPem, rootPem, label }) {
-  const leaf = new X509Certificate(leafPem);
-  const root = new X509Certificate(rootPem);
-  const now = Date.now();
+/** @param {Record<string, string | boolean>} args */
+function run(args) {
+  const chainArg = typeof args.chain === "string" ? args.chain : "";
+  if (!chainArg) {
+    console.error("usage: verify.mjs --chain <leaf.pem[,intermediate.pem...]> [options]");
+    console.error("       verify.mjs --demo");
+    return 2;
+  }
 
-  const issuedByRoot = leaf.checkIssued(root);
-  let signatureValid = false;
-  try { signatureValid = leaf.verify(root.publicKey); } catch { signatureValid = false; }
+  const chain = chainArg.split(",").flatMap((path) => readPems(path.trim()));
+  const trustedRoots =
+    typeof args.root === "string" ? readPems(args.root).map((pem) => ({ pem })) : undefined;
+  const challenge = typeof args.challenge === "string" ? decodeChallenge(args.challenge) : null;
 
-  const withinValidity = now >= Date.parse(leaf.validFrom) && now <= Date.parse(leaf.validTo);
-  const ext = extractAttestationExtension(leaf.raw);
+  const verdict = verifyKeyAttestation({
+    chain,
+    challenge,
+    packageName: typeof args.package === "string" ? args.package : PACKAGE_NAME,
+    trustedRoots,
+    allowSoftware: args["allow-software"] === true,
+  });
 
-  return {
-    label,
-    subject: leaf.subject.replace(/\n/g, ' '),
-    issued_by_root: issuedByRoot,
-    signature_valid: signatureValid,
-    within_validity: withinValidity,
-    attestation_extension: ext,
-    accepted: issuedByRoot && signatureValid && withinValidity && ext.present,
-  };
+  console.log(JSON.stringify({ attestation_oid: ATTESTATION_OID, ...verdict }, null, 2));
+  return verdict.accepted ? 0 : 1;
 }
 
-const leafPem = readFileSync('leaf.pem', 'utf8');
-const cases = [
-  { leafPem, rootPem: readFileSync('root.pem', 'utf8'), label: 'trusted root' },
-  { leafPem, rootPem: readFileSync('rogue.pem', 'utf8'), label: 'untrusted/rogue root' },
-];
-
-for (const c of cases) console.log(JSON.stringify(verify(c), null, 2));
+const args = parseArgs(process.argv.slice(2));
+process.exitCode = args.demo === true ? runDemo() : run(args);

@@ -28,10 +28,27 @@ The tables below describe the logical API surface. Mechanism mapping:
 | Every mutation (enroll, ingest, policy, commands, export, delete) | RPC | `POST /rest/v1/rpc/<name>` |
 | Signed policy bytes | Edge Function | `POST /functions/v1/sign-policy` |
 | Push wake-ups | Edge Function | `POST /functions/v1/notify-push` (UnifiedPush, service-role only) |
-| Device attestation | SQL, inside `rpc_enroll_device_v1` | Key Attestation chain, verified once (§19.3) |
+| Device attestation | Portal host, then SQL at enrollment | `POST /attest/challenge` + `POST /attest` verify the chain (§19.3); `rpc_enroll_device_v1` accepts the signed verdict |
 | Media and exports | Storage signed URL | short-lived URL |
 
 Clients hold **no** INSERT/UPDATE/DELETE grant on tenant tables. Reads go through views, writes go through RPC, and the grant surface is the function list.
+
+#### Attestation endpoints (portal host)
+
+Two unauthenticated, rate-limited, stateless endpoints on the portal. A phone has no
+account before it enrolls, so neither can require one; what replaces authentication is the
+challenge, which the server mints and the device's attestation key is created with.
+
+| Endpoint | Body | Answer |
+|---|---|---|
+| `POST /attest/challenge` | `{}` | `{challenge, challenge_token, expires_at}` — 32 random bytes, token valid 10 minutes |
+| `POST /attest` | `{challenge_token, chain[], app_version}` | `{token, security_level, verified_boot_state, device_locked, expires_at}` on success; `422 {error, reasons[]}` on a refused chain |
+
+`token` is `pda1.<base64url payload>.<base64url HMAC-SHA256>` signed with
+`PORTAL_ATTESTATION_SECRET`; the same secret is set on the database as
+`app.attestation_secret`, which is what lets `rpc_enroll_device_v1` check it with
+`extensions.hmac`. With no secret configured the endpoints answer `503
+attestation_not_configured` rather than minting a token nothing could verify.
 
 #### RPC catalog
 
@@ -55,7 +72,7 @@ Every function is `security definer`, pins `search_path`, is revoked from `publi
 | `rpc_request_export_v1(scope, format)` | owner/parent | queue export job |
 | `rpc_request_deletion_v1(scope, target_id)` | owner | queue deletion job |
 | `rpc_ack_alert_v1(alert_id)` | owner/parent | acknowledge alert |
-| `rpc_enroll_device_v1(code, public_key, model, os_version, app_version)` | anonymous device | bind `auth.uid()` to a device row |
+| `rpc_enroll_device_v1(code, nickname, public_key_pem, key_fingerprint, install_id, attestation_token)` | anonymous device | bind `auth.uid()` to a device row; records the attested security level when a portal verdict is supplied |
 | `rpc_heartbeat_v1(state)` | device | last-seen, capabilities, policy state |
 | `rpc_sync_v1(envelope, idempotency_key)` | device | batched events, usage, acks, and media manifest in one call; returns policy and commands (§16) |
 | `rpc_ingest_events_v1(batch)` | device | validate + idempotent insert ≤500 |
