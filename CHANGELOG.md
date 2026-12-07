@@ -1517,3 +1517,6 @@ npx supabase test db                 # 28 files, 239 assertions
 cd android && ./gradlew :app:assembleDebug :app:testDebugUnitTest
 ./portal/test/e2e.sh                 # needs the stack, portal, and sign-policy running
 ```
+
+## 2026-12-07 CI follow-up
+- Wait for notice entrance animations before browser contrast audits so axe measures settled rendered colours.

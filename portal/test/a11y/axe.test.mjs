@@ -52,6 +52,14 @@ after(async () => {
  * @param {import("puppeteer-core").Page} page
  */
 async function analyse(page) {
+  // Notices use a short opacity-in animation. Wait for it before measuring contrast;
+  // otherwise axe samples the transient composited colour rather than the shipped ink.
+  await page.evaluate(() =>
+    Promise.race([
+      Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))),
+      new Promise((resolve) => setTimeout(resolve, 500)),
+    ]),
+  );
   await page.evaluate(axeSource);
   return page.evaluate(
     (tags) =>
