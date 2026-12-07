@@ -56,7 +56,56 @@ Requirements:
 - release `versionName` must be a constant from the version catalog, not a git hash (the PantryCraft debug-only commit suffix must not leak into release builds);
 - deterministic serialization: no `HashMap` iteration in generated resources;
 - D8/R8 given identical inputs produce identical output — verify, do not assume;
-- build twice in clean containers and compare SHA-256 of the APK; publish the hash next to the download.
+- build twice in separate trees and compare; publish the digest next to the download.
+
+**The gate.** `tools/reproducible_build.py` is the executable form of the last bullet,
+and the `reproducible` job in CI runs it on every push and pull request:
+
+```bash
+python3 tools/reproducible_build.py            # build twice, compare, report
+python3 tools/reproducible_build.py --keep     # keep both trees and the APKs
+python3 tools/reproducible_build.py --compare a.apk b.apk   # compare two artifacts
+```
+
+It exports the *tracked* tree (uncommitted edits included, untracked files not — that is
+what a clone would have) into two independent directories, generates a throwaway RSA
+key per run, and builds `:app:assembleRelease` in each with the same synthetic
+`versionCode`, `SOURCE_DATE_EPOCH`, `TZ=UTC`, no build cache and no configuration
+cache. Two fresh trees are the point: `org.gradle.caching=true` means a second build in
+the same directory could compare graded output with itself, and the release build writes
+into `app/build`, where the F-Droid watcher looks. The gate's trees live outside
+`~/Projects`, and the throwaway-key APK is moved out of `app/build/outputs/apk/release`
+as soon as it is built, so a gate run can never publish anything.
+
+**What "reproducible" means for a signed APK.** The two *signed* APKs are not
+byte-identical, and that is expected: APK Signature Scheme v2 signs with RSASSA-PSS,
+whose salt is random, so any two signatures over identical content differ. The gate
+therefore removes the APK Signing Block (rewriting the EOCD's central-directory offset
+so the result is still a valid, zipaligned APK) and compares the two **unsigned** APKs.
+Byte equality there is the verdict. The signed digests are reported beside it, and the
+difference between them and the unsigned digest is the signature, nothing else. When the
+unsigned APKs differ, diffoscope is run on them (`--diffoscope require` in CI, so the
+tool is installed rather than skipped) and the first differing entries are named.
+
+**What a release publishes.** Two digests, because they answer different questions:
+
+| Digest | Question it answers |
+|---|---|
+| unsigned APK SHA-256 | *Can I rebuild this from source?* — what a third party compares against a build of the same tag |
+| signed APK SHA-256 | *Is this the file I downloaded?* — integrity of the published artifact, which no rebuild will match |
+| APK signer certificate SHA-256 | *Is this the app I already have?* — the pin in `tools/verify-dpc-manifest.sh` (DPC-07) and in `index-v2.json` |
+
+Verification of the published artifact is then two steps: rebuild, take the unsigned APK
+the gate produces, and compare it to the published unsigned digest; then copy the
+published signature onto it and confirm the result is the published file, byte for byte:
+
+```bash
+apksigcopier copy published.apk rebuilt-unsigned.apk rebuilt-signed.apk
+cmp rebuilt-signed.apk published.apk && echo "same artifact"
+```
+
+That is the claim the release notes carry, and the reproducibility job is what keeps it
+true.
 
 **Regenerating the dependency lock.** Gradle enforces the metadata whenever the file is
 present, so a new dependency fails the first build with *"Checksum missing for ..."*. That
@@ -207,7 +256,10 @@ If the `gms` flavor ever ships publicly it must declare `NonFreeDep` and `NonFre
    detekt needs `config/detekt/detekt.yml`, where every deviation from the defaults
    carries its reason. Both are enforced, not advisory: the release candidate is the
    build that passes them.
-3. byte-identical rebuild check (hash comparison);
+3. reproducibility: `python3 tools/reproducible_build.py` passes — two clean builds
+   from the tracked tree, identical unsigned APK, and the digest recorded for the
+   release notes (§20.3). The `reproducible` CI job runs the same command with
+   `--diffoscope require`;
 4. APK scan for GMS classes, analytics SDKs, and secrets;
 5. versionCode monotonicity check against the published index;
 6. `fdroid update` succeeds and the index signature verifies;

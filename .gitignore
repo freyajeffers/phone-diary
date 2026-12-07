@@ -68,3 +68,6 @@ tools/capacity/schema.sql
 
 # Kanban worker worktrees (ephemeral, never committed)
 .worktrees/
+
+# Release evidence written by tools/reproducible_build.py --json
+reproducible-build.json
