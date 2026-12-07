@@ -7,7 +7,7 @@ package com.jeffers.phonediary.guard
  * shorter wake-up so an existing ledger value cannot make enforcement overshoot by
  * a full minute.
  */
-internal object BudgetTick {
+object BudgetTick {
     const val MAX_DELAY_MILLIS = 60_000L
 
     fun delayMillis(remainingSeconds: Int): Long {

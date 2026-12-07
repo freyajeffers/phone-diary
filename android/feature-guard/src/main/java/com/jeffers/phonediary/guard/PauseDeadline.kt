@@ -46,7 +46,7 @@ data class PauseDeadline(
          * the portal, but the child reads the phone, and the two must not disagree about
          * when the app comes back.
          */
-        internal fun endTimeText(
+        fun endTimeText(
             untilWallMillis: Long,
             zone: ZoneId,
             locale: Locale,

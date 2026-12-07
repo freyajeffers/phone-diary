@@ -115,7 +115,7 @@ class BlockRequestReasonsTest {
         )
         assertTrue(
             "the number is one constant, so the button and the request cannot disagree",
-            state.contains("internal const val BLOCK_REQUEST_MINUTES = 15"),
+            state.contains("const val BLOCK_REQUEST_MINUTES = 15"),
         )
     }
 }

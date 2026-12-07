@@ -1,4 +1,4 @@
-package com.jeffers.phonediary.apps
+package com.jeffers.phonediary.data
 
 import android.content.Context
 
@@ -13,7 +13,7 @@ import android.content.Context
  * Stored as a comma-separated list in SharedPreferences by the sync worker, which
  * refreshes it from `rpc_my_capture_policy_v1` on every cycle.
  */
-class CapturePolicy(
+class CaptureBlocklist(
     context: Context,
 ) {
     private val prefs =

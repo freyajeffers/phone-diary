@@ -25,7 +25,7 @@ import java.io.IOException
  * waiting request says one thing in every language, and a failed one says whatever
  * `ErrorText` wrote for that particular failure.
  */
-internal sealed interface AskStatus {
+sealed interface AskStatus {
     /** The bold word in front of the message, e.g. "Sent" or "Offline". */
     val statusPrefix: String
         get() =

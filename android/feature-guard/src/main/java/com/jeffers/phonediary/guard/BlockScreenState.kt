@@ -12,7 +12,7 @@ import java.util.Locale
  * something the screen infers: the screen cannot tell a pause from a spent budget from a
  * zero-limit rule once only the numbers arrive.
  */
-internal data class BlockRequest(
+data class BlockRequest(
     val packageName: String = "",
     val budgetSeconds: Int = 0,
     val usedSeconds: Int = 0,
@@ -36,7 +36,7 @@ internal data class BlockRequest(
  * chosen chip and the ask's progress together. The previous split kept the counters and the
  * answer in separate fields, and the field-by-field reset forgot one.
  */
-internal data class BlockScreenState(
+data class BlockScreenState(
     val packageName: String = "",
     val appLabel: String = "",
     val cause: BlockCause = BlockCause.DAILY_LIMIT,
@@ -108,7 +108,7 @@ internal data class BlockScreenState(
 }
 
 /** The screen's headline: cause-specific, and honest about which block this is. */
-internal fun headlineFor(state: BlockScreenState): String =
+fun headlineFor(state: BlockScreenState): String =
     when (state.cause) {
         BlockCause.DAILY_LIMIT -> "Time's up for ${state.appLabel}"
         BlockCause.BEDTIME_DOWNTIME -> "${state.appLabel} is paused for bedtime"
@@ -117,7 +117,7 @@ internal fun headlineFor(state: BlockScreenState): String =
     }
 
 /** What happened, in the plain language the child can repeat to a parent. */
-internal fun bodyCopyFor(
+fun bodyCopyFor(
     state: BlockScreenState,
     windowEndText: String?,
 ): String =
@@ -148,7 +148,7 @@ internal fun bodyCopyFor(
     }
 
 /** The promise that holds under every cause, including the ones a parent set by hand. */
-internal fun footerCopyFor(cause: BlockCause): String =
+fun footerCopyFor(cause: BlockCause): String =
     when (cause) {
         BlockCause.DAILY_LIMIT -> "A parent can change this in the family portal. Emergency calls always work."
         BlockCause.BEDTIME_DOWNTIME ->
@@ -163,11 +163,11 @@ internal fun footerCopyFor(cause: BlockCause): String =
  * "1 minute" reads as English; "$n minutes" for one reads as a bug — and this screen is
  * the one the child quotes back to the parent ("it said the limit was 1 minutes").
  */
-internal fun minutesText(minutes: Int): String = if (minutes == 1) "1 minute" else "$minutes minutes"
+fun minutesText(minutes: Int): String = if (minutes == 1) "1 minute" else "$minutes minutes"
 
 /**
  * Whole minutes from the seconds the guard reports. A partial minute is shown as one
  * rather than zero: "you have used 0 minutes" while the app is blocked is a
  * contradiction the child can see.
  */
-internal fun wholeMinutes(seconds: Int): Int = if (seconds <= 0) 0 else maxOf(1, seconds / 60)
+fun wholeMinutes(seconds: Int): Int = if (seconds <= 0) 0 else maxOf(1, seconds / 60)

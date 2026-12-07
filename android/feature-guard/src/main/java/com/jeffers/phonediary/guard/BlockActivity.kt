@@ -10,14 +10,12 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
-import com.jeffers.phonediary.BuildConfig
-import com.jeffers.phonediary.admin.DeviceOwnerPackageController
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.DiaryEnvironment
 import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.latestTimeRequestState
-import com.jeffers.phonediary.sync.SyncWorker
 import com.jeffers.phonediary.ui.AppSurface
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import kotlinx.coroutines.Dispatchers
@@ -145,7 +143,7 @@ class BlockActivity : ComponentActivity() {
                             runCatching {
                                 val store = DeviceStore(applicationContext)
                                 val enrollment = store.load() ?: error("not paired")
-                                val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                                val api = PhoneDiaryApi(DiaryEnvironment.supabaseUrl, DiaryEnvironment.supabaseAnonKey)
                                 api.restoreSession(enrollment.toSession())
                                 api.requestTime(askedFor, BLOCK_REQUEST_MINUTES, note)
                             }
@@ -263,13 +261,13 @@ class BlockActivity : ComponentActivity() {
         val now = System.currentTimeMillis()
         if (now - lastCheckAt >= CHECK_INTERVAL_MS) {
             lastCheckAt = now
-            withContext(Dispatchers.IO) { runCatching { SyncWorker.runNow(applicationContext) } }
+            withContext(Dispatchers.IO) { runCatching { Syncs.runNow(applicationContext) } }
             if (state.request.status is AskStatus.Sent) {
                 val verdict =
                     withContext(Dispatchers.IO) {
                         runCatching {
                             val enrollment = DeviceStore(applicationContext).load() ?: error("not paired")
-                            val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                            val api = PhoneDiaryApi(DiaryEnvironment.supabaseUrl, DiaryEnvironment.supabaseAnonKey)
                             api.restoreSession(enrollment.toSession())
                             api.latestTimeRequestState(pkg)
                         }.getOrNull()
@@ -289,7 +287,7 @@ class BlockActivity : ComponentActivity() {
         val released =
             withContext(Dispatchers.IO) {
                 val blocked = stillBlocked(pkg, cause)
-                if (!blocked) DeviceOwnerPackageController.unsuspend(applicationContext, setOf(pkg))
+                if (!blocked) DeviceOwner.unsuspend(applicationContext, setOf(pkg))
                 !blocked
             }
         if (state.packageName != pkg || !released) return

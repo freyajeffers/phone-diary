@@ -20,7 +20,7 @@ import java.time.ZonedDateTime
  * measure. The screen hides the ask entirely for those three, which is why a cause that
  * cannot be asked about is not merely disabled but absent.
  */
-internal enum class BlockCause(
+enum class BlockCause(
     val wireValue: String,
     val badgeLabel: String,
     val allowsTimeRequest: Boolean,

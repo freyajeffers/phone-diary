@@ -1,4 +1,4 @@
-package com.jeffers.phonediary.apps
+package com.jeffers.phonediary.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -9,27 +9,27 @@ import org.junit.Test
  * be cast to String`) — on the screen a parent sees while setting up a phone, so the
  * app looked broken the moment it was opened on an already-used device.
  */
-class CapturePolicyRetentionTest {
+class CaptureBlocklistRetentionTest {
     @Test
     fun `an Int is accepted, because that is what the sync worker writes`() {
-        assertEquals(30, CapturePolicy.retentionFrom(30))
+        assertEquals(30, CaptureBlocklist.retentionFrom(30))
     }
 
     @Test
     fun `a String is still accepted`() {
-        assertEquals(14, CapturePolicy.retentionFrom("14"))
+        assertEquals(14, CaptureBlocklist.retentionFrom("14"))
     }
 
     @Test
     fun `values outside the documented window are clamped, not trusted`() {
-        assertEquals(90, CapturePolicy.retentionFrom(5000))
-        assertEquals(1, CapturePolicy.retentionFrom(0))
+        assertEquals(90, CaptureBlocklist.retentionFrom(5000))
+        assertEquals(1, CaptureBlocklist.retentionFrom(0))
     }
 
     @Test
     fun `anything unreadable falls back to a week rather than crashing`() {
-        assertEquals(7, CapturePolicy.retentionFrom(null))
-        assertEquals(7, CapturePolicy.retentionFrom("often"))
-        assertEquals(7, CapturePolicy.retentionFrom(3.5))
+        assertEquals(7, CaptureBlocklist.retentionFrom(null))
+        assertEquals(7, CaptureBlocklist.retentionFrom("often"))
+        assertEquals(7, CaptureBlocklist.retentionFrom(3.5))
     }
 }

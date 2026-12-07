@@ -365,7 +365,7 @@ class PhoneDiaryComponentsTest {
     @Test
     fun `the block screen draws its chips and buttons from the kit`() {
         val block = screen("guard/BlockScreen.kt")
-        val screenBody = functionBody(block, "internal fun BlockScreen(")
+        val screenBody = functionBody(block, "fun BlockScreen(")
         assertTrue(screenBody.contains("PdReasonChipGroup("))
         assertTrue(screenBody.contains("PdPrimaryButton("))
         assertTrue(screenBody.contains("PdSecondaryButton("))

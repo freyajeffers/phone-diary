@@ -12,7 +12,6 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.jeffers.phonediary.MainActivity
 import com.jeffers.phonediary.ui.R
 
 /**
@@ -40,7 +39,7 @@ object LimitHeadsUp {
     const val THRESHOLD_SECONDS = 300
 
     /** Above [ParentUpdateNotifier]'s 4201-4203, so a grant cannot replace a warning. */
-    internal const val NOTIFICATION_ID_BASE = 4300
+    const val NOTIFICATION_ID_BASE = 4300
 
     /** What the guard should do about one app right now. */
     enum class Action { POST, CANCEL, NONE }
@@ -102,7 +101,7 @@ object LimitHeadsUp {
     }
 
     /** The words, built from how much time is left so a test can read what the child reads. */
-    internal fun message(
+    fun message(
         appName: String,
         remainingSeconds: Int,
     ): LimitHeadsUpMessage {
@@ -142,13 +141,18 @@ object LimitHeadsUp {
                 }.getOrDefault(packageName)
             val message = message(label, remainingSeconds)
             val id = notificationId(packageName)
+            // The app's launcher activity, resolved rather than named: this module sits
+            // below the screen it would have to import.
             val open =
-                PendingIntent.getActivity(
-                    context,
-                    id,
-                    Intent(context, MainActivity::class.java),
-                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-                )
+                context.packageManager.getLaunchIntentForPackage(context.packageName)?.let { launch ->
+                    launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    PendingIntent.getActivity(
+                        context,
+                        id,
+                        launch,
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    )
+                }
             val notification =
                 NotificationCompat
                     .Builder(context, CHANNEL_ID)
@@ -213,7 +217,7 @@ data class LimitHeadsUpMessage(
  * the day it belongs to, so a mark left by yesterday — or by a phone whose date was moved
  * back — cannot pass for today's.
  */
-internal class HeadsUpState(
+class HeadsUpState(
     context: Context,
 ) {
     private val prefs = context.getSharedPreferences("limit_heads_up", Context.MODE_PRIVATE)

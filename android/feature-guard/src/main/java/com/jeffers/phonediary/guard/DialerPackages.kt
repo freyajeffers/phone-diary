@@ -24,7 +24,7 @@ import com.jeffers.phonediary.data.PauseScope
  */
 object DialerPackages {
     /** Registered by every app that can draw the in-call screen. */
-    internal const val IN_CALL_SERVICE_ACTION = "android.telecom.InCallService"
+    const val IN_CALL_SERVICE_ACTION = "android.telecom.InCallService"
 
     /**
      * @return the telecom default dialer, every activity that answers `ACTION_DIAL`, and the
@@ -42,7 +42,7 @@ object DialerPackages {
      * The rule itself, with the PackageManager taken out so it can be tested without a
      * device. A null or blank name is not a package and must never become an exemption.
      */
-    internal fun merge(
+    fun merge(
         telecomDialer: String?,
         dialHandlers: Collection<String>,
         inCallUi: Collection<String>,
@@ -60,7 +60,7 @@ object DialerPackages {
      * permanent hole in `scope: all` — Google's search app registers one and is launchable on
      * both test images. A call screen is a system app that no launcher icon starts.
      */
-    internal fun selectInCallUi(
+    fun selectInCallUi(
         candidates: Collection<String>,
         systemPackages: Set<String>,
         launchablePackages: Set<String>,

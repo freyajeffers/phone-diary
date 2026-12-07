@@ -63,7 +63,7 @@ import com.jeffers.phonediary.ui.pdLiveRegion
  * close.
  */
 @Composable
-internal fun BlockScreen(
+fun BlockScreen(
     state: BlockScreenState,
     onSelectReason: (Int?) -> Unit,
     onAsk: () -> Unit,
@@ -339,7 +339,7 @@ private fun statusIcon(status: AskStatus): Int =
  * A file-level function rather than a method because the activity counts toward Detekt's
  * function ceiling and this needs nothing from it beyond the package manager it is handed.
  */
-internal fun appLabelFor(
+fun appLabelFor(
     packageManager: PackageManager,
     packageName: String,
 ): String =

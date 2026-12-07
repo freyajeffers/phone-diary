@@ -10,7 +10,7 @@ package com.jeffers.phonediary.guard
  *
  * Pure so it can be tested without Android; the ledger supplies both clocks.
  */
-internal object UsageDay {
+object UsageDay {
     /** A day change inside six real hours is a clock change, not a new day. */
     const val MIN_REAL_MS_BEFORE_ROLLOVER: Long = 6L * 60 * 60 * 1000
 

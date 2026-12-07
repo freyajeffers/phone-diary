@@ -12,6 +12,7 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
 import java.util.UUID
+import com.jeffers.phonediary.data.CaptureBlocklist
 
 /**
  * Apps appearing, disappearing, and updating.
@@ -48,7 +49,7 @@ class AppEventReceiver : BroadcastReceiver() {
 
         // A blocked app's installs and removals are not recorded either. The block
         // is about that app, not only about its messages.
-        if (CapturePolicy(context).isBlocked(packageName)) return
+        if (CaptureBlocklist(context).isBlocked(packageName)) return
         val label = labelFor(context, packageName)
         val now = Instant.now().toString()
 

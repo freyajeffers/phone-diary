@@ -7,7 +7,7 @@ package com.jeffers.phonediary.guard
  * between ticks. The total duration remains independent from incremental accrual so the
  * eventual APP_FOREGROUND_ENDED event describes the whole interval, not its last tick.
  */
-internal class UsageWindow(
+class UsageWindow(
     val packageName: String,
     private val startedAtElapsedMillis: Long,
 ) {

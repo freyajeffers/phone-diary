@@ -95,6 +95,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.jeffers.phonediary.data.CaptureBlocklist
 
 /**
  * The consent a child ticks before pairing. It states the agreement rather than asking
@@ -374,9 +375,7 @@ fun OnboardingScreen(
     // crashed the app on launch with a ClassCastException on any phone that had
     // already synced a policy — the worst possible place for it, since this is the
     // screen a parent sees while setting the phone up.
-    val capture =
-        com.jeffers.phonediary.apps
-            .CapturePolicy(context)
+    val capture = CaptureBlocklist(context)
     val blocked = capture.blocked().joinToString(", ")
     val retention = capture.retentionDays()
 

@@ -7,7 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
-import com.jeffers.phonediary.data.CapturePolicy
+import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PauseScope
@@ -71,8 +71,7 @@ class AppGuardService : AccessibilityService() {
     }
 
     private val capturePolicy by lazy {
-        com.jeffers.phonediary.apps
-            .CapturePolicy(applicationContext)
+        CaptureBlocklist(applicationContext)
     }
 
     /** Launcher, system UI, keyboards, and this app: never paused, never budgeted. */
@@ -88,16 +87,15 @@ class AppGuardService : AccessibilityService() {
     private var dialerPackages: Set<String> = emptySet()
 
     private val screenReceiver =
-        com.jeffers.phonediary.apps
-            .ScreenStateReceiver { action ->
-                if (action == Intent.ACTION_SCREEN_OFF) {
-                    // The foreground app stops being used the moment the screen
-                    // goes dark. Without this, leaving it open on a table would
-                    // keep consuming budget until the next window event.
-                    endCurrent()
-                    scheduleBudgetTick()
-                }
+        ScreenStateReceiver { action ->
+            if (action == Intent.ACTION_SCREEN_OFF) {
+                // The foreground app stops being used the moment the screen
+                // goes dark. Without this, leaving it open on a table would
+                // keep consuming budget until the next window event.
+                endCurrent()
+                scheduleBudgetTick()
             }
+        }
 
     private var screenReceiverRegistered = false
 
@@ -553,15 +551,10 @@ class AppGuardService : AccessibilityService() {
         // through Device Owner suspension, so a warning wired only into the overlay path
         // would never be seen by the child it is for.
         warnBeforeLimit(pkg)
-        if (com.jeffers.phonediary.admin.DeviceOwnerPackageController
-                .isNativeEnforcement(applicationContext)
-        ) {
+        if (DeviceOwner.isNativeEnforcement(applicationContext)) {
             // Device Owner suspension is the authoritative path: unlike an overlay it also
             // closes split-screen, PiP, notification, and background-launch bypasses.
-            com.jeffers.phonediary.admin.DeviceOwnerPackageController.reapplyIfNeeded(
-                applicationContext,
-                pkg,
-            )
+            DeviceOwner.reapplyIfNeeded(applicationContext, pkg)
             return
         }
         val rules = policy.rules()

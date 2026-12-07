@@ -1,7 +1,7 @@
 package com.jeffers.phonediary.guard
 
 /** How much time one ask requests. Small enough that a parent says yes without thinking twice. */
-internal const val BLOCK_REQUEST_MINUTES = 15
+const val BLOCK_REQUEST_MINUTES = 15
 
 /**
  * The child's half of the block screen: the reason they chose and where the ask has got to.
@@ -15,7 +15,7 @@ internal const val BLOCK_REQUEST_MINUTES = 15
  * [selectedReason] is a string resource rather than a label: the words are spoken in the
  * phone's language, and the note the parent reads is the label the child actually tapped.
  */
-internal data class BlockRequestUiState(
+data class BlockRequestUiState(
     val selectedReason: Int? = null,
     val status: AskStatus = AskStatus.Idle,
 ) {

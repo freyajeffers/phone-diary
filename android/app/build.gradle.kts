@@ -153,6 +153,7 @@ dependencies {
     implementation(project(":core-security"))
     implementation(project(":core-data"))
     implementation(project(":core-ui"))
+    implementation(project(":feature-guard"))
 
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.activity:activity-compose:1.13.0")

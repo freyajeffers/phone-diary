@@ -105,7 +105,7 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `the block screen reaches the floor for every control it draws`() {
-        val screen = functionBody(sourceOf("guard/BlockScreen.kt"), "internal fun BlockScreen(")
+        val screen = functionBody(sourceOf("guard/BlockScreen.kt"), "fun BlockScreen(")
         // Five reason chips, the ask button, and Close: the screen draws none of them any
         // more, and each of the kit's controls carries the floor itself.
         listOf("PdReasonChipGroup(", "PdPrimaryButton(", "PdSecondaryButton(").forEach { control ->
@@ -335,7 +335,7 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `the guard banner interrupts when a limit cannot stop anything`() {
-        val guard = functionBody(sourceOf("PermissionCards.kt"), "internal fun GuardSection(")
+        val guard = functionBody(sourceOf("PermissionCards.kt"), "fun GuardSection(")
         assertTrue("the guard is the kit's banner, not a red box drawn by hand", guard.contains("PdStatusBanner("))
         assertTrue("a phone that cannot block anything is the failure tone", guard.contains("PdBadgeTone.Bad"))
         assertTrue(

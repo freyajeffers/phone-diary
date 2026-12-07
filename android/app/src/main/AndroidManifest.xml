@@ -68,6 +68,7 @@
     </queries>
 
     <application
+        android:name=".PhoneDiaryApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher"
@@ -223,7 +224,7 @@
             android:exported="false" />
 
         <receiver
-            android:name=".apps.ScreenStateReceiver"
+            android:name=".guard.ScreenStateReceiver"
             android:enabled="true"
             android:exported="true">
             <intent-filter>

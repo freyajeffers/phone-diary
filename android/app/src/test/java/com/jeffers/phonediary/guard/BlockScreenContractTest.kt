@@ -20,7 +20,7 @@ import org.junit.Test
 class BlockScreenContractTest {
     private val screenCode = codeOnly(mainSource("java/com/jeffers/phonediary/guard/BlockScreen.kt"))
     private val activityCode = codeOnly(mainSource("java/com/jeffers/phonediary/guard/BlockActivity.kt"))
-    private val screen = functionBody(screenCode, "internal fun BlockScreen(")
+    private val screen = functionBody(screenCode, "fun BlockScreen(")
 
     /** The component kit, where the chips, the bar and the buttons are drawn. */
     private fun kit(): String = codeOnly(mainSource("java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt"))
@@ -60,7 +60,7 @@ class BlockScreenContractTest {
             summary.contains("heading()"),
         )
         val stateSource = codeOnly(mainSource("java/com/jeffers/phonediary/guard/BlockScreenState.kt"))
-        val headlines = functionBody(stateSource, "internal fun headlineFor(")
+        val headlines = functionBody(stateSource, "fun headlineFor(")
         for (cause in BlockCause.entries) {
             assertTrue("no headline for $cause", headlines.contains("BlockCause.${cause.name} ->"))
         }
@@ -213,7 +213,7 @@ class BlockScreenContractTest {
 
     /** How many parameters `BlockScreen` declares, counting only top-level commas. */
     private fun parameterCount(): Int {
-        val signature = screenCode.indexOf("internal fun BlockScreen(")
+        val signature = screenCode.indexOf("fun BlockScreen(")
         require(signature >= 0) { "BlockScreen is gone" }
         val open = screenCode.indexOf('(', signature)
         var depth = 0

@@ -5,7 +5,7 @@ import android.database.ContentObserver
 import android.provider.Settings
 
 /** Narrow Android boundary used to test observer registration without framework mocks. */
-internal interface ContentObserverRegistrar {
+interface ContentObserverRegistrar {
     fun register(
         settingName: String,
         observer: ContentObserver,
@@ -14,7 +14,7 @@ internal interface ContentObserverRegistrar {
     fun unregister(observer: ContentObserver)
 }
 
-internal class AndroidContentObserverRegistrar(
+class AndroidContentObserverRegistrar(
     private val resolver: ContentResolver,
 ) : ContentObserverRegistrar {
     override fun register(
@@ -34,7 +34,7 @@ internal class AndroidContentObserverRegistrar(
 }
 
 /** Owns one registration for the Accessibility setting watched by the guard service. */
-internal class AccessibilitySettingsRegistration(
+class AccessibilitySettingsRegistration(
     private val registrar: ContentObserverRegistrar,
     private val observer: ContentObserver,
 ) {
