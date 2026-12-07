@@ -8,7 +8,10 @@ import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.PersonFacing
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.db.DiaryDatabase
+import com.jeffers.phonediary.db.LegacyMigration
 import com.jeffers.phonediary.push.PushEndpointCleanup
+import com.jeffers.phonediary.security.DatabaseKeyVault
 import com.jeffers.phonediary.security.DeviceKeyVault
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -390,6 +393,12 @@ class BackupService(
 
         // Databases and files this build wrote, but the backup did not carry: an old
         // queue or cache surviving a "restore" would contradict the restored state.
+        //
+        // The encrypted store is closed and deleted explicitly, before the directories are
+        // swept: Room holds an open connection (and a WAL), and deleting a file underneath
+        // it leaves the connection writing to an unlinked inode. The key goes with it — a
+        // database whose key is gone is exactly the state the store refuses to open.
+        DiaryDatabase.wipe(context)
         listOf("databases", "files").forEach { dirName ->
             File(context.applicationInfo.dataDir, dirName).listFiles()?.forEach { file ->
                 check(file.deleteRecursively() || !file.exists()) {
@@ -472,12 +481,29 @@ class BackupService(
     private fun collectExtras(): Map<String, String> =
         context.noBackupFilesDir
             .walkTopDown()
-            .filter { it.isFile && it.name != DEVICE_FILE }
+            .filter { it.isFile && !isExcludedFromBackup(it.name) }
             .filter { it.length() <= MAX_EXTRA_BYTES }
             .associate {
                 it.relativeTo(context.noBackupFilesDir).path to
                     Base64.encodeToString(it.readBytes(), Base64.NO_WRAP)
             }
+
+    /**
+     * What must not travel inside the app's own backup.
+     *
+     * `device.json` has always been excluded because the identity is carried as a
+     * re-wrappable field rather than a file. The rest are the encrypted store's key and
+     * the plaintext queue files it replaces: a Keystore-wrapped key restored onto another
+     * phone is useless, and one restored over a freshly generated key locks the new
+     * database out; the JSON files are exactly the plaintext this change removes, so a
+     * backup must not become the last place they survive.
+     */
+    private fun isExcludedFromBackup(name: String): Boolean =
+        name == DEVICE_FILE ||
+            name == DatabaseKeyVault.FILE_NAME ||
+            name == LegacyMigration.EVENTS_FILE ||
+            name == LegacyMigration.POLICY_FILE ||
+            name == LegacyMigration.CAPTURES_FILE
 
     private fun restoreDevice(device: BackupDevice): Boolean =
         runCatching {
