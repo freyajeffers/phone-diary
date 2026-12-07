@@ -4,6 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("org.jlleitschuh.gradle.ktlint")
     id("dev.detekt")
+    id("io.github.takahirom.roborazzi")
 }
 
 apply(from = rootProject.file("versioning.gradle.kts"))
@@ -106,6 +107,11 @@ android {
 
     testOptions {
         unitTests.isReturnDefaultValues = true
+        // The visual matrix renders real Compose through Robolectric, which needs the
+        // merged resources and the debug manifest (the latter supplies the empty
+        // ComponentActivity `createComposeRule` launches). Without this the screenshots are
+        // a blank window rather than the screen under test.
+        unitTests.isIncludeAndroidResources = true
     }
 }
 
@@ -166,6 +172,18 @@ dependencies {
     androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+
+    // The visual matrix (W02-34). This is the repository's only Compose *runtime* test:
+    // every other UI contract is a source-level assertion because the host was thought to
+    // have no way to render a composable. Robolectric 4.18 ships the native graphics
+    // runtime for linux-aarch64 as well as x86_64, so the matrix records and verifies on
+    // the same machine the other gates run on, and in CI. The versions are the ones this
+    // AGP/Kotlin/Compose triple was built against: Robolectric's own SDK jars include API 37.
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.compose.ui:ui-test-junit4:1.13.0")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:1.13.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.81.0")
+    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.81.0")
 }
 
 // Detekt judges the code that ships. Test sources carry fixture literals and long
@@ -183,4 +201,17 @@ tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
         html.required.set(true)
         markdown.required.set(true)
     }
+}
+
+/*
+ * W02-34's visual matrix. Roborazzi writes and compares the golden PNGs beside the test
+ * sources, so a snapshot review is part of the diff: a screen that changed appearance
+ * shows the changed image in the same commit that changed the code.
+ *
+ * The matrix is recorded and verified on Linux, the platform CI runs it on. A golden
+ * recorded on another OS would differ in font rasterisation on every image and turn the
+ * gate into a rubber stamp.
+ */
+roborazzi {
+    outputDir.set(layout.projectDirectory.dir("src/test/screenshots"))
 }

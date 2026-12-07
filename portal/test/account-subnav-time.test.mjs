@@ -98,9 +98,18 @@ test("a session time says how long ago and exactly when", () => {
     times.some((time) => time.title === "Dec 6, 2026, 6:00 PM UTC"),
     "the moment should be the session's own value, not the render time",
   );
-  // The words stay relative: the tooltip is for the exact moment, and replacing "5 hours
-  // ago" with a date would make the list harder to scan, not easier.
-  assert.ok(times.some((time) => time.words === "5 hours ago"));
+  // The words stay relative: the tooltip is for the exact moment, and replacing the relative
+  // words with a date would make the list harder to scan, not easier. They are asserted by
+  // shape rather than as a fixed bucket — "5 hours ago" was true when this was written and
+  // false an hour later, which made the gate fail on the clock rather than on the code.
+  assert.ok(
+    times.some((time) => /^\d+ (minutes?|hours?|days?) ago$/.test(time.words)),
+    `the list should speak relatively; got ${JSON.stringify(times.map((time) => time.words))}`,
+  );
+  assert.ok(
+    times.some((time) => time.words !== "just now" && time.title === "Dec 6, 2026, 6:00 PM UTC"),
+    "the relative words belong to the session's own moment",
+  );
 });
 
 test("a passkey's added date carries the same exact moment", () => {

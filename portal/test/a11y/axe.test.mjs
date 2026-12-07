@@ -121,6 +121,16 @@ for (const theme of THEMES) {
         await page.evaluate((className) => {
           document.documentElement.className = className;
         }, theme);
+        // Wait for anything the class change started. A contrast rule measured halfway
+        // through a transition measures an ink nobody ships — that is exactly how the theme
+        // switcher's own colour fade was reported as a violation. The race is bounded so an
+        // animation that never finishes cannot hang the gate.
+        await page.evaluate(() =>
+          Promise.race([
+            Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => undefined))),
+            new Promise((resolve) => setTimeout(resolve, 400)),
+          ]),
+        );
         const result = await analyse(page);
         if (result.violations.length) {
           failures.push(`${name}: ${result.violations.length} WCAG violation(s)\n${describe(result.violations)}`);

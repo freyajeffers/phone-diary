@@ -281,8 +281,16 @@ test("the family page counts its columns in twelfths above 1200px", () => {
   const wide = block(CSS, "@media (min-width: 75rem)").body;
   assert.match(wide, /\.dashboard-grid \{[\s\S]*?grid-template-columns: repeat\(12, minmax\(0, 1fr\)\)/);
   assert.match(wide, /\.dashboard-grid > \.card \{ grid-column: span 4/);
-  // Below that breakpoint it is the same auto-fill grid as every other card list.
-  assert.match(declarations(CSS, ".cards, .dashboard-grid {"), /repeat\(auto-fill, minmax\(17rem, 1fr\)\)/);
+  // Below that breakpoint it is the same auto-fill grid as every other card list — with its
+  // track minimum capped by the container, because a rem minimum doubles with the reader's
+  // type size and a 17rem minimum at 200% is wider than the phone (W02-34).
+  const cardList = declarations(CSS, ".cards, .dashboard-grid {");
+  assert.match(cardList, /repeat\(auto-fill, minmax\(min\(17rem, 100%\), 1fr\)\)/);
+  assert.match(
+    cardList,
+    /minmax\(min\(/,
+    "the track minimum must be capped, or 200% type scrolls the page sideways",
+  );
 
   const html = overviewPage({
     devices: [{ id: "d1", nickname: "Phone", model: "Pixel", policy_state: "active" }],

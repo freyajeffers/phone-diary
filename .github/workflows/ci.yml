@@ -52,6 +52,14 @@ jobs:
           PUPPETEER_SKIP_DOWNLOAD: "1"
         run: npm ci
 
+      # The visual matrix drives Playwright's own Chromium rather than the distro's Chrome:
+      # a pixel comparison across browser builds fails on text rasterisation, and the goldens
+      # in `portal/test/visual/__screenshots__` were recorded against this pinned build. The
+      # accessibility layers above and below keep using the image's Google Chrome.
+      - name: Install the pinned browser
+        working-directory: portal
+        run: npx playwright install --with-deps chromium
+
       # The small renderers whose output is a claim ("24h 60m" was real).
       - name: Portal units
         working-directory: portal
@@ -64,6 +72,14 @@ jobs:
       - name: Accessibility and CSP audit (layer 1, offline)
         working-directory: portal
         run: node --test test/a11y-csp-audit.test.mjs
+
+      # The Stage 1B exit gate for the portal: four layout archetypes, five themes, three
+      # widths, at 200% type (and 100% in the light theme), each image preceded by a
+      # horizontal-overflow measurement. The goldens live beside the spec and are reviewed
+      # like code; a changed page is a changed PNG in the same pull request.
+      - name: Visual regression matrix
+        working-directory: portal
+        run: npx playwright test
 
       # Layers 2 and 3 of the exit gate, over the same renders in a real browser: axe-core
       # against the WCAG A/AA tags this repository pins, then Pa11y's own WCAG2AA pipeline.
@@ -123,6 +139,22 @@ jobs:
           ./gradlew --no-daemon --console=plain \
             :app:ktlintCheck :app:detekt :app:lintDebug \
             :app:testDebugUnitTest :app:assembleDebug
+
+      # The Stage 1B exit gate for the Android surface: five themes x three widths x
+      # 100%/200% font, rendered through Robolectric's native graphics and compared against
+      # the committed PNGs in `app/src/test/screenshots`. The filter keeps the step to the
+      # matrix class; the report check stops a renamed class from passing without rendering.
+      - name: Visual matrix (5 themes x 3 widths x 2 font scales)
+        working-directory: android
+        run: |
+          ./gradlew --no-daemon --console=plain \
+            :app:verifyRoborazziDebug --tests 'com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest'
+          report=app/build/test-results/testDebugUnitTest/TEST-com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest.xml
+          if [ ! -s "$report" ] || grep -q '<failure' "$report"; then
+            echo "::error::PhoneDiaryVisualMatrixTest did not run or failed" >&2
+            exit 1
+          fi
+          echo "Visual matrix: $(grep -c '<testcase' "$report") renders compared, 0 failed"
 
       # The Android half of the Stage 1A exit gate. The task above already runs it, so this
       # is a named, blocking record: it fails when the class did not run at all (a filter or
