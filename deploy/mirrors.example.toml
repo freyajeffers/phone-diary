@@ -1,0 +1,56 @@
+# Mirror configuration for the signed F-Droid repository.
+#
+# Copy this to ~/.config/phone-diary/mirrors.toml (mode 0600) and edit. It is not
+# checked in with real values because it names buckets, hosts and paths, and the
+# repository is public.
+#
+# `python3 deploy/fdroid-mirror.py sync` publishes every file under repo/ to every
+# mirror, in an order that never leaves a client with a signed index it cannot
+# satisfy: APKs and assets first, then the legacy index, then index-v2.json, then
+# entry.json, then entry.jar. Each published file is read back from the target and
+# compared before the mirror is reported healthy.
+#
+# `python3 deploy/fdroid-mirror.py check` verifies each mirror the way a client
+# would (entry.jar signature -> entry.json -> index-v2.json digest -> APK digests)
+# and exits zero when at least one mirror serves a verifiable copy. Order matters:
+# the first entry is the preference, the rest are failover.
+
+[repo]
+# The fdroid-repo-public checkout that holds repo/, metadata/ and the repo keystore.
+root = "/home/freya/Projects/fdroid-repo-public"
+# Where `sync` writes the record of what was published and verified.
+state = "/home/freya/.local/state/phone-diary/mirrors.json"
+# The package `check` downloads in full (the newest versions); every other artifact
+# is size-checked against the index.
+package = "com.jeffers.phonediary"
+
+# A local directory. Used for a second network namespace, a different disk, or a
+# host that mirrors over rsync. The F-Droid client can read file:// URLs too.
+[[mirrors]]
+name = "disk"
+kind = "dir"
+path = "/srv/fdroid-mirror"
+base_url = "file:///srv/fdroid-mirror"
+
+# Any rclone remote: Cloudflare R2, S3, B2, a WebDAV share. `sync` compares hashes
+# against the remote listing, uploads only what changed, then runs `rclone check
+# --checksum --one-way` so a bucket that accepted a truncated object fails here.
+[[mirrors]]
+name = "r2"
+kind = "rclone"
+remote = "r2:phone-diary-repo"
+base_url = "https://repo.freyajeffers.rocks"
+
+# An orphan branch, e.g. GitHub Pages. `sync` clones the branch (or creates it),
+# copies the repository into it, commits only when something changed, pushes, and
+# re-clones the remote branch to verify what was actually published.
+#
+# Pages caps a site at ~1 GB and this repository is ~3 GB, so Pages fits only a
+# pruned repository or an index-only mirror. Object storage (`rclone`) and a second
+# disk are the targets that fit today; keep the kind for the day one of those is true.
+[[mirrors]]
+name = "pages"
+kind = "git"
+repo = "git@github.com:freyajeffers/phone-diary-repo.git"
+branch = "gh-pages"
+base_url = "https://freyajeffers.github.io/phone-diary-repo"

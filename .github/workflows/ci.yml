@@ -255,3 +255,36 @@ jobs:
       - name: Show the record
         if: always()
         run: cat reproducible-build.json 2>/dev/null || true
+
+  # The release plumbing that has no device and no secrets: the repository mirror tool
+  # and its failover check, plus the reproducibility comparer. These drive real tools
+  # (jarsigner, git, rclone's local backend) against fixtures built inside the test, so
+  # a check that stops rejecting is caught here rather than during a release.
+  deploy:
+    name: Release plumbing
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # rclone exercises the bucket target (Cloudflare R2, S3) against the local
+      # backend, which is the same code path a real remote takes. From the distribution
+      # rather than a downloaded tarball: this repository pins what it can.
+      - name: Install rclone
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rclone
+
+      - name: Watcher and mirror tests
+        run: |
+          python3 deploy/test_fdroid_watcher.py
+          python3 deploy/test_fdroid_mirror.py
+
+      - name: Reproducibility comparer tests
+        run: python3 tools/test_reproducible_build.py
