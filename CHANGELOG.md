@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+
+- **A phone now tells a child when it can no longer read its local diary.** A wiped Keystore or unreadable encrypted store no longer looks like a fresh empty phone: the paired home explains that the local recording copy is unavailable, that sync and the server copy still work, and offers re-pairing as the recovery action. **Technical:** `PairedScreen` consumes `DiaryDatabase.state()` and renders the isolated `StorageHealthCard` for `CORRUPTED_OR_WIPED`; its JVM contract test covers the state branch, copy, touch target, and recovery wiring. Re-pairing now calls `BackupService.wipeLocalState()` so the unreadable database and key are removed before setup resumes.
+
 ## [0.27.0] — 2026-12-07
 
 ### Added

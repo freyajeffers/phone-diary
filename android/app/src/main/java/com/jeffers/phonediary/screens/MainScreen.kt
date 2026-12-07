@@ -29,11 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.jeffers.phonediary.backup.BackupService
 import com.jeffers.phonediary.data.DeviceStore
-import com.jeffers.phonediary.data.PolicyStore
-import com.jeffers.phonediary.guard.BonusStore
-import com.jeffers.phonediary.guard.UsageLedger
-import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.update.SelfUpdatePrompt
 import com.jeffers.phonediary.update.SelfUpdateScheduler
@@ -88,21 +85,19 @@ fun MainScreen(prefillCode: String?) {
             PairedScreen(
                 enrollment = paired,
                 onPairAgain = {
-                    val previousEnrollment = paired
                     // Bind cleanup to the old enrollment before clearing it. A delayed worker
                     // must never read a future pairing. Everything keyed to this device
-                    // belongs to a family that may no longer exist; pairing already clears
-                    // the same state, and leaving it would make a new family inherit a
-                    // stranger's policy and ledger.
+                    // belongs to a family that may no longer exist; the wipe also removes the
+                    // encrypted diary and its key before setup starts again.
                     scope.launch(Dispatchers.IO) {
-                        if (!PushEndpointCleanup.prepareForIdentityClear(appContext, previousEnrollment)) {
-                            return@launch
+                        val wiped =
+                            runCatching { BackupService(appContext).wipeLocalState() }
+                                .onFailure {
+                                    Log.e("PD_DB", "could not wipe local state before re-pairing", it)
+                                }
+                        if (wiped.isSuccess) {
+                            withContext(Dispatchers.Main) { enrollment = null }
                         }
-                        DeviceStore(appContext).clear()
-                        PolicyStore(appContext).clear()
-                        BonusStore(appContext).clear()
-                        UsageLedger(appContext).clear()
-                        withContext(Dispatchers.Main) { enrollment = null }
                     }
                 },
                 // The header, the limits section and the receipt all read this same state, so

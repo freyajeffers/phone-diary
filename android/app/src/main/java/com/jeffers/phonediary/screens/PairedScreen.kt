@@ -51,6 +51,8 @@ import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.ExportRow
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.SyncProblem
+import com.jeffers.phonediary.db.DiaryDatabase
+import com.jeffers.phonediary.db.StorageState
 import com.jeffers.phonediary.defaultDeviceName
 import com.jeffers.phonediary.guard.LimitsSection
 import com.jeffers.phonediary.ui.PdBadgeTone
@@ -98,6 +100,7 @@ fun PairedScreen(
     /** The pass wrote a new enrollment; the caller owns the state the header reads. */
     onCheckedIn: (Enrollment) -> Unit = {},
 ) {
+    val storageState = DiaryDatabase.state()
     Column(
         modifier =
             Modifier
@@ -133,6 +136,9 @@ fun PairedScreen(
                 ),
             titleStyle = MaterialTheme.typography.headlineSmall,
         )
+        if (storageState == StorageState.CORRUPTED_OR_WIPED) {
+            StorageHealthCard(state = storageState, onRepair = onPairAgain)
+        }
         // The action sits under the sentence it changes. A phone that looks quiet may be
         // merely between windows, and this is the one way its owner can find out.
         SyncNowSection(onEnrollmentChanged = onCheckedIn)
