@@ -1,0 +1,90 @@
+# CodeQL static security analysis for Phone Diary.
+# Analyzes all four supported languages present in the repository:
+#   - actions                (.github/workflows/)
+#   - java-kotlin            (android/, manual Gradle build on JDK 17 + android-37.2)
+#   - javascript-typescript  (portal/, supabase/functions/, tools/)
+#   - python                 (deploy/, tools/)
+
+name: "CodeQL Advanced"
+
+on:
+  push:
+    branches: [ "master" ]
+  pull_request:
+    branches: [ "master" ]
+  schedule:
+    - cron: '35 3 * * 6'
+  workflow_dispatch:
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-24.04
+    permissions:
+      # required for all workflows
+      security-events: write
+
+      # required to fetch internal or private CodeQL packs
+      packages: read
+
+      # only required for workflows in private repositories
+      actions: read
+      contents: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - language: actions
+            build-mode: none
+          - language: java-kotlin
+            build-mode: manual
+          - language: javascript-typescript
+            build-mode: none
+          - language: python
+            build-mode: none
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Android (AGP 9.5.2 + compileSdk 37.2) requires JDK 17 and the android-37.2
+      # platform before CodeQL initializes the java-kotlin extractor.
+      - name: Set up JDK 17
+        if: matrix.language == 'java-kotlin'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install Android SDK platform (37.2)
+        if: matrix.language == 'java-kotlin'
+        run: |
+          SDKMANAGER="$(dirname "$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")")/sdkmanager"
+          yes | "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" >/dev/null
+
+      - name: Set up Gradle
+        if: matrix.language == 'java-kotlin'
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          queries: security-extended
+
+      - name: Build Android Kotlin sources for CodeQL
+        if: matrix.build-mode == 'manual'
+        working-directory: android
+        shell: bash
+        run: ./gradlew --no-daemon --console=plain :app:compileDebugKotlin
+
+      - name: Perform CodeQL Analysis
+        uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
