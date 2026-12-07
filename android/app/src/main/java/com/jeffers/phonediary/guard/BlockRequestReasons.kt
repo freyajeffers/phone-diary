@@ -1,6 +1,6 @@
 package com.jeffers.phonediary.guard
 
-import com.jeffers.phonediary.R
+import com.jeffers.phonediary.ui.R
 
 /**
  * The five quick answers the block screen offers.

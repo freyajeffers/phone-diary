@@ -1,8 +1,10 @@
 package com.jeffers.phonediary.ui
 
+import com.jeffers.phonediary.allMainSources
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.mainSourceFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -43,11 +45,7 @@ import java.io.File
 // exists here. It proves a screen cannot silently lose one of these without a failing test.
 
 class ComposeSemanticsContractTest {
-    private fun appSources(): List<File> =
-        File("src/main/java")
-            .walkTopDown()
-            .filter { file -> file.isFile && file.extension == "kt" }
-            .toList()
+    private fun appSources(): List<File> = allMainSources()
 
     private fun sourceOf(relativePath: String): String = codeOnly(mainSource("java/com/jeffers/phonediary/$relativePath"))
 
@@ -98,7 +96,7 @@ class ComposeSemanticsContractTest {
             "TextAction is still the quiet text button, so it carries its own floor",
             functionBody(onboarding, "fun TextAction(").contains("minimumTouchTarget()"),
         )
-        val backup = sourceOf("ui/BackupAccessibility.kt")
+        val backup = sourceOf("screens/BackupAccessibility.kt")
         assertTrue(
             "BackupChoiceRow must put the whole row on the floor, not just its checkbox",
             functionBody(backup, "fun BackupChoiceRow(").contains("minimumTouchTarget()"),
@@ -204,7 +202,7 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `a transfer status is a live region whose tone decides its politeness`() {
-        val backup = sourceOf("ui/BackupAccessibility.kt")
+        val backup = sourceOf("screens/BackupAccessibility.kt")
         val line = functionBody(backup, "fun BackupNoticeLine(")
         assertTrue(
             "BackupNoticeLine must take its live-region mode from the notice's tone",
@@ -240,7 +238,7 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `the limit row is one node and its announced range is the drawn range`() {
-        val limits = sourceOf("ui/LimitsSection.kt")
+        val limits = sourceOf("guard/LimitsSection.kt")
         val row = functionBody(sourceOf("ui/PhoneDiaryComponents.kt"), "fun PdLimitProgressRow(")
         assertTrue("the row must merge its descendants", row.contains("mergeDescendants = true"))
         assertTrue(
@@ -327,7 +325,7 @@ class ComposeSemanticsContractTest {
         }
         assertTrue(
             "the limits are one card of the six",
-            sourceOf("ui/LimitsSection.kt").contains("PdCard("),
+            sourceOf("guard/LimitsSection.kt").contains("PdCard("),
         )
         assertTrue(
             "the status header is the kit's banner",
@@ -381,7 +379,7 @@ class ComposeSemanticsContractTest {
         themeFiles.forEach { name ->
             assertTrue(
                 "the theme module owns the palette, so $name must exist",
-                File("src/main/java/com/jeffers/phonediary/ui/$name").isFile,
+                mainSourceFile("java/com/jeffers/phonediary/ui/$name").isFile,
             )
         }
         val offenders =

@@ -152,6 +152,7 @@ dependencies {
     //   :core-ui is a leaf the three modules above :core-data share for rendering.
     implementation(project(":core-security"))
     implementation(project(":core-data"))
+    implementation(project(":core-ui"))
 
     implementation("androidx.core:core-ktx:1.19.1")
     implementation("androidx.activity:activity-compose:1.13.0")

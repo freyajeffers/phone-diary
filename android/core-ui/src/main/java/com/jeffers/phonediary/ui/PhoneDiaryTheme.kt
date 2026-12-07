@@ -61,22 +61,22 @@ enum class PhoneDiaryThemeMode(
 }
 
 /** The light scheme: warm paper, sage actions, amber tertiary. */
-internal val PhoneDiaryLightColors: ColorScheme = schemeOf(PhoneDiaryPalette.Light, dark = false)
+val PhoneDiaryLightColors: ColorScheme = schemeOf(PhoneDiaryPalette.Light, dark = false)
 
 /** The dark scheme: warm charcoal, a lifted sage, the same amber. */
-internal val PhoneDiaryDarkColors: ColorScheme = schemeOf(PhoneDiaryPalette.Dark, dark = true)
+val PhoneDiaryDarkColors: ColorScheme = schemeOf(PhoneDiaryPalette.Dark, dark = true)
 
 /** True black, for a screen that is the only light in the room. */
-internal val PhoneDiaryOledColors: ColorScheme = schemeOf(PhoneDiaryPalette.Oled, dark = true)
+val PhoneDiaryOledColors: ColorScheme = schemeOf(PhoneDiaryPalette.Oled, dark = true)
 
 /** Black on white, with the action colours pushed to their deep ends. */
-internal val PhoneDiaryHcLightColors: ColorScheme = schemeOf(PhoneDiaryPalette.HcLight, dark = false)
+val PhoneDiaryHcLightColors: ColorScheme = schemeOf(PhoneDiaryPalette.HcLight, dark = false)
 
 /** White on black, with the action colours lifted to pastels. */
-internal val PhoneDiaryHcDarkColors: ColorScheme = schemeOf(PhoneDiaryPalette.HcDark, dark = true)
+val PhoneDiaryHcDarkColors: ColorScheme = schemeOf(PhoneDiaryPalette.HcDark, dark = true)
 
 /** The palette behind [mode], for the roles Material 3 has no name for. */
-internal fun phoneDiaryTokens(mode: PhoneDiaryThemeMode): PhoneDiaryModeColors =
+fun phoneDiaryTokens(mode: PhoneDiaryThemeMode): PhoneDiaryModeColors =
     when (mode) {
         PhoneDiaryThemeMode.Light -> PhoneDiaryPalette.Light
         PhoneDiaryThemeMode.Dark -> PhoneDiaryPalette.Dark
@@ -86,7 +86,7 @@ internal fun phoneDiaryTokens(mode: PhoneDiaryThemeMode): PhoneDiaryModeColors =
     }
 
 /** The Material 3 scheme for [mode]. */
-internal fun phoneDiaryColorScheme(mode: PhoneDiaryThemeMode): ColorScheme =
+fun phoneDiaryColorScheme(mode: PhoneDiaryThemeMode): ColorScheme =
     when (mode) {
         PhoneDiaryThemeMode.Light -> PhoneDiaryLightColors
         PhoneDiaryThemeMode.Dark -> PhoneDiaryDarkColors
@@ -169,7 +169,7 @@ data class PhoneDiaryExtendedColors(
 )
 
 /** The extended roles for [mode]. */
-internal fun phoneDiaryExtendedColors(mode: PhoneDiaryThemeMode): PhoneDiaryExtendedColors {
+fun phoneDiaryExtendedColors(mode: PhoneDiaryThemeMode): PhoneDiaryExtendedColors {
     val tokens = phoneDiaryTokens(mode)
     return PhoneDiaryExtendedColors(
         ok = tokens.ok,
@@ -200,7 +200,7 @@ val LocalPhoneDiaryExtendedColors = staticCompositionLocalOf { phoneDiaryExtende
  * Rounding is to the nearest whole sp, so a step may be up to half a point off the exact
  * ratio; `PhoneDiaryThemeTest` measures that bound rather than trusting the table.
  */
-internal object PhoneDiaryTypeScale {
+object PhoneDiaryTypeScale {
     /** The ratio between neighbouring steps. */
     const val RATIO: Float = 1.2f
 
@@ -242,7 +242,7 @@ private fun step(
  * The mapping is the ordinary one — displays are the largest steps, labels the smallest —
  * and body sits at 14sp because that is the size the app's paragraphs were already set in.
  */
-internal val PhoneDiaryTypography: Typography =
+val PhoneDiaryTypography: Typography =
     Typography(
         displayLarge = step(PhoneDiaryTypeScale.DisplayXl, FontWeight.Normal, 1.2f),
         displayMedium = step(PhoneDiaryTypeScale.DisplayLarge, FontWeight.Normal, 1.2f),
@@ -268,7 +268,7 @@ internal val PhoneDiaryTypography: Typography =
  * left the grid, and the eye reads a page laid out on one rhythm as calmer than the same
  * page with six near-misses.
  */
-internal object PhoneDiarySpacing {
+object PhoneDiarySpacing {
     /** A hairline: a rule or a border, never a gap between content. */
     val Hairline: Dp = 1.dp
 
@@ -290,7 +290,7 @@ internal object PhoneDiarySpacing {
  * [Pill] is the exception and is not a measurement: it asks for "as round as it goes",
  * which is why no button has to know how tall it is to be a pill.
  */
-internal object PhoneDiaryRadii {
+object PhoneDiaryRadii {
     val Sm: Dp = 4.dp
     val Md: Dp = 8.dp
     val Lg: Dp = 12.dp
@@ -302,7 +302,7 @@ internal object PhoneDiaryRadii {
 }
 
 /** Material's five shape slots, filled from the radius scale. */
-internal val PhoneDiaryShapes: Shapes =
+val PhoneDiaryShapes: Shapes =
     Shapes(
         extraSmall = RoundedCornerShape(PhoneDiaryRadii.Sm),
         small = RoundedCornerShape(PhoneDiaryRadii.Md),

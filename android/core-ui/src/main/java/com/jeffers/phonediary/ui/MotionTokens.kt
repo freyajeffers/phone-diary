@@ -38,7 +38,7 @@ import androidx.compose.ui.platform.LocalContext
  * and the visual matrix (`PhoneDiaryVisualMatrixTest`) renders all three so a change to
  * one is visible in the diff rather than argued about in review.
  */
-internal object MotionTokens {
+object MotionTokens {
     /** No motion: what a reader who turned animations off gets, and the ceiling for every
      *  other token when the scale reaches zero. */
     const val INSTANT: Int = 0
@@ -73,7 +73,7 @@ internal object MotionTokens {
  * immediately is a change that is there, and the failure mode of ignoring the setting is
  * a control that moves for someone who asked it not to.
  */
-internal fun reducedMotion(durationScale: Float): Boolean = durationScale <= 0f
+fun reducedMotion(durationScale: Float): Boolean = durationScale <= 0f
 
 /**
  * The animator duration scale in force, defaulting to normal.
@@ -84,7 +84,7 @@ internal fun reducedMotion(durationScale: Float): Boolean = durationScale <= 0f
  * site. A settings provider that throws (a device with a restricted content resolver)
  * yields the normal scale, because a missing answer is not permission to skip motion.
  */
-internal fun readAnimatorDurationScale(context: Context): Float =
+fun readAnimatorDurationScale(context: Context): Float =
     runCatching {
         Settings.Global.getFloat(context.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
     }.getOrDefault(1f)
@@ -96,7 +96,7 @@ internal fun readAnimatorDurationScale(context: Context): Float =
  * one is a person who asked for motion to be faster rather than absent, and the kit
  * honours it by scaling the token instead of snapping to zero.
  */
-internal val LocalMotionScale = compositionLocalOf { 1f }
+val LocalMotionScale = compositionLocalOf { 1f }
 
 /**
  * True when motion should be replaced by its end state.
@@ -105,7 +105,7 @@ internal val LocalMotionScale = compositionLocalOf { 1f }
  * flag is for the composables whose animation is not a duration — a breathing skeleton, a
  * cross-fade — so the same setting reaches them without each one re-reading Settings.
  */
-internal val LocalReducedMotion = compositionLocalOf { false }
+val LocalReducedMotion = compositionLocalOf { false }
 
 /**
  * Provides the window's motion settings to everything drawn inside it.
@@ -116,7 +116,7 @@ internal val LocalReducedMotion = compositionLocalOf { false }
  * its own, which is the same default the platform uses.
  */
 @Composable
-internal fun PdMotionProvider(content: @Composable () -> Unit) {
+fun PdMotionProvider(content: @Composable () -> Unit) {
     val context = LocalContext.current
     val scale = remember(context) { readAnimatorDurationScale(context) }
     CompositionLocalProvider(

@@ -25,7 +25,6 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import com.jeffers.phonediary.R
 
 /**
  * The five shapes a badge's leading mark can take.
@@ -76,7 +75,7 @@ enum class PdBadgeTone(
  * reader three ways: the container, the [icon] and the [border].
  */
 @androidx.compose.runtime.Immutable
-internal data class PdBadgeColors(
+data class PdBadgeColors(
     val container: Color,
     val content: Color,
     val icon: Color,
@@ -94,7 +93,7 @@ internal data class PdBadgeColors(
  * Every value is a Material role or an extended role; nothing here spells a hex, so a
  * retuned palette is one file.
  */
-internal fun pdBadgeColors(
+fun pdBadgeColors(
     tone: PdBadgeTone,
     scheme: androidx.compose.material3.ColorScheme,
     extended: PhoneDiaryExtendedColors,
@@ -112,8 +111,12 @@ internal fun pdBadgeColors(
 
 /** The same mapping, in the mode the theme is drawing. */
 @Composable
-internal fun pdBadgeColors(tone: PdBadgeTone): PdBadgeColors =
-    pdBadgeColors(tone, MaterialTheme.colorScheme, LocalPhoneDiaryExtendedColors.current)
+fun pdBadgeColors(tone: PdBadgeTone): PdBadgeColors =
+    pdBadgeColors(
+        tone,
+        MaterialTheme.colorScheme,
+        LocalPhoneDiaryExtendedColors.current,
+    )
 
 /**
  * One state said three ways at once: a shape, a glyph and a word.
@@ -221,7 +224,7 @@ fun PdEmptyState(
  * Shared with `PdStatusBanner`: a banner is the same state vocabulary at page-header size,
  * and two drawings of "the triangle means look at this" would eventually disagree.
  */
-internal fun DrawScope.drawPdBadgeMark(
+fun DrawScope.drawPdBadgeMark(
     shape: PdBadgeShape,
     color: Color,
 ) {

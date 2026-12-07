@@ -1,4 +1,4 @@
-package com.jeffers.phonediary.ui
+package com.jeffers.phonediary.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
@@ -26,6 +26,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.backup.RestoreGate
+import com.jeffers.phonediary.ui.minimumTouchTarget
 
 // The words a transfer screen says out loud, and the floor under every control that can
 // move a diary between phones.

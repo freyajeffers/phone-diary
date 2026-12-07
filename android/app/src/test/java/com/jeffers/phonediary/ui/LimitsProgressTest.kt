@@ -1,10 +1,11 @@
 package com.jeffers.phonediary.ui
 
 import com.jeffers.phonediary.functionBody
+import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.stringResources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /**
  * The bar a child reads at a glance, the value a screen reader reads in its place, and the
@@ -190,8 +191,8 @@ class LimitsProgressTest {
     fun `every urgency word is declared in strings xml`() {
         // The words live in strings.xml like the rest of this section's copy; the resource id
         // is carried by the enum, so a missing string would be a badge with no word at all.
-        val strings = File("src/main/res/values/strings.xml").readText()
-        val source = File("src/main/java/com/jeffers/phonediary/ui/LimitsSummary.kt").readText()
+        val strings = stringResources()
+        val source = mainSource("java/com/jeffers/phonediary/ui/LimitsSummary.kt")
         val used = Regex("R\\.string\\.(\\w+)").findAll(source).map { it.groupValues[1] }.toSet()
         assertTrue("LimitsSummary should name the urgencies' words in strings.xml", used.isNotEmpty())
         used.forEach { name ->
@@ -286,15 +287,9 @@ class LimitsProgressTest {
      * component — asserting either against the concatenation would let a match in the other
      * file stand in for it.
      */
-    private fun limitsScreenSource(): String {
-        val path = "src/main/java/com/jeffers/phonediary/ui/LimitsSection.kt"
-        return File(path).readText()
-    }
+    private fun limitsScreenSource(): String = mainSource("java/com/jeffers/phonediary/guard/LimitsSection.kt")
 
-    private fun limitsComponentSource(): String {
-        val path = "src/main/java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt"
-        return File(path).readText()
-    }
+    private fun limitsComponentSource(): String = mainSource("java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt")
 
     private fun limitsSectionSource(): String = limitsScreenSource() + limitsComponentSource()
 }

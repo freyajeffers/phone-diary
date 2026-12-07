@@ -132,7 +132,7 @@ fun SummaryBlock(
  * joined with spaces the way Compose merges descendants, three sentences arrive as one run
  * of words with the boundaries lost. Blank parts are dropped rather than spoken as pauses.
  */
-internal fun summarySpeech(vararg parts: String): String =
+fun summarySpeech(vararg parts: String): String =
     parts
         .map(String::trim)
         .filter(String::isNotEmpty)

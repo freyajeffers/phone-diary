@@ -9,12 +9,12 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.jeffers.phonediary.R
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.ui.R
 import kotlinx.serialization.json.buildJsonObject
 import java.time.Instant
 import java.util.UUID

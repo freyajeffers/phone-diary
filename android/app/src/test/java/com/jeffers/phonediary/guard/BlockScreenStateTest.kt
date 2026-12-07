@@ -1,6 +1,6 @@
 package com.jeffers.phonediary.guard
 
-import com.jeffers.phonediary.R
+import com.jeffers.phonediary.ui.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

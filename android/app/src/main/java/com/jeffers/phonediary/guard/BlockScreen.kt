@@ -32,7 +32,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import com.jeffers.phonediary.R
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdLimitProgressRow
@@ -41,6 +40,7 @@ import com.jeffers.phonediary.ui.PdReasonChipGroup
 import com.jeffers.phonediary.ui.PdSecondaryButton
 import com.jeffers.phonediary.ui.PhoneDiaryRadii
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
+import com.jeffers.phonediary.ui.R
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.pdBadgeColors
 import com.jeffers.phonediary.ui.pdLiveRegion

@@ -49,7 +49,7 @@ import androidx.compose.ui.unit.dp
  * One declaration, named, so the two places that need it (the frame, and the test that
  * measures the frame's arithmetic) cannot disagree about which number a page is.
  */
-internal val PdReadableWidth: Dp = 600.dp
+val PdReadableWidth: Dp = 600.dp
 
 /**
  * The width a page takes inside a window [available] dp wide.
@@ -60,7 +60,7 @@ internal val PdReadableWidth: Dp = 600.dp
  * total: a window narrower than the column, or an empty one, is answered with its own
  * width rather than a number invented to be safe.
  */
-internal fun pdPageWidth(available: Dp): Dp = minOf(available, PdReadableWidth)
+fun pdPageWidth(available: Dp): Dp = minOf(available, PdReadableWidth)
 
 /**
  * The insets the page stays clear of, as one union.
@@ -78,7 +78,7 @@ internal fun pdPageWidth(available: Dp): Dp = minOf(available, PdReadableWidth)
  * drawn *over* the app, so a page that ignored them would put its first line under them.
  */
 @Composable
-internal fun pdWindowInsets(): WindowInsets {
+fun pdWindowInsets(): WindowInsets {
     val bars = WindowInsets.statusBars.union(WindowInsets.navigationBars)
     val edges = bars.union(WindowInsets.displayCutout).union(WindowInsets.captionBar)
     return edges.union(WindowInsets.ime)

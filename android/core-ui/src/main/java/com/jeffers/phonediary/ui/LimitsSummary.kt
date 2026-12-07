@@ -1,7 +1,6 @@
 package com.jeffers.phonediary.ui
 
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
-import com.jeffers.phonediary.R
 
 /** One app with a daily budget, and how much of it is gone. */
 data class LimitRow(

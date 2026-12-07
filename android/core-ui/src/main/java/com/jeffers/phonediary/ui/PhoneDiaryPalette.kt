@@ -22,7 +22,7 @@ import androidx.compose.ui.graphics.Color
  * meaning. `outlineVariant` is a hairline and deliberately quieter, which is why it is
  * never the only thing separating two areas and is not measured.
  */
-internal interface PhoneDiaryModeColors {
+interface PhoneDiaryModeColors {
     // --- Primary: the action colour.
     val primary: Color
     val onPrimary: Color
@@ -86,7 +86,7 @@ internal interface PhoneDiaryModeColors {
     val focus: Color
 }
 
-internal object PhoneDiaryPalette {
+object PhoneDiaryPalette {
     /**
      * The light scheme: warm paper, sage actions, amber tertiary.
      *

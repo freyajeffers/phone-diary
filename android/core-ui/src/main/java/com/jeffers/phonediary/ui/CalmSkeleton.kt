@@ -42,19 +42,19 @@ import androidx.compose.ui.unit.sp
 // high-contrast modes get a placeholder that is separate from the card without a literal.
 
 /** The dimmest and brightest a breathing block gets: a change in shade, not a flash. */
-internal const val PD_SKELETON_DIM: Float = 0.45f
+const val PD_SKELETON_DIM: Float = 0.45f
 
 /** The other end of the breath. Below 0.8 so the block never reads as the content itself. */
-internal const val PD_SKELETON_LIT: Float = 0.80f
+const val PD_SKELETON_LIT: Float = 0.80f
 
 /** Where a still block rests: the middle of the breath, so reduced motion is not the dim end. */
-internal const val PD_SKELETON_RESTING: Float = 0.62f
+const val PD_SKELETON_RESTING: Float = 0.62f
 
 /** The most lines a placeholder will draw before it stops being a placeholder. */
-internal const val PD_SKELETON_MAX_LINES: Int = 6
+const val PD_SKELETON_MAX_LINES: Int = 6
 
 /** A line's height, in type units so it grows with the reader's font scale. */
-internal val PD_SKELETON_LINE: TextUnit = 12.sp
+val PD_SKELETON_LINE: TextUnit = 12.sp
 
 /** The fill a still block takes when the theme's own placeholder colour is too strong. */
 private const val PD_SKELETON_LAST_LINE: Float = 0.62f
@@ -69,7 +69,7 @@ private const val PD_SKELETON_LAST_LINE: Float = 0.62f
  * because it arrives from an animation and an animation that overshoots once should not
  * paint a bar brighter than the content it stands in for.
  */
-internal fun skeletonAlpha(
+fun skeletonAlpha(
     reduced: Boolean,
     breath: Float,
 ): Float =
@@ -87,7 +87,7 @@ internal fun skeletonAlpha(
  * [PD_SKELETON_MAX_LINES]: past that the placeholder is longer than the content it is
  * standing in for, and a spinner would have been the honest control.
  */
-internal fun skeletonSegmentFractions(lines: Int): List<Float> {
+fun skeletonSegmentFractions(lines: Int): List<Float> {
     val count = lines.coerceIn(1, PD_SKELETON_MAX_LINES)
     return List(count) { index ->
         if (index == count - 1 && count > 1) PD_SKELETON_LAST_LINE else 1f

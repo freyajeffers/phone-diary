@@ -1,4 +1,4 @@
-package com.jeffers.phonediary.ui
+package com.jeffers.phonediary.screens
 
 import android.app.Activity
 import androidx.compose.runtime.Composable
@@ -8,6 +8,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
+import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdCalloutBox
+import com.jeffers.phonediary.ui.PdSecondaryButton
+import com.jeffers.phonediary.ui.PdStatusBadge
 
 /**
  * What a paired phone says about wake-ups, and the one control those notices lead to.

@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.notifications
 
+import com.jeffers.phonediary.moduleResFile
 import java.io.File
 
 /**
@@ -29,8 +30,8 @@ internal object NotificationCopyFixture {
     private fun parse(): Map<String, String> {
         val candidates =
             listOf(
-                File("src/main/res/values/strings.xml"),
-                File("android/app/src/main/res/values/strings.xml"),
+                moduleResFile("core-ui", "values/strings.xml"),
+                moduleResFile("app", "values/strings.xml"),
             )
         val file = candidates.firstOrNull { it.isFile }
         requireNotNull(file) { "strings.xml not found from ${File("").absoluteFile}" }

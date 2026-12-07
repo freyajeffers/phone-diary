@@ -28,9 +28,6 @@ internal fun moduleMainDir(module: String): File {
     return File(root)
 }
 
-/** A file under the app module's `src/main`, relative to it (e.g. `java/.../MainActivity.kt`). */
-internal fun mainSource(relativePath: String): String = File("src/main/$relativePath").readText()
-
 /**
  * A file under any module's `src/main`, relative to it (e.g.
  * `java/com/jeffers/phonediary/pairing/EnrollmentService.kt`).
@@ -38,16 +35,51 @@ internal fun mainSource(relativePath: String): String = File("src/main/$relative
  * The first module that actually holds the file wins, so a path is enough and a test
  * does not have to be re-pointed when its subject moves between modules.
  */
-internal fun mainSourceInAnyModule(relativePath: String): String {
+internal fun mainSourceFile(relativePath: String): File {
     val file = mainSourceModules.map { File(moduleMainDir(it), relativePath) }.firstOrNull(File::isFile)
     requireNotNull(file) {
         "no module holds src/main/$relativePath (searched ${mainSourceModules.joinToString()})"
     }
-    return file.readText()
+    return file
 }
 
-/** Every `src/main` directory, for tests that scan the whole source tree. */
+/** [mainSourceFile] as text. */
+internal fun mainSource(relativePath: String): String = mainSourceFile(relativePath).readText()
+
+/** [mainSource] under its older name, kept because most call sites already say this. */
+internal fun mainSourceInAnyModule(relativePath: String): String = mainSource(relativePath)
+
+/** Every main Kotlin file in the app, across every module. */
+internal fun allMainSources(): List<File> =
+    mainSourceModules
+        .map { module -> File(moduleMainDir(module), "java") }
+        .flatMap { dir -> dir.walkTopDown().toList() }
+        .filter { file -> file.isFile && file.extension == "kt" }
+
+/** Every module's `src/main` directory. */
 internal fun moduleMainDirs(): List<File> = mainSourceModules.map(::moduleMainDir)
+
+/** One module's `res` directory, as seen from the app module's test working directory. */
+internal fun moduleResDir(module: String): File = File(moduleMainDir(module), "res")
+
+/** A resource inside one named module, e.g. `moduleResFile("core-ui", "values/colors.xml")`. */
+internal fun moduleResFile(
+    module: String,
+    relativePath: String,
+): File = File(moduleResDir(module), relativePath)
+
+/**
+ * The app's copy, from whichever module owns it.
+ *
+ * Copy is split by the module that renders it — the kit's sentences belong to :core-ui,
+ * the application's own label to :app — so a test asking "does any strings.xml carry this
+ * name" has to read all of them, not pick one.
+ */
+internal fun stringResources(): String =
+    mainSourceModules
+        .map { module -> moduleResFile(module, "values/strings.xml") }
+        .filter(File::isFile)
+        .joinToString("\n") { file -> file.readText() }
 
 /**
  * [source] with its comments removed, for the assertions that are about code.

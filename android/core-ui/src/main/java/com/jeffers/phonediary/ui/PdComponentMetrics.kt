@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
  * Two of them are the plan's, not a preference: a consent card is 56dp rather than the
  * 48dp floor, and a limit bar is 8dp thick. The rest scale from the theme's own 4dp grid.
  */
-internal object PdComponentMetrics {
+object PdComponentMetrics {
     /**
      * A consent card's floor: one step above a control's.
      *
@@ -54,7 +54,7 @@ internal object PdComponentMetrics {
 }
 
 /** The share of the check's stroke that the short arm takes. */
-internal const val PD_CHECK_FIRST_ARM: Float = 0.4f
+const val PD_CHECK_FIRST_ARM: Float = 0.4f
 
 /**
  * The width below which a limit row stacks its badge under the sentence, in dp of text.
@@ -65,7 +65,7 @@ internal const val PD_CHECK_FIRST_ARM: Float = 0.4f
  * wider than all of them (the badge and the sentence stop sharing a line, which is exactly
  * where sharing left the sentence four characters wide).
  */
-internal val PD_LIMIT_ROW_INLINE_WIDTH = 208.dp
+val PD_LIMIT_ROW_INLINE_WIDTH = 208.dp
 
 /**
  * How long an animation should run, given the platform's animator duration scale.
@@ -84,7 +84,7 @@ internal val PD_LIMIT_ROW_INLINE_WIDTH = 208.dp
  * ignoring the setting is a control that moves for someone who asked it not to. Pure, so the
  * arithmetic is tested without a settings provider.
  */
-internal fun pdMotionDuration(
+fun pdMotionDuration(
     baseMillis: Int,
     durationScale: Float,
 ): Int {
@@ -101,7 +101,7 @@ internal fun pdMotionDuration(
  * live region at all, which is why the caller decides *whether* to announce and the tone
  * decides *how*.
  */
-internal fun pdLiveRegion(tone: PdBadgeTone): LiveRegionMode =
+fun pdLiveRegion(tone: PdBadgeTone): LiveRegionMode =
     when (tone) {
         PdBadgeTone.Warn, PdBadgeTone.Bad -> LiveRegionMode.Assertive
         PdBadgeTone.Ok, PdBadgeTone.Active, PdBadgeTone.Neutral -> LiveRegionMode.Polite

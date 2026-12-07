@@ -2,6 +2,7 @@ package com.jeffers.phonediary.guard
 
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.stringResources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -22,16 +23,11 @@ class BlockRequestReasonsTest {
     private val strings = readStrings()
 
     private fun readStrings(): Map<String, String> {
-        val candidates =
-            listOf(
-                File("src/main/res/values/strings.xml"),
-                File("android/app/src/main/res/values/strings.xml"),
-            )
-        val file = candidates.firstOrNull { it.isFile }
-        requireNotNull(file) { "strings.xml not found from ${File("").absoluteFile}" }
+        val copy = stringResources()
+        require(copy.isNotBlank()) { "no strings.xml found from ${File("").absoluteFile}" }
         val pattern = Regex("<string name=\"([^\"]+)\">(.*?)</string>", RegexOption.DOT_MATCHES_ALL)
         return pattern
-            .findAll(file.readText())
+            .findAll(copy)
             .associate { match -> match.groupValues[1] to match.groupValues[2].trim() }
     }
 

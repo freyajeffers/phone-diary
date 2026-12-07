@@ -1,4 +1,4 @@
-package com.jeffers.phonediary.ui
+package com.jeffers.phonediary.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,6 +18,7 @@ import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.sync.ManualSyncResult
 import com.jeffers.phonediary.sync.SyncWorker
+import com.jeffers.phonediary.ui.PdPrimaryButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext

@@ -2,6 +2,7 @@ package com.jeffers.phonediary.guard
 
 import com.jeffers.phonediary.data.ApiError
 import com.jeffers.phonediary.data.ApiException
+import com.jeffers.phonediary.ui.R
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -142,11 +143,11 @@ class AskStatusTest {
     @Test
     fun `a failed ask keeps the child's reason`() {
         val chosen =
-            BlockRequestUiState(selectedReason = com.jeffers.phonediary.R.string.block_reason_homework)
+            BlockRequestUiState(selectedReason = com.jeffers.phonediary.ui.R.string.block_reason_homework)
                 .withStatus(AskStatus.OfflineError("Offline.", isOffline = true))
 
         assertTrue("a failed ask must be retryable", chosen.canSubmit)
-        assertEquals(com.jeffers.phonediary.R.string.block_reason_homework, chosen.selectedReason)
+        assertEquals(com.jeffers.phonediary.ui.R.string.block_reason_homework, chosen.selectedReason)
         assertTrue("and the reason may be changed before the retry", chosen.showsReasonSelector)
     }
 }

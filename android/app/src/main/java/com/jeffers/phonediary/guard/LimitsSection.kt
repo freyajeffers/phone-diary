@@ -1,4 +1,4 @@
-package com.jeffers.phonediary.ui
+package com.jeffers.phonediary.guard
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -11,12 +11,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.guard.Allowance
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.UsageLedger
+import com.jeffers.phonediary.ui.LimitRow
+import com.jeffers.phonediary.ui.LimitsSummary
+import com.jeffers.phonediary.ui.PdCard
+import com.jeffers.phonediary.ui.PdEmptyState
+import com.jeffers.phonediary.ui.PdLimitProgressRow
+import com.jeffers.phonediary.ui.R
 import kotlinx.coroutines.delay
 
 /** How often the numbers on screen are recomputed while it is open. */

@@ -3,6 +3,7 @@ package com.jeffers.phonediary.ui
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.screens.UnenrollGuard
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -17,7 +18,7 @@ import org.junit.Test
  * because the only path is the portal's signed, device-bound command.
  */
 class DeviceOwnerScreenTest {
-    private fun screen(): String = mainSource("java/com/jeffers/phonediary/ui/DeviceOwnerStatusScreen.kt")
+    private fun screen(): String = mainSource("java/com/jeffers/phonediary/screens/DeviceOwnerStatusScreen.kt")
 
     @Test
     fun `this phone cannot unenrol itself`() {

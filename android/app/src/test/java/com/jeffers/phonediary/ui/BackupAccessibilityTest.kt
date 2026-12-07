@@ -5,6 +5,9 @@ import com.jeffers.phonediary.backup.RestoreGate
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.screens.BackupNotice
+import com.jeffers.phonediary.screens.liveRegionFor
+import com.jeffers.phonediary.screens.restoreCodeHint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -28,9 +31,9 @@ import org.junit.Test
 class BackupAccessibilityTest {
     private fun mainActivity(): String = mainSource("java/com/jeffers/phonediary/MainActivity.kt")
 
-    private fun transferFlow(): String = mainSource("java/com/jeffers/phonediary/ui/TransferBackupFlow.kt")
+    private fun transferFlow(): String = mainSource("java/com/jeffers/phonediary/screens/TransferBackupFlow.kt")
 
-    private fun components(): String = mainSource("java/com/jeffers/phonediary/ui/BackupAccessibility.kt")
+    private fun components(): String = mainSource("java/com/jeffers/phonediary/screens/BackupAccessibility.kt")
 
     @Test
     fun `work and success wait their turn while a warning and a refusal interrupt`() {
@@ -219,7 +222,7 @@ class BackupAccessibilityTest {
                 .findAll(source)
                 .count()
         assertTrue("the activity declares $members members; detekt's class cap is 25", members <= 25)
-        // W02-26 moved the transfer flow into `ui/TransferBackupFlow.kt`; the activity's budget
+        // W02-26 moved the transfer flow into `screens/TransferBackupFlow.kt`; the activity's budget
         // is only real if the flow stays out of it, so this asserts the move rather than a
         // comment about it.
         assertFalse("the transfer flow is not the activity's business any more", source.contains("fun BackupSection("))

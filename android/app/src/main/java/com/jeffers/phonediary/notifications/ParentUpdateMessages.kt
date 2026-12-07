@@ -1,6 +1,6 @@
 package com.jeffers.phonediary.notifications
 
-import com.jeffers.phonediary.R
+import com.jeffers.phonediary.ui.R
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
