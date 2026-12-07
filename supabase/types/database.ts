@@ -407,6 +407,54 @@ export type Database = {
           },
         ]
       }
+      device_attestations: {
+        Row: {
+          app_version: string | null
+          device_id: string
+          family_id: string
+          id: string
+          kind: string
+          observed_at: string
+          security_level: string | null
+          verdict: Json
+        }
+        Insert: {
+          app_version?: string | null
+          device_id: string
+          family_id: string
+          id?: string
+          kind: string
+          observed_at?: string
+          security_level?: string | null
+          verdict?: Json
+        }
+        Update: {
+          app_version?: string | null
+          device_id?: string
+          family_id?: string
+          id?: string
+          kind?: string
+          observed_at?: string
+          security_level?: string | null
+          verdict?: Json
+        }
+        Relationships: [
+          {
+            foreignKeyName: "device_attestations_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "device_attestations_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       device_events: {
         Row: {
           consent_category: string | null
@@ -1587,7 +1635,9 @@ export type Database = {
       }
       rpc_enroll_device_v1: {
         Args: {
+          p_attestation_token?: string
           p_code: string
+          p_install_id?: string
           p_key_fingerprint: string
           p_nickname: string
           p_public_key_pem: string
