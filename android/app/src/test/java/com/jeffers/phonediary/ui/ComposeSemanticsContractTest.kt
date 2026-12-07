@@ -151,13 +151,13 @@ class ComposeSemanticsContractTest {
         )
         assertTrue(
             "the setup screen's cards are the kit's card",
-            sourceOf("MainActivity.kt").contains("PdCard(title = "),
+            sourceOf("screens/OnboardingScreen.kt").contains("PdCard(title = "),
         )
     }
 
     @Test
     fun `the setup and collection screens use the kit for their titles`() {
-        val setup = sourceOf("MainActivity.kt")
+        val setup = sourceOf("screens/OnboardingScreen.kt")
         assertTrue("the setup screen should draw the kit's cards", setup.contains("PdCard("))
         assertTrue("the setup screen should use SectionHeading", setup.contains("SectionHeading("))
         val consent = sourceOf("ConsentAccessSection.kt")
@@ -282,7 +282,7 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `the child home is six cards, in the order a child reads them`() {
-        val screen = functionBody(sourceOf("MainActivity.kt"), "fun PairedScreen(")
+        val screen = functionBody(sourceOf("screens/PairedScreen.kt"), "fun PairedScreen(")
         val cards =
             listOf(
                 // 1. What state this phone is in.
@@ -312,7 +312,7 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `every card on the child home is the kit's card`() {
-        val main = sourceOf("MainActivity.kt")
+        val main = sourceOf("screens/PairedScreen.kt")
         listOf(
             "private fun ChildReceipt(" to "the receipt",
             "private fun DeviceNameCard(" to "the name",
@@ -359,7 +359,7 @@ class ComposeSemanticsContractTest {
 
     @Test
     fun `the receipt collapses and says which way it is`() {
-        val receipt = functionBody(sourceOf("MainActivity.kt"), "private fun ChildReceipt(")
+        val receipt = functionBody(sourceOf("screens/PairedScreen.kt"), "private fun ChildReceipt(")
         assertTrue("one control, and it is a kit control", receipt.contains("PdSecondaryButton("))
         assertTrue(
             "a screen reader hears the state rather than having to try the control",

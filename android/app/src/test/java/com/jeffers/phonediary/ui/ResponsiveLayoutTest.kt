@@ -227,7 +227,7 @@ class ResponsiveLayoutTest {
 
     @Test
     fun `the pairing row and the transfer pair wrap`() {
-        val setup = codeOnly(sourceOf("MainActivity.kt"))
+        val setup = codeOnly(sourceOf("screens/OnboardingScreen.kt"))
         val pairing = Regex("""\bPdActionFlow\s*\{""").findAll(setup).count()
         assertTrue(
             "the pairing row stops fitting first on the setup screen, so it must be a flow (found $pairing)",

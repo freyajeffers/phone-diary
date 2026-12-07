@@ -60,7 +60,7 @@ class OnboardingAccessibilityTest {
 
     @Test
     fun `the setup screen gives every section a heading and every action a floor`() {
-        val screen = functionBody(mainSource("java/com/jeffers/phonediary/MainActivity.kt"), "fun OnboardingScreen(")
+        val screen = functionBody(mainSource("java/com/jeffers/phonediary/screens/OnboardingScreen.kt"), "fun OnboardingScreen(")
 
         listOf("What is recorded", "What is kept", "Your agreement", "Pair this phone").forEach { title ->
             assertTrue(
@@ -116,7 +116,7 @@ class OnboardingAccessibilityTest {
 
     @Test
     fun `pairing says it is working in the button rather than beside it`() {
-        val screen = functionBody(mainSource("java/com/jeffers/phonediary/MainActivity.kt"), "fun OnboardingScreen(")
+        val screen = functionBody(mainSource("java/com/jeffers/phonediary/screens/OnboardingScreen.kt"), "fun OnboardingScreen(")
 
         // The kit's button owns the busy state: one control that disables itself and draws
         // its own spinner, instead of a button plus a second spinner the eye has to pair up.
@@ -132,7 +132,7 @@ class OnboardingAccessibilityTest {
 
     @Test
     fun `the privacy guarantee is a toned block rather than the last paragraph`() {
-        val main = mainSource("java/com/jeffers/phonediary/MainActivity.kt")
+        val main = mainSource("java/com/jeffers/phonediary/screens/OnboardingScreen.kt")
         val screen = functionBody(main, "fun OnboardingScreen(")
 
         assertTrue(
@@ -151,7 +151,7 @@ class OnboardingAccessibilityTest {
 
     @Test
     fun `the pairing field says what a code looks like before one is typed`() {
-        val screen = functionBody(mainSource("java/com/jeffers/phonediary/MainActivity.kt"), "fun OnboardingScreen(")
+        val screen = functionBody(mainSource("java/com/jeffers/phonediary/screens/OnboardingScreen.kt"), "fun OnboardingScreen(")
 
         assertTrue(
             "an empty field says nothing today; the 8-character shape belongs under it",

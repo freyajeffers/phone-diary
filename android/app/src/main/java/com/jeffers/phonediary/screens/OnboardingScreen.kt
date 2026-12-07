@@ -1,0 +1,400 @@
+package com.jeffers.phonediary.screens
+
+// Everything the setup screen does: the disclosure it asks for, the consent tick, the code
+// field, and the call that pairs the phone.
+//
+// It was a public composable in MainActivity.kt, and the activity could not keep it: the
+// activity has a detekt budget of eleven functions and a screen has its own. Moving the
+// screen out is what let the activity come back to being a lifecycle host, and moving
+// `pairDevice` with it is not a convenience — Kotlin's `private` is file-scoped, so the
+// pairing action and the screen that calls it have to share a file.
+//
+// The screen holds the four pieces of UI state a parent can change — the tick, the code, the
+// transfer note, the pairing result — and reports the one thing that leaves it, the
+// enrollment, up through `onPaired`. It never decides what a paired phone does; that is
+// `MainScreen`'s. Its one act beyond drawing is `pairDevice`, the pairing call itself, which
+// is why it sits in this file rather than in a service the screen would have to be given.
+//
+// Onboarding is deliberately a single consent screen rather than a permission prompt per
+// request (§19.6): the child sees the whole list once, agrees once, and can revisit it in
+// Settings. Everything on it is visible to the child, and it says what is recorded rather
+// than what is "protected".
+
+import android.content.Context
+import android.util.Log
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.consent.ConsentPreferences
+import com.jeffers.phonediary.data.CaptureBlocklist
+import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.data.ErrorText
+import com.jeffers.phonediary.data.PairingCode
+import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.defaultDeviceName
+import com.jeffers.phonediary.device.CapabilityReporter
+import com.jeffers.phonediary.pairing.EnrollmentService
+import com.jeffers.phonediary.sync.SyncScheduler
+import com.jeffers.phonediary.ui.BulletLine
+import com.jeffers.phonediary.ui.PdActionFlow
+import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdCalloutBox
+import com.jeffers.phonediary.ui.PdCard
+import com.jeffers.phonediary.ui.PdPrimaryButton
+import com.jeffers.phonediary.ui.SectionHeading
+import com.jeffers.phonediary.ui.TextAction
+import com.jeffers.phonediary.ui.minimumTouchTarget
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The consent a child ticks before pairing. It states the agreement rather than asking
+ * whether they understood — "I understand what this phone shares" asked for comprehension,
+ * not permission, and the thing being agreed to was three paragraphs above it.
+ */
+private const val CONSENT_LABEL =
+    "I agree that this phone records what is above and shares it with my family."
+
+/**
+ * How much text the code field will hold. Long enough for the whole invite link, which is
+ * what lets `PairingCode.diagnose` say "you pasted the link" instead of the field quietly
+ * keeping the first twelve characters of one.
+ */
+private const val MAX_TYPED_CHARS = 200
+
+private val DISCLOSURE =
+    listOf(
+        "App usage: which apps are in the foreground, and for how long.",
+        "Screen on and off, and when the phone is unlocked.",
+        "Which apps are installed, opened, added, and removed.",
+        "Notification text, and approximate location — only when the parent's policy asks for it.",
+        "Screen text: the words visible on screen when the policy asks for it. Never in a " +
+            "password field, never from an app your family has blocked, and only a short " +
+            "excerpt each time rather than a recording.",
+    )
+
+/**
+ * The one thing on the setup screen that is a promise rather than a disclosure.
+ *
+ * It used to be the last paragraph of "What is recorded", where a reader skimming a list of
+ * bullets never reached it — and it is the sentence a parent is actually anxious about: not
+ * what the app records, but what it cannot. Held here so the block that draws it and the
+ * test that requires it cannot drift apart.
+ */
+private const val PRIVACY_GUARANTEE =
+    "You can see everything that is recorded. The app cannot record audio or video, cannot " +
+        "read passwords, and cannot take screenshots."
+
+private sealed interface PairState {
+    data object Idle : PairState
+
+    data object Working : PairState
+
+    data class Done(
+        val enrollment: Enrollment,
+    ) : PairState
+
+    data class Failed(
+        val message: String,
+    ) : PairState
+}
+
+/**
+ * Enrollment: a fresh anonymous user for this device, a keypair generated on
+ * this phone, and one call that binds both to the family whose code was typed.
+ * Scheduling starts here rather than at first launch so an unpaired phone never
+ * has a worker waking up to do nothing.
+ */
+@Composable
+fun OnboardingScreen(
+    /** A code a `phonediary://pair?code=…` link carried; filled in, never acted on. */
+    prefillCode: String? = null,
+    onPaired: (Enrollment) -> Unit = {},
+) {
+    var consented by remember { mutableStateOf(false) }
+    var showTransfer by remember { mutableStateOf(false) }
+    // Saved rather than remembered: the phone this screen runs on is often being held in
+    // one hand while the other reads a code off a laptop, and losing eight characters to a
+    // rotation is losing the whole task.
+    var code by rememberSaveable { mutableStateOf("") }
+    var state by remember { mutableStateOf<PairState>(PairState.Idle) }
+    val scope = rememberCoroutineScope()
+
+    val context = LocalContext.current
+    // A link can arrive while this screen is already up, so the field follows the code it
+    // carries rather than reading the intent once and forgetting it.
+    LaunchedEffect(prefillCode) {
+        if (!prefillCode.isNullOrBlank()) code = prefillCode
+    }
+    val diagnosis = PairingCode.diagnose(code)
+    val sendable = diagnosis.code
+    val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
+
+    // The block list is shown here because it is a rule about this phone's
+    // owner, not a secret held over them.
+    // Read through CapturePolicy, which tolerates retention being stored as either
+    // an Int (what the sync worker writes) or a String. Calling getString directly
+    // crashed the app on launch with a ClassCastException on any phone that had
+    // already synced a policy — the worst possible place for it, since this is the
+    // screen a parent sees while setting the phone up.
+    val capture = CaptureBlocklist(context)
+    val blocked = capture.blocked().joinToString(", ")
+    val retention = capture.retentionDays()
+
+    // One card per question, in the order a parent asks it: what is recorded, what is
+    // kept, what they are agreeing to, and the one action that starts it. The cards are
+    // not decoration — each title is a heading a screen reader can jump between, so the
+    // screen stops being one long run of sentences read from the top.
+    Column(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(24.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        SectionHeading(
+            "Phone Diary",
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        Text(
+            "This phone keeps a diary of what happens on it, and shares it with a parent.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        PdCard(title = "What is recorded") {
+            DISCLOSURE.forEach { line -> BulletLine(line) }
+            // Lifted out of the paragraph this used to end, and drawn in the kit's calm
+            // tone: a guarantee is a different kind of claim from a disclosure, and small
+            // text under a list of bullets is where a guarantee goes to be skipped.
+            PdCalloutBox(sentence = PRIVACY_GUARANTEE, tone = PdBadgeTone.Ok)
+        }
+
+        PdCard(title = "What is kept") {
+            Text(
+                "The diary keeps $retention days of activity.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                if (blocked.isBlank()) {
+                    "No apps are blocked from recording."
+                } else {
+                    "Not recorded, at your family's request: " + blocked.split(',').joinToString(", ")
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        PdCard(title = "Your agreement") {
+            // The label is a sibling Text, so an unmerged row is announced as an unnamed
+            // "unchecked" box: the one control that must be understood before anything is
+            // recorded is the one a screen reader could not describe. Toggling the whole row
+            // also makes the sentence itself tappable, which is the larger target.
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .minimumTouchTarget()
+                        .toggleable(
+                            value = consented,
+                            role = Role.Checkbox,
+                            onValueChange = { consented = it },
+                        ).semantics(mergeDescendants = true) {
+                            // The field's own text semantics win over a modifier, so the name has
+                            // to sit on a merged node.
+                            contentDescription = CONSENT_LABEL
+                        },
+            ) {
+                Checkbox(checked = consented, onCheckedChange = null)
+                Text(CONSENT_LABEL, style = MaterialTheme.typography.bodyMedium)
+            }
+
+            // A disabled button with no explanation is a dead end: the parent taps, nothing
+            // happens, and nothing says why. The consent tick is the usual reason, so the
+            // sentence sits under the tick rather than under the button it disables.
+            if (!consented) {
+                Text(
+                    "Tick the box above first. Pairing starts the diary, and nothing is " +
+                        "recorded until you agree to what it records.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        PdCard(title = "Pair this phone") {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .semantics(mergeDescendants = true) {
+                            contentDescription = "Pairing code from the parent"
+                        },
+            ) {
+                OutlinedTextField(
+                    value = code,
+                    // Room for a whole invite link: truncating one to twelve characters would
+                    // turn "you pasted the link" into a code that is silently wrong.
+                    onValueChange = { code = it.take(MAX_TYPED_CHARS) },
+                    label = { Text("Pairing code from the parent") },
+                    singleLine = true,
+                    isError = diagnosis.isProblem,
+                    supportingText = {
+                        // Once something is wrong the sentence says which character to look
+                        // at; before anything is typed it says what a code looks like,
+                        // because "pairing code" does not tell a parent that it is eight
+                        // characters with no I, O, 0 or 1 in it.
+                        Text(if (diagnosis.sentence.isNotEmpty()) diagnosis.sentence else PairingCode.hint)
+                    },
+                    keyboardOptions =
+                        KeyboardOptions(
+                            capitalization = KeyboardCapitalization.Characters,
+                            imeAction = ImeAction.Done,
+                        ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            // One control that says it is working: the kit's button owns its spinner, refuses
+            // a second press while the first is in flight, and is the only thing in the row,
+            // so at 200% font scale the spinner cannot wrap away from the label it belongs to.
+            PdActionFlow {
+                PdPrimaryButton(
+                    label = "Pair this phone",
+                    enabled = consented && sendable != null && configured,
+                    loading = state is PairState.Working,
+                    onClick = {
+                        val toSend = sendable ?: return@PdPrimaryButton
+                        state = PairState.Working
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) { pairDevice(context, toSend, consented) }
+                            state = result
+                            // Switch screens immediately; waiting for the next launch is what
+                            // made a successful pairing look like a failure.
+                            (result as? PairState.Done)?.let { onPaired(it.enrollment) }
+                        }
+                    },
+                )
+            }
+
+            when (val current = state) {
+                is PairState.Done ->
+                    Text(
+                        "Paired. This phone is part of the family now, and the parent can see what it records. " +
+                            "Recording starts on the next sync.",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                is PairState.Failed ->
+                    Text(
+                        current.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                else -> Unit
+            }
+
+            if (!configured) {
+                Text(
+                    "This build has no backend configured, so pairing is disabled.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        Text(
+            "Nothing is uploaded until you pair, and nothing is recorded before you agree.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        // Restore, export and the debug/release note used to sit here, in the middle of
+        // setting up a phone. A parent holding her daughter's handset has one job on this
+        // screen; moving a diary between phones is a different job, and it was taking the
+        // space and the attention of the first one.
+        if (showTransfer) {
+            TransferScreen(onBack = { showTransfer = false })
+        } else {
+            TextAction(label = "Moving to a new phone? Restore or export a diary") {
+                showTransfer = true
+            }
+        }
+    }
+}
+
+private fun pairDevice(
+    context: Context,
+    code: String,
+    globalConsentAccepted: Boolean,
+): PairState =
+    EnrollmentService.pair(context, code, defaultDeviceName()).fold(
+        onSuccess = { enrollment ->
+            // The app-level agreement is stored only after enrollment binds this phone to the
+            // family. Native capabilities are reported immediately; category consent itself is
+            // recorded later by ConsentCoordinator only after a policy and a real grant exist.
+            ConsentPreferences(context).setGlobalConsentAccepted(globalConsentAccepted)
+            runCatching {
+                val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                api.restoreSession(enrollment.toSession())
+                CapabilityReporter.report(api, context)
+            }
+            // A new pairing means a new device row on the server, which has none of the
+            // app list the phone sent to the *old* one. The "already sent" fingerprint
+            // lives in shared prefs and would otherwise survive re-pairing, so the
+            // parent's app list stayed empty with no symptom on the phone.
+            context
+                .getSharedPreferences("inventory", 0)
+                .edit()
+                .clear()
+                .apply()
+            SyncScheduler.ensurePeriodic(context)
+            SyncScheduler.syncNow(context)
+            PairState.Done(enrollment)
+        },
+        // Not `error.message`: that is the server's word ("NOT_FOUND"), shown to a
+        // parent holding a phone at the kitchen table.
+        onFailure = { error ->
+            val detail =
+                if (error is com.jeffers.phonediary.data.ApiException) {
+                    "${error.error} (raw=${error.rawCode}): ${error.message}"
+                } else {
+                    error.message ?: error.javaClass.simpleName
+                }
+            android.util.Log.w("PD_PAIR", "pairing failed: $detail", error)
+            PairState.Failed(ErrorText.forPairing(error))
+        },
+    )

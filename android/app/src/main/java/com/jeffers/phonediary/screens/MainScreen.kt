@@ -1,0 +1,114 @@
+package com.jeffers.phonediary.screens
+
+// The composition root: what the app draws, and the one piece of state the screens edit.
+//
+// It is the only thing that knows which screen is showing, and that knowledge is one
+// `if` rather than a stack, because the app has two screens and no navigation between them
+// other than the pairing link the activity already reads. Everything else is a screen plus
+// a callback: `OnboardingScreen` reports a pairing, `PairedScreen` reports a check-in and a
+// request to pair again, and both go back into this one `enrollment` value.
+//
+// Keeping the enrollment here and not in either screen is the unidirectional part: the
+// header, the limits, the receipt and the copy all read the same object, so a check-in that
+// writes a new enrollment lands on all four at once instead of in whichever screen happened
+// to be holding the old one.
+//
+// The pair-again clear is the one side effect a screen cannot do by itself — it has to bind
+// the cleanup to the old enrollment before clearing it, so it runs in a scope here rather
+// than inline in the callback.
+
+import android.util.Log
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.guard.BonusStore
+import com.jeffers.phonediary.guard.UsageLedger
+import com.jeffers.phonediary.push.PushEndpointCleanup
+import com.jeffers.phonediary.sync.SyncScheduler
+import com.jeffers.phonediary.update.SelfUpdatePrompt
+import com.jeffers.phonediary.update.SelfUpdateScheduler
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun MainScreen(prefillCode: String?) {
+    val appContext = LocalContext.current.applicationContext
+    var enrollment by remember { mutableStateOf(DeviceStore(appContext).load()) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        val updaterScheduling = runCatching { SelfUpdateScheduler.ensurePeriodic(appContext) }
+        updaterScheduling.exceptionOrNull()?.let { error ->
+            Log.e("PD_UPDATE", "periodic updater scheduling failed; continuing to UI", error)
+        }
+    }
+
+    Column(modifier = Modifier.fillMaxSize()) {
+        SelfUpdatePrompt(appContext)
+
+        // A sync runs in the background, so the screen has to notice when it fails: otherwise
+        // a phone the server no longer knows keeps showing "This phone is set up" until the
+        // parent happens to reopen it.
+        LaunchedEffect(enrollment?.deviceId) {
+            while (true) {
+                delay(5_000)
+                val fresh = DeviceStore(appContext).load() ?: break
+                if (fresh != enrollment) enrollment = fresh
+            }
+        }
+
+        val paired = enrollment
+        if (paired == null) {
+            OnboardingScreen(prefillCode = prefillCode, onPaired = { enrollment = it })
+        } else {
+            // Sync on open rather than only on create: coming back to the app is exactly when
+            // a parent expects the diary to be current, and on an image whose job scheduler
+            // accepts work and never dispatches it, this is the only path that runs at all.
+            // Throttled by the scheduler, so flipping between apps does not hammer the server.
+            //
+            // Opening the app is the one moment a parent is watching the portal, so it is the
+            // one moment a pending policy should land. Without this, "publish then check the
+            // phone" waits for the background window (up to 15 minutes), and a limit that
+            // takes that long reads as a limit that did not work — a test harness timed out
+            // at seven minutes while the phone sat on the previous revision. Unique work with
+            // REPLACE, so repeated opens coalesce.
+            LaunchedEffect(paired.deviceId) { SyncScheduler.syncNow(appContext) }
+            PairedScreen(
+                enrollment = paired,
+                onPairAgain = {
+                    val previousEnrollment = paired
+                    // Bind cleanup to the old enrollment before clearing it. A delayed worker
+                    // must never read a future pairing. Everything keyed to this device
+                    // belongs to a family that may no longer exist; pairing already clears
+                    // the same state, and leaving it would make a new family inherit a
+                    // stranger's policy and ledger.
+                    scope.launch(Dispatchers.IO) {
+                        if (!PushEndpointCleanup.prepareForIdentityClear(appContext, previousEnrollment)) {
+                            return@launch
+                        }
+                        DeviceStore(appContext).clear()
+                        PolicyStore(appContext).clear()
+                        BonusStore(appContext).clear()
+                        UsageLedger(appContext).clear()
+                        withContext(Dispatchers.Main) { enrollment = null }
+                    }
+                },
+                // The header, the limits section and the receipt all read this same state, so
+                // a check-in has to land here to be visible at once.
+                onCheckedIn = { enrollment = it },
+            )
+        }
+    }
+}
