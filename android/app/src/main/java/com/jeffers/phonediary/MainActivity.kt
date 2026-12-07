@@ -54,13 +54,13 @@ import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceExport
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.Enrollment
-import com.jeffers.phonediary.data.EnrollmentService
 import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.ExportRow
 import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.device.CapabilityReporter
+import com.jeffers.phonediary.pairing.EnrollmentService
 import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.sync.SyncScheduler

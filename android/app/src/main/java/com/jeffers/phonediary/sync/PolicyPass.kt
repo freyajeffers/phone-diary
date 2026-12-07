@@ -2,8 +2,8 @@ package com.jeffers.phonediary.sync
 
 import android.content.Context
 import com.jeffers.phonediary.data.PhoneDiaryApi
-import com.jeffers.phonediary.data.PolicyApplier
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.sync.PolicyApplier
 
 /**
  * The pass's policy step: verify what the server published, store it, and re-arm periodic

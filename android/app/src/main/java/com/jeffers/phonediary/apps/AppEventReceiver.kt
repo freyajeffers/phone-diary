@@ -5,8 +5,8 @@ import android.content.Context
 import android.content.Intent
 import com.jeffers.phonediary.admin.DeviceOwnerPackageController
 import com.jeffers.phonediary.data.DeviceEvent
+import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
-import com.jeffers.phonediary.notifications.EventStore
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put

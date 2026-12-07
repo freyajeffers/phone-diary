@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.data
 
+import com.jeffers.phonediary.sync.resetDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

@@ -7,9 +7,9 @@ import android.util.Log
 import com.jeffers.phonediary.admin.DeviceOwnerPackageController
 import com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
 import com.jeffers.phonediary.data.DeviceEvent
+import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.limits.LimitsWatchdog
-import com.jeffers.phonediary.notifications.EventStore
 import com.jeffers.phonediary.update.SelfUpdateScheduler
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put

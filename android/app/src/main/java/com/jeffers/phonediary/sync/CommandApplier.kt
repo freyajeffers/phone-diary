@@ -1,9 +1,11 @@
-package com.jeffers.phonediary.data
+package com.jeffers.phonediary.sync
 
 import android.content.Context
 import android.util.Log
 import com.jeffers.phonediary.admin.DeviceOwnerUnenroller
 import com.jeffers.phonediary.backup.BackupService
+import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger

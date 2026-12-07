@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.guard
 
+import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.guard.LimitHeadsUp.Action
 import com.jeffers.phonediary.guard.LimitHeadsUp.NoticeState
 import com.jeffers.phonediary.screen.ScreenText

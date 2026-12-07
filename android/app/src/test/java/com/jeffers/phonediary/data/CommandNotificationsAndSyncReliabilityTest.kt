@@ -1,6 +1,6 @@
 package com.jeffers.phonediary.data
 
-import com.jeffers.phonediary.notifications.EventStore
+import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.sync.QueueAdvance
 import com.jeffers.phonediary.sync.SyncCadence
 import kotlinx.serialization.json.JsonObject

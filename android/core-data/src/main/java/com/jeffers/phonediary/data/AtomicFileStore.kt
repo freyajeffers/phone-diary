@@ -37,9 +37,9 @@ object AtomicFileStore {
 
     fun delete(file: File): Boolean = withLock(file) { file.delete() }
 
-    internal fun readTextLocked(file: File): String? = if (file.exists()) file.readText(Charsets.UTF_8) else null
+    fun readTextLocked(file: File): String? = if (file.exists()) file.readText(Charsets.UTF_8) else null
 
-    internal fun writeTextLocked(
+    fun writeTextLocked(
         file: File,
         content: String,
     ) {

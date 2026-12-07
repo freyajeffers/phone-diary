@@ -43,9 +43,12 @@ object DeviceOwnerRuntimePolicy {
     fun focusIsActive(
         now: ZonedDateTime,
         policy: ManagedDevicePolicy,
-    ): Boolean =
-        policy.focusLockTask &&
-            (policy.focusSchedule == null || isWindowActive(now, policy.focusSchedule))
+    ): Boolean {
+        // Bound to a local before the null check: `focusSchedule` is a property of a
+        // type from another module, so Kotlin cannot smart-cast it in place.
+        val schedule = policy.focusSchedule
+        return policy.focusLockTask && (schedule == null || isWindowActive(now, schedule))
+    }
 
     fun applyFocusCommand(
         command: String?,

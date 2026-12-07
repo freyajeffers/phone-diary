@@ -13,6 +13,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.admin.DeviceOwnerPackageController
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.latestTimeRequestState

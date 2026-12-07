@@ -161,7 +161,7 @@ class DeviceStore(
  * Attempts the legacy plaintext-key migration without making a temporary Keystore failure look
  * like an unpaired phone. The original enrollment remains readable and can be retried later.
  */
-internal fun migrateLegacyEnrollment(
+fun migrateLegacyEnrollment(
     stored: Enrollment,
     canWrap: Boolean,
     wrap: (ByteArray) -> String,

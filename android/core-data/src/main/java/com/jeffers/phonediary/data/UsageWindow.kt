@@ -20,7 +20,7 @@ import java.time.ZoneId
  * clamped to `[startOfDay, now]`. Pure, so the daylight-saving boundaries can be tested
  * without a device.
  */
-internal object UsageWindow {
+object UsageWindow {
     /** A foreground transition as the platform reports it. */
     enum class Kind { RESUMED, PAUSED }
 

@@ -7,6 +7,7 @@ import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.jeffers.phonediary.apps.CapturePolicy
 import com.jeffers.phonediary.data.DeviceEvent
+import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.SyncJson
 import kotlinx.serialization.json.JsonObject

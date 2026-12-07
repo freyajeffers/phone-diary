@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.guard
 
+import com.jeffers.phonediary.data.CapturePolicy
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

@@ -24,7 +24,7 @@ import java.net.URLEncoder
  * whose session cannot see the table. Every one of those leaves the screen on "Sent",
  * which is the truth it already had.
  */
-internal fun PhoneDiaryApi.latestTimeRequestState(packageName: String): String? {
+fun PhoneDiaryApi.latestTimeRequestState(packageName: String): String? {
     val encoded = URLEncoder.encode(packageName, "UTF-8")
     val path =
         "/rest/v1/time_requests?select=state&package_name=eq.$encoded" +

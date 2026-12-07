@@ -12,8 +12,42 @@ import java.io.File
 // look right" and not "is the floor 48dp" or "does this call the kit", so the source
 // contracts stay as they are.
 
+/**
+ * The modules that hold main sources, tried in this order by [mainSourceInAnyModule].
+ *
+ * A contract test states the file it is about, and the module holding it is an
+ * implementation detail of the split: naming the module in every test would mean the
+ * next move rewrites tests that are not about the move.
+ */
+private val mainSourceModules =
+    listOf("app", "core-security", "core-data", "core-ui", "feature-guard", "feature-admin")
+
+/** One module's `src/main` directory, as seen from the app module's test working directory. */
+internal fun moduleMainDir(module: String): File {
+    val root = if (module == "app") "src/main" else "../$module/src/main"
+    return File(root)
+}
+
 /** A file under the app module's `src/main`, relative to it (e.g. `java/.../MainActivity.kt`). */
 internal fun mainSource(relativePath: String): String = File("src/main/$relativePath").readText()
+
+/**
+ * A file under any module's `src/main`, relative to it (e.g.
+ * `java/com/jeffers/phonediary/pairing/EnrollmentService.kt`).
+ *
+ * The first module that actually holds the file wins, so a path is enough and a test
+ * does not have to be re-pointed when its subject moves between modules.
+ */
+internal fun mainSourceInAnyModule(relativePath: String): String {
+    val file = mainSourceModules.map { File(moduleMainDir(it), relativePath) }.firstOrNull(File::isFile)
+    requireNotNull(file) {
+        "no module holds src/main/$relativePath (searched ${mainSourceModules.joinToString()})"
+    }
+    return file.readText()
+}
+
+/** Every `src/main` directory, for tests that scan the whole source tree. */
+internal fun moduleMainDirs(): List<File> = mainSourceModules.map(::moduleMainDir)
 
 /**
  * [source] with its comments removed, for the assertions that are about code.

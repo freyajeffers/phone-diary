@@ -1,4 +1,4 @@
-package com.jeffers.phonediary.guard
+package com.jeffers.phonediary.data
 
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.contentOrNull

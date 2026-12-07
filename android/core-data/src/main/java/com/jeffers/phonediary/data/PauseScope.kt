@@ -1,4 +1,4 @@
-package com.jeffers.phonediary.guard
+package com.jeffers.phonediary.data
 
 /**
  * Decides whether a paused device should block a given app.

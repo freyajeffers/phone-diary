@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.telecom.TelecomManager
+import com.jeffers.phonediary.data.PauseScope
 
 /**
  * The packages a pause must leave reachable because they are how this phone places or

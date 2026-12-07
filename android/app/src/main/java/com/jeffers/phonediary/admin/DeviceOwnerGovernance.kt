@@ -9,12 +9,12 @@ import android.view.inputmethod.InputMethodManager
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicy
+import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.Allowance
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.DeviceOwnerRuntimePolicy
 import com.jeffers.phonediary.guard.DialerPackages
-import com.jeffers.phonediary.guard.PauseScope
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
 

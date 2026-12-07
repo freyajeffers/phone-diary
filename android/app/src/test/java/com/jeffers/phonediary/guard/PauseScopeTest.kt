@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.guard
 
+import com.jeffers.phonediary.data.PauseScope
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test

@@ -1,11 +1,17 @@
-package com.jeffers.phonediary.data
+package com.jeffers.phonediary.pairing
 
 import android.content.Context
 import com.jeffers.phonediary.BuildConfig
+import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.data.EventStore
+import com.jeffers.phonediary.data.InstallId
+import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
-import com.jeffers.phonediary.notifications.EventStore
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.DeviceKeys

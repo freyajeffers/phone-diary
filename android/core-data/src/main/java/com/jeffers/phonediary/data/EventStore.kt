@@ -1,4 +1,4 @@
-package com.jeffers.phonediary.notifications
+package com.jeffers.phonediary.data
 
 import android.content.Context
 import com.jeffers.phonediary.data.AtomicFileStore

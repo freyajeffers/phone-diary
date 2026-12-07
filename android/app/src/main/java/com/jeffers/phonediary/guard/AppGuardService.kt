@@ -7,14 +7,16 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import com.jeffers.phonediary.data.CapturePolicy
 import com.jeffers.phonediary.data.DeviceEvent
+import com.jeffers.phonediary.data.EventStore
+import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.limits.AccessibilitySettingsObserver
 import com.jeffers.phonediary.limits.AccessibilitySettingsRegistration
 import com.jeffers.phonediary.limits.AndroidContentObserverRegistrar
 import com.jeffers.phonediary.limits.LimitsWatchdog
-import com.jeffers.phonediary.notifications.EventStore
 import com.jeffers.phonediary.screen.ScreenText
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -64,7 +66,7 @@ class AppGuardService : AccessibilityService() {
     private val lastCaptureAt = mutableMapOf<String, Long>()
 
     private val events by lazy {
-        com.jeffers.phonediary.notifications
+        com.jeffers.phonediary.data
             .EventStore(applicationContext)
     }
 
