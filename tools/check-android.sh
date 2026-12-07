@@ -18,11 +18,19 @@ cd "$here/../android"
 # Kept byte-identical to .github/workflows/ci.yml's "Quality gates" step. If one
 # changes, change both — a mirror that runs a different command is worse than none,
 # because it is trusted.
+#
+# The first three task names are deliberately unqualified. Gradle resolves an
+# unqualified name in every project that has the task, so `ktlintCheck` here means
+# :core-security:ktlintCheck, :core-data:ktlintCheck, :core-ui:ktlintCheck,
+# :feature-guard:ktlintCheck, :feature-admin:ktlintCheck and :app:ktlintCheck. A
+# `:app:` prefix would cover only the last one — which is how the split could land
+# with four modules nobody ever formatted. The two that stay qualified are app-only
+# by nature: only an application has a unit-test suite and an APK.
 echo "== android quality gates =="
 echo "  jdk: $JAVA_HOME"
 echo "  sdk: $ANDROID_HOME"
 "$PWD/gradlew" --no-daemon --console=plain \
-  :app:ktlintCheck :app:detekt :app:lintDebug \
+  ktlintCheck detekt lintDebug \
   :app:testDebugUnitTest :app:assembleDebug
 status=$?
 

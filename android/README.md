@@ -31,6 +31,31 @@ number. Use `-PpdVersionCode=...` for a reproducible build or run
 also refuses a versionCode that is not above the highest published one
 (`tools/check-version-order.sh`, covered by `../tools/test-version-order.sh`).
 
+## Modules
+
+Six Gradle modules, and the arrows point one way:
+
+| Module | Holds | May depend on |
+|---|---|---|
+| `:core-security` | key material, the Ed25519 policy verifier, the trusted clock | — |
+| `:core-ui` | palette, the five appearance modes, the type/spacing/motion scales, the component kit, and the copy and icons it draws | — |
+| `:core-data` | the enrollment record, the policy and event stores, the API client, the sync envelope | `:core-security` |
+| `:feature-guard` | the accessibility service, the limits watchdog, the pause and bonus ledgers, the block screen | `:core-data`, `:core-security`, `:core-ui` |
+| `:feature-admin` | the writes that exist only once the phone is a Device Owner | `:core-data`, `:core-security`, `:feature-guard` |
+| `:app` | screens, sync, push, backup, the self-updater, and the composition root | all of the above |
+
+The three calls that would otherwise point upward — suspending a package as Device Owner,
+asking the sync engine for a pass from the block screen, and the owner-only update schedule
+the boot receiver needs — are interfaces the lower module declares and
+`PhoneDiaryApplication.onCreate` installs once, before any service or activity exists.
+`ModuleGraphTest` holds the graph: it fails on a dependency the build file does not
+declare, on a module that imports a package owned above it, and on a `settings.gradle.kts`
+that has drifted from the list.
+
+`ktlintCheck`, `detekt` and `lintDebug` are unqualified in `../tools/check-android.sh` and
+in CI on purpose: an unqualified Gradle task name runs in every module that declares it,
+where `:app:ktlintCheck` would format one module and skip five.
+
 ## What exists
 
 | Area | State |

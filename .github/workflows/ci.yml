@@ -133,11 +133,15 @@ jobs:
       # Mirrors the local release gate: formatting, static analysis, Android lint, unit
       # tests, and a debug build. The signing properties default to the emulator host and
       # an empty key, which is what a build without a configured backend should have.
+      #
+      # `ktlintCheck`, `detekt` and `lintDebug` are unqualified on purpose: an unqualified
+      # Gradle task name runs in every project that declares it, so all six modules are
+      # covered. Naming `:app:` would leave the five libraries unchecked.
       - name: Quality gates
         working-directory: android
         run: |
           ./gradlew --no-daemon --console=plain \
-            :app:ktlintCheck :app:detekt :app:lintDebug \
+            ktlintCheck detekt lintDebug \
             :app:testDebugUnitTest :app:assembleDebug
 
       # The Stage 1B exit gate for the Android surface: five themes x three widths x
