@@ -40,5 +40,9 @@ class ApiErrorTest {
         assertEquals(SyncAction.DROP_AND_REPORT, ApiError.EXPIRED.syncAction())
         assertEquals(SyncAction.DROP_AND_REPORT, ApiError.PAYLOAD_TOO_LARGE.syncAction())
         assertEquals(SyncAction.SURFACE_TO_USER, ApiError.FORBIDDEN.syncAction())
+        // A batch the server refuses for its content is not a phone the family removed:
+        // the sync path bisects it and drops the offending row, then retries.
+        assertEquals(SyncAction.RETRY_LATER, ApiError.VALIDATION_FAILED.syncAction())
+        assertEquals(SyncAction.RETRY_LATER, ApiError.POLICY_INVALID.syncAction())
     }
 }
