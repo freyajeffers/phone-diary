@@ -14,6 +14,25 @@ import { policyBody } from "./policy-fields.js";
 import { dayLabel, humanPackage } from "./primitives.js";
 import { timeRequestSection } from "./time-requests.js";
 
+/**
+ * What the page says about itself with scripts, and without.
+ *
+ * The server used to print "Live data refresh is active while this page is visible." into
+ * the document, which was false in every browser with scripts switched off: nothing on the
+ * page would ever refresh, so the one sentence describing the behaviour was the one thing
+ * that could not be true. The sentence now belongs to the script that makes it true. What
+ * the server sends is an empty paragraph, hidden, plus a `<noscript>` that names the way
+ * that still works — and `data-enhance-only` marks that paragraph as the single region a
+ * script is allowed to write, so the zero-JS parity gate can compare the rest of the page
+ * on equal terms.
+ */
+function liveRefreshNotice() {
+  return `<noscript>
+  <p class="meta">This page does not update itself. Reload it to see the latest check-in.</p>
+</noscript>
+<p id="device-refresh-status" data-refresh-status data-enhance-only class="meta" role="status" aria-live="polite" hidden></p>`;
+}
+
 /** @param {any} opts */
 export function devicePage({
   device,
@@ -148,12 +167,7 @@ export function devicePage({
   return `
 <h1>${escapeHtml(device.nickname)}</h1>${namedByPill(device)}
 ${demo ? demoNavigation() : deviceNavigation(family, device, "status")}
-${liveRefreshUrl
-      // The sentence is about a refresh that this renderer starts; the demo is a static
-      // page with no `/live` endpoint behind it, so on `/demo` it was a claim about
-      // something that does not exist.
-      ? `<p id="device-refresh-status" data-refresh-status class="meta" role="status" aria-live="polite">Live data refresh is active while this page is visible.</p>`
-      : ""}
+${liveRefreshUrl ? liveRefreshNotice() : ""}
 ${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
 ${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}

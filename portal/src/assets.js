@@ -158,7 +158,24 @@ export const PORTAL_AUTH_JS = `
 `;
 
 /**
- * Same-origin, visibility-aware refresh for the inert device status fragment.
+ * The device page's live refresh — a progressive enhancement, never a dependency.
+ *
+ * The page it runs on is complete without it: every fact, table and form is rendered by
+ * the server, and this script's whole job is to replace regions that already have content
+ * with a newer copy of themselves from `/live`. Three rules keep it on that side of the
+ * line, and `portal/test/zero-js-contract.test.mjs` and the browser gate in
+ * `portal/test/nojs/` fail the build if any of them drifts:
+ *
+ *   1. Opt-in. The script does nothing at all unless the document carries a
+ *      `[data-refresh-url]` marker, which the server renders only for a page it also gives
+ *      the script tag (`views/live-refresh.js` produces both from one URL).
+ *   2. No content of its own. It writes to exactly one element — the status region marked
+ *      `[data-refresh-status][data-enhance-only]`, which the server ships hidden and empty
+ *      — and everything else it touches comes from the fetched fragment.
+ *   3. No claim the page cannot keep. With no script, the markup carries a `<noscript>`
+ *      sentence pointing at reload; the "live updates are on" sentence is written here,
+ *      by the code that then does it.
+ *
  * The session remains in the HttpOnly cookie; this asset never receives a token.
  */
 export const PORTAL_REFRESH_JS = `
@@ -173,7 +190,13 @@ export const PORTAL_REFRESH_JS = `
   let failures = 0;
 
   const say = (message) => {
-    if (status) status.textContent = message;
+    if (!status) return;
+    // The server ships this region hidden: with no script there is nothing true to put in
+    // it, and the page carries a <noscript> sentence instead. The first thing this script
+    // does with it is unhide it, so the claim that updates are on is made by the code that
+    // is about to update something.
+    status.hidden = false;
+    status.textContent = message;
   };
 
   const schedule = (delay = intervalMs) => {
@@ -277,6 +300,9 @@ export const PORTAL_REFRESH_JS = `
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) schedule(0);
   });
+  // Only now does the page claim to be live: the marker was found, the status region has
+  // been unhidden, and the first refresh is about to be scheduled.
+  say(\`Live updates are on while this page is visible; it refreshes every \${intervalMs / 1000} seconds.\`);
   schedule(intervalMs);
 })();
 `;

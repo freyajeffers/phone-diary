@@ -111,8 +111,8 @@ ${content}
   <button type="button" id="passkey-register">Add a passkey</button>
   <p class="meta">Your browser asks for your fingerprint, face, or screen lock. That check
   happens on this device; the portal only receives the public half.</p>
-  <p class="meta" id="passkey-status" role="status"></p>
-  <div class="notice bad" id="passkey-error" hidden></div>
+  <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
+  <div class="notice bad" id="passkey-error" data-enhance-only hidden></div>
 </div>
 <noscript>
   <div class="notice warn" role="status">

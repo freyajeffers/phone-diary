@@ -57,6 +57,20 @@ else
   fail=1
 fi
 
+# The zero-JS parity gate. Separate from the accessibility layers because it asks a
+# different question: not "can this page be used", but "does this page work at all without
+# the one script the portal ships", and "does turning that script on add anything a parent
+# could not already read". It renders every page twice in one Chromium — scripts off, then
+# on — and fails when the first render cannot stand alone or the second one removes,
+# rewrites or supplies content outside a `data-enhance-only` region. Two control pages run
+# through the same checks first, so the gate proves it can fail before it reports a pass.
+if ( cd portal && node --test test/nojs/zero-js-parity.test.mjs ); then
+  echo "ZERO-JS PARITY (scripts off vs on, with negative controls): PASS"
+else
+  echo "ZERO-JS PARITY: FAIL" >&2
+  fail=1
+fi
+
 # Layer 4: the Compose semantics contract. It reads the app's own source, so it needs the
 # JDK and SDK preflight the Android half uses and nothing else. `--tests` runs this class
 # alone, so a screen that lost its heading or its 48dp floor is named here instead of

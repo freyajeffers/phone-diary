@@ -101,8 +101,16 @@ test("the demo still shows the screens a parent came to judge", () => {
 });
 
 test("the demo does not claim a live refresh it never starts", () => {
-  assert.doesNotMatch(demoDevicePage(), /Live data refresh is active/);
-  assert.match(devicePage(realDevice()), /Live data refresh is active/);
+  // The sentence "live updates are on" is now written by the script, so it must appear in
+  // neither page's markup — the demo has no endpoint behind it, and the real page has no
+  // script until the server opts it in. What the real page carries is the empty, hidden
+  // region the script fills and the <noscript> sentence for a browser without it.
+  assert.doesNotMatch(demoDevicePage(), /Live updates are on/);
+  assert.doesNotMatch(demoDevicePage(), /data-refresh-status|data-refresh-url/);
+  assert.doesNotMatch(demoDevicePage(), /<noscript>/);
+  assert.doesNotMatch(devicePage(realDevice()), /Live updates are on/);
+  assert.match(devicePage(realDevice()), /data-refresh-status data-enhance-only/);
+  assert.match(devicePage(realDevice()), /This page does not update itself\. Reload it/);
 });
 
 test("the real pages still link to the real routes", () => {

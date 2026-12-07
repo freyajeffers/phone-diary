@@ -582,6 +582,40 @@ warnings on the first refresh because only the page rendered them. Notices that 
 RPCs the fragment does not run (capability warnings, collection gaps, the enforcement
 warning) now sit outside the refreshed element, where a tick cannot erase them.
 
+### The one script, and what the page is without it
+
+`PORTAL_REFRESH_JS` (`/assets/device-refresh.js`) is the only script the device page
+loads, and it is **strictly opt-in progressive enhancement**. The page is complete and
+usable with scripts off — every fact, table and form is server-rendered — and the script
+only replaces regions that already have content with a newer copy of themselves. Three
+rules keep it there:
+
+- **Opt-in, from one value.** `portal/src/views/live-refresh.js` produces both the
+  `data-refresh-url` marker the page carries and the `<script>` tag in the frame from the
+  same URL, so a page can never have the script without opting in, or opt in without the
+  script. Without the marker the asset returns on its first line.
+- **No content of its own.** The script writes to exactly one element it did not create:
+  the empty, `hidden` `[data-refresh-status]` paragraph. Everything else it touches is
+  swapped in from the `/live` fragment, which is rendered by the same functions as the
+  page. `data-enhance-only` is the declared write surface — the live status line and the
+  auth error boxes — and the parity gate treats text added outside it as content that was
+  put in the wrong place.
+- **No claim the page cannot keep.** The markup used to ship *"Live data refresh is active
+  while this page is visible."*, which was false in every browser with scripts off: nothing
+  on that page would ever refresh. The sentence now belongs to the script
+  (*"Live updates are on…"*), and the server sends a `<noscript>` instead: *This page does
+  not update itself. Reload it to see the latest check-in.*
+
+Two gates hold the line. `portal/test/zero-js-contract.test.mjs` reads the markup and the
+asset (opt-in pairing, hidden-or-empty enhancement regions, filled refresh targets, the
+script's complete selector list). `portal/test/nojs/zero-js-parity.test.mjs` renders every
+page in Chromium twice — scripts disabled, then enabled — and fails when the first render
+cannot stand alone (no heading, no control, a POST form without CSRF, an empty refresh
+target, a claim of a refresh it cannot perform) or when the second removes, rewrites or
+supplies content outside a `data-enhance-only` region. Both carry negative controls — a
+page whose text arrives from a script and one whose script deletes a paragraph — because a
+gate that cannot fail is not a gate.
+
 ### The Danger Zone
 
 Everything that ends or changes this phone's place in the family is in one bordered,

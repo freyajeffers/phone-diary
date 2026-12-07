@@ -9,6 +9,11 @@ export const BASE_CSS = `
 
 @layer reset {
   * { box-sizing: border-box; }
+  /* "hidden" is how a server says "this element has nothing true to show yet": the live
+     refresh status region is shipped that way and unhidden by the script that fills it.
+     The UA stylesheet already hides it; stating it here keeps a later rule that sets
+     display on the element from quietly making an empty claim visible. */
+  [hidden] { display: none; }
   /* Nothing on a portal page needs to be dragged sideways, and a stray wide child used to
      be able to push the whole document. Clipping the root in the inline axis contains it
      without turning the page into a scroll container, which is what an overflow rule of

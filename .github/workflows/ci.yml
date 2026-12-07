@@ -94,6 +94,15 @@ jobs:
         working-directory: portal
         run: node --test test/a11y/pa11y.test.mjs
 
+      # The zero-JS parity gate: every page rendered twice in the same browser, once with
+      # scripts disabled and once enabled, and compared. It fails when the no-script page
+      # cannot stand alone, and when turning scripts on removes, rewrites or supplies
+      # content outside a `data-enhance-only` region. Its own control pages are checked
+      # first, so a green run means the two rules actually bit.
+      - name: Zero-JS parity (scripts off vs on)
+        working-directory: portal
+        run: node --test test/nojs/zero-js-parity.test.mjs
+
       # The path a parent who has never used the product walks: sign in, choose, create
       # or join, get a pairing code. Needs no signing key.
       - name: First run
