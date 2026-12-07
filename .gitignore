@@ -71,3 +71,8 @@ tools/capacity/schema.sql
 
 # Release evidence written by tools/reproducible_build.py --json
 reproducible-build.json
+
+# A worktree has no portal/node_modules of its own; the build-time convention is to
+# symlink the main checkout in. The trailing-slash rule above does not match a symlink,
+# so it was committed once — this line keeps it out.
+portal/node_modules
