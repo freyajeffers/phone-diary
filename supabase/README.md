@@ -54,15 +54,15 @@ decision plus a normal `supabase db push` review.
 | Check | Result |
 |---|---|
 | Client write grants (`INSERT/UPDATE/DELETE/TRUNCATE/REFERENCES/TRIGGER` for `anon`, `authenticated`) | **0** |
-| Tables without RLS | **0** of 18 |
+| Tables without RLS | **0** of 21 |
 | Non-SELECT policies | **0** |
 | Table privileges held by `anon` | **0** |
 | Cross-family read isolation (user A sees family A, not B) | 1 family, 1 device visible; 0 leaks |
 | Write attempt as `authenticated` | rejected `42501: permission denied for table devices` |
 | Newly created table grants to API roles | `NONE` after 0004 |
-| RPC functions exposed | 21 — policy (validate, canonical, publish, fetch, ack), ingest (events, usage, heartbeat, sync), commands (issue, cancel, fetch, ack), signing key, onboarding (create family, create/accept invite, pairing code, enroll device), push (register, unregister) |
-| Service-role-only functions | 4 — `job_push_due_v1`, `job_push_outcome_v1`, `job_flush_push_v1`, `job_retention_v1` |
-| Scheduled jobs | 2 — `pd_flush_push` (every minute), `pd_retention` (7,37 past the hour) |
+| RPC functions exposed | 22 — policy (validate, canonical, publish, fetch, ack), ingest (events, usage, heartbeat, sync), commands (issue, cancel, fetch, ack), signing key, onboarding (create family, create/accept invite, pairing code, enroll device), push (register, unregister), alerts (acknowledge) |
+| Service-role-only functions | 12 — the push jobs (`job_push_due_v1`, `job_push_outcome_v1`, `job_flush_push_v1`), the scheduled jobs and their bookkeeping (`job_retention_v1`, `job_offload_expired_v1`, `job_offload_excess_v1`, `job_check_device_heartbeats_v1`, `job_storage_circuit_breaker_v1`, `job_check_job_liveness_v1`, `job_run_v1`, `job_run_record`) and the alert writers (`raise_ops_alert`, `resolve_ops_alert`) |
+| Scheduled jobs | 5 — `pd_flush_push` (every minute), `pd_retention` (`7,37`), `pd_heartbeats` (`*/10`), `pd_storage` (`13,43`), `pd_job_liveness` (`5,20,35,50`) |
 | Local vs hosted schema | catalog fingerprint identical (`ef5d8ec3…`) |
 
 ## Platform finding worth remembering
@@ -166,14 +166,30 @@ used.
 
 ## Scheduling
 
-Two pg_cron jobs make this a running system rather than a set of callable pieces:
+Five pg_cron jobs make this a running system rather than a set of callable pieces:
 
 | Job | Schedule | What it does |
 |---|---|---|
-| `pd_flush_push` | every minute | `job_flush_push_v1()` — posts to `notify-push` through `pg_net` when any device has a collectable command |
-| `pd_retention` | `7,37 * * * *` | `job_retention_v1()` — applies the retention windows |
+| `pd_flush_push` | every minute | `job_run_v1('flush_push')` — posts to `notify-push` through `pg_net` when any device has a collectable command |
+| `pd_retention` | `7,37 * * * *` | `job_run_v1('retention')` — age windows, then the per-device row budget |
+| `pd_heartbeats` | `*/10 * * * *` | `job_run_v1('heartbeats')` — opens/resolves `DEVICE_SILENT` alerts |
+| `pd_storage` | `13,43 * * * *` | `job_run_v1('storage')` — the 75/85/95% storage circuit breaker |
+| `pd_job_liveness` | `5,20,35,50 * * * *` | `job_run_v1('liveness')` — alerts when a job is three cadences past its last success |
 
-Retention works on four tables: `device_events` past their own 72 h expiry, terminal commands after 7 days, pairing codes a day past expiry, and invites a week past expiry. A queued command is never removed, and the flush skips its HTTP call entirely when nothing is pending, so an idle environment costs nothing.
+Retention works on four tables: `device_events` past their own expiry (72 h by default,
+per-device configurable), terminal commands after 7 days, pairing codes a day past expiry,
+and invites a week past expiry — and then trims each device to its newest 2,000 live events,
+which is the figure the 500 MB ceiling is measured against. Offloaded events move to
+`archived_device_events`, where every read path still sees them; events for an app a parent
+blocked are never moved. A queued command is never removed, and the flush skips its HTTP
+call entirely when nothing is pending, so an idle environment costs nothing.
+
+Every one of the five runs through `job_run_v1()`, which records its success — or its
+failure, with the error text — in `job_runs`; the push flush is inside the same rule, so a
+queue that stops draining raises `JOB_STALE:flush_push` after three missed minutes instead of
+looking like a quiet household. `tools/ops/status.sh` prints what that
+adds up to: the database's share of the budget, open operator alerts, each job's last
+success and cadence, and open family alerts.
 
 **Production setup (not done yet).** The flush needs two Vault secrets, and the function must be deployed:
 

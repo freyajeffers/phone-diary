@@ -39,6 +39,73 @@ export type Database = {
   }
   public: {
     Tables: {
+      alerts: {
+        Row: {
+          acknowledged_at: string | null
+          acknowledged_by: string | null
+          created_at: string
+          dedupe_key: string
+          device_id: string | null
+          evidence: Json
+          family_id: string
+          id: string
+          kind: string
+          resolved_at: string | null
+          severity: string
+          state: string
+        }
+        Insert: {
+          acknowledged_at?: string | null
+          acknowledged_by?: string | null
+          created_at?: string
+          dedupe_key: string
+          device_id?: string | null
+          evidence?: Json
+          family_id: string
+          id?: string
+          kind: string
+          resolved_at?: string | null
+          severity: string
+          state?: string
+        }
+        Update: {
+          acknowledged_at?: string | null
+          acknowledged_by?: string | null
+          created_at?: string
+          dedupe_key?: string
+          device_id?: string | null
+          evidence?: Json
+          family_id?: string
+          id?: string
+          kind?: string
+          resolved_at?: string | null
+          severity?: string
+          state?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "alerts_acknowledged_by_fkey"
+            columns: ["acknowledged_by"]
+            isOneToOne: false
+            referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "alerts_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "alerts_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       app_capture_blocks: {
         Row: {
           blocked_by: string | null
@@ -902,6 +969,81 @@ export type Database = {
           },
         ]
       }
+      job_runs: {
+        Row: {
+          cadence: string
+          failures: number
+          job: string
+          last_error: string | null
+          last_failure_at: string | null
+          last_result: Json
+          last_started_at: string | null
+          last_success_at: string | null
+          runs: number
+          since: string
+        }
+        Insert: {
+          cadence?: string
+          failures?: number
+          job: string
+          last_error?: string | null
+          last_failure_at?: string | null
+          last_result?: Json
+          last_started_at?: string | null
+          last_success_at?: string | null
+          runs?: number
+          since?: string
+        }
+        Update: {
+          cadence?: string
+          failures?: number
+          job?: string
+          last_error?: string | null
+          last_failure_at?: string | null
+          last_result?: Json
+          last_started_at?: string | null
+          last_success_at?: string | null
+          runs?: number
+          since?: string
+        }
+        Relationships: []
+      }
+      ops_alerts: {
+        Row: {
+          created_at: string
+          dedupe_key: string
+          evidence: Json
+          id: string
+          kind: string
+          last_seen_at: string
+          resolved_at: string | null
+          severity: string
+          state: string
+        }
+        Insert: {
+          created_at?: string
+          dedupe_key: string
+          evidence?: Json
+          id?: string
+          kind: string
+          last_seen_at?: string
+          resolved_at?: string | null
+          severity: string
+          state?: string
+        }
+        Update: {
+          created_at?: string
+          dedupe_key?: string
+          evidence?: Json
+          id?: string
+          kind?: string
+          last_seen_at?: string
+          resolved_at?: string | null
+          severity?: string
+          state?: string
+        }
+        Relationships: []
+      }
       permission_consents: {
         Row: {
           category: string
@@ -1535,8 +1677,11 @@ export type Database = {
         Returns: boolean
       }
       is_family_member: { Args: { target_family: string }; Returns: boolean }
+      job_check_device_heartbeats_v1: { Args: never; Returns: Json }
+      job_check_job_liveness_v1: { Args: never; Returns: Json }
       job_expire_commands: { Args: never; Returns: number }
       job_flush_push_v1: { Args: never; Returns: Json }
+      job_offload_excess_v1: { Args: { p_keep?: number; p_limit?: number }; Returns: Json }
       job_offload_expired_v1: { Args: { p_limit?: number }; Returns: Json }
       job_push_due_v1: { Args: never; Returns: Json }
       job_push_outcome_v1: {
@@ -1544,10 +1689,16 @@ export type Database = {
         Returns: Json
       }
       job_retention_v1: { Args: never; Returns: Json }
+      job_run_record: {
+        Args: { p_error?: string; p_job: string; p_ok: boolean; p_result?: Json }
+        Returns: undefined
+      }
+      job_run_v1: { Args: { p_job: string }; Returns: Json }
       job_set_event_embedding_v1: {
         Args: { p_embedding: string; p_event_row_id: string }
         Returns: boolean
       }
+      job_storage_circuit_breaker_v1: { Args: { p_bytes?: number }; Returns: Json }
       job_unembedded_events_v1: { Args: { p_limit?: number }; Returns: Json }
       policy_capture_interval: {
         Args: {
@@ -1574,11 +1725,22 @@ export type Database = {
         Args: { p_scope: string }
         Returns: boolean
       }
+      raise_ops_alert: {
+        Args: {
+          p_dedupe_key: string
+          p_evidence?: Json
+          p_kind: string
+          p_severity: string
+        }
+        Returns: string
+      }
       require_family_role: {
         Args: { allowed: string[]; target_family: string }
         Returns: string
       }
+      resolve_ops_alert: { Args: { p_dedupe_key: string }; Returns: number }
       rpc_accept_invite_v1: { Args: { p_token: string }; Returns: Json }
+      rpc_ack_alert_v1: { Args: { p_alert: string }; Returns: Json }
       rpc_ack_command_v1: {
         Args: { p_command: string; p_rejection_code?: string; p_state: string }
         Returns: Json

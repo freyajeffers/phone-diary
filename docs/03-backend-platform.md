@@ -93,7 +93,7 @@ The RPC catalog is specified in §13.6.
 
 | Limit | Free-tier value | Consequence |
 |---|---|---|
-| Database size | 500 MB | raw events 7–14 days, aggregate early, alarm at 70% |
+| Database size | 500 MB | raw events 7–14 days, aggregate early, alarm at 75% |
 | File storage | 1 GB | exports expire in 24 h, media off by default |
 | Egress | 5 GB per month | cache portal assets, no large media downloads |
 | Active projects | 2 | staging and production only; local stack for development |
@@ -104,6 +104,14 @@ The RPC catalog is specified in §13.6.
 | Edge Function CPU | 2 s | pushes SQL work into RPC instead |
 | Cron guidance | docs recommend ≤ 8 concurrent jobs, ≤ 10 min each | chunk work so no run approaches 10 min |
 | Direct Postgres | IPv6 only | use the session pooler from the host |
+
+#### The 500 MB budget, as enforced
+
+Three limits keep the measured ceiling true rather than aspirational:
+
+- `job_offload_excess_v1` keeps the newest **2,000 live events per device** — the figure §13.20 measures against — and offloads the rest to `archived_device_events`, where every read path still sees them. Blocked-app events are excluded from the count and never moved (§22.4).
+- `rpc_ingest_events_v1` refuses a batch that would exceed **2,000 events in a rolling hour** with `PT429`. The phone keeps its queue and retries, so a runaway producer costs its own latency, not the household's storage.
+- `job_storage_circuit_breaker_v1` measures `pg_database_size(current_database())` twice an hour: an operator alert at **75%**, archived rows past 90 days deleted in bounded batches at **85%**, and at **95%** the archive horizon drops to 30 days, archived vectors are dropped (the largest per-row cost; live ones would be immediately re-embedded) and expired live events are offloaded immediately. `audit_log` refuses deletes by trigger, and no code path in the breaker names a policy, key, device or user table.
 
 #### Connection strategy
 
@@ -167,7 +175,8 @@ Requirements:
 | Aggregation freshness | < 30 min | lag > 2 h |
 | Export completion | < 10 min for 30-day scope | > 30 min |
 | Retention sweep completion | daily | missed run |
-| Supabase database size | < 70% of 500 MB | above 70% for 1 h |
+| Scheduled job liveness | every cadence | three cadences without a success (`JOB_STALE`) |
+| Supabase database size | < 75% of 500 MB | above 75% for 1 h (`STORAGE_PRESSURE`); 85% sheds archived history, 95% sheds harder |
 | Project keepalive | daily success | 2 consecutive failures |
 | Portal TTFB | < 800 ms p75 | regression > 20% |
 | Portal render errors | < 0.1% of requests | any 5xx burst |
@@ -187,7 +196,7 @@ Measured on PostgreSQL 17.11 with the §13.2 schema and §19.4 retention (100 an
 |---|---|---|
 | Database ceiling | **~27 devices at 500 MB**; alarm at ~19 | measured (§19.4) |
 | Devices per family | 1–4 | product assumption |
-| Buffered events per device | 2,000 rows / 72 h | retention decision |
+| Buffered events per device | 2,000 rows / 72 h | retention decision, enforced by `job_offload_excess_v1` |
 | Usage buckets per device | 40 packages × 90 days = 3,600 rows | measurement input |
 | Embeddings per device | 2,000 vectors (768-dim) + HNSW | measurement input |
 | Ingest sustained | 50 events/s | batch insert on a single Postgres |

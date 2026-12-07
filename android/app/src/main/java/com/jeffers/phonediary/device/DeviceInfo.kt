@@ -1,6 +1,9 @@
 package com.jeffers.phonediary.device
 
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.os.BatteryManager
 import android.os.Build
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
@@ -66,6 +69,44 @@ object DeviceInfo {
                 put("device_owner_update_checked_at", status.updateStatus.checkedAtEpochMillis.toString())
                 put("device_owner_update_candidate_version", status.updateStatus.versionCode.toString())
             }
+            // The one reading that decides whether the server's silence alert speaks: a
+            // phone that said it was about to die should not page a parent six hours
+            // later. Absent when the platform will not say, which is "no reason to
+            // stay quiet" — never a manufactured 100.
+            batteryPercent(context)?.let { put("battery_pct", it) }
         }.filterValues { it.isNotBlank() }
+    }
+
+    /**
+     * The battery percentage the phone would show, or null when it cannot be read.
+     *
+     * A sticky broadcast is the only way to ask this without registering a receiver that
+     * then has to be unregistered: `registerReceiver(null, …)` returns the current value
+     * and nothing stays registered afterwards.
+     */
+    fun batteryPercent(context: Context): String? {
+        val status =
+            runCatching {
+                context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            }.getOrNull() ?: return null
+        val level = status.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = status.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
+        return batteryPercent(level, scale)
+    }
+
+    /**
+     * The arithmetic on its own, so it can be tested without a platform.
+     *
+     * Android reports a level against a scale that is usually 0..100 and has been 0..255
+     * on some OEM builds; a level outside the scale is a reading to discard rather than
+     * one to clamp, because a wrong percentage either hides a real silence or pages a
+     * parent about a phone that never went quiet.
+     */
+    fun batteryPercent(
+        level: Int,
+        scale: Int,
+    ): String? {
+        if (scale <= 0 || level < 0 || level > scale) return null
+        return ((level * 100) / scale).toString()
     }
 }
