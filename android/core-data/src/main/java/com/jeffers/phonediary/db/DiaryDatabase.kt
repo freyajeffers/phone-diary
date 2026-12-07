@@ -1,0 +1,178 @@
+package com.jeffers.phonediary.db
+
+import android.content.Context
+import android.util.Log
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.sqlite.db.SupportSQLiteOpenHelper
+import com.jeffers.phonediary.security.DatabaseKeyState
+import com.jeffers.phonediary.security.DatabaseKeyVault
+import net.zetetic.database.sqlcipher.SQLiteConnection
+import net.zetetic.database.sqlcipher.SQLiteDatabaseHook
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import java.io.File
+
+/**
+ * Opens — and hands out — the phone's encrypted store.
+ *
+ * The file is opened with SQLCipher under a key from [DatabaseKeyVault], so the diary,
+ * the signed policy and the receipt are ciphertext on disk. Two behaviours matter more
+ * than the encryption itself:
+ *
+ *  - **One connection per process.** SQLite and SQLCipher both serialise writers, and a
+ *    second `RoomDatabase` over the same file would multiply the memory and the WAL, so
+ *    the store is a singleton that is explicitly [close]d only when it is being [wipe]d.
+ *  - **Fail closed.** If the wrapped key cannot be unwrapped, or an existing database
+ *    cannot be opened with it, this throws [StorageUnavailableException] instead of
+ *    creating a fresh key over the old ciphertext. A phone whose Keystore was wiped must
+ *    look broken, not look empty.
+ */
+object DiaryDatabase {
+    const val FILE_NAME = "diary.db"
+
+    private const val TAG = "PD_DB"
+    private const val CIPHER_LIBRARY = "sqlcipher"
+
+    private val lock = Any()
+
+    @Volatile private var cached: PhoneDiaryDatabase? = null
+
+    @Volatile private var unavailable = false
+
+    /**
+     * The store, opened and migrated on first use.
+     *
+     * @throws StorageUnavailableException when the key cannot be unwrapped or the
+     *   database cannot be opened. Callers that must not crash (receivers, collectors)
+     *   catch it; the stores in `data` do.
+     */
+    fun get(context: Context): PhoneDiaryDatabase {
+        cached?.let { if (it.isOpen) return it }
+        synchronized(lock) {
+            cached?.let { if (it.isOpen) return it }
+            val appContext = context.applicationContext
+            val file = appContext.getDatabasePath(FILE_NAME)
+            val database = openEncrypted(appContext, file)
+            LegacyMigration.migrate(appContext, database)
+            cached = database
+            unavailable = false
+            return database
+        }
+    }
+
+    /** The last outcome, for a screen or a log that wants to say why recording stopped. */
+    fun state(): StorageState = if (unavailable) StorageState.CORRUPTED_OR_WIPED else StorageState.READY
+
+    /**
+     * Builds a database over [file] with an explicit helper factory.
+     *
+     * Production passes a SQLCipher factory; tests pass the framework one, because
+     * SQLCipher's native library is an Android binary and the JVM gate has no phone
+     * under it. Both paths use the same schema, DAOs, journal mode and transactions.
+     */
+    fun open(
+        context: Context,
+        name: String,
+        factory: SupportSQLiteOpenHelper.Factory,
+    ): PhoneDiaryDatabase {
+        val database =
+            Room
+                .databaseBuilder(context.applicationContext, PhoneDiaryDatabase::class.java, name)
+                .openHelperFactory(factory)
+                .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
+                // The JSON stores were synchronous, and every caller is a receiver, a
+                // collector or a screen that reads the queue before drawing. Making the
+                // facades suspend would change four features in this card; the queries are
+                // single-row and the file is local, so they stay synchronous — but this is
+                // the compromise, not a recommendation.
+                .allowMainThreadQueries()
+                .build()
+
+        // Force the open now: Room opens lazily on the first query, and a wrong key must
+        // fail here rather than halfway through a capture.
+        database.openHelper.writableDatabase
+        return database
+    }
+
+    fun close() {
+        synchronized(lock) {
+            runCatching { cached?.close() }
+            cached = null
+        }
+    }
+
+    /**
+     * Opens [name] under [key] with the real SQLCipher factory.
+     *
+     * This is the seam the device test uses: it exercises the same library load, hook and
+     * page encryption as [get] without touching the phone's own diary or key file. Nothing
+     * in the app calls it — production always goes through [get], which owns the key.
+     */
+    fun openWithKey(
+        context: Context,
+        name: String,
+        key: ByteArray,
+    ): PhoneDiaryDatabase = open(context, name, cipherFactory(key))
+
+    /**
+     * Deletes the database and its key. Used by a parent's reset and by a restore, which
+     * must not leave the previous diary's queue behind.
+     */
+    fun wipe(context: Context) {
+        val appContext = context.applicationContext
+        close()
+        val base = appContext.getDatabasePath(FILE_NAME)
+        listOf(base, File("${base.path}-wal"), File("${base.path}-shm"), File("${base.path}-journal"))
+            .forEach { file ->
+                if (!file.delete() && file.exists()) Log.w(TAG, "could not delete ${file.name}")
+            }
+        DatabaseKeyVault.delete(appContext)
+        unavailable = false
+    }
+
+    private fun openEncrypted(
+        context: Context,
+        file: File,
+    ): PhoneDiaryDatabase {
+        val factory =
+            when (val state = DatabaseKeyVault.loadOrCreate(context, databaseExists = file.exists())) {
+                is DatabaseKeyState.Ready -> cipherFactory(state.key)
+                DatabaseKeyState.CorruptedOrWiped -> {
+                    unavailable = true
+                    throw StorageUnavailableException(
+                        "the wrapped database key is unusable; refusing to start a new database",
+                    )
+                }
+            }
+
+        return try {
+            open(context, FILE_NAME, factory)
+        } catch (expected: Exception) {
+            unavailable = true
+            throw StorageUnavailableException("the encrypted database could not be opened", expected)
+        } catch (expected: UnsatisfiedLinkError) {
+            unavailable = true
+            throw StorageUnavailableException("SQLCipher's native library is missing", expected)
+        }
+    }
+
+    private fun cipherFactory(key: ByteArray): SupportSQLiteOpenHelper.Factory {
+        // The AAR ships libsqlcipher.so for every ABI the app targets but does not load it
+        // itself; the explicit load is idempotent and turns a packaging mistake into a
+        // clear failure instead of a delayed UnsatisfiedLinkError on the first query.
+        System.loadLibrary(CIPHER_LIBRARY)
+        return SupportOpenHelperFactory(key, CipherMemorySecurity, true)
+    }
+
+    /**
+     * `cipher_memory_security = ON` zeroes SQLCipher's own heap copies of pages and keys.
+     * It runs in `postKey`, before the first page is read, and only on the SQLCipher path.
+     */
+    private object CipherMemorySecurity : SQLiteDatabaseHook {
+        override fun preKey(connection: SQLiteConnection) = Unit
+
+        override fun postKey(connection: SQLiteConnection) {
+            connection.execute("PRAGMA cipher_memory_security = ON", emptyArray(), null)
+        }
+    }
+}

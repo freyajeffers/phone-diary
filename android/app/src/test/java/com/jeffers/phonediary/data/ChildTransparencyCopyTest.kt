@@ -3,13 +3,14 @@ package com.jeffers.phonediary.data
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.io.IOException
 import java.net.ConnectException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
-import java.nio.file.Files
 import java.time.ZoneId
 import java.time.ZonedDateTime
 
@@ -24,10 +25,12 @@ import java.time.ZonedDateTime
  * those is a promise the product makes to the person holding the phone, and each used to
  * be broken in a way no screen would show as an error.
  */
+@RunWith(RobolectricTestRunner::class)
 class ChildTransparencyCopyTest {
-    private val pacific = ZoneId.of("America/Los_Angeles")
+    @get:Rule
+    val storage = StorageRule()
 
-    private fun tempFile(): File = File(Files.createTempDirectory("captures").toFile(), "captures.json")
+    private val pacific = ZoneId.of("America/Los_Angeles")
 
     private fun at(
         zone: ZoneId,
@@ -51,7 +54,7 @@ class ChildTransparencyCopyTest {
      */
     @Test
     fun `a receipt read at 23-57 counts the child's whole day, not the hours since UTC midnight`() {
-        val log = CaptureLog(tempFile())
+        val log = CaptureLog(storage.database)
         val now = at(pacific, 2026, 6, 1, 23, 57)
         log.record("NOTIFICATION_POSTED", "this-morning", at(pacific, 2026, 6, 1, 12, 0))
         log.record("NOTIFICATION_POSTED", "just-now", at(pacific, 2026, 6, 1, 23, 50))
@@ -70,7 +73,7 @@ class ChildTransparencyCopyTest {
     @Test
     fun `a day begins at the first instant a zone has, even when midnight is skipped`() {
         val santiago = ZoneId.of("America/Santiago")
-        val log = CaptureLog(tempFile())
+        val log = CaptureLog(storage.database)
         val now = at(santiago, 2026, 9, 6, 12, 0)
         log.record("NOTIFICATION_POSTED", "first-thing", at(santiago, 2026, 9, 6, 1, 0))
         log.record("NOTIFICATION_POSTED", "last-night", at(santiago, 2026, 9, 5, 23, 59))
@@ -89,7 +92,7 @@ class ChildTransparencyCopyTest {
      */
     @Test
     fun `the cap drops the oldest receipts, not the one before the newest`() {
-        val log = CaptureLog(tempFile())
+        val log = CaptureLog(storage.database)
         val base = 1_700_000_000_000L
         val total = CaptureLog.MAX_ENTRIES + 40
         repeat(total) { i -> log.record("APP_FOREGROUND_STARTED", "app$i", base + i) }

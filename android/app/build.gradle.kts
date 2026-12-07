@@ -175,6 +175,7 @@ dependencies {
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("androidx.test:core:1.7.0")
     // Instrumentation: the setup screen's rendering is the thing that crashed in the
     // field, and a preference-shape unit test cannot prove the screen survives it.
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

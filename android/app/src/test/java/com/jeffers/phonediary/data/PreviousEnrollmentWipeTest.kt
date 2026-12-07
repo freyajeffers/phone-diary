@@ -1,13 +1,13 @@
 package com.jeffers.phonediary.data
 
-import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.mainSourceInAnyModule
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * What a re-pair must forget.
@@ -25,8 +25,10 @@ import java.nio.file.Files
  * a failed pairing must leave the previous enrollment whole, and a push wake-up must not
  * start a sync between the save and the wipe.
  */
+@RunWith(RobolectricTestRunner::class)
 class PreviousEnrollmentWipeTest {
-    private fun tempFile(name: String): File = File(Files.createTempDirectory("re-pair").toFile(), name)
+    @get:Rule
+    val storage = StorageRule()
 
     private fun event(id: String) =
         DeviceEvent(
@@ -38,7 +40,7 @@ class PreviousEnrollmentWipeTest {
 
     @Test
     fun `queued events from the previous family are dropped`() {
-        val store = EventStore(tempFile("events.json"))
+        val store = EventStore(storage.database)
         store.append(event("old-family-event"))
         assertEquals(1, store.size())
 
@@ -49,7 +51,7 @@ class PreviousEnrollmentWipeTest {
 
     @Test
     fun `the child's receipt from the previous family is dropped`() {
-        val log = CaptureLog(tempFile("captures.json"))
+        val log = CaptureLog(storage.database)
         log.record("NOTIFICATION_POSTED", "messages", 1_700_000_000_000L)
         assertEquals(1, log.all().size)
 

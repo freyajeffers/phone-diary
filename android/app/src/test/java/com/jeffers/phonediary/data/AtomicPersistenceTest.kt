@@ -1,23 +1,36 @@
 package com.jeffers.phonediary.data
 
-import com.jeffers.phonediary.data.EventStore
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
+/**
+ * What happens when several parts of the app write at once.
+ *
+ * The JSON stores kept these properties with a process-local lock and an atomic rename;
+ * the database keeps them with transactions and SQLite's single writer, which is the
+ * layer that has to be proved now. Every writer here goes through the same facade the
+ * app uses, so a change that moved work outside the transaction would show up as a lost
+ * event or a torn policy rather than as a passing unit test.
+ */
+@RunWith(RobolectricTestRunner::class)
 class AtomicPersistenceTest {
+    @get:Rule
+    val storage = StorageRule()
+
     @Test
     fun `concurrent event appends preserve every event`() {
-        val store = EventStore(tempFile("events"))
+        val store = EventStore(storage.database)
         val total =
             runWriters(workers = 8, writesPerWorker = 30) { worker, sequence ->
                 store.append(event("event-$worker-$sequence"))
@@ -26,11 +39,12 @@ class AtomicPersistenceTest {
         val events = store.peek(total)
         assertEquals(total, events.size)
         assertEquals(total, events.map { it.eventId }.toSet().size)
+        assertEquals(total, store.size())
     }
 
     @Test
     fun `concurrent capture records preserve every receipt`() {
-        val log = CaptureLog(tempFile("captures"))
+        val log = CaptureLog(storage.database)
         val total =
             runWriters(workers = 8, writesPerWorker = 30) { worker, sequence ->
                 log.record(
@@ -46,10 +60,10 @@ class AtomicPersistenceTest {
     }
 
     @Test
-    fun `concurrent policy saves never expose partial json`() {
-        val store = PolicyStore(tempFile("policy"))
+    fun `concurrent policy saves never expose a half-written policy`() {
+        val store = PolicyStore(storage.database)
         store.save(policy(0))
-        val failure = AtomicReference<Throwable?>()
+        val failure = AtomicReference<Throwable?>(null)
         val running = AtomicBoolean(true)
         val start = CountDownLatch(1)
         val writersDone = CountDownLatch(8)
@@ -72,7 +86,7 @@ class AtomicPersistenceTest {
                 try {
                     start.await()
                     while (running.get()) {
-                        assertNotNull("a reader observed torn policy JSON", store.load())
+                        assertNotNull("a reader observed no policy between two saves", store.load())
                     }
                 } catch (error: Throwable) {
                     failure.compareAndSet(null, error)
@@ -107,8 +121,6 @@ class AtomicPersistenceTest {
             appliedAtEpochMillis = revision.toLong(),
         )
 
-    private fun tempFile(prefix: String): File = File(Files.createTempDirectory(prefix).toFile(), "$prefix.json")
-
     private fun runWriters(
         workers: Int,
         writesPerWorker: Int,
@@ -117,7 +129,7 @@ class AtomicPersistenceTest {
         val start = CountDownLatch(1)
         val ready = CountDownLatch(workers)
         val done = CountDownLatch(workers)
-        val failure = AtomicReference<Throwable?>()
+        val failure = AtomicReference<Throwable?>(null)
         val executor = Executors.newFixedThreadPool(workers)
         repeat(workers) { worker ->
             executor.execute {
