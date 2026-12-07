@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { CSS, overviewPage, requestsPage } from "../src/views.js";
+import { viewsBundle } from "./source-bundle.mjs";
 import { timeRequestReturnTarget } from "../src/lib/ux-helpers.js";
 
 // W02-09: an unanswered ask is the one thing on this portal that is a person waiting.
@@ -276,7 +277,7 @@ test("answering needs no script, and a fragment swap cannot take an ask away", (
   assert.doesNotMatch(section, /data-refresh-target/);
 
   // And this change must not have cost the device page its two live hooks.
-  const source = readFileSync(new URL("../src/views.js", import.meta.url), "utf8");
+  const source = viewsBundle();
   assert.match(source, /data-refresh-target="device-live-summary"/);
   assert.match(source, /data-refresh-target="device-live-commands"/);
 });

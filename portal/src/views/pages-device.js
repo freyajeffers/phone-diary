@@ -1,0 +1,269 @@
+// @ts-check
+// The phone page.
+
+import { duration, escapeHtml, relativeTime } from "../lib/format.js";
+import { PAUSE_PRESETS } from "../lib/portal-controls.js";
+import { namedByPill, pillBadge } from "./badges.js";
+import { capabilityWarnings, collectionSection } from "./capabilities.js";
+import { ackNotice, noticeSentence } from "./copy.js";
+import { dangerZone, restoreSection } from "./device-danger.js";
+import { captureSection, deviceIdentitySection, locationSection } from "./device-sections.js";
+import { deviceSummarySection, unenrollCommandStatus } from "./device-summary.js";
+import { demoNavigation, deviceNavigation } from "./frame.js";
+import { policyBody } from "./policy-fields.js";
+import { dayLabel, humanPackage } from "./primitives.js";
+import { timeRequestSection } from "./time-requests.js";
+
+/** @param {any} opts */
+export function devicePage({
+  device,
+  policy,
+  revision,
+  usageRows,
+  usageDate = "",
+  usageIsToday = true,
+  commands,
+  family,
+  email,
+  csrf,
+  ack = null,
+  timeRequests = [],
+  collectionGaps = null,
+  collectionGapsUnavailable = false,
+  location = null,
+  restoreCode = null,
+  capture = null,
+  installedApps = [],
+  capabilities = [],
+  required = [],
+  usage = null,
+  flash = "",
+  notice = "",
+  error = "",
+  readOnly = false,
+  demo = false,
+  liveRefreshUrl = "",
+}) {
+  // A revoked row remains readable for diary continuity, but it must render as a
+  // historical record rather than a live phone with controls that can still target it.
+  const revoked = String(device.enrollment_state ?? "") === "revoked";
+  const viewReadOnly = readOnly || revoked;
+
+  // What the parent asked to collect, so a silence can say which kind of silence it is.
+  const locationRequired = required.includes("location") || required.includes("location_precise");
+
+  // Limits are enforced by the accessibility service, and that dependency had no
+  // sentence of its own: the collection warning only mentions a11y when a *capture*
+  // category needs it, so a family that set app limits and no collection saw "policy
+  // active", set a one-minute budget, and watched the browser open normally. The
+  // device said accessibility=denied the whole time; nothing read it in this context.
+  const limitedApps = (policyBody(revision)?.rules?.apps ?? []).filter(
+    (a) => Number(a?.daily_budget_seconds) > 0,
+  ).length;
+  const enforcementWarning =
+    limitedApps > 0 &&
+    capabilities.some((/** @type {any} */ c) => c.capability === "accessibility" && c.state !== "granted")
+      ? `<div class="notice bad" role="alert">
+  <p><strong>These limits are not being enforced.</strong></p>
+  <p>The accessibility service is switched off on this phone, so nothing stops a limited
+  app from opening. Turn it on in Settings → Accessibility → Phone Diary time limits.
+  ${limitedApps === 1 ? "One app is" : `${limitedApps} apps are`} waiting on it.</p>
+  <p class="meta">If this keeps happening, <a href="/f/${family.id}/devices/${device.id}/managed">make
+  this phone fully managed</a> so the app can switch the service back on itself. It needs a
+  factory reset, so read that page before deciding.</p>
+</div>`
+      : "";
+  const managed = !revoked && String(device.info?.device_owner ?? "") === "true";
+  const managementLinkLabel = managed ? "Management details" : "Make this phone managed";
+  const total = usageRows.reduce((n, r) => n + Number(r.foreground_seconds), 0);
+
+  // The same basis the family card uses. Without it the page said "Today" over
+  // numbers seeded from a phone paired minutes ago — the exact complaint the card fixed.
+  const usagePairedAt = usage?.paired_at ? new Date(usage.paired_at).getTime() : null;
+  const usageAgeSeconds = usagePairedAt === null ? null
+    : Math.max(0, Math.floor((Date.now() - usagePairedAt) / 1000));
+  const usageAge = usageAgeSeconds === null ? ""
+    : `Set up ${escapeHtml(duration(usageAgeSeconds))} ago. `;
+
+  // The phone reports a label for every app it lists; the usage rows carry only package
+  // ids. A parent reading "com.jeffers.notimindlite" learns nothing, and the child's own
+  // screen already says "Browser", so the portal was the only place printing ids.
+  // A column of em dashes is noise, but dropping the column would lose the data on the
+  // day a phone starts reporting categories. Show it when there is something to show.
+  const hasCategory = usageRows.some((r) => r.category);
+  const appLabels = new Map((installedApps ?? []).map((/** @type {any} */ a) => [a.package_name, a.label]));
+  const prettyName = (pkg) => appLabels.get(pkg) || humanPackage(pkg);
+
+  const usageTable = usageRows.length
+    ? `<table class="table-cards">
+  <thead><tr><th>App</th>${hasCategory ? "<th>Category</th>" : ""}<th>Foreground</th><th>Reported</th></tr></thead>
+  <tbody>${usageRows
+    .sort((a, b) => Number(b.foreground_seconds) - Number(a.foreground_seconds))
+    .map(
+      (/** @type {any} */ r) => `<tr><td data-label="App">${escapeHtml(prettyName(r.package_name))}<br><span class="meta">${escapeHtml(r.package_name)}</span></td>${hasCategory ? `<td data-label="Category" class="meta">${escapeHtml(r.category ?? "—")}</td>` : ""}
+      <td data-label="Foreground">${escapeHtml(duration(r.foreground_seconds))}</td><td data-label="Reported" class="meta">${escapeHtml(r.completeness)}</td></tr>`,
+    )
+    .join("")}</tbody>
+</table>
+<p class="meta">Total ${escapeHtml(duration(total))} ${usageIsToday ? "today" : `on ${escapeHtml(dayLabel(usageDate))}`}.</p>`
+    : `<p class="meta">No usage reported for today yet.</p>`;
+
+  // A table of yesterday's numbers under a "Today" heading is the same lie the family
+  // card used to tell, one level down. Name the day whenever it is not today.
+  const usageDayNotice = !usageIsToday && usageRows.length
+    ? `<p class="meta">This phone has not reported since ${escapeHtml(dayLabel(usageDate))}, so these are that day's numbers.</p>`
+    : "";
+
+  const commandRows = commands.length
+    ? `<table class="table-cards">
+  <thead><tr><th>Command</th><th>Status</th><th>Issued</th><th>Result</th></tr></thead>
+  <tbody>${commands
+    .map((/** @type {any} */ command) => {
+      const offboarding = command.kind === "unenroll_device_owner" || command.kind === "UNENROLL_DEVICE_OWNER";
+      const status = offboarding ? unenrollCommandStatus(command) : {
+        label: command.state,
+        tone: command.state === "applied" ? "active" : "",
+        detail: command.applied_at ? `Applied ${relativeTime(command.applied_at)}.` : "The device will report back after its next check-in.",
+        retry: false,
+      };
+      return `<tr><td data-label="Command">${escapeHtml(offboarding ? "Stop managing this phone" : command.kind)}</td>
+      <td data-label="Status">${pillBadge(status.label, status.tone)}<br><span class="meta">${escapeHtml(status.detail)}</span></td>
+      <td data-label="Issued" class="meta">${escapeHtml(relativeTime(command.issued_at))}</td>
+      <td data-label="Result" class="meta">${offboarding && status.retry ? "Submit a new request from Stop managing this phone." : escapeHtml(command.applied_at ? `Applied ${relativeTime(command.applied_at)}` : "—")}</td></tr>`;
+    })
+    .join("")}</tbody>
+</table>`
+    : `<p class="meta">No commands issued yet.</p>`;
+
+  // Ordered the way a parent asks: what happened, what is limited, then the knobs.
+  // The hardware table used to be first — SDK, ABI, density — before anything they
+  // came for, and "Start over" sat among ordinary controls.
+  //
+  // The notices sit outside `#device-live-summary` on purpose. That element is replaced
+  // wholesale every fifteen seconds by `/live`, and the fragment cannot rebuild a
+  // capability warning or a collection gap without re-running the RPCs that produced
+  // them: inside the section they vanished on the first refresh. What the fragment does
+  // own — the facts and the usage table — is rendered by deviceSummarySection() for both
+  // callers, so the two cannot drift apart again.
+  return `
+<h1>${escapeHtml(device.nickname)}</h1>${namedByPill(device)}
+${demo ? demoNavigation() : deviceNavigation(family, device, "status")}
+${liveRefreshUrl
+      // The sentence is about a refresh that this renderer starts; the demo is a static
+      // page with no `/live` endpoint behind it, so on `/demo` it was a claim about
+      // something that does not exist.
+      ? `<p id="device-refresh-status" data-refresh-status class="meta" role="status" aria-live="polite">Live data refresh is active while this page is visible.</p>`
+      : ""}
+${flash ? `<div class="notice">${escapeHtml(flash)}</div>` : ""}
+${noticeSentence(notice)}
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
+${ackNotice(ack)}
+${enforcementWarning}
+${capabilityWarnings(required, capabilities, collectionGaps, collectionGapsUnavailable)}
+${collectionSection(collectionGaps, collectionGapsUnavailable, capabilities)}
+${deviceSummarySection({
+    device,
+    family,
+    demo,
+    refreshUrl: liveRefreshUrl,
+    body: `<h2>${usage?.basis === "since_pairing" ? "Since this phone was set up" : "Today"}</h2>
+${usage?.basis === "since_pairing"
+      ? `<p class="meta">${usageAge}Android keeps these totals itself, so some of them may be use from before this app was installed.</p>`
+      : ""}
+${usageDayNotice}
+${usageTable}`,
+  })}
+
+${readOnly ? "" : `<section class="panel" aria-labelledby="manual-sync-heading">
+  <h2 id="manual-sync-heading">Check in now</h2>
+  <p>Ask this phone to sync as soon as it can. The request contains no diary data; the phone fetches its data through its normal authenticated connection.</p>
+  <form method="post" action="/f/${family.id}/devices/${device.id}/sync">
+    <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+    <button type="submit">Request a sync now</button>
+  </form>
+  <p class="meta">This is a request, not proof that the phone received or applied it. Periodic and foreground sync remain active.</p>
+</section>`}
+
+<h2 id="limits">Limits</h2>
+<p class="meta">Revision ${policy?.current_revision ?? 0}${revision ? ` · published ${escapeHtml(relativeTime(revision.published_at))} · signed with ${escapeHtml(revision.signing_key_id)}` : ""}</p>
+${demo
+      // Every one of these is a real route in a real family, and every one of them is
+      // behind the session guard: on `/demo` they were four links to a sign-in page, which
+      // reads as "the demo is broken" rather than "the demo is a demo".
+      ? `<p class="meta">In a real family this is where you would change the limits, read the
+diary, or make this phone managed. The last seven days are below.</p>`
+      : `<p><a href="/f/${family.id}/devices/${device.id}/policy">Change the limits</a> ·
+<a href="/f/${family.id}/devices/${device.id}/diary">Diary</a> ·
+<a href="/f/${family.id}/devices/${device.id}/owner">${managementLinkLabel}</a> ·
+<a href="/f/${family.id}/devices/${device.id}/stats">Last 7 days</a></p>`}
+
+<h2>Pause and bonus time</h2>
+${viewReadOnly
+      ? `<p class="meta">In a real family this is where you would pause the phone, resume it, or grant bonus time.</p>`
+      : `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="kind" value="pause">
+  <fieldset class="chips" id="pause_minutes">
+    <legend class="sr-only">Pause for</legend>
+    <div class="chips-row">
+      ${PAUSE_PRESETS.map(
+        (preset) =>
+          `<label class="chip"><input type="radio" name="pause_minutes" value="${preset.value}"${preset.value === "60" ? " checked" : ""}><span>${escapeHtml(preset.short)}</span><span class="sr-only"> — ${escapeHtml(preset.label)}</span></label>`,
+      ).join("\n      ")}
+    </div>
+  </fieldset>
+  <button type="submit">Pause the phone</button>
+</form>
+<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="kind" value="resume">
+  <button type="submit" class="secondary">Resume now</button>
+</form>
+<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="kind" value="bonus_time">
+  <label for="minutes">Bonus minutes</label>
+  <input id="minutes" name="minutes" type="number" inputmode="numeric" min="5" max="240" step="5" value="15">
+  <button type="submit" class="secondary">Grant bonus time</button>
+</form>
+${managed
+        ? `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="kind" value="check_update">
+  <button type="submit" class="secondary">Check for app update</button>
+</form>`
+        : ""}`}
+<p class="meta">The device applies this on its next check-in. It is never assumed applied: the phone reports back.
+A pause ends when the phone's own clock reaches the end of the time you chose, and a lost
+network cannot leave it paused past that.</p>
+${managed ? `<p class="meta">The update check uses the signed F-Droid repository; the phone verifies the index, APK hash, size, and signer before installation.</p>` : ""}
+
+${locationSection(location, { locationRequired })}
+${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
+
+<details class="panel">
+  <summary>Phone details</summary>
+  ${deviceIdentitySection(device)}
+  ${captureSection(device, family, csrf, capture, installedApps, viewReadOnly)}
+</details>
+
+<details class="panel">
+  <summary>Moving to a new phone</summary>
+  ${viewReadOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
+</details>
+${dangerZone({ device, family, csrf, managed, readOnly: viewReadOnly })}
+
+<section id="device-live-commands" data-refresh-target="device-live-commands">
+<h2>Recent commands</h2>
+${commandRows}
+</section>`;
+}
+
+// ---------------------------------------------------------------------------
+// Policy, in two halves
+//
+// A parent sets a limit. An engineer tunes collection. Those were one page, so a time
+// limit sat four scrolls from `usage_reseed_seconds`, and the app list — the thing the
+// parent came for — was preceded by the phone's SDK and ABI. The halves are now
+// separate pages over the same document.
+// ---------------------------------------------------------------------------

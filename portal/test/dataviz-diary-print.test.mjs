@@ -30,10 +30,11 @@ import {
   topAppsChart,
 } from "../src/lib/charts.js";
 import { CSS, THEME_NAMES, diaryPage, statsPage } from "../src/views.js";
+import { viewsBundle } from "./source-bundle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..", "..");
-const viewsSource = readFileSync(join(root, "portal", "src", "views.js"), "utf8");
+const viewsSource = viewsBundle();
 const diarySource = readFileSync(join(root, "portal", "src", "lib", "diary-view.js"), "utf8");
 
 const PLOT_HEIGHT = 112;
@@ -121,7 +122,7 @@ test("the diary's renderers live in diary-view.js and the page imports them", ()
   }
   // The empty state moved for the same reason, and is still reachable where it always was.
   assert.match(diarySource, /from "\.\/empty-state\.js"/);
-  assert.match(viewsSource, /export \{ emptyState \};/);
+  assert.match(viewsSource, /export \{ emptyState \} from "\.\/lib\/empty-state\.js";/);
 });
 
 test("the diary page draws the week it was given, and nothing when it has no counts", () => {
