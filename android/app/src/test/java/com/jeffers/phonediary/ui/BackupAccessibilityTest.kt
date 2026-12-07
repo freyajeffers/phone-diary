@@ -31,6 +31,8 @@ import org.junit.Test
 class BackupAccessibilityTest {
     private fun mainActivity(): String = mainSource("java/com/jeffers/phonediary/MainActivity.kt")
 
+    private fun pairedScreen(): String = mainSource("java/com/jeffers/phonediary/screens/PairedScreen.kt")
+
     private fun transferFlow(): String = mainSource("java/com/jeffers/phonediary/screens/TransferBackupFlow.kt")
 
     private fun components(): String = mainSource("java/com/jeffers/phonediary/screens/BackupAccessibility.kt")
@@ -150,7 +152,7 @@ class BackupAccessibilityTest {
     fun `the child's copy is a live region on the same floor`() {
         // The export is the sixth card of the child home — "Your copy of this diary" — and the
         // recovery controls belong to the screen that draws all six.
-        val copy = functionBody(mainActivity(), "private fun DiaryCopyCard(")
+        val copy = functionBody(pairedScreen(), "private fun DiaryCopyCard(")
 
         assertTrue(copy.contains("BackupNoticeLine(notice = exportNotice)"))
         assertTrue("reading a whole diary takes long enough to say so", copy.contains("BackupNotice.working("))
@@ -161,7 +163,7 @@ class BackupAccessibilityTest {
 
         // The two recovery controls on the screen: pairing again, which is the way out of a
         // phone whose setup lapsed, as a primary action and behind its own confirmation.
-        val screen = functionBody(mainActivity(), "fun PairedScreen(")
+        val screen = functionBody(pairedScreen(), "fun PairedScreen(")
         assertTrue(
             screen.contains("PrimaryAction(label = \"Pair this phone again\", onClick = onPairAgain)"),
         )
