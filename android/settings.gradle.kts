@@ -15,4 +15,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "phone-diary"
+include(":core-security")
 include(":app")
