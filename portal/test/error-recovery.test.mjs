@@ -5,9 +5,10 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { errorPage, notFoundPage, serverErrorPage } from "../src/views.js";
+import { bundle, functionSource } from "./source-bundle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(here, "../src/index.js"), "utf8");
+const source = bundle();
 
 // ---------------------------------------------------------------------------
 // The pages themselves
@@ -66,14 +67,11 @@ test("no recovery row is rendered when there is nothing extra to offer", () => {
 // The wiring — the pages above are only worth anything if the handlers use them
 // ---------------------------------------------------------------------------
 
-const notFoundStart = source.indexOf("app.notFound((c) =>");
-const onErrorStart = source.indexOf("app.onError((err, c) =>", notFoundStart);
-const onErrorEnd = source.indexOf("serve({ fetch: app.fetch", onErrorStart);
-const notFoundRoute = source.slice(notFoundStart, onErrorStart);
-const onErrorRoute = source.slice(onErrorStart, onErrorEnd);
+const notFoundRoute = functionSource("notFoundHandler");
+const onErrorRoute = functionSource("errorHandler");
 
 test("the not-found handler renders the recovery page and stays off the database", () => {
-  assert.ok(notFoundStart >= 0 && onErrorStart > notFoundStart, "notFound handler should remain identifiable");
+  assert.ok(notFoundRoute.length > 0, "notFound handler should remain identifiable");
   assert.match(notFoundRoute, /notFoundPage\(\{ signedIn: Boolean\(session\) \}\)/);
   assert.match(notFoundRoute, /readSessionCookie\(c\.req\.raw\)/);
   // A 404 must not become a query: loadSession refreshes tokens and touches the
@@ -83,7 +81,7 @@ test("the not-found handler renders the recovery page and stays off the database
 });
 
 test("the error handler renders the recovery page and keeps its session-elsewhere redirect", () => {
-  assert.ok(onErrorStart >= 0 && onErrorEnd > onErrorStart, "onError handler should remain identifiable");
+  assert.ok(onErrorRoute.length > 0, "onError handler should remain identifiable");
   assert.match(onErrorRoute, /serverErrorPage\(\{/);
   assert.match(onErrorRoute, /signedIn: Boolean\(session\)/);
   assert.match(onErrorRoute, /PGRST301/);

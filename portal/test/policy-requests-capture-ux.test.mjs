@@ -34,9 +34,10 @@ import {
   policyPage,
   requestsPage,
 } from "../src/views.js";
+import { bundle, route as routeSource } from "./source-bundle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(here, "../src/index.js"), "utf8");
+const source = bundle();
 
 const family = { id: "f1", name: "Household" };
 const device = {
@@ -116,11 +117,9 @@ const devicePageOf = (overrides = {}) =>
 /** The text of one route handler, from its registration to the closing `});`. */
 /** @param {string} marker */
 function route(marker) {
-  const start = source.indexOf(marker);
-  assert.ok(start >= 0, `${marker} should exist`);
-  const end = source.indexOf("\n});", start);
-  assert.ok(end > start, `${marker} should end with });`);
-  return source.slice(start, end + 4);
+  const match = /^app\.(get|post)\("([^"]+)"/.exec(marker);
+  assert.ok(match, `${marker} should name a route`);
+  return routeSource(match[2], match[1]);
 }
 
 /* -------------------------------------------------------------------------- */

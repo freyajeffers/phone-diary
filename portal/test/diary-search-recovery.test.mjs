@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { diaryPage } from "../src/views.js";
 import { parseQuery, zeroResultRecovery } from "../src/lib/search.js";
+import { bundle, route as routeSource } from "./source-bundle.mjs";
 
 // W02-11, part three: a search that matched nothing offers the next question.
 //
@@ -18,7 +19,7 @@ import { parseQuery, zeroResultRecovery } from "../src/lib/search.js";
 // query two different ways.
 
 const here = dirname(fileURLToPath(import.meta.url));
-const indexSource = readFileSync(join(here, "../src/index.js"), "utf8");
+const indexSource = bundle();
 
 const installed = [
   { package: "com.signal.messenger", label: "Signal Messenger" },
@@ -195,7 +196,7 @@ test("a page link carries the whole query, quotes and ampersands included", () =
 test("the diary route hands the view the recovery offers for its own query", () => {
   // index.js starts a server at import time, so it is read rather than imported —
   // the same pattern the other route tests use for it.
-  const route = indexSource.slice(indexSource.indexOf('app.get("/f/:familyId/devices/:deviceId/diary"'));
+  const route = routeSource("/f/:familyId/devices/:deviceId/diary");
   const handler = route.slice(0, route.indexOf("\n});"));
 
   assert.match(handler, /zeroResultRecovery\(rawQuery, parsed, \{ degraded \}\)/);

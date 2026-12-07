@@ -6,6 +6,7 @@ import test from "node:test";
 
 import { CSS, layout } from "../src/views.js";
 import { pendingAsksCount } from "../src/lib/queries.js";
+import { bundle, routes } from "./source-bundle.mjs";
 
 // The header is the only part of the portal a parent sees on every page. Two things were
 // missing from it. A child who is waiting on an answer was counted only on the page she
@@ -14,7 +15,7 @@ import { pendingAsksCount } from "../src/lib/queries.js";
 // uses most never said it was the page she was on.
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(here, "../src/index.js"), "utf8");
+const source = bundle();
 
 const family = { id: "family-1", name: "Our family" };
 
@@ -245,18 +246,7 @@ test("a count the database did not answer is zero, and an error is an error", as
 // index.js starts a server at import time and cannot be imported by a test, so the wiring
 // is read. The rule these two assert is the one that makes the badge reliable rather than
 // a feature of the pages someone remembered: the number lives in the frame.
-const routeBlocks = (() => {
-  const lines = source.split("\n");
-  const starts = [];
-  lines.forEach((line, index) => {
-    const match = /^app\.(get|post|use)\("([^"]+)"/.exec(line);
-    if (match) starts.push({ index, method: match[1], path: match[2] });
-  });
-  return starts.map((start, k) => ({
-    ...start,
-    body: lines.slice(start.index, starts[k + 1]?.index ?? lines.length).join("\n"),
-  }));
-})();
+const routeBlocks = routes();
 
 test("every family page gets its frame from the one helper that carries the count", () => {
   const familyRoutes = routeBlocks.filter((r) => r.method !== "use" && r.path.startsWith("/f/"));

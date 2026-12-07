@@ -26,9 +26,10 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { CSS, THEME_NAMES, THEME_TOKENS, layout } from "../src/views.js";
+import { bundle } from "./source-bundle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const indexSource = readFileSync(join(here, "../src/index.js"), "utf8");
+const indexSource = bundle();
 
 /** Relative luminance of a `#rrggbb` colour, per WCAG 2.x. @param {string} hex */
 function luminance(hex) {

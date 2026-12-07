@@ -20,9 +20,10 @@ import {
   signOutPage,
   SIGN_OUT_SLOT,
 } from "../src/views.js";
+import { bundle, functionSource, route as routeSource } from "./source-bundle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(here, "../src/index.js"), "utf8");
+const source = bundle();
 
 test("the header offers sign-out as a POST form, never as a GET link", () => {
   const html = layout({ title: "Home", email: "parent@example.com", body: "<h1>Home</h1>" });
@@ -39,10 +40,7 @@ test("the sign-out control carries the double-submit token and posts", () => {
 });
 
 test("the header token is filled in once, by the wrapper every page passes through", () => {
-  const start = source.indexOf("function html(c, body, status = 200)");
-  const end = source.indexOf("// Read once: the browser needs a client", start);
-  assert.ok(start >= 0 && end > start, "html() should remain identifiable");
-  const helper = source.slice(start, end);
+  const helper = functionSource("html");
   assert.match(helper, /painted\.includes\(SIGN_OUT_SLOT\)/);
   // A function replacement: the token is base64url today, but a "$" in it must never be
   // read as a String.replace substitution pattern and silently mangle the page.
@@ -50,20 +48,14 @@ test("the header token is filled in once, by the wrapper every page passes throu
 });
 
 test("GET /sign-out asks, and ends nothing", () => {
-  const start = source.indexOf('app.get("/sign-out"');
-  const end = source.indexOf('app.post("/sign-out"', start);
-  assert.ok(start >= 0 && end > start, "both sign-out routes should be identifiable");
-  const route = source.slice(start, end);
+  const route = routeSource("/sign-out");
   assert.match(route, /signOutPage\(\{ csrf: ensureCsrf\(c\), email: session\.email \?\? "" \}\)/);
   assert.doesNotMatch(route, /endPortalSession/, "a prefetched GET must not revoke the row");
   assert.doesNotMatch(route, /deleteCookie/, "a prefetched GET must not drop the cookie");
 });
 
 test("POST /sign-out checks the token before it ends anything", () => {
-  const start = source.indexOf('app.post("/sign-out"');
-  const end = source.indexOf("\n// ----", start);
-  assert.ok(start >= 0 && end > start, "the POST route should be identifiable");
-  const route = source.slice(start, end);
+  const route = routeSource("/sign-out", "post");
 
   const check = route.indexOf('formValue(c, "csrf") !== expected');
   const revoke = route.indexOf("endPortalSession");

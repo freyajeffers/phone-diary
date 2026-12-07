@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { bundle, routes } from "./source-bundle.mjs";
 
 // `index.js` serves at import time, so the routes cannot be imported by a test. What can
 // be checked is the rule the routes have to follow: a page whose path names a family and
@@ -11,7 +12,7 @@ import test from "node:test";
 // lookup by id alone renders the other household's phone under this family's name,
 // navigation and controls.
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(here, "../src/index.js"), "utf8");
+const source = bundle();
 
 /**
  * Every `GET /f/:familyId/devices/:deviceId…` handler, as `{route, body}`.
@@ -22,22 +23,9 @@ const source = readFileSync(join(here, "../src/index.js"), "utf8");
  * @returns {Array<{route: string, body: string}>}
  */
 function devicePages() {
-  const pages = [];
-  const needle = 'app.get("/f/:familyId/devices/:deviceId';
-  let from = 0;
-  for (;;) {
-    const start = source.indexOf(needle, from);
-    if (start < 0) return pages;
-    const close = source.indexOf("\n});", start);
-    assert.ok(close > start, "a route handler should close");
-
-    const head = source.slice(start, source.indexOf("\n", start));
-    pages.push({
-      route: head.slice(head.indexOf('"') + 1, head.lastIndexOf('"')),
-      body: source.slice(start, close),
-    });
-    from = close;
-  }
+  return routes()
+    .filter((r) => r.method === "get" && r.path.startsWith("/f/:familyId/devices/:deviceId"))
+    .map((r) => ({ route: r.path, body: r.body }));
 }
 
 /** The two shapes the rule is written in: the helper, and the inline comparison. */

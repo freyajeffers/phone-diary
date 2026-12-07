@@ -37,6 +37,14 @@ export function bundle() {
     .join("\n");
 }
 
+/** The request half: the composition root and the route modules, where handlers live. */
+export function handlersBundle() {
+  return walk()
+    .filter((path) => path === "src/index.js" || path.startsWith("src/routes/"))
+    .map((path) => `// ==== ${path} ====\n${readSource(path)}`)
+    .join("\n");
+}
+
 /** The rendering half: the barrel, the page modules, and the stylesheet sources. */
 export function viewsBundle() {
   return walk()
@@ -66,7 +74,7 @@ export function routes() {
     const [, method, path, rest] = match;
     const named = /^([A-Za-z_$][\w$]*)\s*\);?\s*$/.exec(rest);
     if (named) {
-      out.push({ method, path, handler: named[1], body: handlerSource(named[1]) });
+      out.push({ method, path, handler: named[1], body: functionSource(named[1]) });
       continue;
     }
     let end = i;
@@ -80,8 +88,10 @@ export function routes() {
  * The text of one exported handler, from its declaration to the next top-level one.
  * @param {string} name
  */
-function handlerSource(name) {
-  const all = bundle();
+export function functionSource(name) {
+  // Scoped to the request half: a route handler can share a name with a query helper
+  // (`getDevice` is both), and the first match in the whole tree would be the wrong one.
+  const all = handlersBundle();
   const start = all.search(new RegExp(`^export (?:async )?function ${name}\\(`, "m"));
   if (start < 0) return "";
   const rest = all.slice(start + 1);

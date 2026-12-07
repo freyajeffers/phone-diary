@@ -10,6 +10,7 @@ import { callbackErrorKey, magicLinkFailure } from "../src/lib/magic-link.js";
 import { ERRORS, NOTICES, SIGNED_OUT, signInFlash } from "../src/lib/sign-in-flash.js";
 import { RETURN_TO_COOKIE, safeReturnPath, sessionUserAgent } from "../src/session.js";
 import { signInPage } from "../src/views.js";
+import { bundle, route as routeSource } from "./source-bundle.mjs";
 
 // The sign-in page is the one page an attacker can reach without an account, and it is
 // the page a parent is most likely to trust blindly. Three separate ways it could be made
@@ -26,7 +27,7 @@ import { signInPage } from "../src/views.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const read = (relative) => readFileSync(join(here, relative), "utf8");
-const source = read("../src/index.js");
+const source = bundle();
 const assets = read("../src/assets.js");
 const sessionSource = read("../src/session.js");
 
@@ -107,7 +108,7 @@ test("every sentence is prose, not a provider code", () => {
 });
 
 test("the sign-in route resolves both query keys through the allowlist", () => {
-  const route = between('app.get("/sign-in"', "/**\n * Magic link.");
+  const route = routeSource("/sign-in");
   assert.match(route, /signInFlash\(\{/);
   assert.match(route, /notice: String\(c\.req\.query\("notice"\)/);
   assert.match(route, /error: String\(c\.req\.query\("error"\)/);
@@ -149,7 +150,7 @@ test("every provider failure maps to a key the sign-in page knows", () => {
 });
 
 test("the callback forwards a key, and logs the provider text instead of printing it", () => {
-  const route = between('app.get("/auth/callback"', 'app.post("/auth/session"');
+  const route = routeSource("/auth/callback");
   assert.match(route, /callbackErrorKey\(errorDescription\)/);
   assert.match(route, /callbackErrorKey\(result\.error\)/);
   assert.match(route, /console\.warn\("portal: sign-in callback refused:"/);
@@ -293,12 +294,12 @@ test("every signed-out redirect remembers the page, and sign-in returns to it", 
   const helper = between("function signInRedirect(c)", "function consumeReturnTo(c)");
   assert.match(helper, /return c\.redirect\("\/sign-in", 303\);/, "the helper is the one that redirects");
 
-  const callback = between('app.get("/auth/callback"', 'app.post("/auth/session"');
+  const callback = routeSource("/auth/callback");
   assert.match(callback, /c\.redirect\(consumeReturnTo\(c\), 303\)/);
 
   // The browser-driven paths (fragment handoff, passkey) navigate themselves, so the JSON
   // answer has to carry the same destination.
-  const tokenRoute = between('app.post("/auth/session"', "/** The signed-in session");
+  const tokenRoute = routeSource("/auth/session", "post");
   assert.match(tokenRoute, /next: consumeReturnTo\(c\)/);
   assert.match(assets, /const nextPath = async \(response\)/);
   assert.match(assets, /location\.replace\(await nextPath\(done\)\)/);
@@ -322,7 +323,7 @@ test("a notice is a status, not an alert", () => {
 });
 
 test("the passkeys account page still uses the server-side session lifecycle", () => {
-  const route = between('app.get("/account/passkeys"', "// Vendored from our own dependencies");
+  const route = routeSource("/account/passkeys");
   assert.match(route, /const session = await loadSession\(c\)/);
   assert.doesNotMatch(route, /readSessionCookie\(c\.req\.raw\)/);
   assert.match(route, /csrf: ensureCsrf\(c\)/);
@@ -339,6 +340,6 @@ test("the v0.5.3 browser label still travels with a portal session", () => {
 
 test("the v0.5.6 live status script is still served as its own file", () => {
   assert.match(assets, /export const PORTAL_REFRESH_JS/);
-  assert.match(source, /import \{ PORTAL_AUTH_JS, PORTAL_REFRESH_JS \} from "\.\/assets\.js"/);
+  assert.match(source, /import \{ PORTAL_AUTH_JS, PORTAL_REFRESH_JS \} from "\.\.\/assets\.js"/);
   assert.match(source, /c\.header\("content-type", "text\/javascript; charset=utf-8"\);\n\s+c\.header\("cache-control", "no-store"\);\n\s+return c\.body\(PORTAL_REFRESH_JS\)/);
 });
