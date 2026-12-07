@@ -423,27 +423,43 @@ def compare_artifacts(a: Path, b: Path, scratch: Path | None = None) -> Comparis
     return comparison
 
 
-def diffoscope_excerpt(
-    a: Path, b: Path, report: Path, mode: str, work: Path
-) -> dict[str, Any] | None:
-    """Run diffoscope if it can run, and keep a bounded report."""
+def diffoscope_command(mode: str) -> list[str] | None:
+    """How to run diffoscope, or ``None`` when it is not installed and not required.
+
+    ``require`` is resolved before the builds, not when a difference is found: a
+    requirement that is only evaluated on the failing path proves nothing on a green
+    run, and a missing tool should fail in seconds rather than after two release builds.
+    """
     if mode == "off":
         return None
-    command: list[str]
     if shutil.which("diffoscope"):
-        command = ["diffoscope"]
-    elif mode == "require":
+        return ["diffoscope"]
+    if mode == "require":
         raise GateError(
             "diffoscope is required but not on PATH; install it "
             "(pip install diffoscope) or pass --diffoscope auto"
         )
-    elif shutil.which("uv"):
+    if shutil.which("uv"):
         # Convenience for a developer machine; CI installs diffoscope explicitly and
         # runs with --diffoscope require so the version is the one it pinned.
-        command = ["uv", "tool", "run", "--from", "diffoscope", "diffoscope"]
-    else:
+        return ["uv", "tool", "run", "--from", "diffoscope", "diffoscope"]
+    return None
+
+
+def diffoscope_version(command: list[str] | None) -> str | None:
+    if command is None:
+        return None
+    output = run([*command, "--version"], check=False).stdout.strip().splitlines()
+    return output[0].strip() if output else None
+
+
+def diffoscope_excerpt(
+    a: Path, b: Path, report: Path, command: list[str] | None
+) -> dict[str, Any]:
+    """Run diffoscope if it can run, and keep a bounded report."""
+    if command is None:
         return {"command": None, "note": "diffoscope not installed; entry diff is the comparison"}
-    version = run([*command, "--version"], check=False).stdout.strip().splitlines()
+    version = diffoscope_version(command)
     result = run(
         [*command, "--text", str(report), "--max-report-size", "4000000", str(a), str(b)],
         check=False,
@@ -460,7 +476,7 @@ def diffoscope_excerpt(
                     break
     return {
         "command": " ".join(command),
-        "version": version[0] if version else None,
+        "version": version,
         "exit_code": result.returncode,
         "report": str(report) if report.exists() else None,
         "excerpt": excerpt,
@@ -547,6 +563,13 @@ def build_twice(args: argparse.Namespace) -> int:
     print(f"sdk:       {android_home}")
     print(f"version:   {args.version_code} (pinned, synthetic)")
 
+    required_diffoscope = (
+        diffoscope_command(args.diffoscope) if args.diffoscope == "require" else None
+    )
+    diffoscope_version_record = diffoscope_version(required_diffoscope)
+    if required_diffoscope is not None:
+        print(f"diffoscope: {diffoscope_version_record or 'installed'}")
+
     keystore = work / "repro-test.p12"
     make_test_keystore(keystore, str(keytool))
     expected_signer = keystore_signer_sha256(keytool, keystore)
@@ -584,9 +607,10 @@ def build_twice(args: argparse.Namespace) -> int:
     comparison = compare_artifacts(a, b, work / "unsigned")
     diffoscope = None
     if not comparison.unsigned_identical:
+        command = required_diffoscope or diffoscope_command(args.diffoscope)
         diffoscope = diffoscope_excerpt(
             comparison.unsigned_a or a, comparison.unsigned_b or b,
-            work / "diffoscope.txt", args.diffoscope, work,
+            work / "diffoscope.txt", command,
         )
     print(render_report(results, comparison, diffoscope))
 
@@ -611,6 +635,7 @@ def build_twice(args: argparse.Namespace) -> int:
         "only_in_b": comparison.only_in_b,
         "notes": comparison.notes,
         "diffoscope": diffoscope,
+        "diffoscope_version": diffoscope_version_record,
         "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
     }
     if args.json:
@@ -704,9 +729,10 @@ def compare_only(args: argparse.Namespace) -> int:
         }
         diffoscope = None
         if not comparison.unsigned_identical:
+            command = diffoscope_command(args.diffoscope)
             diffoscope = diffoscope_excerpt(
                 comparison.unsigned_a or a, comparison.unsigned_b or b,
-                Path(scratch) / "diffoscope.txt", args.diffoscope, Path(scratch),
+                Path(scratch) / "diffoscope.txt", command,
             )
         print(render_report(results, comparison, diffoscope))
     if args.json:

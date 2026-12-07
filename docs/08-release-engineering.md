@@ -85,8 +85,9 @@ therefore removes the APK Signing Block (rewriting the EOCD's central-directory 
 so the result is still a valid, zipaligned APK) and compares the two **unsigned** APKs.
 Byte equality there is the verdict. The signed digests are reported beside it, and the
 difference between them and the unsigned digest is the signature, nothing else. When the
-unsigned APKs differ, diffoscope is run on them (`--diffoscope require` in CI, so the
-tool is installed rather than skipped) and the first differing entries are named.
+unsigned APKs differ, diffoscope is run on them (`--diffoscope require` in CI, which
+resolves the tool before the builds and records its version with the verdict) and the
+first differing entries are named.
 
 **What a release publishes.** Two digests, because they answer different questions:
 

@@ -20,6 +20,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock as mock
 import zipfile
 from pathlib import Path
 
@@ -161,6 +162,36 @@ class TrackedTreeTest(unittest.TestCase):
             self.assertEqual((destination / "sub/nested.txt").read_text(encoding="utf-8"), "nested\n")
             self.assertFalse((destination / "untracked.txt").exists())
             self.assertFalse((destination / ".tree.tar").exists())
+
+
+class DiffoscopeTest(unittest.TestCase):
+    """The requirement is a precondition: it must bite before the builds, not after."""
+
+    def test_off_never_resolves(self) -> None:
+        self.assertIsNone(gate.diffoscope_command("off"))
+
+    def test_require_fails_when_the_tool_is_absent(self) -> None:
+        with mock.patch.object(gate.shutil, "which", return_value=None):
+            with self.assertRaises(gate.GateError):
+                gate.diffoscope_command("require")
+
+    def test_auto_without_a_tool_is_not_an_error(self) -> None:
+        with mock.patch.object(gate.shutil, "which", return_value=None):
+            self.assertIsNone(gate.diffoscope_command("auto"))
+
+    def test_a_present_tool_is_used_directly(self) -> None:
+        def which(name: str) -> str | None:
+            return "/usr/bin/diffoscope" if name == "diffoscope" else None
+
+        with mock.patch.object(gate.shutil, "which", side_effect=which):
+            self.assertEqual(gate.diffoscope_command("require"), ["diffoscope"])
+
+    def test_a_missing_tool_is_reported_in_the_record(self) -> None:
+        result = gate.diffoscope_excerpt(
+            Path("a.apk"), Path("b.apk"), Path("report.txt"), None
+        )
+        self.assertIsNone(result["command"])
+        self.assertIn("entry diff", result["note"])
 
 
 class CommandTest(unittest.TestCase):
