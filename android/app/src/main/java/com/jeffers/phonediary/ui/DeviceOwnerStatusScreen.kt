@@ -255,6 +255,7 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
         verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Md),
     ) {
         PdCard(title = "Device management") {
+            val loading = status.readErrors.contains("status_loading")
             val (managementLabel, managementTone) =
                 when (status.readState) {
                     DeviceOwnerStatusReadState.CONFIRMED_OWNER -> "managed" to PdBadgeTone.Ok
@@ -262,24 +263,33 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
                     DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE -> "could not verify" to PdBadgeTone.Warn
                     DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL -> "partly verified" to PdBadgeTone.Warn
                 }
-            PdStatusBadge(label = managementLabel, tone = managementTone)
-            Text(
-                when (status.readState) {
-                    DeviceOwnerStatusReadState.CONFIRMED_OWNER ->
-                        "This phone is managed by Phone Diary. The controls below are visible to you and are recorded in the phone's receipt."
-                    DeviceOwnerStatusReadState.CONFIRMED_UNMANAGED ->
-                        "This phone is not managed by Phone Diary. No Device Owner controls are active."
-                    DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE ->
-                        if (status.readErrors.contains("status_loading")) {
-                            "Reading phone management state…"
-                        } else {
+            // A read that is still running is not a failure to verify. The card used to wear
+            // a warning badge and say "could not verify" from the first frame, which told a
+            // parent something was wrong before anything had been looked at; the placeholder
+            // claims only that the reading is happening, and says so once rather than as a
+            // row of bars (CalmSkeleton clears itself from the tree).
+            if (loading) {
+                CalmSkeleton(
+                    modifier = Modifier.fillMaxWidth(),
+                    lines = 3,
+                    label = "Reading the phone's management state",
+                )
+            } else {
+                PdStatusBadge(label = managementLabel, tone = managementTone)
+                Text(
+                    when (status.readState) {
+                        DeviceOwnerStatusReadState.CONFIRMED_OWNER ->
+                            "This phone is managed by Phone Diary. The controls below are visible to you and are recorded in the phone's receipt."
+                        DeviceOwnerStatusReadState.CONFIRMED_UNMANAGED ->
+                            "This phone is not managed by Phone Diary. No Device Owner controls are active."
+                        DeviceOwnerStatusReadState.OWNER_STATUS_UNAVAILABLE ->
                             "Phone management could not be verified because the Android Device Policy service is unavailable."
-                        }
-                    DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL ->
-                        "Phone management is present, but some Android policy state could not be verified. Controls remain closed until the state can be read completely."
-                },
-                style = MaterialTheme.typography.bodySmall,
-            )
+                        DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL ->
+                            "Phone management is present, but some Android policy state could not be verified. Controls remain closed until the state can be read completely."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             if (status.isConfirmedOwner) {
                 OwnerStatusDetails(status)
             } else if (status.readState == DeviceOwnerStatusReadState.OWNER_STATUS_PARTIAL) {

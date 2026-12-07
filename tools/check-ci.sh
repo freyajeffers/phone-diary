@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Both CI jobs, locally, plus the Stage 1A exit gate that runs by name.
+# Both CI jobs, locally, plus the Stage 1A and 1B exit gates that run by name.
 #
 # The two halves were separate scripts and only one of them was ever run by hand, so a
 # green local run said nothing about half of what a push has to pass. This runs both and
@@ -71,6 +71,46 @@ if (
   echo "A11Y LAYER 4 (Compose semantics contract): PASS"
 else
   echo "A11Y LAYER 4 (Compose semantics contract): FAIL" >&2
+  fail=1
+fi
+
+echo
+echo "########## stage 1b exit gate: the visual matrices ##########"
+# The two screenshot matrices, one per surface. They are here rather than inside the halves
+# above because they need a pinned browser and a golden set, and because a failure in either
+# is a different kind of answer: the gates above say "this rule is broken", these say "this
+# page is not the page we agreed to ship".
+#
+# Portal: 72 images — four layout archetypes, five themes, three widths, 200% type in every
+# theme and 100% in the light one — each preceded by a horizontal-overflow measurement, so a
+# golden that was "accepted" without being read still fails when a row stops fitting.
+if ( cd portal && npx playwright test ); then
+  echo "VISUAL MATRIX (portal, 5 themes x 3 widths x 200% type): PASS"
+else
+  echo "VISUAL MATRIX (portal): FAIL" >&2
+  fail=1
+fi
+
+# Android: five themes x three widths x 100%/200% font through Robolectric's native
+# graphics, compared against the committed PNGs. The filter keeps this to the matrix class;
+# the report check beside it is what stops a renamed class from turning the step green
+# without rendering anything.
+if (
+  # shellcheck source=android-env.sh
+  . "$here/android-env.sh" &&
+    cd "$here/../android" &&
+    ./gradlew --no-daemon --console=plain \
+      :app:verifyRoborazziDebug --tests 'com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest'
+); then
+  report="android/app/build/test-results/testDebugUnitTest/TEST-com.jeffers.phonediary.ui.PhoneDiaryVisualMatrixTest.xml"
+  if [ -s "$report" ] && ! grep -q '<failure' "$report"; then
+    echo "VISUAL MATRIX (Android, 5 themes x 3 widths x 2 font scales): PASS — $(grep -c '<testcase' "$report") matrix methods, 60 renders compared"
+  else
+    echo "VISUAL MATRIX (Android): the matrix class did not run or failed" >&2
+    fail=1
+  fi
+else
+  echo "VISUAL MATRIX (Android): FAIL" >&2
   fail=1
 fi
 

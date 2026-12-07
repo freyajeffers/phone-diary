@@ -239,6 +239,9 @@ minutes — ask the parent for a fresh one."), and a unit test fails if any mapp
 | 429 backoff respects `Retry-After` | throttled test account |
 | Reinstall requires re-enrollment | clear data, relaunch |
 | No secret in the APK | `strings`/`apkanalyzer` scan |
+| Five themes x three widths x 100%/200% font still render the same | `:app:verifyRoborazziDebug` (goldens in `app/src/test/screenshots`) |
+| A screen never exceeds its window at 200% type | the same test measures every node's right edge |
+| Motion collapses when the reader asked for none | `MotionTokensTest`, `CalmSkeletonTest` |
 
 ## 16. Batch upload protocol
 

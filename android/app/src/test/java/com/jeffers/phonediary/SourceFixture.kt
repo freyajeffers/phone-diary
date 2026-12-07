@@ -4,10 +4,13 @@ import java.io.File
 
 // Source text for the contract tests.
 //
-// This repository has no Robolectric and no Compose test runtime, so a screen's structure
-// is checked where it is written: the composable's own body. That is the same idiom
-// `WindowThemeTest` uses for the launch window and `PhoneDiaryThemeTest` for colour
-// literals — a guard that runs in the JVM gate instead of an assertion nobody can execute.
+// Most of a screen's structure is checked where it is written: the composable's own body.
+// That is the same idiom `WindowThemeTest` uses for the launch window and `PhoneDiaryThemeTest`
+// for colour literals — a guard that runs in the JVM gate instead of an assertion nobody can
+// execute. Since W02-34 the repository *can* render a composable (Robolectric's native
+// graphics + Roborazzi, see `PhoneDiaryVisualMatrixTest`), but a screenshot answers "does it
+// look right" and not "is the floor 48dp" or "does this call the kit", so the source
+// contracts stay as they are.
 
 /** A file under the app module's `src/main`, relative to it (e.g. `java/.../MainActivity.kt`). */
 internal fun mainSource(relativePath: String): String = File("src/main/$relativePath").readText()

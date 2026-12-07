@@ -3,12 +3,13 @@
   "version": "0.24.0",
   "private": true,
   "type": "module",
-  "description": "Self-hosted parent portal for Phone Diary (docs/04-parent-portal.md \u00a713.10)",
+  "description": "Self-hosted parent portal for Phone Diary (docs/04-parent-portal.md §13.10)",
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
     "test": "node --test test/*.test.mjs",
-    "test:a11y": "node --test test/a11y/axe.test.mjs test/a11y/pa11y.test.mjs"
+    "test:a11y": "node --test test/a11y/axe.test.mjs test/a11y/pa11y.test.mjs",
+    "test:visual": "playwright test"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
@@ -16,6 +17,7 @@
     "hono": "^4.13.19"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "axe-core": "^4.14.1",
     "pa11y": "^10.0.0",
     "puppeteer-core": "^26.0.0"

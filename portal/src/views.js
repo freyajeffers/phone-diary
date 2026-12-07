@@ -318,6 +318,14 @@ const SCALE_TOKENS = `
   --space-5: 1.25rem; --space-6: 1.5rem; --space-8: 2rem;
   --radius-sm: 0.25rem; --radius-md: 0.5rem; --radius-lg: 0.75rem; --radius-xl: 1rem;
   --radius-pill: 999px;
+  /* W02-34's motion vocabulary: three lengths and one easing, so a transition is a choice
+     between them rather than a number typed at the rule. A page that fades a notice in is
+     answering something the parent just did; nothing else on the portal moves, because a
+     parent reading a diary does not need to be shown the page arriving. The reduced-motion
+     block zeroes all three, which is how a reader who asked for stillness gets the end
+     state instead of a very fast animation. */
+  --motion-fast: 120ms; --motion-base: 200ms; --motion-slow: 280ms;
+  --motion-ease: cubic-bezier(.2, 0, 0, 1);
 `;
 
 /**
@@ -472,7 +480,10 @@ export const CSS = `
   header.bar .who { margin-left: auto; color: var(--muted); font-size: .85rem; }
   .who { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
   .theme-group { display: inline-flex; flex-wrap: wrap; gap: .15rem; }
-  .who-text { color: var(--muted); font-size: var(--text-xs); }
+  /* The signed-in address is one unbreakable token — an email has no spaces to wrap at — so
+     at 200% type it was wider than the phone and the whole page scrolled sideways. Anywhere
+     is the right break for an address: a hyphen would invent one that is not there. */
+  .who-text { color: var(--muted); font-size: var(--text-xs); overflow-wrap: anywhere; }
   /* Above 900px the drawer stays shut and shut means gone: the same four links are in the
      bar. Below it, the last block of this sheet turns it on and turns the bar's copy off. */
   header.bar .nav-drawer { display: none; }
@@ -493,8 +504,12 @@ export const CSS = `
      tracks in twelfths above 1200px, because twelve columns at 900px is arithmetic
      pretending to be a layout. The cards themselves measure their own width for their
      internal arrangement — that is what the container queries further down are for. */
+  /* The minimum track is capped by the container rather than left at 17rem: a rem doubles
+     with the reader's type size, so at 200% a 17rem minimum is 544px and a 320px phone
+     would scroll sideways to show a card that should have been the width of the page.
+     min(17rem, 100%) says "one card's worth of room, or everything there is". */
   .cards, .dashboard-grid { display: grid; gap: .9rem;
-    grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr)); }
+    grid-template-columns: repeat(auto-fill, minmax(min(17rem, 100%), 1fr)); }
   @media (min-width: 75rem) {
     .dashboard-grid { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--space-4); }
     .dashboard-grid > .card { grid-column: span 4; }
@@ -507,18 +522,26 @@ export const CSS = `
   .asks form { display: flex; gap: .5rem; flex-wrap: wrap; margin: 0; }
   /* A summary of the phone, not a paragraph about it: three answers a parent checks on
      arriving, each labelled, in the order she asks them. */
-  .facts { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+  /* Same cap as the card grid, for the same reason: 15rem is a comfortable column of facts
+     at 100% and a 480px column at 200%, which no phone can show. */
+  .facts { display: grid; gap: .7rem; grid-template-columns: repeat(auto-fit, minmax(min(15rem, 100%), 1fr));
            margin: 0 0 1.2rem; padding: 0; }
   .facts > div { border: 1px solid var(--line); border-radius: var(--radius-md); padding: .7rem .85rem;
                  background: var(--card); }
   .facts dt { color: var(--muted); font-size: var(--text-2xs); letter-spacing: .04em;
               text-transform: uppercase; }
   .facts dd { margin: .2rem 0 0; }
+  /* The values in a facts block are tokens rather than prose — a package id, a zone name,
+     an ISO timestamp — and none of them has a space to wrap at. Anywhere is the break that
+     keeps a 200% reader on a 320px phone from scrolling sideways. */
+  .facts dd, .meta { overflow-wrap: anywhere; }
   /* The pairing code twice over: as a square a camera can read and as letters a person
      can type. They sit side by side when the screen is wide enough and stack when it is
      not, with the square first because it is the faster path. */
   .pair { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
-  .pair-qr { flex: 0 0 auto; }
+  /* Shrinkable, so the square can be capped by the column rather than by its own 10rem:
+     a flex item that cannot shrink keeps its content's width and widens the row. */
+  .pair-qr { flex: 0 1 auto; min-width: 0; max-width: 100%; }
   .pair-words { flex: 1 1 14rem; min-width: 0; }
   .pair-words p:first-child { margin-top: 0; }
   /* Server-rendered paging: two anchors and a page number, no script. */
@@ -562,10 +585,14 @@ export const CSS = `
   .card h2 { margin: 0 0 .35rem; font-size: var(--text-md); }
   .card h2 a { color: inherit; text-decoration: none; }
   .card h2 a:hover { text-decoration: underline; }
-  /* A pill is one label and never breaks inside itself: a count that wrapped onto a second
-     line under its own frame would read as a number belonging to nothing. */
+  /* A pill is one label. It used to refuse to wrap at all, which held for a count and broke
+     at 200% type: a phrase like "named by the phone" is 294px wide at that size, wider than
+     the card it sits in, and the page scrolled sideways to show it. A short count still
+     never wraps — it does not need to — while a phrase breaks at its spaces and an
+     unbreakable word breaks under itself rather than widening the page. */
   .pill { display: inline-block; font-size: var(--text-2xs); padding: .1rem .45rem;
-    border-radius: var(--radius-pill); white-space: nowrap;
+    border-radius: var(--radius-pill); white-space: normal; overflow-wrap: anywhere;
+    max-width: 100%;
     border: 1px solid var(--line); color: var(--muted); }
   .pill.active { color: var(--accent); border-color: currentColor; }
   .pill.stale, .pill.warn { color: var(--warn); border-color: currentColor; }
@@ -652,6 +679,33 @@ export const CSS = `
   .notice.warn { border-color: var(--warn); background: var(--tertiary-soft); color: var(--on-tertiary-soft); }
   .notice.bad { border-color: var(--bad); background: var(--bad-soft); color: var(--on-bad-soft); }
   .notice.ok { border-color: var(--ok); background: var(--ok-soft); color: var(--on-ok-soft); }
+  /* A notice is the portal's answer to something the parent just did — saved, refused, sent
+     — so it is the one surface that is allowed to arrive rather than simply be there. The
+     motion is opacity only: no slide, no scale, nothing that moves across the page for a
+     reader with a vestibular disorder to track. It takes the base token, so the reduced-
+     motion block below (which zeroes the tokens) turns it into an instant appearance
+     without this rule needing a second media query of its own. */
+  @keyframes pd-calm-in { from { opacity: 0; } to { opacity: 1; } }
+  .notice { animation: pd-calm-in var(--motion-base) var(--motion-ease) both; }
+  /* Controls answer a pointer and a focus ring in the fast token: a colour change a hand can
+     follow, not a movement. The transition lives in the hover and focus rules rather than on
+     the control's resting state, and that placement is the design: a transition declared on
+     the base rule would also animate every colour the page repaints when a parent switches
+     theme — a 120ms wash of interpolated colours, and, as the contrast gate found, a
+     measurement taken halfway through an ink that is nobody's. Entering a hover eases;
+     changing the palette, or leaving, repaints immediately. */
+  @media (prefers-reduced-motion: no-preference) {
+    a:hover, button:hover, .button:hover, summary:hover, .chip:hover, .filter-chip:hover,
+    a:focus-visible, button:focus-visible, .button:focus-visible, summary:focus-visible,
+    .chip:focus-visible, .filter-chip:focus-visible, input:focus-visible, select:focus-visible,
+    textarea:focus-visible {
+      transition:
+        background-color var(--motion-fast) var(--motion-ease),
+        border-color var(--motion-fast) var(--motion-ease),
+        color var(--motion-fast) var(--motion-ease),
+        box-shadow var(--motion-fast) var(--motion-ease);
+    }
+  }
   /* A notice is a tinted surface, and the quiet ink that works on the page does not
      automatically work on the tint: in the dark theme, muted on the amber wash is 4.22:1
      and muted on the sage wash 4.26:1 — both below 4.5, and both invisible to a token test
@@ -681,11 +735,16 @@ export const CSS = `
      "1 of 6". */
   .chips { margin: 0; padding: 0; border: 0; min-width: 0; }
   .chips-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem; }
+  /* A chip is a word in a pill, and it used to refuse to break at all. At 200% type inside
+     the narrow value column of a phone table, "Unlimited" is wider than the column it sits
+     in, and the page scrolled sideways to show it. A short label still fits on one line at
+     every size the portal actually renders; when it cannot, it breaks rather than pushes. */
   .chip { position: relative; display: inline-flex; align-items: center; justify-content: center;
     min-height: 44px; padding: .3rem .75rem; cursor: pointer;
     border: 1px solid var(--line); border-radius: var(--radius-pill);
     background: var(--card); color: var(--fg);
-    font-size: var(--text-xs); font-weight: 600; white-space: nowrap; }
+    font-size: var(--text-xs); font-weight: 600; white-space: normal;
+    overflow-wrap: anywhere; max-width: 100%; }
   .chip:hover { border-color: var(--accent); }
   .chip > input { position: absolute; width: 1px; height: 1px; min-height: 1px;
     margin: 0; padding: 0; border: 0; opacity: 0; }
@@ -946,7 +1005,10 @@ export const CSS = `
      zone and the modules the same and leaves a black rectangle. The meaning of this
      graphic is its exact two colours, so it opts out — the one place on the portal where
      that is the accessible choice rather than a shortcut. */
-  .pair-qr svg { display: block; width: 10rem; height: 10rem; forced-color-adjust: none; }
+  /* A QR square is 10rem at 100% and 20rem at 200%, which is wider than a phone: the width
+     is capped at the column and the height follows the square's own ratio. */
+  .pair-qr svg { display: block; width: 10rem; max-width: 100%; height: auto; aspect-ratio: 1;
+    forced-color-adjust: none; }
   .skip-link { position: absolute; left: .75rem; top: -4rem; z-index: 2; padding: .5rem .7rem;
     background: var(--card); color: var(--fg); border: 2px solid var(--accent);
     border-radius: var(--radius-sm); }
@@ -992,7 +1054,11 @@ export const CSS = `
        pushing the table sideways, because a clipped timestamp is a time nobody can read. */
     table tbody td { white-space: normal; }
     .row > input, .row > select, .row > button { max-width: 100%; }
-    .facts { grid-template-columns: 1fr; }
+    /* minmax(0, 1fr), not 1fr: a fraction's automatic minimum is its item's min-content,
+       and one unbreakable token — a time zone name, a package id — is wider than a 320px
+       phone at 200% type. The explicit zero floor lets the text wrap inside the track
+       instead of widening the page. */
+    .facts { grid-template-columns: minmax(0, 1fr); }
     .subnav { gap: 0; }
   }
   /* A table on a phone is a list of cards, not a sideways scroll. The scroll above is
@@ -1016,9 +1082,26 @@ export const CSS = `
     .table-cards tr { margin: 0 0 .6rem; padding: .5rem .7rem;
       background: var(--card); border: 1px solid var(--card-edge); border-radius: var(--radius-md); }
     .table-cards tr:last-child { margin-bottom: 0; }
-    .table-cards td { display: grid; grid-template-columns: minmax(6rem, 40%) minmax(0, 1fr);
+    /* The label column is capped the same way: at 200% a 6rem label column is 192px, which
+       left the answer column zero pixels wide on a 320px phone and pushed every control in
+       it out of the table. */
+    /* A value is a token as often as a sentence — a zone name, a package id, a time — and
+       none of them has a space to wrap at, so the cell breaks them rather than scrolling. */
+    .table-cards td { overflow-wrap: anywhere; display: grid; grid-template-columns: minmax(min(6rem, 40%), 40%) minmax(0, 1fr);
       gap: .5rem; align-items: baseline;
       padding: .2rem 0; border-bottom: 0; overflow-wrap: anywhere; }
+    /* A labelled cell is two columns when the card is wide enough for both: the label on
+       the left, the value on the right. At 200% type on a 320px phone the label column is
+       65px, where "FOREGROUND" and "com.example.chat" both break into three characters a
+       line — technically not overflowing, practically unreadable. The query is in em, so it
+       measures the row in its own type sizes: 16em at 100% is narrower than any card this
+       layout produces, and at 200% it is wider than all of them, which is exactly the point
+       at which the two columns stop fitting. Nothing changes at 100%. */
+    .table-cards tr { container-type: inline-size; }
+    @container (max-width: 16em) {
+      .table-cards td { grid-template-columns: minmax(0, 1fr); }
+      .table-cards td::before { margin-bottom: .15rem; }
+    }
     .table-cards td::before { content: attr(data-label); color: var(--muted);
       font-size: var(--text-2xs); letter-spacing: .04em; text-transform: uppercase; }
     /* A cell with no label spans the card: the app name cell on the limits page already
@@ -1109,6 +1192,11 @@ export const CSS = `
      0.01ms is not a transition at all. The delay is zeroed too, because a zero duration
      with a delay still leaves the page waiting. */
   @media (prefers-reduced-motion: reduce) {
+    /* The tokens are zeroed as well as the universal rule below: a component that uses
+       var(--motion-base) in an animation shorthand would otherwise keep its length, and
+       the universal rule only reaches properties that were actually used in a transition or
+       animation. Zeroing the token is the contract; the rule is the belt. */
+    :root { --motion-fast: .01ms; --motion-base: .01ms; --motion-slow: .01ms; }
     *, *::before, *::after {
       animation-delay: 0s !important;
       animation-duration: .01ms !important;

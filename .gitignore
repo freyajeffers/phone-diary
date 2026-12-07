@@ -34,6 +34,9 @@ signing.properties
 
 # Node / portal
 node_modules/
+portal/test-results/
+portal/playwright-report/
+portal/blob-report/
 .next/
 out/
 dist/

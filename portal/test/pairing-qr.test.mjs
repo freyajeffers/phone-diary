@@ -443,7 +443,12 @@ test("the stylesheet sizes the square and keeps forced colours out of it", () =>
   const rule = /\.pair-qr svg \{[^}]*\}/.exec(CSS);
   assert.ok(rule, "the stylesheet does not size the QR");
   assert.match(rule[0], /width: 10rem/);
-  assert.match(rule[0], /height: 10rem/);
+  // The square's height follows its own ratio rather than a second 10rem: at 200% type a
+  // fixed 10rem width is wider than the phone, so the width is capped by the column and the
+  // height has to follow it instead of overflowing (W02-34).
+  assert.match(rule[0], /max-width: 100%/);
+  assert.match(rule[0], /height: auto/);
+  assert.match(rule[0], /aspect-ratio: 1/);
   // Forced colours would paint the quiet zone and the modules the same colour: the one
   // graphic on the portal whose meaning is its exact two colours.
   assert.match(rule[0], /forced-color-adjust: none/);

@@ -20,6 +20,11 @@ import androidx.compose.ui.Modifier
  * keeps a tablet from stretching a phone screen across it. This composable is the paint —
  * the surface colour that fills the window and the frame on top of it — so a screen has one
  * entry point to be drawn through rather than two to keep in step.
+ * It is also where the window's motion settings are read. [PdMotionProvider] resolves the
+ * platform's animator duration scale once, so a composable anywhere beneath this can ask
+ * [LocalReducedMotion] or multiply a token by [LocalMotionScale] without touching a
+ * ContentResolver — and a screen added later inherits the reader's preference instead of
+ * animating regardless of it.
  */
 @Composable
 fun AppSurface(content: @Composable () -> Unit) {
@@ -27,6 +32,8 @@ fun AppSurface(content: @Composable () -> Unit) {
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.surface,
     ) {
-        PdResponsiveFrame(content = content)
+        PdMotionProvider {
+            PdResponsiveFrame(content = content)
+        }
     }
 }

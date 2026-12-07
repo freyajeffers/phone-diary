@@ -122,7 +122,8 @@ all of them.
 
 ## Tests
 
-24 JVM unit tests, no emulator or Robolectric needed:
+JVM unit tests, no emulator needed. Most of them are pure Kotlin; the visual matrix renders
+real Compose through Robolectric (below):
 
 - `SyncEnvelopeTest` — pins every wire key against the server's columns, cap
   enforcement, and chunking. The server's pgTAP suite pins its side of the same
@@ -149,10 +150,27 @@ one event, one usage bucket.
 The verifier tests matter most: if verification passes when it should fail, the
 signature buys nothing and the device is trusting the server to be honest.
 
-### Instrumented tests (a real device, not Robolectric)
+### The visual matrix (Robolectric, no device)
 
-Robolectric's native runtime does not work on this host's aarch64, so anything that
-needs a real Android runtime runs on the handset:
+`PhoneDiaryVisualMatrixTest` renders five themes x three widths x 100%/200% font through
+Robolectric's native graphics and compares each frame against a golden PNG in
+`app/src/test/screenshots/matrix`. Robolectric 4.18 ships the native runtime for linux-aarch64
+as well as x86_64, so it records and verifies on this host and in CI; it renders at API 35
+because the SDK 36+ sandbox jars need Java 21, which the rest of this toolchain does not use.
+
+```bash
+./gradlew :app:recordRoborazziDebug        # after a deliberate visual change
+./gradlew :app:verifyRoborazziDebug        # the gate: CI and tools/check-ci.sh run this
+```
+
+A changed PNG is a review item, not a test to update until it passes. Motion is frozen during
+the capture (`LocalReducedMotion`), so a frame never depends on when it was taken; the moving
+states are held by `MotionTokensTest` and `CalmSkeletonTest`, which read the arithmetic.
+
+### Instrumented tests (a real device)
+
+Anything that needs a real Android runtime — permissions, services, the accessibility guard —
+runs on the handset:
 
 ```bash
 ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest

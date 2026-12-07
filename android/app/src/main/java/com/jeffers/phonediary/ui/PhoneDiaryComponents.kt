@@ -1,11 +1,11 @@
 package com.jeffers.phonediary.ui
 
-import android.provider.Settings
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
@@ -31,7 +31,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -39,7 +38,7 @@ import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -172,7 +171,7 @@ fun PdCalloutBox(
  * The check is a `Canvas`, not an image, so it is crisp at any density and takes the
  * action's own colour (a graphical object against the card, measured with the palette's
  * `primary`-on-`surfaceBright` pair). It is drawn rather than switched on, and how long
- * that takes is the platform's business: [pdMotionDuration] multiplies the kit's 180ms by
+ * that takes is the platform's business: [pdMotionDuration] multiplies the token's 120ms by
  * the system's animator duration scale, so a person who set animations to *off* gets the
  * tick immediately instead of a control that moves anyway. The check is decorative to the
  * tree — the sentence already says "Enabled on this phone and recorded by the server" — so
@@ -195,24 +194,17 @@ fun PdConsentCard(
     enabled: Boolean = true,
     onAction: () -> Unit = {},
 ) {
-    val context = LocalContext.current
-    // Read once, not per frame. Android's animator duration scale is a developer setting the
-    // person chose deliberately; a scale of zero means "do not animate", which is why the
-    // duration collapses to zero rather than the animation being skipped by eye.
-    val durationScale =
-        remember(context) {
-            Settings.Global.getFloat(
-                context.contentResolver,
-                Settings.Global.ANIMATOR_DURATION_SCALE,
-                1f,
-            )
-        }
+    // Read once per window by PdMotionProvider, not per frame here. Android's animator
+    // duration scale is a developer setting the person chose deliberately; a scale of zero
+    // means "do not animate", which is why the duration collapses to zero rather than the
+    // animation being skipped by eye.
+    val durationScale = LocalMotionScale.current
     val checkProgress by
         animateFloatAsState(
             targetValue = if (checked) 1f else 0f,
             animationSpec =
                 tween(
-                    durationMillis = pdMotionDuration(PdComponentMetrics.CHECK_DRAW_MILLIS, durationScale),
+                    durationMillis = pdMotionDuration(MotionTokens.FAST, durationScale),
                 ),
             label = "pd-consent-check",
         )
@@ -415,25 +407,48 @@ fun PdLimitProgressRow(
                 },
         verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm),
-        ) {
-            Text(
-                text = sentence,
-                // The sentence takes whatever the badge does not need, so the two share a line
-                // on a normal phone and the sentence wraps rather than pushing the badge off
-                // the edge at 200% font scale.
-                modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-            if (urgency != null) {
-                PdStatusBadge(
-                    label = stringResource(urgency.labelRes),
-                    tone = urgency.tone,
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            // The badge is a word and the sentence is a count, and at 200% type on a narrow
+            // phone the badge alone is wider than the line the sentence needs: sharing the
+            // row left the sentence four characters wide, so "Browser" broke across two
+            // lines. The two stack instead of sharing when the row is narrower than thirteen
+            // of the reader's own type sizes — 208dp at 100% (narrower than any phone this
+            // app draws on, so nothing changes) and 416dp at 200% (wider than all of them,
+            // which is exactly when sharing stops working). The badge is drawn inside the
+            // same merged node either way, so the row is still one TalkBack stop.
+            val stacked = maxWidth < PD_LIMIT_ROW_INLINE_WIDTH * LocalDensity.current.fontScale
+            val badge: @Composable () -> Unit = {
+                if (urgency != null) {
+                    PdStatusBadge(
+                        label = stringResource(urgency.labelRes),
+                        tone = urgency.tone,
+                    )
+                }
+            }
+            val sentenceText: @Composable (Modifier) -> Unit = { rowModifier ->
+                Text(
+                    text = sentence,
+                    modifier = rowModifier,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
+            }
+            if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
+                    sentenceText(Modifier)
+                    badge()
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm),
+                ) {
+                    // The sentence takes whatever the badge does not need, so the two share a
+                    // line on a normal phone and a longer sentence wraps inside its share.
+                    sentenceText(Modifier.weight(1f))
+                    badge()
+                }
             }
         }
         if (announced != null) {
