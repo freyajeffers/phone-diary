@@ -84,6 +84,6 @@ test("a code opens the panel it is in, and travels with its spoken characters", 
 
   assert.match(html, /<details class="panel" id="pairing" open>/);
   assert.match(html, /<span class="sr-only">Pairing code: 7 N T A 9 P M 2\.<\/span>/);
-  assert.match(html, new RegExp(`<time datetime="${expiresAt}">`));
+  assert.match(html, new RegExp(`<time datetime="${expiresAt}" title="[^"]+ UTC">`));
   assert.match(html, /class="code">7NTA-9PM2</);
 });

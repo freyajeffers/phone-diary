@@ -480,14 +480,20 @@ the decision behind that.
   nothing.
 - **Where you are signed in** (`/account/sessions`) lists the live sessions, marks the row
   that is the browser making the request with a `Current session` badge, and renders each
-  session's start, last use and idle deadline as a `<time datetime>` (relative in the
+  session's start, last use and idle deadline as a `<time datetime title>` (relative in the
   text, ISO in the attribute — `isoDateTime()` normalises whatever shape PostgREST
-  printed). Every other row carries its own CSRF-protected `POST
-  /account/sessions/:id/end`, so signing out a laptop left at work no longer costs the
-  parent the browser she is using; the row that *is* this browser links to the sign-out
-  form instead, because a POST there would revoke the row and leave the cookie behind.
-  **Sign out everywhere** is still there for "I do not recognise any of this", and it
-  revokes all of them before dropping this browser's cookie.
+  printed — and the exact moment in the `title`, in UTC, because the server does not know
+  the reader's zone and a relative time cannot be compared with anything). Every other row
+  carries its own CSRF-protected `POST /account/sessions/:id/end`, so signing out a laptop
+  left at work no longer costs the parent the browser she is using; the row that *is* this
+  browser links to the sign-out form instead, because a POST there would revoke the row
+  and leave the cookie behind. **Sign out other sessions** (`POST
+  /account/sessions/end-others` → `rpc_portal_session_end_others_v1`) is the one-press
+  version of that ordinary case — it ends every live row except the caller's own session,
+  which it takes as an argument, so the safe bulk action can never sign a parent out of
+  the browser they are reading the list in — and it is drawn only when another browser is
+  actually signed in. **Sign out everywhere** is still there for "I do not recognise any
+  of this": it revokes all of them before dropping this browser's cookie.
 - Invite acceptance requires the authenticated email to match the invite email exactly.
 - Recovery uses verified email plus MFA reset policy; recovery events are audited and shown in the session list.
 - CSP with no `unsafe-inline` in production, `frame-ancestors 'none'`, HSTS, and `Referrer-Policy: no-referrer`.

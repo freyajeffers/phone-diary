@@ -7,11 +7,17 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "node --watch src/index.js",
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "test:a11y": "node --test test/a11y/axe.test.mjs test/a11y/pa11y.test.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
     "@supabase/supabase-js": "^2.119.2",
     "hono": "^4.13.19"
+  },
+  "devDependencies": {
+    "axe-core": "^4.14.1",
+    "pa11y": "^10.0.0",
+    "puppeteer-core": "^26.0.0"
   }
 }

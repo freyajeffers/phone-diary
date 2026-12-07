@@ -74,7 +74,7 @@ test("the overview leads with the ask, above the phones it is about", () => {
 
 test("a timestamp is a <time datetime>, not a phrase a machine cannot read", () => {
   const section = asksSection(overview({ asks: [ask()], appLabels: labels }));
-  assert.match(section, /<time datetime="2026-12-05T11:55:00.000Z">/);
+  assert.match(section, /<time datetime="2026-12-05T11:55:00.000Z" title="[^"]+ UTC">/);
   // The stored column is a Postgres timestamp with a space in it; printing it verbatim
   // makes the browser drop the attribute, which is worse than no element at all.
   assert.doesNotMatch(section, /datetime="2026-12-05 11:55/);
@@ -285,7 +285,7 @@ test("a command's issued time is machine-readable too", () => {
   const html = requests({
     commands: [{ device_id: "d1", kind: "pause", state: "queued", issued_at: "2026-12-06 18:00:00+00" }],
   });
-  assert.match(html, /<time datetime="2026-12-06T18:00:00\.000Z">/);
+  assert.match(html, /<time datetime="2026-12-06T18:00:00\.000Z" title="[^"]+ UTC">/);
   assert.doesNotMatch(html, /datetime="2026-12-06 18:00/, "a Postgres timestamp is not a datetime value");
   // The commands table restates its headers on a phone like every other table here.
   for (const label of ["Device", "Command", "State", "Issued"]) {
