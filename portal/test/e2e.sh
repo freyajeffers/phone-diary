@@ -59,6 +59,28 @@ if [ "$signing_status" != "401" ]; then
   exit 1
 fi
 
+echo "== attestation answers honestly, configured or not =="
+# Two honest answers, never a third: with PORTAL_ATTESTATION_SECRET set the portal mints a
+# challenge (43 base64url characters for 32 bytes); without it, it says so instead of
+# handing a phone a token nothing could verify. A phone enrolls unattested in that case.
+ATTEST_BODY=$(mktemp)
+ATTEST_CODE=$(curl -s -o "$ATTEST_BODY" -w '%{http_code}' \
+  -X POST -H 'content-type: application/json' -d '{}' "$BASE/attest/challenge" 2>/dev/null || echo 000)
+case "$ATTEST_CODE" in
+  200)
+    CHALLENGE_LEN=$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["challenge"]))' "$ATTEST_BODY" 2>/dev/null || echo 0)
+    check "a challenge is 32 bytes when a signing secret is configured" "$CHALLENGE_LEN" "43"
+    ;;
+  503)
+    ATTEST_ERROR=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1])).get("error",""))' "$ATTEST_BODY" 2>/dev/null || echo none)
+    check "attestation says it is not configured rather than minting a token" "$ATTEST_ERROR" "attestation_not_configured"
+    ;;
+  *)
+    bad "POST /attest/challenge answered $ATTEST_CODE"
+    ;;
+esac
+rm -f "$ATTEST_BODY"
+
 echo "== sign-in offers three methods, and no password =="
 PAGE=$(curl -s -c "$JAR" "$BASE/sign-in")
 grep -q 'name="csrf"' <<<"$PAGE" && pass "sign-in page renders with a CSRF field" || bad "no CSRF field"

@@ -70,6 +70,15 @@ export const config = {
   // Secure cookies require https; the local stack is http, so this follows the
   // public URL rather than being hard-coded.
   secureCookies: (process.env.PORTAL_PUBLIC_URL ?? "").startsWith("https://"),
+  // Signs the attestation challenge and verdict tokens (§19.3). Shared with the
+  // database-side check that accepts the verdict at enrollment, so both ends must be
+  // given the same value. Unset is a real state — /attest answers 503 and a phone enrolls
+  // unattested rather than being handed a token nothing can verify.
+  attestationSecret: process.env.PORTAL_ATTESTATION_SECRET ?? "",
+  // Extra trust anchors, as PEM text, for a deployment that attests phones against its own
+  // CA (an MDM fleet, a test harness). Google's two published anchors are always trusted;
+  // this only adds, and nothing here can remove them.
+  attestationExtraRoots: process.env.PORTAL_ATTESTATION_EXTRA_ROOTS ?? "",
   version: readVersion(),
   commit: readCommit(),
   startedAt,

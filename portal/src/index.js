@@ -19,6 +19,7 @@ import {
   postSignOut,
 } from "./routes/account.js";
 import { postDeviceCommands, postDeviceSync, postTimeRequest } from "./routes/commands.js";
+import { postAttest, postAttestChallenge } from "./routes/attest.js";
 import {
   getDeviceDiary,
   getDeviceExport,
@@ -89,6 +90,12 @@ for (const [path, asset] of STATIC_ICONS) {
 }
 app.get("/health", getHealth);
 app.get("/health/detail", getHealthDetail);
+// ---------------------------------------------------------------------------
+// Device attestation: unauthenticated by necessity (a phone has no account yet),
+// rate-limited, and stateless — it returns a short-lived token and stores nothing.
+// ---------------------------------------------------------------------------
+app.post("/attest/challenge", postAttestChallenge);
+app.post("/attest", postAttest);
 app.get("/theme", getTheme);
 app.get("/demo", getDemo);
 app.get("/start", getStart);
