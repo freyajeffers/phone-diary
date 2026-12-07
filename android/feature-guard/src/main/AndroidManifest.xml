@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The one permission this module's code uses.
+
+    Two things here post notifications: the limit heads-up that warns a child before
+    an app is closed, and the watchdog that says when time limits have been switched
+    off. Since the module split, lint analyses :feature-guard on its own — the app's
+    manifest is not in scope — so a notify() without a declaration reads as a call
+    that can only fail. Declaring it here says the truth: this module is the thing
+    that posts. The app declares it too, and the manifest merger collapses the two.
+
+    A grant is still the user's: POST_NOTIFICATIONS is a runtime permission, and both
+    posters check areNotificationsEnabled() first and simply do not post without it.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+</manifest>
