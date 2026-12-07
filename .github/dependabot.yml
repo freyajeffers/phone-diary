@@ -1,0 +1,122 @@
+# Dependabot configuration for Phone Diary.
+# Covers every package ecosystem in the repository:
+#   - GitHub Actions (.github/workflows/ci.yml)
+#   - Root npm (locked Supabase CLI in package.json)
+#   - Portal npm (Hono, Supabase JS, accessibility & Playwright visual-matrix tooling)
+#   - Android Gradle (AGP, Kotlin, Compose, Roborazzi, Robolectric, ktlint, detekt)
+#   - Python pip (tools/requirements-device-owner-qr.txt)
+#
+# Visual-regression pins (Playwright Chromium in portal/ and Roborazzi/Robolectric in
+# android/) are kept out of broad minor/patch groups so golden-image changes stay
+# isolated in their own pull requests.
+
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(ci)"
+    labels:
+      - "dependencies"
+      - "ci"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(supabase)"
+    labels:
+      - "dependencies"
+      - "supabase"
+
+  - package-ecosystem: "npm"
+    directory: "/portal"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(portal)"
+    labels:
+      - "dependencies"
+      - "portal"
+    groups:
+      portal-runtime:
+        dependency-type: "production"
+        update-types:
+          - "minor"
+          - "patch"
+      portal-a11y-tools:
+        patterns:
+          - "axe-core"
+          - "pa11y"
+          - "puppeteer-core"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "gradle"
+    directory: "/android"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "chore(android)"
+    labels:
+      - "dependencies"
+      - "android"
+    groups:
+      androidx-and-compose:
+        patterns:
+          - "androidx.*"
+        update-types:
+          - "minor"
+          - "patch"
+      kotlin-and-kotlinx:
+        patterns:
+          - "org.jetbrains.kotlin*"
+          - "org.jetbrains.kotlinx*"
+        update-types:
+          - "minor"
+          - "patch"
+      android-quality-plugins:
+        patterns:
+          - "org.jlleitschuh.gradle.ktlint*"
+          - "dev.detekt*"
+        update-types:
+          - "minor"
+          - "patch"
+
+  - package-ecosystem: "pip"
+    directory: "/tools"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "09:00"
+      timezone: "America/Los_Angeles"
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "chore(tools)"
+    labels:
+      - "dependencies"
+      - "tools"
