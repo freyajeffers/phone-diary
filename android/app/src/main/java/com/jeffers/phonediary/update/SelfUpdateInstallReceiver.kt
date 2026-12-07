@@ -15,6 +15,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.UpdateStatusOutcome
+import com.jeffers.phonediary.data.UpdateStatusStore
 import com.jeffers.phonediary.ui.R
 import java.io.File
 

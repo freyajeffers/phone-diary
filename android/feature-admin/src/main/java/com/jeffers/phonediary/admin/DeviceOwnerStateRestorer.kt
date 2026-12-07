@@ -5,7 +5,7 @@ import android.content.Context
 import android.os.Build
 
 /** What offboarding does with one captured baseline, given what the platform says about it. */
-internal enum class BaselineRestore {
+enum class BaselineRestore {
     /** The phone no longer has this package: there is nothing to restore, and nothing to fail. */
     SKIP,
     RESTORE,
@@ -14,7 +14,7 @@ internal enum class BaselineRestore {
     FAIL,
 }
 
-internal fun baselineRestoreAction(installed: PackageInstallState): BaselineRestore =
+fun baselineRestoreAction(installed: PackageInstallState): BaselineRestore =
     when (installed) {
         PackageInstallState.NOT_INSTALLED -> BaselineRestore.SKIP
         PackageInstallState.INSTALLED -> BaselineRestore.RESTORE
@@ -23,7 +23,7 @@ internal fun baselineRestoreAction(installed: PackageInstallState): BaselineRest
 
 /** Restores only state captured before Phone Diary applied a managed-device policy. */
 object DeviceOwnerStateRestorer {
-    internal fun suspensionStateMatches(
+    fun suspensionStateMatches(
         expected: Boolean,
         actual: Boolean,
     ): Boolean = expected == actual

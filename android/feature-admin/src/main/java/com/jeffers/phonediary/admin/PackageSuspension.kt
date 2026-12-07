@@ -4,7 +4,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 
 /** Whether the platform has a package installed for the person holding the phone. */
-internal enum class PackageInstallState {
+enum class PackageInstallState {
     INSTALLED,
     NOT_INSTALLED,
     UNREADABLE,
@@ -20,7 +20,7 @@ internal enum class PackageInstallState {
  * [PackageInstallState.UNREADABLE] may close a control, because it is the only one that
  * says the platform refused to answer.
  */
-internal object InstalledPackage {
+object InstalledPackage {
     /**
      * Reads a package whether or not its components are disabled, but never the retained
      * data of one that is gone. `MATCH_UNINSTALLED_PACKAGES` is deliberately absent: it is
@@ -55,7 +55,7 @@ internal object InstalledPackage {
 }
 
 /** Which installed packages are suspended, and which suspension reads genuinely failed. */
-internal data class SuspensionRead(
+data class SuspensionRead(
     val suspended: List<String>,
     val readErrors: List<String>,
 )
@@ -68,7 +68,7 @@ internal data class SuspensionRead(
  * a failed check reported sixty-nine `suspended:<package>` errors on the moto g stylus and
  * closed every managed control on a phone whose policy read cleanly end to end (KB-FIX-01).
  */
-internal object PackageSuspension {
+object PackageSuspension {
     fun read(
         packages: List<ApplicationInfo>,
         applicationId: String,

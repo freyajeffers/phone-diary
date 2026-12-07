@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
 import com.jeffers.phonediary.consent.ConsentPreferences
+import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceExport
 import com.jeffers.phonediary.data.DeviceStore
@@ -95,7 +96,6 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import com.jeffers.phonediary.data.CaptureBlocklist
 
 /**
  * The consent a child ticks before pairing. It states the agreement rather than asking

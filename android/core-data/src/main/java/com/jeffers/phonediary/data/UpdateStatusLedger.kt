@@ -1,4 +1,4 @@
-package com.jeffers.phonediary.update
+package com.jeffers.phonediary.data
 
 import android.content.Context
 

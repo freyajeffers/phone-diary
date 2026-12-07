@@ -1,12 +1,12 @@
 package com.jeffers.phonediary.admin
 
+import android.app.Activity
 import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
-import com.jeffers.phonediary.MainActivity
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
@@ -89,7 +89,7 @@ object DeviceOwnerScheduleCoordinator {
     }
 
     /** Called from MainActivity only; Lock Task is an Activity lifecycle operation. */
-    fun applyToActivity(activity: MainActivity) {
+    fun applyToActivity(activity: Activity) {
         if (!DeviceOwnerGuard.isOwner(activity)) return
         val policy = loadPolicy(activity) ?: return
         val now = now(activity)
@@ -120,7 +120,7 @@ object DeviceOwnerScheduleCoordinator {
         activity.intent.removeExtra(EXTRA_FOCUS_ACTION)
     }
 
-    internal fun nextBoundary(
+    fun nextBoundary(
         context: Context,
         policy: ManagedDevicePolicy,
     ): ZonedDateTime? {
@@ -140,8 +140,12 @@ object DeviceOwnerScheduleCoordinator {
         val wasRequested = prefs.getBoolean(FOCUS_REQUESTED, false)
         if (!shouldBeActive && !wasRequested) return
         val action = if (shouldBeActive) FOCUS_ENTER else FOCUS_EXIT
+        // The launcher intent, resolved rather than named: this module sits below the
+        // screen it would otherwise have to import, and the app has exactly one LAUNCHER
+        // activity. A build that somehow has none has no screen to hand the command to.
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         val intent =
-            Intent(context, MainActivity::class.java)
+            launch
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
                 .putExtra(EXTRA_FOCUS_ACTION, action)
         val started = attemptFocusActivityStart { context.startActivity(intent) }
@@ -184,10 +188,12 @@ object DeviceOwnerScheduleCoordinator {
         )
 }
 
-internal fun attemptFocusActivityStart(start: () -> Unit): Boolean = runCatching { start() }.isSuccess
+fun attemptFocusActivityStart(start: () -> Unit): Boolean = runCatching { start() }.isSuccess
 
-private fun MainActivity.isInLockTaskModeCompat(): Boolean =
-    getSystemService(android.app.ActivityManager::class.java)?.isInLockTaskMode == true
+private fun Activity.isInLockTaskModeCompat(): Boolean {
+    val manager = getSystemService(android.app.ActivityManager::class.java)
+    return manager?.isInLockTaskMode == true
+}
 
 class DeviceOwnerScheduleReceiver : BroadcastReceiver() {
     override fun onReceive(

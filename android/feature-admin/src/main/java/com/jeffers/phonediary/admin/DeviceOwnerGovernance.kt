@@ -6,7 +6,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.view.inputmethod.InputMethodManager
-import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PauseScope
@@ -33,7 +32,7 @@ object SystemAppController {
         if (!DeviceOwnerGuard.isOwner(context)) return false
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
         val admin = PhoneDiaryAdmin.component(context)
-        val targets = SystemAppPolicy.enableTargets(packages, BuildConfig.APPLICATION_ID)
+        val targets = SystemAppPolicy.enableTargets(packages, context.packageName)
         val failed =
             targets.any { packageName ->
                 runCatching {
@@ -59,12 +58,12 @@ object SystemAppController {
         if (!DeviceOwnerGuard.isOwner(context)) return false
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
         val admin = PhoneDiaryAdmin.component(context)
-        val targets = packages.filter { it != BuildConfig.APPLICATION_ID }.toSet()
+        val targets = packages.filter { it != context.packageName }.toSet()
         val before = DeviceOwnerStateLedger.read(context).packageBaselines.associateBy { it.packageName }
         if (!DeviceOwnerStateLedger.capturePackageBaselines(context, manager, admin, targets)) return false
         var failed = false
         before.values
-            .filter { it.packageName != BuildConfig.APPLICATION_ID && it.packageName !in targets }
+            .filter { it.packageName != context.packageName && it.packageName !in targets }
             .forEach { baseline ->
                 runCatching { manager.setApplicationHidden(admin, baseline.packageName, baseline.hidden) }
                     .onFailure { failed = true }
@@ -75,7 +74,7 @@ object SystemAppController {
         }
         val readBack =
             before.values
-                .filter { it.packageName != BuildConfig.APPLICATION_ID && it.packageName !in targets }
+                .filter { it.packageName != context.packageName && it.packageName !in targets }
                 .all { baseline ->
                     runCatching {
                         manager.isApplicationHidden(admin, baseline.packageName) == baseline.hidden
@@ -108,7 +107,7 @@ object DeviceOwnerPackageController {
         val targets =
             com.jeffers.phonediary.guard.PackageSuspensionController.safeTargets(
                 candidates,
-                BuildConfig.APPLICATION_ID,
+                context.packageName,
                 launcherPackage,
                 dialerPackages,
                 imePackages,
@@ -359,7 +358,7 @@ object DeviceOwnerPackageController {
             }.getOrDefault(emptySet())
         return Exemptions(
             all =
-                setOfNotNull(BuildConfig.APPLICATION_ID, "com.android.systemui", launcher) +
+                setOfNotNull(context.packageName, "com.android.systemui", launcher) +
                     dialers + ime + emergency,
             launcher = launcher,
             dialers = dialers,
@@ -373,7 +372,7 @@ object DeviceOwnerPackageController {
             context.packageManager
                 .getInstalledApplications(0)
                 .filter { info ->
-                    info.packageName != BuildConfig.APPLICATION_ID &&
+                    info.packageName != context.packageName &&
                         (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0
                 }.map { it.packageName }
                 .toSet()
@@ -391,7 +390,7 @@ object DeviceOwnerFocusController {
         val packages =
             com.jeffers.phonediary.guard.FocusModeController.safeAllowlist(
                 requested,
-                BuildConfig.APPLICATION_ID,
+                context.packageName,
                 emergencyPackages,
             )
         manager.setLockTaskPackages(PhoneDiaryAdmin.component(context), packages.toTypedArray())

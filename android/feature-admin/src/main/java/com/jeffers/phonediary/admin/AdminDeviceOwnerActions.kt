@@ -21,8 +21,10 @@ object AdminDeviceOwnerActions : DeviceOwnerActions {
         return DeviceOwnerGuard.rearm(context)
     }
 
-    override fun isNativeEnforcement(context: Context): Boolean =
-        DeviceOwnerPackageController.isNativeEnforcement(context)
+    override fun isNativeEnforcement(context: Context): Boolean {
+        val native = DeviceOwnerPackageController.isNativeEnforcement(context)
+        return native
+    }
 
     override fun reapplyIfNeeded(
         context: Context,

@@ -71,14 +71,14 @@ data class DeviceOwnerManagedState(
     val packageBaselinesCaptured: Boolean = false,
 )
 
-internal fun DeviceOwnerManagedState.requiresFrpRestore(): Boolean = frpCaptured && frpSupported
+fun DeviceOwnerManagedState.requiresFrpRestore(): Boolean = frpCaptured && frpSupported
 
 data class RestrictionRestorePlan(
     val clear: Set<String>,
     val restore: Set<String>,
 )
 
-internal fun policyBaselineState(
+fun policyBaselineState(
     state: DeviceOwnerManagedState,
     observedRestrictions: Set<String>,
     requestedManagedRestrictions: Set<String>,
@@ -411,7 +411,7 @@ object DeviceOwnerStateLedger {
     }
 }
 
-internal fun packageBaselineCaptureState(
+fun packageBaselineCaptureState(
     state: DeviceOwnerManagedState,
     packageNames: Set<String>,
 ): DeviceOwnerManagedState =

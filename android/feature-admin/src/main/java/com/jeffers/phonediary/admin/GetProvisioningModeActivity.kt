@@ -25,7 +25,7 @@ class GetProvisioningModeActivity : Activity() {
     }
 }
 
-internal fun selectProvisioningMode(allowedModes: List<Int>): Int =
+fun selectProvisioningMode(allowedModes: List<Int>): Int =
     when {
         allowedModes.contains(DevicePolicyManager.PROVISIONING_MODE_FULLY_MANAGED_DEVICE) ->
             DevicePolicyManager.PROVISIONING_MODE_FULLY_MANAGED_DEVICE

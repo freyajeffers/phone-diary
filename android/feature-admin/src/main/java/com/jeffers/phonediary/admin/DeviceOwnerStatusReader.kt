@@ -6,11 +6,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.Lifecycle
-import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
-import com.jeffers.phonediary.update.UpdateStatusState
-import com.jeffers.phonediary.update.UpdateStatusStore
+import com.jeffers.phonediary.data.UpdateStatusState
+import com.jeffers.phonediary.data.UpdateStatusStore
 
 /** Distinguishes confirmed ownership from unavailable or partially readable platform state. */
 enum class DeviceOwnerStatusReadState {
@@ -153,14 +152,14 @@ object DeviceOwnerStatusReader {
         val suspension =
             PackageSuspension.read(
                 packages = packages,
-                applicationId = BuildConfig.APPLICATION_ID,
+                applicationId = context.packageName,
                 isSuspended = packageManager::isPackageSuspended,
             )
         readErrors += suspension.readErrors
         val suspended = suspension.suspended
         val hidden =
             packages.mapNotNull { info ->
-                if (info.packageName == BuildConfig.APPLICATION_ID) {
+                if (info.packageName == context.packageName) {
                     null
                 } else {
                     runCatching {
@@ -173,7 +172,7 @@ object DeviceOwnerStatusReader {
                 runCatching {
                     manager
                         .getUserControlDisabledPackages(admin)
-                        .contains(BuildConfig.APPLICATION_ID)
+                        .contains(context.packageName)
                 }.onFailure { readErrors += "user_control" }.getOrDefault(false)
             } else {
                 false
@@ -244,7 +243,7 @@ object DeviceOwnerStatusReader {
                 .onFailure { readErrors += "restrictions" }
                 .getOrDefault(emptyList())
         val uninstallBlocked =
-            runCatching { manager.isUninstallBlocked(admin, BuildConfig.APPLICATION_ID) }
+            runCatching { manager.isUninstallBlocked(admin, context.packageName) }
                 .onFailure { readErrors += "uninstall_block" }
                 .getOrDefault(false)
         val lockTaskPackages =

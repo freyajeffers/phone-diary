@@ -6,7 +6,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.network.AlwaysOnVpnCoordinator
@@ -41,7 +40,7 @@ object DeviceOwnerPolicyController {
         ) : Outcome
     }
 
-    internal fun allRequiredMutationsApplied(results: List<Boolean>): Boolean = results.all { it }
+    fun allRequiredMutationsApplied(results: List<Boolean>): Boolean = results.all { it }
 
     fun apply(
         context: Context,
@@ -83,11 +82,11 @@ object DeviceOwnerPolicyController {
         val ownerMutationChecks = mutableListOf<Boolean>()
         manager.setAffiliationIds(admin, setOf(DeviceOwnerDecision.AFFILIATION_ID))
         ownerMutationChecks += manager.getAffiliationIds(admin).contains(DeviceOwnerDecision.AFFILIATION_ID)
-        manager.setUninstallBlocked(admin, BuildConfig.APPLICATION_ID, true)
-        ownerMutationChecks += manager.isUninstallBlocked(admin, BuildConfig.APPLICATION_ID)
+        manager.setUninstallBlocked(admin, context.packageName, true)
+        ownerMutationChecks += manager.isUninstallBlocked(admin, context.packageName)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             val expectedUserControl =
-                DeviceOwnerDecision.userControlDisabledPackages(BuildConfig.APPLICATION_ID).toSet()
+                DeviceOwnerDecision.userControlDisabledPackages(context.packageName).toSet()
             manager.setUserControlDisabledPackages(admin, expectedUserControl.toList())
             ownerMutationChecks +=
                 manager
@@ -142,7 +141,7 @@ object DeviceOwnerPolicyController {
                     context,
                     manager,
                     admin,
-                    policy.hiddenSystemApps + policy.allowedSystemApps + BuildConfig.APPLICATION_ID,
+                    policy.hiddenSystemApps + policy.allowedSystemApps + context.packageName,
                 ) &&
                 DeviceOwnerStateLedger.baselinesReady(
                     DeviceOwnerStateLedger.read(context),
@@ -253,7 +252,7 @@ object DeviceOwnerPolicyController {
                 }.getOrDefault(emptyList())
             }.toSet()
 
-    internal fun emergencyIntentActions(): Set<String> =
+    fun emergencyIntentActions(): Set<String> =
         setOf(
             Intent.ACTION_DIAL,
             "android.intent.action.CALL_EMERGENCY",

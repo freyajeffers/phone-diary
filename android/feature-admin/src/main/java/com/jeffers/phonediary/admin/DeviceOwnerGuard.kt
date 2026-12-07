@@ -93,5 +93,5 @@ object DeviceOwnerGuard {
     }
 
     /** Converts platform rejection of a re-arm attempt into a safe, retryable false result. */
-    internal fun safeRearmAttempt(attempt: () -> Boolean): Boolean = runCatching(block = attempt).getOrDefault(false)
+    fun safeRearmAttempt(attempt: () -> Boolean): Boolean = runCatching(block = attempt).getOrDefault(false)
 }

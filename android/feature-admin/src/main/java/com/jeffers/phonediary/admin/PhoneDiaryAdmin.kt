@@ -7,7 +7,7 @@ import android.content.Intent
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
-import com.jeffers.phonediary.update.SilentUpdaterWorker
+import com.jeffers.phonediary.guard.Updates
 
 /**
  * The device-administration half, used only when a family chooses to make this app the
@@ -45,7 +45,7 @@ class PhoneDiaryAdmin : DeviceAdminReceiver() {
         DeviceOwnerGuard.harden(context, policy, PolicyStore(context).requiredCategories())
         DeviceOwnerPackageController.reconcile(context)
         DeviceOwnerScheduleCoordinator.refresh(context)
-        SilentUpdaterWorker.enqueuePeriodic(context)
+        Updates.ensurePeriodic(context)
     }
 
     /** Capture the post-provisioning inventory before any policy mutation, then restore it. */
