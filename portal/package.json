@@ -14,8 +14,8 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
-    "@supabase/supabase-js": "^2.119.2",
-    "hono": "^4.13.19"
+    "@supabase/supabase-js": "^2.120.0",
+    "hono": "^4.13.23"
   },
   "devDependencies": {
     "@playwright/test": "^1.65.2",
