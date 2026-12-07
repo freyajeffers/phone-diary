@@ -150,12 +150,19 @@ Supabase user, generates an Ed25519 keypair locally, and calls
 `rpc_enroll_device_v1` with the typed code. If the build has no backend
 configured the button is disabled and says so, rather than failing at the tap.
 
+Pairing also tries to attest the phone (§19.3): it asks the portal for a challenge, creates
+a Keystore key with it, and sends the certificate chain back for a short-lived verdict. That
+needs the portal's address at build time; without it the phone simply enrolls unattested and
+the server records `unknown`, which is also what an emulator or a vendor without keymaster
+attestation gets. Nothing about pairing fails because attestation did.
+
 Device credentials are supplied at build time and never committed:
 
 ```bash
 ./gradlew :app:assembleDebug \
   -PpdSupabaseUrl=https://<ref>.supabase.co \
-  -PpdAnonKey=<publishable key>
+  -PpdAnonKey=<publishable key> \
+  -PpdPortalUrl=https://portal.<your domain>     # optional; needed only for attestation
 ```
 
 The default points at `http://10.0.2.2:54321` (the emulator's route to the local
