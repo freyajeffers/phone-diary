@@ -170,7 +170,7 @@ Five pg_cron jobs make this a running system rather than a set of callable piece
 
 | Job | Schedule | What it does |
 |---|---|---|
-| `pd_flush_push` | every minute | `job_flush_push_v1()` — posts to `notify-push` through `pg_net` when any device has a collectable command |
+| `pd_flush_push` | every minute | `job_run_v1('flush_push')` — posts to `notify-push` through `pg_net` when any device has a collectable command |
 | `pd_retention` | `7,37 * * * *` | `job_run_v1('retention')` — age windows, then the per-device row budget |
 | `pd_heartbeats` | `*/10 * * * *` | `job_run_v1('heartbeats')` — opens/resolves `DEVICE_SILENT` alerts |
 | `pd_storage` | `13,43 * * * *` | `job_run_v1('storage')` — the 75/85/95% storage circuit breaker |
@@ -184,8 +184,10 @@ which is the figure the 500 MB ceiling is measured against. Offloaded events mov
 blocked are never moved. A queued command is never removed, and the flush skips its HTTP
 call entirely when nothing is pending, so an idle environment costs nothing.
 
-Every job except the push flush runs through `job_run_v1()`, which records its success —
-or its failure, with the error text — in `job_runs`. `tools/ops/status.sh` prints what that
+Every one of the five runs through `job_run_v1()`, which records its success — or its
+failure, with the error text — in `job_runs`; the push flush is inside the same rule, so a
+queue that stops draining raises `JOB_STALE:flush_push` after three missed minutes instead of
+looking like a quiet household. `tools/ops/status.sh` prints what that
 adds up to: the database's share of the budget, open operator alerts, each job's last
 success and cadence, and open family alerts.
 

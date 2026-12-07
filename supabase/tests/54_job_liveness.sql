@@ -7,7 +7,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(17);
+select extensions.plan(20);
 
 -- ---------------------------------------------------------------------------
 -- the seed: a job cannot be scheduled without a stated cadence
@@ -121,6 +121,36 @@ select extensions.is(
   public.resolve_ops_alert('STORAGE_PRESSURE'),
   1,
   'resolving an open alert reports the row it closed');
+
+-- ---------------------------------------------------------------------------
+-- the push flush is recorded too
+-- ---------------------------------------------------------------------------
+-- It is the one job that existed before this card and the one whose silence is hardest to
+-- read: a queue that stops draining looks like a household with nothing to say.
+select public.job_run_v1('flush_push');
+
+select extensions.ok(
+  (select last_success_at is not null and last_error is null
+     from public.job_runs where job = 'flush_push'),
+  'the push flush records its run like every other scheduled job');
+
+select extensions.is(
+  (select command from cron.job where jobname = 'pd_flush_push'),
+  'select public.job_run_v1(''flush_push'')',
+  'and the schedule goes through the wrapper, so a crash is recorded rather than lost');
+
+update public.job_runs
+   set since = now() - interval '10 minutes',
+       last_success_at = now() - interval '10 minutes'
+ where job = 'flush_push';
+
+select public.job_check_job_liveness_v1();
+
+select extensions.is(
+  (select count(*)::int from public.ops_alerts
+    where dedupe_key = 'JOB_STALE:flush_push' and state = 'open'),
+  1,
+  'three missed one-minute ticks raise a stale alert for it');
 
 -- ---------------------------------------------------------------------------
 -- the rows are the operator's, not a client's

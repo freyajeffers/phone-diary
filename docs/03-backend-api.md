@@ -81,7 +81,7 @@ Every function is `security definer`, pins `search_path`, is revoked from `publi
 | `rpc_ack_policy_v1(revision, result, reason_code)` | device | record apply/reject |
 | `rpc_fetch_commands_v1()` | device | pending, non-expired commands |
 | `rpc_ack_command_v1(command_id, state, rejection_code)` | device | command state transition |
-| `job_run_v1(retention \| heartbeats \| storage \| liveness)` | `pg_cron` | the cron entry point: runs one scheduled job and records the run (and its failure) in `job_runs` |
+| `job_run_v1(retention \| heartbeats \| storage \| liveness \| flush_push)` | `pg_cron` | the cron entry point: runs one scheduled job and records the run (and its failure) in `job_runs` |
 | `job_retention_v1()`, `job_offload_expired_v1()`, `job_offload_excess_v1()` | `pg_cron` | retention: age windows, then the per-device row budget |
 | `job_check_device_heartbeats_v1()` | `pg_cron` | open/resolve `DEVICE_SILENT` alerts for phones quiet past the threshold |
 | `job_storage_circuit_breaker_v1()` | `pg_cron` | watch `pg_database_size` at 75/85/95% and shed archived history under pressure |
