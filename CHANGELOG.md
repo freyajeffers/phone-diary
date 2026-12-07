@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.26.0] — 2026-12-07
+
 ### Added
 
 - **Every dependency the app is built from now has to be the one that was reviewed.** The build trusted whatever the repositories served for a version string: the same `1.13.0` could resolve to different bytes tomorrow, and nothing in the repository recorded which bytes produced a release. `android/gradle/verification-metadata.xml` now holds a SHA-256 for every JAR, AAR, POM and Gradle module file the build resolves — plugins, compiler tooling, lint, ktlint, detekt, Robolectric and the Compose runtime alike — and `gradle-wrapper.properties` pins the SHA-256 of the Gradle distribution zip itself, verified by hashing the downloaded archive rather than copying a published page. Gradle verifies whenever the file is present, so an artifact that is not in the lock fails the build with *"Checksum missing"* instead of being trusted. That failure is the point: adding or upgrading a dependency is a lockfile change in the same commit, and the run without `--write-verification-metadata` is what proves the lock is complete. **Technical:** generated with `--write-verification-metadata sha256` over the gate's own tasks (`ktlintCheck detekt lintDebug`, `:app:testDebugUnitTest`, `:app:assembleDebug`, `:app:assembleDebugAndroidTest`, `:app:verifyRoborazziDebug`, `:app:assembleRelease`), because test, Roborazzi, lint-tool and release artifacts live in configurations a plain `assembleDebug` never resolves; the procedure is in `android/README.md` and §20.3.
