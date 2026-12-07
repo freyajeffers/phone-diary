@@ -45,5 +45,23 @@ else
     app/build/reports/lint-results-*.txt; do
     [ -f "$report" ] && echo "  report: $report" >&2
   done
+  exit "$status"
 fi
-exit "$status"
+
+# The compiled manifest, after the build that produced it. Source-level checks cannot see
+# a receiver the manifest merger renamed, a build-type flag, or an APK that was already
+# built before the change; aapt2 can. This is the CI shape of the gate (--allow-debug
+# skips only the release-signing check, which needs the key this host does not use for a
+# debug build), and tools/test-verify-dpc-manifest.sh proves every rejection it claims.
+echo
+echo "== DPC manifest gate =="
+dpc_status=0
+"$here/test-verify-dpc-manifest.sh" || dpc_status=1
+"$here/verify-dpc-manifest.sh" --allow-debug \
+  --apk "$PWD/app/build/outputs/apk/debug/app-debug.apk" || dpc_status=1
+if [ "$dpc_status" -eq 0 ]; then
+  echo "DPC GATE: PASS"
+else
+  echo "DPC GATE: FAIL" >&2
+  exit 1
+fi

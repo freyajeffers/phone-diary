@@ -56,6 +56,32 @@ that has drifted from the list.
 in CI on purpose: an unqualified Gradle task name runs in every module that declares it,
 where `:app:ktlintCheck` would format one module and skip five.
 
+## Dependency verification
+
+`gradle/verification-metadata.xml` pins a SHA-256 for every dependency and plugin artifact
+Gradle resolves, and `gradle/wrapper/gradle-wrapper.properties` pins the distribution zip.
+Verification is on whenever the metadata file exists, so a dependency that is not in the
+lock fails the build with *"Checksum missing"* rather than being downloaded and trusted.
+
+That is the intended failure. To add or upgrade a dependency, record what was actually
+resolved — never delete the metadata:
+
+```bash
+./gradlew --write-verification-metadata sha256 \
+  ktlintCheck detekt lintDebug :app:testDebugUnitTest :app:assembleDebug
+./gradlew --write-verification-metadata sha256 \
+  :app:verifyRoborazziDebug :app:assembleDebugAndroidTest
+```
+
+The runs merge their findings into the file; each task group is needed because test,
+Roborazzi and lint tool artifacts live in configurations a plain `assembleDebug` never
+resolves. Commit the metadata with the dependency change, then run the ordinary gate with
+no `--write` flag: that second run is the proof the lock is complete.
+
+The same `check-android.sh` run ends with the compiled-manifest gate
+(`../tools/verify-dpc-manifest.sh`), which reads the built APK rather than the source tree;
+`../tools/test-verify-dpc-manifest.sh` proves each of its seven checks still rejects.
+
 ## What exists
 
 | Area | State |
