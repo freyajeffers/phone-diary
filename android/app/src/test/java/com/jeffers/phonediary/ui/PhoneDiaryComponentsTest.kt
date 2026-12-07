@@ -12,10 +12,11 @@ import org.junit.Test
 /**
  * The component kit's contract, in the two forms this repository can check.
  *
- * There is no Compose test runtime here — no Robolectric, no screenshot test — so the kit
- * is held to its promises in the same way the screens are: the arithmetic as plain
+ * The kit is held to its promises in the same way the screens are: the arithmetic as plain
  * functions (`pdMotionDuration`, `pdMotionLevel`), and the drawing by reading the source it
- * is written in. That is weaker than a render, and the file says so; what it can prove is
+ * is written in. W02-34 added a visual matrix that does render these components, but a
+ * screenshot answers "does it look right" — not "is the floor 48dp" or "does the check
+ * follow the platform" — so the source-level contracts stay as they are. That is weaker than a render, and the file says so; what it can prove is
  * that a later edit cannot quietly drop the floor, spell a colour, hard-code a measurement,
  * stop following the platform's animation setting, or leave a screen drawing its own copy
  * of a card.
@@ -28,6 +29,7 @@ class PhoneDiaryComponentsTest {
     private val kit = mainSource("java/com/jeffers/phonediary/ui/PhoneDiaryComponents.kt")
     private val code = codeOnly(kit)
     private val tokens = mainSource("java/com/jeffers/phonediary/ui/PdComponentMetrics.kt")
+    private val motion = codeOnly(mainSource("java/com/jeffers/phonediary/ui/MotionTokens.kt"))
 
     private fun body(signature: String): String = functionBody(code, signature)
 
@@ -166,31 +168,41 @@ class PhoneDiaryComponentsTest {
             card.contains("drawPdCheckmark(") && code.contains("private fun DrawScope.drawPdCheckmark("),
         )
         assertTrue(
-            "the duration is the platform's scale times the kit's own duration",
-            card.contains("pdMotionDuration(PdComponentMetrics.CHECK_DRAW_MILLIS, durationScale)"),
+            "the duration is the platform's scale times the plan's fast token",
+            card.contains("pdMotionDuration(MotionTokens.FAST, durationScale)"),
+        )
+        assertTrue(
+            "the scale arrives from the window's provider rather than a read per card",
+            card.contains("LocalMotionScale.current"),
         )
         assertTrue(
             "the scale is read from the platform, not assumed",
-            card.contains("Settings.Global.ANIMATOR_DURATION_SCALE"),
+            motion.contains("Settings.Global.ANIMATOR_DURATION_SCALE"),
+        )
+        assertTrue(
+            "one provider resolves the setting for the whole window",
+            motion.contains("fun PdMotionProvider(") &&
+                motion.contains("LocalMotionScale provides scale") &&
+                motion.contains("LocalReducedMotion provides reducedMotion(scale)"),
         )
     }
 
     @Test
     fun `an animation scale of zero draws the check without animating`() {
-        assertEquals(0, pdMotionDuration(PdComponentMetrics.CHECK_DRAW_MILLIS, 0f))
+        assertEquals(0, pdMotionDuration(MotionTokens.FAST, 0f))
         assertEquals("a negative scale is not something Android writes; treat it as off", 0, pdMotionDuration(180, -1f))
         assertEquals("a zero-length base is not an animation", 0, pdMotionDuration(0, 1f))
     }
 
     @Test
     fun `the check takes the platform's speed rather than its own`() {
-        assertEquals(180, pdMotionDuration(180, 1f))
+        assertEquals(MotionTokens.BASE, pdMotionDuration(MotionTokens.BASE, 1f))
         // The setting is a *duration* scale, not a speed: 2x means an animation takes twice
-        // as long, so the kit's 180ms becomes 360ms. Reading it as a speed would animate for
+        // as long, so the base 200ms becomes 400ms. Reading it as a speed would animate for
         // half as long as the person asked.
-        assertEquals("a doubled duration scale doubles the duration", 360, pdMotionDuration(180, 2f))
-        assertEquals("a halved duration scale halves the duration", 90, pdMotionDuration(180, 0.5f))
-        assertEquals("a fractional scale rounds to the nearest millisecond", 270, pdMotionDuration(180, 1.5f))
+        assertEquals("a doubled duration scale doubles the duration", 400, pdMotionDuration(MotionTokens.BASE, 2f))
+        assertEquals("a halved duration scale halves the duration", 100, pdMotionDuration(MotionTokens.BASE, 0.5f))
+        assertEquals("a fractional scale rounds to the nearest millisecond", 300, pdMotionDuration(MotionTokens.BASE, 1.5f))
     }
 
     // -----------------------------------------------------------------------

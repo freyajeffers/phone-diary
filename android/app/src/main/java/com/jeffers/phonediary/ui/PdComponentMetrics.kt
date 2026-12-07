@@ -51,13 +51,21 @@ internal object PdComponentMetrics {
 
     /** The spinner's stroke: a ring, not a disc, at the size above. */
     val SpinnerStroke: Dp = 2.dp
-
-    /** How long the consent check takes to draw at the platform's normal animation speed. */
-    const val CHECK_DRAW_MILLIS: Int = 180
 }
 
 /** The share of the check's stroke that the short arm takes. */
 internal const val PD_CHECK_FIRST_ARM: Float = 0.4f
+
+/**
+ * The width below which a limit row stacks its badge under the sentence, in dp of text.
+ *
+ * Multiplied by the reader's font scale before the comparison, so the row asks how many of
+ * its own type sizes it is wide rather than how many pixels the screen happens to have: at
+ * 100% this is narrower than any phone the app draws on (nothing stacks), and at 200% it is
+ * wider than all of them (the badge and the sentence stop sharing a line, which is exactly
+ * where sharing left the sentence four characters wide).
+ */
+internal val PD_LIMIT_ROW_INLINE_WIDTH = 208.dp
 
 /**
  * How long an animation should run, given the platform's animator duration scale.
