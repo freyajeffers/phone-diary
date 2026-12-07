@@ -462,6 +462,18 @@ app start
 
 Critical columns carrying a row MAC: usage intervals (`package`, `start`, `end`), policy cache (`revision`, `body_hash`), pending commands (`id`, `state`), local consent projection (`category`, `enabled`).
 
+**What is built today.** The store exists and is encrypted: `databases/diary.db` holds the
+upload queue, the signed policy and the child's receipt, and is opened with SQLCipher under
+a 32-byte key wrapped by a non-exportable Keystore key (StrongBox, TEE fallback) in
+`noBackupFilesDir/pd_db_key.bin`. A key that cannot be unwrapped, or a database that will
+not open with it, is a hard stop — the app reports `StorageState.CORRUPTED_OR_WIPED` and
+never creates a replacement key beside the old ciphertext. The page HMAC is SQLCipher's
+default. **Not built yet:** the per-row MACs and the local event-queue hash chain in the
+table above, and the startup chain verification they feed, so the "DB edited with
+`sqlite3`" row of §18.11 currently fails closed at the page level rather than at the row
+level. The JSON stores this replaces (`events.json`, `policy.json`, `captures.json`) are
+imported once and overwritten before deletion; see `android/README.md`.
+
 ### 18.4 Hardware-backed anchors
 
 > **Partly superseded by §19.3.** The product ships on F-Droid and sideloaded APKs, so Play Integrity is unavailable. **Key Attestation is the primary mechanism.** References to Play Integrity below apply only to optional Play-enabled builds.

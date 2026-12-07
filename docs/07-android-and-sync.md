@@ -94,6 +94,15 @@ Use encrypted Room with migrations and no destructive fallback. Core tables:
 
 Indexes must support `(device_id, observed_at)`, `(package_name, observed_at)`, upload state, retention deadline, and policy effective time. High-frequency event tables need bounded compaction and a transactionally recorded aggregation watermark.
 
+**Implemented so far (schema version 1).** Room over SQLCipher now holds the four tables
+the running app actually uses: `events` (the upload queue, with the wire payload and the
+notification key/content hash the re-post rule needs), `policy` (one row), `captures` (the
+child's receipt) and `meta` (migration bookkeeping). The rest of the list above remains the
+target schema; it is not present yet, and nothing may assume it is. The schema is exported
+to `android/core-data/schemas/`, migrations are explicit (`exportSchema`, no destructive
+fallback), and the JSON files this replaced are imported once and erased — see
+`android/README.md`, "The local store".
+
 ## 15. Android client integration with Supabase
 
 ### 15.1 Client stack

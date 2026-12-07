@@ -45,7 +45,7 @@ Six Gradle modules, and the arrows point one way:
 |---|---|---|
 | `:core-security` | key material, the Ed25519 policy verifier, the trusted clock | — |
 | `:core-ui` | palette, the five appearance modes, the type/spacing/motion scales, the component kit, and the copy and icons it draws | — |
-| `:core-data` | the enrollment record, the policy and event stores, the API client, the sync envelope | `:core-security` |
+| `:core-data` | the encrypted local store (Room + SQLCipher), the enrollment record, the API client, the sync envelope | `:core-security` |
 | `:feature-guard` | the accessibility service, the limits watchdog, the pause and bonus ledgers, the block screen | `:core-data`, `:core-security`, `:core-ui` |
 | `:feature-admin` | the writes that exist only once the phone is a Device Owner | `:core-data`, `:core-security`, `:feature-guard` |
 | `:app` | screens, sync, push, backup, the self-updater, and the composition root | all of the above |
@@ -88,6 +88,38 @@ The same `check-android.sh` run ends with the compiled-manifest gate
 (`../tools/verify-dpc-manifest.sh`), which reads the built APK rather than the source tree;
 `../tools/test-verify-dpc-manifest.sh` proves each of its seven checks still rejects.
 
+## The local store
+
+The queue, the signed policy and the child's receipt live in one Room database,
+`databases/diary.db`, encrypted with SQLCipher. The key is 32 random bytes generated on
+first use, wrapped by `DeviceKeyVault` (StrongBox where the phone has it, the TEE
+otherwise) and stored in `noBackupFilesDir/pd_db_key.bin` — a file the system's backup and
+device transfer never read, because a key restored onto another phone is useless and one
+restored over a freshly generated key would lock the new database out.
+
+Two behaviours are deliberate and tested:
+
+- **Fail closed.** A wrapped key that cannot be unwrapped, or a database that will not open
+  with its key, throws `StorageUnavailableException` and reports
+  `StorageState.CORRUPTED_OR_WIPED`. The app never mints a replacement key over ciphertext
+  that would still be on disk — a wiped Keystore must look broken, not look empty.
+- **One cutover.** On first open, `LegacyMigration` imports `events.json`, `policy.json` and
+  `captures.json` in a single transaction, then overwrites each file with random bytes and
+  zeros before deleting it. A file that cannot be parsed is left where it is rather than
+  erased with its contents.
+
+The facades the rest of the app calls (`EventStore`, `PolicyStore`, `CaptureLog`) kept their
+signatures, so no feature changed shape. They are synchronous, as the JSON stores were, and
+the database allows main-thread queries for that reason; the store is opened on a
+background thread at startup so the first capture does not pay for the key unwrap and the
+migration.
+
+Schema version 1 is exported to `core-data/schemas/` by KSP; a version 2 needs it.
+
+The app's own backup (`BackupService`) excludes the database key and the legacy JSON files.
+Restoring a backup wipes the encrypted store and its key first, so a restore can never
+produce a database without the key that opens it.
+
 ## What exists
 
 | Area | State |
@@ -111,7 +143,7 @@ The same `check-android.sh` run ends with the compiled-manifest gate
 | Device identity | done — manufacturer, model, OS, SDK, locale, timezone, screen, ABI, app version |
 | Location | done — one sample per sync; coarsened locally unless exact coordinates are consented to |
 | Policy collection requirements | done — a policy declares required categories; the portal shows unmet ones as gaps |
-| Local state | done — `device.json` in `noBackupFilesDir`, private key Keystore-wrapped (TEE, StrongBox where present) |
+| Local state | done — `diary.db` encrypted with SQLCipher under a Keystore-wrapped key; `device.json` in `noBackupFilesDir`, private key Keystore-wrapped (TEE, StrongBox where present) |
 
 The Pair button performs a real enrollment: it creates this device's anonymous
 Supabase user, generates an Ed25519 keypair locally, and calls
@@ -190,6 +222,14 @@ real Compose through Robolectric (below):
 - `PairingCodeTest` — case, spaces, dashes, ambiguous glyphs, wrong lengths.
 - `PolicyVerifierTest` — genuine signature verifies; one changed byte fails; a
   different key fails; malformed key material returns false instead of throwing.
+- `EncryptedStorageTest`, `LegacyMigrationTest`, `DatabaseKeyVaultTest` — the store's
+  contracts over a real Room database: queue ordering and trimming, re-post replacement,
+  the single policy row, receipt retention, the one-time JSON import (including an
+  unreadable file left in place), and the fail-closed key decisions. They run on framework
+  SQLite because SQLCipher's engine is a native Android binary; the encryption itself is
+  `EncryptedDatabaseOnDeviceTest` on a phone, which opens a real SQLCipher database, checks
+  the file does not start with the plaintext SQLite header, and proves a wrong key cannot
+  open it.
 - `LiveEnrollmentTest` — skipped unless `PD_SUPABASE_URL` and `PD_ANON_KEY` are
   set. When they are, it runs the whole flow against the real local backend: a
   parent issues a pairing code, an anonymous device enrolls with it, the same
