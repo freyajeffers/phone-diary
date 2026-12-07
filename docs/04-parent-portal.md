@@ -637,3 +637,36 @@ because it is the only one with nothing to undo:
 - **Clear this phone and restart setup** — queues `reset_device`. The parent types
   `RESET` to confirm, because it is the only action here with nothing to undo. The
   portal keeps everything already synced; only the phone is cleared.
+
+### Motion, and the frames the portal is held to
+
+The portal answers with motion in exactly one place. A notice is the reply to something a
+parent just did — saved, refused, sent — so it fades in over `--motion-base` (200ms), and
+the fade changes opacity only: a slide or a scale would be the part of motion a
+vestibular-disordered reader has to track. Every interactive control changes colour over
+`--motion-fast` (120ms). `--motion-slow` (280ms) exists for a surface that has not needed it
+yet. A parent whose system asks for reduced motion gets the end state immediately: the
+reduced-motion block collapses all three tokens *and* keeps its universal `!important` rule,
+so a component that reads a token cannot keep its length, and
+`portal/test/motion-tokens.test.mjs` holds the sheet to exactly one animation, to
+opacity-only keyframes, and to durations that come from a token rather than being typed at a
+rule.
+
+Layout is held by a screenshot matrix rather than by a rule list. Four layout archetypes —
+the overview, the device page, the policy editor and the diary — are rendered from the same
+fixtures the accessibility layers audit, at five themes, three widths (320, 360 and 1200px),
+200% type in every theme and 100% in the light one, and compared against 72 committed PNGs
+with no pixel tolerance. Each capture is preceded by a measurement of the document's own
+scroll width, so a page that starts scrolling sideways fails even if somebody accepted the
+new image. The fixtures are served with the clock pinned and driven by Playwright's own
+pinned Chromium, because a screenshot taken against whatever browser is installed is a
+screenshot that changes when the browser does.
+
+The matrix found the reflow defects this section used to have. A rem doubles with the
+reader's type, and three layouts had used one where a width was meant: the card grid's 17rem
+track, the facts grid's 15rem, and a phone table's fixed 6rem label column all became wider
+than a 320px phone at 200%, and the table's value column was left no width at all. Each is
+capped by its container now (`minmax(min(17rem, 100%), 1fr)`), a labelled table cell becomes
+one column when the row is narrower than sixteen of its own type sizes (a container query in
+`em`, so 100% is untouched), and unbreakable tokens — a zone name, a package id, the
+signed-in address — break inside their box rather than widening the page.
