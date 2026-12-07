@@ -1,2 +1,2 @@
 # Used by tools/generate_device_owner_qr.py.
-qrcode>=7.4,<9
+qrcode>=8.2,<9
