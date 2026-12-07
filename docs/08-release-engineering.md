@@ -46,11 +46,37 @@ Not strictly required by F-Droid when we sign our own builds, but it is the only
 Requirements:
 
 - pin Gradle wrapper, AGP, Kotlin, Compose BOM, and KSP in `libs.versions.toml`;
+- verify what the pins resolve to: `android/gradle/verification-metadata.xml` records a
+  SHA-256 for every dependency, plugin, POM and module file Gradle resolves, and
+  `gradle-wrapper.properties` carries the distribution zip's own digest. A dependency
+  Gradle has never seen fails the build instead of being trusted, so adding or upgrading
+  one is a deliberate lockfile change in the same commit — see *Regenerating the
+  dependency lock* below;
 - no build timestamps or absolute paths embedded in resources or BuildConfig;
 - release `versionName` must be a constant from the version catalog, not a git hash (the PantryCraft debug-only commit suffix must not leak into release builds);
 - deterministic serialization: no `HashMap` iteration in generated resources;
 - D8/R8 given identical inputs produce identical output — verify, do not assume;
 - build twice in clean containers and compare SHA-256 of the APK; publish the hash next to the download.
+
+**Regenerating the dependency lock.** Gradle enforces the metadata whenever the file is
+present, so a new dependency fails the first build with *"Checksum missing for ..."*. That
+is the feature, not an accident: the fix is to resolve the artifact and record what was
+actually downloaded, never to delete the file:
+
+```bash
+cd android
+./gradlew --write-verification-metadata sha256 \
+  ktlintCheck detekt lintDebug :app:testDebugUnitTest :app:assembleDebug
+# and, because test, Roborazzi and release-only artifacts are resolved by their own tasks:
+./gradlew --write-verification-metadata sha256 \
+  :app:verifyRoborazziDebug :app:assembleDebugAndroidTest
+PD_RELEASE_KEYSTORE=... ./gradlew --write-verification-metadata sha256 :app:assembleRelease
+```
+
+Each run merges what it saw into the file. Follow it with the ordinary gate — no `--write`
+flag — which is what proves the lock is complete; a stale entry is harmless, a missing one
+fails closed. The Android job in CI runs with verification on, so a lock that only works
+on the machine that generated it fails there.
 
 ### 20.4 Signing and key custody
 
@@ -92,6 +118,31 @@ in what Gradle produced.
 The repository is shared with other apps, each signed by its own key; the script scopes
 itself to one `PACKAGE` for that reason. Running it across everything reports a valid
 signature from another app as a failure, which is how a gate gets ignored.
+
+### 20.4c The compiled manifest is a release artifact too
+
+Source review cannot see what the manifest merger produced. `tools/verify-dpc-manifest.sh`
+reads the APK itself — `aapt2 dump badging`, `aapt2 dump xmltree`, `apksigner verify` — and
+enforces the seven facts a Device Owner capable build must carry:
+
+| Check | Fact |
+|---|---|
+| DPC-01 | applicationId is `com.jeffers.phonediary` |
+| DPC-02 | `com.jeffers.phonediary.admin.PhoneDiaryAdmin` exists, is exported, is guarded by `BIND_DEVICE_ADMIN`, carries the `android.app.device_admin` metadata, and answers `DEVICE_ADMIN_ENABLED` |
+| DPC-03 | `GetProvisioningModeActivity` is exported under `BIND_DEVICE_ADMIN` and answers `android.app.action.GET_PROVISIONING_MODE` |
+| DPC-04 | `PolicyComplianceActivity` is exported under `BIND_DEVICE_ADMIN` and answers `android.app.action.ADMIN_POLICY_COMPLIANCE` |
+| DPC-05 | no `android:testOnly="true"` — such an APK is refused with `INSTALL_FAILED_TEST_ONLY` |
+| DPC-06 | minSdk 31, targetSdk 36 |
+| DPC-07 | signed by the pinned certificate and not debuggable |
+
+`tools/check-android.sh` and the Android CI job run it against the debug APK with
+`--allow-debug`, which skips only DPC-07 (CI has no release key); the other six still run,
+including the testOnly rejection, because a debug build is debuggable but must never be
+test-only. `tools/build-release.sh` runs the same script with no flags on the signed
+artifact, so a release cannot reach the repository unless all seven hold.
+`tools/test-verify-dpc-manifest.sh` drives the gate through stub aapt2/apksigner tools and
+proves all twenty-one accept/reject cases, so a check that stops rejecting is caught by the
+gate's own gate.
 
 ### 20.5 Versioning
 
@@ -143,9 +194,14 @@ If the `gms` flavor ever ships publicly it must declare `NonFreeDep` and `NonFre
 2. ktlint, lint, detekt, unit tests, migration tests — one command for the Android half:
 
    ```
-   ./gradlew :app:ktlintCheck :app:detekt :app:lintDebug \
+   ./gradlew ktlintCheck detekt lintDebug \
              :app:testDebugUnitTest :app:assembleDebug
    ```
+
+   The first three are unqualified on purpose: Gradle runs an unqualified task name in
+   every module that declares it, so all six are covered. Then the compiled manifest:
+   `tools/verify-dpc-manifest.sh --apk <release APK>` must pass DPC-01–DPC-07
+   (`tools/check-android.sh` runs the debug half of the same script);
 
    ktlint needs `.editorconfig` (Compose names its screen functions PascalCase) and
    detekt needs `config/detekt/detekt.yml`, where every deviation from the defaults
