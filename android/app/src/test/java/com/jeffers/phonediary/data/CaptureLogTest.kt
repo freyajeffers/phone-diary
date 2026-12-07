@@ -5,21 +5,24 @@ import kotlinx.serialization.json.JsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.time.ZoneId
 
 /**
  * The child's receipt. Two properties matter and are easy to break later: it must never
  * hold content, and it must not grow without bound on the child's own storage.
  */
+@RunWith(RobolectricTestRunner::class)
 class CaptureLogTest {
-    private fun tempFile(): File = File(Files.createTempDirectory("captures").toFile(), "captures.json")
+    @get:Rule
+    val storage = StorageRule()
 
     @Test
     fun `records come back newest first`() {
-        val log = CaptureLog(tempFile())
+        val log = CaptureLog(storage.database)
         val now = 1_700_000_000_000L
         log.record("NOTIFICATION_POSTED", "messages", now - 5_000)
         log.record("APP_FOREGROUND_STARTED", "browser", now)
@@ -30,8 +33,7 @@ class CaptureLogTest {
 
     @Test
     fun `the log is capped, and drops the oldest`() {
-        val file = tempFile()
-        val log = CaptureLog(file)
+        val log = CaptureLog(storage.database)
         repeat(CaptureLog.MAX_ENTRIES + 40) { i -> log.record("APP_FOREGROUND_STARTED", "app$i", 1_700_000_000_000L + i) }
 
         val all = log.all()
@@ -41,19 +43,18 @@ class CaptureLogTest {
 
     @Test
     fun `entries older than the window are dropped when writing`() {
-        val file = tempFile()
         val now = 2_000_000_000_000L
-        CaptureLog(file).record("NOTIFICATION_POSTED", "old", now - CaptureLog.MAX_AGE_MILLIS - 1)
-        CaptureLog(file).record("NOTIFICATION_POSTED", "fresh", now)
+        CaptureLog(storage.database).record("NOTIFICATION_POSTED", "old", now - CaptureLog.MAX_AGE_MILLIS - 1)
+        CaptureLog(storage.database).record("NOTIFICATION_POSTED", "fresh", now)
 
-        val labels = CaptureLog(file).all().map { it.label }
+        val labels = CaptureLog(storage.database).all().map { it.label }
         assertTrue("fresh" in labels)
         assertFalse("a fortnight-old record should have gone", "old" in labels)
     }
 
     @Test
     fun `today counts by plain word, not by enum`() {
-        val log = CaptureLog(tempFile())
+        val log = CaptureLog(storage.database)
         val now = 1_700_000_000_000L
         // This case is about the counting, not the zone: the boundary it builds below is
         // a UTC midnight, so the zone is named rather than borrowed from the machine.

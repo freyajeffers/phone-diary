@@ -1,54 +1,44 @@
 package com.jeffers.phonediary.data
 
 import android.content.Context
-import com.jeffers.phonediary.data.AtomicFileStore
-import com.jeffers.phonediary.data.CaptureLog
-import com.jeffers.phonediary.data.DeviceEvent
-import com.jeffers.phonediary.data.SyncJson
-import com.jeffers.phonediary.data.SyncLimits
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
+import android.util.Log
+import com.jeffers.phonediary.db.DiaryDatabase
+import com.jeffers.phonediary.db.PhoneDiaryDatabase
+import com.jeffers.phonediary.db.contentHash
+import com.jeffers.phonediary.db.encoded
+import com.jeffers.phonediary.db.notificationKey
+import com.jeffers.phonediary.db.toEvent
+import com.jeffers.phonediary.db.toRow
 
 /**
  * Collected events waiting to be uploaded.
  *
- * A file rather than a database: the volume is small (a day of notifications is
- * hundreds of rows, not millions), the access pattern is append-and-drain, and
- * the encode/decode path is the same one the wire uses — which means a
- * serialization fault shows up as a failed upload instead of as data quietly
- * missing from a table.
+ * A queue in the encrypted database rather than a JSON file: the volume is still small (a
+ * day of notifications is hundreds of rows), the access pattern is still append-and-drain,
+ * but the queue now shares the store's encryption, transactions and single writer with
+ * the policy and the receipt instead of being re-read, re-parsed and re-written whole on
+ * every append.
  *
- * Capped at the server's per-batch limit: once full, the oldest events are
- * dropped rather than the newest, because a parent looking at the diary cares
- * more about what just happened.
+ * Capped at the server's per-batch limit: once full, the oldest events are dropped rather
+ * than the newest, because a parent looking at the diary cares more about what just
+ * happened.
  */
 class EventStore private constructor(
-    private val file: File,
+    private val database: PhoneDiaryDatabase?,
     private val appContext: Context?,
 ) {
-    constructor(context: Context) : this(
-        File(context.noBackupFilesDir, "events.json"),
-        context.applicationContext,
-    )
+    /** Production: the app-wide encrypted store, opened on first use. */
+    constructor(context: Context) : this(null, context.applicationContext)
 
-    constructor(file: File) : this(file, null)
-
-    private val serializer = ListSerializer(DeviceEvent.serializer())
+    /** Tests and callers that already hold the store. */
+    constructor(database: PhoneDiaryDatabase) : this(database, null)
 
     fun append(event: DeviceEvent) {
         runCatching {
-            AtomicFileStore.withLock(file) {
-                val existing = peekAllLocked().toMutableList()
-                existing.add(event)
-
-                while (existing.size > SyncLimits.MAX_EVENTS) {
-                    existing.removeAt(0)
-                }
-
-                writeLocked(existing)
+            val db = requireDatabase()
+            db.runInTransaction {
+                db.events().insert(event.toRow())
+                db.events().trim(SyncLimits.MAX_EVENTS)
             }
         }
         recordReceipt(event)
@@ -85,29 +75,37 @@ class EventStore private constructor(
     ) {
         val changed =
             runCatching {
-                AtomicFileStore.withLock(file) {
-                    val existing = peekAllLocked().toMutableList()
-                    val index = existing.indexOfFirst { it.notificationKey() == notificationKey }
-
-                    if (index >= 0) {
-                        val previousHash = existing[index].contentHash()
-                        val newHash = event.contentHash()
-                        if (previousHash != null && previousHash == newHash) return@withLock false
-                        existing[index] = event
+                val db = requireDatabase()
+                var replaced = false
+                db.runInTransaction {
+                    val events = db.events()
+                    val existing = events.firstSeqForKey(notificationKey)
+                    if (existing == null) {
+                        events.insert(event.toRow())
+                        events.trim(SyncLimits.MAX_EVENTS)
+                        replaced = true
                     } else {
-                        existing.add(event)
-                        while (existing.size > SyncLimits.MAX_EVENTS) {
-                            existing.removeAt(0)
+                        val previous = events.contentHashAt(existing)
+                        val fresh = event.contentHash()
+                        if (previous == null || previous != fresh) {
+                            events.replace(existing, event.eventType, fresh, event.encoded)
+                            replaced = true
                         }
                     }
-                    writeLocked(existing)
-                    true
                 }
+                replaced
             }.getOrDefault(false)
         if (changed) recordReceipt(event)
     }
 
-    fun peek(max: Int = SyncLimits.MAX_EVENTS): List<DeviceEvent> = peekAll().take(max)
+    fun peek(max: Int = SyncLimits.MAX_EVENTS): List<DeviceEvent> =
+        runCatching {
+            requireDatabase().events().oldest(max).mapNotNull { row ->
+                runCatching { row.toEvent() }
+                    .onFailure { Log.w(TAG, "dropping an event that will not decode", it) }
+                    .getOrNull()
+            }
+        }.getOrDefault(emptyList())
 
     /**
      * Removes events the server has finished with — stored, or discarded for good.
@@ -117,46 +115,19 @@ class EventStore private constructor(
      * [com.jeffers.phonediary.sync.QueueAdvance]'s decision, not this class's.
      */
     fun removeFirst(count: Int) {
-        runCatching {
-            AtomicFileStore.withLock(file) {
-                val existing = peekAllLocked().toMutableList()
-                repeat(count.coerceAtMost(existing.size)) { existing.removeAt(0) }
-                writeLocked(existing)
-            }
-        }
+        runCatching { requireDatabase().events().deleteOldest(count) }
     }
 
-    fun size(): Int = peekAll().size
+    fun size(): Int = runCatching { requireDatabase().events().count() }.getOrDefault(0)
 
     fun clear() {
-        AtomicFileStore.delete(file)
+        runCatching { requireDatabase().events().clear() }
     }
 
-    private fun DeviceEvent.payloadObject(): JsonObject? = payload as? JsonObject
+    private fun requireDatabase(): PhoneDiaryDatabase =
+        database ?: DiaryDatabase.get(checkNotNull(appContext) { "EventStore has neither a store nor a context" })
 
-    private fun DeviceEvent.notificationKey(): String? =
-        payloadObject()
-            ?.get("notification_key")
-            ?.jsonPrimitive
-            ?.contentOrNull
-
-    private fun DeviceEvent.contentHash(): String? =
-        payloadObject()
-            ?.get("content_hash")
-            ?.jsonPrimitive
-            ?.contentOrNull
-
-    private fun peekAll(): List<DeviceEvent> =
-        runCatching {
-            AtomicFileStore.withLock(file) { peekAllLocked() }
-        }.getOrDefault(emptyList())
-
-    private fun peekAllLocked(): List<DeviceEvent> {
-        val encoded = AtomicFileStore.readTextLocked(file) ?: return emptyList()
-        return SyncJson.decodeFromString(serializer, encoded)
-    }
-
-    private fun writeLocked(events: List<DeviceEvent>) {
-        AtomicFileStore.writeTextLocked(file, SyncJson.encodeToString(serializer, events))
+    private companion object {
+        const val TAG = "PD_EVENTS"
     }
 }

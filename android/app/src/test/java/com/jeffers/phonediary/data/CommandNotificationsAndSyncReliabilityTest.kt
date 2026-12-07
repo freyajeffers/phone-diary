@@ -1,6 +1,5 @@
 package com.jeffers.phonediary.data
 
-import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.mainSource
 import com.jeffers.phonediary.sync.QueueAdvance
 import com.jeffers.phonediary.sync.SyncCadence
@@ -11,9 +10,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.nio.file.Files
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * What a sync pass does when the server does not take the whole batch, and what it does
@@ -32,8 +32,10 @@ import java.nio.file.Files
  * in a 500-event batch pinned the queue — the phone re-sent the same events every pass, the
  * server discarded them every pass, and the diary silently stopped growing.
  */
+@RunWith(RobolectricTestRunner::class)
 class CommandNotificationsAndSyncReliabilityTest {
-    private fun tempFile(name: String): File = File(Files.createTempDirectory("queue").toFile(), name)
+    @get:Rule
+    val storage = StorageRule()
 
     private fun event(id: String) =
         DeviceEvent(
@@ -156,7 +158,7 @@ class CommandNotificationsAndSyncReliabilityTest {
 
     @Test
     fun `the store really shortens by what the settlement allows`() {
-        val store = EventStore(tempFile("events.json"))
+        val store = EventStore(storage.database)
         store.append(event("e1"))
         store.append(event("e2"))
         store.append(event("e3"))

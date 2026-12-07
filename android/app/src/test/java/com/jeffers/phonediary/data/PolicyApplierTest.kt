@@ -9,37 +9,38 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.nio.file.Files
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 import java.security.MessageDigest
 import java.security.PrivateKey
 import java.security.PublicKey
 import java.util.Base64
 
+@RunWith(RobolectricTestRunner::class)
 class PolicyApplierTest {
+    @get:Rule
+    val storage = StorageRule()
+
     @Test
     fun `device owner hardening failure is rejected and not stored`() {
-        val file = Files.createTempFile("policy-applier", ".json").toFile()
-        try {
-            val api = FakePolicyApi(signedPolicy())
-            val outcome =
-                PolicyApplier.apply(
-                    api = api,
-                    store = PolicyStore(file),
-                    hardener = { _, _ -> DeviceOwnerPolicyController.Outcome.Failed("private_dns_apply_failed") },
-                )
-
-            // The stable code comes first so the portal can explain it; the platform's
-            // own message follows after the colon for the log and the ack row.
-            assertEquals(
-                PolicyApplier.Outcome.Rejected(7, "hardening_failed: private_dns_apply_failed"),
-                outcome,
+        val api = FakePolicyApi(signedPolicy())
+        val outcome =
+            PolicyApplier.apply(
+                api = api,
+                store = PolicyStore(storage.database),
+                hardener = { _, _ -> DeviceOwnerPolicyController.Outcome.Failed("private_dns_apply_failed") },
             )
-            assertEquals(listOf(Ack(7, "rejected", "hardening_failed: private_dns_apply_failed")), api.acks)
-            assertNull(PolicyStore(file).load())
-        } finally {
-            file.delete()
-        }
+
+        // The stable code comes first so the portal can explain it; the platform's
+        // own message follows after the colon for the log and the ack row.
+        assertEquals(
+            PolicyApplier.Outcome.Rejected(7, "hardening_failed: private_dns_apply_failed"),
+            outcome,
+        )
+        assertEquals(listOf(Ack(7, "rejected", "hardening_failed: private_dns_apply_failed")), api.acks)
+        assertNull(PolicyStore(storage.database).load())
     }
 
     @Test
@@ -57,37 +58,27 @@ class PolicyApplierTest {
 
     @Test
     fun `ordinary non-owner accepts policy without device-owner hardening`() {
-        val file = Files.createTempFile("policy-applier", ".json").toFile()
-        try {
-            val api = FakePolicyApi(signedPolicy())
-            val outcome =
-                PolicyApplier.apply(
-                    api = api,
-                    store = PolicyStore(file),
-                    hardener = { _, _ -> DeviceOwnerPolicyController.Outcome.NotOwner },
-                )
+        val api = FakePolicyApi(signedPolicy())
+        val outcome =
+            PolicyApplier.apply(
+                api = api,
+                store = PolicyStore(storage.database),
+                hardener = { _, _ -> DeviceOwnerPolicyController.Outcome.NotOwner },
+            )
 
-            assertEquals(PolicyApplier.Outcome.Applied(7), outcome)
-            assertEquals(listOf(Ack(7, "applied", null)), api.acks)
-            assertEquals(7, PolicyStore(file).load()?.revision)
-        } finally {
-            file.delete()
-        }
+        assertEquals(PolicyApplier.Outcome.Applied(7), outcome)
+        assertEquals(listOf(Ack(7, "applied", null)), api.acks)
+        assertEquals(7, PolicyStore(storage.database).load()?.revision)
     }
 
     @Test
     fun `valid policy without an owner context is stored and acknowledged`() {
-        val file = Files.createTempFile("policy-applier", ".json").toFile()
-        try {
-            val api = FakePolicyApi(signedPolicy())
-            val outcome = PolicyApplier.apply(api, PolicyStore(file))
+        val api = FakePolicyApi(signedPolicy())
+        val outcome = PolicyApplier.apply(api, PolicyStore(storage.database))
 
-            assertTrue(outcome is PolicyApplier.Outcome.Applied)
-            assertEquals(listOf(Ack(7, "applied", null)), api.acks)
-            assertEquals(7, PolicyStore(file).load()?.revision)
-        } finally {
-            file.delete()
-        }
+        assertTrue(outcome is PolicyApplier.Outcome.Applied)
+        assertEquals(listOf(Ack(7, "applied", null)), api.acks)
+        assertEquals(7, PolicyStore(storage.database).load()?.revision)
     }
 
     private fun signedPolicy(): JsonObject {

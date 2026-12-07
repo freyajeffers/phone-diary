@@ -112,7 +112,7 @@ class ModuleGraphTest {
             listOf(
                 Module(":core-security", "core-security", needs = emptySet(), owns = setOf("security")),
                 Module(":core-ui", "core-ui", needs = emptySet(), owns = setOf("ui")),
-                Module(":core-data", "core-data", needs = setOf("core-security"), owns = setOf("data", "screen")),
+                Module(":core-data", "core-data", needs = setOf("core-security"), owns = setOf("data", "db", "screen")),
                 Module(
                     ":feature-guard",
                     "feature-guard",

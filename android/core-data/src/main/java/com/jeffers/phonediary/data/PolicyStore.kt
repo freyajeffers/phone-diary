@@ -1,6 +1,10 @@
 package com.jeffers.phonediary.data
 
 import android.content.Context
+import com.jeffers.phonediary.db.DiaryDatabase
+import com.jeffers.phonediary.db.PhoneDiaryDatabase
+import com.jeffers.phonediary.db.toRow
+import com.jeffers.phonediary.db.toStoredPolicy
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -8,7 +12,6 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.io.File
 
 @Serializable
 data class StoredPolicy(
@@ -20,35 +23,31 @@ data class StoredPolicy(
     val appliedAtEpochMillis: Long,
 )
 
-class PolicyStore(
-    private val file: File,
+/**
+ * The signed policy in force.
+ *
+ * One row in the encrypted store, written in its own transaction, so a save either
+ * happened or it did not — the JSON file it replaced was replaced atomically too, but a
+ * torn read across two processes was one rename away from being possible. The parsers
+ * below are unchanged: they still read the signed body rather than trusting a parsed
+ * copy stored next to it, because the body is the thing the signature covers.
+ */
+class PolicyStore private constructor(
+    private val database: PhoneDiaryDatabase?,
+    private val appContext: Context?,
 ) {
-    constructor(context: Context) : this(File(context.noBackupFilesDir, "policy.json"))
+    constructor(context: Context) : this(null, context.applicationContext)
 
-    private val json = Json { ignoreUnknownKeys = true }
+    constructor(database: PhoneDiaryDatabase) : this(database, null)
 
-    fun load(): StoredPolicy? =
-        runCatching {
-            AtomicFileStore.withLock(file) {
-                AtomicFileStore.readTextLocked(file)?.let {
-                    json.decodeFromString(StoredPolicy.serializer(), it)
-                }
-            }
-        }.getOrNull()
+    fun load(): StoredPolicy? = runCatching { requireDatabase().policy().load()?.toStoredPolicy() }.getOrNull()
 
     fun save(policy: StoredPolicy) {
-        val encoded = json.encodeToString(StoredPolicy.serializer(), policy)
-        AtomicFileStore.withLock(file) {
-            AtomicFileStore.writeTextLocked(file, encoded)
-            runCatching {
-                file.setReadable(false, false)
-                file.setReadable(true, true)
-            }
-        }
+        runCatching { requireDatabase().policy().put(policy.toRow()) }
     }
 
     fun clear() {
-        AtomicFileStore.delete(file)
+        runCatching { requireDatabase().policy().clear() }
     }
 
     /**
@@ -158,4 +157,7 @@ class PolicyStore(
                     (entry as? JsonObject)?.get("package")?.jsonPrimitive?.contentOrNull
                 }.toSet()
         }.getOrDefault(emptySet())
+
+    private fun requireDatabase(): PhoneDiaryDatabase =
+        database ?: DiaryDatabase.get(checkNotNull(appContext) { "PolicyStore has neither a store nor a context" })
 }

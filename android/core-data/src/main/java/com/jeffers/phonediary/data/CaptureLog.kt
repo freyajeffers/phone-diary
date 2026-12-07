@@ -2,10 +2,11 @@ package com.jeffers.phonediary.data
 
 import android.content.Context
 import android.util.Log
+import com.jeffers.phonediary.db.DiaryDatabase
+import com.jeffers.phonediary.db.PhoneDiaryDatabase
+import com.jeffers.phonediary.db.toRecord
+import com.jeffers.phonediary.db.toRow
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
-import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 
@@ -32,10 +33,22 @@ data class CaptureRecord(
     val label: String,
 )
 
-class CaptureLog(
-    private val file: File,
+/**
+ * The receipt, stored beside the queue it describes.
+ *
+ * The retention rules are the same ones the JSON list had — 14 days and 300 entries, newest
+ * kept — but they are `DELETE` statements in the same transaction as the insert now, so a
+ * full receipt cannot be read halfway through being trimmed.
+ */
+class CaptureLog private constructor(
+    private val database: PhoneDiaryDatabase?,
+    private val appContext: Context?,
 ) {
-    private val serializer = ListSerializer(CaptureRecord.serializer())
+    /** Production: the app-wide encrypted store, opened on first use. */
+    constructor(context: Context) : this(null, context.applicationContext)
+
+    /** Tests and callers that already hold the store. */
+    constructor(database: PhoneDiaryDatabase) : this(database, null)
 
     fun record(
         type: String,
@@ -44,22 +57,14 @@ class CaptureLog(
     ) {
         val result =
             runCatching {
-                AtomicFileStore.withLock(file) {
-                    // The list arrives newest first, so the new record was appended to the
-                    // *end* of it and the old loop's `removeAt(0)` threw away the newest
-                    // entry instead of the oldest. Sorting oldest-first and slicing the
-                    // tail keeps the most recent receipts, which is what the cap is for.
-                    // The sort is stable and the new record is appended last, so a
-                    // same-millisecond tie still keeps the record being written.
-                    val fresh = CaptureRecord(now, type, label.take(80))
-                    val kept =
-                        (allLocked().filter { now - it.at <= MAX_AGE_MILLIS } + fresh)
-                            .sortedBy { it.at }
-                            .takeLast(MAX_ENTRIES)
-                    val encoded = Json.encodeToString(serializer, kept)
-                    AtomicFileStore.writeTextLocked(file, encoded)
-                    kept.size
+                val db = requireDatabase()
+                db.runInTransaction {
+                    val ledger = db.captures()
+                    ledger.insert(CaptureRecord(now, type, label.take(80)).toRow())
+                    ledger.deleteOlderThan(now - MAX_AGE_MILLIS)
+                    ledger.trim(MAX_ENTRIES)
                 }
+                db.captures().count()
             }
         result
             .onSuccess { Log.i("PD_RECEIPT", "recorded $type ($it kept)") }
@@ -69,22 +74,17 @@ class CaptureLog(
     /** Newest first, which is the order the list is read in. */
     fun all(): List<CaptureRecord> =
         runCatching {
-            AtomicFileStore.withLock(file) { allLocked() }
+            requireDatabase().captures().newestFirst().map { it.toRecord() }
         }.getOrElse {
             Log.w("PD_RECEIPT", "could not read receipt: ${it.message}")
             emptyList()
         }
 
-    private fun allLocked(): List<CaptureRecord> {
-        val encoded = AtomicFileStore.readTextLocked(file) ?: return emptyList()
-        return Json.decodeFromString(serializer, encoded).sortedByDescending { it.at }
-    }
-
     /**
      * Counts for today, by plain-word category, largest first.
      *
      * "Today" is the local day containing [now], not a UTC one. It used to be
-     * `now - (now % 86_400_000L)`, which is midnight in UTC: for a child in California
+     * `now - (now % 86_400_000L)`, which was midnight in UTC: for a child in California
      * that boundary falls at 17:00 the previous afternoon, so a receipt read at 23:57
      * counted only the last seven hours and dropped everything from the morning — a
      * day that silently started in the wrong place on the one screen a child reads to
@@ -110,14 +110,17 @@ class CaptureLog(
     }
 
     fun clear() {
-        runCatching { AtomicFileStore.delete(file) }
+        runCatching { requireDatabase().captures().clear() }
     }
+
+    private fun requireDatabase(): PhoneDiaryDatabase =
+        database ?: DiaryDatabase.get(checkNotNull(appContext) { "CaptureLog has neither a store nor a context" })
 
     companion object {
         const val MAX_ENTRIES = 300
         const val MAX_AGE_MILLIS = 14L * 24 * 60 * 60 * 1000
 
-        fun forContext(context: Context): CaptureLog = CaptureLog(File(context.noBackupFilesDir, "captures.json"))
+        fun forContext(context: Context): CaptureLog = CaptureLog(context)
 
         /**
          * The verb for a row in the child's list.

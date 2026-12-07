@@ -3,6 +3,7 @@ package com.jeffers.phonediary
 import android.app.Application
 import com.jeffers.phonediary.admin.AdminDeviceOwnerActions
 import com.jeffers.phonediary.data.DiaryEnvironment
+import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.guard.DeviceOwner
 import com.jeffers.phonediary.guard.SyncWake
 import com.jeffers.phonediary.guard.Syncs
@@ -10,6 +11,10 @@ import com.jeffers.phonediary.guard.UpdateSchedule
 import com.jeffers.phonediary.guard.Updates
 import com.jeffers.phonediary.sync.SyncWorker
 import com.jeffers.phonediary.update.SelfUpdateScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 /**
  * The composition root.
@@ -31,5 +36,14 @@ class PhoneDiaryApplication : Application() {
         DeviceOwner.install(AdminDeviceOwnerActions)
         Syncs.install(SyncWake { context -> SyncWorker.runNow(context) })
         Updates.install(UpdateSchedule { context -> SelfUpdateScheduler.ensurePeriodic(context) })
+
+        // Open the encrypted store, and import the legacy JSON files it replaces, before a
+        // collector needs it. The first open also unwraps the key and runs the cutover, and
+        // doing that from a notification receiver would put a Keystore call and a migration
+        // on the main thread at the worst possible moment. Failures are deliberately
+        // swallowed here: the store reports its own state and every caller fails closed.
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            runCatching { DiaryDatabase.get(this@PhoneDiaryApplication) }
+        }
     }
 }
