@@ -209,3 +209,84 @@ jobs:
         run: |
           tools/test-version-order.sh
           tools/test-version-code.sh
+
+  # The claim "you can rebuild the APK we published" is only worth what a gate
+  # proves, so the release build runs twice from two clean copies of the tracked tree
+  # and the two unsigned APKs must be byte-identical. They are compared with the
+  # signing block removed: APK Signature Scheme v2 signs with RSASSA-PSS, whose salt
+  # is random, so the *signed* bytes differ between any two builds by design while the
+  # content a third party reproduces does not. diffoscope explains any difference
+  # below the entry level (`--diffoscope require` resolves and version-checks the tool
+  # before the builds, so the requirement cannot pass by never being invoked).
+  #
+  # This is a separate job because it is two full release builds and there is no
+  # reason for it to hold up the quality gates, which finish much sooner.
+  reproducible:
+    name: Reproducible release build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install the SDK platform
+        run: |
+          SDKMANAGER="$(dirname "$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")")/sdkmanager"
+          yes | "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" >/dev/null
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # The gate compares the two builds itself; diffoscope is what turns a difference
+      # into a named one. Installed and required, so a green run proves the tool was
+      # present and records the version that was used.
+      - name: Install diffoscope
+        run: python -m pip install --disable-pip-version-check diffoscope
+
+      - name: Build twice and compare the unsigned APKs
+        run: |
+          python3 tools/reproducible_build.py --diffoscope require \
+            --json reproducible-build.json
+
+      - name: Show the record
+        if: always()
+        run: cat reproducible-build.json 2>/dev/null || true
+
+  # The release plumbing that has no device and no secrets: the repository mirror tool
+  # and its failover check, plus the reproducibility comparer. These drive real tools
+  # (jarsigner, git, rclone's local backend) against fixtures built inside the test, so
+  # a check that stops rejecting is caught here rather than during a release.
+  deploy:
+    name: Release plumbing
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # rclone exercises the bucket target (Cloudflare R2, S3) against the local
+      # backend, which is the same code path a real remote takes. From the distribution
+      # rather than a downloaded tarball: this repository pins what it can.
+      - name: Install rclone
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq rclone
+
+      - name: Watcher and mirror tests
+        run: |
+          python3 deploy/test_fdroid_watcher.py
+          python3 deploy/test_fdroid_mirror.py
+
+      - name: Reproducibility comparer tests
+        run: python3 tools/test_reproducible_build.py

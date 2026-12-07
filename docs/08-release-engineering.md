@@ -11,6 +11,7 @@ Distribution is our own signed repository plus direct APK. Both already have wor
 | Channel | Mechanism | Update path |
 |---|---|---|
 | F-Droid client | `https://fdroid.freyajeffers.rocks/repo` (existing repo, index signed by `keystore.p12`) | client auto-updates |
+| Mirrors | replicas of the same signed bytes, any of which the client can be pointed at (§20.8) | client auto-updates |
 | Direct APK | download from the portal or the repo URL | in-app check of the signed index, install via `PackageInstaller` with user confirmation |
 
 Existing infrastructure to extend, not replace:
@@ -56,7 +57,57 @@ Requirements:
 - release `versionName` must be a constant from the version catalog, not a git hash (the PantryCraft debug-only commit suffix must not leak into release builds);
 - deterministic serialization: no `HashMap` iteration in generated resources;
 - D8/R8 given identical inputs produce identical output — verify, do not assume;
-- build twice in clean containers and compare SHA-256 of the APK; publish the hash next to the download.
+- build twice in separate trees and compare; publish the digest next to the download.
+
+**The gate.** `tools/reproducible_build.py` is the executable form of the last bullet,
+and the `reproducible` job in CI runs it on every push and pull request:
+
+```bash
+python3 tools/reproducible_build.py            # build twice, compare, report
+python3 tools/reproducible_build.py --keep     # keep both trees and the APKs
+python3 tools/reproducible_build.py --compare a.apk b.apk   # compare two artifacts
+```
+
+It exports the *tracked* tree (uncommitted edits included, untracked files not — that is
+what a clone would have) into two independent directories, generates a throwaway RSA
+key per run, and builds `:app:assembleRelease` in each with the same synthetic
+`versionCode`, `SOURCE_DATE_EPOCH`, `TZ=UTC`, no build cache and no configuration
+cache. Two fresh trees are the point: `org.gradle.caching=true` means a second build in
+the same directory could compare graded output with itself, and the release build writes
+into `app/build`, where the F-Droid watcher looks. The gate's trees live outside
+`~/Projects`, and the throwaway-key APK is moved out of `app/build/outputs/apk/release`
+as soon as it is built, so a gate run can never publish anything.
+
+**What "reproducible" means for a signed APK.** The two *signed* APKs are not
+byte-identical, and that is expected: APK Signature Scheme v2 signs with RSASSA-PSS,
+whose salt is random, so any two signatures over identical content differ. The gate
+therefore removes the APK Signing Block (rewriting the EOCD's central-directory offset
+so the result is still a valid, zipaligned APK) and compares the two **unsigned** APKs.
+Byte equality there is the verdict. The signed digests are reported beside it, and the
+difference between them and the unsigned digest is the signature, nothing else. When the
+unsigned APKs differ, diffoscope is run on them (`--diffoscope require` in CI, which
+resolves the tool before the builds and records its version with the verdict) and the
+first differing entries are named.
+
+**What a release publishes.** Two digests, because they answer different questions:
+
+| Digest | Question it answers |
+|---|---|
+| unsigned APK SHA-256 | *Can I rebuild this from source?* — what a third party compares against a build of the same tag |
+| signed APK SHA-256 | *Is this the file I downloaded?* — integrity of the published artifact, which no rebuild will match |
+| APK signer certificate SHA-256 | *Is this the app I already have?* — the pin in `tools/verify-dpc-manifest.sh` (DPC-07) and in `index-v2.json` |
+
+Verification of the published artifact is then two steps: rebuild, take the unsigned APK
+the gate produces, and compare it to the published unsigned digest; then copy the
+published signature onto it and confirm the result is the published file, byte for byte:
+
+```bash
+apksigcopier copy published.apk rebuilt-unsigned.apk rebuilt-signed.apk
+cmp rebuilt-signed.apk published.apk && echo "same artifact"
+```
+
+That is the claim the release notes carry, and the reproducibility job is what keeps it
+true.
 
 **Regenerating the dependency lock.** Gradle enforces the metadata whenever the file is
 present, so a new dependency fails the first build with *"Checksum missing for ..."*. That
@@ -207,14 +258,19 @@ If the `gms` flavor ever ships publicly it must declare `NonFreeDep` and `NonFre
    detekt needs `config/detekt/detekt.yml`, where every deviation from the defaults
    carries its reason. Both are enforced, not advisory: the release candidate is the
    build that passes them.
-3. byte-identical rebuild check (hash comparison);
+3. reproducibility: `python3 tools/reproducible_build.py` passes — two clean builds
+   from the tracked tree, identical unsigned APK, and the digest recorded for the
+   release notes (§20.3). The `reproducible` CI job runs the same command with
+   `--diffoscope require`;
 4. APK scan for GMS classes, analytics SDKs, and secrets;
 5. versionCode monotonicity check against the published index;
 6. `fdroid update` succeeds and the index signature verifies;
-7. changelog entry and mapping file archived;
-8. install the built APK on the API 31 and API 37 devices and complete one enrollment;
-9. restart the portal unit and confirm `/health` reports the release commit, the
-   hosted target, and a reachable backend.
+7. the mirrors are synced and at least one verifies from outside the origin:
+   `python3 deploy/fdroid-mirror.py sync` then `... check` (§20.8);
+8. changelog entry and mapping file archived;
+9. install the built APK on the API 31 and API 37 devices and complete one enrollment;
+10. restart the portal unit and confirm `/health` reports the release commit, the
+    hosted target, and a reachable backend.
 
 ### 20.7a A release is not deployed until the unit says so
 
@@ -237,13 +293,97 @@ and `supabase` must be 200. Check `/sign-in` returns 200 through the unit as wel
 portal with a valid `/health` and a broken sign-in is exactly the failure the wrong
 `SUPABASE_URL` produces.
 
-### 20.8 What not to do
+### 20.8 Mirrors and failover
+
+The repository is one signed identity. `entry.jar` is a JAR-signed file wrapping
+`entry.json`; `entry.json` names the index and carries its SHA-256 and size;
+`index-v2.json` names every APK with its own SHA-256 and signer certificate. An F-Droid
+client walks that chain and refuses anything that does not verify, which is what makes a
+mirror safe to be untrusted: a bucket, a Pages branch, or somebody else's disk only has
+to serve the same bytes.
+
+That means a mirror cannot be made more trustworthy by being ours, and it cannot be made
+less trustworthy by being someone else's. What it can be is **stale**, which is the
+failure this section exists for: a mirror that keeps serving yesterday's valid signed
+index looks healthy and silently stops updating.
+
+**Targets** are declared outside the repository, because they name buckets, hosts and
+paths: `$PD_MIRROR_CONFIG`, or `~/.config/phone-diary/mirrors.toml` (mode 0600).
+`deploy/mirrors.example.toml` documents the three kinds:
+
+| Kind | Backend | Verification |
+|---|---|---|
+| `dir` | a directory — another disk, an rsync target, `file://` for the client | every file is read back and hashed |
+| `rclone` | any rclone remote: Cloudflare R2, S3, B2, WebDAV | `rclone check --checksum --one-way` re-reads the remote and compares hashes |
+| `git` | an orphan branch, e.g. GitHub Pages | the branch is cloned back after the push and every file is hashed |
+
+**Publishing order is the atomicity story.** `python3 deploy/fdroid-mirror.py sync`
+verifies the local repository first (the entry.jar signature, the index digest, and every
+APK digest the index names — a mirror of an unverifiable repository is worse than no
+mirror), then publishes in this order:
+
+```text
+APKs, icons and diffs  →  legacy index (index.jar, index-v1.*, index.xml/html/css/png)
+                       →  index-v2.json  →  entry.json  →  entry.jar
+```
+
+`entry.jar` is the commit point: it is what a client reads first, so a client that reads
+it mid-sync gets either the previous complete generation or the new one — never a signed
+index whose files are still in flight. Every published file is then read back from the
+target and compared, so a bucket that accepted a truncated object fails the sync instead
+of being reported healthy. The record of what was published and verified is written to
+`~/.local/state/phone-diary/mirrors.json`.
+
+`deploy/fdroid-watcher.py` runs the sync after a successful `fdroid update`, so
+publishing an APK updates every mirror; the journal then carries `MIRRORED` or
+`MIRROR-FAILED <code> <stderr>`. A failed mirror never stops the watcher — the local
+repository is still correct — but it is logged rather than swallowed.
+
+**Failover is a property, not a promise.** `python3 deploy/fdroid-mirror.py check` walks
+the mirrors in configuration order and verifies each the way a client would: fetch
+`entry.jar`, verify its JAR signature, read `entry.json`, fetch the index it names and
+compare SHA-256 and size, then hash the newest APKs and size-check the rest. It exits
+zero when **at least one** mirror serves a verifiable copy:
+
+```text
+  ok    primary      https://fdroid.freyajeffers.rocks/repo   63 artifacts
+  FAIL  r2           https://repo.freyajeffers.rocks          0 artifacts — HTTP 503
+FAILOVER: PASS — 1/2 mirrors verify (preference order: primary, r2)
+```
+
+`--require-all` turns that into an alerting check (every mirror must be healthy), and
+`--json` writes the per-mirror result for a monitor to read. The package under test is
+`repo.package` in the config; its newest versions are downloaded and hashed in full, and
+every other artifact is size-checked, so a check costs a release's worth of bytes rather
+than the repository's.
+
+**Cache headers on the mirror side.** APKs and icons are immutable and may be cached for
+a year; `entry.jar`, `entry.json` and `index-v2.json` must be short-lived and revalidated
+(`Cache-Control: max-age=60, must-revalidate`). The origin already sends `no-store` for
+everything from `fdroid-repo.service`; a CDN in front of a mirror is configured, not
+assumed.
+
+**What a parent does if the primary is down.** Nothing, if the mirrors work: the F-Droid
+client can be pointed at any mirror, and the direct-APK path in the portal uses the same
+verification chain. The mirror list is therefore part of the release notes, not an ops
+secret — a mirror whose URL nobody knows is not a mirror.
+
+**Limits worth knowing before choosing a target.** The repository is about 3 GB, so a
+GitHub Pages mirror is only viable for a pruned repository — Pages caps a site at 1 GB —
+and the `git` kind exists for the day the repository is small enough or a separate
+index-only mirror is worth having. Object storage (R2, S3, B2) and a second disk are the
+targets that fit today. Credentials for an object store live in `rclone config` on the
+host that runs the watcher; nothing in this repository holds one, and `check` needs only
+the public base URL.
+
+### 20.9 What not to do
 
 - Do not publish a build whose versionCode was generated from a timestamp that can collide.
 - Do not ship a `gms` flavor to the public repo "temporarily".
 - Do not reuse the repo key as the app key.
 - Do not rely on the F-Droid client being installed — direct-APK users must still get working updates.
-- Do not claim reproducible builds until the two-build hash comparison is in CI.
+- Do not compare signed APK bytes and call the difference a failure: APK Signature Scheme v2 is RSA-PSS, whose salt is random. Compare the unsigned APK; verify the signature with `apksigcopier`.
+- Do not trust a mirror because it is ours, or distrust one because it is not — verify the chain, and treat "stale but valid" as the failure mode that matters.
 
 ## Migrating a phone between builds (§20.6)
 

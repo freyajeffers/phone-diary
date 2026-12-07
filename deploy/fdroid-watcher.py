@@ -32,6 +32,9 @@ REPO_DIR = FDROID_ROOT / "repo"
 MIN_STABLE_SECONDS = 2
 POLL_INTERVAL = 15
 DEBOUNCE_SECONDS = 3
+# A mirror sync uploads the whole repository the first time and only changed files
+# afterwards; an hour is generous for a remote bucket and still bounds the loop.
+MIRROR_TIMEOUT_SECONDS = 3600
 
 _last_processed: dict[str, tuple[float, str]] = {}
 
@@ -156,6 +159,45 @@ def index_repo(repo_root: Path) -> bool:
     return r.returncode == 0
 
 
+def mirror_config_path() -> Path:
+    return Path(os.environ.get("FDROID_MIRROR_CONFIG") or (FDROID_ROOT / "mirrors.toml"))
+
+
+def mirror_script_path() -> Path:
+    beside = Path(__file__).resolve().with_name("fdroid-mirror.py")
+    return beside if beside.is_file() else Path.home() / ".local" / "bin" / "fdroid-mirror.py"
+
+
+def mirror_repo() -> bool:
+    """Replicate the freshly published repository to the configured mirrors.
+
+    The index is signed, so a mirror is untrusted by design and `fdroid-mirror.py`
+    re-reads every file it publishes. Nothing here may stop the watcher: a mirror that
+    is down is a degraded state to report, not a reason to stop indexing locally.
+    """
+    config = mirror_config_path()
+    if not config.is_file():
+        return True
+    script = mirror_script_path()
+    if not script.is_file():
+        log("MIRROR-SKIP", "no fdroid-mirror.py beside the watcher or in ~/.local/bin")
+        return False
+    try:
+        result = run_cmd(
+            [sys.executable, str(script), "sync",
+             "--config", str(config), "--repo-root", str(FDROID_ROOT)],
+            timeout=MIRROR_TIMEOUT_SECONDS,
+        )
+    except subprocess.TimeoutExpired:
+        log("MIRROR-FAILED", f"timed out after {MIRROR_TIMEOUT_SECONDS}s")
+        return False
+    if result.returncode == 0:
+        log("MIRRORED")
+        return True
+    log("MIRROR-FAILED", result.returncode, (result.stderr or result.stdout).strip()[-500:])
+    return False
+
+
 def handle_apk(path: Path):
     # A debug build must never reach the repo. It carries the same applicationId as
     # the release and a different signature, so anyone who installed it could never
@@ -202,6 +244,9 @@ def handle_apk(path: Path):
         ok = index_repo(FDROID_ROOT)
         if ok:
             log("INDEXED", dest, f"sha256={apk_hash[:12]}")
+            # The index is what a client reads; a mirror that is not updated with it
+            # serves a repository that is one release behind without saying so.
+            mirror_repo()
         else:
             log("INDEX-FAILED", dest)
 

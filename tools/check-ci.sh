@@ -132,6 +132,38 @@ else
 fi
 
 echo
+echo "########## release plumbing ##########"
+# The tools a release depends on, exercised against fixtures they build themselves:
+# the watcher's mirror hook, the signed-repository mirror and its failover check, and
+# the comparer that decides the reproducibility verdict. None of it needs a bucket, a
+# key or a network.
+plumbing=0
+python3 deploy/test_fdroid_watcher.py || plumbing=1
+python3 deploy/test_fdroid_mirror.py || plumbing=1
+python3 tools/test_reproducible_build.py || plumbing=1
+if [ "$plumbing" -eq 0 ]; then
+  echo "RELEASE PLUMBING: PASS"
+else
+  echo "RELEASE PLUMBING: FAIL" >&2
+  fail=1
+fi
+
+echo
+echo "########## reproducible release build ##########"
+# Two release builds from two copies of the tracked tree, compared with the signing
+# block removed. This is the claim a published APK makes: the unsigned bytes are
+# reproducible, so a third party can rebuild it and check our signature with
+# apksigcopier. It is the slowest step here by design — a double build is what it
+# costs to say "reproducible" instead of hoping.
+if python3 tools/reproducible_build.py \
+     --json "${TMPDIR:-/tmp}/pd-reproducible-$(git rev-parse --short HEAD).json"; then
+  echo "REPRODUCIBLE BUILD: PASS"
+else
+  echo "REPRODUCIBLE BUILD: FAIL" >&2
+  fail=1
+fi
+
+echo
 if [ "$fail" -eq 0 ]; then
   echo "CI MIRROR: PASS — the exit gate and both jobs, same commands as the workflow"
 else

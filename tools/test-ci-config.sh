@@ -85,5 +85,26 @@ run_values = [line.strip() for line in block_for_job("portal") if line.strip().s
 if any("supabase@latest" in value or "npm install --global supabase" in value for value in run_values):
     raise SystemExit("CI must not install a floating or global Supabase CLI")
 
+# The reproducibility job is the only place the "you can rebuild this APK" claim is
+# proved. It has to run the gate with diffoscope required (an install step that
+# silently did nothing would turn the gate into a hash comparison with a nicer name)
+# and it has to keep the record.
+reproducible = block_for_job("reproducible")
+reproducible_runs = "\n".join(reproducible)
+if "tools/reproducible_build.py --diffoscope require" not in reproducible_runs:
+    raise SystemExit("reproducible job must run tools/reproducible_build.py with --diffoscope require")
+if "pip install" not in reproducible_runs or "diffoscope" not in reproducible_runs:
+    raise SystemExit("reproducible job must install diffoscope before requiring it")
+
+# The release-plumbing job covers the tools that have no device and no secrets.
+deploy_runs = "\n".join(block_for_job("deploy"))
+for command in (
+    "deploy/test_fdroid_watcher.py",
+    "deploy/test_fdroid_mirror.py",
+    "tools/test_reproducible_build.py",
+):
+    if command not in deploy_runs:
+        raise SystemExit(f"deploy job must run {command}")
+
 print("CI config: PASS")
 PY

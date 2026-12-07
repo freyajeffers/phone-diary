@@ -31,6 +31,12 @@ number. Use `-PpdVersionCode=...` for a reproducible build or run
 also refuses a versionCode that is not above the highest published one
 (`tools/check-version-order.sh`, covered by `../tools/test-version-order.sh`).
 
+Reproducibility is measured, not assumed: `python3 ../tools/reproducible_build.py`
+builds the tracked tree twice in separate directories and compares the two **unsigned**
+APKs (the signed ones differ by design — APK Signature Scheme v2 uses RSASSA-PSS, whose
+salt is random). The `reproducible` CI job runs it on every push; §20.3 explains what the
+result means and how a third party verifies a published APK.
+
 ## Modules
 
 Six Gradle modules, and the arrows point one way:
