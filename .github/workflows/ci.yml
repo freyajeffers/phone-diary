@@ -156,15 +156,18 @@ jobs:
           fi
           echo "Visual matrix: $(grep -c '<testcase' "$report") renders compared, 0 failed"
 
-      # The Android half of the Stage 1A exit gate. The task above already runs it, so this
-      # is a named, blocking record: it fails when the class did not run at all (a filter or
-      # a source-set change) as well as when an assertion failed. The suite reads the app's
-      # own source — headings, merged statuses, the announced progress range, the 48dp floor,
-      # colour literals — because this repository has no Compose test runtime.
+      # The Android half of the Stage 1A exit gate. This runs its own filtered test task on
+      # purpose: the Visual matrix step above runs a *filtered* `:app:testGradle` task, and a
+      # filtered test task replaces the whole `testDebugUnitTest` results directory, so the
+      # report from the Quality gates step is gone by the time this runs. Regenerating it here
+      # also fails closed if the class is renamed, filtered out, or stops compiling.
       - name: Compose semantics contract
         working-directory: android
         run: |
           report=app/build/test-results/testDebugUnitTest/TEST-com.jeffers.phonediary.ui.ComposeSemanticsContractTest.xml
+          rm -f "$report"
+          ./gradlew --no-daemon --console=plain \
+            :app:testDebugUnitTest --tests 'com.jeffers.phonediary.ui.ComposeSemanticsContractTest'
           if [ ! -s "$report" ]; then
             echo "::error::ComposeSemanticsContractTest did not run" >&2
             exit 1
