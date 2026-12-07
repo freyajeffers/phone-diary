@@ -616,3 +616,44 @@ Flags do not silently change enforcement. They raise an `alerts` row, appear on 
 | Modified APK installed over the app | signature mismatch prevents install; new package cannot sign envelopes |
 | Attestation failure | device flagged, enforcement unchanged |
 | DB deleted entirely | degraded mode with last policy, not unrestricted |
+
+### 18.12 Offline break-glass, and the window defences around it
+
+A screen-time rule that only works while the server is reachable fails exactly when a
+parent needs it: the phone is in aeroplane mode, the child is stuck, and the portal is a
+page that cannot be opened. **Break-glass** is the exception path, and it is built so the
+phone alone decides whether a code is good.
+
+- **One seed per phone, never in the clear.** The phone generates a 32-byte master seed on
+  its own (`BreakGlass.newSeed`), keeps it wrapped by a non-exportable Keystore key
+  (`DeviceKeyVault`, StrongBox or TEE), and hands the server a copy sealed with a key that
+  exists only on the host: `app.breakglass_kek` (`device_breakglass_keys`). With no KEK
+  configured, registration and derivation both refuse with `PT500` —
+  unconfigured means unavailable, never unencrypted.
+- **One subkey per action.** `HKDF-SHA256(master, salt = device_id, info = "pd:bg:v1:" +
+  scope)` yields independent keys for `bonus_30m`, `dns_pause_15m`, `exit_focus` and
+  owner-only `unenroll`. The eight digits are RFC 6238 TOTP over that subkey, thirty-second
+  steps. Because the scope is in the HKDF info string, a code minted for a pause cannot
+  spend as anything else: the keys differ, so the digits differ.
+- **The phone verifies offline.** The current step and its two neighbours are accepted
+  (§18.6's trusted clock supplies the time), comparison is `MessageDigest.isEqual`, a step
+  already spent for that scope is refused as *replayed* rather than as a typo, and failures
+  arm an `elapsedRealtime` lockout after 3, 5 and 8 attempts. Rebooting clears the lockout;
+  the block screen it belongs to does not clear.
+- **Only an owner can ask for `unenroll`,** and the phone never accepts that scope at all:
+  removing management stays the portal's typed confirmation.
+- **Every derivation is audited before the code is returned** (`BREAKGLASS_CODE` in the
+  family chain), and the same rows bound the next request: twenty codes in five minutes is
+  a rate limit, per person.
+
+The matching window defences are `filterTouchesWhenObscured` on the decor view of the
+block screen, both provisioning screens and the main activity, and
+`Window.setHideOverlayWindows(true)` on those windows — declared as `HIDE_OVERLAY_WINDOWS`,
+which `tools/verify-dpc-manifest.sh` (DPC-08) refuses a release without, because the call
+is a silent no-op if the permission is missing. `FLAG_SECURE` is applied only where a
+credential is on screen: the block screen (a code being typed), and provisioning.
+
+What this does not do: it does not stop someone holding an unlocked phone *and* the parent's
+code from using it, and it cannot make a stolen seed useless — the seed's boundary is the
+app sandbox, the same one the device key already relies on. An operator who can run SQL as
+the owner can read the KEK; §17.11 already says so.
