@@ -1,0 +1,94 @@
+#!/usr/bin/env bash
+# What an operator needs to see, in one read-only transaction.
+#
+# The backend now raises its own problems — storage pressure at 75/85/95%, a scheduled job
+# three cadences late, a phone that has gone quiet — but an alert nobody can look up is
+# only a row. This prints all four answers together, because the first question after
+# "storage is at 88%" is "and is retention still running?".
+#
+# Reads only. The transaction is `begin read only`, so a mistake here cannot change
+# anything even by accident.
+#
+# Usage:
+#   DATABASE_URL='postgresql://…' tools/ops/status.sh
+#   DB_CONTAINER=supabase_db_phone-diary tools/ops/status.sh      # local stack
+#
+# Exit status: 0 when nothing is critical, 3 when an open operator alert is critical, 2
+# when the database could not be read. Nothing here needs a service-role key: the query
+# runs as the connection's own role, and the ops tables are readable by the owner.
+set -uo pipefail
+
+if [ -n "${DB_CONTAINER:-}" ]; then
+  psql_run() {
+    docker exec -i "$DB_CONTAINER" psql -U "${PGUSER:-postgres}" -d "${PGDATABASE:-postgres}" "$@"
+  }
+elif [ -n "${DATABASE_URL:-}" ]; then
+  psql_run() { psql "$DATABASE_URL" "$@"; }
+else
+  echo "error: set DATABASE_URL (or DB_CONTAINER for the local stack)" >&2
+  exit 2
+fi
+
+sql=$(cat <<'SQL'
+\set ON_ERROR_STOP on
+begin read only;
+\echo
+\echo '== the 500 MB budget'
+select pg_size_pretty(pg_database_size(current_database())) as used,
+       pg_size_pretty(coalesce(nullif(current_setting('app.storage_budget_bytes', true), '')::bigint,
+                               524288000)) as budget,
+       round(100.0 * pg_database_size(current_database())
+             / coalesce(nullif(current_setting('app.storage_budget_bytes', true), '')::bigint,
+                        524288000), 2) as percent;
+
+\echo
+\echo '== open operator alerts'
+select kind, severity, dedupe_key, last_seen_at, evidence
+from public.ops_alerts
+where state <> 'resolved'
+order by created_at;
+
+\echo
+\echo '== scheduled jobs (three cadences late is an alert)'
+select job,
+       cadence,
+       coalesce(last_success_at, since) as last_success_at_or_since,
+       last_failure_at,
+       last_error,
+       runs,
+       failures
+from public.job_runs
+order by job;
+
+\echo
+\echo '== open family alerts'
+select a.kind, a.severity, d.nickname, a.created_at, a.evidence
+from public.alerts a
+left join public.devices d on d.id = a.device_id
+where a.state <> 'resolved'
+order by a.created_at desc
+limit 50;
+
+\echo
+\echo '== critical operator alerts'
+select count(*) as critical_open
+from public.ops_alerts
+where state <> 'resolved' and severity = 'critical';
+rollback;
+SQL
+)
+
+if ! output=$(printf '%s\n' "$sql" | psql_run -X -q -t -A -F ' | ' 2>&1); then
+  printf '%s\n' "$output" >&2
+  exit 2
+fi
+
+printf '%s\n' "$output"
+
+# The last value printed is the critical count. Anything above zero is a state a
+# monitoring wrapper should act on, and the exit status is how it says so.
+critical=$(printf '%s\n' "$output" | awk 'NF { last = $0 } END { print last }')
+if [ "${critical:-0}" != "0" ]; then
+  exit 3
+fi
+exit 0
