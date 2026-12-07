@@ -73,7 +73,7 @@ test("the passkey page explains what needs JavaScript instead of leaving a dead 
 test("the ceremony is marked busy while the browser waits, and put back when it ends", () => {
   const html = passkeysPage({ csrf: "csrf", email: "parent@example.com" });
   assert.match(html, /<div id="passkey-panel" aria-busy="false">/);
-  assert.match(html, /<p class="meta" id="passkey-status" role="status"><\/p>/);
+  assert.match(html, /<p class="meta" id="passkey-status" data-enhance-only role="status"><\/p>/);
   assert.match(PORTAL_AUTH_JS, /setAttribute\("aria-busy", busy \? "true" : "false"\)/);
   assert.match(PORTAL_AUTH_JS, /setBusy\(true, WAITING\)/);
   assert.match(PORTAL_AUTH_JS, /const WAITING = "Waiting for passkey confirmation\./);

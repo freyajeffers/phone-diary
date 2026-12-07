@@ -25,6 +25,8 @@ import {
   devicePage,
   errorPage,
   formErrorSentence,
+  liveRefreshScript,
+  liveRefreshUrl,
   managedPhonePage,
 } from "../views.js";
 import { familyLayout, html } from "./page-frame.js";
@@ -117,7 +119,7 @@ export async function getDeviceLive(c) {
       usage,
       commands,
       installedApps,
-      refreshUrl: `/f/${family.id}/devices/${device.id}/live`,
+      refreshUrl: liveRefreshUrl(family.id, device.id),
     }),
   );
 }
@@ -179,6 +181,10 @@ export async function getDevicePage(c) {
 
   const usageBasis = await deviceUsage(client, device.id);
 
+  // The marker and the script tag come from one value, so a page can never carry the
+  // enhancement without opting in, or opt in without the script that honours it.
+  const refreshUrl = liveRefreshUrl(family.id, device.id);
+
   return html(
     c,
     familyLayout(c, {
@@ -186,10 +192,10 @@ export async function getDevicePage(c) {
       email: session.email,
       familyId: family.id,
       current: "overview",
-      scripts: '<script src="/assets/device-refresh.js" defer></script>',
+      scripts: liveRefreshScript(refreshUrl),
       body: devicePage({
         device,
-        liveRefreshUrl: `/f/${family.id}/devices/${device.id}/live`,
+        liveRefreshUrl: refreshUrl,
         policy,
         revision,
         error: formErrorSentence(c.req.query("error")),

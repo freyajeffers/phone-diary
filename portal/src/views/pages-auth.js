@@ -44,8 +44,8 @@ ${emailSignIn
 ${passkeysAvailable
     ? `<div id="passkey-panel" aria-busy="false">
   <button type="button" id="passkey-signin">Sign in with a passkey</button>
-  <p class="meta" id="passkey-status" role="status"></p>
-  <div class="notice bad" id="passkey-error" hidden></div>
+  <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
+  <div class="notice bad" id="passkey-error" data-enhance-only hidden></div>
 </div>
 <noscript>
   <div class="notice warn" role="status">
@@ -85,7 +85,7 @@ export function fragmentCallbackPage({ csrf }) {
   return `
 <h1>Signing you in…</h1>
 <p class="meta">Finishing sign-in with Google.</p>
-<div class="notice bad" id="pd-auth-error" hidden></div>
+<div class="notice bad" id="pd-auth-error" data-enhance-only hidden></div>
 <noscript>
   <div class="notice warn" role="alert">
     <p><strong>This last step needs JavaScript.</strong> Google hands the sign-in back to

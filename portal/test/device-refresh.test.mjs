@@ -35,14 +35,17 @@ function targetNode(id, details = []) {
   return node;
 }
 
-function runRefresh({ response, targets = [], replacements = {} }) {
+function runRefresh({ response, targets = [], replacements = {}, marker = true }) {
   const timers = [];
   const fetchCalls = [];
-  const status = { textContent: "Live data refresh is active while this page is visible." };
-  const urlHolder = {
-    getAttribute: (name) =>
-      name === "data-refresh-url" ? "/f/family-1/devices/device-1/live" : null,
-  };
+  // What the server sends: an empty region, hidden, waiting for the script that fills it.
+  const status = { textContent: "", hidden: true };
+  const urlHolder = marker
+    ? {
+        getAttribute: (name) =>
+          name === "data-refresh-url" ? "/f/family-1/devices/device-1/live" : null,
+      }
+    : null;
   const parsed = {
     querySelector: (selector) => {
       const match = /^\[data-refresh-target="(.*)"\]$/.exec(selector);
@@ -87,6 +90,31 @@ function runRefresh({ response, targets = [], replacements = {} }) {
 test("the refresh asset is JavaScript the browser can parse", () => {
   // A parse check only: the source is this repository's own constant, never input.
   assert.doesNotThrow(() => new vm.Script(PORTAL_REFRESH_JS));
+});
+
+test("the script announces the enhancement itself, after the page has opted in", () => {
+  const { timers, status } = runRefresh({
+    response: { type: "basic", status: 200, ok: true, text: async () => "<html></html>" },
+  });
+
+  // The server ships the region hidden and says nothing about refreshing; the sentence a
+  // parent reads is written by the code that then does the refreshing.
+  assert.equal(status.hidden, false);
+  assert.match(status.textContent, /Live updates are on/);
+  assert.match(status.textContent, /every 15 seconds/);
+  assert.equal(timers.length, 1);
+});
+
+test("a page with no opt-in marker is left completely alone", () => {
+  const { timers, status, fetchCalls } = runRefresh({
+    response: { type: "basic", status: 200, ok: true, text: async () => "<html></html>" },
+    marker: false,
+  });
+
+  assert.equal(timers.length, 0, "no marker means no polling and no timer");
+  assert.equal(fetchCalls.length, 0);
+  assert.equal(status.textContent, "", "the region stays empty, as the server sent it");
+  assert.equal(status.hidden, true, "and it stays hidden rather than claiming anything");
 });
 
 test("an expired session stops the refresh instead of claiming a fresh one", async () => {
