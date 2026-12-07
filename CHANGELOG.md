@@ -25,7 +25,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- **The x86_64 CI runner now has the same dependency lock as the ARM64 developer host.** Gradle's internal KSP classpath on the CI architecture resolves the `com.google.guava:guava-parent:33.2.1-jre` POM even though the ARM64 path does not. Its SHA-256 is now recorded in `android/gradle/verification-metadata.xml`, verified against both Maven Central endpoints; the ordinary Android gate passes without the metadata-write flag.
+- **The x86_64 CI runner now has the same dependency lock as the ARM64 developer host.** Gradle's internal KSP classpath on the CI architecture resolves the `com.google.guava:guava-parent:33.2.1-jre` and `org.jetbrains.kotlinx:kotlinx-coroutines-bom:1.10.2` POMs even though the ARM64 path does not. Their SHA-256 values are now recorded in `android/gradle/verification-metadata.xml`, verified against both Maven Central endpoints; the ordinary Android and reproducible-release gates pass without the metadata-write flag.
 
 ## [0.26.0] — 2026-12-07
 
