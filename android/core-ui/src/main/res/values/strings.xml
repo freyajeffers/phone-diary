@@ -67,4 +67,21 @@
     <string name="block_reason_music">Listening to music</string>
     <string name="block_reason_reading">Reading</string>
     <string name="block_reason_almost_done">Almost done</string>
+    <!-- The offline break-glass code (v7 W07-02). A parent who cannot reach the server
+         reads eight digits out loud; the child types them here and the phone verifies them
+         with no network. Kept below the ask flow because asking is what the screen is for
+         and this is the exception. -->
+    <string name="break_glass_open">I have a parent code</string>
+    <string name="break_glass_hint">8-digit parent code</string>
+    <string name="break_glass_apply">Use code</string>
+    <string name="break_glass_wrong">That code did not match. Ask your parent to read the digits again.</string>
+    <string name="break_glass_replayed">That code has already been used once.</string>
+    <!-- %1$d is a whole number of minutes, rounded up. -->
+    <string name="break_glass_locked">Too many tries. Wait %1$d minutes.</string>
+    <string name="break_glass_locked_short">Too many tries. Wait a moment, then try again.</string>
+    <string name="break_glass_not_set_up">No parent code is set up on this phone yet. A parent can make one in the portal, under this phone.</string>
+    <string name="break_glass_bonus">30 extra minutes added. This screen will close.</string>
+    <string name="break_glass_pause">This phone is paused for 15 minutes. Emergency calls still work.</string>
+    <string name="break_glass_release">This app is open again.</string>
+    <string name="break_glass_unenroll">That code belongs to the portal, not to this screen.</string>
 </resources>

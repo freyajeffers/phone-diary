@@ -26,6 +26,7 @@ import com.jeffers.phonediary.data.SyncAction
 import com.jeffers.phonediary.data.SyncEnvelope
 import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.data.UsageCollector
+import com.jeffers.phonediary.data.ensureBreakGlassSeed
 import com.jeffers.phonediary.data.syncAction
 import com.jeffers.phonediary.device.DeviceInfo
 import com.jeffers.phonediary.guard.BonusStore
@@ -183,6 +184,10 @@ private suspend fun performSyncOnce(context: Context): ListenableWorker.Result {
     reportCapabilities(api, context)
     uploadInventory(api, context)
     rememberCapturePolicy(api, context)
+    // Once per phone: hand the server a sealed copy of the break-glass seed so a parent can
+    // be given an offline code. Best-effort and throttled — a sync must not fail because a
+    // deployment has no BREAKGLASS_KEK configured.
+    ensureBreakGlassSeed(context, api)
     uploadDeviceInfo(api, context)
 
     val usage = UsageCollector(context).todayBuckets()
