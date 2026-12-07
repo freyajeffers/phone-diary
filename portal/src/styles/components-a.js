@@ -4,6 +4,11 @@
 /** Part of the portal stylesheet. Assembled in order by sheet.js. */
 export const COMPONENTS_A_CSS = `
 @layer components {
+  /* Eight digits a parent reads aloud: the one thing on its page that has to be legible
+     across a room. Tabular figures so 1 and 7 do not look alike at that size, and
+     anywhere-wrapping so a narrow phone never clips the last digit. */
+  .breakglass-code { font-size: var(--text-2xl); font-weight: 600; font-variant-numeric: tabular-nums;
+    letter-spacing: .12em; margin: .4rem 0 .6rem; overflow-wrap: anywhere; }
   .card { background: var(--card); border: 1px solid var(--card-edge); border-radius: var(--radius-md);
     padding: var(--space-4);
     container: card / inline-size; }

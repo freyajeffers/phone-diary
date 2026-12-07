@@ -27,7 +27,13 @@ import {
   postDeviceCapture,
   postDeviceRestoreCode,
 } from "./routes/device-data.js";
-import { getDeviceLive, getDeviceManaged, getDeviceOwner, getDevicePage } from "./routes/device.js";
+import {
+  getDeviceLive,
+  getDeviceManaged,
+  getDeviceOwner,
+  getDevicePage,
+  postDeviceBreakglass,
+} from "./routes/device.js";
 import {
   postDeviceRemove,
   postHome,
@@ -157,6 +163,7 @@ app.get("/f/:familyId/devices/:deviceId/export", getDeviceExport);
 // Commands
 // ---------------------------------------------------------------------------
 app.post("/f/:familyId/devices/:deviceId/restore-code", postDeviceRestoreCode);
+app.post("/f/:familyId/devices/:deviceId/breakglass", postDeviceBreakglass);
 app.post("/f/:familyId/devices/:deviceId/sync", postDeviceSync);
 app.post("/f/:familyId/devices/:deviceId/commands", postDeviceCommands);
 // ---------------------------------------------------------------------------

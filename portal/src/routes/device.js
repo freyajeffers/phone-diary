@@ -1,10 +1,14 @@
 // @ts-check
 // The phone page, its live fragment, and the Device Owner page.
 
+import { config } from "../env.js";
+import { breakGlassErrorKey, breakGlassScope } from "../lib/breakglass.js";
 import { deviceTimezone, todayInLocalZone } from "../lib/format.js";
-import { RESTORE_CODE_COOKIE, decodeRestoreCode, restoreCodePath } from "../lib/portal-controls.js";
+import { RESTORE_CODE_COOKIE, decodeRestoreCode, formErrorPath, restoreCodePath } from "../lib/portal-controls.js";
 import {
+  breakglassStatus,
   capturePolicy,
+  deriveBreakglassCode,
   deviceApps,
   deviceCapabilities,
   deviceUsage,
@@ -20,6 +24,7 @@ import {
 } from "../lib/queries.js";
 import { FLASH_KEYS } from "../lib/ux-helpers.js";
 import {
+  breakglassPage,
   deviceLiveFragment,
   deviceOwnerPage,
   devicePage,
@@ -28,6 +33,7 @@ import {
   managedPhonePage,
 } from "../views.js";
 import { familyLayout, html } from "./page-frame.js";
+import { formValue } from "./form-values.js";
 import { ensureCsrf } from "./session-cookie.js";
 import { deleteCookie, getCookie } from "hono/cookie";
 
@@ -160,6 +166,10 @@ export async function getDevicePage(c) {
     }
   }
 
+  // Whether this phone has an offline code, so the section knows whether to offer the
+  // form or say "not yet". Null (the RPC failed) means the section is not drawn at all.
+  const breakglass = await breakglassStatus(client, device.id).catch(() => null);
+
   const [policy, revision, commands, ack, timeRequests, collectionGapResult, location, capture, installedApps, capabilities] =
     await Promise.all([
     getPolicy(client, device.id),
@@ -219,6 +229,12 @@ export async function getDevicePage(c) {
         // `?notice=` is the flash a POST writes (`flashPath`); `?ok=` is what the older
         // redirects still carry, kept so a bookmark or a stale tab lands on its sentence
         // instead of a page that says nothing.
+        breakglass,
+        // A break-glass refusal belongs beside the form that caused it, not in the page-wide
+        // banner: "that phone has not set up" is about this section, not the whole phone.
+        breakglassError: String(c.req.query("error") ?? "").startsWith("breakglass-")
+          ? formErrorSentence(c.req.query("error"))
+          : "",
         notice: c.req.query("notice") || (c.req.query("ok") === "command" ? FLASH_KEYS.commandSent : ""),
         flash:
           c.req.query("ok") === "sync-requested"
@@ -255,6 +271,65 @@ export async function getDeviceOwner(c) {
         family,
         email: session.email,
         isOwner: String(device.info?.device_owner ?? "") === "true",
+      }),
+    }),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// The offline parent code: derived here, spoken to the phone, checked there
+// ---------------------------------------------------------------------------
+// A parent asks for a code for one action; the server derives it from the sealed seed and
+// appends the request to the audit chain; the phone verifies the digits with no network.
+// Nothing on this path touches the phone directly, which is the point: the phone may be in
+// aeroplane mode, and the code would still work.
+//
+// The result is rendered rather than redirected. A code in a query string is written to
+// history, to logs, and to whatever the browser syncs, and it is a one-use credential for
+// the length of its window.
+export async function postDeviceBreakglass(c) {
+  const client = c.get("client");
+  const session = c.get("session");
+  /** @type {any} */
+  const family = c.get("family");
+  const path = `/f/${family.id}/devices/${c.req.param("deviceId")}`;
+
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect(formErrorPath(path), 303);
+  }
+
+  const device = await deviceInFamily(client, family, c.req.param("deviceId"));
+  if (!device) return c.notFound();
+
+  const scope = String(formValue(c, "scope") ?? "");
+  if (!breakGlassScope(scope)) {
+    return c.redirect(formErrorPath(path, "breakglass-failed"), 303);
+  }
+
+  let issued;
+  try {
+    issued = await deriveBreakglassCode(client, device.id, scope);
+  } catch (err) {
+    return c.redirect(formErrorPath(path, breakGlassErrorKey(err)), 303);
+  }
+
+  // A one-use credential must not sit in a cache, a back-forward buffer, or a shared proxy.
+  c.header("Cache-Control", "no-store");
+  return html(
+    c,
+    familyLayout(c, {
+      title: "Parent code",
+      email: session.email,
+      familyId: family.id,
+      current: "overview",
+      body: breakglassPage({
+        device,
+        family,
+        csrf: ensureCsrf(c),
+        scope: issued.scope,
+        code: issued.code,
+        digits: issued.digits,
+        expiresAt: issued.expiresAt,
       }),
     }),
   );

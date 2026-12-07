@@ -99,6 +99,19 @@ export function formErrorSentence(code) {
     // to the control she was using.
     case "capture-failed":
       return "That capture setting was not saved. Nothing changed; try again.";
+    // Break-glass codes can refuse for four different reasons, and a parent needs to know
+    // which one: a phone that has not set up, a key the server does not have, a role that
+    // may not ask, and a rate limit that will clear.
+    case "breakglass-not-set-up":
+      return "That phone has not set up an offline code yet, so there is nothing to derive. Try again after it checks in.";
+    case "breakglass-unavailable":
+      return "The server has no break-glass key configured, so it cannot make a code.";
+    case "breakglass-forbidden":
+      return "That code is for the family owner, so nothing was issued.";
+    case "breakglass-rate-limited":
+      return "Too many codes were requested in the last five minutes. Wait a moment, then try again.";
+    case "breakglass-failed":
+      return "The code could not be made just now. Nothing changed on the phone; try again.";
     // Signing out one browser is its own POST, and the list is the page that can answer
     // for it. "Not signed in any more" is what a reloaded tab or a second press means.
     case "session-missing":

@@ -6,6 +6,7 @@ import { PAUSE_PRESETS } from "../lib/portal-controls.js";
 import { namedByPill, pillBadge } from "./badges.js";
 import { capabilityWarnings, collectionSection } from "./capabilities.js";
 import { ackNotice, noticeSentence } from "./copy.js";
+import { breakGlassSection } from "./breakglass.js";
 import { dangerZone, restoreSection } from "./device-danger.js";
 import { captureSection, deviceIdentitySection, locationSection } from "./device-sections.js";
 import { deviceSummarySection, unenrollCommandStatus } from "./device-summary.js";
@@ -43,6 +44,8 @@ export function devicePage({
   readOnly = false,
   demo = false,
   liveRefreshUrl = "",
+  breakglass = null,
+  breakglassError = "",
 }) {
   // A revoked row remains readable for diary continuity, but it must render as a
   // historical record rather than a live phone with controls that can still target it.
@@ -251,6 +254,7 @@ ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
   <summary>Moving to a new phone</summary>
   ${viewReadOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
 </details>
+${breakglass ? breakGlassSection({ device, family, csrf, status: breakglass, error: breakglassError, readOnly: viewReadOnly }) : ""}
 ${dangerZone({ device, family, csrf, managed, readOnly: viewReadOnly })}
 
 <section id="device-live-commands" data-refresh-target="device-live-commands">
