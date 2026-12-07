@@ -12,6 +12,7 @@ import {
   reportDates,
 } from "../src/lib/format.js";
 import { getDevice, listDevices } from "../src/lib/queries.js";
+import { bundle, route as routeSource } from "./source-bundle.mjs";
 
 // Two live defects are pinned here.
 //
@@ -24,7 +25,7 @@ import { getDevice, listDevices } from "../src/lib/queries.js";
 // reported and the day it had reported fell off a seven-column table.
 
 const here = dirname(fileURLToPath(import.meta.url));
-const indexSource = readFileSync(join(here, "../src/index.js"), "utf8");
+const indexSource = bundle();
 
 /**
  * A Supabase query builder just real enough to answer two questions: what columns were
@@ -256,7 +257,7 @@ test("a page number is a plain positive integer or the first page", () => {
 });
 
 test("the reports route builds its axis from the family zone, not from UTC", () => {
-  const route = indexSource.slice(indexSource.indexOf('app.get("/f/:familyId/reports"'));
+  const route = routeSource("/f/:familyId/reports");
   const handler = route.slice(0, route.indexOf("\n});"));
   // The window comes from the URL (`?days=`), the zone from the family: both are
   // inputs the request owns, and neither is the server's clock or its `TZ`.

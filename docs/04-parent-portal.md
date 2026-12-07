@@ -397,7 +397,7 @@ An unanswered ask is the one thing on the portal that is a person waiting rather
 number to read, and it was laid out twice: buttons reading "Give 15 min" and "No" that a
 screen reader heard once per row with nothing to tell the rows apart, a duration written
 "15 min" and spoken "fifteen min", and a relative phrase where a machine-readable time
-belonged. `timeRequestTriage()` in `portal/src/views.js` renders it once for both pages
+belonged. `timeRequestTriage()` in `portal/src/views/time-requests.js` renders it once for both pages
 that can answer one — the family overview, which leads with it, and Requests, where it
 sits above the commands — so the two cannot drift apart again.
 

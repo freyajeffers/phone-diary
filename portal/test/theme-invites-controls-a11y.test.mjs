@@ -43,9 +43,10 @@ import {
   overviewPage,
   requestsPage,
 } from "../src/views.js";
+import { bundle, route as routeSource } from "./source-bundle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(here, "../src/index.js"), "utf8");
+const source = bundle();
 
 const BASE = "https://portal.example.org";
 const family = { id: "f1", name: "Household" };
@@ -92,11 +93,9 @@ const devicePageOf = (overrides = {}) =>
 /** The text of one route handler, from its registration to the closing `});`. */
 /** @param {string} marker */
 function route(marker) {
-  const start = source.indexOf(marker);
-  assert.ok(start >= 0, `${marker} should exist`);
-  const end = source.indexOf("\n});", start);
-  assert.ok(end > start, `${marker} should end with });`);
-  return source.slice(start, end + 4);
+  const match = /^app\.(get|post)\("([^"]+)"/.exec(marker);
+  assert.ok(match, `${marker} should name a route`);
+  return routeSource(match[2], match[1]);
 }
 
 /**
@@ -109,7 +108,7 @@ function numberInputs(html) {
 }
 
 /**
- * Every CSRF branch in index.js, as `{line, body}`.
+ * Every CSRF branch in the route modules, as `{line, body}`.
  *
  * The double-submit check is one idiom repeated per route; T37 is the rule that each of
  * them answers with a redirect to the page it came from, so the contract is checked

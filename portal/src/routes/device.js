@@ -1,0 +1,261 @@
+// @ts-check
+// The phone page, its live fragment, and the Device Owner page.
+
+import { deviceTimezone, todayInLocalZone } from "../lib/format.js";
+import { RESTORE_CODE_COOKIE, decodeRestoreCode, restoreCodePath } from "../lib/portal-controls.js";
+import {
+  capturePolicy,
+  deviceApps,
+  deviceCapabilities,
+  deviceUsage,
+  getDevice,
+  getPolicy,
+  latestAcknowledgement,
+  latestLocation,
+  latestRevision,
+  latestUsageDate,
+  pendingTimeRequests,
+  recentCommands,
+  usageForDate,
+} from "../lib/queries.js";
+import { FLASH_KEYS } from "../lib/ux-helpers.js";
+import {
+  deviceLiveFragment,
+  deviceOwnerPage,
+  devicePage,
+  errorPage,
+  formErrorSentence,
+  managedPhonePage,
+} from "../views.js";
+import { familyLayout, html } from "./page-frame.js";
+import { ensureCsrf } from "./session-cookie.js";
+import { deleteCookie, getCookie } from "hono/cookie";
+
+// ---------------------------------------------------------------------------
+// Device routes act only on a device that belongs to the family in the path.
+// RLS would reject a foreign device anyway; this makes the answer a plain 404
+// instead of an error page with a stack trace.
+// ---------------------------------------------------------------------------
+export async function deviceInFamily(client, family, deviceId) {
+  const device = await getDevice(client, deviceId);
+  return device && device.family_id === family.id ? device : null;
+}
+
+export async function getDeviceManaged(c) {
+  const session = c.get("session");
+  const family = c.get("family");
+  // The family in this path is what the page speaks for. A parent can belong to more than
+  // one household, and row-level security then lets her read a phone in either — so
+  // reading the device by id alone renders the other household's phone under this one's
+  // name and navigation. The device has to be this family's, or it is not here.
+  const device = await deviceInFamily(c.get("client"), family, c.req.param("deviceId"));
+  if (!device) return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }), 404);
+
+  return html(
+    c,
+    familyLayout(c, {
+      title: "Fully managed",
+      email: session.email,
+      familyId: family.id,
+      current: "overview",
+      body: managedPhonePage({ device, family, email: session.email }),
+    }),
+  );
+}
+
+export async function getDeviceLive(c) {
+  /** @type {any} */
+  const client = c.get("client");
+  /** @type {any} */
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+  const device = await deviceInFamily(client, family, deviceId);
+  if (!device) return c.notFound();
+
+  const deviceZone = deviceTimezone(device);
+  const todayHere = todayInLocalZone(undefined, deviceZone);
+  /** @type {any[]} */
+  let usageRows = [];
+  let usageDate = todayHere;
+  let usageStatus = "available";
+  /** @type {any} */
+  let usage = null;
+  /** @type {any[]} */
+  let commands = [];
+  /** @type {any[]} */
+  let installedApps = [];
+  try {
+    usageRows = await usageForDate(client, device.id, todayHere);
+    if (usageRows.length === 0) {
+      const lastDay = await latestUsageDate(client, device.id);
+      if (lastDay && lastDay !== todayHere) {
+        usageRows = await usageForDate(client, device.id, lastDay);
+        usageDate = lastDay;
+      }
+    }
+    usageStatus = usageRows.length === 0 ? "empty" : "available";
+    usage = await deviceUsage(client, device.id);
+    commands = await recentCommands(client, device.id);
+    installedApps = await deviceApps(client, device.id);
+  } catch (error) {
+    console.error("portal: live device refresh failed:", String(error));
+    c.header("Cache-Control", "no-store");
+    return c.body("live data unavailable", 503);
+  }
+
+  c.header("content-type", "text/html; charset=utf-8");
+  c.header("Cache-Control", "no-store");
+  c.header("X-Content-Type-Options", "nosniff");
+  return c.body(
+    deviceLiveFragment({
+      device,
+      family,
+      usageRows,
+      usageDate,
+      usageIsToday: usageDate === todayHere,
+      usageStatus,
+      usage,
+      commands,
+      installedApps,
+      refreshUrl: `/f/${family.id}/devices/${device.id}/live`,
+    }),
+  );
+}
+
+export async function getDevicePage(c) {
+  const client = c.get("client");
+  const session = c.get("session");
+  /** @type {any} */
+  const family = c.get("family");
+  const csrf = ensureCsrf(c);
+
+  const device = await getDevice(client, c.req.param("deviceId"));
+  if (!device || device.family_id !== family.id) {
+    return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({}) }), 404);
+  }
+
+  // Issued by the POST into a two-minute cookie scoped to this device's page: read once,
+  // then expired. The query string is deliberately not consulted — a code in the URL is
+  // the leak this replaces.
+  const restoreCode = (() => {
+    const raw = getCookie(c, RESTORE_CODE_COOKIE);
+    if (!raw) return null;
+    const path = restoreCodePath(family.id, device.id);
+    if (path) deleteCookie(c, RESTORE_CODE_COOKIE, { path });
+    return decodeRestoreCode(raw);
+  })();
+
+  // "Today" means today where the phone is, not where the server is. A phone that has
+  // not synced since its midnight has nothing for today; show its last reported day and
+  // say which day it is, rather than an empty table that reads as "nothing happened".
+  const deviceZone = deviceTimezone(device);
+  const todayHere = todayInLocalZone(undefined, deviceZone);
+  let usageRows = await usageForDate(client, device.id, todayHere);
+  let usageDate = todayHere;
+  if (usageRows.length === 0) {
+    const lastDay = await latestUsageDate(client, device.id);
+    if (lastDay && lastDay !== todayHere) {
+      usageRows = await usageForDate(client, device.id, lastDay);
+      usageDate = lastDay;
+    }
+  }
+
+  const [policy, revision, commands, ack, timeRequests, collectionGapResult, location, capture, installedApps, capabilities] =
+    await Promise.all([
+    getPolicy(client, device.id),
+    latestRevision(client, device.id),
+    recentCommands(client, device.id),
+    latestAcknowledgement(client, device.id),
+    pendingTimeRequests(client, device.id),
+    client
+      .rpc("device_collection_gaps", { p_device: device.id })
+      .then((r) => ({ data: r.data ?? null, unavailable: Boolean(r.error) || r.data == null }))
+      .catch(() => ({ data: null, unavailable: true })),
+    latestLocation(client, device.id),
+    capturePolicy(client, device.id),
+    deviceApps(client, device.id),
+    deviceCapabilities(client, device.id),
+  ]);
+
+  const usageBasis = await deviceUsage(client, device.id);
+
+  return html(
+    c,
+    familyLayout(c, {
+      title: device.nickname,
+      email: session.email,
+      familyId: family.id,
+      current: "overview",
+      scripts: '<script src="/assets/device-refresh.js" defer></script>',
+      body: devicePage({
+        device,
+        liveRefreshUrl: `/f/${family.id}/devices/${device.id}/live`,
+        policy,
+        revision,
+        error: formErrorSentence(c.req.query("error")),
+        usageRows,
+        usageDate,
+        usageIsToday: usageDate === todayHere,
+        // The view filters these against the phone's reported app list and renders the
+        // remainder as rows marked "not in the phone's app list". Without them the page
+        // has no row — and no anchor — for an app the family card links to, which is the
+        // one thing a parent who just noticed 40 minutes of Chrome came here to limit.
+        usageOnlyApps: usageRows.map((r) => r.package_name),
+      usage: usageBasis,
+        commands,
+        ack,
+        timeRequests,
+        collectionGaps: collectionGapResult.data,
+        collectionGapsUnavailable: collectionGapResult.unavailable,
+        location,
+        restoreCode,
+        capture,
+        installedApps,
+        capabilities,
+        required: collectionGapResult.data?.required ?? [],
+        family,
+        email: session.email,
+        csrf,
+        // `?notice=` is the flash a POST writes (`flashPath`); `?ok=` is what the older
+        // redirects still carry, kept so a bookmark or a stale tab lands on its sentence
+        // instead of a page that says nothing.
+        notice: c.req.query("notice") || (c.req.query("ok") === "command" ? FLASH_KEYS.commandSent : ""),
+        flash:
+          c.req.query("ok") === "sync-requested"
+            ? "Sync requested. Waiting for the phone to check in; this page will update automatically."
+            : "",
+      }),
+    }),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Diary: what was recorded
+// ---------------------------------------------------------------------------
+// The one operation that makes "time limits" more than a suggestion, and the place a parent
+// finds out what it costs before doing it.
+export async function getDeviceOwner(c) {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  // Same rule as every other device route: the phone has to belong to the family in the
+  // path, or this asks a parent to factory-reset a phone that is not hers to manage.
+  const device = await deviceInFamily(client, family, c.req.param("deviceId"));
+  if (!device) return c.notFound();
+
+  return html(
+    c,
+    familyLayout(c, {
+      title: `Managed phone · ${device.nickname}`,
+      email: session.email,
+      familyId: family.id,
+      current: "overview",
+      body: deviceOwnerPage({
+        device,
+        family,
+        email: session.email,
+        isOwner: String(device.info?.device_owner ?? "") === "true",
+      }),
+    }),
+  );
+}

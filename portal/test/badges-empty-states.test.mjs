@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { BADGE_SHAPES, ICONS, iconSvg } from "../src/lib/icons.js";
 import { ILLUSTRATION_NAMES } from "../src/lib/illustrations.js";
+import { viewsBundle } from "./source-bundle.mjs";
 import {
   CSS,
   THEME_NAMES,
@@ -202,7 +203,7 @@ test("all five drawings are used by a real page, not shipped as unused assets", 
   // the zero-result state that only they draw. Scanning the page module alone would call it
   // unused; scanning every module a page is written from is what this test claims.
   const sources = [
-    readFileSync(join(root, "portal", "src", "views.js"), "utf8"),
+    viewsBundle(),
     readFileSync(join(root, "portal", "src", "lib", "diary-view.js"), "utf8"),
   ].join("\n");
   for (const name of ILLUSTRATION_NAMES) {

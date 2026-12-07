@@ -12,6 +12,7 @@ import {
 } from "../src/views.js";
 import { reportDates, parsePageParam, parseWindowDays } from "../src/lib/format.js";
 import { EMBED_COOLDOWN_MS, EMBED_SEARCH_TIMEOUT_MS } from "../src/lib/embed.js";
+import { bundle, route } from "./source-bundle.mjs";
 
 // The UX half of W01-02, pinned where it can be seen rather than described.
 //
@@ -27,7 +28,7 @@ import { EMBED_COOLDOWN_MS, EMBED_SEARCH_TIMEOUT_MS } from "../src/lib/embed.js"
 // that is not going to answer.
 
 const here = dirname(fileURLToPath(import.meta.url));
-const indexSource = readFileSync(join(here, "../src/index.js"), "utf8");
+const indexSource = bundle();
 
 const family = { id: "family-1", name: "Our family" };
 const device = { id: "device-1", nickname: "Sam's phone" };
@@ -35,9 +36,7 @@ const common = { device, family, email: "parent@example.com", csrf: "csrf" };
 
 /** The handler body of one `app.get(...)` route, taken from the source. */
 function routeHandler(path) {
-  const route = indexSource.slice(indexSource.indexOf(`app.get("${path}"`));
-  assert.ok(route.length > 0, `${path} should exist`);
-  return route.slice(0, route.indexOf("\n});"));
+  return route(path);
 }
 
 /** Relative luminance of a `#rrggbb` colour, per WCAG 2.x. */

@@ -37,9 +37,10 @@ import {
   UNENROLL_CONFIRMATION,
 } from "../src/lib/portal-controls.js";
 import { devicePage, joinPage, overviewPage } from "../src/views.js";
+import { bundle, route as routeSource } from "./source-bundle.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const source = readFileSync(join(here, "../src/index.js"), "utf8");
+const source = bundle();
 
 const family = { id: "family-1", name: "Our family" };
 const device = { id: "device-1", nickname: "Child phone", model: "Pixel" };
@@ -48,11 +49,9 @@ const base = { device, family, email: "parent@example.com", csrf: "csrf" };
 /** The text of one route handler, from its registration to the closing `});`. */
 /** @param {string} marker */
 function route(marker) {
-  const start = source.indexOf(marker);
-  assert.ok(start >= 0, `${marker} should exist`);
-  const end = source.indexOf("\n});", start);
-  assert.ok(end > start, `${marker} should end with });`);
-  return source.slice(start, end + 4);
+  const match = /^app\.(get|post)\("([^"]+)"/.exec(marker);
+  assert.ok(match, `${marker} should name a route`);
+  return routeSource(match[2], match[1]);
 }
 
 test("a restore code survives the cookie it is parked in", () => {

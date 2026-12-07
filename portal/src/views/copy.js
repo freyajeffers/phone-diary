@@ -1,0 +1,170 @@
+// @ts-check
+// The sentences a redirect or a refused action can carry.
+
+import { escapeHtml, relativeTime } from "../lib/format.js";
+
+/**
+ * The sentence that answers "did that work?" after a redirect.
+ *
+ * Each entry carries its tone, because a redirect that reports a refusal in the same
+ * green panel as a success is worse than silence: the shape is `{text, tone}` so the one
+ * sentence a key stands for cannot be rendered in the wrong voice. `tone: "bad"` is an
+ * error (role="alert", announced immediately); anything else is a confirmation
+ * (role="status").
+ */
+export function noticeSentence(notice) {
+  /** @type {Record<string, {text: string, tone?: "ok" | "bad"}>} */
+  const sentences = {
+    "family-created": { text: "Your family is set up. The next step is your child's phone." },
+    "family-exists": { text: "You already had a family, so here it is — nothing was duplicated." },
+    joined: { text: "You joined this family. You can see what it records, and so can the child." },
+    "device-removed": { text: "That phone is removed from your list. Its history stays in the diary." },
+    "home-set": { text: "Home is set. Each phone now says whether it is there." },
+    "home-cleared": { text: "Home is forgotten. Nothing is inferred in its place." },
+    "home-no-location": { text: "No phone has reported a location yet, so there is no place to use." },
+    // A home that did not save used to arrive in the same green panel as one that did.
+    "home-failed": { text: "That did not save. Try again.", tone: "bad" },
+    "home-expired": { text: "That form expired. Try again.", tone: "bad" },
+    // The invite form posts and redirects: a stale token or a refused RPC has to come
+    // back as a sentence on the overview, because the POST response is no longer a page.
+    "form-expired": { text: "That form expired. Try again.", tone: "bad" },
+    "invite-failed": { text: "An invite could not be created just now. Try again.", tone: "bad" },
+    // A command, an answered request and a capture setting are all POSTs that redirect.
+    // Each one used to land on a page that said nothing about what had just happened —
+    // the answer was recorded and the parent could not tell, so she answered again.
+    "command-sent": { text: "Command queued. The device applies it on its next check-in." },
+    // Ending one browser is a POST that redirects back to the list it acted on, so the
+    // row it removed is gone by the time the page renders and the page has to say so.
+    "session-ended": { text: "That browser is signed out. It stops on its next click." },
+    // The bulk action is the same shape, and its rows are gone by the time the page
+    // renders, so the sentence is the only record of what just happened.
+    "sessions-ended": { text: "The other browsers are signed out. They stop on their next click." },
+    "sessions-none": { text: "Nothing was left to sign out. This browser is the only one signed in." },
+    "time-request-approved": { text: "Time granted. The phone adds the minutes on its next check-in." },
+    "time-request-denied": { text: "No time added. The phone keeps today's limit for that app." },
+    "capture-saved": { text: "Capture settings saved. The phone applies them on its next check-in." },
+  };
+  // `Object.hasOwn`, not a plain lookup: the key arrives in a URL, and `?notice=constructor`
+  // would otherwise find Object.prototype.constructor and render "undefined" in a green
+  // panel — a sentence the portal never wrote, produced by a string anyone can send.
+  const entry = Object.hasOwn(sentences, notice) ? sentences[notice] : undefined;
+  if (!entry) return "";
+  const tone = entry.tone ?? "ok";
+  return `<div class="notice ${tone}" role="${tone === "bad" ? "alert" : "status"}">${escapeHtml(entry.text)}</div>`;
+}
+
+/**
+ * One error sentence in the one place an error is announced.
+ * @param {string} text
+ */
+export function badNotice(text) {
+  return `<div class="notice bad" role="alert">${escapeHtml(text)}</div>`;
+}
+
+/**
+ * Why a form came back saying nothing was changed.
+ *
+ * Every mutating form is a POST with a double-submit token, and a tab left open long
+ * enough outlives it. The route then redirects here rather than rendering a 400 page or
+ * bouncing silently to the overview — the parent keeps the page, the sentence says what
+ * happened, and the form they came for is still in front of them with a fresh token.
+ *
+ * The keys are looked up, never echoed: `?error=` arrives in a URL, and a URL is
+ * something anyone can write.
+ *
+ * @param {string | undefined | null} code
+ * @returns {string}
+ */
+export function formErrorSentence(code) {
+  switch (String(code ?? "")) {
+    case "session":
+    case "csrf":
+      return "That form expired, so nothing was changed. Try again.";
+    case "confirm-name":
+      return "That is not this phone's name, so nothing was changed.";
+    case "confirm-reset":
+      return "That is not this phone's name, so the phone was not reset.";
+    case "already":
+      return "That phone is already removed.";
+    case "missing":
+      return "That phone is not in this family any more.";
+    case "failed":
+      return "That phone could not be removed just now. Try again.";
+    case "sync-request-expired":
+      return "That sync form expired. Reload the page and try again.";
+    case "sync-request-failed":
+      return "The sync request could not be queued. The phone was not changed; try again.";
+    // A capture toggle is its own POST, so its refusal has to be a sentence on the page
+    // it came back to: the old 400 page left the parent on a dead end with no way back
+    // to the control she was using.
+    case "capture-failed":
+      return "That capture setting was not saved. Nothing changed; try again.";
+    // Signing out one browser is its own POST, and the list is the page that can answer
+    // for it. "Not signed in any more" is what a reloaded tab or a second press means.
+    case "session-missing":
+      return "That browser is not signed in any more. The list below is what is left.";
+    case "session-failed":
+      return "That browser could not be signed out just now. Nothing changed; try again.";
+    // The bulk action can fail as a whole, and its sentence is about the many rather than
+    // the one: "that browser could not be signed out" beside a button that ends all of
+    // them would be a page answering a different question.
+    case "session-others-failed":
+      return "The other browsers could not be signed out just now. Nothing changed; try again.";
+    default:
+      return "";
+  }
+}
+
+// Reason codes the device can report. The parent should never see a bare
+// identifier: "signature_invalid" tells them nothing about what to do, and a
+// hardening failure arrives as "hardening_failed: <platform detail>" — the code is
+// that first segment, and the detail belongs in a log, not in front of a parent.
+/** @type {Record<string, string>} */
+export const rejectionReason = {
+  hash_mismatch: "the policy that arrived did not match its own hash — publish it again",
+  signature_invalid:
+    "the signature did not verify against the key this phone pinned — publish it again, and pair the phone again if the family's signing key was rotated",
+  signature_not_base64: "the signature on it could not be read — publish it again",
+  key_changed: "it was signed with a different key than this phone trusts — pair the phone again so it accepts the new key",
+  incomplete_envelope: "it arrived without a signature to check — publish it again",
+  hardening_failed: "the phone could not switch on all of the phone-management rules that came with it",
+  invalid_policy: "the phone rejected the policy as invalid",
+};
+
+/**
+ * The plain sentence for a device's reason code.
+ *
+ * `reason_code` is a small vocabulary the phone controls, but a hardening failure
+ * carries the platform's own message after a colon. Only the code is translated; the
+ * detail is deliberately dropped rather than shown, because an exception's text is not
+ * an explanation a parent can act on.
+ * @param {string | null | undefined} code
+ */
+export function rejectionSentence(code) {
+  const kind = String(code ?? "").split(":")[0].trim();
+  return rejectionReason[kind] ?? "the phone rejected this policy for an unspecified reason";
+}
+
+export function ackNotice(ack) {
+  if (!ack) return "";
+  if (ack.result === "applied") {
+    // Announced as a status, not an alert: the phone did what it was told, and a
+    // success that interrupts the screen reader is the same noise as a failure.
+    return `<p class="meta" role="status">This phone accepted revision ${escapeHtml(String(ack.revision))} ${escapeHtml(relativeTime(ack.acknowledged_at))}.</p>`;
+  }
+  const why = rejectionSentence(ack.reason_code);
+  return `<div class="notice bad" role="alert">
+    <strong>This phone refused revision ${escapeHtml(String(ack.revision))}</strong> ${escapeHtml(relativeTime(ack.acknowledged_at))}:
+    ${escapeHtml(why)}. The limits below are not in force until that is fixed.
+  </div>`;
+}
+
+/** A banner on the family's own pages while it is not active. */
+export function familyStateNotice(state) {
+  if (!state || state === "active") return "";
+  const text =
+    state === "pending_deletion"
+      ? "This family is scheduled for deletion, so nothing new is being recorded. Ask the parent who set it up if that was not intended."
+      : "This family has been deleted. What is left here is read-only.";
+  return `<div class="notice warn" role="status">${escapeHtml(text)}</div>`;
+}

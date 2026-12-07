@@ -1,0 +1,177 @@
+// @ts-check
+// The family chooser and the family overview.
+
+import { publicBaseUrl } from "../auth.js";
+import { familyChooserPage } from "../lib/family-chooser.js";
+import {
+  INVITE_CREATED_COOKIE,
+  decodeInviteCreated,
+  inviteCreatedPath,
+  inviteLink,
+} from "../lib/portal-controls.js";
+import {
+  deviceApps,
+  deviceCapabilities,
+  deviceUsage,
+  latestGuardEvent,
+  listDevices,
+  listFamilies,
+  pendingTimeRequests,
+  usageForDate,
+} from "../lib/queries.js";
+import { topApps } from "../lib/usage.js";
+import { clientFor } from "../session.js";
+import { formErrorSentence, layout, noFamilyPage, overviewPage } from "../views.js";
+import { homePicture } from "./family-actions.js";
+import { familyLayout, html } from "./page-frame.js";
+import { ensureCsrf, loadSession, signInRedirect } from "./session-cookie.js";
+import { deleteCookie, getCookie } from "hono/cookie";
+
+// ---------------------------------------------------------------------------
+// Root: pick a family
+// ---------------------------------------------------------------------------
+export async function getHome(c) {
+  const session = await loadSession(c);
+  if (!session) return signInRedirect(c);
+
+  const client = clientFor(session);
+  const families = await listFamilies(client);
+
+  if (families.length === 0) return c.redirect("/start", 303);
+  if (families.length === 1) return c.redirect(`/f/${families[0].id}`, 303);
+
+  return html(
+    c,
+    layout({
+      title: "Families",
+      email: session.email,
+      body:
+        families.length > 1
+          ? familyChooserPage(families)
+          : noFamilyPage({ families, email: session.email }),
+    }),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Overview
+// ---------------------------------------------------------------------------
+export async function getFamilyPage(c) {
+  const client = c.get("client");
+  const session = c.get("session");
+  /** @type {any} */
+  const family = c.get("family");
+  const csrf = ensureCsrf(c);
+
+  /** @type {any[]} */
+  const devices = await listDevices(client, family.id);
+
+  // A child who asked for more time is waiting on this page too: the same pending rows
+  // the Requests page lists, collected per device because the query is device-scoped.
+  // The overview is where a parent looks first, so the ask cannot be one click away.
+  const askGroups = await Promise.all(
+    devices.map(async (d) => (await pendingTimeRequests(client, d.id)).map((a) => ({ ...a, device_id: d.id }))),
+  );
+  const asks = askGroups.flat();
+
+  // When each phone last said its limit switch was turned off. The banner can then give a
+  // time instead of only a state — "not enforced" is today, "switched off 2h ago" is a fact.
+  const guardEntries = await Promise.all(
+    devices.map(async (d) => [d.id, await latestGuardEvent(client, d.id)]),
+  );
+  const guardByDevice = Object.fromEntries(guardEntries);
+
+  /** @type {Map<string, string>} */
+  const appLabels = new Map();
+
+  // One RPC per device, each carrying its own basis. Summing buckets here would let the
+  // page print a figure it cannot justify — the defect this replaced.
+  /** @type {Record<string, any>} */
+  const usage = {};
+  /** @type {Record<string, Array<{package: string, label: string, seconds: number}>>} */
+  const topByDevice = {};
+  for (const device of devices) {
+    const forDevice = await deviceUsage(client, device.id);
+    usage[device.id] = forDevice;
+
+    // Asked for the same day the headline figure is about, so the two lines cannot
+    // disagree; summed buckets here would be the defect that figure replaced.
+    let labels = {};
+    try {
+      labels = Object.fromEntries(
+        (await deviceApps(client, device.id)).map((a) => [a.package_name, a.label]),
+      );
+    } catch {
+      labels = {};
+    }
+    // "org.lineageos.jelly" is not an app name a parent can recognise, and the ask list
+    // needs the same labels the "most used" line just resolved.
+    for (const [pkg, label] of Object.entries(labels)) appLabels.set(pkg, label);
+    const rows = forDevice.local_day
+      ? await usageForDate(client, device.id, forDevice.local_day)
+      : [];
+    topByDevice[device.id] = topApps(rows, { labels });
+  }
+
+  return html(
+    c,
+    familyLayout(c, {
+      title: family.name,
+      email: session.email,
+      familyId: family.id,
+      current: "overview",
+      body: overviewPage({
+        devices, usage, topByDevice, family, email: session.email, csrf,
+        asks, appLabels,
+        familyState: family.deletion_state ?? "active",
+        guardByDevice,
+        // "Alert the parent" means the overview, not one page deeper: a limit that is not
+        // being enforced is the one thing a parent must not have to go looking for.
+        guardOff: await (async () => {
+          const off = [];
+          for (const d of devices) {
+            const caps = await deviceCapabilities(client, d.id);
+            const accessibility = caps.find((cap) => cap.capability === "accessibility");
+            // Two sources, because either can lag. The capability row is written on sync and
+            // said "granted" for minutes after the service was disabled; the transition event
+            // is written the moment the watchdog notices. A parent should learn about a
+            // switch that is off from whichever noticed first.
+            const reportedOff = accessibility && accessibility.state !== "granted";
+            const eventOff = guardByDevice[d.id]?.event_type === "GUARD_DISABLED";
+            if (reportedOff || eventOff) {
+              off.push({ id: d.id, nickname: d.nickname, checkedAt: accessibility?.checked_at });
+            }
+          }
+          return off;
+        })(),
+        // A code issued by the POST arrives once, via a cookie, and is cleared as it is read.
+        ...(() => {
+          const issued = getCookie(c, "pd_pair_code");
+          if (!issued) return { pairingCode: "", pairingExpiresAt: "" };
+          const [code, expiresAt] = issued.split("|");
+          deleteCookie(c, "pd_pair_code", { path: "/" });
+          return { pairingCode: code ?? "", pairingExpiresAt: expiresAt ?? "" };
+        })(),
+        // An invite link is a bearer credential: the POST parks the token in a one-time
+        // cookie scoped to this family's page, this page reads it once and expires it, and
+        // the bar never sees it. Rebuilt from the current public base rather than stored as
+        // a URL, so a portal that moved cannot hand out a link to where it used to be.
+        ...(() => {
+          const raw = getCookie(c, INVITE_CREATED_COOKIE);
+          if (!raw) return { inviteLink: "", inviteExpiresAt: "" };
+          const path = inviteCreatedPath(family.id);
+          if (path) deleteCookie(c, INVITE_CREATED_COOKIE, { path });
+          const issued = decodeInviteCreated(raw);
+          if (!issued) return { inviteLink: "", inviteExpiresAt: "" };
+          return {
+            inviteLink: inviteLink(publicBaseUrl(c.req.raw), issued.token),
+            inviteExpiresAt: issued.expiresAt,
+          };
+        })(),
+        notice: c.req.query("notice") ?? "",
+        error: formErrorSentence(c.req.query("error")),
+        ...(await homePicture(client, family.id, devices)),
+      }),
+    }),
+  );
+}
