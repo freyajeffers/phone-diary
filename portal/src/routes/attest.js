@@ -73,14 +73,16 @@ function limited(c, limiter) {
  * @param {import("hono").Context} c
  */
 function notConfigured(c) {
-  c.json({ error: "attestation_not_configured" }, 503);
-  return true;
+  // Returned, not written-and-flagged: a handler that ends on `c.json()` inside a helper
+  // and then returns a boolean leaves Hono with no response of its own, and @hono/node-server
+  // answers an empty 200. The phone then reads "challenge missing" from a success status.
+  return c.json({ error: "attestation_not_configured" }, 503);
 }
 
 /** `POST /attest/challenge`. */
 export async function postAttestChallenge(c) {
   if (limited(c, challengeLimiter)) return c.res;
-  if (!config.attestationSecret) return notConfigured(c) || c.res;
+  if (!config.attestationSecret) return notConfigured(c);
 
   const issued = issueChallenge(config.attestationSecret);
   return c.json({
@@ -112,7 +114,7 @@ async function readBody(c) {
 /** `POST /attest`. */
 export async function postAttest(c) {
   if (limited(c, attestLimiter)) return c.res;
-  if (!config.attestationSecret) return notConfigured(c) || c.res;
+  if (!config.attestationSecret) return notConfigured(c);
 
   const body = await readBody(c);
   if (!body) return c.json({ error: "invalid_request" }, 400);
