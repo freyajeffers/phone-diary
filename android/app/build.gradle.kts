@@ -188,7 +188,7 @@ dependencies {
     // field, and a preference-shape unit test cannot prove the screen survives it.
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")
-    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
+    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
 
     // The visual matrix (W02-34). This is the repository's only Compose *runtime* test:
