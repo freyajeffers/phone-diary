@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.ui
 
+import com.jeffers.phonediary.allMainSources
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
@@ -7,7 +8,6 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 
 /**
  * The setup screen's accessibility contract, in the two parts a JVM test can hold:
@@ -200,9 +200,7 @@ class OnboardingAccessibilityTest {
         // decision (PdCard draws it). A screen that reads `surfaceBright` itself is a
         // hand-rolled card, and the second card is where the heading and the merge get lost.
         val owners =
-            File("src/main/java")
-                .walkTopDown()
-                .filter { it.isFile && it.extension == "kt" }
+            allMainSources()
                 .filter { codeOnly(it.readText()).contains("surfaceBright") }
                 .map { it.name }
                 .sorted()

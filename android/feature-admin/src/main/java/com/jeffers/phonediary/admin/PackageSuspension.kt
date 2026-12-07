@@ -1,0 +1,106 @@
+package com.jeffers.phonediary.admin
+
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
+
+/** Whether the platform has a package installed for the person holding the phone. */
+enum class PackageInstallState {
+    INSTALLED,
+    NOT_INSTALLED,
+    UNREADABLE,
+}
+
+/**
+ * Installed-for-this-user answers, asked in one place.
+ *
+ * `getInstalledApplications(MATCH_UNINSTALLED_PACKAGES)` also returns packages that were
+ * uninstalled with their data kept — on a retail phone that is dozens of stripped carrier
+ * and OEM preloads — and every Device Policy question about one of them throws. An absent
+ * package is not an unreadable policy, so the two answers are separate states: only
+ * [PackageInstallState.UNREADABLE] may close a control, because it is the only one that
+ * says the platform refused to answer.
+ */
+object InstalledPackage {
+    /**
+     * Reads a package whether or not its components are disabled, but never the retained
+     * data of one that is gone. `MATCH_UNINSTALLED_PACKAGES` is deliberately absent: it is
+     * what makes a stripped preload look installed.
+     */
+    const val READ_FLAGS = PackageManager.MATCH_DISABLED_COMPONENTS
+
+    fun isInstalledForUser(flags: Int): Boolean = (flags and ApplicationInfo.FLAG_INSTALLED) != 0
+
+    fun state(
+        packageManager: PackageManager,
+        packageName: String,
+    ): PackageInstallState = state { packageManager.getApplicationInfo(packageName, READ_FLAGS) }
+
+    /**
+     * Classifies [read] without turning an absent package into a failure. Any exception
+     * other than "no such package" stays [PackageInstallState.UNREADABLE] so a caller keeps
+     * failing closed on a platform it could not read.
+     */
+    fun state(read: () -> ApplicationInfo): PackageInstallState =
+        try {
+            if (isInstalledForUser(read().flags)) {
+                PackageInstallState.INSTALLED
+            } else {
+                PackageInstallState.NOT_INSTALLED
+            }
+        } catch (ignored: PackageManager.NameNotFoundException) {
+            PackageInstallState.NOT_INSTALLED
+        } catch (ignored: Exception) {
+            PackageInstallState.UNREADABLE
+        }
+}
+
+/** Which installed packages are suspended, and which suspension reads genuinely failed. */
+data class SuspensionRead(
+    val suspended: List<String>,
+    val readErrors: List<String>,
+)
+
+/**
+ * Reads suspension state without treating an absent package as an unreadable policy.
+ *
+ * A phone that shipped with carrier and OEM apps stripped keeps those packages in the
+ * inventory, and `isPackageSuspended` throws for every one of them. Counting each throw as
+ * a failed check reported sixty-nine `suspended:<package>` errors on the moto g stylus and
+ * closed every managed control on a phone whose policy read cleanly end to end (KB-FIX-01).
+ */
+object PackageSuspension {
+    fun read(
+        packages: List<ApplicationInfo>,
+        applicationId: String,
+        isSuspended: (String) -> Boolean,
+    ): SuspensionRead {
+        val suspended = mutableListOf<String>()
+        val readErrors = mutableListOf<String>()
+        packages.forEach { info ->
+            if (info.packageName == applicationId || !InstalledPackage.isInstalledForUser(info.flags)) {
+                return@forEach
+            }
+            val state = readState(info.packageName, isSuspended)
+            if (state == true) suspended += info.packageName
+            if (state == null) readErrors += "suspended:${info.packageName}"
+        }
+        return SuspensionRead(suspended.sorted(), readErrors)
+    }
+
+    /**
+     * True or false when the platform answered, null when the refusal is real. "No such
+     * package" means nothing can be suspended and is an answer; anything else means the
+     * caller could not read the platform and must stay closed.
+     */
+    fun readState(
+        packageName: String,
+        isSuspended: (String) -> Boolean,
+    ): Boolean? =
+        try {
+            isSuspended(packageName)
+        } catch (ignored: PackageManager.NameNotFoundException) {
+            false
+        } catch (ignored: Exception) {
+            null
+        }
+}

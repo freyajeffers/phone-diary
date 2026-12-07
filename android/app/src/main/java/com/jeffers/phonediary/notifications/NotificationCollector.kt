@@ -5,8 +5,9 @@ import android.content.Context
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
-import com.jeffers.phonediary.apps.CapturePolicy
+import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.DeviceEvent
+import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.SyncJson
 import kotlinx.serialization.json.JsonObject
@@ -36,7 +37,7 @@ import java.util.UUID
  * the event reaches the server.
  */
 class NotificationCollector : NotificationListenerService() {
-    private val capturePolicy by lazy { CapturePolicy(applicationContext) }
+    private val capturePolicy by lazy { CaptureBlocklist(applicationContext) }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return

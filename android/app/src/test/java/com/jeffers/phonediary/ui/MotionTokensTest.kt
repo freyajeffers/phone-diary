@@ -25,7 +25,10 @@ class MotionTokensTest {
             "PhoneDiaryBadges.kt",
             "LimitsSummary.kt",
             "LimitsSection.kt",
-        ).associateWith { codeOnly(mainSource("java/com/jeffers/phonediary/ui/$it")) }
+        ).associateWith { name ->
+            val path = if (name == "LimitsSection.kt") "guard" else "ui"
+            codeOnly(mainSource("java/com/jeffers/phonediary/$path/$name"))
+        }
 
     @Test
     fun `the three lengths are the plan's, and instant is not a fourth`() {

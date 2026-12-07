@@ -14,8 +14,10 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.jeffers.phonediary.R
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.UpdateStatusOutcome
+import com.jeffers.phonediary.data.UpdateStatusStore
+import com.jeffers.phonediary.ui.R
 import java.io.File
 
 private const val TAG = "PD_UPDATE"

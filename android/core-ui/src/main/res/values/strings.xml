@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      The copy the design kit renders: the child's limits card, the parent-update and
+      limit notices, and the block screen's reason chips.
+
+      It lives with the kit because a library cannot read the app's resources, and these
+      sentences are drawn by components that live here. The app keeps the strings that
+      name the application itself (its label, the accessibility service's description).
+    -->
+    <string name="notification_listener_label">Phone Diary notifications</string>
+    <string name="notification_listener_description">Records which apps posted a notification, and the text only if you turn that on.</string>
+    <!-- The child's own view of the budgets their phone enforces (LimitsSection). -->
+    <string name="limits_title">Your limits</string>
+    <string name="limits_none_today">No app has a daily limit today.</string>
+    <string name="limits_set_by_parent">Set by your parent.</string>
+    <!-- A rule outlives the app it was set for; "com.example.chat" is not a name a
+         child can use, so the row says what happened instead of printing the id. -->
+    <string name="limits_app_removed">An app that is no longer on this phone</string>
+    <!-- %1$s is the app's name, %2$s is LimitsSummary's sentence ("20 of 30 min left
+         today"). The sentence is built by the guard's own arithmetic, not here. -->
+    <string name="limits_row">%1$s — %2$s</string>
+    <!-- %1$d is minutes a parent granted for this app today. The grant already raised the
+         budget through Allowance; this line explains the longer bar instead of letting
+         extra time appear on its own. -->
+    <string name="limits_bonus_added">Your parent added %1$d min today.</string>
+    <!-- The four states a row's badge can name. Words, not the plan's OK/LOW/SPENT/REMOVED:
+         a child reads these, and "SPENT" is not a sentence. The tone each one carries is in
+         LimitUrgency, so the badge a child sees and the colour it is drawn in cannot
+         disagree. -->
+    <string name="limits_urgency_ok">Plenty left</string>
+    <string name="limits_urgency_low">Running low</string>
+    <string name="limits_urgency_spent">Used up today</string>
+    <string name="limits_urgency_removed">App removed</string>
+    <!-- Notifications. Calm and factual: what happened, and what happens next. No
+         exclamation marks, no alarm words, no blame — NotificationCopyTest reads this
+         block and fails when a sentence stops sounding like a person. The channel
+         names are described once here because Android picks them up when the channel
+         is created and never rewrites them on an upgrade. -->
+    <string name="notification_limits_channel">Time limits</string>
+    <string name="notification_limits_channel_description">Says when time limits are switched off, so nothing is blocked.</string>
+    <string name="notification_limits_paused_title">Time limits are paused</string>
+    <string name="notification_limits_paused_text">Nothing is being blocked. Turn on Phone Diary under Accessibility.</string>
+    <string name="notification_limits_paused_detail">Nothing is being blocked. Turn on Phone Diary under Accessibility, then come back — this notice goes away when it is on.</string>
+    <string name="notification_parent_channel">Parent updates</string>
+    <string name="notification_parent_channel_description">When a parent adds time, pauses limits, or turns them back on.</string>
+    <string name="notification_bonus_title">Extra time added</string>
+    <!-- %1$s is the granted span ("30 minutes"), %2$s is the app's own name. -->
+    <string name="notification_bonus_text">%1$s more on %2$s today.</string>
+    <string name="notification_bonus_detail">A parent added %1$s to %2$s for today. It is already applied.</string>
+    <string name="notification_pause_title">Screen time is paused</string>
+    <!-- %1$s is the deadline, already rendered in the phone's own time zone. -->
+    <string name="notification_pause_text">Limits are paused until %1$s. Emergency calls still work.</string>
+    <string name="notification_pause_detail">A parent paused time limits until %1$s. They come back on their own.</string>
+    <string name="notification_resume_title">Screen time is back on</string>
+    <string name="notification_resume_text">Limits apply again, starting now.</string>
+    <string name="notification_resume_detail">A parent ended the pause. Time limits apply again.</string>
+    <!-- The block screen's ask flow. The chips are the child's whole answer: a tap, not a
+         keyboard, because the screen appears at the moment they want the app back. The
+         tapped label is the note the family page shows in its "They said" column, so the
+         words here are read by both sides of the family and the order is a contract
+         (BlockRequestReasonsTest reads this file). Appended after the notification block;
+         never replace that block. -->
+    <string name="block_reason_label">Why do you need more time? (optional)</string>
+    <string name="block_reason_homework">Homework</string>
+    <string name="block_reason_message">Finishing a message</string>
+    <string name="block_reason_music">Listening to music</string>
+    <string name="block_reason_reading">Reading</string>
+    <string name="block_reason_almost_done">Almost done</string>
+</resources>

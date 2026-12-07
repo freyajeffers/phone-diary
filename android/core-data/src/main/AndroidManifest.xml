@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The one permission this module's code actually uses.
+
+    UsageCollector reads UsageStatsManager.queryEvents, and since the module split
+    lint analyses :core-data on its own — where the app's manifest is not in scope,
+    so an undeclared permission reads as a call that can only throw. Declaring it
+    here says the truth: this module is the thing that needs the grant. The app
+    declares the same permission, and the manifest merger collapses the two.
+
+    It is app-op gated (the user grants it in Settings), so declaring it grants
+    nothing; QUERY_ALL_PACKAGES and the rest stay in :app, where the components that
+    use them live.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.PACKAGE_USAGE_STATS"
+        tools:ignore="ProtectedPermissions" />
+
+</manifest>

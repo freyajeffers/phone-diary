@@ -1,5 +1,8 @@
 package com.jeffers.phonediary.update
 
+import com.jeffers.phonediary.data.UpdateStatusLedger
+import com.jeffers.phonediary.data.UpdateStatusOutcome
+import com.jeffers.phonediary.data.UpdateStatusState
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

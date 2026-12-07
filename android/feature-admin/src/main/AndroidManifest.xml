@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The one permission this module's code uses.
+
+    NetworkPolicy registers a network callback and reads the active network's
+    capabilities — the checks that decide whether a managed phone's private DNS or
+    always-on VPN baseline is still in force. Lint analyses this module on its own
+    now that it is separate from :app, where the declaration already existed, so it
+    reports the reads as calls that can only fail. Declaring it here says which
+    module needs it; the manifest merger collapses the duplicate.
+
+    Everything a Device Owner needs beyond this lives in :app with the components
+    that use it (QUERY_ALL_PACKAGES, REQUEST_INSTALL_PACKAGES, the alarm and boot
+    grants), because none of it is reachable from this module's own code.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+</manifest>

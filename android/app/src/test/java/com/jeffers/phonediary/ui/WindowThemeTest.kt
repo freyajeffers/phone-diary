@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.ui
 
 import androidx.compose.ui.graphics.toArgb
+import com.jeffers.phonediary.moduleResFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -106,7 +107,7 @@ class WindowThemeTest {
     }
 
     private fun resource(path: String): File {
-        val file = File("src/main/res/$path")
+        val file = moduleResFile("app", path)
         assertTrue("missing resource file: $file", file.isFile)
         return file
     }

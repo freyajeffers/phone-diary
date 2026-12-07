@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.ui
 
 import androidx.compose.ui.unit.dp
+import com.jeffers.phonediary.allMainSources
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
@@ -34,11 +35,7 @@ import java.io.File
 //    is the second button's label and half its target.
 
 class ResponsiveLayoutTest {
-    private fun appSources(): List<File> =
-        File("src/main/java")
-            .walkTopDown()
-            .filter { file -> file.isFile && file.extension == "kt" }
-            .toList()
+    private fun appSources(): List<File> = allMainSources()
 
     private fun sourceOf(relativePath: String): String = mainSource("java/com/jeffers/phonediary/$relativePath")
 
@@ -239,7 +236,7 @@ class ResponsiveLayoutTest {
         // W02-26 moved the export/import pair into the transfer flow's own file: the pair is
         // the row that stops fitting at 200% font scale, and it has to stay a flow where it
         // now lives.
-        val transfer = codeOnly(sourceOf("ui/TransferBackupFlow.kt"))
+        val transfer = codeOnly(sourceOf("screens/TransferBackupFlow.kt"))
         val exported = Regex("""\bPdActionFlow\s*\{""").findAll(transfer).count()
         assertTrue(
             "the export/import pair must be a flow in its new file (found $exported)",

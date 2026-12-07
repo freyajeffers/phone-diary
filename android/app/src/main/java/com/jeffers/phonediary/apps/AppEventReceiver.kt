@@ -4,9 +4,10 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import com.jeffers.phonediary.admin.DeviceOwnerPackageController
+import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.DeviceEvent
+import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
-import com.jeffers.phonediary.notifications.EventStore
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -48,7 +49,7 @@ class AppEventReceiver : BroadcastReceiver() {
 
         // A blocked app's installs and removals are not recorded either. The block
         // is about that app, not only about its messages.
-        if (CapturePolicy(context).isBlocked(packageName)) return
+        if (CaptureBlocklist(context).isBlocked(packageName)) return
         val label = labelFor(context, packageName)
         val now = Instant.now().toString()
 

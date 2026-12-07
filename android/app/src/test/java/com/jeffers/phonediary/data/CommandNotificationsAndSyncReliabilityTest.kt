@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.data
 
-import com.jeffers.phonediary.notifications.EventStore
+import com.jeffers.phonediary.data.EventStore
+import com.jeffers.phonediary.mainSource
 import com.jeffers.phonediary.sync.QueueAdvance
 import com.jeffers.phonediary.sync.SyncCadence
 import kotlinx.serialization.json.JsonObject
@@ -253,8 +254,8 @@ class CommandNotificationsAndSyncReliabilityTest {
 
     @Test
     fun `both policy paths apply through the rescheduling step`() {
-        val worker = File("src/main/java/com/jeffers/phonediary/sync/SyncWorker.kt").readText()
-        val policyPass = File("src/main/java/com/jeffers/phonediary/sync/PolicyPass.kt").readText()
+        val worker = mainSource("java/com/jeffers/phonediary/sync/SyncWorker.kt")
+        val policyPass = mainSource("java/com/jeffers/phonediary/sync/PolicyPass.kt")
 
         assertEquals(
             "the pass and the policy_refresh command both apply a policy",
@@ -278,7 +279,7 @@ class CommandNotificationsAndSyncReliabilityTest {
 
     @Test
     fun `the worker advances the queue from the settlement rule`() {
-        val source = File("src/main/java/com/jeffers/phonediary/sync/SyncWorker.kt").readText()
+        val source = mainSource("java/com/jeffers/phonediary/sync/SyncWorker.kt")
 
         assertTrue(
             "SyncWorker must decide the advance through QueueAdvance",
@@ -296,8 +297,8 @@ class CommandNotificationsAndSyncReliabilityTest {
 
     @Test
     fun `the pass still reconciles consent, push and the three-argument policy apply`() {
-        val worker = File("src/main/java/com/jeffers/phonediary/sync/SyncWorker.kt").readText()
-        val policyPass = File("src/main/java/com/jeffers/phonediary/sync/PolicyPass.kt").readText()
+        val worker = mainSource("java/com/jeffers/phonediary/sync/SyncWorker.kt")
+        val policyPass = mainSource("java/com/jeffers/phonediary/sync/PolicyPass.kt")
 
         assertTrue(
             "the fail-closed three-argument PolicyApplier.apply must be preserved",

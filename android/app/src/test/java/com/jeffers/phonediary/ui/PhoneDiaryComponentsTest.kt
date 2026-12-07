@@ -339,7 +339,7 @@ class PhoneDiaryComponentsTest {
 
     @Test
     fun `the limits section draws its rows with the kit`() {
-        val limits = screen("ui/LimitsSection.kt")
+        val limits = screen("guard/LimitsSection.kt")
         assertTrue(limits.contains("PdLimitProgressRow("))
         assertTrue("the announced range comes from LimitsSummary", limits.contains("LimitsSummary.progress(row)"))
         assertFalse("the section no longer draws its own bar", limits.contains("LinearProgressIndicator("))
@@ -365,7 +365,7 @@ class PhoneDiaryComponentsTest {
     @Test
     fun `the block screen draws its chips and buttons from the kit`() {
         val block = screen("guard/BlockScreen.kt")
-        val screenBody = functionBody(block, "internal fun BlockScreen(")
+        val screenBody = functionBody(block, "fun BlockScreen(")
         assertTrue(screenBody.contains("PdReasonChipGroup("))
         assertTrue(screenBody.contains("PdPrimaryButton("))
         assertTrue(screenBody.contains("PdSecondaryButton("))
@@ -384,13 +384,13 @@ class PhoneDiaryComponentsTest {
         assertTrue(main.contains("PdStatusBanner("))
         // The export/clear control moved with the flow into its own file in W02-26; the
         // destructive confirm is still the kit's danger button and still says what it does.
-        val transfer = screen("ui/TransferBackupFlow.kt")
+        val transfer = screen("screens/TransferBackupFlow.kt")
         assertTrue(transfer.contains("PdDangerButton(label = \"Export and clear\")"))
         assertTrue(
             "the check-in button can say it is working without changing into a second label",
-            codeOnly(mainSource("java/com/jeffers/phonediary/ui/SyncNowSection.kt")).contains("loading = running"),
+            codeOnly(mainSource("java/com/jeffers/phonediary/screens/SyncNowSection.kt")).contains("loading = running"),
         )
-        val push = codeOnly(mainSource("java/com/jeffers/phonediary/ui/PairedNoticeCards.kt"))
+        val push = codeOnly(mainSource("java/com/jeffers/phonediary/screens/PairedNoticeCards.kt"))
         assertTrue("the push note is a callout, not a paragraph", push.contains("PdCalloutBox("))
         assertTrue("the push control is the secondary weight", push.contains("PdSecondaryButton("))
     }

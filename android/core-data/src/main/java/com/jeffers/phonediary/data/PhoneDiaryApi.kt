@@ -1,0 +1,575 @@
+package com.jeffers.phonediary.data
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.CountDownLatch
+
+/**
+ * A failure the caller can branch on. [error] is the mapped enum; the raw
+ * SQLSTATE is kept for logs because it is what the backend teams grep for.
+ */
+class ApiException(
+    val error: ApiError,
+    override val message: String,
+    val rawCode: String? = null,
+    cause: Throwable? = null,
+) : IOException(message, cause)
+
+data class Session(
+    val accessToken: String,
+    val refreshToken: String?,
+    val userId: String,
+    val expiresAtEpochSeconds: Long,
+)
+
+interface PolicyApi {
+    fun fetchPolicy(): JsonObject
+
+    fun ackPolicy(
+        revision: Int,
+        result: String,
+        reasonCode: String?,
+    ): JsonObject
+}
+
+/**
+ * The backend client. Deliberately thin: PostgREST and GoTrue over HTTPS with
+ * the caller's own token, so RLS and the RPCs decide everything. No service
+ * role key exists on a device, and none of these calls bypass the API.
+ *
+ * `HttpURLConnection` rather than a networking library: this project already
+ * depends on BouncyCastle, and adding OkHttp or Ktor for four endpoints would
+ * be more supply chain than the job needs. All calls are blocking and must run
+ * off the main thread.
+ */
+class PhoneDiaryApi(
+    private val baseUrl: String,
+    private val anonKey: String,
+    private val timeoutMillis: Int = 15_000,
+) : PolicyApi {
+    @Volatile
+    var session: Session? = null
+
+    private class RefreshFlight(
+        val refreshToken: String,
+        val accessToken: String,
+    ) {
+        val complete = CountDownLatch(1)
+
+        @Volatile
+        var result: Session? = null
+    }
+
+    private companion object {
+        // GoTrue rotates refresh tokens. Every API instance in this process may have
+        // restored the same persisted token, so the flight must be shared across instances.
+        private val refreshFlightsLock = Any()
+        private val refreshFlights = mutableMapOf<String, RefreshFlight>()
+    }
+
+    /**
+     * Called when a refresh replaces the session, so the caller can persist it.
+     *
+     * Without this the refreshed token lived only in memory: the next process restart
+     * restored the old one from disk and the phone was unauthenticated again — which is
+     * how a paired phone stopped recording about an hour after pairing, silently.
+     */
+    var onSessionChanged: ((Session) -> Unit)? = null
+        private set
+
+    /** Reattaches a previously persisted session, e.g. after a process restart. */
+    fun restoreSession(session: Session) {
+        this.session = session
+    }
+    // -----------------------------------------------------------------------
+    // Auth
+    // -----------------------------------------------------------------------
+
+    /**
+     * Creates an anonymous Supabase user. This is the device's account: it has
+     * no email, no password, and no way to sign in anywhere else, which is why
+     * deleting the device row is enough to revoke it.
+     */
+    fun signInAnonymously(): Session {
+        val body =
+            buildJsonObject {
+                put("data", buildJsonObject { })
+            }
+        val response = request("POST", "/auth/v1/signup", body.toString(), token = null)
+        val session =
+            parseSession(response) ?: throw ApiException(
+                ApiError.UNAUTHENTICATED,
+                "anonymous sign-in returned no session (is it enabled in the project?)",
+            )
+        this.session = session
+        return session
+    }
+
+    /** Email and password sign-in, used by the portal's siblings and by tests. */
+    fun signInWithPassword(
+        email: String,
+        password: String,
+    ): Session {
+        val body =
+            buildJsonObject {
+                put("email", email)
+                put("password", password)
+            }
+        val response = request("POST", "/auth/v1/token?grant_type=password", body.toString(), token = null)
+        val session =
+            parseSession(response)
+                ?: throw ApiException(ApiError.UNAUTHENTICATED, "sign-in returned no session")
+        this.session = session
+        return session
+    }
+
+    private fun parseSession(raw: String): Session? =
+        runCatching {
+            val obj = Json.parseToJsonElement(raw).jsonObject
+            val access = obj["access_token"]?.jsonPrimitive?.content ?: return null
+            Session(
+                accessToken = access,
+                refreshToken = obj["refresh_token"]?.jsonPrimitive?.content,
+                userId =
+                    obj["user"]
+                        ?.jsonObject
+                        ?.get("id")
+                        ?.jsonPrimitive
+                        ?.content ?: "",
+                expiresAtEpochSeconds = obj["expires_at"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L,
+            )
+        }.getOrNull()
+
+    // -----------------------------------------------------------------------
+    // RPCs
+    // -----------------------------------------------------------------------
+
+    /**
+     * The phone's own events, for the child's copy of their diary. Scoped on the server
+     * by the caller's device row, so no argument here can widen it — a parent token gets
+     * PT403 instead of another family's rows.
+     */
+    fun exportDeviceEvents(limit: Int = 5000): List<ExportRow> {
+        val result =
+            rpc(
+                "rpc_export_device_events_v1",
+                buildJsonObject { put("p_limit", limit) },
+            )
+        val rows = result["rows"]?.jsonArray ?: return emptyList()
+        return rows.map { Json.decodeFromJsonElement(ExportRow.serializer(), it) }
+    }
+
+    fun enrollDevice(
+        pairingCode: String,
+        nickname: String,
+        publicKeyPem: String,
+        keyFingerprint: String,
+        installId: String? = null,
+    ): JsonObject =
+        rpc(
+            "rpc_enroll_device_v1",
+            buildJsonObject {
+                put("p_code", pairingCode)
+                put("p_nickname", nickname)
+                put("p_public_key_pem", publicKeyPem)
+                put("p_key_fingerprint", keyFingerprint)
+                // Optional so an older build still pairs; new builds send it so a second
+                // tap adopts this phone's row rather than creating another device.
+                if (!installId.isNullOrBlank()) put("p_install_id", installId)
+            },
+        )
+
+    /** Registers exactly one content-free wake endpoint for this device. */
+    fun registerPush(
+        distributor: String,
+        endpoint: String,
+        authSecret: String? = null,
+        p256dh: String? = null,
+        auth: String? = null,
+    ): JsonObject =
+        rpc(
+            "rpc_register_push_v1",
+            buildJsonObject {
+                put("p_distributor", distributor)
+                put("p_endpoint", endpoint)
+                authSecret?.let { put("p_auth_secret", it) }
+                p256dh?.let { put("p_p256dh", it) }
+                auth?.let { put("p_auth", it) }
+            },
+        )
+
+    /** Removes this device's current wake endpoint; safe to call repeatedly. */
+    fun unregisterPush(): JsonObject = rpc("rpc_unregister_push_v1", buildJsonObject {})
+
+    /** Records one append-only consent decision after native state was verified locally. */
+    fun recordConsent(
+        category: String,
+        enabled: Boolean,
+        disclosureVersion: Int = 1,
+        source: String = "settings",
+        nativeState: String? = null,
+    ): JsonObject =
+        rpc(
+            "rpc_record_consent_v1",
+            buildJsonObject {
+                put("p_category", category)
+                put("p_enabled", enabled)
+                put("p_disclosure_version", disclosureVersion)
+                put("p_source", source)
+                if (nativeState != null) put("p_native_state", nativeState)
+            },
+        )
+
+    /** Latest server-side consent state, returned through an authenticated device RPC. */
+    fun currentConsents(): Map<String, Boolean> {
+        val result = rpc("rpc_get_device_consents_v1", buildJsonObject { })
+        return result
+            .mapNotNull { (category, value) ->
+                val enabled =
+                    value
+                        .jsonObject["enabled"]
+                        ?.jsonPrimitive
+                        ?.content
+                        ?.toBooleanStrictOrNull()
+                        ?: return@mapNotNull null
+                category to enabled
+            }.toMap()
+    }
+
+    /** Renames this phone. Allowed for the phone itself and for a parent. */
+    fun renameDevice(
+        deviceId: String,
+        nickname: String,
+    ): JsonObject =
+        rpc(
+            "rpc_rename_device_v1",
+            buildJsonObject {
+                put("p_device", deviceId)
+                put("p_nickname", nickname)
+            },
+        )
+
+    /** One envelope per cycle (§16). The server returns per-collection results. */
+    fun sync(envelope: SyncEnvelope): JsonObject {
+        val problems = envelope.validate()
+        if (problems.isNotEmpty()) {
+            throw ApiException(ApiError.PAYLOAD_TOO_LARGE, "envelope rejected locally: ${problems.first().message}")
+        }
+        val body =
+            buildJsonObject {
+                put(
+                    "p_envelope",
+                    SyncJson.parseToJsonElement(
+                        SyncJson.encodeToString(SyncEnvelope.serializer(), envelope),
+                    ),
+                )
+            }
+        return rpc("rpc_sync_v1", body)
+    }
+
+    override fun fetchPolicy(): JsonObject = rpc("rpc_fetch_policy_v1", buildJsonObject { })
+
+    /** Commands queued for this device: pauses, resumes, granted bonus time. */
+    fun fetchCommands(): List<JsonObject> {
+        val response =
+            request(
+                "POST",
+                "/rest/v1/rpc/rpc_fetch_commands_v1",
+                "{}",
+                requireSessionToken(),
+            )
+        return runCatching {
+            Json.parseToJsonElement(response).jsonArray.mapNotNull { it as? JsonObject }
+        }.getOrDefault(emptyList())
+    }
+
+    fun ackCommand(
+        commandId: String,
+        state: String,
+        rejectionCode: String? = null,
+    ): JsonObject =
+        rpc(
+            "rpc_ack_command_v1",
+            buildJsonObject {
+                put("p_command", commandId)
+                put("p_state", state)
+                if (rejectionCode != null) put("p_rejection_code", rejectionCode)
+            },
+        )
+
+    /**
+     * Asks the family for more time on one app. The block screen is the only
+     * caller: a child who is told to ask a parent needs something to press.
+     */
+    fun requestTime(
+        packageName: String,
+        minutes: Int,
+        note: String? = null,
+    ): JsonObject =
+        rpc(
+            "rpc_request_time_v1",
+            buildJsonObject {
+                put("p_package", packageName)
+                put("p_minutes", minutes)
+                if (note != null) put("p_note", note)
+            },
+        )
+
+    /**
+     * Reports the device's verdict on a revision: `applied` or `rejected`.
+     * The parameter names must match the RPC exactly — `p_result`, not `p_state`.
+     */
+    override fun ackPolicy(
+        revision: Int,
+        result: String,
+        reasonCode: String?,
+    ): JsonObject =
+        rpc(
+            "rpc_ack_policy_v1",
+            buildJsonObject {
+                put("p_revision", revision)
+                put("p_result", result)
+                if (reasonCode != null) put("p_reason_code", reasonCode)
+            },
+        )
+
+    /**
+     * Generic RPC call. Public because the portal and the tests exercise the
+     * same surface the app does; there is no privileged path here.
+     */
+    fun rpc(
+        name: String,
+        params: JsonObject = JsonObject(emptyMap()),
+    ): JsonObject {
+        val response = request("POST", "/rest/v1/rpc/$name", params.toString(), requireSessionToken())
+        return runCatching { Json.parseToJsonElement(response).jsonObject }.getOrElse { JsonObject(emptyMap()) }
+    }
+
+    /**
+     * Trades the stored refresh token for a new access token.
+     *
+     * Supabase access tokens last an hour. Nothing used the refresh token that pairing
+     * stored, so every device call turned 401 after that hour and the sync worker
+     * classified it as "re-authenticate" — a verdict that only re-pairing can satisfy.
+     * The phone looked paired, the portal showed a policy, and the diary simply stopped.
+     *
+     * GoTrue rotates refresh tokens. Calls from overlapping workers or API instances must
+     * therefore share one network request; otherwise the first response invalidates the
+     * token the second request is still trying to rotate.
+     *
+     * Returns null when there is nothing to refresh with, or when the server refuses;
+     * the caller then keeps the honest REAUTH_REQUIRED verdict.
+     */
+    fun refreshSession(): Session? {
+        val current = session ?: return null
+        val refresh = current.refreshToken ?: return null
+        val flight: RefreshFlight
+        val leader: Boolean
+
+        synchronized(refreshFlightsLock) {
+            val existing = refreshFlights[refresh]
+            if (existing != null) {
+                flight = existing
+                leader = false
+            } else {
+                flight = RefreshFlight(refresh, current.accessToken)
+                refreshFlights[refresh] = flight
+                leader = true
+            }
+        }
+
+        if (!leader) {
+            flight.complete.await()
+            val result = flight.result
+            if (result != null) adoptRefreshedSession(flight, result)
+            return result
+        }
+
+        var result: Session? = null
+        try {
+            val body = buildJsonObject { put("refresh_token", flight.refreshToken) }.toString()
+            val raw =
+                runCatching {
+                    attempt("POST", "/auth/v1/token?grant_type=refresh_token", body, token = null)
+                }.getOrNull()
+            val renewed = raw?.let(::parseSession)
+            if (renewed != null) {
+                // A refresh answer may omit the refresh token; dropping the old one would
+                // make the *next* expiry unrecoverable.
+                val merged = renewed.copy(refreshToken = renewed.refreshToken ?: flight.refreshToken)
+                result = merged
+                adoptRefreshedSession(flight, merged)
+            }
+            return result
+        } finally {
+            // Publish before releasing waiters. Remove only this flight: a newer flight
+            // cannot be allowed to erase it if session restoration raced this request.
+            flight.result = result
+            flight.complete.countDown()
+            synchronized(refreshFlightsLock) {
+                if (refreshFlights[flight.refreshToken] === flight) {
+                    refreshFlights.remove(flight.refreshToken)
+                }
+            }
+        }
+    }
+
+    private fun adoptRefreshedSession(
+        flight: RefreshFlight,
+        renewed: Session,
+    ) {
+        // A waiting caller from another API instance still needs its local session and
+        // persistence callback updated. The access-token check prevents duplicate writes
+        // when callers share the same PhoneDiaryApi instance.
+        val shouldNotify =
+            synchronized(this) {
+                val current = session
+                if (current?.accessToken == flight.accessToken && current.refreshToken == flight.refreshToken) {
+                    session = renewed
+                    true
+                } else {
+                    false
+                }
+            }
+        if (shouldNotify) onSessionChanged?.invoke(renewed)
+    }
+
+    fun requireSessionToken(): String {
+        val token = session?.accessToken
+        return token ?: throw ApiException(ApiError.UNAUTHENTICATED, "no session: sign in first")
+    }
+
+    /**
+     * Persists refreshed sessions. Call it wherever a stored session is restored:
+     * the refresh happens deep in [request], and a token that is not written back is
+     * lost at the next process start.
+     */
+    fun persistSessionTo(store: DeviceStore) {
+        onSessionChanged = { s ->
+            store.updateSession(s.accessToken, s.refreshToken, s.expiresAtEpochSeconds)
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Transport
+    // -----------------------------------------------------------------------
+
+    fun request(
+        method: String,
+        path: String,
+        body: String?,
+        token: String?,
+    ): String =
+        try {
+            attempt(method, path, body, token)
+        } catch (e: ApiException) {
+            // One retry, only for an expired session, and only when a refresh token exists.
+            // A loop here would hammer the auth endpoint on a genuinely revoked device.
+            if (e.error == ApiError.UNAUTHENTICATED && session?.refreshToken != null) {
+                // Another request may have completed the rotation between this request's
+                // 401 and its catch block. Reuse that session instead of rotating again.
+                val current = session
+                val renewed =
+                    if (token != null && current?.accessToken != token) {
+                        current
+                    } else {
+                        refreshSession()
+                    }
+                if (renewed != null) attempt(method, path, body, renewed.accessToken) else throw e
+            } else {
+                throw e
+            }
+        }
+
+    private fun attempt(
+        method: String,
+        path: String,
+        body: String?,
+        token: String?,
+    ): String {
+        val connection =
+            (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
+                requestMethod = method
+                connectTimeout = timeoutMillis
+                readTimeout = timeoutMillis
+                doOutput = body != null
+                setRequestProperty("apikey", anonKey)
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
+                if (token != null) setRequestProperty("Authorization", "Bearer $token")
+            }
+
+        try {
+            body?.let { payload ->
+                connection.outputStream.use { it.write(payload.toByteArray()) }
+            }
+
+            val status = connection.responseCode
+            val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+
+            if (status !in 200..299) {
+                throw errorFrom(path, status, text)
+            }
+            return text
+        } catch (e: ApiException) {
+            throw e
+        } catch (e: IOException) {
+            // Network failure is not an API verdict: the caller should retry.
+            throw ApiException(ApiError.UNKNOWN, "network error: ${e.message}", cause = e)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    /**
+     * PostgREST returns `code` as the SQLSTATE, which is how the server
+     * distinguishes a stale revision from a rate limit. Branching on the message
+     * would break the moment someone rewords it.
+     */
+    private fun errorFrom(
+        path: String,
+        status: Int,
+        raw: String,
+    ): ApiException {
+        val obj = runCatching { Json.parseToJsonElement(raw).jsonObject }.getOrNull()
+        val code =
+            obj?.get("error_code")?.jsonPrimitive?.content
+                ?: obj?.get("code")?.jsonPrimitive?.content
+        val message =
+            obj?.get("message")?.jsonPrimitive?.content
+                ?: obj?.get("error_description")?.jsonPrimitive?.content
+                ?: obj?.get("msg")?.jsonPrimitive?.content
+                ?: "HTTP $status"
+
+        val mapped =
+            ApiError.fromCode(code).takeIf { it != ApiError.UNKNOWN }
+                ?: when (status) {
+                    400 -> ApiError.VALIDATION_FAILED
+                    401 -> ApiError.UNAUTHENTICATED
+                    403 -> ApiError.FORBIDDEN
+                    404 -> ApiError.NOT_FOUND
+                    409 -> ApiError.CONFLICT_STATE
+                    413 -> ApiError.PAYLOAD_TOO_LARGE
+                    422 ->
+                        if (path.startsWith("/auth/")) {
+                            ApiError.UNAUTHENTICATED
+                        } else {
+                            ApiError.POLICY_INVALID
+                        }
+                    429 -> ApiError.RATE_LIMITED
+                    else -> ApiError.UNKNOWN
+                }
+
+        return ApiException(mapped, message, code)
+    }
+}

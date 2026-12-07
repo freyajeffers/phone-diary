@@ -4,6 +4,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.screens.BackupNotice
+import com.jeffers.phonediary.screens.importEnabled
+import com.jeffers.phonediary.screens.importNotice
+import com.jeffers.phonediary.screens.liveRegionFor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,7 +29,7 @@ import org.junit.Test
  * and the flow cannot quietly move back into the activity.
  */
 class TransferBackupFlowTest {
-    private fun flow(): String = mainSource("java/com/jeffers/phonediary/ui/TransferBackupFlow.kt")
+    private fun flow(): String = mainSource("java/com/jeffers/phonediary/screens/TransferBackupFlow.kt")
 
     private fun mainActivity(): String = mainSource("java/com/jeffers/phonediary/MainActivity.kt")
 

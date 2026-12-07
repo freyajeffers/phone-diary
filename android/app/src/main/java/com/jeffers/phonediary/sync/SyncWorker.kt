@@ -16,12 +16,11 @@ import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.apps.AppInventory
 import com.jeffers.phonediary.apps.AppLabelCache
 import com.jeffers.phonediary.data.ApiException
-import com.jeffers.phonediary.data.CommandApplier
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.Heartbeat
 import com.jeffers.phonediary.data.PhoneDiaryApi
-import com.jeffers.phonediary.data.PolicyApplier
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.SyncAction
 import com.jeffers.phonediary.data.SyncEnvelope
@@ -33,7 +32,8 @@ import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.location.LocationCollector
 import com.jeffers.phonediary.notifications.ConsentStore
-import com.jeffers.phonediary.notifications.EventStore
+import com.jeffers.phonediary.sync.CommandApplier
+import com.jeffers.phonediary.sync.PolicyApplier
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject

@@ -20,11 +20,28 @@ import {
   illustrationSvg,
 } from "../src/lib/illustrations.js";
 import { THEME_TOKENS } from "../src/views.js";
-import { assets, ICON_MASK_COLOR } from "../../tools/gen-icon-assets.mjs";
+import { assets, drawableDir, ICON_MASK_COLOR } from "../../tools/gen-icon-assets.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
-const drawable = join(root, "android", "app", "src", "main", "res", "drawable");
+
+// The Android side is six modules, so a resource is found by asking each one whether it
+// holds the file — and, where two modules could hold a `colors.xml`, by asking which one
+// holds the value being compared. The order is the module graph, deepest first: the first
+// hit is the module the application actually compiles.
+const modules = ["core-security", "core-data", "core-ui", "feature-guard", "feature-admin", "app"];
+
+function moduleFile(relative, { containing } = {}) {
+  for (const module of modules) {
+    const path = join(root, "android", module, "src", "main", relative);
+    if (!existsSync(path)) continue;
+    if (containing && !readFileSync(path, "utf8").includes(containing)) continue;
+    return path;
+  }
+  throw new Error(`no module holds src/main/${relative}${containing ? ` containing ${containing}` : ""}`);
+}
+
+const drawable = drawableDir;
 
 // ---------------------------------------------------------------------------
 // A path is a shape, not a picture: the sixteen icons and five illustrations are
@@ -264,8 +281,8 @@ test("the one artwork colour both surfaces spell out is the same value", () => {
   // warm step a drawing's shadows use, and two different browns would make the same
   // illustration look like two drawings. The Kotlin IllustrationRolesTest checks the
   // rest against PhoneDiaryPalette.
-  const light = readFileSync(join(root, "android", "app", "src", "main", "res", "values", "colors.xml"), "utf8");
-  const night = readFileSync(join(root, "android", "app", "src", "main", "res", "values-night", "colors.xml"), "utf8");
+  const light = readFileSync(moduleFile("res/values/colors.xml", { containing: "pd_ill_parchment_deep" }), "utf8");
+  const night = readFileSync(moduleFile("res/values-night/colors.xml", { containing: "pd_ill_parchment_deep" }), "utf8");
   const colorOf = (xml, name) => xml.match(new RegExp(`<color name="${name}">(#[0-9A-Fa-f]{6})</color>`))?.[1];
   assert.equal(colorOf(light, "pd_ill_parchment_deep")?.toLowerCase(), THEME_TOKENS.light.parchmentDeep);
   assert.equal(colorOf(night, "pd_ill_parchment_deep")?.toLowerCase(), THEME_TOKENS.dark.parchmentDeep);
@@ -291,9 +308,11 @@ test("the badge shapes are five distinct silhouettes, not five colours", () => {
 });
 
 test("the repository carries no icon font or external icon library", () => {
-  const gradle = readFileSync(join(root, "android", "app", "build.gradle.kts"), "utf8");
-  assert.doesNotMatch(gradle, /material-icons|materialicons|fontawesome|icomoon/i);
-  assert.doesNotMatch(gradle, /compose\.material\.icons/, "icons are drawn here, not imported");
+  for (const module of modules) {
+    const gradle = readFileSync(join(root, "android", module, "build.gradle.kts"), "utf8");
+    assert.doesNotMatch(gradle, /material-icons|materialicons|fontawesome|icomoon/i, `${module} imports an icon set`);
+    assert.doesNotMatch(gradle, /compose\.material\.icons/, `${module} imports an icon set`);
+  }
   const views = readFileSync(join(root, "portal", "src", "views.js"), "utf8");
   assert.doesNotMatch(views, /https?:\/\/[^"'`\s]*\.(svg|woff2?|ttf)/i, "no remote icon or font URL");
   for (const name of ICON_NAMES) {

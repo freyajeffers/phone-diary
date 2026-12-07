@@ -31,7 +31,14 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..");
-const drawable = join(root, "android", "app", "src", "main", "res", "drawable");
+/**
+ * Where the vector assets live. `:core-ui` holds the kit's art, not `:app`: a library
+ * cannot read an application's resources, so the sixteen icons and five illustrations
+ * belong to the module that draws them. Exported because `portal/test/iconography.test.mjs`
+ * compares what this writes against what the drawings say — one source for the path means
+ * the generator and the gate cannot point at different directories.
+ */
+export const drawableDir = join(root, "android", "core-ui", "src", "main", "res", "drawable");
 
 /** The monochrome mask colour: a tintable placeholder, never a design colour. */
 export const ICON_MASK_COLOR = "#FFFFFFFF";
@@ -132,10 +139,10 @@ export function assets() {
   /** @type {Map<string, string>} */
   const files = new Map();
   for (const name of ICON_NAMES) {
-    files.set(join(drawable, `ic_pd_${name}.xml`), iconDrawable(ICONS[name]));
+    files.set(join(drawableDir, `ic_pd_${name}.xml`), iconDrawable(ICONS[name]));
   }
   for (const name of ILLUSTRATION_NAMES) {
-    files.set(join(drawable, `ill_pd_${name}.xml`), illustrationDrawable(ILLUSTRATIONS[name]));
+    files.set(join(drawableDir, `ill_pd_${name}.xml`), illustrationDrawable(ILLUSTRATIONS[name]));
   }
   return files;
 }
@@ -160,7 +167,7 @@ async function main(env = process.env) {
     }
   }
   if (!check) {
-    process.stdout.write(`wrote ${files.size} vector assets to ${drawable.slice(root.length + 1)}\n`);
+    process.stdout.write(`wrote ${files.size} vector assets to ${drawableDir.slice(root.length + 1)}\n`);
     return 0;
   }
   if (drifted.length > 0) {

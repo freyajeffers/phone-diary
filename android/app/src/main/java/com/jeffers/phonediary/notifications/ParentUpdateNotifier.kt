@@ -13,7 +13,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.MainActivity
-import com.jeffers.phonediary.R
+import com.jeffers.phonediary.ui.R
 import java.time.ZoneId
 import java.util.Locale
 

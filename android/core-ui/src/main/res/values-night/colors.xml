@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      The five roles a spot illustration is drawn in (night values).
+
+      A VectorDrawable cannot read a Compose colour, so the artwork names these resources
+      and both resource files carry the palette's own values: `sage` is Light.primary,
+      `sage_soft` is Light.primaryContainer, `parchment` is Light.tertiaryContainer,
+      `parchment_deep` is Light.parchmentDeep and `line` is Light.outlineVariant.
+      IconographyAssetsTest reads both files and compares them to PhoneDiaryPalette, so a
+      retuned mode has to retune its artwork with it.
+    -->
+    <!--
+      The same five artwork roles at night. IllustrationRolesTest compares each value
+      to PhoneDiaryPalette.Dark, so this file cannot quietly become a second palette.
+    -->
+    <color name="pd_ill_parchment">#57401A</color>
+    <color name="pd_ill_parchment_deep">#4C4231</color>
+    <color name="pd_ill_sage">#7FC3AC</color>
+    <color name="pd_ill_sage_soft">#284940</color>
+    <color name="pd_ill_line">#3A3428</color>
+</resources>

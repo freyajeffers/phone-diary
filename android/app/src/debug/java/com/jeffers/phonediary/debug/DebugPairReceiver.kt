@@ -12,12 +12,12 @@ import android.util.Log
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
-import com.jeffers.phonediary.data.EnrollmentService
+import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.location.LocationCollector
 import com.jeffers.phonediary.location.LocationPrecision
 import com.jeffers.phonediary.notifications.ConsentStore
-import com.jeffers.phonediary.notifications.EventStore
+import com.jeffers.phonediary.pairing.EnrollmentService
 import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.Ed25519
 import com.jeffers.phonediary.security.PolicyVerifier

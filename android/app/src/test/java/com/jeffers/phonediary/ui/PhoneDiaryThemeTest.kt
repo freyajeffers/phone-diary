@@ -10,6 +10,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
+import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.mainSourceFile
+import com.jeffers.phonediary.stringResources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -256,7 +259,7 @@ class PhoneDiaryThemeTest {
         THEME_FILES.forEach { name ->
             assertTrue(
                 "the theme file $name is the palette's home",
-                File("src/main/java/com/jeffers/phonediary/ui/$name").isFile,
+                mainSourceFile("java/com/jeffers/phonediary/ui/$name").isFile,
             )
         }
         val offenders =
@@ -271,8 +274,8 @@ class PhoneDiaryThemeTest {
 
     @Test
     fun `the limits section reads its copy from strings xml and its colours from the theme`() {
-        val source = File("src/main/java/com/jeffers/phonediary/ui/LimitsSection.kt").readText()
-        val strings = File("src/main/res/values/strings.xml").readText()
+        val source = mainSource("java/com/jeffers/phonediary/guard/LimitsSection.kt")
+        val strings = stringResources()
 
         val used = Regex("R\\.string\\.(\\w+)").findAll(source).map { it.groupValues[1] }.toSet()
         assertTrue("LimitsSection should read its copy from string resources, found none", used.isNotEmpty())

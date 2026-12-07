@@ -10,6 +10,8 @@ import com.jeffers.phonediary.admin.DeviceOwnerLifecycleCoordinator
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.UpdateStatusOutcome
+import com.jeffers.phonediary.data.UpdateStatusStore
 import java.io.File
 import java.io.IOException
 

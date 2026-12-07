@@ -1,5 +1,8 @@
 package com.jeffers.phonediary.notifications
 
+import com.jeffers.phonediary.allMainSources
+import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.moduleResFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -82,9 +85,12 @@ class NotificationCopyTest {
         // them with @string/name. Both count as a reader, or the permission labels the
         // notification listener declares in the manifest would look like dead copy.
         val source =
-            File("src/main")
-                .walkTopDown()
-                .filter { it.isFile && it.extension in SOURCE_EXTENSIONS }
+            allMainSources()
+                .plus(
+                    listOf("app", "core-ui")
+                        .map { module -> moduleResFile(module, "values/strings.xml") }
+                        .filter(File::isFile),
+                ).filter { it.extension in SOURCE_EXTENSIONS }
                 .joinToString("\n") { it.readText() }
         val used =
             Regex("(?:R\\.string\\.|@string/)(\\w+)")
@@ -132,13 +138,13 @@ class NotificationCopyTest {
     @Test
     fun `the builders carry no sentences of their own`() {
         val messages =
-            File("src/main/java/com/jeffers/phonediary/notifications/ParentUpdateMessages.kt").readText()
+            mainSource("java/com/jeffers/phonediary/notifications/ParentUpdateMessages.kt")
         assertFalse(
             "a title/text/detail literal is copy that escaped strings.xml",
             Regex("(?:title|text|detail)\\s*=\\s*\"").containsMatchIn(messages),
         )
 
-        val watchdog = File("src/main/java/com/jeffers/phonediary/limits/LimitsWatchdog.kt").readText()
+        val watchdog = mainSource("java/com/jeffers/phonediary/limits/LimitsWatchdog.kt")
         assertFalse(
             "the watchdog still spells its notice instead of reading it",
             Regex("(?:setContentTitle|setContentText|bigText)\\(\\s*\"").containsMatchIn(watchdog),

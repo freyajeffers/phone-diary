@@ -2,6 +2,7 @@ package com.jeffers.phonediary.ui
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import com.jeffers.phonediary.moduleResFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -26,7 +27,7 @@ import java.util.Locale
 class IconographyAssetsTest {
     @Test
     fun `all sixteen icons and five illustrations are on disk`() {
-        val drawable = File("src/main/res/drawable")
+        val drawable = moduleResFile("core-ui", "drawable")
         ICON_NAMES.forEach { name ->
             assertTrue("ic_pd_$name.xml is missing", File(drawable, "ic_pd_$name.xml").isFile)
         }
@@ -44,7 +45,7 @@ class IconographyAssetsTest {
     @Test
     fun `an icon is a tintable mask on the twenty-four grid`() {
         ICON_NAMES.forEach { name ->
-            val xml = File("src/main/res/drawable/ic_pd_$name.xml").readText()
+            val xml = moduleResFile("core-ui", "drawable/ic_pd_$name.xml").readText()
             assertTrue("$name width", xml.contains("""android:width="24dp""""))
             assertTrue("$name height", xml.contains("""android:height="24dp""""))
             assertTrue("$name viewport", xml.contains("""android:viewportWidth="24""""))
@@ -63,7 +64,7 @@ class IconographyAssetsTest {
         val allowed =
             ILLUSTRATION_ROLES.map { role -> "@color/pd_ill_${role.replace('-', '_')}" }.toSet()
         ILLUSTRATION_NAMES.forEach { name ->
-            val xml = File("src/main/res/drawable/ill_pd_$name.xml").readText()
+            val xml = moduleResFile("core-ui", "drawable/ill_pd_$name.xml").readText()
             assertTrue("$name viewport width", xml.contains("""android:viewportWidth="160""""))
             assertTrue("$name viewport height", xml.contains("""android:viewportHeight="120""""))
             Regex("""android:(?:fill|stroke)Color="([^"]+)"""").findAll(xml).forEach { match ->
@@ -77,8 +78,8 @@ class IconographyAssetsTest {
 
     @Test
     fun `the artwork resources carry the palette's own values in both modes`() {
-        assertArtworkMatchesPalette("src/main/res/values/colors.xml", PhoneDiaryPalette.Light)
-        assertArtworkMatchesPalette("src/main/res/values-night/colors.xml", PhoneDiaryPalette.Dark)
+        assertArtworkMatchesPalette(moduleResFile("core-ui", "values/colors.xml"), PhoneDiaryPalette.Light)
+        assertArtworkMatchesPalette(moduleResFile("core-ui", "values-night/colors.xml"), PhoneDiaryPalette.Dark)
     }
 
     @Test
@@ -95,10 +96,10 @@ class IconographyAssetsTest {
     // -----------------------------------------------------------------------
 
     private fun assertArtworkMatchesPalette(
-        path: String,
+        file: File,
         palette: PhoneDiaryModeColors,
     ) {
-        val xml = File(path).readText()
+        val xml = file.readText()
         val expected =
             mapOf(
                 "pd_ill_parchment" to palette.tertiaryContainer,
@@ -109,7 +110,7 @@ class IconographyAssetsTest {
             )
         expected.forEach { (name, color) ->
             val declared = colorOf(xml, name)
-            assertEquals("$path/$name", argb(color), declared)
+            assertEquals("${file.path}/$name", argb(color), declared)
         }
     }
 

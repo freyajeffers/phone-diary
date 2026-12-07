@@ -5,11 +5,11 @@ import androidx.compose.ui.graphics.Color
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.moduleResFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.File
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.min
@@ -67,13 +67,13 @@ class PhoneDiaryBadgesTest {
             declaredNames.sorted(),
         )
         declared.forEach { match ->
-            val file = File("src/main/res/drawable/${match.groupValues[3]}.xml")
+            val file = moduleResFile("core-ui", "drawable/${match.groupValues[3]}.xml")
             assertTrue("${match.groupValues[3]} must be a generated drawable", file.isFile)
         }
         // Every one of the sixteen icons is available to a screen, even the ones this
         // card does not use yet: the drawing is the deliverable, not the call site.
         val iconsOnDisk =
-            File("src/main/res/drawable")
+            moduleResFile("core-ui", "drawable")
                 .listFiles { file -> file.name.startsWith("ic_pd_") && file.extension == "xml" }
                 .orEmpty()
         assertEquals(16, iconsOnDisk.size)

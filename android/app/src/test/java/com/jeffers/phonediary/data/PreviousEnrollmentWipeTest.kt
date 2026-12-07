@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.data
 
-import com.jeffers.phonediary.notifications.EventStore
+import com.jeffers.phonediary.data.EventStore
+import com.jeffers.phonediary.mainSourceInAnyModule
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -59,7 +60,7 @@ class PreviousEnrollmentWipeTest {
 
     @Test
     fun `pairing wipes only after the new enrollment is saved`() {
-        val source = File("src/main/java/com/jeffers/phonediary/data/EnrollmentService.kt").readText()
+        val source = mainSourceInAnyModule("java/com/jeffers/phonediary/pairing/EnrollmentService.kt")
         val saved = source.indexOf("DeviceStore(context).save(enrollment)")
         assertTrue("the new enrollment must be saved during pairing", saved >= 0)
 
