@@ -70,6 +70,25 @@ object LimitsWatchdog {
 
     fun accessibilitySettingsIntent(): Intent = Intent(accessibilitySettingsAction())
 
+    /**
+     * The same destination, named rather than inferred.
+     *
+     * A PendingIntent wrapping an implicit intent can be claimed by anything installed
+     * that answers the action, so the tap target is resolved to the package that really
+     * handles accessibility settings before it is handed to the system. No resolution,
+     * no tap target: a notice that cannot be hijacked is worth more than one that always
+     * opens something.
+     */
+    private fun explicitAccessibilitySettingsIntent(context: Context): Intent? {
+        val intent = accessibilitySettingsIntent()
+        val resolved =
+            context.packageManager.resolveActivity(
+                intent,
+                android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+            ) ?: return null
+        return intent.setPackage(resolved.activityInfo.packageName)
+    }
+
     fun refresh(context: Context) {
         // A Device Owner may put the switch back; a normal install may only report. The
         // attempt happens before the notice, so a phone that re-arms itself does not flash
@@ -85,14 +104,16 @@ object LimitsWatchdog {
 
         ensureChannel(context)
         val open =
-            PendingIntent.getActivity(
-                context,
-                0,
-                accessibilitySettingsIntent(),
-                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-            )
+            explicitAccessibilitySettingsIntent(context)?.let { intent ->
+                PendingIntent.getActivity(
+                    context,
+                    0,
+                    intent,
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                )
+            }
 
-        val notification =
+        val builder =
             NotificationCompat
                 .Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_paused)
@@ -104,9 +125,9 @@ object LimitsWatchdog {
                     ),
                 ).setOngoing(true)
                 .setOnlyAlertOnce(true)
-                .setContentIntent(open)
                 .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .build()
+        if (open != null) builder.setContentIntent(open)
+        val notification = builder.build()
 
         val allowed =
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
