@@ -165,7 +165,14 @@ object SyncScheduler {
  */
 internal suspend fun performSync(context: Context): ListenableWorker.Result = SyncGate.run { performSyncOnce(context) }
 
-private suspend fun performSyncOnce(context: Context): ListenableWorker.Result {
+/**
+ * @param isolated true on the pass that follows a poison-pill isolation, so a second
+ *   permanent refusal is reported rather than bisected again and again.
+ */
+private suspend fun performSyncOnce(
+    context: Context,
+    isolated: Boolean = false,
+): ListenableWorker.Result {
     val store = DeviceStore(context)
     // Not paired: nothing to send. The screens read this same store, so this is a
     // correct silence rather than a swallowed error.
@@ -213,7 +220,7 @@ private suspend fun performSyncOnce(context: Context): ListenableWorker.Result {
                 ),
         )
 
-    return uploadAndApply(context, api, store, events, queued.size, pending, envelope)
+    return uploadAndApply(context, api, store, events, queued.size, pending, envelope, isolated)
 }
 
 /** What this phone can actually read, every cycle. */
@@ -413,6 +420,7 @@ private suspend fun uploadAndApply(
     queued: Int,
     pending: List<DeviceEvent>,
     envelope: SyncEnvelope,
+    isolated: Boolean,
 ): ListenableWorker.Result =
     try {
         val result = api.sync(envelope)
@@ -494,6 +502,13 @@ private suspend fun uploadAndApply(
         SyncWorker.recordResult("$result policy=$policyOutcome commands=$commandOutcome")
         ListenableWorker.Result.success()
     } catch (e: ApiException) {
+        // A batch the server refuses for its content is bisected before anything else:
+        // retrying it whole is what pinned the queue, and blaming the device is what made
+        // the phone claim it had been removed from the family.
+        val stored = pending.take(queued.coerceIn(0, pending.size))
+        if (!isolated && PoisonPill.isBatchRejection(e.error) && stored.isNotEmpty()) {
+            return isolateAndRecover(api, events, stored) { performSyncOnce(context, isolated = true) }
+        }
         classifyFailure(store, e)
     } catch (e: Exception) {
         SyncWorker.recordResult("unexpected: ${e.message}")

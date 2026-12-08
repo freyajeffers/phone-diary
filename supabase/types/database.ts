@@ -1676,6 +1676,10 @@ export type Database = {
         Args: { allowed: string[]; target_family: string }
         Returns: boolean
       }
+      ingest_events_for_device: {
+        Args: { p_batch: Json; p_device: string }
+        Returns: Json
+      }
       is_family_member: { Args: { target_family: string }; Returns: boolean }
       job_check_device_heartbeats_v1: { Args: never; Returns: Json }
       job_check_job_liveness_v1: { Args: never; Returns: Json }
@@ -1809,6 +1813,10 @@ export type Database = {
       rpc_fetch_commands_v1: { Args: never; Returns: Json }
       rpc_fetch_policy_v1: { Args: never; Returns: Json }
       rpc_heartbeat_v1: { Args: { p_state?: Json }; Returns: Json }
+      rpc_import_sneakernet_events_v1: {
+        Args: { p_batch: Json; p_device: string }
+        Returns: Json
+      }
       rpc_ingest_events_v1: { Args: { p_batch: Json }; Returns: Json }
       rpc_ingest_usage_v1: { Args: { p_batch: Json }; Returns: Json }
       rpc_issue_command_v1: {
@@ -1909,6 +1917,7 @@ export type Database = {
         Returns: Json
       }
       rpc_signing_key_v1: { Args: never; Returns: Json }
+      rpc_sneakernet_policy_v1: { Args: { p_device: string }; Returns: Json }
       rpc_sync_v1: { Args: { p_envelope: Json }; Returns: Json }
       rpc_unblock_app_v1: {
         Args: { p_device: string; p_package: string }

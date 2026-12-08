@@ -203,6 +203,11 @@ fun PairedScreen(
 
         Spacer(Modifier.height(4.dp))
         BackupSection()
+
+        // The days the phone has no signal at all: the queue leaves as a file, and the
+        // family's rules come back as one. It sits after the backup card because it is the
+        // narrower tool — a sync substitute, not a way to move to a new phone.
+        SneakernetSection()
     }
 }
 

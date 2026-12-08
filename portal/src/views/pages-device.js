@@ -8,6 +8,7 @@ import { capabilityWarnings, collectionSection } from "./capabilities.js";
 import { ackNotice, noticeSentence } from "./copy.js";
 import { breakGlassSection } from "./breakglass.js";
 import { dangerZone, restoreSection } from "./device-danger.js";
+import { sneakernetSection } from "./sneakernet.js";
 import { captureSection, deviceIdentitySection, locationSection } from "./device-sections.js";
 import { deviceSummarySection, unenrollCommandStatus } from "./device-summary.js";
 import { demoNavigation, deviceNavigation } from "./frame.js";
@@ -269,6 +270,8 @@ ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
   ${viewReadOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
 </details>
 ${breakglass ? breakGlassSection({ device, family, csrf, status: breakglass, error: breakglassError, readOnly: viewReadOnly }) : ""}
+
+${sneakernetSection({ device, family, csrf, readOnly: viewReadOnly, demo })}
 ${dangerZone({ device, family, csrf, managed, readOnly: viewReadOnly })}
 
 <section id="device-live-commands" data-refresh-target="device-live-commands">

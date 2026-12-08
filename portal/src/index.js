@@ -51,6 +51,7 @@ import {
 import { getPolicyAdvanced, getPolicyPage, postPolicy } from "./routes/policy.js";
 import { getDemo, getHealth, getHealthDetail, getTheme } from "./routes/public.js";
 import { getReports, getRequests } from "./routes/reports.js";
+import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.js";
 import {
   getAuthCallback,
   getAuthGoogle,
@@ -165,6 +166,9 @@ app.get("/f/:familyId/devices/:deviceId/export", getDeviceExport);
 app.post("/f/:familyId/devices/:deviceId/restore-code", postDeviceRestoreCode);
 app.post("/f/:familyId/devices/:deviceId/breakglass", postDeviceBreakglass);
 app.post("/f/:familyId/devices/:deviceId/sync", postDeviceSync);
+// The offline bundle: a policy out to a phone with no signal, the phone's queue back.
+app.post("/f/:familyId/devices/:deviceId/sneakernet/policy", postSneakernetPolicy);
+app.post("/f/:familyId/devices/:deviceId/sneakernet/events", postSneakernetEvents);
 app.post("/f/:familyId/devices/:deviceId/commands", postDeviceCommands);
 // ---------------------------------------------------------------------------
 // Answering a child's request for more time

@@ -120,6 +120,38 @@ class EventStore private constructor(
 
     fun size(): Int = runCatching { requireDatabase().events().count() }.getOrDefault(0)
 
+    /**
+     * Removes events the server will never accept, and says so on the phone's own receipt.
+     *
+     * A dropped event is the one loss the queue cannot hide, so it is recorded where the
+     * child can read it: the receipt names the kind of event and the time, never its
+     * content. Holding a row the server refuses forever is worse than saying it was
+     * lost — that is how one bad row stops a whole diary.
+     *
+     * @return how many rows were actually removed
+     */
+    fun quarantine(events: List<DeviceEvent>): Int {
+        if (events.isEmpty()) return 0
+        val removed =
+            runCatching {
+                requireDatabase().events().deleteByEventIds(events.map { it.eventId })
+            }.getOrDefault(0)
+        if (removed > 0) {
+            val context = appContext
+            if (context != null) {
+                val log = CaptureLog.forContext(context)
+                events.forEach { event ->
+                    runCatching {
+                        // The type says what happened to it; the label is the same
+                        // content-free app or category every other receipt carries.
+                        log.record(DROPPED, CaptureLog.labelFor(event, context))
+                    }
+                }
+            }
+        }
+        return removed
+    }
+
     fun clear() {
         runCatching { requireDatabase().events().clear() }
     }
@@ -129,5 +161,8 @@ class EventStore private constructor(
 
     private companion object {
         const val TAG = "PD_EVENTS"
+
+        /** The receipt's type string for an event the server would never accept. */
+        const val DROPPED = "SYNC_EVENT_DROPPED"
     }
 }

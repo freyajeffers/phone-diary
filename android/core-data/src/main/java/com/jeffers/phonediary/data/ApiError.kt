@@ -53,7 +53,11 @@ fun ApiError.syncAction(): SyncAction =
         // A payload the server refuses is a client bug: shrinking and retrying once
         // is reasonable, but it must be visible rather than silent.
         ApiError.PAYLOAD_TOO_LARGE -> SyncAction.DROP_AND_REPORT
-        ApiError.FORBIDDEN, ApiError.NOT_FOUND, ApiError.VALIDATION_FAILED, ApiError.POLICY_INVALID ->
-            SyncAction.SURFACE_TO_USER
+        // A batch refused for its *content* is a batch problem, never a device problem.
+        // The sync path bisects it first (PoisonPill) and drops the rows that cannot be
+        // accepted; treating the refusal as "this phone is no longer in the family" is what
+        // made a single malformed event look like a revoked device and pinned the queue.
+        ApiError.VALIDATION_FAILED, ApiError.POLICY_INVALID -> SyncAction.RETRY_LATER
+        ApiError.FORBIDDEN, ApiError.NOT_FOUND -> SyncAction.SURFACE_TO_USER
         ApiError.UNKNOWN -> SyncAction.RETRY_LATER
     }

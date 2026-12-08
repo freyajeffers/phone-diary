@@ -1329,6 +1329,49 @@ rm -f "$JAR3"
 # removes it from the browser that did the deleting.
 cp "$JAR" "$JAR.before-signout"
 
+echo "== an offline bundle carries a policy out and the diary back =="
+# The phone's half of this format cannot run here, so tools/sneakernet-bundle.mjs stands in
+# for it: the same format, driven by the portal's implementation. The Android implementation
+# is pinned to the same bytes by sneakernet-parity-vectors.json, which both test suites read.
+BUNDLE_PASS="correct horse battery"
+POLICY_FILE=$(mktemp)
+CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
+CODE=$(curl -s -o "$POLICY_FILE" -w '%{http_code}' -b "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "passphrase=$BUNDLE_PASS" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/sneakernet/policy")
+check "a policy bundle downloads as a file" "$CODE" "200"
+check "…and the file is a bundle, not a page" "$(head -c 4 "$POLICY_FILE")" "PDSN"
+OPENED=$(node "$ROOT/tools/sneakernet-bundle.mjs" open --passphrase "$BUNDLE_PASS" < "$POLICY_FILE" \
+  | python3 -c 'import json,sys;b=json.load(sys.stdin);print(b["kind"], b["device_id"], 1 if b["policy"]["signature"] else 0)' 2>/dev/null)
+check "the phone reads a signed policy out of it, with the passphrase" "$OPENED" "policy $DEVICE 1"
+
+EVENTS_FILE=$(mktemp)
+node "$ROOT/tools/sneakernet-bundle.mjs" events --family "$FAMILY" --device "$DEVICE" --passphrase "$BUNDLE_PASS" > "$EVENTS_FILE"
+# Counted as a change, not as a total: this suite runs repeatedly against one local
+# database, so an absolute count would pass on a fresh seed and fail on the second run
+# while proving exactly the same thing.
+BEFORE=$("${PSQL[@]}" "select count(*) from public.device_events where device_id='$DEVICE' and source='sneakernet'" | tr -d ' ')
+LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" \
+  -F "csrf=$CSRF" -F "passphrase=$BUNDLE_PASS" -F "bundle=@$EVENTS_FILE" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/sneakernet/events")
+[[ "$LOC" == *"notice=bundle-imported"* ]] && pass "an events bundle is imported" || bad "import went to: $LOC"
+IMPORTED=$("${PSQL[@]}" "select count(*) from public.device_events where device_id='$DEVICE' and source='sneakernet'" | tr -d ' ')
+check "the carried entries are in the diary" "$IMPORTED" "$((BEFORE + 1))"
+
+OTHER_FILE=$(mktemp)
+node "$ROOT/tools/sneakernet-bundle.mjs" events --family "$FAMILY" --device "d0d0d0d0-0000-0000-0000-0000000000ff" --passphrase "$BUNDLE_PASS" > "$OTHER_FILE"
+LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" \
+  -F "csrf=$CSRF" -F "passphrase=$BUNDLE_PASS" -F "bundle=@$OTHER_FILE" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/sneakernet/events")
+[[ "$LOC" == *"error=bundle-wrong-device"* ]] && pass "a bundle for another phone is refused by name" || bad "wrong-device bundle went to: $LOC"
+STILL=$("${PSQL[@]}" "select count(*) from public.device_events where device_id='$DEVICE' and source='sneakernet'" | tr -d ' ')
+check "…and nothing from it was stored" "$STILL" "$IMPORTED"
+
+LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" \
+  -F "csrf=$CSRF" -F "passphrase=a completely different sentence" -F "bundle=@$EVENTS_FILE" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/sneakernet/events")
+[[ "$LOC" == *"error=bundle-not-bundle"* ]] && pass "the wrong passphrase is a refusal, not a partial import" || bad "wrong passphrase went to: $LOC"
+
 echo "== sign out =="
 # A GET must never end a session. Prefetchers, link scanners, and any page that can
 # include an <img src="/sign-out"> fire it with the parent's cookies attached, so the

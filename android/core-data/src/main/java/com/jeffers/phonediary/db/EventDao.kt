@@ -45,6 +45,16 @@ interface EventDao {
     @Query("DELETE FROM events WHERE seq IN (SELECT seq FROM events ORDER BY seq ASC LIMIT :count)")
     fun deleteOldest(count: Int)
 
+    /**
+     * Drops named events from the middle of the queue.
+     *
+     * `deleteOldest` can only drain a prefix, which is enough for a settled batch and not
+     * enough for a poison pill: the event the server will never accept may sit anywhere,
+     * and everything around it must survive.
+     */
+    @Query("DELETE FROM events WHERE event_id IN (:eventIds)")
+    fun deleteByEventIds(eventIds: List<String>): Int
+
     @Query("DELETE FROM events WHERE seq NOT IN (SELECT seq FROM events ORDER BY seq DESC LIMIT :keep)")
     fun trim(keep: Int)
 
