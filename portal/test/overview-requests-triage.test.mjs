@@ -119,7 +119,12 @@ test("what is written on the button is the start of what is spoken", () => {
   assert.equal(buttons.length, 3, "a quarter hour, half an hour, and a no");
   for (const [, inner] of buttons) {
     const visible = inner.replace(/<span class="sr-only">[^]*?<\/span>/, "").replaceAll("&#39;", "'");
-    const spoken = inner.replace(/<[^>]*>/g, "").replaceAll("&#39;", "'");
+    let stripped = inner;
+    for (let previous = ""; previous !== stripped; ) {
+      previous = stripped;
+      stripped = stripped.replace(/<[^>]*>/g, "");
+    }
+    const spoken = stripped.replaceAll("&#39;", "'");
     assert.ok(spoken.startsWith(visible), `"${visible}" is not how "${spoken}" begins`);
   }
 });

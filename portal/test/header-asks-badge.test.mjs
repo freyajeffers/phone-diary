@@ -51,7 +51,12 @@ function navLinks(nav) {
  */
 function spokenName(content) {
   const hidden = content.replace(/<span class="pill" aria-hidden="true">[\s\S]*?<\/span>/g, "");
-  return hidden.replace(/<[^>]+>/g, "").replace(/\s+/g, " ").trim();
+  let text = hidden;
+  for (let previous = ""; previous !== text; ) {
+    previous = text;
+    text = text.replace(/<[^>]+>/g, "");
+  }
+  return text.replace(/\s+/g, " ").trim();
 }
 
 /** @param {string} html */

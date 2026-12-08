@@ -236,7 +236,14 @@ test("the generated vectors are well-formed XML with the drawing's own geometry"
     assert.deepEqual(stack, [], `${path} leaves a tag open`);
     assert.match(xml, /^<\?xml version="1\.0" encoding="utf-8"\?>/);
     assert.match(xml, /<vector xmlns:android="http:\/\/schemas\.android\.com\/apk\/res\/android"/);
-    assert.doesNotMatch(xml, /https?:\/\/(?!schemas\.android\.com)/, `${path} references the network`);
+    const offSite = [...xml.matchAll(/https?:\/\/[^\s"'<>]+/g)]
+      .map(([url]) => url)
+      .filter(
+        (url) =>
+          !url.startsWith("http://schemas.android.com/") &&
+          !url.startsWith("https://schemas.android.com/"),
+      );
+    assert.deepEqual(offSite, [], `${path} references the network`);
     assert.doesNotMatch(xml, /<group|<clip-path|<gradient/, `${path} is a flat path drawing`);
   }
 });
