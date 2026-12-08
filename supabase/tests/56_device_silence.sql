@@ -13,6 +13,12 @@ select extensions.plan(20);
 -- ---------------------------------------------------------------------------
 -- fixtures
 -- ---------------------------------------------------------------------------
+-- Every phone already in this database is made to look alive first. The job counts silence
+-- across the whole installation, so a developer's seeded demo phone that has sat unused for
+-- five hours is silent too — and a silent count of three instead of two would then depend on
+-- the wall clock rather than on the fixtures below. Rolled back with the rest of the file.
+update public.devices set last_seen_at = now() where id::text not like 'd6000000%';
+
 insert into auth.users (id) values
   ('a6000000-0000-0000-0000-000000000001'),
   ('a6000000-0000-0000-0000-000000000002'),
