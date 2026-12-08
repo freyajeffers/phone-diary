@@ -1347,12 +1347,16 @@ check "the phone reads a signed policy out of it, with the passphrase" "$OPENED"
 
 EVENTS_FILE=$(mktemp)
 node "$ROOT/tools/sneakernet-bundle.mjs" events --family "$FAMILY" --device "$DEVICE" --passphrase "$BUNDLE_PASS" > "$EVENTS_FILE"
+# Counted as a change, not as a total: this suite runs repeatedly against one local
+# database, so an absolute count would pass on a fresh seed and fail on the second run
+# while proving exactly the same thing.
+BEFORE=$("${PSQL[@]}" "select count(*) from public.device_events where device_id='$DEVICE' and source='sneakernet'" | tr -d ' ')
 LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" \
   -F "csrf=$CSRF" -F "passphrase=$BUNDLE_PASS" -F "bundle=@$EVENTS_FILE" \
   "$BASE/f/$FAMILY/devices/$DEVICE/sneakernet/events")
 [[ "$LOC" == *"notice=bundle-imported"* ]] && pass "an events bundle is imported" || bad "import went to: $LOC"
 IMPORTED=$("${PSQL[@]}" "select count(*) from public.device_events where device_id='$DEVICE' and source='sneakernet'" | tr -d ' ')
-check "the carried entries are in the diary" "$IMPORTED" "1"
+check "the carried entries are in the diary" "$IMPORTED" "$((BEFORE + 1))"
 
 OTHER_FILE=$(mktemp)
 node "$ROOT/tools/sneakernet-bundle.mjs" events --family "$FAMILY" --device "d0d0d0d0-0000-0000-0000-0000000000ff" --passphrase "$BUNDLE_PASS" > "$OTHER_FILE"
@@ -1361,7 +1365,7 @@ LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" \
   "$BASE/f/$FAMILY/devices/$DEVICE/sneakernet/events")
 [[ "$LOC" == *"error=bundle-wrong-device"* ]] && pass "a bundle for another phone is refused by name" || bad "wrong-device bundle went to: $LOC"
 STILL=$("${PSQL[@]}" "select count(*) from public.device_events where device_id='$DEVICE' and source='sneakernet'" | tr -d ' ')
-check "…and nothing from it was stored" "$STILL" "1"
+check "…and nothing from it was stored" "$STILL" "$IMPORTED"
 
 LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" \
   -F "csrf=$CSRF" -F "passphrase=a completely different sentence" -F "bundle=@$EVENTS_FILE" \
