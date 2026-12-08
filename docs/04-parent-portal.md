@@ -582,6 +582,28 @@ warnings on the first refresh because only the page rendered them. Notices that 
 RPCs the fragment does not run (capability warnings, collection gaps, the enforcement
 warning) now sit outside the refreshed element, where a tick cannot erase them.
 
+### Offline bundle
+
+A phone with no signal still records; it cannot tell anyone. The device page carries an
+**Offline bundle** card for that case, and it is deliberately boring: one passphrase, one
+control in each direction.
+
+- **Download the policy bundle** writes the phone's latest *signed* revision into an
+  encrypted file (`PDSN`, AES-256-GCM under a PBKDF2 key from the passphrase). The bytes of
+  the canonical policy come from `rpc_sneakernet_policy_v1` — `body::text`, the exact string
+  the phone hashes — rather than from `JSON.stringify`, because a re-serialised document
+  would fail verification for a reason nobody could see.
+- **Import the diary bundle** takes the file the phone wrote, opens it with the same
+  passphrase, checks that it names *this* device and family, and hands the rows to
+  `rpc_import_sneakernet_events_v1`. That function is a parent-authenticated wrapper over the
+  same ingest core the phone's own upload calls, so consent gating, capture blocks, location
+  coarsening, retention and the hourly budget all apply.
+
+Neither control claims more than it knows: the policy is applied when the phone opens the
+file, and confirmed on its next check-in; an export does not remove anything from the phone.
+Refusals are sentences rather than codes — a short passphrase, a file that will not open, a
+bundle for another phone, and a failed import each say what happened and what to do.
+
 ### The Danger Zone
 
 Everything that ends or changes this phone's place in the family is in one bordered,

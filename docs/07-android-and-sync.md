@@ -343,8 +343,11 @@ Ordering rationale: acknowledgements first so the server state stops reporting a
 | `policy_ack` rejected `PT412` | fetch policy again, ack the newer revision |
 | `command_ack` rejected `PT410` | mark command expired locally |
 | Media URL issued but upload failed | re-request in the next cycle; do not retry the URL forever |
+| Batch refused forever `PT400`/`PT422` (a poison pill) | bisect the batch, drop the event(s) that cannot be accepted, re-send the rest in the same pass |
 
 The device queue is trimmed for items the server has settled: stored, or discarded for good. `accepted + rejected + blocked` accounts for every event in the batch, so a batch that is fully accounted for leaves the queue even when some of its events were never stored — a replay, a blocked app, or an event the server will never accept would otherwise be re-sent on every cycle for ever. A server that does not report `rejected` predates that column, and a shortfall there cannot be told apart from "not processed", so only the items it explicitly accepted are dropped.
+
+**A row the server will never accept must not stop the queue.** `rpc_ingest_events_v1` parses its batch with `jsonb_to_recordset`, so one event whose `event_id` is not a UUID raises for the whole statement. The client used to read that `PT400` as "this phone is no longer in the family" and return success: the queue never moved, the diary stopped, and the portal blamed a family that had done nothing. A permanent batch refusal is now bisected (`sync/PoisonPill.kt`) until each stored event is either accepted alone or known to be refused; refused rows are dropped with a `SYNC_EVENT_DROPPED` receipt in the child's own log and the survivors are re-sent in the same pass. The search is bounded (32 probes), and a probe that fails transiently — `PT429`, a 5xx, a dropped connection — is *not* a verdict, so nothing is ever dropped on the strength of a bad minute of network. Forgetting an event is the one loss the queue cannot hide, and the receipt says so rather than the diary going quiet.
 
 ### 16.5 Media batching
 
@@ -389,3 +392,45 @@ One envelope in flight at a time. A second cycle waits for the first to complete
 | Media manifest with 3 items | 3 URLs, all expiring |
 | Upload interrupted mid-batch | resume/defer without duplicating the artifact |
 | App killed after 200 OK, before queue trim | next cycle re-sends; the server reports the replays as settled and the queue drains |
+
+### 16.8 Sneakernet bundles (offline transfer)
+
+A phone with no signal still records; it cannot tell anyone. A bundle carries the queue out
+and a signed policy back, over any transport the family has — a USB cable, a camera roll, a
+chat attachment. The carrier is not trusted, so the file is not readable to it.
+
+```text
+"PDSN" | version(1) | mode(1) | iterations(4 BE) | salt(16) | iv(12) | AES-256-GCM body+tag
+```
+
+- **Key** — PBKDF2-HMAC-SHA256, 200 000 iterations, 32 bytes, from a passphrase of at least
+  12 characters that the parent types on both ends. The header is the AEAD's associated
+  data, so a file whose declared iteration count was edited down fails to open instead of
+  opening under a cheaper key.
+- **Body** — JSON: `format`/`version`/`kind` (`policy` | `events`), `created_at`,
+  `family_id`, `device_id`, and either the six policy fields (`revision`, `canonical`,
+  `sha256`, `key_id`, `signing_key`, `signature`) or the event rows.
+- **Two implementations, one format** — `android/.../sneakernet/SneakernetFormat.kt` and
+  `portal/src/lib/sneakernet.js`. `android/app/src/test/resources/sneakernet-parity-vectors.json`
+  pins one passphrase, salt, iv and container; both test suites seal and open it, so a change
+  to one side alone fails a test instead of producing files that quietly do not open.
+- **The policy is verified, not believed** — the phone runs the same hash, signature, pinned
+  key and monotonic-revision checks the network path runs (`PolicyAcceptance`, shared with
+  `PolicyApplier`). A bundle for another family is refused by name. One thing a file cannot
+  do is acknowledge itself: the policy is applied, and the acknowledgement reaches the portal
+  on the next check-in.
+- **The queue is not emptied by an export** — a file copied but never delivered must not cost
+  the child their diary, so the queue settles normally once a sync reaches the server.
+- **The import obeys the same rules as an upload** — `rpc_import_sneakernet_events_v1` is a
+  parent-authenticated wrapper over the same core `rpc_ingest_events_v1` calls
+  (`ingest_events_for_device`), so consent-gated text, capture blocks, location coarsening,
+  the retention window and the hourly budget all apply to a file exactly as they do to the
+  network.
+
+| Check | Expected |
+|---|---|
+| Policy bundle opened by the phone, right passphrase | verified, applied, receipt written |
+| Wrong passphrase, or a byte changed anywhere | refused; nothing applied |
+| Bundle naming another device or family | refused by name; nothing imported |
+| Imported bundle replay | accepted 0; no duplicate rows |
+| Imported event from a capture-blocked app | counted `blocked`, never written |
