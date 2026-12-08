@@ -1,0 +1,10 @@
+{
+  "_note": "One set of vectors, read by portal/test/sneakernet-parity.test.mjs and by SneakernetFormatTest.kt. Both must seal this exact plaintext, under this passphrase, salt and iv, to this exact container; change one side alone and one of the two tests fails.",
+  "passphrase": "correct horse battery staple",
+  "iterations": 200000,
+  "salt_hex": "000102030405060708090a0b0c0d0e0f",
+  "iv_hex": "101112131415161718191a1b",
+  "plaintext": "{\"format\":\"phone-diary-sneakernet\",\"version\":1,\"kind\":\"policy\",\"created_at\":\"2026-12-07T18:00:00Z\",\"family_id\":\"d0d0d0d0-0000-0000-0000-000000000001\",\"device_id\":\"3c39c710-d3d8-4580-bc4f-c347e2ccad24\",\"policy\":{\"revision\":7,\"canonical\":\"{\\\"rules\\\":{\\\"apps\\\":[{\\\"package\\\":\\\"com.example.chat\\\",\\\"daily_budget_seconds\\\":3600}]}}\",\"sha256\":\"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855\",\"key_id\":\"local-dev-1\",\"signing_key\":\"-----BEGIN PUBLIC KEY-----\\nMCowBQYDK2VwAyEA\\n-----END PUBLIC KEY-----\\n\",\"signature\":\"c2lnbmF0dXJl\"}}",
+  "container_base64": "UERTTgEBAAMNQAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhsj3I7ESCyp5JPA9I6sXgiI9shSycrIfpVovFA8YtcNeaFSa0qvmE8JF4qolQwWGzFK58pdCEKTih7d4DaXmmXmmYDo9kx+zK3e1DvsNFeus7ulPAHOjs01+ZpE/GLI7ywff0fzKtZgSNAk4E55ZOvtyXTGL/Cn8dHRkp7id2fnyARgHVdMraYLVzTIeOoxvh6myOKM0O77wEdshr1juACo7SwwVOIVnqNfjxauIqQjQUetLN4ft6g8kyTw7Pg46CYg2192EJqisxivDmyR3HNr5vRn0l544sRcvW+WtRoLrZJcZ8KauIsRt/ZDqW/CsJXooFEi6a+XMmaoDxiWj36MSbzhA95YmjN2O4TMa3TW9KjW90diKWml8mgKrcEKlTkmx4ySIdaSW+I5POnT/IDPXbsQogi0gOmDlk9mHe9d4Dws+YAoMm0nUuLY2ENt8XIcMNT0JcA09Z0rZ2LnpCsbBFNIaSsuFKysCltiGRdIwuVGV7P9OSmzb2IZSacWi9sG/ETQ+pAsXlTDUW0Oco+ngqnMXfHp0GygFIW9zzOHsyMe5hCjtH1jCsYOa+p/vMP5wtq1W4KYgNB3dH/FwUOytOSkXjriVqaavxMRTej5tmqv8TIhA9t6aoTvNQd2VZhYRJUAh2B3IkH6mNgWbMBGX9DdWjg24sniURY+ykVgxJXWRoaYaGsDru1+cZ9GEhmc+4FaI+Jyyq6GaPL0K5pkPO3+VSSi0Fme01SOi4XzQA==",
+  "header_bytes": 38
+}

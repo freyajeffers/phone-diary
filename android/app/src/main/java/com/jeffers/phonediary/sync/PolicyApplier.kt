@@ -3,14 +3,13 @@ package com.jeffers.phonediary.sync
 import android.content.Context
 import com.jeffers.phonediary.admin.DeviceOwnerPolicyController
 import com.jeffers.phonediary.data.ManagedDevicePolicy
+import com.jeffers.phonediary.data.PolicyAcceptance
 import com.jeffers.phonediary.data.PolicyApi
+import com.jeffers.phonediary.data.PolicyDelivery
 import com.jeffers.phonediary.data.PolicyStore
-import com.jeffers.phonediary.data.StoredPolicy
-import com.jeffers.phonediary.security.PolicyEnvelopeCheck
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-import java.security.MessageDigest
 
 object PolicyApplier {
     sealed interface Outcome {
@@ -28,9 +27,6 @@ object PolicyApplier {
         data object NoPolicy : Outcome
     }
 
-    private fun sha256Hex(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
-
     internal fun requiredCategories(s: String): Set<String> = PolicyStore.requiredCategoriesFromBody(s)
 
     /**
@@ -39,6 +35,11 @@ object PolicyApplier {
      * The acknowledgement is sent either way: a device that refuses a policy
      * must say so, otherwise the portal shows "published" for something the
      * phone never accepted.
+     *
+     * The decision itself lives in [PolicyAcceptance], which the sneakernet bundle path
+     * also uses. A policy read from a file and a policy read over HTTPS are held to the
+     * same revision, pinning and signature rules, so the offline path cannot become the
+     * weaker one.
      */
     fun apply(
         api: PolicyApi,
@@ -50,6 +51,9 @@ object PolicyApplier {
         val revision = fetched["revision"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
         if (revision == 0) return Outcome.NoPolicy
 
+        // A revision this device already holds needs no envelope: there is nothing to
+        // apply, and asking the server to re-send a signature for it is a round trip for
+        // an answer the phone already has.
         val stored = store.load()
         if (stored != null && revision <= stored.revision) return Outcome.UpToDate
 
@@ -65,81 +69,63 @@ object PolicyApplier {
                 ?.contentOrNull
 
         if (canonical == null || expectedSha == null || keyId == null || signingKey == null || signature == null) {
-            api.ackPolicy(revision, "rejected", "incomplete_envelope")
-            return Outcome.Rejected(revision, "incomplete_envelope")
+            api.ackPolicy(revision, "rejected", INCOMPLETE_ENVELOPE)
+            return Outcome.Rejected(revision, INCOMPLETE_ENVELOPE)
         }
 
-        // Pinning: the first policy this device sees establishes the key. A later
-        // policy claiming a different key is refused rather than trusted,
-        // however valid its signature looks.
-        if (stored != null && stored.keyId != keyId) {
-            api.ackPolicy(revision, "rejected", "key_changed")
-            return Outcome.Rejected(revision, "key_changed")
-        }
+        val harden: ((ManagedDevicePolicy, Set<String>) -> String?)? =
+            when {
+                hardener != null -> { policy, categories -> hardener(policy, categories).failureReason() }
+                context != null -> { policy, categories ->
+                    com.jeffers.phonediary.admin.DeviceOwnerGuard
+                        .harden(context, policy, categories)
+                        .failureReason()
+                }
+                else -> null
+            }
 
         return when (
-            val check =
-                PolicyEnvelopeCheck.verify(
-                    publicKeyPem = signingKey,
-                    canonical = canonical.toByteArray(),
-                    signatureBase64 = signature,
-                    expectedSha256Hex = expectedSha,
-                    sha256 = ::sha256Hex,
+            val outcome =
+                PolicyAcceptance.apply(
+                    delivery =
+                        PolicyDelivery(
+                            revision = revision,
+                            canonical = canonical,
+                            sha256 = expectedSha,
+                            keyId = keyId,
+                            signingKeyPem = signingKey,
+                            signature = signature,
+                        ),
+                    store = store,
+                    harden = harden,
                 )
         ) {
-            is PolicyEnvelopeCheck.Result.Valid -> {
-                val managementOutcome =
-                    hardener?.invoke(
-                        ManagedDevicePolicy.fromBody(canonical),
-                        requiredCategories(canonical),
-                    ) ?: context?.let { deviceContext ->
-                        com.jeffers.phonediary.admin.DeviceOwnerGuard.harden(
-                            deviceContext,
-                            ManagedDevicePolicy.fromBody(canonical),
-                            requiredCategories(canonical),
-                        )
-                    }
-                when (managementOutcome) {
-                    is DeviceOwnerPolicyController.Outcome.Failed -> {
-                        // A stable code the portal can translate into a sentence, with
-                        // the platform's own detail after it for the log and for anyone
-                        // reading the acknowledgement row. A bare exception message in
-                        // `reason_code` is an identifier no parent can act on.
-                        val reason = "hardening_failed: ${managementOutcome.reason}"
-                        api.ackPolicy(revision, "rejected", reason)
-                        Outcome.Rejected(revision, reason)
-                    }
-
-                    DeviceOwnerPolicyController.Outcome.NotOwner,
-                    is DeviceOwnerPolicyController.Outcome.Applied,
-                    null,
-                    -> {
-                        store.save(
-                            StoredPolicy(
-                                revision = revision,
-                                keyId = keyId,
-                                signingKeyPem = signingKey,
-                                canonical = canonical,
-                                body = canonical,
-                                appliedAtEpochMillis = System.currentTimeMillis(),
-                            ),
-                        )
-                        context?.let { deviceContext ->
-                            runCatching {
-                                com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
-                                    .refresh(deviceContext)
-                            }
-                        }
-                        api.ackPolicy(revision, "applied", null)
-                        Outcome.Applied(revision)
+            is PolicyAcceptance.Outcome.Applied -> {
+                context?.let { deviceContext ->
+                    runCatching {
+                        com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
+                            .refresh(deviceContext)
                     }
                 }
+                api.ackPolicy(revision, "applied", null)
+                Outcome.Applied(outcome.revision)
             }
 
-            is PolicyEnvelopeCheck.Result.Invalid -> {
-                api.ackPolicy(revision, "rejected", check.reason)
-                Outcome.Rejected(revision, check.reason)
+            is PolicyAcceptance.Outcome.Refused -> {
+                api.ackPolicy(revision, "rejected", outcome.reason)
+                Outcome.Rejected(revision, outcome.reason)
             }
+
+            PolicyAcceptance.Outcome.Current -> Outcome.UpToDate
         }
     }
+
+    /** The stable code a hardening failure carries, or null when hardening let it through. */
+    private fun DeviceOwnerPolicyController.Outcome.failureReason(): String? {
+        val failed = this as? DeviceOwnerPolicyController.Outcome.Failed
+        return failed?.reason
+    }
+
+    /** The one refusal the network path can produce before it has an envelope to check. */
+    private const val INCOMPLETE_ENVELOPE = "incomplete_envelope"
 }
