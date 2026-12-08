@@ -63,6 +63,27 @@ internal object PoisonPill {
     )
 
     /**
+     * What an isolation's verdict means for the queue.
+     *
+     * The three cases are the whole decision, and they are a value rather than an `if`
+     * chain so the decision can be pinned by a test: a probe that could not give a verdict
+     * must never cost an event, a batch refused only as a whole has no row to blame, and a
+     * named row is the one case where something is deleted.
+     */
+    sealed interface Recovery {
+        /** [Answer.UNKNOWN] somewhere in the search: nothing may be dropped. */
+        data object RetryInconclusive : Recovery
+
+        /** Every event passed alone, so the refusal was about the envelope. */
+        data object RetryNoBlame : Recovery
+
+        /** These rows the server will never accept; the queue is re-sent without them. */
+        data class Quarantine(
+            val rejected: List<DeviceEvent>,
+        ) : Recovery
+    }
+
+    /**
      * Whether a refusal is about the content of the batch rather than the state of the
      * phone.
      *
@@ -124,5 +145,16 @@ internal object PoisonPill {
             probes = maxProbes - remaining,
             halted = halted,
         )
+    }
+
+    /** The read of an [Isolation] that decides what [isolateAndRecover] does next. */
+    fun recoveryFor(isolation: Isolation): Recovery {
+        val verdict =
+            when {
+                isolation.halted -> Recovery.RetryInconclusive
+                isolation.rejected.isEmpty() -> Recovery.RetryNoBlame
+                else -> Recovery.Quarantine(isolation.rejected)
+            }
+        return verdict
     }
 }

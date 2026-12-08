@@ -28,43 +28,45 @@ internal suspend fun isolateAndRecover(
             probeBatch(api, part)
         }
 
-    if (isolation.halted) {
-        Log.w(
-            "PD_SYNC",
-            "a batch of ${stored.size} was refused; isolation stopped after " +
-                "${isolation.probes} probes without a verdict, so nothing was dropped",
-        )
-        SyncWorker.recordResult("batch refused; isolation inconclusive after ${isolation.probes} probes")
-        return ListenableWorker.Result.retry()
+    return when (val recovery = PoisonPill.recoveryFor(isolation)) {
+        PoisonPill.Recovery.RetryInconclusive -> {
+            Log.w(
+                "PD_SYNC",
+                "a batch of ${stored.size} was refused; isolation stopped after " +
+                    "${isolation.probes} probes without a verdict, so nothing was dropped",
+            )
+            SyncWorker.recordResult("batch refused; isolation inconclusive after ${isolation.probes} probes")
+            ListenableWorker.Result.retry()
+        }
+        PoisonPill.Recovery.RetryNoBlame -> {
+            // Every row is acceptable on its own, so the refusal is about the envelope —
+            // size, shape, or something the next pass will see differently. Dropping data
+            // would be guessing.
+            Log.w(
+                "PD_SYNC",
+                "a batch of ${stored.size} was refused but every event passed alone; " +
+                    "not dropping any (${isolation.probes} probes)",
+            )
+            SyncWorker.recordResult("batch refused, no single event to blame")
+            ListenableWorker.Result.retry()
+        }
+        is PoisonPill.Recovery.Quarantine -> {
+            val dropped = events.quarantine(recovery.rejected)
+            Log.w(
+                "PD_SYNC",
+                "dropped $dropped event(s) the server will never accept " +
+                    "(${recovery.rejected.map { it.eventType }}); " +
+                    "${isolation.accepted.size} accepted, ${isolation.probes} probes",
+            )
+            SyncWorker.recordResult(
+                "dropped $dropped unacceptable event(s) after ${isolation.probes} probes",
+            )
+
+            // The queue is shorter and now contains only events the server can take, so
+            // the pass that follows is the one that should always have worked.
+            rerun()
+        }
     }
-
-    if (isolation.rejected.isEmpty()) {
-        // Every row is acceptable on its own, so the refusal is about the envelope —
-        // size, shape, or something the next pass will see differently. Dropping data
-        // would be guessing.
-        Log.w(
-            "PD_SYNC",
-            "a batch of ${stored.size} was refused but every event passed alone; " +
-                "not dropping any (${isolation.probes} probes)",
-        )
-        SyncWorker.recordResult("batch refused, no single event to blame")
-        return ListenableWorker.Result.retry()
-    }
-
-    val dropped = events.quarantine(isolation.rejected)
-    Log.w(
-        "PD_SYNC",
-        "dropped $dropped event(s) the server will never accept " +
-            "(${isolation.rejected.map { it.eventType }}); " +
-            "${isolation.accepted.size} accepted, ${isolation.probes} probes",
-    )
-    SyncWorker.recordResult(
-        "dropped $dropped unacceptable event(s) after ${isolation.probes} probes",
-    )
-
-    // The queue is shorter and now contains only events the server can take, so the pass
-    // that follows is the one that should always have worked.
-    return rerun()
 }
 
 /** One isolation probe: a sync carrying only these events. */
