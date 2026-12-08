@@ -200,6 +200,42 @@ function excerpt(html, index) {
 }
 
 /**
+ * @param {string} html
+ * @param {string} tag
+ * @returns {string}
+ */
+function withoutElement(html, tag) {
+  const lower = html.toLowerCase();
+  const open = `<${tag}`;
+  const close = `</${tag}>`;
+  let out = "";
+  let index = 0;
+  for (;;) {
+    const start = lower.indexOf(open, index);
+    const end = start === -1 ? -1 : lower.indexOf(close, start);
+    if (start === -1 || end === -1) return out + html.slice(index);
+    out += `${html.slice(index, start)} `;
+    index = end + close.length;
+  }
+}
+
+/**
+ * @param {string} html
+ * @returns {string}
+ */
+function withoutComments(html) {
+  let out = "";
+  let index = 0;
+  for (;;) {
+    const start = html.indexOf("<!--", index);
+    const end = start === -1 ? -1 : html.indexOf("-->", start + 4);
+    if (start === -1 || end === -1) return out + html.slice(index);
+    out += `${html.slice(index, start)} `;
+    index = end + 3;
+  }
+}
+
+/**
  * Rule 6: the copy addresses the reader's child, not a daughter.
  *
  * The portal was written about one imaginary child and it leaked into the sentences: a
@@ -215,10 +251,7 @@ function excerpt(html, index) {
  * @returns {string[]}
  */
 function genderedCopy(html) {
-  const text = html
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style>/gi, " ")
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, " ")
-    .replace(/<!--[\s\S]*?-->/g, " ");
+  const text = withoutComments(withoutElement(withoutElement(html, "style"), "script"));
   /** @type {string[]} */
   const found = [];
   for (const match of text.matchAll(/\b(she|her|hers|herself)\b/gi)) {

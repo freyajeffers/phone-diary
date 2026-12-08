@@ -8,11 +8,19 @@ import {
   parseAllowedOrigins,
 } from "./cors.js";
 
-test("default CORS policy has no wildcard and includes the documented portal origins", () => {
-  assert.ok(DEFAULT_ALLOWED_ORIGINS.includes("https://portal.freyajeffers.rocks"));
-  assert.ok(DEFAULT_ALLOWED_ORIGINS.includes("http://127.0.0.1:8091"));
-  assert.ok(!DEFAULT_ALLOWED_ORIGINS.includes("*"));
-  assert.ok(!parseAllowedOrigins().has("*"));
+test("default CORS policy allows exactly the documented portal origins", () => {
+  assert.deepEqual(
+    [...DEFAULT_ALLOWED_ORIGINS].sort(),
+    [
+      "http://127.0.0.1:8090",
+      "http://127.0.0.1:8091",
+      "http://localhost:8090",
+      "http://localhost:8091",
+      "https://portal.freyajeffers.rocks",
+    ],
+    "the default allowlist is exactly the documented origins, with no wildcard",
+  );
+  assert.ok(!parseAllowedOrigins().has("*"), "a parsed default never yields a wildcard");
 });
 
 test("configured CORS origins are normalized and constrained to HTTP origins", () => {

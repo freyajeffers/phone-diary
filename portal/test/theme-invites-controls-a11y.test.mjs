@@ -48,6 +48,19 @@ import { bundle, route as routeSource } from "./source-bundle.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const source = bundle();
 
+/**
+ * Escapes every regex metacharacter, not just the one the caller happened to
+ * think about. Interpolating a label into a pattern with a partial escape is
+ * how a literal `(`, `[` or `+` in copy turns into a pattern that matches
+ * something else entirely.
+ *
+ * @param {string} text
+ * @returns {string}
+ */
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 const BASE = "https://portal.example.org";
 const family = { id: "f1", name: "Household" };
 const device = {
@@ -178,7 +191,7 @@ test("the device page offers the presets with no JavaScript", () => {
     assert.match(html, new RegExp(`<input type="radio" name="pause_minutes" value="${preset.value}"`));
     assert.match(html, new RegExp(`>${preset.short}</span>`), `${preset.value} has no chip label`);
     // The visible word is short; the accessible name still says the whole duration.
-    assert.match(html, new RegExp(`— ${preset.label.replace(/[()]/g, "\\$&")}</span>`));
+    assert.match(html, new RegExp(`— ${escapeRegExp(preset.label)}</span>`));
   }
   assert.match(html, /name="pause_minutes" value="60" checked/, "the form starts on an hour");
   // The command kind travels in the form rather than in a select that has to mean two
