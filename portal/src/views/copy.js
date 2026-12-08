@@ -43,6 +43,9 @@ export function noticeSentence(notice) {
     "time-request-approved": { text: "Time granted. The phone adds the minutes on its next check-in." },
     "time-request-denied": { text: "No time added. The phone keeps today's limit for that app." },
     "capture-saved": { text: "Capture settings saved. The phone applies them on its next check-in." },
+    // A bundle carried in is imported when the form is submitted, so the confirmation is
+    // about what happened rather than what will happen on a check-in.
+    "bundle-imported": { text: "The bundle was imported. Its entries follow the same rules as a normal upload." },
   };
   // `Object.hasOwn`, not a plain lookup: the key arrives in a URL, and `?notice=constructor`
   // would otherwise find Object.prototype.constructor and render "undefined" in a green
@@ -99,6 +102,18 @@ export function formErrorSentence(code) {
     // to the control she was using.
     case "capture-failed":
       return "That capture setting was not saved. Nothing changed; try again.";
+    // A bundle is a file, so every refusal is about the file rather than the phone.
+    // "Passphrase" and "wrong file" are separated because they need different fixes.
+    case "bundle-passphrase":
+      return "That passphrase is too short. Use at least 12 characters, the same ones you type on the phone.";
+    case "bundle-no-policy":
+      return "This phone has no published policy to carry, so there is nothing to download yet.";
+    case "bundle-not-bundle":
+      return "That file could not be opened as a Phone Diary bundle. Check the file and the passphrase.";
+    case "bundle-wrong-device":
+      return "That bundle belongs to a different phone, so nothing was imported.";
+    case "bundle-import-failed":
+      return "The bundle was read but could not be imported just now. Nothing was lost; try again.";
     // Signing out one browser is its own POST, and the list is the page that can answer
     // for it. "Not signed in any more" is what a reloaded tab or a second press means.
     case "session-missing":
