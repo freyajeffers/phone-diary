@@ -4,9 +4,13 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -16,6 +20,7 @@ import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.latestTimeRequestState
+import com.jeffers.phonediary.security.SecureWindow
 import com.jeffers.phonediary.ui.AppSurface
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import kotlinx.coroutines.Dispatchers
@@ -57,6 +62,15 @@ class BlockActivity : ComponentActivity() {
 
     /** Whether this phone is paired. A new block on this instance cannot change that. */
     private var enrolled = false
+
+    /**
+     * The offline parent code, if a parent has one. A property rather than a local in
+     * `onCreate` so a second block on this reused instance keeps whatever was typed and,
+     * more importantly, keeps the same lockout counters the store has.
+     */
+    private val breakGlass by lazy {
+        BreakGlassEntry(this, lifecycleScope) { finish() }
+    }
 
     private var lastCheckAt = 0L
 
@@ -107,6 +121,10 @@ class BlockActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // This screen can show a break-glass code being typed, so it is FLAG_SECURE as well
+        // as touch-filtered: a code in the recents thumbnail is a code someone else can read.
+        SecureWindow.apply(this, secure = true)
 
         enrolled = DeviceStore(this).load() != null
         showBlock(readBlock(intent))
@@ -163,14 +181,21 @@ class BlockActivity : ComponentActivity() {
                 // rather than one sentence stretched across it. Blocking is still the whole
                 // screen — the paper fills the window, only the words are capped.
                 AppSurface {
-                    BlockScreen(
-                        state = state,
-                        onSelectReason = { reason ->
-                            if (state.request.canSubmit) state = state.withReason(reason)
-                        },
-                        onAsk = { askForMore() },
-                        onClose = { goHome() },
-                    )
+                    // The block screen keeps its own column and scrolling; the footer is a
+                    // sibling so the four-parameter ceiling on BlockScreen does not move.
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            BlockScreen(
+                                state = state,
+                                onSelectReason = { reason ->
+                                    if (state.request.canSubmit) state = state.withReason(reason)
+                                },
+                                onAsk = { askForMore() },
+                                onClose = { goHome() },
+                            )
+                        }
+                        BreakGlassFooter(entry = breakGlass) { breakGlass.redeem(state.packageName) }
+                    }
                 }
             }
         }

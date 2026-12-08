@@ -74,6 +74,7 @@ reset_fixtures() {
   MIN_SDK_FIXTURE=31
   TARGET_SDK_FIXTURE=36
   DEBUGGABLE=0
+  OVERLAY_PERMISSION=true
   CERT=$PINNED
 }
 
@@ -118,6 +119,11 @@ write_fixtures() {
   else
     sed -i 's|@@ADMIN_ACTION@@|android.app.action.NOT_ADMIN_ENABLED|' "$FIXTURES/manifest"
   fi
+  if [[ "$OVERLAY_PERMISSION" == true ]]; then
+    sed -i 's|@@OVERLAY_PERMISSION@@|    E: uses-permission (line=40)\n        A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.permission.HIDE_OVERLAY_WINDOWS" (Raw: "android.permission.HIDE_OVERLAY_WINDOWS")|' "$FIXTURES/manifest"
+  else
+    sed -i 's|@@OVERLAY_PERMISSION@@||' "$FIXTURES/manifest"
+  fi
   if [[ "$TEST_ONLY" == 1 ]]; then
     sed -i 's|@@TEST_ONLY@@|        A: http://schemas.android.com/apk/res/android:testOnly(0x01010279)=true|' "$FIXTURES/manifest"
   else
@@ -148,6 +154,7 @@ N: android=http://schemas.android.com/apk/res/android (line=12)
     A: http://schemas.android.com/apk/res/android:versionCode(0x0101021b)=2026120698
     A: http://schemas.android.com/apk/res/android:versionName(0x0101021c)="0.25.0" (Raw: "0.25.0")
     A: package="@@PACKAGE@@" (Raw: "@@PACKAGE@@")
+@@OVERLAY_PERMISSION@@
       E: uses-sdk (line=17)
         A: http://schemas.android.com/apk/res/android:minSdkVersion(0x0101020c)=@@MIN@@
         A: http://schemas.android.com/apk/res/android:targetSdkVersion(0x01010270)=@@TARGET@@
@@ -262,6 +269,11 @@ run_gate "rejects an unsigned APK" 1 "DPC-07 FAIL"
 
 reset_fixtures; DEBUGGABLE=1; write_fixtures
 run_gate "rejects a debuggable release" 1 "DPC-07 FAIL"
+
+# Without the permission the anti-tapjacking call is a silent no-op, which is exactly the
+# failure a release gate exists to catch before a phone does.
+reset_fixtures; OVERLAY_PERMISSION=false; write_fixtures
+run_gate "rejects an APK that cannot hide overlay windows" 1 "DPC-08 FAIL"
 
 # CI has no release key: --allow-debug must skip only DPC-07, not the six structural checks.
 reset_fixtures; DEBUGGABLE=1; CERT=$DEBUG_CERT; write_fixtures

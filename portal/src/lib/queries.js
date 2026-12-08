@@ -333,6 +333,43 @@ export async function createRestoreCode(client, familyId, deviceId) {
   return { code: data?.code ?? "", expiresAt: data?.expires_at ?? "" };
 }
 
+/**
+ * Whether this phone has registered a break-glass seed, and when.
+ *
+ * The seed table itself grants nothing to a client, so this is the only way the device
+ * page can know whether to offer the form. A failure is "not set up" rather than a page
+ * that refuses to load: the section is an extra, not the page.
+ * @param {any} client
+ * @param {string} deviceId
+ */
+export async function breakglassStatus(client, deviceId) {
+  const { data, error } = await client.rpc("rpc_breakglass_status_v1", { p_device: deviceId });
+  if (error) return null;
+  return data ?? null;
+}
+
+/**
+ * One action-scoped code, derived server-side and audited before it is returned.
+ *
+ * @param {any} client
+ * @param {string} deviceId
+ * @param {string} scope
+ */
+export async function deriveBreakglassCode(client, deviceId, scope) {
+  const { data, error } = await client.rpc("rpc_derive_breakglass_code_v1", {
+    p_device: deviceId,
+    p_scope: scope,
+  });
+  if (error) throw new Error([error.code, error.message, error.details].filter(Boolean).join(" | "));
+  return {
+    code: data?.code ?? "",
+    scope: data?.scope ?? scope,
+    digits: Number(data?.digits ?? 8),
+    periodSeconds: Number(data?.period_seconds ?? 30),
+    expiresAt: data?.expires_at ?? "",
+  };
+}
+
 /** The installed-app list, for the policy checkboxes. */
 /** @param {any} client @param {string} deviceId */
 export async function deviceApps(client, deviceId) {

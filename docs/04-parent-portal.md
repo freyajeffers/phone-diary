@@ -616,6 +616,17 @@ supplies content outside a `data-enhance-only` region. Both carry negative contr
 page whose text arrives from a script and one whose script deletes a paragraph — because a
 gate that cannot fail is not a gate.
 
+### The offline parent code
+
+Under **Offline parent code** the device page offers one form: pick what the code is for —
+30 extra minutes, a 15-minute pause, letting the blocked app open, or (owners only)
+removing the phone — and the page returns eight digits. They are stored nowhere the browser
+can keep them: the result page is rendered rather than redirected, sent `Cache-Control:
+no-store`, and the digits are checked on the phone, so neither side needs the internet.
+The code lasts about thirty seconds and is spent when the phone accepts it. The section
+says "not set up yet" until the phone has registered its seed, which it does on its next
+check-in; a phone with no seed is not offered a form that would fail.
+
 ### The Danger Zone
 
 Everything that ends or changes this phone's place in the family is in one bordered,

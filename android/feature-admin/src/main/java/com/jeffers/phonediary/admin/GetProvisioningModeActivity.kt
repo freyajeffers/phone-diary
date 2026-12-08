@@ -4,10 +4,15 @@ import android.app.Activity
 import android.app.admin.DevicePolicyManager
 import android.content.Intent
 import android.os.Bundle
+import com.jeffers.phonediary.security.SecureWindow
 
 class GetProvisioningModeActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        // Provisioning hands the phone a management role and can show a QR: no overlays,
+        // no obscured touches, and no screenshots of the secret on screen.
+        SecureWindow.apply(this, secure = true)
 
         @Suppress("DEPRECATION")
         val allowedModes =

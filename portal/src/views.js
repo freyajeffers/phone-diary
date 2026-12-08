@@ -10,6 +10,7 @@ export { emptyState } from "./lib/empty-state.js";
 export { CSS } from "./styles/sheet.js";
 export { THEME_NAMES, THEME_TOKENS } from "./styles/tokens.js";
 export { statusBadge } from "./views/badges.js";
+export { breakGlassSection, breakglassPage } from "./views/breakglass.js";
 export { familyStateNotice, formErrorSentence } from "./views/copy.js";
 export { DEMO } from "./views/demo.js";
 export { deviceLiveFragment, unenrollCommandStatus } from "./views/device-summary.js";

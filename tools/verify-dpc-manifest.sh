@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DPC manifest gate: the seven facts a Device-Owner-capable Phone Diary APK must carry.
+# DPC manifest gate: the eight facts a Device-Owner-capable Phone Diary APK must carry.
 #
 # Why this exists: the Device Owner role is what lets the app put a switched-off
 # accessibility service back, so a release whose admin receiver or Android 12+
@@ -51,8 +51,9 @@ usage: tools/verify-dpc-manifest.sh [--apk PATH] [--allow-debug] [--expect-signe
   --allow-debug            CI mode: skip the signing/not-debuggable check (DPC-07)
   --expect-signer SHA256   pinned certificate digest (default: the published key)
 
-Seven checks, DPC-01..DPC-07: package identity, admin receiver continuity, both Android
-12+ provisioning handlers, android:testOnly absent, SDK levels, and release signing.
+Eight checks, DPC-01..DPC-08: package identity, admin receiver continuity, both Android
+12+ provisioning handlers, android:testOnly absent, SDK levels, release signing, and the
+HIDE_OVERLAY_WINDOWS permission the anti-tapjacking defence needs.
 USAGE
 }
 
@@ -241,7 +242,17 @@ else
   fi
 fi
 
-total=7
+# DPC-08 the overlay defence. SecureWindow calls Window.setHideOverlayWindows(true) on the
+# block screen and both provisioning screens; without this normal permission the call is a
+# no-op, and a tap-stealing overlay can sit over a break-glass code field or a consent
+# button while every source-level check still passes.
+if grep -Fq 'android.permission.HIDE_OVERLAY_WINDOWS' <<<"$TREE"; then
+  report 08 PASS 'HIDE_OVERLAY_WINDOWS is declared'
+else
+  report 08 FAIL 'HIDE_OVERLAY_WINDOWS is missing; setHideOverlayWindows() would silently do nothing'
+fi
+
+total=8
 if [[ "$failures" -gt 0 ]]; then
   echo "DPC manifest: FAIL — $failures of $total checks failed for $APK" >&2
   exit 1

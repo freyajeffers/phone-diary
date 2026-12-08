@@ -33,6 +33,11 @@
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
+    <!-- The block screen, the provisioning hand-off and the policy-compliance screen call
+         Window.setHideOverlayWindows(true) so another app cannot draw a touch-stealing
+         overlay across a code field or a consent button. Normal permission: declaring it is
+         the whole grant, and the window flag is what actually asks for the hide. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
     <!-- Android 11+ hides other packages unless they are declared: without
          this, resolveActivity(HOME) returns null inside the app even though the

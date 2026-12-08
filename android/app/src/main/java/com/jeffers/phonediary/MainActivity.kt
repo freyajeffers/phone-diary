@@ -28,6 +28,7 @@ import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.screens.MainScreen
+import com.jeffers.phonediary.security.SecureWindow
 import com.jeffers.phonediary.ui.AppSurface
 import com.jeffers.phonediary.ui.PhoneDiaryTheme
 import kotlinx.coroutines.launch
@@ -109,6 +110,12 @@ class MainActivity : ComponentActivity() {
         // the old bars and the app appears to jump once the screen settles.
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+
+        // Tapjacking and overlay windows are refused for the screens this activity hosts —
+        // pairing, consent, and the device's own controls. Not FLAG_SECURE: the child's home
+        // is theirs to screenshot, and a blanket flag would break every support flow that
+        // asks a parent to send a picture of what they see.
+        SecureWindow.apply(this)
 
         // The intent that started the app may be a pairing link. Read once, on a fresh
         // start: after a rotation the field restores its own text, and re-reading the same

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    The one permission this module's code uses.
+
+    SecureWindow calls Window.setHideOverlayWindows on the screens that carry a
+    break-glass code, a provisioning QR or a consent decision. Since the module split,
+    lint analyses :core-security on its own — where the app's manifest is not in scope,
+    so an undeclared permission reads as a call that can only crash. It is a normal
+    permission: declaring it grants nothing, and the window flag is what asks the
+    platform to hide other apps' overlays. :app declares the same permission and the
+    manifest merger collapses the two.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+
+</manifest>

@@ -1,0 +1,56 @@
+{
+  "$comment": "Break-glass vectors shared by every implementation (v7 W07-02). The RFC vectors pin the primitives; the device block pins the composition — HKDF-SHA256 with the device id as salt and 'pd:bg:v1:' + scope as info, then RFC 6238 at eight digits. Read by android/app/src/test/.../security/BreakGlassTest.kt and portal/test/breakglass-vectors.test.mjs; the SQL side is pinned to the same constants in supabase/tests/58_breakglass.sql.",
+  "rfc5869": {
+    "$comment": "RFC 5869 appendix A.1 — extract and the first expand block (32 bytes of the 42-byte OKM).",
+    "ikm_hex": "0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b",
+    "salt_hex": "000102030405060708090a0b0c",
+    "info_hex": "f0f1f2f3f4f5f6f7f8f9",
+    "okm32_hex": "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf"
+  },
+  "rfc6238": {
+    "$comment": "RFC 6238 appendix B, SHA-256 column, truncated to the eight digits this feature uses.",
+    "key_ascii": "12345678901234567890123456789012",
+    "digits": 8,
+    "cases": [
+      { "time_seconds": 59, "counter": 1, "code": "46119246" },
+      { "time_seconds": 1111111109, "counter": 37037036, "code": "68084774" },
+      { "time_seconds": 1111111111, "counter": 37037037, "code": "67062674" },
+      { "time_seconds": 1234567890, "counter": 41152263, "code": "91819424" },
+      { "time_seconds": 2000000000, "counter": 66666666, "code": "90698825" },
+      { "time_seconds": 20000000000, "counter": 666666666, "code": "77737706" }
+    ]
+  },
+  "device": {
+    "$comment": "A 32-byte seed of 0x22 repeated, one device, step 1000 (the 30000th second). Four scopes, four independent keys.",
+    "seed_hex": "2222222222222222222222222222222222222222222222222222222222222222",
+    "device_id": "f1000000-0000-0000-0000-000000000001",
+    "period_seconds": 30,
+    "digits": 8,
+    "scopes": [
+      {
+        "scope": "dns_pause_15m",
+        "step": 1000,
+        "key_hex": "0160c9eccff25659f38e9d6aaab7ddd2a469873cdad7eeec077550e52f626841",
+        "code": "29611199"
+      },
+      {
+        "scope": "bonus_30m",
+        "step": 1000,
+        "key_hex": "62ef65936e7a5862838ebb0471219757bf8119f931c4715aeb8d37d11f053ee9",
+        "code": "36230274"
+      },
+      {
+        "scope": "exit_focus",
+        "step": 1000,
+        "key_hex": "d8d64366cde1ef605d65fbedc91578524e46d6041451506c85d29fb85104dd8c",
+        "code": "58913994"
+      },
+      {
+        "scope": "unenroll",
+        "step": 1000,
+        "key_hex": "891e216862f7e54755c9fc41984403f4b908a5833e8e79982cf110d9bb7458a8",
+        "code": "27561089"
+      }
+    ]
+  }
+}

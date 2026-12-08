@@ -447,6 +447,44 @@ export const RENDERS = [
     ),
   },
   {
+    // The branch a phone shows once it has registered an offline code: a form, a label, and
+    // a sentence about the wait. Rendered separately so the audit sees it at all — the
+    // ordinary device fixtures above pass no status and therefore no section.
+    source: "devicePage",
+    name: "device with an offline parent code",
+    html: frame(
+      views.devicePage({
+        ...common,
+        policy,
+        revision,
+        usageRows,
+        usageDate: "2026-12-06",
+        commands,
+        breakglass: { registered: true, created_at: EARLIER, rotated_at: null, digits: 8, period_seconds: 30 },
+        breakglassError: "That phone has not set up an offline code yet, so there is nothing to derive. Try again after it checks in.",
+        installedApps,
+        capabilities,
+        required: [],
+      }),
+    ),
+  },
+  {
+    source: "breakglassPage",
+    name: "parent code",
+    html: frame(
+      views.breakglassPage({
+        device,
+        family,
+        csrf,
+        scope: "dns_pause_15m",
+        code: "29611199",
+        digits: 8,
+        expiresAt: new Date(Date.parse(NOW) + 30_000).toISOString(),
+      }),
+      { current: "overview" },
+    ),
+  },
+  {
     source: "policyPage",
     name: "policy",
     html: frame(
