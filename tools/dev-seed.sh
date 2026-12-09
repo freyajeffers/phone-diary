@@ -168,6 +168,18 @@ if [[ -f "$ENV_LOCAL" ]]; then
   fi
 fi
 
+# The deletion receipt is signed with a key that lives only on the host. A database reset
+# drops database-level settings, so seed it here instead of making the operator remember:
+# generated once, kept outside the repo, and never printed.
+KEY_FILE="$HOME/.config/phone-diary/local-deletion-key"
+mkdir -p "$(dirname "$KEY_FILE")"
+if [ ! -s "$KEY_FILE" ]; then
+  openssl rand -hex 32 > "$KEY_FILE"
+fi
+chmod 600 "$KEY_FILE"
+docker exec -i "$DB_CONTAINER" psql -U supabase_admin -d postgres -q \
+  -c "alter database postgres set app.deletion_receipt_key = '$(cat "$KEY_FILE")'"
+
 cat <<EOF
 
 seeded:
