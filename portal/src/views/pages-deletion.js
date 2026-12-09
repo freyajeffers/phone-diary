@@ -26,7 +26,6 @@ const COUNT_LABELS = /** @type {Record<string, string>} */ ({
   time_requests: "Time requests",
   usage_buckets: "Usage records",
   family_invites: "Invitations",
-  provisioning_tokens: "Setup codes",
   push_endpoints: "Push registrations",
   restore_authorizations: "Restore codes",
   enrollment_sessions: "Enrolment sessions",
