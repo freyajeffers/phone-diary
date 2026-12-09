@@ -224,6 +224,12 @@ export const COMPONENTS_B_CSS = `
      is capped at the column and the height follows the square's own ratio. */
   .pair-qr svg { display: block; width: 10rem; max-width: 100%; height: auto; aspect-ratio: 1;
     forced-color-adjust: none; }
+  /* A zero-touch square carries a whole provisioning document — Android's own extra keys
+     spelled out — so it is a version 18-22 symbol, not the version 3 a pairing link is. At
+     the 10rem a pairing square uses, a version-19 symbol is under two pixels a module and no
+     camera resolves it: this one is drawn at the column's width, up to 22rem (~3.5 px a
+     module on a phone). The cap keeps a 320px screen showing the whole square. */
+  .provision-qr svg { width: min(100%, 22rem); }
   .skip-link { position: absolute; left: .75rem; top: -4rem; z-index: 2; padding: .5rem .7rem;
     background: var(--card); color: var(--fg); border: 2px solid var(--accent);
     border-radius: var(--radius-sm); }

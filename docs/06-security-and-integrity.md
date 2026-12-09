@@ -657,3 +657,53 @@ What this does not do: it does not stop someone holding an unlocked phone *and* 
 code from using it, and it cannot make a stolen seed useless — the seed's boundary is the
 app sandbox, the same one the device key already relies on. An operator who can run SQL as
 the owner can read the KEK; §17.11 already says so.
+
+### 18.13 Zero-touch provisioning: one scan, one phone, fifteen minutes
+
+A Device Owner phone is set up from a factory reset — no account, no app, and a keyboard
+on a welcome screen. Typing an eight-character pairing code there is the step that makes
+managed provisioning unattractive, so the Enterprise QR now carries the pairing secret
+itself (`android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE`), and the phone pairs itself
+after it has been provisioned.
+
+- **What is in the square.** Five flat keys — `portal_url`, `supabase_url`, `token`,
+  `nickname`, `profile` — composed by `portal/src/lib/provision-qr.js` and parsed by
+  `android/feature-admin/ZeroTouchBundle.kt` against one shared fixture,
+  `contracts/zerotouch-bundle.json`. Flat because the parser has one job per key and
+  nothing on the phone can say "the nested object is wrong".
+- **The token is 256 bits, not a code.** `rpc_create_provisioning_token_v1` draws 32 bytes
+  from `gen_random_bytes` and stores only their SHA-256, so a dump of
+  `provisioning_tokens` is not a set of working tokens and a photograph of the screen is a
+  credential only until it is spent. Guessing is not in the threat model; the fifteen-minute
+  life and single use are what bound the square.
+- **Single use is a row lock, not a check-then-write.** `rpc_redeem_provisioning_token_v1`
+  selects the row `for update`, refuses if it is expired, revoked, or already redeemed, and
+  marks it in the same transaction. Every refusal is `PT404`: an expired square and an
+  invented string are indistinguishable, so a caller cannot learn that a token exists.
+- **Redeeming buys a pairing code, not an enrollment.** The same eight-character,
+  single-use `enrollment_sessions` row a typed code produces, so `rpc_enroll_device_v1`
+  gains no privileged path. The device that redeems is the account that enrolls, which is
+  what lets `rpc_attribute_provisioning_v1` name the device the token bought.
+- **The phone stages before it acts.** `PolicyComplianceActivity` (API 31+) and
+  `PhoneDiaryAdmin.onProfileProvisioningComplete` both hand the extras to one idempotent
+  `ZeroTouchEnrollmentHandler`, which validates, wraps the bundle with `DeviceKeyVault`
+  (StrongBox/TEE) in `ZeroTouchStore`, and queues `ZeroTouchPairWorker` with
+  `ExistingWorkPolicy.KEEP` — so a wizard that delivers the bundle twice cannot redeem it
+  twice. A phone that is already paired ignores the bundle entirely.
+- **A refusal names the field, never the value.** The handler records
+  `PROVISION_QR_REJECTED/<reason>/<field>`; the token is not a log line, an exception
+  message, or a query parameter anywhere on either side.
+- **Retries are bounded by the token's own life.** `ZeroTouchPairing.decide` retries only
+  transport, rate-limit and unknown failures, at most six times; a spent, expired, revoked
+  or malformed token abandons immediately and clears the staged copy.
+- **Cleartext is refused except on this machine.** Both ends apply the same rule — HTTPS,
+  or HTTP on `127.0.0.1`/`localhost`/`[::1]` — so a bench square for the local stack works
+  and a square that would hand a token to the network does not. On a handset, reach the
+  local stack with `adb reverse tcp:54321 tcp:54321` rather than a LAN address.
+- **Withdrawal is immediate.** `rpc_revoke_provisioning_token_v1` stamps `revoked_at`; a
+  phone that scans the withdrawn square finds nothing, and the portal's page says so.
+
+What this does not do: it does not make the square secret from someone looking at the
+screen, and it does not stop an operator with SQL access from issuing a token by hand —
+the same operator can already read every event. What it removes is the requirement that a
+parent type a credential on a phone that has just been wiped.

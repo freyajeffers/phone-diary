@@ -70,6 +70,14 @@ export const config = {
   // Secure cookies require https; the local stack is http, so this follows the
   // public URL rather than being hard-coded.
   secureCookies: (process.env.PORTAL_PUBLIC_URL ?? "").startsWith("https://"),
+  // The two values a zero-touch QR cannot invent: where a factory-reset phone downloads
+  // this app, and the digest of the certificate that signed it. Both come from the release
+  // pipeline (`tools/generate_device_owner_qr.py` prints them, and writes them beside the
+  // square it generates). Unset is a real state: the page says zero-touch is not configured
+  // instead of drawing a square the setup wizard would ignore.
+  dpcDownloadUrl: (process.env.PORTAL_DPC_DOWNLOAD_URL ?? "").trim(),
+  dpcSignerChecksum: (process.env.PORTAL_DPC_SIGNER_CHECKSUM ?? "").trim(),
+  dpcLeaveSystemApps: process.env.PORTAL_DPC_LEAVE_SYSTEM_APPS === "1",
   // Signs the attestation challenge and verdict tokens (§19.3). Shared with the
   // database-side check that accepts the verdict at enrollment, so both ends must be
   // given the same value. Unset is a real state — /attest answers 503 and a phone enrolls

@@ -52,8 +52,13 @@ class DeviceOwnerQrTest(unittest.TestCase):
             payload_disabled["android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM"],
             "certificate-checksum",
         )
-        self.assertFalse(payload_disabled["android.app.extra.PROVISIONING_SKIP_ENCRYPTION"])
-        self.assertFalse(payload_disabled["android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED"])
+        # Both flags default to false on the platform, so an explicit false is bytes a phone
+        # camera has to resolve for no meaning: they are written only when they are true.
+        self.assertNotIn("android.app.extra.PROVISIONING_SKIP_ENCRYPTION", payload_disabled)
+        self.assertNotIn(
+            "android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED",
+            payload_disabled,
+        )
         self.assertTrue(payload_enabled["android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED"])
 
     def test_svg_and_payload_are_written(self) -> None:
@@ -70,6 +75,62 @@ class DeviceOwnerQrTest(unittest.TestCase):
             self.assertIn("<svg", svg)
             self.assertIn('<rect fill="#ffffff"', svg)
             self.assertLess(svg.index("<rect"), svg.index("<path"))
+
+    def test_a_plain_square_carries_no_extras(self) -> None:
+        payload = MODULE.build_payload("https://fdroid.example/repo/a.apk", "checksum", False)
+        self.assertNotIn(MODULE.EXTRAS_KEY, payload)
+
+    def test_a_zero_touch_square_carries_the_flat_bundle(self) -> None:
+        token = "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q"
+        extras = MODULE.build_extras(
+            "https://portal.example",
+            "https://backend.example",
+            token,
+            "  Casey's phone  ",
+        )
+        payload = MODULE.build_payload("https://fdroid.example/repo/a.apk", "checksum", False, extras)
+        # A nested object on the wire: Android flattens it into the PersistableBundle that
+        # arrives at the DPC's provisioning intent as a Bundle.
+        bundle = payload[MODULE.EXTRAS_KEY]
+        self.assertIsInstance(bundle, dict)
+        self.assertEqual(
+            bundle,
+            {
+                "portal_url": "https://portal.example",
+                "supabase_url": "https://backend.example",
+                "token": token,
+                "nickname": "Casey's phone",
+                "profile": "fully_managed",
+            },
+        )
+        # The provisioning document itself is unchanged: zero-touch adds a key, it does not
+        # replace the binding to the signed APK.
+        self.assertEqual(
+            payload["android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME"],
+            "com.jeffers.phonediary/.admin.PhoneDiaryAdmin",
+        )
+
+    def test_a_zero_touch_square_refuses_what_the_phone_would_refuse(self) -> None:
+        token = "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q"
+        good = ("https://portal.example", "https://backend.example", token, "Casey")
+        with self.assertRaises(SystemExit):
+            MODULE.build_extras(good[0], good[1], token[:-1], "Casey")
+        with self.assertRaises(SystemExit):
+            MODULE.build_extras(good[0], good[1], token + "=", "Casey")
+        with self.assertRaises(SystemExit):
+            MODULE.build_extras(good[0], good[1], token, "   ")
+        with self.assertRaises(SystemExit):
+            MODULE.build_extras(good[0], good[1], token, "C" * 61)
+        # A token over cleartext, to a host that is not this machine.
+        with self.assertRaises(SystemExit):
+            MODULE.build_extras("http://portal.example", good[1], token, "Casey")
+        with self.assertRaises(SystemExit):
+            MODULE.build_extras(good[0], good[1], token, "Casey", "carrot")
+        # Loopback is the bench exception, on both URLs the phone checks.
+        self.assertEqual(
+            MODULE.build_extras("http://127.0.0.1:8091", "http://127.0.0.1:54321", token, "Casey")["portal_url"],
+            "http://127.0.0.1:8091",
+        )
 
 
 if __name__ == "__main__":

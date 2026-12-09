@@ -55,18 +55,39 @@ function functionCells(version) {
       mark(size - 1 - i, j);
     }
   }
-  for (let i = 0; i < size; i += 1) {
-    mark(6, i);
-    mark(i, 6);
-  }
-
-  const centres = version === 1 ? [] : version === 2 ? [18] : version === 3 ? [16 + 6] : [26];
+  // Alignment centres per version, read from the standard's table rather than imported from
+  // the encoder: this reader exists to disagree with the encoder when it is wrong.
+  const centres = {
+    1: [], 2: [18], 3: [22], 4: [26], 5: [30], 6: [34], 7: [22, 38], 8: [24, 42],
+    9: [26, 46], 10: [28, 50], 11: [30, 54], 12: [32, 58], 13: [34, 62],
+    14: [26, 46, 66], 15: [26, 48, 70], 16: [26, 50, 74], 17: [30, 54, 78],
+    18: [30, 56, 82], 19: [30, 58, 86], 20: [34, 62, 90], 21: [28, 50, 72, 94],
+    22: [26, 50, 74, 98], 23: [30, 54, 78, 102], 24: [28, 54, 80, 106],
+    25: [32, 58, 84, 110], 26: [30, 58, 86, 114], 27: [34, 62, 90, 118],
+    28: [26, 50, 74, 98, 122], 29: [30, 54, 78, 102, 126], 30: [26, 52, 78, 104, 130],
+  }[version];
   for (const row of [6, ...centres]) {
     for (const column of [6, ...centres]) {
       if (taken[row][column]) continue;
       for (let dr = -2; dr <= 2; dr += 1) {
         for (let dc = -2; dc <= 2; dc += 1) mark(row + dr, column + dc);
       }
+    }
+  }
+
+  // Timing after alignment, for the same reason the encoder draws it in that order: from
+  // version 7 an alignment pattern sits on the timing row and column, and marking timing
+  // first makes those two patterns look already taken.
+  for (let i = 0; i < size; i += 1) {
+    mark(6, i);
+    mark(i, 6);
+  }
+
+  // Versions 7 and up carry the symbol's own size in two 3x6 blocks.
+  if (version >= 7) {
+    for (let i = 0; i < 18; i += 1) {
+      mark(size - 11 + (i % 3), Math.floor(i / 3));
+      mark(Math.floor(i / 3), size - 11 + (i % 3));
     }
   }
 
@@ -147,14 +168,28 @@ function readDataCodewords(modules, version) {
     stream.push(byte);
   }
 
-  /** @type {Record<number, [number, number]>} */
-  const blockShape = { 1: [16, 1], 2: [28, 1], 3: [44, 1], 4: [32, 2] };
-  const [length, count] = blockShape[version];
+  /** @type {Record<number, number[][]>} [dataCodewords, blocks] per group, shorter first */
+  const blockShape = {
+    1: [[16, 1]], 2: [[28, 1]], 3: [[44, 1]], 4: [[32, 2]], 5: [[43, 2]], 6: [[27, 4]],
+    7: [[31, 4]], 8: [[38, 2], [39, 2]], 9: [[36, 3], [37, 2]], 10: [[43, 4], [44, 1]],
+    11: [[50, 1], [51, 4]], 12: [[36, 6], [37, 2]], 13: [[37, 8], [38, 1]],
+    14: [[40, 4], [41, 5]], 15: [[41, 5], [42, 5]], 16: [[45, 7], [46, 3]],
+    17: [[46, 10], [47, 1]], 18: [[43, 9], [44, 4]], 19: [[44, 3], [45, 11]],
+    20: [[41, 3], [42, 13]], 21: [[42, 17]], 22: [[46, 17]], 23: [[47, 4], [48, 14]],
+    24: [[45, 6], [46, 14]], 25: [[47, 8], [48, 13]], 26: [[46, 19], [47, 4]],
+    27: [[45, 22], [46, 3]], 28: [[45, 3], [46, 23]], 29: [[45, 21], [46, 7]],
+    30: [[47, 19], [48, 10]],
+  };
   /** @type {number[][]} */
-  const blocks = Array.from({ length: count }, () => []);
+  const blocks = [];
+  for (const [length, count] of blockShape[version]) {
+    for (let i = 0; i < count; i += 1) blocks.push(new Array(length).fill(0));
+  }
+  // The interleave is column-wise, with the shorter blocks' tails arriving last.
+  const longest = Math.max(...blocks.map((block) => block.length));
   let at = 0;
-  for (let i = 0; i < length; i += 1) {
-    for (let b = 0; b < count; b += 1) blocks[b].push(stream[at++]);
+  for (let i = 0; i < longest; i += 1) {
+    for (const block of blocks) if (i < block.length) block[i] = stream[at++];
   }
   return { mask, codewords: blocks.flat() };
 }
@@ -181,14 +216,15 @@ function readPayload(modules, version) {
   };
 
   const mode = take(4);
+  const wide = version >= 10;
   if (mode === 0b0100) {
-    const length = take(8);
+    const length = take(wide ? 16 : 8);
     const bytes = [];
     for (let i = 0; i < length; i += 1) bytes.push(take(8));
     return { mask, text: new TextDecoder().decode(new Uint8Array(bytes)), mode: "byte" };
   }
   if (mode === 0b0010) {
-    const length = take(9);
+    const length = take(wide ? 11 : 9);
     let text = "";
     for (let i = 0; i < length; i += 2) {
       const pair = take(i + 1 < length ? 11 : 6);
@@ -300,9 +336,27 @@ test("the smallest symbol that fits is the one used, up to the last one that fit
   assert.equal(qrMatrix("x".repeat(43)).version, 4);
   assert.equal(qrMatrix("x".repeat(62)).version, 4, "62 bytes is version 4's limit at level M");
 
+  // Byte mode's ceilings. Versions 1-9 spend 12 bits on the mode and the count and 8 bits
+  // a byte, so a version holds `dataCodewords - 2` bytes; versions 10 and up widen the
+  // count to 16 bits, which costs one more byte. Past version 13 the entries are the ones a
+  // zero-touch document needs: the square a parent scans is 640-720 bytes, so an encoder
+  // that stopped at 331 could not draw one at all.
+  for (const [bytes, expected] of [
+    [63, 5], [84, 5], [85, 6], [106, 6], [107, 7], [122, 7], [123, 8], [152, 8],
+    [153, 9], [180, 9], [181, 10], [213, 10], [214, 11], [251, 11], [252, 12],
+    [287, 12], [288, 13], [331, 13],
+    [332, 14], [362, 14], [363, 15], [412, 15], [413, 16], [450, 16], [451, 17],
+    [504, 17], [505, 18], [560, 18], [561, 19], [624, 19], [625, 20], [666, 20],
+    [667, 21], [711, 21], [712, 22], [779, 22], [780, 23], [857, 23], [858, 24],
+    [911, 24], [912, 25], [997, 25], [998, 26], [1059, 26], [1060, 27], [1125, 27],
+    [1126, 28], [1190, 28], [1191, 29], [1264, 29], [1265, 30], [1370, 30],
+  ]) {
+    assert.equal(qrMatrix("x".repeat(bytes)).version, expected, `${bytes} bytes`);
+  }
+
   // Refusing is part of the contract: a symbol that silently drops the tail of a link is
   // a QR that scans into the wrong thing.
-  assert.throws(() => qrMatrix("x".repeat(63)), RangeError);
+  assert.throws(() => qrMatrix("x".repeat(1371)), RangeError);
   assert.throws(() => qrMatrix(""), RangeError);
   assert.throws(() => qrMatrix(LINK, { version: 2 }), RangeError, "31 bytes is not a version 2 symbol");
 });

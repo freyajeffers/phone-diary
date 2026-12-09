@@ -357,6 +357,26 @@ A code that is not eight characters of the alphabet renders no square at all: a 
 scans into "that code is not valid" is worse than none, because the parent cannot tell
 which half of the screen lied.
 
+#### The square for a fully managed phone
+
+A phone that becomes the Device Owner is set up from a factory reset, where the welcome
+screen is the only thing on it and a typed code is the hardest possible step. The
+pairing panel therefore offers **Show a zero-touch QR code**
+(`/f/:familyId/devices/provision-qr`) before the code: a page that names the phone, offers
+to replace an existing one by name, and renders a QR of the Enterprise provisioning
+document with the pairing secret in its admin extras bundle. The square lasts fifteen
+minutes, pairs one phone, and has its own **Withdraw this square** button; asking for a
+new one retires the previous one, exactly as §23.11 settled for typed codes. The same
+encoder draws it, and it has to: the square carries the whole Enterprise provisioning
+document — Android's own `android.app.extra.PROVISIONING_*` keys spelled out around the
+five-key bundle — which is 640-720 bytes, a **version 18-22** symbol rather than the
+version 3 a pairing link uses. `portal/src/lib/qr-svg.js` therefore covers versions 1-30,
+and the square is drawn at up to 22rem rather than the 10rem a pairing square uses: below
+about three pixels a module no camera resolves a symbol that dense. The token is rendered
+in that one response and never stored by the portal; the page carries `no-store` like
+every other, and the token appears in no URL, no cookie and no markup outside the square.
+See §18.13 for what the token is worth and how the phone spends it.
+
 #### A control says what it is, and a refusal says so
 
 Four rules the parent-facing controls follow, because each was a defect first:

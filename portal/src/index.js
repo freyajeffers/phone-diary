@@ -50,6 +50,7 @@ import {
   securityHeadersMiddleware,
 } from "./routes/middleware.js";
 import { getPolicyAdvanced, getPolicyPage, postPolicy } from "./routes/policy.js";
+import { getProvisionQr, postProvisionQr, postProvisionQrRevoke } from "./routes/provisioning.js";
 import { getDemo, getHealth, getHealthDetail, getTheme } from "./routes/public.js";
 import { getReports, getRequests } from "./routes/reports.js";
 import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.js";
@@ -150,6 +151,12 @@ app.post("/f/:familyId/delete", postFamilyDelete);
 app.post("/f/:familyId/invite", postInvite);
 app.post("/f/:familyId/devices/:deviceId/remove", postDeviceRemove);
 app.post("/f/:familyId/pairing-code", postPairingCode);
+// ---------------------------------------------------------------------------
+// Zero-touch provisioning: one square instead of a typed code (KB-W07-02B)
+// ---------------------------------------------------------------------------
+app.get("/f/:familyId/devices/provision-qr", getProvisionQr);
+app.post("/f/:familyId/devices/provision-qr", postProvisionQr);
+app.post("/f/:familyId/devices/provision-qr/revoke", postProvisionQrRevoke);
 app.get("/f/:familyId/devices/:deviceId/managed", getDeviceManaged);
 app.get("/f/:familyId/devices/:deviceId/live", getDeviceLive);
 app.get("/f/:familyId/devices/:deviceId", getDevicePage);

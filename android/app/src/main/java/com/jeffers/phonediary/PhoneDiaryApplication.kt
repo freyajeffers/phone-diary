@@ -2,6 +2,7 @@ package com.jeffers.phonediary
 
 import android.app.Application
 import com.jeffers.phonediary.admin.AdminDeviceOwnerActions
+import com.jeffers.phonediary.admin.ZeroTouchHandoff
 import com.jeffers.phonediary.data.DiaryEnvironment
 import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.guard.DeviceOwner
@@ -9,6 +10,7 @@ import com.jeffers.phonediary.guard.SyncWake
 import com.jeffers.phonediary.guard.Syncs
 import com.jeffers.phonediary.guard.UpdateSchedule
 import com.jeffers.phonediary.guard.Updates
+import com.jeffers.phonediary.pairing.ZeroTouchPairWorker
 import com.jeffers.phonediary.sync.SyncWorker
 import com.jeffers.phonediary.update.SelfUpdateScheduler
 import kotlinx.coroutines.CoroutineScope
@@ -36,6 +38,9 @@ class PhoneDiaryApplication : Application() {
         DeviceOwner.install(AdminDeviceOwnerActions)
         Syncs.install(SyncWake { context -> SyncWorker.runNow(context) })
         Updates.install(UpdateSchedule { context -> SelfUpdateScheduler.ensurePeriodic(context) })
+        // A scanned provisioning QR is staged by :feature-admin and spent by the worker; the
+        // bridge is installed here because pairing needs this module's enrollment path.
+        ZeroTouchHandoff.install(ZeroTouchPairWorker.handoff)
 
         // Open the encrypted store, and import the legacy JSON files it replaces, before a
         // collector needs it. The first open also unwraps the key and runs the cutover, and

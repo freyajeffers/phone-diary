@@ -10,6 +10,7 @@ import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.InstallId
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.Session
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
@@ -33,15 +34,24 @@ object EnrollmentService {
      *
      * Nothing is persisted until enrollment succeeds, so a failed pairing
      * leaves no half-state behind: no orphaned account, no key with no device.
+     *
+     * `session` is for a caller that already has an account in hand: the zero-touch
+     * worker redeems the QR's token with an anonymous session, and the token is bound to
+     * *that* account, so signing in a second time would enroll the family's phone under a
+     * different account than the one the audit row names. `supabaseUrl` is the backend the
+     * QR named, which is the portal's own project rather than whatever this APK was built
+     * against.
      */
     fun pair(
         context: Context,
         code: String,
         nickname: String,
+        supabaseUrl: String = BuildConfig.SUPABASE_URL,
+        session: Session? = null,
     ): Result<Enrollment> =
         runCatching {
-            val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
-            val session = api.signInAnonymously()
+            val api = PhoneDiaryApi(supabaseUrl, BuildConfig.SUPABASE_ANON_KEY)
+            val signedIn = session?.also { api.restoreSession(it) } ?: api.signInAnonymously()
 
             val keys = DeviceKeys.generate()
             val publicPem = DeviceKeys.publicKeyPem(keys)
@@ -84,9 +94,9 @@ object EnrollmentService {
                     // The private key never touches storage in the clear: it is wrapped
                     // by a non-exportable Keystore key before the file is written.
                     wrappedPrivateKey = DeviceKeyVault.wrap(keys.private.encoded),
-                    accessToken = session.accessToken,
-                    refreshToken = session.refreshToken,
-                    expiresAtEpochSeconds = session.expiresAtEpochSeconds,
+                    accessToken = signedIn.accessToken,
+                    refreshToken = signedIn.refreshToken,
+                    expiresAtEpochSeconds = signedIn.expiresAtEpochSeconds,
                 )
 
             DeviceStore(context).save(enrollment)
