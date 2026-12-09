@@ -13,6 +13,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { config } from "./env.js";
+import { requestIdHeaders } from "./lib/request-context.js";
 
 const enc = new TextEncoder();
 
@@ -209,13 +210,16 @@ export async function endPortalSession(session) {
  */
 export function anonClient() {
   return createClient(config.supabaseUrl, config.anonKey, {
+    global: { headers: requestIdHeaders() },
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
 
 export function clientFor(session) {
   return createClient(config.supabaseUrl, config.anonKey, {
-    global: { headers: { Authorization: `Bearer ${session.access_token}` } },
+    // Every backend call carries the request id, so append_audit() can join a
+    // READ_SENSITIVE_DATA row to the portal line that caused it.
+    global: { headers: requestIdHeaders({ Authorization: `Bearer ${session.access_token}` }) },
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }

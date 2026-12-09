@@ -46,11 +46,12 @@ import { getFamilyPage, getHome } from "./routes/home.js";
 import {
   familyGuard,
   parseFormBody,
+  requestLogging,
   resolveTheme,
   securityHeadersMiddleware,
 } from "./routes/middleware.js";
 import { getPolicyAdvanced, getPolicyPage, postPolicy } from "./routes/policy.js";
-import { getDemo, getHealth, getHealthDetail, getTheme } from "./routes/public.js";
+import { getDemo, getHealth, getHealthDetail, getMetrics, getTheme } from "./routes/public.js";
 import { getReports, getRequests } from "./routes/reports.js";
 import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.js";
 import {
@@ -79,6 +80,9 @@ assertConfigured();
 
 const app = new Hono();
 
+// First, so every response — including a security-header failure or an error — gets a
+// request id and one log line.
+app.use("*", requestLogging);
 app.use("*", securityHeadersMiddleware);
 app.use("*", parseFormBody);
 app.use("*", resolveTheme);
@@ -98,6 +102,7 @@ for (const [path, asset] of STATIC_ICONS) {
 }
 app.get("/health", getHealth);
 app.get("/health/detail", getHealthDetail);
+app.get("/metrics", getMetrics);
 // ---------------------------------------------------------------------------
 // Device attestation: unauthenticated by necessity (a phone has no account yet),
 // rate-limited, and stateless — it returns a short-lived token and stores nothing.

@@ -3,12 +3,67 @@
 
 import { config } from "../env.js";
 import { securityHeaders } from "../lib/http-security.js";
+import { logger, statusClass, uuidv7 } from "../lib/logging.js";
+import { metrics } from "../lib/metrics.js";
 import { getFamily, pendingAsksCount } from "../lib/queries.js";
+import { runWithRequestId } from "../lib/request-context.js";
 import { clientFor } from "../session.js";
 import { familyUnavailablePage, layout } from "../views.js";
 import { THEMES, html } from "./page-frame.js";
 import { loadSession, signInRedirect } from "./session-cookie.js";
 import { getCookie } from "hono/cookie";
+
+// ---------------------------------------------------------------------------
+// One NDJSON line per request (§13.17)
+// ---------------------------------------------------------------------------
+// The line carries a route *class* and a status *class*, never the raw path: a path
+// holds a family or device id, which is exactly the identifier a log must not keep.
+// The request id is generated here, returned to the client in `X-Request-Id`, and made
+// available to every backend call so `append_audit()` can join a sensitive read to the
+// portal line that caused it.
+//
+// A failed request is logged and re-thrown, not swallowed: Hono's error handler still
+// produces the response the caller sees.
+/**
+ * @param {import("hono").Context} c
+ * @param {() => Promise<void>} next
+ */
+export async function requestLogging(c, next) {
+  const requestId = uuidv7();
+  const started = process.hrtime.bigint();
+  const elapsedMs = () => Number((process.hrtime.bigint() - started) / 1_000_000n);
+  c.set("requestId", requestId);
+  c.header("X-Request-Id", requestId);
+
+  try {
+    await runWithRequestId(requestId, next);
+  } catch (error) {
+    metrics.recordRequest({ route: c.req.routePath, status: 500, durationMs: elapsedMs() });
+    logger.log({
+      event: "request_error",
+      request_id: requestId,
+      method: c.req.method,
+      route: c.req.routePath,
+      // The message can hold a value a caller supplied; only the class is logged.
+      error_class: error instanceof Error ? error.name : "Error",
+      duration_ms: elapsedMs(),
+    });
+    throw error;
+  }
+
+  const durationMs = elapsedMs();
+  metrics.recordRequest({ route: c.req.routePath, status: c.res.status, durationMs });
+  logger.log({
+    event: "request",
+    request_id: requestId,
+    method: c.req.method,
+    route: c.req.routePath,
+    status: c.res.status,
+    status_class: statusClass(c.res.status),
+    duration_ms: durationMs,
+    principal: c.get("session") ? "session" : "anonymous",
+  });
+}
 
 // ---------------------------------------------------------------------------
 // Security headers (§13.10): no third-party scripts, no framing, no caching of
