@@ -428,6 +428,14 @@ begin
     'enrollment_sessions', 'device_attestations', 'device_breakglass_keys',
     'family_home', 'alerts', 'audit_log'
   ] loop
+    -- A table this build never created must not be able to fail a deletion. `provisioning_tokens`
+    -- is the case that exists: enrollment code issuance references it, but no migration in
+    -- this checkout creates it, so a fresh database has no such table while older builds
+    -- (and the hosted project, if it predates this) do. Counting a table that is not there
+    -- would otherwise turn a purge into a permanent failure.
+    if to_regclass('public.' || v_table) is null then
+      continue;
+    end if;
     execute format('select count(*) from public.%I where family_id = $1', v_table)
       into v_n using v_family.id;
     v_counts := v_counts || jsonb_build_object(v_table, v_n);
@@ -499,14 +507,20 @@ begin
   delete from public.archived_device_events where family_id = v_family.id;
   delete from public.device_events where family_id = v_family.id;
 
-  delete from public.provisioning_tokens
-   where family_id = v_family.id
-      or redeemed_device_id in (select id from public.devices where family_id = v_family.id)
-      or replaces_device_id in (select id from public.devices where family_id = v_family.id);
+  -- Same guard, same reason: these two reference `devices` with NO ACTION and must go
+  -- before the cascade, but a missing one must not fail the purge either.
+  if to_regclass('public.provisioning_tokens') is not null then
+    delete from public.provisioning_tokens
+     where family_id = v_family.id
+        or redeemed_device_id in (select id from public.devices where family_id = v_family.id)
+        or replaces_device_id in (select id from public.devices where family_id = v_family.id);
+  end if;
 
-  delete from public.enrollment_sessions
-   where family_id = v_family.id
-      or device_id in (select id from public.devices where family_id = v_family.id);
+  if to_regclass('public.enrollment_sessions') is not null then
+    delete from public.enrollment_sessions
+     where family_id = v_family.id
+        or device_id in (select id from public.devices where family_id = v_family.id);
+  end if;
 
   delete from public.families where id = v_family.id;
 
