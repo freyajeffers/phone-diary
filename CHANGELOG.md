@@ -12,6 +12,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.28.0] — 2026-12-09
+
 ### Added
 
 - **Android device-side context and communication producers are bounded before they reach the network.** Context snapshots use a closed nine-field vocabulary with explicit `ok`, `unavailable`, or `permission_denied` status, a 1,024-byte/16-field cap, and stored/throttled/shed server outcomes. Communication rows carry only salted HMAC peer hashes and bounded lifecycle metadata, in batches of 50, and refuse locally unless policy, child consent, and the runtime permission are all present; raw phone numbers, message bodies, and audio are never put in the payload. Android declares the two metadata permissions without granting them.
