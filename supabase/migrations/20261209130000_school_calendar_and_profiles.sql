@@ -53,30 +53,39 @@ begin
       detail = 'source must be onboarding, settings, or server_policy';
   end if;
 
-  if p_enabled then
-    v_capability := case v_category
-      when 'usage' then 'usage_access'
-      when 'screen' then 'accessibility'
-      when 'screen_text' then 'accessibility'
-      when 'notifications' then 'notification_access'
-      when 'notification_text' then 'notification_access'
-      when 'location' then 'location'
-      when 'location_coarse' then 'location'
-      when 'location_precise' then 'location_precise'
-      else null
-    end;
+  -- Consent is an enable-only decision (20261203173000). A child can lose an Android
+  -- capability, and that is reported through device_capabilities and the collection-gap
+  -- projections; the device RPC must not turn a lost permission into a consent
+  -- withdrawal or append a disabled row. This guard is repeated here because this
+  -- function replaces that one, and a replacement that drops it silently re-opens
+  -- revocation through the device channel.
+  if p_enabled is distinct from true then
+    raise exception using errcode = 'PT409', message = 'CONSENT_REVOCATION_NOT_ALLOWED',
+      detail = 'consent is enable-only; report lost Android access as a capability gap';
+  end if;
 
-    if v_capability is not null and not exists (
-      select 1
-      from public.device_capabilities c
-      where c.device_id = v_device
-        and c.capability = v_capability
-        and c.state = 'granted'
-        and c.checked_at >= now() - interval '24 hours'
-    ) then
-      raise exception using errcode = 'PT409', message = 'PERMISSION_REQUIRED',
-        detail = format('consent cannot be enabled before %s is granted', v_capability);
-    end if;
+  v_capability := case v_category
+    when 'usage' then 'usage_access'
+    when 'screen' then 'accessibility'
+    when 'screen_text' then 'accessibility'
+    when 'notifications' then 'notification_access'
+    when 'notification_text' then 'notification_access'
+    when 'location' then 'location'
+    when 'location_coarse' then 'location'
+    when 'location_precise' then 'location_precise'
+    else null
+  end;
+
+  if v_capability is not null and not exists (
+    select 1
+    from public.device_capabilities c
+    where c.device_id = v_device
+      and c.capability = v_capability
+      and c.state = 'granted'
+      and c.checked_at >= now() - interval '24 hours'
+  ) then
+    raise exception using errcode = 'PT409', message = 'PERMISSION_REQUIRED',
+      detail = format('consent cannot be enabled before %s is granted', v_capability);
   end if;
 
   select family_id into v_family from public.devices where id = v_device;
@@ -85,18 +94,18 @@ begin
     family_id, device_id, category, disclosure_version, enabled, source, native_state,
     granted_at, created_at
   ) values (
-    v_family, v_device, v_category, p_disclosure_version, p_enabled, p_source,
-    p_native_state, case when p_enabled then clock_timestamp() else null end, clock_timestamp()
+    v_family, v_device, v_category, p_disclosure_version, true, p_source,
+    p_native_state, clock_timestamp(), clock_timestamp()
   )
   returning id into v_id;
 
   perform public.append_audit(
     v_family, 'device', v_device,
-    case when p_enabled then 'CONSENT_GRANTED' else 'CONSENT_WITHDRAWN' end,
+    'CONSENT_GRANTED',
     'device', v_device,
     jsonb_build_object('category', v_category, 'disclosure_version', p_disclosure_version));
 
-  return jsonb_build_object('consent_id', v_id, 'category', v_category, 'enabled', p_enabled);
+  return jsonb_build_object('consent_id', v_id, 'category', v_category, 'enabled', true);
 end;
 $function$;
 
