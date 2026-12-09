@@ -19,6 +19,7 @@ import {
   deviceApps,
   deviceStats,
   latestRevision,
+  logSensitiveRead,
   notificationDigest,
   searchEvents,
   usageTotalsByDate,
@@ -149,6 +150,36 @@ export async function getDeviceDiary(c) {
       // offered "search by words" as though that were a different answer.
       recovery: zeroResultRecovery(rawQuery, parsed, { degraded }),
     };
+  }
+
+  // The diary is a Class D read: the child's own words and apps, and the audit chain is
+  // the family's answer to "who looked at this". It fails closed — a read that cannot be
+  // recorded is exactly the read that must not happen quietly, so the content is not
+  // served rather than served unlogged.
+  try {
+    await logSensitiveRead(client, {
+      familyId: family.id,
+      deviceId: device.id,
+      category: "diary",
+      rows: search ? search.results.length : entries.length,
+    });
+  } catch {
+    return html(
+      c,
+      familyLayout(c, {
+        title: "Diary unavailable",
+        email: session.email,
+        familyId: family.id,
+        body: errorPage({
+          heading: "This page cannot be shown right now",
+          message:
+            "The diary could not be written into the family's audit log, and the portal will not show it unrecorded. Try again in a moment.",
+          actionHref: `/f/${family.id}/devices/${device.id}`,
+          actionLabel: "Back to this phone",
+        }),
+      }),
+      503,
+    );
   }
 
   return html(
@@ -304,6 +335,25 @@ export async function getDeviceExport(c) {
   // part of the hash the manifest publishes.
   const body = format === "csv" ? toCsvFile(rows) : toJson(rows);
   const manifest = buildManifest({ device, rows, format, body });
+
+  // An export is the whole diary in one file, so the audit entry is written before a byte
+  // of it leaves — a manifest request included, because the manifest describes the file.
+  try {
+    await logSensitiveRead(client, {
+      familyId: family.id,
+      deviceId: device.id,
+      category: "export",
+      rows: rows.length,
+    });
+  } catch {
+    return c.json(
+      {
+        error: "AUDIT_UNAVAILABLE",
+        message: "This export was not served because it could not be recorded in the audit log.",
+      },
+      503,
+    );
+  }
 
   // A manifest-only request is how a parent checks a file they already have.
   if (c.req.query("manifest") === "1") {
