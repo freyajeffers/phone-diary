@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.data
 
+import com.jeffers.phonediary.sync.CommandApplier
 import com.jeffers.phonediary.sync.resetDevice
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -27,6 +28,12 @@ class CommandApplierResetTest {
         assertTrue(result)
         assertEquals(listOf("wipe", "clear", "cancel", "ack:applied"), events)
         assertEquals(listOf(Triple("reset-1", "applied", null)), acknowledgements)
+    }
+
+    @Test
+    fun `a day override re-runs the native governance state`() {
+        assertTrue(CommandApplier.requiresGovernanceReconcile("day_override"))
+        assertFalse(CommandApplier.requiresGovernanceReconcile("policy_refresh"))
     }
 
     @Test

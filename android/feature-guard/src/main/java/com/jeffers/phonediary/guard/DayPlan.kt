@@ -28,6 +28,23 @@ data class ManualOverride(
         NONE(""),
         SNOW_DAY("Snow day"),
         SICK_DAY("Sick day"),
+
+        ;
+
+        companion object {
+            /**
+             * The word a `day_override` command carries, or null when it names neither day.
+             *
+             * The wire words are the policy's own names for the two days, so a command and
+             * a policy can never disagree about what "sick day" is called.
+             */
+            fun fromWire(value: String?): Kind? =
+                when (value?.trim()?.lowercase()) {
+                    "snow_day" -> SNOW_DAY
+                    "sick_day" -> SICK_DAY
+                    else -> null
+                }
+        }
     }
 
     fun appliesOn(other: LocalDate): Boolean = kind != Kind.NONE && date == other

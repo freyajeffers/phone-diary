@@ -77,6 +77,14 @@ class DayPlanTest {
     }
 
     @Test
+    fun `a command's day word names exactly one of the two days`() {
+        assertEquals(ManualOverride.Kind.SNOW_DAY, ManualOverride.Kind.fromWire("snow_day"))
+        assertEquals(ManualOverride.Kind.SICK_DAY, ManualOverride.Kind.fromWire("  SICK_DAY "))
+        assertNull(ManualOverride.Kind.fromWire("holiday"))
+        assertNull(ManualOverride.Kind.fromWire(null))
+    }
+
+    @Test
     fun `an override pressed yesterday does not apply today`() {
         val override = ManualOverride(ManualOverride.Kind.SICK_DAY, LocalDate.parse("2026-11-24"))
         val plan = DayPlan.resolve(at(9), base, null, override)

@@ -109,6 +109,10 @@ object CommandApplier {
             "pause" -> applyPause(api, pauses, context, id, command)
             "resume" -> applyResume(api, pauses, context, id)
             "policy_refresh" -> applyPolicyRefresh(api, id)
+            "day_override" -> {
+                val reason = DayOverrideCommand.apply(api, context, id, command)
+                if (reason == null) CommandResult(applied = true) else CommandResult(error = reason)
+            }
             "check_update", "CHECK_UPDATE" -> applyUpdateCheck(api, context, id)
             "unenroll_device_owner", "UNENROLL_DEVICE_OWNER" -> applyUnenroll(api, context, id, command)
             "reset_device" -> applyReset(api, context, id)
@@ -267,7 +271,10 @@ object CommandApplier {
     internal fun requiresGovernanceReconcile(kind: String?): Boolean =
         kind == "bonus_time" ||
             kind == "pause" ||
-            kind == "resume"
+            kind == "resume" ||
+            // A snow day switches school Focus Mode off for today, which is a governance
+            // decision made outside the policy the last reconcile read.
+            kind == "day_override"
 
     /** One hour, matching the default TTL used when a parent issues a pause. */
     private const val DEFAULT_PAUSE_MILLIS = 60 * 60 * 1000L
