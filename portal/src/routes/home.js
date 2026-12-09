@@ -13,6 +13,8 @@ import {
   deviceApps,
   deviceCapabilities,
   deviceUsage,
+  familyDeletionStatus,
+  familyRole,
   latestGuardEvent,
   listDevices,
   listFamilies,
@@ -62,6 +64,14 @@ export async function getFamilyPage(c) {
   /** @type {any} */
   const family = c.get("family");
   const csrf = ensureCsrf(c);
+
+  // Only an owner is offered the way to end the family, and only an owner may read the
+  // status RPC. A parent's page changes in one way while a deletion is in flight: the
+  // banner the middleware already draws says the family is closing.
+  const isOwner = (await familyRole(client, family.id, session.user_id)) === "owner";
+  const deletion = isOwner
+    ? await familyDeletionStatus(client, family.id).catch(() => null)
+    : null;
 
   /** @type {any[]} */
   const devices = await listDevices(client, family.id);
@@ -124,6 +134,8 @@ export async function getFamilyPage(c) {
         devices, usage, topByDevice, family, email: session.email, csrf,
         asks, appLabels,
         familyState: family.deletion_state ?? "active",
+        isOwner,
+        deletion,
         guardByDevice,
         // "Alert the parent" means the overview, not one page deeper: a limit that is not
         // being enforced is the one thing a parent must not have to go looking for.

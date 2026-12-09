@@ -46,6 +46,9 @@ export function noticeSentence(notice) {
     // A bundle carried in is imported when the form is submitted, so the confirmation is
     // about what happened rather than what will happen on a check-in.
     "bundle-imported": { text: "The bundle was imported. Its entries follow the same rules as a normal upload." },
+    // Deleting the family is the one action with nothing behind it, so the confirmation
+    // says what happened and where the proof of it is.
+    "deletion-requested": { text: "Deletion is scheduled. Every phone has stopped reporting, and the records are erased within a few minutes. Your receipt is below." },
   };
   // `Object.hasOwn`, not a plain lookup: the key arrives in a URL, and `?notice=constructor`
   // would otherwise find Object.prototype.constructor and render "undefined" in a green
@@ -87,6 +90,16 @@ export function formErrorSentence(code) {
       return "That is not this phone's name, so nothing was changed.";
     case "confirm-reset":
       return "That is not this phone's name, so the phone was not reset.";
+    // The family's own name is the confirmation, so the refusal is about the family —
+    // and, unlike the device forms, this one says plainly that nothing was deleted.
+    case "confirm-family":
+      return "That is not this family's name, so nothing was deleted.";
+    case "delete-forbidden":
+      return "Only the owner can delete a family, so nothing was deleted.";
+    case "delete-no-key":
+      return "The server has no deletion key configured, so nothing was deleted. Whoever runs this portal has to set it first.";
+    case "delete-failed":
+      return "The deletion could not be started just now. Nothing was changed; try again.";
     case "already":
       return "That phone is already removed.";
     case "missing":

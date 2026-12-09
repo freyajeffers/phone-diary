@@ -28,6 +28,7 @@ export {
   startPage,
 } from "./views/pages-auth.js";
 export { devicePage } from "./views/pages-device.js";
+export { deletionReceiptPage, familyDeletionPanel } from "./views/pages-deletion.js";
 export { overviewPage } from "./views/pages-overview.js";
 export { deviceOwnerPage } from "./views/pages-owner.js";
 export { advancedPolicyPage, policyPage } from "./views/pages-policy.js";

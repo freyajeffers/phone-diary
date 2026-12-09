@@ -27,6 +27,7 @@ import {
   postDeviceCapture,
   postDeviceRestoreCode,
 } from "./routes/device-data.js";
+import { getDeletionReceipt, postFamilyDelete } from "./routes/deletion.js";
 import {
   getDeviceLive,
   getDeviceManaged,
@@ -105,6 +106,9 @@ app.post("/attest/challenge", postAttestChallenge);
 app.post("/attest", postAttest);
 app.get("/theme", getTheme);
 app.get("/demo", getDemo);
+// A finished deletion's receipt. No session: the family it describes is gone, and the
+// code in the path is the credential.
+app.get("/deletion-receipt/:code", getDeletionReceipt);
 app.get("/start", getStart);
 app.post("/start/family", postStartFamily);
 app.post("/start/join", postStartJoin);
@@ -140,6 +144,9 @@ app.get("/", getHome);
 app.get("/f/:familyId", getFamilyPage);
 app.post("/f/:familyId/home", postHome);
 app.post("/f/:familyId/home/clear", postHomeClear);
+// Deleting the family itself. Registered here, not above the family guard: the handler
+// needs the loaded family, for the same reason every other /f/ form does.
+app.post("/f/:familyId/delete", postFamilyDelete);
 app.post("/f/:familyId/invite", postInvite);
 app.post("/f/:familyId/devices/:deviceId/remove", postDeviceRemove);
 app.post("/f/:familyId/pairing-code", postPairingCode);

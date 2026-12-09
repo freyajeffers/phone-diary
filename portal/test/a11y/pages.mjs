@@ -738,4 +738,70 @@ export const RENDERS = [
       refreshUrl: `/f/${family.id}/devices/${device.id}/live`,
     }),
   },
+  // The owner's own page, and the state a deletion leaves it in. Both are branches a
+  // parent meets exactly once, so the audit has to see them before then.
+  {
+    source: "overviewPage",
+    name: "overview, owner",
+    html: frame(
+      views.overviewPage({
+        devices: [device],
+        usage: { dev1: { seconds: 3600, basis: "today", paired_at: "2026-12-01T12:00:00Z" } },
+        family,
+        email,
+        csrf,
+        isOwner: true,
+        home: null,
+        homeStatus: { devices: [] },
+        newestFix: null,
+      }),
+    ),
+  },
+  {
+    source: "overviewPage",
+    name: "overview, deletion scheduled",
+    html: frame(
+      views.overviewPage({
+        devices: [],
+        usage: {},
+        family: { ...family, deletion_state: "pending_deletion" },
+        email,
+        csrf,
+        familyState: "pending_deletion",
+        isOwner: true,
+        deletion: { job_state: "queued", receipt_code: "a".repeat(64) },
+        home: null,
+        homeStatus: { devices: [] },
+        newestFix: null,
+      }),
+    ),
+  },
+  {
+    source: "deletionReceiptPage",
+    name: "deletion receipt",
+    html: frame(
+      views.deletionReceiptPage({
+        code: "e".repeat(64),
+        receipt: {
+          receipt: {
+            v: 1,
+            kind: "family_deletion_receipt",
+            family_fingerprint: "a".repeat(64),
+            requested_at: EARLIER,
+            completed_at: NOW,
+            counts: { devices: 1, device_events: 42, archived_device_events: 3, audit_log: 9 },
+            audit: { entries: 9, head: "b".repeat(64), broken: 0 },
+            key_id: "host-hmac-sha256-v1",
+          },
+          signature: "c".repeat(64),
+          payload_sha256: "d".repeat(64),
+          key_id: "host-hmac-sha256-v1",
+          schema_version: 1,
+          valid: true,
+          reason: null,
+        },
+      }),
+      { familyId: "" },
+    ),
+  },
 ];

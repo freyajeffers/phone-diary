@@ -5,6 +5,7 @@ import { duration, escapeHtml, relativeTime } from "../lib/format.js";
 import { namedByPill, pillBadge, policyLabel, statusBadge } from "./badges.js";
 import { badNotice, familyStateNotice, noticeSentence } from "./copy.js";
 import { SILENT_AFTER_SECONDS, fieldKey } from "./device-summary.js";
+import { familyDeletionPanel } from "./pages-deletion.js";
 import { homeLine, homePanel, invitePanel, pairingPanel } from "./pairing.js";
 import { timeRequestTriage } from "./time-requests.js";
 
@@ -19,6 +20,8 @@ export function overviewPage({
   guardByDevice = {},
   asks = [],
   appLabels = new Map(),
+  isOwner = false,
+  deletion = null,
 }) {
   const guardBanner = guardOff.length
     ? `<div class="notice bad" role="alert">
@@ -156,5 +159,12 @@ ${devices.length === 0
   ${pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError, firstPhone: false })}
 </details>`}
 ${homePanel({ csrf, familyId: family.id, home, newestFix, notice: homeNotice })}
-${invitePanel({ csrf, familyId: family.id, link: inviteLink, expiresAt: inviteExpiresAt, error: inviteError })}`;
+${invitePanel({ csrf, familyId: family.id, link: inviteLink, expiresAt: inviteExpiresAt, error: inviteError })}
+${familyDeletionPanel({
+    family,
+    csrf,
+    isOwner,
+    deletionState: familyState,
+    receiptCode: deletion?.receipt_code ?? "",
+  })}`;
 }

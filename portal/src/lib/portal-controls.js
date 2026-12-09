@@ -382,7 +382,14 @@ export const UNENROLL_CONFIRMATION = "UNENROLL";
  * than a second design. The page and the route both read it from here, so the fallback
  * cannot be one word in the form and another in the check.
  */
-export const DANGER_FALLBACK_WORDS = Object.freeze({ reset: "RESET", remove: "REMOVE" });
+export const DANGER_FALLBACK_WORDS = Object.freeze({
+  reset: "RESET",
+  remove: "REMOVE",
+  // Only reachable for a family with no name, which the schema forbids (1–80 chars): the
+  // fallback exists so `dangerConfirmationName` always has a word to ask for, not because
+  // a nameless family is expected.
+  family: "DELETE",
+});
 
 /**
  * The string a parent has to type to confirm one danger action.
