@@ -155,6 +155,10 @@ plumbing=0
 python3 deploy/test_fdroid_watcher.py || plumbing=1
 python3 deploy/test_fdroid_mirror.py || plumbing=1
 python3 tools/test_reproducible_build.py || plumbing=1
+# The backup unit and its completion sentinel: the one ops script whose failure is silent
+# by design, run against a fake pg_dump/age so both the published and failed paths are
+# exercised. /metrics and the SLO watchdog both read the file it writes.
+python3 tools/backup/test_run_backup.py || plumbing=1
 if [ "$plumbing" -eq 0 ]; then
   echo "RELEASE PLUMBING: PASS"
 else
