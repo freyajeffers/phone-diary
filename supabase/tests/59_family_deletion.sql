@@ -134,7 +134,8 @@ select extensions.is(
   'a refused confirmation leaves the family active');
 
 select extensions.is(
-  (select count(*)::int from public.deletion_jobs),
+  (select count(*)::int from public.deletion_jobs
+    where family_id = 'c2000000-0000-0000-0000-000000000001'),
   0,
   'a refused confirmation queues nothing');
 
@@ -199,7 +200,8 @@ select extensions.ok(
   'the request is in the chain it is about to close');
 
 select extensions.is(
-  (select count(*)::int from public.deletion_jobs),
+  (select count(*)::int from public.deletion_jobs
+    where family_id = 'c2000000-0000-0000-0000-000000000001'),
   1,
   'two requests produced one job');
 
