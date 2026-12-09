@@ -5,6 +5,12 @@ import { emptyState } from "../lib/empty-state.js";
 import { duration, escapeHtml } from "../lib/format.js";
 import { badNotice, noticeSentence } from "./copy.js";
 import { timeElement } from "./primitives.js";
+import {
+  alertsSection,
+  closedAlertsSection,
+  contextSection,
+  summariesTable,
+} from "./reports-detail.js";
 import { timeRequestTriage } from "./time-requests.js";
 
 /** @param {{family: any, commands: any[], devices: any[], email: string, csrf: string, asks?: any[], appLabels?: Map<string, string>, error?: string, notice?: string}} opts */
@@ -71,14 +77,43 @@ export function windowTabs(familyId, active) {
   return `<nav class="subnav" aria-label="Reporting window">${tabs}</nav>`;
 }
 
-/** @param {{family: any, devices: any[], totals: Map<string, Record<string, number>>, dates: string[], days?: number, email: string, csrf: string}} opts */
-export function reportsPage({ family, devices, totals, dates, days = 7, email, csrf }) {
+/**
+ * The reports page: what needs an answer, then the days, then what the phone said about
+ * itself.
+ *
+ * Two shapes for the day table, and which one is used is decided by whether the caller
+ * passed summaries. A caller with only per-date totals gets the plain table it always
+ * had; the route passes summaries, so the page a parent sees carries the completeness of
+ * every day. Keeping both is not duplication for its own sake — the plain table is what
+ * the rendering tests and the demo build, and it is the fallback when the summary RPC is
+ * older than this page.
+ *
+ * @param {{family: any, devices: any[], totals: Map<string, Record<string, number>>,
+ *   dates: string[], days?: number, email: string, csrf: string,
+ *   summaries?: Map<string, any>, alerts?: any[], closedAlerts?: any[],
+ *   contexts?: Map<string, any>, notice?: string, error?: string}} opts
+ */
+export function reportsPage({
+  family,
+  devices,
+  totals,
+  dates,
+  days = 7,
+  email,
+  csrf,
+  summaries = new Map(),
+  alerts = [],
+  closedAlerts = [],
+  contexts = new Map(),
+  notice = "",
+  error = "",
+}) {
   // Validated again here rather than trusted: this function is called from a
   // route, from tests, and from a demo page, and a window it was not designed
   // for would render a table with no selected tab at all.
   const active = REPORT_WINDOWS.includes(Number(days)) ? Number(days) : 7;
 
-  const rows = devices
+  const perDateRows = devices
     .map((d) => {
       const per = totals.get(d.id) ?? {};
       // Each date is its own column, so each date is its own label on a phone: the
@@ -91,9 +126,18 @@ export function reportsPage({ family, devices, totals, dates, days = 7, email, c
     })
     .join("");
 
+  const dayTable = summaries.size
+    ? summariesTable({ family, devices, summaries, dates })
+    : `<table class="table-cards">
+  <thead><tr><th scope="col">Device</th>${dates.map((d) => `<th scope="col">${escapeHtml(d.slice(5))}</th>`).join("")}</tr></thead>
+  <tbody>${perDateRows || `<tr><td colspan="${dates.length + 1}" class="meta">No devices yet.</td></tr>`}</tbody>
+</table>`;
+
   return `
 <h1>Usage reports</h1>
-<p class="lede">Foreground time per device, as reported by the phone. Missing days mean no report, not zero use.</p>
+<p class="lede">What the phone reported, day by day, with how complete each day is. Missing days mean no report, not zero use.</p>
+${noticeSentence(notice)}
+${error ? badNotice(error) : ""}
 ${windowTabs(family.id, active)}
 ${
     devices.length === 0
@@ -103,8 +147,8 @@ ${
         })
       : ""
   }
-<table class="table-cards">
-  <thead><tr><th scope="col">Device</th>${dates.map((d) => `<th scope="col">${escapeHtml(d.slice(5))}</th>`).join("")}</tr></thead>
-  <tbody>${rows || `<tr><td colspan="${dates.length + 1}" class="meta">No devices yet.</td></tr>`}</tbody>
-</table>`;
+${alertsSection({ family, devices, alerts, csrf })}
+${dayTable}
+${contextSection({ devices, contexts })}
+${closedAlertsSection({ devices, alerts: closedAlerts })}`;
 }

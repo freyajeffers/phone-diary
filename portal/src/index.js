@@ -51,7 +51,7 @@ import {
 } from "./routes/middleware.js";
 import { getPolicyAdvanced, getPolicyPage, postPolicy } from "./routes/policy.js";
 import { getDemo, getHealth, getHealthDetail, getTheme } from "./routes/public.js";
-import { getReports, getRequests } from "./routes/reports.js";
+import { getReports, getRequests, postAlertAck } from "./routes/reports.js";
 import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.js";
 import {
   getAuthCallback,
@@ -192,6 +192,9 @@ app.post("/f/:familyId/devices/:deviceId/policy", postPolicy);
 // ---------------------------------------------------------------------------
 app.get("/f/:familyId/requests", getRequests);
 app.get("/f/:familyId/reports", getReports);
+// The acknowledgement lives beside the queue it answers, and comes back to it: an alert
+// acknowledged from a page that then shows nothing is a control a parent presses twice.
+app.post("/f/:familyId/alerts/:alertId/ack", postAlertAck);
 
 serve({ fetch: app.fetch, port: config.port, hostname: "127.0.0.1" }, (info) => {
   console.log(`phone-diary portal listening on http://127.0.0.1:${info.port}`);

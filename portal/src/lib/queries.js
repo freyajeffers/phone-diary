@@ -582,3 +582,94 @@ export async function logSensitiveRead(client, { familyId, deviceId, category, r
   if (error) throw new Error([error.code, error.message, error.details].filter(Boolean).join(" | "));
   return data ?? null;
 }
+
+// ---------------------------------------------------------------------------
+// Summaries, context and alerts
+//
+// Three reads behind the reports page. The summaries RPC is family-scoped and returns
+// every device at once: the page used to ask once per device, which is one round trip
+// per phone for a number the server can group itself.
+// ---------------------------------------------------------------------------
+
+/**
+ * The family's completed days, per device, with the completeness of each one.
+ *
+ * `days` is a window, not a page: 730 is five years of summaries, which is the point of
+ * storing them at under 500 bytes a day. Any value the RPC does not accept is clamped
+ * there rather than here, so there is one place that decides the ceiling.
+ *
+ * @param {any} client @param {string} familyId @param {number} days
+ */
+export async function familyDailySummaries(client, familyId, days = 30) {
+  const { data, error } = await client.rpc("rpc_family_daily_summaries_v1", {
+    p_family: familyId,
+    p_days: days,
+  });
+  if (error) throw new Error([error.code, error.message].filter(Boolean).join(" | "));
+  return data ?? { days, devices: [] };
+}
+
+/**
+ * The phone's own context — battery, charging, network, Do Not Disturb — as of its last
+ * snapshot. A failure is `{available:false}` rather than a thrown error: the context line
+ * is a courtesy beside the numbers, and a page must still render when it is missing.
+ *
+ * @param {any} client @param {string} deviceId
+ */
+export async function latestContext(client, deviceId) {
+  const { data, error } = await client.rpc("rpc_latest_context_snapshot_v1", { p_device: deviceId });
+  if (error) return { available: false };
+  return data ?? { available: false };
+}
+
+/** The columns an alert can be read through. Never a payload: evidence is counts and times. */
+const ALERT_COLUMNS =
+  "id, device_id, kind, severity, state, evidence, evidence_refs, created_at, acknowledged_at, resolved_at";
+
+/**
+ * Alerts that still want an answer, and the ones that closed recently.
+ *
+ * Two reads rather than one list because they are two questions: "what needs me" is
+ * ordered by when it was raised, and "what happened while I was away" is ordered by when
+ * it closed. A single list sorted one way hides the other.
+ *
+ * @param {any} client @param {string} familyId @param {{closedDays?: number}} [opts]
+ */
+export async function familyAlerts(client, familyId, { closedDays = 14 } = {}) {
+  const open = await client
+    .from("alerts")
+    .select(ALERT_COLUMNS)
+    .eq("family_id", familyId)
+    .neq("state", "resolved")
+    .order("created_at", { ascending: false })
+    .limit(50);
+  if (open.error) throw new Error(open.error.message);
+
+  // `resolved_at` is always set on a resolved alert by the job that resolves it, and the
+  // filter is the window this page shows rather than everything ever raised.
+  const since = new Date(Date.now() - closedDays * 86_400_000).toISOString();
+  const closed = await client
+    .from("alerts")
+    .select(ALERT_COLUMNS)
+    .eq("family_id", familyId)
+    .eq("state", "resolved")
+    .gte("resolved_at", since)
+    .order("resolved_at", { ascending: false })
+    .limit(20);
+  if (closed.error) throw new Error(closed.error.message);
+
+  return { open: open.data ?? [], closed: closed.data ?? [] };
+}
+
+/**
+ * Acknowledge one alert. Throws on failure: the route turns that into a sentence on the
+ * page it came from, because an acknowledgement that quietly did nothing is worse than an
+ * error — the parent believes she has answered it.
+ *
+ * @param {any} client @param {string} alertId
+ */
+export async function acknowledgeAlert(client, alertId) {
+  const { data, error } = await client.rpc("rpc_ack_alert_v1", { p_alert: alertId });
+  if (error) throw new Error([error.code, error.message, error.details].filter(Boolean).join(" | "));
+  return data ?? null;
+}
