@@ -739,3 +739,28 @@ capped by its container now (`minmax(min(17rem, 100%), 1fr)`), a labelled table 
 one column when the row is narrower than sixteen of its own type sizes (a container query in
 `em`, so 100% is untouched), and unbreakable tokens — a zone name, a package id, the
 signed-in address — break inside their box rather than widening the page.
+
+### The school calendar
+
+A district publishes the year as one `.ics` file, and the phone needs exactly one thing
+from it: which dates are not school days. The page at
+`/f/:familyId/devices/:deviceId/calendar` (linked from the phone's sub-navigation) takes
+the file's text, and does the whole import server-side — no OAuth, no calendar account, no
+refresh token, nothing that can later fetch on its own.
+
+The importer is deliberately narrow. It reads `VEVENT`s, expands bounded `DAILY`/`WEEKLY`
+recurrences, honours `EXDATE`, converts a UTC timestamp into the phone's own zone so a
+holiday that starts at 04:00Z is still the 26th where the school is, and classifies a
+summary as `no_school`, `early_release` or `summer_break` only when the words say so.
+*Picture day* and *PTA meeting* are school days, and treating every entry as a holiday
+would switch Focus Mode off for a year. A calendar it cannot read exactly is refused with
+a sentence per problem and the pasted text kept, because an import that silently drops one
+holiday is a child sitting in Focus Mode at home on Thanksgiving.
+
+Nothing is signed until the list is shown. The page renders the date ranges the signed
+policy already carries, the early-release default and where it came from, and a separate
+control removes the calendar — which publishes a revision without the block rather than
+leaving the phone holding dates nobody meant any more. The advanced collection editor
+carries all three policy blocks it does not render (`calendar`, `location_profiles`,
+`study_presets`) through a publish unchanged, so changing a limit never quietly deletes the
+year.

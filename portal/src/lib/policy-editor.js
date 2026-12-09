@@ -217,9 +217,27 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
   }
   if (!managed.bedtime.start || !managed.bedtime.end) delete managed.bedtime;
   if (!managed.always_on_vpn.package) delete managed.always_on_vpn;
+
+  // Blocks this editor does not render are carried forward verbatim. The managed block is
+  // rebuilt from the fields below, so without this a parent who imported a school
+  // calendar (or configured places, or a study window) and then changed a limit would
+  // silently lose it — the page would keep offering an imported calendar that the next
+  // signed revision no longer carried.
+  for (const key of CARRIED_OWNER_BLOCKS) {
+    if (existingOwner?.[key] !== undefined) managed[key] = existingOwner[key];
+  }
+
   next.device_owner = managed;
   return next;
 }
+
+/**
+ * Managed-device blocks the advanced editor does not render.
+ *
+ * They are owned by their own pages and carried through a publish unchanged, so editing an
+ * unrelated rule cannot delete them.
+ */
+export const CARRIED_OWNER_BLOCKS = Object.freeze(["calendar", "location_profiles", "study_presets"]);
 
 /**
  * The bedtime the managed-device block edits.

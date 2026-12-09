@@ -27,6 +27,7 @@ export {
   signInPage,
   startPage,
 } from "./views/pages-auth.js";
+export { schoolCalendarPage } from "./views/pages-calendar.js";
 export { devicePage } from "./views/pages-device.js";
 export { deletionReceiptPage, familyDeletionPanel } from "./views/pages-deletion.js";
 export { overviewPage } from "./views/pages-overview.js";

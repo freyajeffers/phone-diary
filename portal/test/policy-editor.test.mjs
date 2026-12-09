@@ -12,6 +12,7 @@ import {
   dailyWindowMinutes,
   editorRequiredCategories,
   managedDevicePolicyDefaults,
+  CARRIED_OWNER_BLOCKS,
   managedDevicePolicyFromEditorFields,
   policyEditorDefaults,
   policyFromEditorFields,
@@ -594,5 +595,40 @@ test("a stored budget is shown as the chip that means it", () => {
   for (const preset of APP_BUDGET_PRESETS) {
     if (preset.minutes === null) continue;
     assert.equal(appBudgetPreset(preset.minutes), preset.value, preset.label);
+  }
+});
+
+test("a calendar, places and study presets survive an advanced-editor save", () => {
+  const calendar = {
+    v: 1,
+    source: "school_district",
+    early_release_end: "12:30",
+    exceptions: [{ kind: "no_school", start: "2026-11-26", end: "2026-11-27", summary: "Thanksgiving" }],
+  };
+  const profiles = { enabled: true, places: [{ id: "home", label: "Home", lat: 39.5, lon: -119.8, radius_m: 300, profile: "home" }] };
+  const studyPresets = [{ id: "homework", days: ["MO"], start: "16:00", end: "17:30", packages: [] }];
+  const body = {
+    rules: { apps: [] },
+    device_owner: { auto_update: true, calendar, location_profiles: profiles, study_presets: studyPresets },
+  };
+  const form = new URLSearchParams();
+  form.set("managed_device_owner", "on");
+  form.set("device_owner_lock_debugging", "on");
+
+  const updated = managedDevicePolicyFromEditorFields(body, form);
+
+  // The editor does not render these blocks, so a save must not delete them.
+  assert.deepEqual(updated.device_owner.calendar, calendar);
+  assert.deepEqual(updated.device_owner.location_profiles, profiles);
+  assert.deepEqual(updated.device_owner.study_presets, studyPresets);
+  assert.equal(updated.device_owner.lock_debugging, true);
+});
+
+test("a block the policy never had is not invented by a save", () => {
+  const form = new URLSearchParams();
+  form.set("managed_device_owner", "on");
+  const updated = managedDevicePolicyFromEditorFields({ rules: { apps: [] }, device_owner: {} }, form);
+  for (const key of CARRIED_OWNER_BLOCKS) {
+    assert.equal(Object.hasOwn(updated.device_owner, key), false, key);
   }
 });
