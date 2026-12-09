@@ -1,0 +1,220 @@
+{
+  "note": "One bundle, two languages: the portal composes these fields into a QR, android/feature-admin parses them, and both read this file. Accepted cases pin the happy path; rejected cases name the refusal and the field, because the phone's only useful error is which key is wrong - never the token itself.",
+  "keys": {
+    "extras": "android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE",
+    "portal_url": "portal_url",
+    "supabase_url": "supabase_url",
+    "token": "token",
+    "nickname": "nickname",
+    "profile": "profile"
+  },
+  "accepted": [
+    {
+      "why": "the portal's default square: five keys, fully managed, no profile key needed",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone"
+      },
+      "expect": {
+        "portalUrl": "https://portal.freyajeffers.rocks",
+        "supabaseUrl": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone",
+        "profile": "fully_managed"
+      }
+    },
+    {
+      "why": "a nickname typed with stray spaces is trimmed, not refused",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "  Spare phone  ",
+        "profile": "fully_managed"
+      },
+      "expect": {
+        "portalUrl": "https://portal.freyajeffers.rocks",
+        "supabaseUrl": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Spare phone",
+        "profile": "fully_managed"
+      }
+    },
+    {
+      "why": "a managed-profile square is a different profile, not a refusal",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone",
+        "profile": "managed_profile"
+      },
+      "expect": {
+        "portalUrl": "https://portal.freyajeffers.rocks",
+        "supabaseUrl": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone",
+        "profile": "managed_profile"
+      }
+    },
+    {
+      "why": "the local stack is loopback over http: a dev square must work on the bench",
+      "fields": {
+        "portal_url": "http://127.0.0.1:8091",
+        "supabase_url": "http://127.0.0.1:54321",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Bench",
+        "profile": "fully_managed"
+      },
+      "expect": {
+        "portalUrl": "http://127.0.0.1:8091",
+        "supabaseUrl": "http://127.0.0.1:54321",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Bench",
+        "profile": "fully_managed"
+      }
+    }
+  ],
+  "rejected": [
+    {
+      "why": "no extras bundle at all",
+      "fields": {},
+      "reason": "NO_EXTRAS",
+      "field": ""
+    },
+    {
+      "why": "a square without a token",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "nickname": "Casey's phone"
+      },
+      "reason": "MISSING_FIELD",
+      "field": "token"
+    },
+    {
+      "why": "a token key that is present and not text",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": null,
+        "nickname": "Casey's phone"
+      },
+      "reason": "MISSING_FIELD",
+      "field": "token"
+    },
+    {
+      "why": "a nickname the portal left blank",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "   "
+      },
+      "reason": "MISSING_FIELD",
+      "field": "nickname"
+    },
+    {
+      "why": "a token one character short",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9",
+        "nickname": "Casey's phone"
+      },
+      "reason": "BAD_TOKEN",
+      "field": "token"
+    },
+    {
+      "why": "a padded base64 token, which is not what the server stores a hash of",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9=",
+        "nickname": "Casey's phone"
+      },
+      "reason": "BAD_TOKEN",
+      "field": "token"
+    },
+    {
+      "why": "a token with a newline smuggled into it",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC\ndF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone"
+      },
+      "reason": "BAD_TOKEN",
+      "field": "token"
+    },
+    {
+      "why": "cleartext to a host that is not this phone",
+      "fields": {
+        "portal_url": "http://portal.example.test",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone"
+      },
+      "reason": "BAD_URL",
+      "field": "portal_url"
+    },
+    {
+      "why": "a backend URL with a space in it",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://example.test/a b",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone"
+      },
+      "reason": "BAD_URL",
+      "field": "supabase_url"
+    },
+    {
+      "why": "a URL with no host at all",
+      "fields": {
+        "portal_url": "https://",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone"
+      },
+      "reason": "BAD_URL",
+      "field": "portal_url"
+    },
+    {
+      "why": "a nickname longer than the server's sixty characters",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "reason": "BAD_NICKNAME",
+      "field": "nickname"
+    },
+    {
+      "why": "a nickname carrying a control character",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey\u0007s phone"
+      },
+      "reason": "BAD_NICKNAME",
+      "field": "nickname"
+    },
+    {
+      "why": "an invented profile",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone",
+        "profile": "carrot"
+      },
+      "reason": "UNKNOWN_PROFILE",
+      "field": "profile"
+    }
+  ]
+}

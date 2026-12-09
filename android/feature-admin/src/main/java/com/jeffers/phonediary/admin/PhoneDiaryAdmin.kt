@@ -34,6 +34,12 @@ class PhoneDiaryAdmin : DeviceAdminReceiver() {
         context: Context,
         intent: Intent,
     ) {
+        // The compatibility path: a wizard that does not use the Android 12 policy-compliance
+        // step still hands the DPC its QR extras here. Same handler as
+        // PolicyComplianceActivity, so whichever door the system uses, one copy of the rules
+        // decides — and losing the token on this path is what makes a zero-touch setup look
+        // like it worked until the portal shows no phone.
+        ZeroTouchEnrollmentHandler.acceptIntent(context, intent)
         applyBaseline(context)
     }
 
