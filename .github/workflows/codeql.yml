@@ -85,7 +85,7 @@ jobs:
         # Compile every Android module. The app task alone omits Kotlin sources in
         # core-security, core-ui, core-data, feature-guard, and feature-admin,
         # which leaves CodeQL with no extracted source for those modules.
-        run: ./gradlew --no-daemon --console=plain compileDebugKotlin
+        run: ./gradlew clean :app:assembleDebug --no-daemon --no-build-cache --no-configuration-cache --console=plain
 
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
