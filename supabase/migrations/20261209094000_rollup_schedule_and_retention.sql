@@ -33,6 +33,7 @@ declare
   v_context int := 0;
   v_comms int := 0;
   v_alerts int := 0;
+  v_decisions int := 0;
 begin
   -- Expiry is an offload, not a delete: the row moves to archived_device_events and
   -- stays readable through the same search and diary. Events belonging to a blocked
@@ -89,6 +90,13 @@ begin
      and coalesce(resolved_at, created_at) < now() - interval '180 days';
   get diagnostics v_alerts = row_count;
 
+  -- Enforcement decisions are evidence for a parent's "why is this blocked" question,
+  -- kept for the same 180 days as alerts. Not forever: the phone can re-report a decision
+  -- only while it remembers it, and a summary is the durable record.
+  delete from public.enforcement_decisions
+   where decided_at < now() - interval '180 days';
+  get diagnostics v_decisions = row_count;
+
   return jsonb_build_object(
     'device_events_offloaded', v_events,
     'buffer_trimmed', v_trimmed,
@@ -98,7 +106,8 @@ begin
     'family_invites', v_invites,
     'context_snapshots', v_context,
     'comms_metadata', v_comms,
-    'alerts', v_alerts);
+    'alerts', v_alerts,
+    'enforcement_decisions', v_decisions);
 end;
 $$;
 

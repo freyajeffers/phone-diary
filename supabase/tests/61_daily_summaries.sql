@@ -15,7 +15,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(56);
+select extensions.plan(59);
 
 -- ---------------------------------------------------------------------------
 -- fixtures
@@ -643,6 +643,45 @@ select extensions.throws_ok(
   $$select public.job_run_v1('no_such_job')$$,
   'PT400', 'VALIDATION_FAILED',
   'a job name that does not exist is a deployment error, not a recorded failure');
+
+
+-- ---------------------------------------------------------------------------
+-- enforcement decisions
+-- ---------------------------------------------------------------------------
+reset role;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"a9000000-0000-0000-0000-000000000003","role":"authenticated"}';
+
+select extensions.is(
+  public.rpc_report_enforcement_decisions_v1(jsonb_build_array(
+    jsonb_build_object('outcome', 'blocked', 'rule_id', 'limit:com.example.chat', 'reason_code', 'DAILY_LIMIT'),
+    jsonb_build_object('outcome', 'allowed', 'reason_code', 'NOT_OVERRIDDEN')
+  )) ->> 'accepted',
+  '2',
+  'the phone''s enforcement outcomes are reported, one row each');
+
+select extensions.is(
+  public.rpc_report_enforcement_decisions_v1(jsonb_build_array(
+    jsonb_build_object('outcome', 'blocked', 'rule_id', 'limit:x', 'reason_code', ''),
+    jsonb_build_object('outcome', 'sideways', 'reason_code', 'X'),
+    jsonb_build_object('outcome', 'degraded', 'rule_id', repeat('r', 200), 'reason_code', 'R')
+  )) ->> 'rejected',
+  '3',
+  'a decision without a reason, with an unknown outcome, or with an overlong rule is refused rather than stored');
+
+reset role;
+
+insert into public.enforcement_decisions (family_id, device_id, outcome, reason_code, decided_at)
+values ('c9000000-0000-0000-0000-000000000001', 'd9000000-0000-0000-0000-000000000001',
+        'blocked', 'OLD-DECISION', now() - interval '200 days');
+
+select public.job_retention_v1();
+
+select extensions.is(
+  (select count(*)::int from public.enforcement_decisions
+    where reason_code = 'OLD-DECISION'),
+  0,
+  'retention sweeps enforcement decisions past the 180-day window');
 
 select * from extensions.finish();
 
