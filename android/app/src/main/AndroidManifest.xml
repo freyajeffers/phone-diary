@@ -10,6 +10,7 @@
     <!-- Metadata-only communication collection. Bodies, audio and raw peer values are never read. -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-feature android:name="android.hardware.telephony" android:required="false" />
     <!-- Ordinary installs use PackageInstaller's visible confirmation flow. This does not
          grant silent installation; USER_ACTION_REQUIRED remains mandatory off-owner. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
