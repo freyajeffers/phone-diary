@@ -9,13 +9,19 @@
  * a network round trip to render, and force an `img-src https:` exception into a CSP whose
  * whole point is that nothing leaves the host.
  *
- * So this is ISO/IEC 18004, versions 1-4, error-correction level M — the four smallest
- * symbols, which is every payload up to 62 bytes, which is every pairing link there is
- * (`phonediary://pair?code=XXXXXXXX` is 31). Nothing beyond that is implemented, and
- * [qrMatrix] says so rather than quietly emitting a symbol that will not scan.
+ * So this is ISO/IEC 18004, versions 1-30, error-correction level M — every symbol whose
+ * payload is up to 1,373 bytes. Versions 1-4 are the pairing link (`phonediary://pair?code=…`
+ * is 31 bytes); versions 5-13 cover the zero-touch bundle on its own; and versions 14-30
+ * exist because the *document* that goes in a provisioning square is far bigger than the
+ * bundle inside it — it repeats Android's own `android.app.extra.PROVISIONING_*` keys, which
+ * are named in full, so a real square is 600-750 bytes and lands around version 18-22. An
+ * encoder that stopped at 13 could not draw a real one at all, which is how a page can
+ * render "the square could not be drawn" in production while every unit test passes on the
+ * small bundle. [qrMatrix] still refuses rather than quietly emitting a symbol that will not
+ * scan.
  *
  * Level M because this code's enemy is a phone camera at an angle and a screen whose
- * brightness a child has turned down. Level L would fit the link in a smaller symbol, but
+ * brightness a child has turned down. Level L would fit a payload in a smaller symbol, but
  * smaller means denser, and a denser grid is the same damage from the other direction; Q
  * and H buy damage tolerance by taking modules away from the data, for scratches this
  * symbol is never going to collect behind a sheet of glass.
@@ -48,21 +54,54 @@ export const PAIRING_CODE_LENGTH = 8;
 const ALPHANUMERIC = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
 
 /**
- * Symbol geometry and error-correction layout for version-M symbols 1-4.
+ * Symbol geometry and error-correction layout for version-M symbols 1-13.
  *
  * `blocks` is `[dataCodewords, count]` per group, in the order the standard interleaves
- * them; `ecPerBlock` is the Reed-Solomon length for every block in that version. The
- * totals are checked in the tests against the standard's capacity table, because a
- * transposed digit here produces a symbol that is the right size and does not scan.
+ * them (shorter groups first); `ecPerBlock` is the Reed-Solomon length for every block in
+ * that version. `alignment` is the alignment-pattern centres without the corner 6, which
+ * [buildGrid] adds back. The totals are checked in the tests against the standard's
+ * capacity table, because a transposed digit here produces a symbol that is the right size
+ * and does not scan.
+ *
+ * Versions 7 and up also carry a 18-bit version field — the symbol's own size, printed on
+ * it — which is why [buildGrid] has a second function pattern to place.
+ *
+ * @type {Record<number, { ecPerBlock: number, blocks: number[][], alignment: number[] }>}
  */
 const VERSIONS = Object.freeze({
   1: { ecPerBlock: 10, blocks: [[16, 1]], alignment: [] },
   2: { ecPerBlock: 16, blocks: [[28, 1]], alignment: [18] },
   3: { ecPerBlock: 26, blocks: [[44, 1]], alignment: [22] },
   4: { ecPerBlock: 18, blocks: [[32, 2]], alignment: [26] },
+  5: { ecPerBlock: 24, blocks: [[43, 2]], alignment: [30] },
+  6: { ecPerBlock: 16, blocks: [[27, 4]], alignment: [34] },
+  7: { ecPerBlock: 18, blocks: [[31, 4]], alignment: [22, 38] },
+  8: { ecPerBlock: 22, blocks: [[38, 2], [39, 2]], alignment: [24, 42] },
+  9: { ecPerBlock: 22, blocks: [[36, 3], [37, 2]], alignment: [26, 46] },
+  10: { ecPerBlock: 26, blocks: [[43, 4], [44, 1]], alignment: [28, 50] },
+  11: { ecPerBlock: 30, blocks: [[50, 1], [51, 4]], alignment: [30, 54] },
+  12: { ecPerBlock: 22, blocks: [[36, 6], [37, 2]], alignment: [32, 58] },
+  13: { ecPerBlock: 22, blocks: [[37, 8], [38, 1]], alignment: [34, 62] },
+  14: { ecPerBlock: 24, blocks: [[40, 4], [41, 5]], alignment: [26, 46, 66] },
+  15: { ecPerBlock: 24, blocks: [[41, 5], [42, 5]], alignment: [26, 48, 70] },
+  16: { ecPerBlock: 28, blocks: [[45, 7], [46, 3]], alignment: [26, 50, 74] },
+  17: { ecPerBlock: 28, blocks: [[46, 10], [47, 1]], alignment: [30, 54, 78] },
+  18: { ecPerBlock: 26, blocks: [[43, 9], [44, 4]], alignment: [30, 56, 82] },
+  19: { ecPerBlock: 26, blocks: [[44, 3], [45, 11]], alignment: [30, 58, 86] },
+  20: { ecPerBlock: 26, blocks: [[41, 3], [42, 13]], alignment: [34, 62, 90] },
+  21: { ecPerBlock: 26, blocks: [[42, 17]], alignment: [28, 50, 72, 94] },
+  22: { ecPerBlock: 28, blocks: [[46, 17]], alignment: [26, 50, 74, 98] },
+  23: { ecPerBlock: 28, blocks: [[47, 4], [48, 14]], alignment: [30, 54, 78, 102] },
+  24: { ecPerBlock: 28, blocks: [[45, 6], [46, 14]], alignment: [28, 54, 80, 106] },
+  25: { ecPerBlock: 28, blocks: [[47, 8], [48, 13]], alignment: [32, 58, 84, 110] },
+  26: { ecPerBlock: 28, blocks: [[46, 19], [47, 4]], alignment: [30, 58, 86, 114] },
+  27: { ecPerBlock: 28, blocks: [[45, 22], [46, 3]], alignment: [34, 62, 90, 118] },
+  28: { ecPerBlock: 28, blocks: [[45, 3], [46, 23]], alignment: [26, 50, 74, 98, 122] },
+  29: { ecPerBlock: 28, blocks: [[45, 21], [46, 7]], alignment: [30, 54, 78, 102, 126] },
+  30: { ecPerBlock: 28, blocks: [[47, 19], [48, 10]], alignment: [26, 52, 78, 104, 130] },
 });
 
-const MAX_VERSION = 4;
+const MAX_VERSION = 30;
 
 // --- GF(256), as QR defines it: 0x11d, with 2 as the primitive element --------------
 
@@ -136,7 +175,7 @@ function remainder(data, generator) {
  * @param {number} version
  */
 function capacityBits(version) {
-  const spec = VERSIONS[/** @type {1|2|3|4} */ (version)];
+  const spec = VERSIONS[version];
   const dataCodewords = spec.blocks.reduce((sum, [len, count]) => sum + len * count, 0);
   return dataCodewords * 8;
 }
@@ -162,8 +201,12 @@ function appendBits(bits, value, count) {
 function dataCodewords(text, version) {
   const bytes = new TextEncoder().encode(text);
   const alphanumeric = text.length > 0 && [...text].every((char) => ALPHANUMERIC.includes(char));
-  // Versions 1-9: byte mode counts bytes in 8 bits, alphanumeric counts characters in 9.
-  const countBits = alphanumeric ? 9 : 8;
+  // The character-count field widens at version 10: byte mode counts bytes in 8 bits for
+  // versions 1-9 and 16 bits above that, alphanumeric characters in 9 and then 11. Getting
+  // this wrong is invisible below version 10 and produces a symbol that does not decode
+  // above it, which is exactly where the provisioning bundle lives.
+  const wide = version >= 10;
+  const countBits = alphanumeric ? (wide ? 11 : 9) : (wide ? 16 : 8);
   const characters = alphanumeric ? [...text] : [...bytes];
 
   /** @type {number[]} */
@@ -217,7 +260,7 @@ function dataCodewords(text, version) {
  * @returns {number[]}
  */
 function interleave(version, data) {
-  const spec = VERSIONS[/** @type {1|2|3|4} */ (version)];
+  const spec = VERSIONS[version];
   const generator = generatorPolynomial(spec.ecPerBlock);
 
   /** @type {number[][]} */
@@ -342,6 +385,19 @@ function penalty(grid) {
 }
 
 /**
+ * The 18-bit version information for a symbol of `version`: 6 bits of version followed by
+ * their BCH(18,6) check, generator polynomial 0x1f25. Unlike the format field it is not
+ * masked — there is nothing to hide, and a decoder needs it before it trusts anything else.
+ *
+ * @param {number} version
+ */
+function versionInformation(version) {
+  let rest = version;
+  for (let i = 0; i < 12; i += 1) rest = (rest << 1) ^ ((rest >>> 11) * 0x1f25);
+  return (version << 12) | rest;
+}
+
+/**
  * The module grid for `version` and `codewords`, unmasked and without format
  * information: function patterns first, then the data bits zig-zagging up and down the
  * two free columns on the right.
@@ -391,15 +447,15 @@ function buildGrid(version, codewords) {
   finder(0, size - 7);
   finder(size - 7, 0);
 
-  // Timing: the alternating row and column between the finders, which is what tells a
-  // scanner how big a module is before it has decoded anything.
-  for (let i = 8; i < size - 8; i += 1) {
-    setFunction(6, i, i % 2 === 0);
-    setFunction(i, 6, i % 2 === 0);
-  }
-
   // Alignment: the same 5x5 shape in the middle of the symbol, for versions 2 and up.
-  const alignment = VERSIONS[/** @type {1|2|3|4} */ (version)].alignment;
+  //
+  // Before the timing pattern, not after, because from version 7 the grid has three or more
+  // alignment centres and two of the resulting patterns sit *on* the timing row and column.
+  // Python's encoder and the standard both draw them first and let the timing line run
+  // around them; drawing timing first makes those two patterns look "already taken" and
+  // silently drops 40 modules — a symbol that is the right size, encodes the right bytes
+  // and does not scan.
+  const alignment = VERSIONS[version].alignment;
   for (const row of [6, ...alignment]) {
     for (const column of [6, ...alignment]) {
       if (reserved[row][column]) continue; // the three finder corners have no alignment
@@ -409,6 +465,14 @@ function buildGrid(version, codewords) {
         }
       }
     }
+  }
+
+  // Timing: the alternating row and column between the finders, which is what tells a
+  // scanner how big a module is before it has decoded anything. Only where an alignment
+  // pattern does not already own the cell.
+  for (let i = 8; i < size - 8; i += 1) {
+    if (!reserved[6][i]) setFunction(6, i, i % 2 === 0);
+    if (!reserved[i][6]) setFunction(i, 6, i % 2 === 0);
   }
 
   // Format information lives in two copies, so a symbol with a thumb over one of them
@@ -422,6 +486,22 @@ function buildGrid(version, codewords) {
   for (let i = 8; i < 15; i += 1) formatCells.push([size - 15 + i, 8]);
   formatCells.push([size - 8, 8]); // the dark module, always set
   for (const [row, column] of formatCells) reserved[row][column] = true;
+
+  // Version information: the symbol's own size in 18 bits (6 of version, 12 of BCH(18,6)
+  // check), printed twice — under the top-right finder and beside the bottom-left one — so
+  // a decoder that has inferred a size from the timing pattern can confirm it. Versions 1-6
+  // have none, which is why this is conditional rather than a table of zeros: a version-6
+  // symbol with a version block in it is a symbol no scanner will accept.
+  if (version >= 7) {
+    const bits = versionInformation(version);
+    for (let i = 0; i < 18; i += 1) {
+      const dark = ((bits >>> i) & 1) === 1;
+      const first = size - 11 + (i % 3);
+      const second = Math.floor(i / 3);
+      setFunction(first, second, dark);
+      setFunction(second, first, dark);
+    }
+  }
 
   // Data: two columns at a time, from the bottom right, alternating upwards and
   // downwards, skipping the vertical timing column entirely.
@@ -527,7 +607,7 @@ export function qrMatrix(text, options = {}) {
     }
     if (!data) {
       throw new RangeError(
-        `"${text}" is too long for a version 1-4 QR symbol at level M (62 bytes at version 4)`,
+        `"${text}" is too long for a version 1-${MAX_VERSION} QR symbol at level M (1,373 bytes at version 30)`,
       );
     }
   }
