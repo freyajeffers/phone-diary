@@ -1,4 +1,4 @@
--- 64 — embedding storage tuning: the parameters, the health verdict, and the count fix
+-- 64 — embedding storage tuning: the parameters and the health verdict
 -- pgTAP: run with `supabase test db`
 --
 -- Two things are pinned here. The storage parameters, because they are the difference
@@ -6,9 +6,8 @@
 -- the reindex verdict, whose boundaries are exercised through the same argument override
 -- the storage breaker uses, because nobody can fill a database in a test.
 --
--- The last section pins the search envelope: `total` must cover the rows beside it. It did
--- not — semantic mode counted rows whose words matched while returning every embedded row,
--- so a page could show ten matches and claim one.
+-- The search envelope's `total` is pinned separately, in `65`, where the fixtures are the
+-- three differently-worded rows it needs.
 begin;
 
 create extension if not exists pgtap with schema extensions;

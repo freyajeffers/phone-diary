@@ -14,6 +14,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A semantic search no longer claims one match while showing ten.** `rpc_search_events_v2` filtered its result rows on `v_hybrid` — words AND a vector — but computed the `total` beside them from `v_semantic`. In semantic mode with query words present, the list therefore returned every embedded row while the count included only the rows whose words matched: a page could show ten matches and say "1 result", and a parent paging forward got an empty second page. Both branches now use the same predicate, so `total` always covers what was returned. Found by the retrieval benchmark, which fails whenever `total` is smaller than the row count, and pinned by pgTAP `65` (semantic returns and counts three; hybrid returns and counts the one row that matches the words). **Technical:** `20261209141000_search_total_matches_rows.sql` re-creates the function with one predicate changed.
 - **CodeQL now compiles every Android module before Kotlin analysis.** The security workflow previously compiled only `:app:compileDebugKotlin`, leaving the five library modules outside the CodeQL build and causing the analyzer to fail with “no source code seen during build.” It now invokes the unqualified `compileDebugKotlin` task, matching the repository's all-module quality gate.
 
 
