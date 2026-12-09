@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(13);
+select extensions.plan(23);
 
 -- ---------------------------------------------------------------------------
 -- fixtures
@@ -94,6 +94,67 @@ select extensions.is(
   (select os_version from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
   '13',
   'the columns the rest of the system reads stay in step');
+
+-- ---------------------------------------------------------------------------
+-- the form-factor snapshot (W10-02)
+-- ---------------------------------------------------------------------------
+select extensions.is(
+  (public.rpc_update_device_info_v1('{
+     "form_factor": "tablet", "window_size_class": "expanded",
+     "telephony_capabilities": "none", "fold_capable": "false",
+     "freeform_windows": "true", "multi_user_posture": "primary_of_many",
+     "attestation_posture": "tee", "fold_posture": "not_foldable",
+     "fold_posture_at": "1796817025123"
+   }'::jsonb)) ->> 'fields',
+  '9',
+  'a form-factor snapshot is recognised in full');
+
+select extensions.is(
+  (select info ->> 'form_factor' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
+  'tablet',
+  'the form factor is stored');
+
+select extensions.is(
+  (select info ->> 'telephony_capabilities' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
+  'none',
+  'a Wi-Fi-only tablet says it has no telephony, so silence is hardware and not permission');
+
+select extensions.is(
+  (select info ->> 'window_size_class' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
+  'expanded',
+  'the window bucket the layout was drawn for is stored');
+
+select extensions.is(
+  (select info ->> 'multi_user_posture' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
+  'primary_of_many',
+  'a shared tablet can say that more than one person can sign in');
+
+select extensions.is(
+  (select info ->> 'fold_posture' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
+  'not_foldable',
+  'the posture is stored, and a slab is not called folded');
+
+select extensions.is(
+  (select info ->> 'fold_posture_at' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
+  '1796817025123',
+  'the posture keeps the instant it was observed, so a stale reading is visible as stale');
+
+-- A typo in a closed vocabulary is dropped rather than stored: a dashboard must never be
+-- asked to render a word nobody defined, and the rest of the report must still land.
+select extensions.is(
+  (public.rpc_update_device_info_v1('{"form_factor": "phablet", "fold_capable": "true"}'::jsonb)) ->> 'fields',
+  '1',
+  'an invented form factor is dropped while the rest of the report is kept');
+
+select extensions.ok(
+  (select info ->> 'form_factor' = 'tablet' from public.devices where id = 'dddddddd-0000-0000-0000-000000000071'),
+  'the previous good value is not overwritten by a dropped one');
+
+select extensions.throws_ok(
+  $$select public.rpc_update_device_info_v1('{"fold_posture_at": "yesterday"}'::jsonb)$$,
+  'PT400',
+  null,
+  'a posture time that is not digits is refused when it is the only field');
 
 select extensions.throws_ok(
   $$select public.rpc_update_device_info_v1('"not an object"'::jsonb)$$,
