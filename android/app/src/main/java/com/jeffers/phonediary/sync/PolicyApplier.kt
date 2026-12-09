@@ -103,6 +103,11 @@ object PolicyApplier {
             is PolicyAcceptance.Outcome.Applied -> {
                 context?.let { deviceContext ->
                     runCatching {
+                        com.jeffers.phonediary.data.CaptureLog
+                            .forContext(deviceContext)
+                            .record("POLICY_CHANGED", "collection rules updated")
+                    }
+                    runCatching {
                         com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
                             .refresh(deviceContext)
                     }

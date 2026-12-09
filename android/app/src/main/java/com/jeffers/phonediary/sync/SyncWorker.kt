@@ -16,6 +16,8 @@ import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.apps.AppInventory
 import com.jeffers.phonediary.apps.AppLabelCache
 import com.jeffers.phonediary.data.ApiException
+import com.jeffers.phonediary.data.ContextSnapshotCollector
+import com.jeffers.phonediary.data.ContextSnapshotDecision
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.EventStore
@@ -191,6 +193,7 @@ private suspend fun performSyncOnce(
     reportCapabilities(api, context)
     uploadInventory(api, context)
     rememberCapturePolicy(api, context)
+    reportContextSnapshot(api, context)
     // Once per phone: hand the server a sealed copy of the break-glass seed so a parent can
     // be given an offline code. Best-effort and throttled — a sync must not fail because a
     // deployment has no BREAKGLASS_KEK configured.
@@ -301,6 +304,39 @@ private suspend fun uploadInventory(
             )
         }
     }.onFailure { Log.w("PD_INVENTORY", "inventory failed: ${it.message}", it) }
+}
+
+/** Reports each closed-vocabulary context field at most once per local floor. */
+private fun reportContextSnapshot(
+    api: PhoneDiaryApi,
+    context: Context,
+) {
+    val prefs = context.getSharedPreferences("context_snapshot", 0)
+    val now = System.currentTimeMillis()
+    val last = prefs.getLong("last_attempt_ms", 0L)
+    if (!ContextSnapshotDecision.isDue(last, now)) return
+
+    // Mark before the request: throttled/shed are final server verdicts and must not be
+    // retried or queued. A network failure is handled by the normal sync cadence.
+    prefs.edit().putLong("last_attempt_ms", now).apply()
+    runCatching {
+        val response =
+            api.rpc(
+                "rpc_report_context_snapshot_v1",
+                buildJsonObject { put("p_fields", ContextSnapshotCollector(context).collect()) },
+            )
+        val status =
+            when {
+                response["shed"]?.jsonPrimitive?.contentOrNull == "true" ->
+                    com.jeffers.phonediary.data.SnapshotReportStatus.SHED
+                response["throttled"]?.jsonPrimitive?.contentOrNull == "true" ->
+                    com.jeffers.phonediary.data.SnapshotReportStatus.THROTTLED
+                response["stored"]?.jsonPrimitive?.contentOrNull == "true" ->
+                    com.jeffers.phonediary.data.SnapshotReportStatus.STORED
+                else -> "unknown"
+            }
+        Log.i("PD_CONTEXT", "context snapshot result=$status")
+    }.onFailure { error -> Log.w("PD_CONTEXT", "context snapshot unavailable: ${error.message}") }
 }
 
 /** The child's own view of what is blocked and how long things are kept. */

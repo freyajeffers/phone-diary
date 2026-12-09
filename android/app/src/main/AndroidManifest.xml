@@ -169,6 +169,11 @@
         </service>
 
         <activity
+            android:name=".CaptureLogActivity"
+            android:exported="false"
+            android:label="Capture log"
+            android:theme="@style/PhoneDiaryTheme" />
+        <activity
             android:name=".guard.BlockActivity"
             android:excludeFromRecents="true"
             android:exported="false"
