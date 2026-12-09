@@ -565,6 +565,17 @@ every update, and refuses a delete unless both are true: the transaction set
 `running`. A session flag alone cannot clear a chain; neither can a job row alone. `pgTAP` `59`
 asserts the refusal first.
 
+**Where the key lives.** `app.deletion_receipt_key` is a database setting, not a column and
+not an env var in the portal: only the database can sign, and only the database can verify,
+so the secret never reaches the portal or the phone. It is set per environment with
+`alter database postgres set app.deletion_receipt_key = '…'` as the database superuser —
+`./tools/dev-seed.sh` generates one for the local stack and keeps it at
+`~/.config/phone-diary/local-deletion-key` (mode 600, outside the repo). The hosted project
+needs the same one line from whoever has dashboard/psql access; without it the request is
+refused with `DELETION_KEY_MISSING` before anything is marked, and a receipt page answers
+503 rather than showing an unverifiable document. Rotating the key invalidates receipts
+signed with the old one, so rotate only with a window when no receipt is being read.
+
 **Reading the receipt.** `rpc_deletion_receipt_v1(code)` re-hashes the stored payload,
 recomputes the HMAC and compares the fingerprint, and returns `valid`, `reason`, the payload
 and the signature. It is granted to `anon` because the family it describes has no members left

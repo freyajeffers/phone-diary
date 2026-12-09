@@ -12,7 +12,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(41);
+select extensions.plan(42);
 
 -- ---------------------------------------------------------------------------
 -- Two households: one to delete, one to prove isolation
@@ -134,7 +134,8 @@ select extensions.is(
   'a refused confirmation leaves the family active');
 
 select extensions.is(
-  (select count(*)::int from public.deletion_jobs),
+  (select count(*)::int from public.deletion_jobs
+    where family_id = 'c2000000-0000-0000-0000-000000000001'),
   0,
   'a refused confirmation queues nothing');
 
@@ -199,7 +200,8 @@ select extensions.ok(
   'the request is in the chain it is about to close');
 
 select extensions.is(
-  (select count(*)::int from public.deletion_jobs),
+  (select count(*)::int from public.deletion_jobs
+    where family_id = 'c2000000-0000-0000-0000-000000000001'),
   1,
   'two requests produced one job');
 
@@ -348,10 +350,11 @@ select extensions.throws_ok(
 -- ---------------------------------------------------------------------------
 -- The purge must not depend on a table no migration creates
 -- ---------------------------------------------------------------------------
--- `provisioning_tokens` is referenced by enrollment code issuance but no migration in this
--- checkout creates it, so a fresh database has no such table while an older build may.
--- A purge that counted or deleted it unconditionally would fail there and leave the family
--- pending forever. Second family, so the first one's receipt stays a clean fixture.
+-- An early build had a `provisioning_tokens` table that no migration has ever created or
+-- dropped, so it is not in this migration set and a purge must not list it. Rather than
+-- guard one phantom, this case renames a real counted table away and asserts the purge
+-- still completes and reports it as absent rather than as zero rows. Second family, so the
+-- first one's receipt stays a clean fixture.
 insert into auth.users (id, email) values
   ('c1000000-0000-0000-0000-000000000006', 'second-owner@example.test');
 insert into public.users (id, display_name) values
@@ -396,6 +399,12 @@ select extensions.ok(
      select 1 from jsonb_object_keys(:'second_job_result'::jsonb -> 'counts') k
      where k = 'push_endpoints')),
   'a table that is not there is reported as absent rather than counted');
+
+select extensions.ok(
+  (select not exists (
+     select 1 from jsonb_object_keys(:'second_job_result'::jsonb -> 'counts') k
+     where k = 'provisioning_tokens')),
+  'the receipt never counts a table this migration set does not define');
 
 alter table public.push_endpoints_missing rename to push_endpoints;
 

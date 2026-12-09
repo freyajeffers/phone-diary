@@ -9,7 +9,7 @@
 -- What is deleted, and in what order
 -- ----------------------------------
 -- `families` cascades to almost everything, but three references are NO ACTION and would
--- block the cascade halfway: `provisioning_tokens` and `enrollment_sessions` point at
+-- block the cascade halfway: `enrollment_sessions` points at
 -- `devices`, and `audit_log` / `family_chain` are deliberately RESTRICT. So the job
 -- removes those four first, in that order, then deletes the family and lets the rest
 -- cascade. It runs in one transaction: a crash leaves the family pending, not partly
@@ -424,15 +424,13 @@ begin
     'devices', 'device_events', 'archived_device_events', 'family_memberships',
     'permission_consents', 'policies', 'policy_revisions', 'policy_acknowledgements',
     'commands', 'time_requests', 'usage_buckets', 'family_invites',
-    'provisioning_tokens', 'push_endpoints', 'restore_authorizations',
+    'push_endpoints', 'restore_authorizations',
     'enrollment_sessions', 'device_attestations', 'device_breakglass_keys',
     'family_home', 'alerts', 'audit_log'
   ] loop
-    -- A table this build never created must not be able to fail a deletion. `provisioning_tokens`
-    -- is the case that exists: enrollment code issuance references it, but no migration in
-    -- this checkout creates it, so a fresh database has no such table while older builds
-    -- (and the hosted project, if it predates this) do. Counting a table that is not there
-    -- would otherwise turn a purge into a permanent failure.
+    -- Count by name rather than assume: a database restored from before one of these tables
+    -- was added would lack it, and counting a table that is not there would turn a purge
+    -- into a permanent failure with the family stuck at `pending_deletion`.
     if to_regclass('public.' || v_table) is null then
       continue;
     end if;
@@ -507,14 +505,12 @@ begin
   delete from public.archived_device_events where family_id = v_family.id;
   delete from public.device_events where family_id = v_family.id;
 
-  -- Same guard, same reason: these two reference `devices` with NO ACTION and must go
-  -- before the cascade, but a missing one must not fail the purge either.
-  if to_regclass('public.provisioning_tokens') is not null then
-    delete from public.provisioning_tokens
-     where family_id = v_family.id
-        or redeemed_device_id in (select id from public.devices where family_id = v_family.id)
-        or replaces_device_id in (select id from public.devices where family_id = v_family.id);
-  end if;
+  -- There is deliberately no `public.provisioning_tokens` block here. An early build had
+  -- one-use provisioning tokens behind the zero-touch QR, and no migration has ever created
+  -- or dropped that table — it is not in this migration set, so a database from that build
+  -- does not have it either, and one from this build does not have it by design. Enrolment
+  -- and restore codes live in `enrollment_sessions` and `restore_authorizations`, which are
+  -- handled above and by the cascade when the family row goes.
 
   if to_regclass('public.enrollment_sessions') is not null then
     delete from public.enrollment_sessions
