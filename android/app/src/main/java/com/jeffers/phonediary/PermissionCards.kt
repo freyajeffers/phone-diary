@@ -25,6 +25,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import com.jeffers.phonediary.data.AccessibilityState
+import com.jeffers.phonediary.device.BatteryOptimization
+import com.jeffers.phonediary.device.BatteryStanding
+import com.jeffers.phonediary.device.InstallSource
+import com.jeffers.phonediary.screens.BatteryGuidance
+import com.jeffers.phonediary.screens.RestrictedSettingsGuideCard
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdPrimaryButton
 import com.jeffers.phonediary.ui.PdStatusBanner
@@ -36,9 +41,20 @@ internal enum class HomePermissionCard {
     NOTIFICATIONS,
 }
 
+/**
+ * The phone's guard-relevant state, read as one value.
+ *
+ * The two permissions are the ones this screen has always shown. The two additions are the
+ * v7 W08-01 reasons a phone can look set up and still record nothing: Android 13's
+ * restricted settings (the Accessibility switch is greyed out and no sentence explains it)
+ * and an OEM battery manager that stops the app overnight. Both default to the quiet
+ * answer so a caller that only knows about permissions cannot accidentally raise an alarm.
+ */
 internal data class HomePermissionState(
     val accessibilityGranted: Boolean,
     val notificationsGranted: Boolean,
+    val batteryUnrestricted: Boolean = true,
+    val restrictedSettingsMayApply: Boolean = false,
 )
 
 internal fun visiblePermissionCards(state: HomePermissionState): List<HomePermissionCard> =
@@ -46,6 +62,17 @@ internal fun visiblePermissionCards(state: HomePermissionState): List<HomePermis
         if (!state.accessibilityGranted) add(HomePermissionCard.ACCESSIBILITY)
         if (!state.notificationsGranted) add(HomePermissionCard.NOTIFICATIONS)
     }
+
+/** Battery guidance is shown until the exemption is proven, never on a failed read. */
+internal fun shouldShowBatteryGuidance(state: HomePermissionState): Boolean = !state.batteryUnrestricted
+
+/**
+ * The restricted-settings guide is for a greyed-out switch, so it needs a missing grant as
+ * well as an installer Android would restrict. It follows either grant because Android gates
+ * the accessibility and notification switches with the same permission.
+ */
+internal fun shouldShowRestrictedSettingsGuide(state: HomePermissionState): Boolean =
+    state.restrictedSettingsMayApply && !(state.accessibilityGranted && state.notificationsGranted)
 
 private const val PERMISSION_STATE_POLL_MS = 2_000L
 
@@ -70,6 +97,14 @@ private const val PERMISSION_STATE_POLL_MS = 2_000L
  * The notification permission is the same banner in the warning tone and without the
  * announcement: blocking still works without it, what is lost is the notice that a limit was
  * reached — worth saying, not worth cutting into whatever the child is listening to.
+ *
+ * Two more conditions joined this section in v7 (W08-01) because they are the same question
+ * — "why is nothing happening?" — with a different cause. Android 13 hides the Accessibility
+ * switch itself from a non-Play install, so `RestrictedSettingsGuide` is drawn above the banner
+ * and explains the greyed-out toggle before it is tapped. An OEM battery manager may stop the
+ * app between syncs, so `BatteryGuidance` names this manufacturer's own path to an exemption.
+ * Both draw nothing once their cause is gone, and neither claims anything about what is
+ * recorded.
  */
 @Composable
 internal fun GuardSection(modifier: Modifier = Modifier) {
@@ -96,9 +131,17 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
     }
 
     val cards = visiblePermissionCards(state)
-    if (cards.isEmpty()) return
+    val restrictedSettings = shouldShowRestrictedSettingsGuide(state)
+    val battery = shouldShowBatteryGuidance(state)
+    if (cards.isEmpty() && !restrictedSettings && !battery) return
 
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Md)) {
+        // First, because it explains the switch the banner below offers: a child who taps
+        // "turn on" and lands on a greyed-out toggle has already spent the one attempt this
+        // card exists to save.
+        if (restrictedSettings) {
+            RestrictedSettingsGuideCard()
+        }
         cards.forEach { card ->
             when (card) {
                 HomePermissionCard.ACCESSIBILITY ->
@@ -147,6 +190,11 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
                     )
             }
         }
+        // The battery card carries its own banner, so it sits under the permission banners
+        // rather than above them.
+        if (battery) {
+            BatteryGuidance()
+        }
     }
 }
 
@@ -154,6 +202,8 @@ internal fun readHomePermissionState(context: Context): HomePermissionState =
     HomePermissionState(
         accessibilityGranted = readAccessibilityGranted(context),
         notificationsGranted = readNotificationsGranted(context),
+        batteryUnrestricted = BatteryOptimization.read(context) == BatteryStanding.UNRESTRICTED,
+        restrictedSettingsMayApply = InstallSource.restrictedSettingsMayApplyNow(context),
     )
 
 private fun readAccessibilityGranted(context: Context): Boolean =

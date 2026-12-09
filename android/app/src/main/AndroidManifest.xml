@@ -19,6 +19,10 @@
     <uses-permission
         android:name="android.permission.QUERY_ALL_PACKAGES"
         tools:ignore="QueryAllPackagesPermission" />
+    <!-- Ordinary installs only (v7 W08-01). The per-app dialog that exempts Phone Diary from
+         Doze names this package and grants nothing else; without the declaration the dialog
+         cannot be shown at all and the home screen's battery guidance would have no action. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <!-- AppOps-gated: the user grants this in Settings, which is the consent
          boundary for reading app usage. Declaring it does not grant it. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />

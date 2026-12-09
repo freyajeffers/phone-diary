@@ -14,4 +14,12 @@
     <string name="guard_notifications_sentence">Phone Diary needs notifications to show limit and safety notices. You can change this permission at any time.</string>
     <string name="guard_notifications_action">Allow notifications</string>
     <string name="guard_notifications_settings_action">Open notification settings</string>
+    <string name="restricted_settings_title">If the switch is greyed out</string>
+    <string name="restricted_settings_intro">Android 13 and later hide Accessibility and Notification access from apps that did not come from the Play Store. This phone installed Phone Diary another way, so allow it once:</string>
+    <string name="restricted_settings_action">Open App info</string>
+    <string name="restricted_settings_note">Then come back here. The switch will work, and this card disappears.</string>
+    <string name="battery_guidance_title">Keep the diary running</string>
+    <string name="battery_guidance_sentence">Android can pause Phone Diary while the screen is off, so there may be gaps overnight. Allowing background activity keeps the diary whole. Nothing about what is recorded changes.</string>
+    <string name="battery_guidance_action">Allow background activity</string>
+    <string name="battery_guidance_oem_steps">On this %1$s phone: %2$s</string>
 </resources>

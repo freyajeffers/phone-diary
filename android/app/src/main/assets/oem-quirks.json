@@ -1,0 +1,106 @@
+{
+  "schema": 1,
+  "default": {
+    "label": "Android",
+    "steps": [
+      "Open Settings, then Apps, then Phone Diary.",
+      "Open Battery and choose Unrestricted, or turn battery optimisation off for this app."
+    ]
+  },
+  "manufacturers": {
+    "google": {
+      "label": "Pixel",
+      "steps": [
+        "Open Settings, then Apps, then Phone Diary.",
+        "Open App battery usage and choose Unrestricted."
+      ]
+    },
+    "samsung": {
+      "label": "Samsung",
+      "steps": [
+        "Open Settings, then Battery and device care, then Battery.",
+        "Open Background usage limits, then Never sleeping apps, and add Phone Diary.",
+        "Also open Apps, then Phone Diary, then Battery, and choose Unrestricted."
+      ]
+    },
+    "xiaomi": {
+      "label": "Xiaomi",
+      "steps": [
+        "Open Settings, then Apps, then Manage apps, then Phone Diary.",
+        "Open Battery saver and choose No restrictions.",
+        "Open Autostart and allow Phone Diary."
+      ]
+    },
+    "redmi": {
+      "label": "Redmi",
+      "steps": [
+        "Open Settings, then Apps, then Manage apps, then Phone Diary.",
+        "Open Battery saver and choose No restrictions.",
+        "Open Autostart and allow Phone Diary."
+      ]
+    },
+    "huawei": {
+      "label": "Huawei",
+      "steps": [
+        "Open Settings, then Battery, then App launch.",
+        "Find Phone Diary and turn Manage automatically off, then allow all three switches."
+      ]
+    },
+    "honor": {
+      "label": "Honor",
+      "steps": [
+        "Open Settings, then Battery, then App launch.",
+        "Find Phone Diary and turn Manage automatically off, then allow all three switches."
+      ]
+    },
+    "oneplus": {
+      "label": "OnePlus",
+      "steps": [
+        "Open Settings, then Battery, then Battery optimisation.",
+        "Find Phone Diary and choose Don't optimise."
+      ]
+    },
+    "oppo": {
+      "label": "Oppo",
+      "steps": [
+        "Open Settings, then Battery, then App battery management.",
+        "Find Phone Diary, turn off Smart background freeze, and allow background activity."
+      ]
+    },
+    "realme": {
+      "label": "realme",
+      "steps": [
+        "Open Settings, then Battery, then App battery management.",
+        "Find Phone Diary and allow background activity."
+      ]
+    },
+    "vivo": {
+      "label": "vivo",
+      "steps": [
+        "Open Settings, then Battery, then Background power consumption management.",
+        "Find Phone Diary and choose Don't restrict."
+      ]
+    },
+    "motorola": {
+      "label": "Motorola",
+      "steps": [
+        "Open Settings, then Battery, then Battery optimisation.",
+        "Find Phone Diary, open it, and choose Don't optimise."
+      ]
+    },
+    "nothing": {
+      "label": "Nothing",
+      "steps": [
+        "Open Settings, then Apps, then Phone Diary.",
+        "Open Battery and choose Unrestricted."
+      ]
+    },
+    "sony": {
+      "label": "Sony",
+      "steps": [
+        "Open Settings, then Battery, then Battery optimisation.",
+        "Find Phone Diary and choose Don't optimise."
+      ]
+    }
+  }
+}
