@@ -42,6 +42,7 @@ Section numbers (§) are global and stable across files. A reference like §19.4
 | [docs/11-activity-search.md](docs/11-activity-search.md) | §22 | planned: search, retention, statistics, and what we will not take from ActivityTrace |
 | [docs/12-ux-remediation.md](docs/12-ux-remediation.md) | §23 | the UX review's six red findings, the three root causes behind them, and the phased fix |
 | [docs/13-guard-hardening.md](docs/13-guard-hardening.md) | §24 | what a child can switch off, what notices it, and the Device Owner path — including what it cannot do |
+| [docs/ops/postgres-portability-runbook.md](docs/ops/postgres-portability-runbook.md) | §13.23 | what a move off hosted Supabase replaces, in order, without re-enrolling a phone |
 | [docs/ux-review-0.3.0.md](docs/ux-review-0.3.0.md) | §23.13 | the re-run that closes the review: three new defects, all fixed |
 
 ## Reading order
@@ -98,7 +99,9 @@ npx supabase db reset   # apply migrations + seed
 npx supabase test db    # pgTAP: grant floor and cross-family isolation
 ```
 
-Current local verification: all migrations apply cleanly, the pgTAP suite covers 54 files and 478 tests, `tools/test-functions.sh` covers CORS/WebPush/delivery behavior, and `tools/check-ci.sh` mirrors the repository CI gates. `tools/migrate/run.sh` remains the offline fallback that runs the SQL against a throwaway container.
+Current local verification: all migrations apply cleanly, the pgTAP suite covers 54 files and 478 tests, `tools/test-functions.sh` covers CORS/WebPush/delivery behavior, and `tools/check-ci.sh` mirrors the repository CI gates. `tools/migrate/run.sh` remains the offline fallback that runs the SQL against a throwaway container — and since it builds that container from `tools/migrate/Dockerfile` (stock PostgreSQL 17 + pgvector + pgTAP), a green run is also the proof that the schema is portable.
+
+Schema changes are gated by `tools/migrate/policy.py` (expand-and-contract; a removal needs a `-- pd-contract:` marker naming the migration that replaced it), and the recovery path by `tools/backup/dr-drill.sh` (restore, audit chain, RLS, vault keys, portal boot, against `RTO_SECONDS`). `docs/ops/postgres-portability-runbook.md` maps every platform seam to its self-hosted replacement, and `tools/migrate/portability.py --strict` fails when one is undocumented.
 
 ## Device Owner provisioning
 
