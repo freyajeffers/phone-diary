@@ -19,6 +19,7 @@ class DeviceOwnerUnenrollerTest {
                 UnenrollStep.RESTORE_PRIVATE_DNS,
                 UnenrollStep.RESTORE_VPN,
                 UnenrollStep.RESTORE_FRP,
+                UnenrollStep.RELEASE_GUARDRAILS,
                 UnenrollStep.CLEAR_DEVICE_OWNER,
             ),
             DeviceOwnerUnenroller.teardownPlan(),

@@ -26,6 +26,11 @@ object DeviceOwnerPolicyController {
             DeviceOwnerRestrictions.CONFIG_PRIVATE_DNS,
             DeviceOwnerRestrictions.CONFIG_VPN,
             DeviceOwnerRestrictions.CONFIG_TETHERING,
+            DeviceOwnerRestrictions.ADD_WIFI_CONFIG,
+            DeviceOwnerRestrictions.AIRPLANE_MODE,
+            DeviceOwnerRestrictions.DATA_ROAMING,
+            DeviceOwnerRestrictions.CONFIG_MOBILE_NETWORKS,
+            DeviceOwnerRestrictions.CONFIG_LOCATION,
         )
 
     sealed interface Outcome {
@@ -78,7 +83,10 @@ object DeviceOwnerPolicyController {
                 vpnEnabled = policy.vpnPackage != null,
                 tetheringLocked = policy.lockTethering,
             )
-        check(applyRestrictions(manager, admin, restrictions, baselineRestrictions)) { "restriction_readback_failed" }
+        val guardrailRestrictions = WifiGuardrails.restrictions(policy.networkGuardrails)
+        check(
+            applyRestrictions(manager, admin, restrictions + guardrailRestrictions, baselineRestrictions),
+        ) { "restriction_readback_failed" }
         val ownerMutationChecks = mutableListOf<Boolean>()
         manager.setAffiliationIds(admin, setOf(DeviceOwnerDecision.AFFILIATION_ID))
         ownerMutationChecks += manager.getAffiliationIds(admin).contains(DeviceOwnerDecision.AFFILIATION_ID)
@@ -119,6 +127,7 @@ object DeviceOwnerPolicyController {
             check(DeviceOwnerFocusController.clear(context)) { "focus_lock_task_clear_failed" }
         }
         applyNetworkPolicy(context, policy)
+        applyGuardrailPolicies(context, policy)
         DeviceOwnerScheduleCoordinator.schedule(context, policy)
         CaptureLog.forContext(context).record(
             "DO_HARDENING_APPLIED",
@@ -201,6 +210,42 @@ object DeviceOwnerPolicyController {
             check(DeviceOwnerNetworkStateRestorer.restoreFrp(context).isEmpty()) {
                 "frp_baseline_restore_failed"
             }
+        }
+    }
+
+    /**
+     * Applies the three controls that are not user restrictions.
+     *
+     * Each is also cleared when the signed policy no longer configures it: a parent who
+     * removes the browser block expects the bundle to come off the browsers, and a floor
+     * left at "password required" after the block was deleted would be a rule nobody
+     * wrote.
+     */
+    private fun applyGuardrailPolicies(
+        context: Context,
+        policy: ManagedDevicePolicy,
+    ) {
+        val browserPolicy = policy.browserPolicy
+        if (browserPolicy != null) {
+            check(ManagedBrowserRestrictions.apply(context, browserPolicy)) { "browser_policy_failed" }
+        } else {
+            ManagedBrowserRestrictions.clear(context)
+        }
+        val guardrails = policy.networkGuardrails
+        if (guardrails != null && !guardrails.isInert) {
+            val applied = WifiGuardrails.apply(context, guardrails)
+            // UNSUPPORTED is a recorded limitation on an older Android release, not a refusal:
+            // the five user restrictions beside it did apply, and failing here would throw the
+            // whole policy away over the one control this release cannot express.
+            check(applied != WifiGuardrails.Outcome.FAILED) { "wifi_guardrail_failed" }
+        } else {
+            check(WifiGuardrails.clear(context)) { "wifi_guardrail_clear_failed" }
+        }
+        val update = policy.osUpdate
+        if (update != null) {
+            check(OsUpdateControl.apply(context, update)) { "os_update_failed" }
+        } else {
+            check(OsUpdateControl.clear(context)) { "os_update_clear_failed" }
         }
     }
 
