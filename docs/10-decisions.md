@@ -114,9 +114,14 @@ Raw event history cannot live on the server at this size. The server keeps **der
 | `alerts` | 180 days | |
 | Media | 24 hours unless exported | |
 
-`daily_summaries` used to appear in this table with 400 rows per device. No migration has
-ever created it: the capacity harness loaded a table the product does not have, and the
-ceiling published here counted it.
+`daily_summaries` used to appear in this table with 400 rows per device. No migration had
+ever created it: the capacity harness loaded a table the product did not have, and the
+ceiling published here counted it. It exists now (`20261209090000_daily_summaries.sql`), at
+the size the row budget implies rather than 400 bytes of guesswork: one row per device per
+day, under 500 bytes measured with `pg_column_size`, which is ~0.18 MB per device per year.
+It is **kept**, because a month of history is the reason to store it at all — and it is the
+only family-scoped table that grows without a horizon. `context_snapshots` (7 days) and
+`comms_metadata` (90 days) are swept by the retention job; resolved alerts live 180 days.
 
 Storage sizing — **measured**, not estimated, on `pgvector/pgvector:pg17` with the schema
 dumped from the running stack. `tools/capacity/run.sh` regenerates that dump on every run,
