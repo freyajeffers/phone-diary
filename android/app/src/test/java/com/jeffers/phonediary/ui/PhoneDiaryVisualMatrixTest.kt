@@ -84,6 +84,15 @@ class PhoneDiaryVisualMatrixTest {
     fun `reading column width, five themes, both font scales`() = renderMatrix("column")
 
     /**
+     * A tablet, or a foldable unfolded: the width at which the page widens and a card wall
+     * starts holding two. Before W10-02 there was no such capture — every golden was a phone
+     * width, so a change that only broke large screens had nothing to fail.
+     */
+    @Test
+    @Config(qualifiers = "w1024dp-h800dp-mdpi")
+    fun `tablet width, five themes, both font scales`() = renderMatrix("tablet")
+
+    /**
      * Draws each surface once and captures it at every size, mode and scale.
      *
      * One composition, driven by state: the theme and the font scale are hoisted so a capture

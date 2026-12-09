@@ -9,10 +9,20 @@
   and each capture is capped at 2 KB. Android tells the user this service can read
   the screen; that disclosure cannot be turned off, which is why this is not
   covert capture.
+
+  flagRetrieveInteractiveWindows is what makes a split screen visible at all.
+  Without it AccessibilityService.getWindowsOnAllDisplays() answers with an empty
+  list, so the guard saw only the focused app and a second managed app kept running
+  in the other half of the screen, uncounted and unblocked. The flag adds no reading
+  the service could not already do through rootInActiveWindow: it names the windows
+  that exist and which package owns each. Nothing is captured from a window the
+  policy does not ask about, and the block screen's own window is filtered out by
+  package before anything is counted.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
     android:notificationTimeout="100"
     android:description="@string/accessibility_service_description" />

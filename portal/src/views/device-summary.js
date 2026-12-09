@@ -77,6 +77,59 @@ export function unenrollCommandStatus(command, now = Date.now()) {
 }
 
 /**
+ * What kind of device this is, in a parent's words — or null when the phone has not said.
+ *
+ * The silence this answers is a specific frustration: a tablet with no SIM shows no call or
+ * SMS rows, and without this fact that silence is indistinguishable from a permission
+ * somebody switched off. The same goes the other way: a shared tablet runs one user's policy,
+ * and a parent reading a page that says "this phone" needs to know when the thing on the
+ * table is not one person's.
+ *
+ * Only the reported vocabulary is rendered. An unrecognised word from a newer client is
+ * treated as no report, because a parent reading "phablet" learns less than a parent
+ * reading nothing.
+ *
+ * @param {any} device
+ * @returns {{label: string, detail: string} | null}
+ */
+export function formFactorFact(device) {
+  const info = device?.info ?? {};
+  const form = String(info.form_factor ?? "").trim();
+  /** @type {Record<string, string>} */
+  const formLabels = { phone: "Phone", tablet: "Tablet", desktop: "Desktop" };
+  const label = formLabels[form];
+  if (!label) return null;
+
+  const telephony = String(info.telephony_capabilities ?? "").trim();
+  const multiUser = String(info.multi_user_posture ?? "").trim();
+
+  const sentences = [];
+  if (form === "tablet" && telephony === "none") {
+    sentences.push(
+      "It has no SIM, so there are no calls or texts to record — that gap is the hardware, not a setting.",
+    );
+  } else if (telephony === "voice_sms" || telephony === "voice_sms_data") {
+    sentences.push("It can place calls and send texts, so those rows can appear.");
+  } else if (form === "tablet") {
+    sentences.push("It is a tablet; its size is why the pages here are laid out in two columns.");
+  }
+
+  if (multiUser === "primary_of_many") {
+    sentences.push(
+      "More than one person can sign in on this device. Limits apply to the profile Phone Diary runs in, not to the others.",
+    );
+  } else if (multiUser === "secondary_user") {
+    sentences.push(
+      "Phone Diary is running in a secondary profile, so limits do not follow the device's main user.",
+    );
+  } else if (multiUser === "managed_profile") {
+    sentences.push("Phone Diary is running in a work profile, and limits stay inside it.");
+  }
+
+  return { label, detail: sentences.join(" ") };
+}
+
+/**
  * The three facts a parent checks on arriving, as a description list.
  *
  * Each of these used to live somewhere else. Last check-in was one clause in a lede
@@ -103,6 +156,17 @@ export function deviceSummaryFacts(device, family, demo = false) {
     ? `<time datetime="${escapeHtml(device.last_seen_at)}">${escapeHtml(relativeTime(device.last_seen_at))}</time><br>
    <span class="meta">${escapeHtml(absoluteTime(device.last_seen_at, zone))}</span>`
     : `Not yet — this phone has not checked in since it was paired.`;
+  // Omitted entirely when the phone has not reported a form factor: an older client, a
+  // phone that has never synced, and the demo page all render the three facts they always
+  // did rather than a fourth row saying nothing.
+  const kind = formFactorFact(device);
+  const kindFact = kind
+    ? `<div>
+    <dt>What it runs on</dt>
+    <dd>${escapeHtml(kind.label)}<br>
+   <span class="meta">${escapeHtml(kind.detail)}</span></dd>
+  </div>`
+    : "";
 
   return `<dl class="facts">
   <div>
@@ -121,6 +185,7 @@ export function deviceSummaryFacts(device, family, demo = false) {
     <dt>Will a limit hold?</dt>
     <dd>${guardStanding(device, family, demo)}</dd>
   </div>
+  ${kindFact}
 </dl>`;
 }
 

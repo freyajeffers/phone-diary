@@ -370,3 +370,38 @@ position the phone got, not where it is now". Classification is a pure function
 (`homeAnswer` in `portal/src/views.js`) with unit tests, because the awkward cases — coarse,
 imprecise, missing — are exactly the ones that get skipped when the logic lives inside a
 template string.
+
+## Multi-form-factor support (W10-02)
+
+Three decisions are worth recording, because each is a place where the obvious answer is
+wrong.
+
+**The window is classified from the constraint the content is laid out in, not from the
+display.** `androidx.compose.material3.windowsizeclass.calculateWindowSizeClass()` needs an
+Activity and reports the display's metrics; a tablet in split screen is not that width, and a
+foldable changes width without changing display. `PdResponsiveFrame` already measures
+`maxWidth` inside its `BoxWithConstraints`, so the bucket is computed there once and provided
+down the tree as `LocalPdWindowSizeClass`. The breakpoints stay Material 3's (600/840/1200/1600)
+because they are also the numbers the visual matrix renders.
+
+**The page widens at 840dp, from 600dp to 720dp, and no further.** A single column of body
+text stops being readable long before a tablet's width, which is why the 600dp cap existed. But
+a wide window is two columns rather than one long line, and a column needs to be about as wide
+as the phone the cards were designed for: 720dp gives 672dp of content, two ~328dp columns at
+the kit's 16dp gap. A third column is a content decision, not a space one — the widest thing
+this app draws is a sentence about remaining time.
+
+**A form factor is a claim by the phone; an attestation level is a verdict by the server.**
+`devices.info` now carries `form_factor`, `window_size_class`, `telephony_capabilities`,
+`fold_capable`, `freeform_windows`, `multi_user_posture`, `attestation_posture`, `fold_posture`
+and `fold_posture_at`, all validated against closed vocabularies in
+`20261209150000_form_factor_device_info.sql`, because a dashboard must never be asked to render
+a word nobody defined. `attestation_posture` says what the Keystore *appears* to be backed by —
+and reports `virtual` for an emulator or Waydroid — but it never replaces
+`devices.attestation_level`, which is set from a verified certificate chain and is the only
+statement with evidence behind it.
+
+The multi-user posture is reported as `primary_of_many` / `secondary_user` / `managed_profile`
+and not as "affiliated" or not: affiliation is a device-owner arrangement the public
+`UserManager` API does not expose, and guessing it would turn a caution into a claim. Both
+cases need the same warning, which the portal now prints.
