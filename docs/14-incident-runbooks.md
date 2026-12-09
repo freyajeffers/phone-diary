@@ -1,0 +1,269 @@
+# Incident runbooks and SLO dashboards
+
+> Part of the Phone Diary specification. Index: [README](../README.md) · §13.17, §13.14
+
+This is the page an operator opens at 03:00. It assumes the deployment described in
+[docs/03-backend-operations.md](03-backend-operations.md): Hono portal on loopback, Supabase,
+cloudflared, one child phone per family and a nightly encrypted dump.
+
+Two things precede the runbooks, because a page without them is guesswork: what the
+watcher measures, and how to read it.
+
+---
+
+## 1. The SLOs, as implemented
+
+`tools/ops/alerts.mjs` runs from `phone-diary-alerts.timer` every 60 s. It reads the portal's
+`/metrics` (loopback), the backup sentinel, `job_runs`, `ops_alerts` and `devices.info` with
+the service-role key, then evaluates the table below. It never writes to the database.
+
+| Alert code | SLO | Warn | Critical | Runbook |
+|---|---|---|---|---|
+| `PD-ALERT-PORTAL-SLOW` | portal response p95 (SSR) | ≥ 200 ms ×2 checks | ≥ 500 ms | RB-02 |
+| `PD-ALERT-PUSH-SLOW` | UnifiedPush wake delivery p95 | ≥ 5 s | ≥ 15 s | RB-01 |
+| `PD-ALERT-BACKUP-STALE` | age of the last finished backup | ≥ 26 h ×2 checks | ≥ 48 h | RB-04 |
+| `PD-ALERT-BACKUP-FAILED` | last backup run exited 0 | — | exit ≠ 0 ×2 checks | RB-04 |
+| `PD-ALERT-DB-PRESSURE` | database share of the 500 MB budget | ≥ 75% ×2 | ≥ 85% | RB-01 |
+| `PD-ALERT-INGEST-429` | share of ingest calls answered `PT429` | ≥ 1% ×2 | ≥ 5% | RB-01 |
+| `PD-ALERT-SYNC-ERRORS` | share of sync attempts that failed | ≥ 2% ×2 | ≥ 10% | RB-01 |
+| `PD-ALERT-JOB-STALE` | scheduled jobs three cadences late | ≥ 1 ×2 | ≥ 2 | RB-01 |
+| `PD-ALERT-SUPABASE-DOWN` | Supabase answers its health probe | — | probe fails ×2 | RB-01 |
+| `PD-ALERT-DPC-TAMPER` | a paired phone reported Device Owner and no longer does | — | immediate, P0 | RB-04 |
+
+Rules that decide whether a page arrives at all:
+
+- **Hysteresis.** A warning needs two consecutive breaching checks; a critical opens on the
+  first. An open alert resolves after **five** consecutive clean checks, so a series that
+  dips under the line for one scrape does not produce "resolved, open, resolved".
+- **Re-notification.** An open alert is sent again at most every 6 h, not every minute.
+- **Quiet hours** are 21:00–07:00 `America/Los_Angeles` (wall clock, DST included) for every
+  alert **except** `PD-ALERT-DPC-TAMPER`, which pages immediately: a child who can uninstall
+  the app is not a morning problem. A page held by quiet hours is delivered when the window
+  ends, marked as deferred.
+- **No data is not a green number.** A metric that could not be read neither opens nor
+  resolves anything, and `/metrics` exports `phone_diary_ingest_measured 0` rather than 0%.
+- **Two series are not measured by this host yet.** `PD-ALERT-PUSH-SLOW` (UnifiedPush has no
+  server-side delivery receipt) and the two client-observed ratios (ingest 429s and sync
+  failures are counted on the phone) report `no_data` until an operator supplies counters in
+  `PD_CLIENT_SLO`:
+
+  ```json
+  { "ingest": { "requests": 1200, "limited": 4 }, "sync": { "requests": 480, "errors": 2 } }
+  ```
+
+  They are defined and wired, and they will not page on a number nobody measured. Test the
+  wiring with `node tools/ops/alerts.mjs --dry-run --simulate ingest_429_ratio=0.08`.
+
+## 2. Read the dashboard
+
+The portal serves OpenMetrics on **127.0.0.1 only**, with the same guard as
+`/health/detail`: a loopback peer, no forwarding header (`CF-Connecting-IP`,
+`X-Forwarded-For`, `X-Real-IP`, `Forwarded`), or the bearer token. It is never in the
+cloudflared ingress — check with `curl -sI https://portal.example/health/detail`: that must
+answer 404 from behind the tunnel.
+
+```sh
+curl -s http://127.0.0.1:8090/metrics | grep -E 'storage_band|backup_|jobs_late|ops_age'
+node tools/ops/alerts.mjs --dry-run          # what the next tick would conclude
+tools/ops/status.sh                          # the database's own view, read-only
+journalctl -u phone-diary-portal -o cat -n 200 | jq -r 'select(.event=="request")'
+```
+
+| Metric | Means |
+|---|---|
+| `phone_diary_portal_request_duration_seconds_bucket{route="…",le="…"}` | SSR latency per route class; the p95 the SLO is about is computed from these buckets |
+| `phone_diary_storage_band{band="ok\|warn\|high\|critical"}` | the circuit breaker's band, exactly one series at 1 |
+| `phone_diary_storage_shedding` | 1 while the breaker is deleting archived rows or vectors |
+| `phone_diary_database_used_ratio` | database size ÷ budget (default 500 MB) |
+| `phone_diary_backup_age_seconds`, `phone_diary_backup_last_success` | the nightly dump's freshness and result |
+| `phone_diary_jobs_late` | scheduled jobs three cadences late |
+| `phone_diary_ops_age_seconds` | how long ago the watchdog last completed; **growing means the watchdog is dead**, and no alert about that exists by design (nobody to send it) |
+| `phone_diary_portal_requests_total{route,status}` | request counts by route class and status class — five statuses, so cardinality is bounded by the route table, never by a URL |
+
+**Log lines.** One NDJSON document per request on stdout, captured by journald and capped at
+200 MB / 14 days by `deploy/journald/50-phone-diary-caps.conf`. The fields are an allow-list;
+unknown fields are dropped, and free text is redacted for JWTs, bearer tokens, e-mail
+addresses, coordinates and long opaque blobs. `request_id` is a UUIDv7 in the response's
+`X-Request-Id` and in `audit_log` (`append_audit()` reads it from the backend call), so a
+parent's "who looked at this" and the portal line that served it are joinable.
+
+```sh
+journalctl -u phone-diary-portal -o cat | jq -r 'select(.request_id=="0190…")'
+```
+
+---
+
+## RB-01 — The backend is down, paused, or full
+
+**Symptoms:** `PD-ALERT-SUPABASE-DOWN`, `PD-ALERT-JOB-STALE`, `PD-ALERT-DB-PRESSURE`,
+`PD-ALERT-INGEST-429`, `PD-ALERT-SYNC-ERRORS`; the portal answers 503 on every page that
+needs data while `/health` stays up.
+
+1. **Is it the database or the portal?**
+   ```sh
+   curl -s -o /dev/null -w '%{http_code}\n' https://<project>.supabase.co/auth/v1/health
+   curl -s http://127.0.0.1:8090/health/detail      # loopback only; reports supabase target
+   systemctl --user status phone-diary-portal
+   ```
+2. **Free-tier pause.** A project with no activity for 7 days is paused, and the free tier
+   has no SLA. Unpause in the Supabase dashboard, then confirm `auth/v1/health` returns 200
+   and that `job_runs` is ticking again:
+   ```sh
+   tools/ops/status.sh        # last_success_at for retention, heartbeats, storage, liveness
+   ```
+   If jobs do not resume, `pg_cron` did not come back with the project: re-run the migration
+   that schedules them (`20261207120000_job_runs_and_ops_alerts.sql` is idempotent) or
+   `select cron.schedule(...)` by hand.
+3. **Storage pressure.** At 75% nothing has been deleted yet; at 85% the breaker is already
+   deleting archived rows past 90 days, and at 95% past 30 days and their vectors.
+   ```sh
+   tools/ops/status.sh | head -8
+   supabase db size            # or: select pg_size_pretty(pg_database_size(current_database()));
+   ```
+   Do **not** delete `device_events` by hand to buy room: the retention sweep and the breaker
+   are the two supported paths and both preserve the audit log, policies and keys. If pressure
+   is genuine, the decision to make is a bigger plan, not a smaller diary.
+4. **Rate limiting.** `PT429` means the phone kept its queue and will retry — the ingest path
+   is fail-safe by design. A sustained 429 rate above 1% with normal phone counts is a runaway
+   producer: find the phone in `device_events` counts and check its capture policy.
+5. **Close the incident:** the alert resolves by itself after five clean checks. Confirm with
+   `node tools/ops/alerts.mjs --dry-run` rather than by silence.
+
+**Do not** restart the portal "to be safe" while Supabase is down: it will come back with the
+same 503 and lose the in-memory metric window that says when the outage began.
+
+## RB-02 — The portal is slow, or the tunnel is down
+
+**Symptoms:** `PD-ALERT-PORTAL-SLOW`, or every page times out while `/health/detail` on
+loopback is fine; Cloudflare error 502/1033.
+
+1. **Local first.** If loopback is fast and the tunnel is not, the problem is the tunnel:
+   ```sh
+   curl -s -o /dev/null -w '%{time_total}\n' http://127.0.0.1:8090/health
+   systemctl status cloudflared
+   journalctl -u cloudflared -n 100 --no-pager | grep -iE 'error|refused|timeout'
+   cloudflared tunnel info <tunnel-name>
+   ```
+2. **Slow but up.** `phone_diary_portal_request_duration_seconds_bucket` per route names the
+   class: `device-diary` and `device-export` are the two that read a lot of rows. Check
+   Supabase RTT (`phone_diary_supabase_rtt_seconds`) before blaming the portal — a 3 s RTT to
+   the backend is the usual answer.
+3. **DNS/routing.** A tunnel restart keeps routing; a DNS change does not. Verify the public
+   name resolves and reaches the same origin, then that the loopback listener is still
+   loopback-only:
+   ```sh
+   dig +short portal.<domain>
+   curl -sI https://portal.<domain>/health/detail   # must be 404
+   ```
+4. **Do not** expose `8090` directly, and do not add a Cloudflare Access policy change while
+   debugging routing: two changes at once makes the next measurement useless.
+
+## RB-03 — A signing key or the break-glass KEK may be compromised
+
+**Applies to:** the Ed25519 policy-signing key, `app.breakglass_kek`, `app.deletion_receipt_key`,
+`app.attestation_secret`. **Severity: critical, always.** A leaked policy key lets an attacker
+sign a policy a phone accepts; a leaked break-glass KEK lets them mint offline release codes.
+
+1. **Contain.** Stop publishing: `systemctl --user stop phone-diary-policy-publisher` (or do
+   not run `tools/publish-policy.sh`). If the host is suspect, cut the tunnel before rotating:
+   a rotation performed on a compromised host rotates into the attacker's hands.
+2. **Rotate the policy key.** Generate a new Ed25519 pair off-host, register the public half
+   (`signing_keys`, status `active`), keep the old one `retired` so existing policies still
+   verify, publish **one** new policy revision at the current revision + 1. Phones accept it
+   because the key is trusted by the pinned public key, not by its age.
+3. **Rotate the KEKs.** These live in the database as `alter database postgres set …`, i.e.
+   host-only settings:
+   ```sh
+   docker exec -i supabase_db_phone-diary psql -U supabase_admin -d postgres \
+     -c "alter database postgres set app.breakglass_kek = '<new 32+ char value>'"
+   ```
+   Then have every phone re-register its seed (`rpc_register_breakglass_seed_v1`) before the
+   next break-glass attempt: the old wrapped seeds are unreadable under the new KEK by design.
+   A deletion receipt signed under the old key still verifies against the key it names; new
+   receipts use the new one.
+4. **Audit.** `audit_log` is append-only; read it, do not edit it:
+   ```sql
+   select created_at, action, actor_kind from audit_log
+   where action in ('PUBLISH_POLICY','DERIVE_BREAKGLASS_CODE','FAMILY_DELETE')
+   order by created_at desc limit 100;
+   ```
+5. **Disclose.** If a child's phone could have received an attacker-signed policy, the family
+   must be told; the audit chain is what makes the answer precise.
+
+## RB-04 — A phone lost its diary, its Device Owner, or its backup
+
+**Symptoms:** `PD-ALERT-DPC-TAMPER` (a phone that had Device Owner no longer does),
+`PD-ALERT-BACKUP-STALE`, `PD-ALERT-BACKUP-FAILED`, or a parent reporting an empty device page.
+
+**The backup is not the diary.** The server holds at most the retention window plus the
+archive; the phone's SQLCipher database is the system of record for what it recorded. A restore
+puts the server right; it does not put a wiped phone's history back.
+
+1. **Check what the backup actually is before relying on it.**
+   ```sh
+   cat /var/lib/phone-diary/backup-status.json | jq
+   ls -l /var/backups/phone-diary | tail -5
+   sha256sum /var/backups/phone-diary/<artifact>      # must equal the sentinel's sha256
+   ```
+   A stale sentinel with a fresh file (or the reverse) means the unit and the sentinel disagree;
+   trust the file's mtime and digest, then fix the unit.
+2. **Restore into a scratch database, never over production first.**
+   ```sh
+   tools/backup/verify-restore.sh <artifact.dump.age>   # age -d | pg_restore to a scratch db
+   ```
+   Compare row counts against the sentinel's `bytes` and a known device's event count before
+   promoting anything.
+3. **Device Owner loss (P0).** The app cannot re-take Device Owner without provisioning. Decide
+   with the parent: re-provision from a factory reset with the zero-touch QR (a 641-byte
+   Android Enterprise document; the portal's pairing page renders it), or run in the ordinary
+   install tier, where the guard is the Accessibility service and the child can disable it.
+   Record the decision — it is a change to what the product can promise for that household.
+4. **Corrupted local database.** A phone whose Keystore key is gone cannot open `diary.db`; it
+   reports "cannot open the store" rather than starting empty beside the old bytes. The
+   recovery is a re-install and re-enrollment, which loses un-synced entries; tell the parent
+   what was unsynced (`device_collection_gaps`) before doing it.
+5. **Close:** a backup alert resolves after five clean checks; a tamper alert stays open until
+   the condition is gone from the next check (the phone reports Device Owner again).
+
+## RB-05 — A bad release is on F-Droid
+
+**Symptoms:** a new version misbehaves on real handsets; `fdroid.freyajeffers.rocks` serves it;
+phones auto-update within minutes.
+
+1. **Halt, don't delete.** Unpublishing an APK does not un-update a phone that already took it,
+   and an index that loses a version makes clients keep whatever they have. Stop
+   `fdroid-watcher.service` first so nothing new is ingested while you work.
+2. **Publish a fixed version with a higher `versionCode`.** Android will not install a lower
+   code over an installed one (`INSTALL_FAILED_VERSION_DOWNGRADE`) except with `-d` on a
+   debuggable build. `tools/check-version-order.sh` refuses a code at or below the highest
+   published APK — that refusal is the guard, not an obstacle.
+3. **Verify the artifact before it spreads:** the release APK is release-signed and not
+   debuggable; `tools/build-release.sh` checks both, and `tools/reproducible_build.py` proves
+   the unsigned bytes match a rebuild from the tag.
+4. **If the release channels disagree** (GitHub release vs F-Droid vs mirror), the signed index
+   is the source of truth: `deploy/fdroid-mirror.py check` walks the mirrors and exits 0 only
+   when at least one serves a verifiable copy.
+5. **After the fix:** re-enable the watcher, confirm the new `entry.jar` is last-written by
+   watching the mirror log, and tell the family-facing channel what changed — the CHANGELOG
+   entry is written for that reader.
+
+---
+
+## Chaos drills (reproducible)
+
+Run these against a staging host, never the live one, and expect a page:
+
+```sh
+# Simulated Supabase outage and a 60-hour-old backup: both must reach ntfy.
+node tools/ops/alerts.mjs --simulate supabase_up=false --simulate backup_age_h=60
+node tools/ops/alerts.mjs --simulate supabase_up=false --simulate backup_age_h=60  # 2nd check
+
+# Device Owner loss, which must ignore quiet hours.
+node tools/ops/alerts.mjs --simulate tamper_refs=abc123def456 --now 2026-12-09T05:00:00Z
+
+# Nothing must be sent, and nothing must be written:
+node tools/ops/alerts.mjs --dry-run
+```
+
+`portal/test/alert-drill.test.mjs` runs the first two as a test against a fake backend and a
+real ntfy-shaped HTTP endpoint, so the drill and the suite cannot drift apart.

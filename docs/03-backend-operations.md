@@ -104,6 +104,49 @@ that prints the database's share of the budget, open operator alerts, each job's
 success and cadence, and any open family alert. It needs `DATABASE_URL` in the
 environment (the session pooler) and never writes.
 
+#### Observability: one log stream, two loopback endpoints, one watchdog
+
+The deployment has no APM vendor and no third-party collector. Three pieces cover what an
+operator needs, and each is loopback-bound or host-local:
+
+| Piece | Where | What it may contain |
+|---|---|---|
+| request logger | NDJSON on stdout → journald | an allow-list of fields: route **class**, status **class**, duration, a UUIDv7 `request_id`, a principal class. Unknown fields are **dropped**, and free text is redacted for JWTs, tokens, e-mail addresses, coordinates and long opaque blobs |
+| `/metrics` | `127.0.0.1:8090`, OpenMetrics | bounded-cardinality series: requests by route class × status class, duration histogram, storage band (four series), backup age/result, jobs late, ops snapshot age |
+| `phone-diary-alerts.timer` | host, every 60 s | hysteresis, quiet hours and notification; `--dry-run` and `--simulate` for drills |
+
+Why this shape, and not the obvious one:
+
+- **A log record is built from a list, not filtered from a payload.** Notification text,
+  screen text, a diary line and a Wi-Fi password have no field to travel in, so a careless
+  caller cannot log one. `portal/test/pii-log-linter.test.mjs` injects all four kinds of
+  secret into every field name it knows and a few it does not, with a negative control
+  that proves the scanner can fail.
+- **A metric label is a route class, never a path.** A path carries a family or device id
+  and a query string carries an e-mail address; both are identifiers in a time series. The
+  class comes from a closed table in `portal/src/lib/metrics.js`, so the series count is a
+  constant however many households a deployment serves.
+- **Both endpoints refuse forwarded requests, not just Cloudflare's.** A tunnel connection
+  arrives from loopback, so `CF-Connecting-IP` disqualifies it — and so do `X-Forwarded-For`,
+  `X-Real-IP` and `Forwarded`, because a proxy that is not Cloudflare leaves the peer address
+  as loopback and forgets to add Cloudflare's header. `portal/test/metrics-route.test.mjs`
+  mounts the real handlers and asserts the 404.
+- **The portal holds no service-role key.** The watchdog reads `job_runs`, `ops_alerts` and
+  `devices.info` with the key and writes `/var/lib/phone-diary/ops-status.json` (0640);
+  `/metrics` serves that file. Widening those grants so a scrape endpoint could read them
+  would put operator state behind the credential every phone uses.
+- **The p95 the SLO is about is computed from the histogram**, not from a gauge the process
+  maintains: `tools/ops/alerts.mjs` sums the buckets across route classes and takes the first
+  boundary covering 95% of observations. Keeping every sample in memory to compute an exact
+  quantile would make the monitoring process the thing that falls over.
+- **journald is capped** at 200 MB / 14 days by `deploy/journald/50-phone-diary-caps.conf`.
+  The last time this host filled its root filesystem, journald fell back to volatile storage
+  and every unit looked silent; a cap is the other half of keeping that from recurring.
+
+The alert catalogue, the quiet-hours rule (21:00–07:00 Pacific, with the Device Owner P0
+bypassing it), the drills and the five incident runbooks are in
+[docs/14-incident-runbooks.md](14-incident-runbooks.md).
+
 ### 13.18 Backend and portal test plan
 
 | Layer | Tests | Evidence |
