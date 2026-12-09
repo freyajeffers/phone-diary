@@ -1,0 +1,18 @@
+# Expand-and-contract exceptions, oldest first.
+#
+# Format: <migration version> <rule code> <count> <why it was accepted>
+#
+# A line here says a migration applied *before* the policy existed broke one of
+# the rules in tools/migrate/policy.py and was reviewed at the time. The count
+# is how many statements in that file are excused, so adding a second break to
+# an already-listed migration still fails.
+#
+# Do not add a line for a new migration. Write a contract marker instead
+# (`-- pd-contract: <expand-version> <reason>`), which is checked: the migration
+# it names must exist and must come earlier.
+#
+# `python3 tools/migrate/policy.py --check` also fails when a line here no
+# longer matches a finding, because a baseline entry that outlives its finding
+# is a rule that silently stopped applying.
+
+20261123200000 EC003 2 the embedding columns moved to halfvec in place; they hold server-computed vectors that no Android client reads or writes, and every reader of event_embeddings was in this same release, so no older APK ever saw the previous type
