@@ -26,6 +26,7 @@ import androidx.lifecycle.lifecycleScope
 import com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PairingCode
+import com.jeffers.phonediary.device.FoldPostureReporter
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.screens.MainScreen
 import com.jeffers.phonediary.security.SecureWindow
@@ -116,6 +117,12 @@ class MainActivity : ComponentActivity() {
         // is theirs to screenshot, and a blanket flag would break every support flow that
         // asks a parent to send a picture of what they see.
         SecureWindow.apply(this)
+
+        // Folds are a gesture, not an event: the window adapter reports every angle on the
+        // way open, so the reporter settles for half a second and keeps the last posture.
+        // Started here because a window belongs to an activity — the sync worker that
+        // uploads the fact has no window to look at.
+        FoldPostureReporter.watch(this, lifecycleScope)
 
         // The intent that started the app may be a pairing link. Read once, on a fresh
         // start: after a rotation the field restores its own text, and re-reading the same

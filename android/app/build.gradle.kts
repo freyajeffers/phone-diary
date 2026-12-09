@@ -169,6 +169,11 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
     implementation("androidx.work:work-runtime-ktx:2.12.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    // Already on the app's runtime classpath (activity-compose pulls it), declared here
+    // because the fold-posture reporter is the first thing to name it directly. A
+    // transitive dependency used as an API is a dependency nobody declared, and Gradle's
+    // dependency verification hashes the artifact either way.
+    implementation("androidx.window:window:1.5.0")
     implementation("androidx.compose.ui:ui:1.13.0")
     implementation("androidx.compose.ui:ui-tooling-preview:1.13.0")
     implementation("androidx.compose.material3:material3:1.5.0")

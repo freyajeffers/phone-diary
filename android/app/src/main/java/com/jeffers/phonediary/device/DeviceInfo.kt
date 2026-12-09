@@ -33,6 +33,19 @@ object DeviceInfo {
             }
 
         return buildMap {
+            // What kind of device this is, from the form factor down to what backs the
+            // Keystore. Reported beside the phone's identity because a parent deciding
+            // whether a limit can hold needs to know they are looking at a tablet with no
+            // SIM, or at a shared tablet where a second profile is outside the policy.
+            putAll(DeviceCapabilities.read(context).asInfo())
+            // The last window the app drew in, not a live reading: the posture can only be
+            // seen from an activity, and this runs from a worker. The timestamp is what
+            // stops a Wednesday posture being read as a fact about Saturday.
+            val posture = FoldPostureStore(context)
+            put("fold_posture", posture.posture().wireValue)
+            posture.observedAtEpochMillis().takeIf { it > 0L }?.let {
+                put("fold_posture_at", it.toString())
+            }
             put("manufacturer", Build.MANUFACTURER.orEmpty())
             put("model", Build.MODEL.orEmpty())
             put("device", Build.DEVICE.orEmpty())
