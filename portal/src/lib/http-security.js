@@ -42,17 +42,26 @@ export function securityHeaders(config) {
 }
 
 /**
- * Only a real loopback TCP peer may read /health/detail.
+ * Only a real loopback TCP peer may read /health/detail or /metrics.
  *
  * A Cloudflare tunnel connects from loopback too, but its requests carry
  * CF-Connecting-IP. Treating those as loopback would publish the deployment
  * commit and database hostname to every internet scanner.
  *
- * @param {{remoteIp?: string|null, cfConnectingIp?: string|null, authorization?: string|null, token?: string}} req
+ * Any forwarding header is refused, not just Cloudflare's: a reverse proxy in
+ * front of the portal — Caddy, nginx, a load balancer — adds `X-Forwarded-For`
+ * or `Forwarded` and forgets `CF-Connecting-IP`, and the peer address it leaves
+ * behind is loopback. The header is the evidence that the connection was
+ * proxied, whatever the proxy chose to call itself, so a request carrying one
+ * never counts as local even from 127.0.0.1.
+ *
+ * @param {{remoteIp?: string|null, cfConnectingIp?: string|null, xForwardedFor?: string|null,
+ *   xRealIp?: string|null, forwarded?: string|null, authorization?: string|null,
+ *   token?: string}} req
  * @returns {boolean}
  */
 export function healthDetailAllowed(req) {
-  if (req.cfConnectingIp) return false;
+  if (req.cfConnectingIp || req.xForwardedFor || req.xRealIp || req.forwarded) return false;
   const ip = (req.remoteIp ?? "").trim();
   if (ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1") return true;
 
