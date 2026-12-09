@@ -502,3 +502,84 @@ Rules:
 | Rotate signing key | no | no | no | no | platform | internal |
 
 Step-up re-authentication (fresh MFA within five minutes) is required for: invite acceptance as owner, ownership transfer, device revoke-all, export containing Class C/D data, family deletion, signing-key rotation, and adding a new adult.
+
+### 13.5 Family deletion, deletion receipts and sensitive-read auditing
+
+Deleting a family is the one operation that erases the portal's copy of everything, so it is
+split into a request a person makes and a job the database finishes.
+
+```sql
+create table deletion_jobs (
+  id uuid primary key,
+  family_id uuid references families(id) on delete set null,
+  family_fingerprint text not null,          -- sha256(family id)
+  receipt_code text not null unique,         -- 32 random bytes, hex; issued at request time
+  requested_by uuid references users(id) on delete set null,
+  requested_at timestamptz not null,
+  state text not null check (state in ('queued','running','done','failed')),
+  attempts integer not null,
+  last_error text, started_at timestamptz, completed_at timestamptz, receipt_id uuid
+);
+
+create table deletion_receipts (
+  id uuid primary key,
+  job_id uuid not null,
+  code text not null unique,
+  family_fingerprint text not null,
+  completed_at timestamptz not null,
+  payload text not null,                     -- the exact signed bytes
+  payload_sha256 text not null,
+  signature text not null,                   -- HMAC-SHA256(payload, app.deletion_receipt_key)
+  key_id text not null, schema_version integer not null
+);
+```
+
+Neither table has a client grant or an RLS policy: a job row names a family that is about to
+be erased, and a receipt is read through a function that requires its code.
+
+**Asking.** `rpc_request_family_deletion_v1(p_family, p_confirm_name)` is owner-only, requires
+the family's exact name (folded for case, surrounding space and the curly apostrophe a phone
+keyboard inserts), refuses if the host has no receipt key, then: revokes every device,
+cancels queued commands, marks `families.deletion_state = 'pending_deletion'`, appends
+`FAMILY_DELETION_REQUESTED` to the chain, and queues a job. Asking twice returns the same job
+and the same receipt address rather than queueing a second.
+
+**Finishing.** `pg_cron` runs `job_process_deletions_v1()` every five minutes. Each job runs in
+its own subtransaction so one failure cannot stop the family behind it; a job that fails three
+times becomes `failed` and raises `DELETION_STALLED`. `process_family_deletion_v1(job)` counts
+what it is about to remove, reads the chain head and the `broken` count from
+`verify_audit_chain`, signs a zero-PII payload (counts, chain head, timestamps, family
+fingerprint) with `app.deletion_receipt_key`, then deletes in FK-safe order:
+`audit_log` and `family_chain` (which are `on delete restrict`), `archived_device_events` and
+`device_events` (the archive table has no foreign key to `families`, because `LIKE` does not
+copy one), `provisioning_tokens` and `enrollment_sessions` (which reference `devices` with
+`NO ACTION`), then the family row — after which everything else cascades. A device identity
+that existed only for this family is removed; an account that is also a member or creator
+elsewhere is not.
+
+**The audit log is erasable exactly once, by that job.** The append-only trigger still refuses
+every update, and refuses a delete unless both are true: the transaction set
+`app.family_deletion` to this family's id, *and* a `deletion_jobs` row for the same family is
+`running`. A session flag alone cannot clear a chain; neither can a job row alone. `pgTAP` `59`
+asserts the refusal first.
+
+**Reading the receipt.** `rpc_deletion_receipt_v1(code)` re-hashes the stored payload,
+recomputes the HMAC and compares the fingerprint, and returns `valid`, `reason`, the payload
+and the signature. It is granted to `anon` because the family it describes has no members left
+to authenticate as; the code is the credential. The portal serves it at
+`/deletion-receipt/<code>` (HTML, `?format=json` for the artifact), `noindex`.
+
+**Host key.** A host with no key refuses the request before marking anything, and refuses to
+verify a stored receipt rather than calling an unverifiable one valid:
+
+```sql
+alter database postgres set app.deletion_receipt_key = '<32+ characters>';
+```
+
+**Sensitive reads.** `rpc_log_sensitive_read_v1(p_family, p_device, p_category, p_rows,
+p_window_days)` appends `READ_SENSITIVE_DATA` for the diary, an export or the audit view. The
+category list is closed (`pd_sensitive_read_categories()`), the row count and window are
+bounded, and the function takes no jsonb argument — so the detail object it writes
+(`{category, rows[, window_days]}`) cannot carry content. The portal calls it *before* serving
+`/diary` and `/export` and answers `503` if it fails: a Class D read that cannot be recorded is
+not served. `pgTAP` `60` pins the shape, the bounds and the privileges.
