@@ -2,6 +2,7 @@ package com.jeffers.phonediary.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -15,7 +16,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -29,6 +29,7 @@ import com.jeffers.phonediary.data.UpdateStatusState
 import com.jeffers.phonediary.ui.CalmSkeleton
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCard
+import com.jeffers.phonediary.ui.PdCardColumns
 import com.jeffers.phonediary.ui.PdDangerButton
 import com.jeffers.phonediary.ui.PdStatusBadge
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
@@ -100,23 +101,28 @@ private fun verifiedList(
 
 @Composable
 private fun OwnerStatusDetails(status: DeviceOwnerStatus) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(
+    // A wide window holds two of these to a row: they are one-line facts (a restriction
+    // list, a boolean, a profile name) and twelve of them in a single 720dp column is a
+    // column of white space to the right of each sentence. The flow keeps the declaration
+    // order — a reader hears the same list on a phone and on a tablet — and a short last
+    // row is left half-width rather than stretched.
+    PdCardColumns {
+        StatusLine(
             "Active restrictions: ${
                 verifiedList(status, setOf("restrictions"), status.restrictions, "none")
             }",
         )
-        Text(
+        StatusLine(
             "Phone Diary uninstall blocked: ${
                 verifiedBoolean(status, setOf("uninstall_block"), status.uninstallBlocked)
             }",
         )
-        Text(
+        StatusLine(
             "Phone Diary force-stop/data controls blocked: ${
                 verifiedBoolean(status, setOf("user_control"), status.userControlDisabled)
             }",
         )
-        Text(
+        StatusLine(
             "Suspended apps: ${
                 verifiedList(
                     status,
@@ -126,32 +132,32 @@ private fun OwnerStatusDetails(status: DeviceOwnerStatus) {
                 )
             }",
         )
-        Text(
+        StatusLine(
             "Hidden apps: ${
                 verifiedList(status, setOf("package_inventory", "hidden"), status.hiddenPackages, "none")
             }",
         )
-        Text(
+        StatusLine(
             "Focus allowlist: ${
                 verifiedList(status, setOf("lock_task"), status.lockTaskPackages, "not active")
             }",
         )
-        Text(
+        StatusLine(
             "Private DNS: ${
                 verifiedText(status, setOf("private_dns"), status.privateDns, "automatic")
             }",
         )
-        Text(
+        StatusLine(
             "Always-on VPN: ${
                 verifiedText(status, setOf("vpn"), status.vpn, "off")
             }",
         )
-        Text(
+        StatusLine(
             "Factory reset protection accounts: ${
                 if (fieldUnavailable(status, setOf("frp"))) "could not verify" else status.frpAccounts
             } configured",
         )
-        Text(
+        StatusLine(
             "Hardening profile: ${
                 if (fieldUnavailable(status, setOf("policy"))) {
                     "could not verify"
@@ -160,7 +166,7 @@ private fun OwnerStatusDetails(status: DeviceOwnerStatus) {
                 }
             }",
         )
-        Text(
+        StatusLine(
             "Affiliation: ${
                 if (fieldUnavailable(status, setOf("affiliation"))) {
                     "could not verify"
@@ -171,8 +177,14 @@ private fun OwnerStatusDetails(status: DeviceOwnerStatus) {
                 }
             }",
         )
-        Text("Last update check: ${formatUpdateStatus(status.updateStatus)}")
+        StatusLine("Last update check: ${formatUpdateStatus(status.updateStatus)}")
     }
+}
+
+/** One fact in the status wall: as wide as the wall's current column, never wider. */
+@Composable
+private fun FlowRowScope.StatusLine(text: String) {
+    Text(text = text, modifier = Modifier.weight(1f))
 }
 
 /**

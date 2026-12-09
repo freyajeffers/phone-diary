@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
@@ -38,7 +39,7 @@ import androidx.compose.ui.unit.dp
 // a page is.
 
 /**
- * The width a page's text column stops growing at.
+ * The width a page's text column stops growing at on a *compact or medium* window.
  *
  * 600dp is the plan's number and it is also the boundary at which Android stops calling a
  * window *compact*: a phone is 360–430dp wide, so on a phone this cap never applies and the
@@ -46,21 +47,52 @@ import androidx.compose.ui.unit.dp
  * otherwise draw a 1,000dp line of 14sp body text — unreadable in the literal sense,
  * because the eye loses the line it is on when it returns to the left edge.
  *
+ * Read from [PdMediumWidth] rather than written as a second literal: the page's measure and
+ * the width bucket's first breakpoint are the same number by decision, and two constants
+ * that happen to agree is how they stop agreeing. A `get()` rather than a stored value so
+ * the initialisation order of two top-level properties in different files cannot matter.
+ *
  * One declaration, named, so the two places that need it (the frame, and the test that
  * measures the frame's arithmetic) cannot disagree about which number a page is.
  */
-val PdReadableWidth: Dp = 600.dp
+val PdReadableWidth: Dp
+    get() = PdMediumWidth
+
+/**
+ * The width a page's column stops growing at once the window is [PdWindowSizeClass.EXPANDED].
+ *
+ * A wide window is not one long line — it is two columns, and a column needs to be about as
+ * wide as a phone before a card drawn for a phone still fits in it. 720dp gives the frame
+ * 672dp of content after its own padding, which is two ~328dp columns at the kit's 16dp
+ * gap: each of them within a few dp of the 360dp phone the card was designed on, and a
+ * single-column sentence still under roughly seventy-five characters at the body size.
+ *
+ * 600dp stays the number below 840dp, because a tablet held in a narrow split screen or a
+ * phone in landscape is still one column and the longer measure buys nothing there.
+ */
+val PdWideReadableWidth: Dp = 720.dp
 
 /**
  * The width a page takes inside a window [available] dp wide.
  *
- * A plain function rather than an inline `minOf` at the call site, because this is the one
- * decision — *a page stops at 600dp* — and a decision written as a function can be measured
- * by the JVM gate, which has no Compose test runtime to lay anything out in. `minOf` is
- * total: a window narrower than the column, or an empty one, is answered with its own
- * width rather than a number invented to be safe.
+ * The bucket is taken from the same measurement when the caller does not name it, so
+ * `pdPageWidth(1024.dp)` on a tablet answers with the wide column without the caller
+ * having to classify the window first. A plain function rather than an inline `minOf` at
+ * the call site, because this is the one decision — *a page stops at 600dp, or 720dp once
+ * the window is expanded* — and a decision written as a function can be measured by the
+ * JVM gate, which has no Compose test runtime to lay anything out in. `minOf` is total: a
+ * window narrower than the column, or an empty one, is answered with its own width rather
+ * than a number invented to be safe.
  */
-fun pdPageWidth(available: Dp): Dp = minOf(available, PdReadableWidth)
+fun pdPageWidth(
+    available: Dp,
+    sizeClass: PdWindowSizeClass = pdWindowSizeClass(available),
+): Dp {
+    val column = if (sizeClass.holdsTwoColumns) PdWideReadableWidth else PdReadableWidth
+    // `minOf`, not a clamp: a window narrower than the column, or an empty one, is answered
+    // with its own width rather than with a number invented to be safe.
+    return minOf(available, column)
+}
 
 /**
  * The insets the page stays clear of, as one union.
@@ -110,13 +142,19 @@ fun PdResponsiveFrame(
                 .windowInsetsPadding(pdWindowInsets()),
         contentAlignment = Alignment.TopCenter,
     ) {
-        Box(
-            modifier =
-                Modifier
-                    .width(pdPageWidth(maxWidth))
-                    .fillMaxHeight(),
-        ) {
-            content()
+        // Measured once, here, and handed down: the window is the frame's business, and a
+        // card wall three composables below asks the composition local rather than
+        // re-measuring the same constraint.
+        val sizeClass = pdWindowSizeClass(maxWidth)
+        CompositionLocalProvider(LocalPdWindowSizeClass provides sizeClass) {
+            Box(
+                modifier =
+                    Modifier
+                        .width(pdPageWidth(maxWidth, sizeClass))
+                        .fillMaxHeight(),
+            ) {
+                content()
+            }
         }
     }
 }

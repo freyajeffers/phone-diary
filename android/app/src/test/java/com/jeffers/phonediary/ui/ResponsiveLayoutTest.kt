@@ -51,11 +51,11 @@ class ResponsiveLayoutTest {
                 Regex("""\b600\.dp\b""").containsMatchIn(codeOnly(file.readText()))
             }
         assertEquals(
-            "600.dp must be declared once, in ResponsiveLayout.kt; also found in $declarations",
+            "600.dp must be declared once, as the medium breakpoint in PdWindowSizeClass.kt; also found in $declarations",
             1,
             declarations.size,
         )
-        assertEquals("ResponsiveLayout.kt", declarations.single().name)
+        assertEquals("PdWindowSizeClass.kt", declarations.single().name)
     }
 
     @Test
@@ -63,9 +63,15 @@ class ResponsiveLayoutTest {
         assertEquals("a phone smaller than the column keeps its whole width", 320f, pdPageWidth(320.dp).value, 0f)
         assertEquals("the boundary itself is not a special case", 600f, pdPageWidth(600.dp).value, 0f)
         assertEquals(
-            "a tablet is answered with the column, not with the window",
-            600f,
-            pdPageWidth(1200.dp).value,
+            "an expanded window is answered with the wider column, not with the phone's",
+            720f,
+            pdPageWidth(1024.dp).value,
+            0f,
+        )
+        assertEquals(
+            "the expanded boundary itself reads at the wide column",
+            720f,
+            pdPageWidth(840.dp).value,
             0f,
         )
         assertEquals("an empty window is not a width to invent", 0f, pdPageWidth(0.dp).value, 0f)
@@ -97,7 +103,7 @@ class ResponsiveLayoutTest {
         )
         assertTrue(
             "the column's width is pdPageWidth's answer for this window",
-            frame.contains(".width(pdPageWidth(maxWidth))"),
+            frame.contains(".width(pdPageWidth(maxWidth, sizeClass))"),
         )
         assertTrue(
             "the column fills the height so a screen can scroll inside it",
