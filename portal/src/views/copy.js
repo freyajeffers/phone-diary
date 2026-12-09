@@ -49,6 +49,13 @@ export function noticeSentence(notice) {
     // Deleting the family is the one action with nothing behind it, so the confirmation
     // says what happened and where the proof of it is.
     "deletion-requested": { text: "Deletion is scheduled. Every phone has stopped reporting, and the records are erased within a few minutes. Your receipt is below." },
+    // The household page is a set of small POSTs that redirect, so each one has to say
+    // what changed on the page it comes back to.
+    "member-role-saved": { text: "That person's role is changed. The database enforces it from now on, not this page." },
+    "member-removed": { text: "That adult is no longer part of the household. The diary still says who could read it." },
+    "child-created": { text: "Child added. File screens under this child to share one budget." },
+    "child-updated": { text: "Saved. The next check-in uses the new settings." },
+    "device-assigned": { text: "That screen now reports into this child's budget." },
   };
   // `Object.hasOwn`, not a plain lookup: the key arrives in a URL, and `?notice=constructor`
   // would otherwise find Object.prototype.constructor and render "undefined" in a green
@@ -106,6 +113,16 @@ export function formErrorSentence(code) {
       return "That phone is not in this family any more.";
     case "failed":
       return "That phone could not be removed just now. Try again.";
+    // The household forms. A last owner is refused by a trigger rather than a page, so
+    // the sentence has to explain the rule instead of asking her to try again.
+    case "role-last-owner":
+      return "A family always keeps one owner, so that change was refused. Give somebody else the owner role first.";
+    case "role-forbidden":
+      return "Only an owner can change an adult's role or remove that adult, so nothing was changed.";
+    case "child-invalid":
+      return "That child or limit setting was refused: a name is required, the timezone must be a real one, and the offline grace runs from 0 to 900 seconds.";
+    case "child-failed":
+      return "That did not save, so nothing was changed. Try again.";
     case "sync-request-expired":
       return "That sync form expired. Reload the page and try again.";
     case "sync-request-failed":

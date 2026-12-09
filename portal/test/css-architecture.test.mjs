@@ -203,7 +203,7 @@ test("the phone menu is a details element carrying the same links as the bar", (
   const bar = html.indexOf('<nav class="bar-nav"');
   assert.ok(drawer > 0 && bar > drawer, "both navigations are rendered, the drawer first");
   assert.deepEqual(navLinks(html, drawer), navLinks(html, bar), "one list, so the two cannot disagree about where they go");
-  assert.deepEqual(navLinks(html, drawer), ["/f/fam1", "/f/fam1/requests", "/f/fam1/reports", "/account"]);
+  assert.deepEqual(navLinks(html, drawer), ["/f/fam1", "/f/fam1/requests", "/f/fam1/household", "/f/fam1/reports", "/account"]);
 
   // Exactly one current page per nav, and it is the same one in both.
   for (const at of [drawer, bar]) {
