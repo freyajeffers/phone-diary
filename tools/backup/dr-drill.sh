@@ -158,8 +158,12 @@ age --decrypt --identity "$BACKUP_IDENTITY_FILE" --output "$plain" "$dump" \
   || fail "decryption failed"
 [[ -s "$plain" ]] || fail "decryption produced an empty dump"
 
+# A password rather than POSTGRES_HOST_AUTH_METHOD=trust: the portal stage has to
+# reach this database over TCP (PostgREST runs in its own container), and the
+# throwaway server should still be a server with authentication.
+db_password="$(openssl rand -hex 16)"
 docker run --detach --rm --name "$name" \
-  --env POSTGRES_PASSWORD=*** \
+  --env POSTGRES_PASSWORD="$db_password" \
   --env POSTGRES_DB="$PGDATABASE" \
   -p "${DRILL_DB_PORT:-3098}:5432" \
   "$RESTORE_IMAGE" >/dev/null
@@ -375,43 +379,48 @@ if [[ "$DRILL_PORTAL" != "1" ]]; then
   log "SKIP  DRILL_PORTAL is not 1 — the portal boot is the RTO measurement;"
   log "      set DRILL_PORTAL=1 and either DRILL_SUPABASE_URL=<api over the restored db>"
   log "      or DRILL_START_API=1 (this script starts PostgREST against it)."
-elif [[ -z "${DRILL_SUPABASE_URL:-}" && "${DRILL_START_API:-0}" == "1" ]]; then
-  # PostgREST is the API the portal already talks to and it is open source, so a
-  # drill can stand one up in front of the restored database instead of asking
-  # the operator to build a whole stack first. The database port is published for
-  # it; the host-gateway alias is how a container reaches the host's loopback.
-  api_port="${DRILL_API_PORT:-3099}"
-  db_port="${DRILL_DB_PORT:-3098}"
-  jwt_secret="$(openssl rand -hex 32)"
-  anon_jwt="$(node -e '
-    const crypto = require("crypto");
-    const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
-    const head = enc({ alg: "HS256", typ: "JWT" });
-    const body = enc({ role: "anon", iss: "drill", exp: Math.floor(Date.now() / 1000) + 3600 });
-    const sig = crypto.createHmac("sha256", process.argv[1]).update(head + "." + body).digest("base64url");
-    console.log(head + "." + body + "." + sig);' "$jwt_secret")"
-  docker run --detach --rm --name "$postgrest_name" \
-    --add-host=host.docker.internal:host-gateway \
-    -p "${api_port}:3000" \
-    --env PGRST_DB_URI="postgres://postgres@host.docker.internal:${db_port}/${PGDATABASE}" \
-    --env PGRST_DB_SCHEMAS=public \
-    --env PGRST_DB_ANON_ROLE=anon \
-    --env PGRST_JWT_SECRET="$jwt_secret" \
-    "${POSTGREST_IMAGE:-public.ecr.aws/supabase/postgrest:v16.6}" >/dev/null
-  DRILL_SUPABASE_URL="http://127.0.0.1:${api_port}"
-  DRILL_ANON_KEY="$anon_jwt"
-  for _ in $(seq 1 30); do
-    curl -fsS "$DRILL_SUPABASE_URL/" >/dev/null 2>&1 && break
-    sleep 1
-  done
-  log "PostgREST is serving the restored database on $DRILL_SUPABASE_URL"
-fi
-
-if [[ "$DRILL_PORTAL" != "1" ]]; then
-  :
-elif [[ -z "${DRILL_SUPABASE_URL:-}" ]]; then
-  fail "DRILL_PORTAL=1 requires DRILL_SUPABASE_URL or DRILL_START_API=1"
 else
+  if [[ -z "${DRILL_SUPABASE_URL:-}" ]]; then
+    [[ "${DRILL_START_API:-0}" == "1" ]] \
+      || fail "DRILL_PORTAL=1 requires DRILL_SUPABASE_URL or DRILL_START_API=1"
+
+    # PostgREST is the API the portal already talks to and it is open source, so
+    # a drill can stand one up in front of the restored database instead of
+    # asking the operator to build a whole stack first. The database port is
+    # published for it; the host-gateway alias is how a container reaches the
+    # host's loopback.
+    api_port="${DRILL_API_PORT:-3099}"
+    db_port="${DRILL_DB_PORT:-3098}"
+    jwt_secret="$(openssl rand -hex 32)"
+    anon_jwt="$(node -e '
+      const crypto = require("crypto");
+      const enc = (o) => Buffer.from(JSON.stringify(o)).toString("base64url");
+      const head = enc({ alg: "HS256", typ: "JWT" });
+      const body = enc({ role: "anon", iss: "drill", exp: Math.floor(Date.now() / 1000) + 3600 });
+      const sig = crypto.createHmac("sha256", process.argv[1]).update(head + "." + body).digest("base64url");
+      console.log(head + "." + body + "." + sig);' "$jwt_secret")"
+    docker run --detach --rm --name "$postgrest_name" \
+      --add-host=host.docker.internal:host-gateway \
+      -p "${api_port}:3000" \
+      --env PGRST_DB_URI="postgres://postgres:${db_password}@host.docker.internal:${db_port}/${PGDATABASE}" \
+      --env PGRST_DB_SCHEMAS=public \
+      --env PGRST_DB_ANON_ROLE=anon \
+      --env PGRST_JWT_SECRET="$jwt_secret" \
+      "${POSTGREST_IMAGE:-public.ecr.aws/supabase/postgrest:v16.6}" >/dev/null
+    DRILL_SUPABASE_URL="http://127.0.0.1:${api_port}"
+    DRILL_ANON_KEY="$anon_jwt"
+    api_ready=0
+    for _ in $(seq 1 30); do
+      if curl -fsS "$DRILL_SUPABASE_URL/" >/dev/null 2>&1; then
+        api_ready=1
+        break
+      fi
+      sleep 1
+    done
+    [[ "$api_ready" == "1" ]] || fail "PostgREST never answered on $DRILL_SUPABASE_URL"
+    log "PostgREST is serving the restored database on $DRILL_SUPABASE_URL"
+  fi
+
   port="${DRILL_PORTAL_PORT:-8099}"
   log_file="$work/portal.log"
   (

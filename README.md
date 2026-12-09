@@ -99,7 +99,7 @@ npx supabase db reset   # apply migrations + seed
 npx supabase test db    # pgTAP: grant floor and cross-family isolation
 ```
 
-Current local verification: all migrations apply cleanly, the pgTAP suite covers 54 files and 478 tests, `tools/test-functions.sh` covers CORS/WebPush/delivery behavior, and `tools/check-ci.sh` mirrors the repository CI gates. `tools/migrate/run.sh` remains the offline fallback that runs the SQL against a throwaway container — and since it builds that container from `tools/migrate/Dockerfile` (stock PostgreSQL 17 + pgvector + pgTAP), a green run is also the proof that the schema is portable.
+Current local verification: all migrations apply cleanly, the pgTAP suite covers every migration in the chain, `tools/test-functions.sh` covers CORS/WebPush/delivery behavior, and `tools/check-ci.sh` mirrors the repository CI gates. `tools/migrate/run.sh` remains the offline fallback that runs the SQL against a throwaway container — and since it builds that container from `tools/migrate/Dockerfile` (stock PostgreSQL 17 + pgvector + pgTAP), a green run is also the proof that the schema is portable.
 
 Schema changes are gated by `tools/migrate/policy.py` (expand-and-contract; a removal needs a `-- pd-contract:` marker naming the migration that replaced it), and the recovery path by `tools/backup/dr-drill.sh` (restore, audit chain, RLS, vault keys, portal boot, against `RTO_SECONDS`). `docs/ops/postgres-portability-runbook.md` maps every platform seam to its self-hosted replacement, and `tools/migrate/portability.py --strict` fails when one is undocumented.
 
