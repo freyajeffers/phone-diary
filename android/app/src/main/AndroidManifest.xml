@@ -228,6 +228,14 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- Place transitions arrive through this app's own PendingIntent, so the
+             receiver stays unexported and is addressed by component: an implicit
+             broadcast carrying a location signal must never be routable from outside. -->
+        <receiver
+            android:name=".location.PlaceGeofenceReceiver"
+            android:enabled="true"
+            android:exported="false" />
+
         <receiver
             android:name=".guard.ScreenStateReceiver"
             android:enabled="true"
