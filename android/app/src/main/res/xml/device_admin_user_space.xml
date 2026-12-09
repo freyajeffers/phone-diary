@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  No management policies are requested (v7 W08-01).
+
+  This receiver exists for one reason: an active device administrator cannot be uninstalled
+  or switched off in one tap, so Android asks first. Declaring a wipe, password or
+  force-lock policy would let an ordinary install do things the family never agreed to, and
+  none of them is needed for the question. The Device Owner receiver keeps its own file
+  (`device_admin.xml`), which is also empty for the same reason.
+-->
+<device-admin xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-policies />
+</device-admin>

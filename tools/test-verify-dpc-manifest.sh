@@ -3,7 +3,7 @@
 #
 # The gate's value is that it fails: a check that cannot reject a renamed admin receiver
 # or a test-only manifest is decoration. This drives the *whole* script — argument
-# handling, the aapt2/apksigner calls, the seven verdicts and the exit status — against
+# handling, the aapt2/apksigner calls, the nine verdicts and the exit status — against
 # stub tools, so each rejection is exercised without a device, an SDK, or an APK.
 #
 # The positive fixture mirrors the real aapt2 output for this app; the live run in
@@ -64,6 +64,10 @@ reset_fixtures() {
   ADMIN_PERMISSION=true
   ADMIN_METADATA=true
   ADMIN_ACTION=true
+  USER_NAME="com.jeffers.phonediary.admin.UserSpaceAdmin"
+  USER_EXPORTED=true
+  USER_PERMISSION=true
+  USER_METADATA=true
   PROV_NAME="com.jeffers.phonediary.admin.GetProvisioningModeActivity"
   PROV_EXPORTED=true
   PROV_ACTION="android.app.action.GET_PROVISIONING_MODE"
@@ -81,6 +85,7 @@ reset_fixtures() {
 write_fixtures() {
   sed -e "s|@@PACKAGE@@|$PACKAGE_FIXTURE|g" \
       -e "s|@@ADMIN_NAME@@|$ADMIN_NAME|g" \
+      -e "s|@@USER_NAME@@|$USER_NAME|g" \
       -e "s|@@MIN@@|$MIN_SDK_FIXTURE|g" \
       -e "s|@@TARGET@@|$TARGET_SDK_FIXTURE|g" \
       -e "s|@@PROV_NAME@@|$PROV_NAME|g" \
@@ -119,6 +124,21 @@ write_fixtures() {
   else
     sed -i 's|@@ADMIN_ACTION@@|android.app.action.NOT_ADMIN_ENABLED|' "$FIXTURES/manifest"
   fi
+  if [[ "$USER_EXPORTED" == true ]]; then
+    sed -i 's|@@USER_EXPORTED@@|true|' "$FIXTURES/manifest"
+  else
+    sed -i 's|@@USER_EXPORTED@@|false|' "$FIXTURES/manifest"
+  fi
+  if [[ "$USER_PERMISSION" == true ]]; then
+    sed -i 's|@@USER_PERMISSION@@|BIND_DEVICE_ADMIN|' "$FIXTURES/manifest"
+  else
+    sed -i 's|@@USER_PERMISSION@@|NONE|' "$FIXTURES/manifest"
+  fi
+  if [[ "$USER_METADATA" == true ]]; then
+    sed -i 's|@@USER_METADATA@@|android.app.device_admin|' "$FIXTURES/manifest"
+  else
+    sed -i 's|@@USER_METADATA@@|android.app.not_the_admin_metadata|' "$FIXTURES/manifest"
+  fi
   if [[ "$OVERLAY_PERMISSION" == true ]]; then
     sed -i 's|@@OVERLAY_PERMISSION@@|    E: uses-permission (line=40)\n        A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.permission.HIDE_OVERLAY_WINDOWS" (Raw: "android.permission.HIDE_OVERLAY_WINDOWS")|' "$FIXTURES/manifest"
   else
@@ -146,7 +166,7 @@ write_fixtures() {
   } > "$FIXTURES/certs"
 }
 
-# The shape aapt2 dump xmltree emits, trimmed to the elements DPC-01..DPC-07 read.
+# The shape aapt2 dump xmltree emits, trimmed to the elements DPC-01..DPC-09 read.
 write_manifest_template() {
   cat > "$WORK/template/manifest.in" <<'TEMPLATE'
 N: android=http://schemas.android.com/apk/res/android (line=12)
@@ -189,6 +209,16 @@ N: android=http://schemas.android.com/apk/res/android (line=12)
           E: receiver (line=298)
             A: http://schemas.android.com/apk/res/android:name(0x01010003)="com.jeffers.phonediary.admin.DeviceOwnerScheduleReceiver" (Raw: "com.jeffers.phonediary.admin.DeviceOwnerScheduleReceiver")
             A: http://schemas.android.com/apk/res/android:exported(0x01010010)=false
+          E: receiver (line=306)
+            A: http://schemas.android.com/apk/res/android:name(0x01010003)="@@USER_NAME@@" (Raw: "@@USER_NAME@@")
+            A: http://schemas.android.com/apk/res/android:permission(0x01010006)="android.permission.@@USER_PERMISSION@@" (Raw: "android.permission.@@USER_PERMISSION@@")
+            A: http://schemas.android.com/apk/res/android:exported(0x01010010)=@@USER_EXPORTED@@
+              E: meta-data (line=310)
+                A: http://schemas.android.com/apk/res/android:name(0x01010003)="@@USER_METADATA@@" (Raw: "@@USER_METADATA@@")
+                A: http://schemas.android.com/apk/res/android:resource(0x01010025)=@0x7f0d0003
+              E: intent-filter (line=311)
+                  E: action (line=312)
+                    A: http://schemas.android.com/apk/res/android:name(0x01010003)="android.app.action.DEVICE_ADMIN_ENABLED" (Raw: "android.app.action.DEVICE_ADMIN_ENABLED")
 TEMPLATE
 }
 mkdir -p "$WORK/template"
@@ -242,6 +272,18 @@ run_gate "rejects an admin receiver without the device_admin metadata" 1 "DPC-02
 
 reset_fixtures; ADMIN_ACTION=false; write_fixtures
 run_gate "rejects an admin receiver that ignores DEVICE_ADMIN_ENABLED" 1 "DPC-02 FAIL"
+
+reset_fixtures; USER_NAME="com.jeffers.phonediary.admin.UserAdmin"; write_fixtures
+run_gate "rejects a renamed user-space admin receiver" 1 "DPC-09 FAIL"
+
+reset_fixtures; USER_EXPORTED=false; write_fixtures
+run_gate "rejects an unexported user-space admin receiver" 1 "DPC-09 FAIL"
+
+reset_fixtures; USER_PERMISSION=false; write_fixtures
+run_gate "rejects a user-space admin without BIND_DEVICE_ADMIN" 1 "DPC-09 FAIL"
+
+reset_fixtures; USER_METADATA=false; write_fixtures
+run_gate "rejects a user-space admin without the device_admin metadata" 1 "DPC-09 FAIL"
 
 reset_fixtures; PROV_ACTION="android.app.action.NOT_PROVISIONING"; write_fixtures
 run_gate "rejects a missing GET_PROVISIONING_MODE handler" 1 "DPC-03 FAIL"

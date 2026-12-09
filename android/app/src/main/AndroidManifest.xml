@@ -232,6 +232,26 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!--
+          Ordinary installs, never a managed one (v7 W08-01). This admin is deterrence and
+          nothing else: it requests no policies, so it cannot lock, wipe or change a setting;
+          it makes Android ask before the app is removed or switched off, and reports both the
+          request and the deactivation in the child's receipt. The offer is only drawn when
+          the phone is paired, has a published policy, is not a Device Owner and has not
+          already accepted — see UserSpaceAdminOffer.
+        -->
+        <receiver
+            android:name=".admin.UserSpaceAdmin"
+            android:exported="true"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/device_admin_user_space" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".guard.ScreenStateReceiver"
             android:enabled="true"

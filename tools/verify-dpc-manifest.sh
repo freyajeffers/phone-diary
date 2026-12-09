@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# DPC manifest gate: the eight facts a Device-Owner-capable Phone Diary APK must carry.
+# DPC manifest gate: the nine facts a Device-Owner-capable Phone Diary APK must carry.
 #
 # Why this exists: the Device Owner role is what lets the app put a switched-off
 # accessibility service back, so a release whose admin receiver or Android 12+
@@ -34,6 +34,7 @@ set -uo pipefail
 PINNED_SIGNER_SHA256=4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723
 PACKAGE=com.jeffers.phonediary
 ADMIN_RECEIVER=$PACKAGE.admin.PhoneDiaryAdmin
+USER_ADMIN_RECEIVER=$PACKAGE.admin.UserSpaceAdmin
 PROVISIONING_ACTIVITY=$PACKAGE.admin.GetProvisioningModeActivity
 COMPLIANCE_ACTIVITY=$PACKAGE.admin.PolicyComplianceActivity
 MIN_SDK=31
@@ -51,9 +52,10 @@ usage: tools/verify-dpc-manifest.sh [--apk PATH] [--allow-debug] [--expect-signe
   --allow-debug            CI mode: skip the signing/not-debuggable check (DPC-07)
   --expect-signer SHA256   pinned certificate digest (default: the published key)
 
-Eight checks, DPC-01..DPC-08: package identity, admin receiver continuity, both Android
-12+ provisioning handlers, android:testOnly absent, SDK levels, release signing, and the
-HIDE_OVERLAY_WINDOWS permission the anti-tapjacking defence needs.
+Nine checks, DPC-01..DPC-09: package identity, admin receiver continuity, both Android
+12+ provisioning handlers, android:testOnly absent, SDK levels, release signing, the
+HIDE_OVERLAY_WINDOWS permission the anti-tapjacking defence needs, and the ordinary-install
+admin receiver that makes Android ask before the app is removed or switched off.
 USAGE
 }
 
@@ -252,7 +254,25 @@ else
   report 08 FAIL 'HIDE_OVERLAY_WINDOWS is missing; setHideOverlayWindows() would silently do nothing'
 fi
 
-total=8
+# DPC-09 the ordinary-install admin. On a phone that is not a Device Owner this receiver is
+# the only reason Android asks before the app is removed or switched off (v7 W08-01), and its
+# absence is silent: the Kotlin compiles, the offer screen simply never produces an admin.
+# It carries no policies, so this check asserts the wiring — exported, bound to the system
+# permission, and pointing at a device_admin resource — not any capability.
+user_admin=$(component_block receiver "$USER_ADMIN_RECEIVER")
+if [[ -z "$user_admin" ]]; then
+  report 09 FAIL "no receiver $USER_ADMIN_RECEIVER (renamed by a manifest merge?)"
+elif ! has_attr_true exported "$user_admin"; then
+  report 09 FAIL "$USER_ADMIN_RECEIVER is not exported"
+elif ! grep -Fq 'BIND_DEVICE_ADMIN' <<<"$user_admin"; then
+  report 09 FAIL "$USER_ADMIN_RECEIVER lacks android.permission.BIND_DEVICE_ADMIN"
+elif ! grep -Fq '"android.app.device_admin"' <<<"$user_admin"; then
+  report 09 FAIL "$USER_ADMIN_RECEIVER lacks the android.app.device_admin metadata"
+else
+  report 09 PASS "$USER_ADMIN_RECEIVER exported under BIND_DEVICE_ADMIN"
+fi
+
+total=9
 if [[ "$failures" -gt 0 ]]; then
   echo "DPC manifest: FAIL — $failures of $total checks failed for $APK" >&2
   exit 1

@@ -168,6 +168,11 @@ fun PairedScreen(
         // device management is a status list, consent is a section of consent cards, and the
         // backup/transfer flow arrives from `W02-26`.
         DeviceOwnerStatusScreen()
+        // The deterrence question sits beside the management state because it answers the
+        // same problem for the other tier: on an ordinary install Android can be made to ask
+        // before this app is removed or switched off. It draws nothing on a managed phone,
+        // nothing once accepted, and nothing before a family has published rules.
+        UserSpaceAdminSection()
         ConsentAccessSection(enrollment)
 
         if (blocking) {
