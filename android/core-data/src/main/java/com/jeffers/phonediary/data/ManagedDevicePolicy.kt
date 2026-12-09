@@ -34,6 +34,9 @@ data class ManagedDevicePolicy(
     val vpnLockdown: Boolean = false,
     val vpnAllowlist: Set<String> = emptySet(),
     val frpAccountIds: List<String> = emptyList(),
+    val calendar: SchoolCalendar? = null,
+    val locationProfiles: LocationProfiles = LocationProfiles(),
+    val studyPresets: List<StudyPreset> = emptyList(),
 ) {
     enum class HardeningProfile { DEV, STANDARD, STRICT }
 
@@ -138,14 +141,19 @@ data class ManagedDevicePolicy(
                 vpnPackage = vpn?.string("package")?.takeIf(::validPackage),
                 vpnLockdown = vpn?.boolean("lockdown") ?: false,
                 vpnAllowlist = vpnAllowlist,
-                frpAccountIds =
-                    owner
-                        .strings("frp_account_ids")
-                        .map(String::trim)
-                        .filter(String::isNotEmpty)
-                        .distinct(),
+                frpAccountIds = accounts(owner),
+                calendar = SchoolCalendar.fromElement(owner["calendar"]),
+                locationProfiles = LocationProfiles.fromElement(owner["location_profiles"]),
+                studyPresets = StudyPreset.fromElement(owner["study_presets"]),
             )
         }
+
+        private fun accounts(owner: JsonObject): List<String> =
+            owner
+                .strings("frp_account_ids")
+                .map(String::trim)
+                .filter(String::isNotEmpty)
+                .distinct()
 
         private fun ownerFrom(rootObject: JsonObject): JsonObject =
             (rootObject["device_owner"] as? JsonObject)
