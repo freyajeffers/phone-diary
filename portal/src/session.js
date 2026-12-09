@@ -200,6 +200,19 @@ export async function endPortalSession(session) {
 }
 
 /** A client bound to the caller's JWT. RLS does the authorization. */
+/**
+ * A client with no session.
+ *
+ * One page needs it: a finished deletion receipt, which is read by code because the
+ * family it describes has no members left to sign in as. Everything else in the portal
+ * runs as the caller.
+ */
+export function anonClient() {
+  return createClient(config.supabaseUrl, config.anonKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
 export function clientFor(session) {
   return createClient(config.supabaseUrl, config.anonKey, {
     global: { headers: { Authorization: `Bearer ${session.access_token}` } },

@@ -494,3 +494,91 @@ export async function usagePackages(client, deviceId, days = 7) {
   }
   return [...seen.keys()];
 }
+
+/**
+ * The signed-in person's role in one family, or `""`.
+ *
+ * Every family-scoped RPC decides access for itself; this is only what the page needs to
+ * *draw* — an owner's destructive controls must not be offered to a parent, even though
+ * the RPC would refuse them anyway. A read that fails returns no role rather than an
+ * error, because a missing role hides a control and a thrown error hides the page.
+ *
+ * @param {any} client @param {string} familyId @param {string} userId
+ */
+export async function familyRole(client, familyId, userId) {
+  const { data, error } = await client
+    .from("family_memberships")
+    .select("role")
+    .eq("family_id", familyId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (error) return "";
+  return String(data?.role ?? "");
+}
+
+/**
+ * Ask for a family to be deleted.
+ *
+ * Returns the RPC's error rather than throwing: the route maps each code to a sentence,
+ * and a thrown `Error` would have thrown the code away. The exact-name confirmation is
+ * checked here for a fast answer and again on the server for the only answer that counts.
+ *
+ * @param {any} client @param {string} familyId @param {string} confirmName
+ */
+export async function requestFamilyDeletion(client, familyId, confirmName) {
+  return client.rpc("rpc_request_family_deletion_v1", {
+    p_family: familyId,
+    p_confirm_name: confirmName,
+  });
+}
+
+/** The deletion in flight, or the state of a family with none. Owner-only on the server. */
+/** @param {any} client @param {string} familyId */
+export async function familyDeletionStatus(client, familyId) {
+  const { data, error } = await client.rpc("rpc_family_deletion_status_v1", { p_family: familyId });
+  if (error) throw new Error(error.message);
+  return data ?? null;
+}
+
+/**
+ * A receipt, by the code the owner was given.
+ *
+ * The code is the bearer secret — there is nothing else to authenticate with, because by
+ * the time a receipt is complete the family it describes has no members. A 404 is an
+ * answer here (a mistyped code), not a fault.
+ *
+ * @param {any} client @param {string} code
+ */
+export async function deletionReceipt(client, code) {
+  const { data, error } = await client.rpc("rpc_deletion_receipt_v1", { p_code: code });
+  if (error) {
+    const failure = new Error(error.message);
+    // @ts-expect-error — the Supabase client's error carries the SQLSTATE; the route
+    // needs it to tell "no such receipt" (404) from "the server has no key" (503).
+    failure.code = error.code;
+    throw failure;
+  }
+  return data ?? null;
+}
+
+/**
+ * Record that a parent opened the diary or downloaded an export.
+ *
+ * Throws on failure, on purpose: the routes turn this into a 503. A read that cannot be
+ * audited is exactly the read that must not happen quietly, so a failure here is not a
+ * decoration to skip — it is the reason not to serve the content.
+ *
+ * @param {any} client
+ * @param {{familyId: string, deviceId: string, category: "diary" | "export" | "audit", rows: number, windowDays?: number | null}} read
+ */
+export async function logSensitiveRead(client, { familyId, deviceId, category, rows, windowDays = null }) {
+  const { data, error } = await client.rpc("rpc_log_sensitive_read_v1", {
+    p_family: familyId,
+    p_device: deviceId,
+    p_category: category,
+    p_rows: rows,
+    p_window_days: windowDays,
+  });
+  if (error) throw new Error([error.code, error.message, error.details].filter(Boolean).join(" | "));
+  return data ?? null;
+}
