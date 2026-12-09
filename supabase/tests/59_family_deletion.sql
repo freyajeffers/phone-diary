@@ -12,7 +12,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(38);
+select extensions.plan(41);
 
 -- ---------------------------------------------------------------------------
 -- Two households: one to delete, one to prove isolation
@@ -344,6 +344,60 @@ select extensions.throws_ok(
   $$ select public.rpc_deletion_receipt_v1(repeat('f', 64)) $$,
   'PT404', 'NOT_FOUND',
   'a code nobody was given finds nothing');
+
+-- ---------------------------------------------------------------------------
+-- The purge must not depend on a table no migration creates
+-- ---------------------------------------------------------------------------
+-- `provisioning_tokens` is referenced by enrollment code issuance but no migration in this
+-- checkout creates it, so a fresh database has no such table while an older build may.
+-- A purge that counted or deleted it unconditionally would fail there and leave the family
+-- pending forever. Second family, so the first one's receipt stays a clean fixture.
+insert into auth.users (id, email) values
+  ('c1000000-0000-0000-0000-000000000006', 'second-owner@example.test');
+insert into public.users (id, display_name) values
+  ('c1000000-0000-0000-0000-000000000006', 'Second Owner');
+insert into public.families (id, name, created_by) values
+  ('c2000000-0000-0000-0000-000000000003', 'Second household',
+   'c1000000-0000-0000-0000-000000000006');
+insert into public.family_memberships (family_id, user_id, role, status) values
+  ('c2000000-0000-0000-0000-000000000003', 'c1000000-0000-0000-0000-000000000006', 'owner', 'active');
+insert into public.devices (
+  id, family_id, nickname, public_key_pem, key_fingerprint, enrollment_state
+) values ('c3000000-0000-0000-0000-000000000003', 'c2000000-0000-0000-0000-000000000003',
+          'Second phone', 'key-c', 'fp-c', 'active');
+select public.append_audit(
+  'c2000000-0000-0000-0000-000000000003', 'user',
+  'c1000000-0000-0000-0000-000000000006', 'TEST_SECOND', 'family',
+  'c2000000-0000-0000-0000-000000000003', '{}'::jsonb);
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000006","role":"authenticated"}';
+select public.rpc_request_family_deletion_v1(
+  'c2000000-0000-0000-0000-000000000003', 'Second household') as second_request \gset
+reset role;
+
+-- A counted table that does not exist. The purge has to complete anyway.
+alter table public.push_endpoints rename to push_endpoints_missing;
+
+select public.job_process_deletions_v1() as second_job_result \gset
+
+select extensions.is(
+  (:'second_job_result'::jsonb ->> 'completed')::int,
+  1,
+  'the purge completes when a table in its count list is absent');
+
+select extensions.is(
+  (select count(*)::int from public.families where id = 'c2000000-0000-0000-0000-000000000003'),
+  0,
+  '…and that family is deleted');
+
+select extensions.ok(
+  (select not exists (
+     select 1 from jsonb_object_keys(:'second_job_result'::jsonb -> 'counts') k
+     where k = 'push_endpoints')),
+  'a table that is not there is reported as absent rather than counted');
+
+alter table public.push_endpoints_missing rename to push_endpoints;
 
 -- Tampering is visible, which is the whole point of signing it.
 update public.deletion_receipts
