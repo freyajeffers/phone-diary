@@ -142,6 +142,10 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
   const bedtimeEnd = draftValue(draft, "device_owner_bedtime_end") ?? managed.bedtime_end;
   const bedtimeStartProblem = fieldProblem(problems, "device_owner_bedtime_start");
   const bedtimeEndProblem = fieldProblem(problems, "device_owner_bedtime_end");
+  const updateStart = draftValue(draft, "device_owner_os_update_start") ?? managed.os_update_start;
+  const updateEnd = draftValue(draft, "device_owner_os_update_end") ?? managed.os_update_end;
+  const updateStartProblem = fieldProblem(problems, "device_owner_os_update_start");
+  const updateEndProblem = fieldProblem(problems, "device_owner_os_update_end");
   return `<fieldset class="stack">
     <legend>Managed device controls</legend>
     <p class="meta">These settings apply only when this phone is a fully managed Device Owner.
@@ -236,6 +240,64 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
     <label class="block" for="device_owner_frp_accounts"><span class="meta">Factory-reset protection parent accounts, one per line</span>
       <textarea id="device_owner_frp_accounts" name="device_owner_frp_accounts" rows="2" placeholder="parent@example.test">${text(managed.frp_account_ids)}</textarea>
     </label>
+
+    <h3>Browsers, wireless and Android updates</h3>
+    <p class="meta field-hint" id="browser-policy-hint">Chrome, Brave and Edge read these settings through Android's managed
+    configuration. Firefox for Android has no equivalent switch, so it is not listed rather than silently unmanaged.
+    A browser that is not installed yet keeps the settings for when it is.</p>
+    <label class="check">
+      <input type="checkbox" name="device_owner_browser_enabled" value="on" aria-describedby="browser-policy-hint" ${checked(managed.browser_enabled)}>
+      <span>Turn off the browsers' own DNS-over-HTTPS and incognito mode</span>
+    </label>
+    <label class="block" for="device_owner_browser_packages"><span class="meta">Browsers to configure, one package per line (blank configures Chrome, Brave and Edge)</span>
+      <textarea id="device_owner_browser_packages" name="device_owner_browser_packages" rows="2" placeholder="com.android.chrome" aria-describedby="browser-policy-hint">${text(managed.browser_packages)}</textarea>
+    </label>
+    <label class="check"><input type="checkbox" name="device_owner_browser_safe_search" value="on" ${checked(managed.browser_safe_search)}><span>Force Google SafeSearch</span></label>
+    <label class="check"><input type="checkbox" name="device_owner_browser_youtube_restricted" value="on" ${checked(managed.browser_youtube_restricted)}><span>Force YouTube Restricted Mode</span></label>
+
+    <p class="meta field-hint" id="wifi-floor-hint">The security floor and the network list are Android 13 and later. On an older
+    release the phone still applies the switches below and records that the floor could not be set.</p>
+    <label class="block" for="device_owner_wifi_security"><span class="meta">Wi-Fi security floor</span>
+      <select id="device_owner_wifi_security" name="device_owner_wifi_security" aria-describedby="wifi-floor-hint">
+        <option value="open" ${managed.wifi_security === "open" ? "selected" : ""}>No floor — open networks are allowed</option>
+        <option value="personal" ${managed.wifi_security === "personal" ? "selected" : ""}>Password required — blocks open hotspots</option>
+        <option value="enterprise" ${managed.wifi_security === "enterprise" ? "selected" : ""}>Managed network only — school or district Wi-Fi</option>
+      </select>
+    </label>
+    <label class="block" for="device_owner_wifi_ssids"><span class="meta">Networks the phone may join, one name per line (blank allows every network)</span>
+      <textarea id="device_owner_wifi_ssids" name="device_owner_wifi_ssids" rows="2" placeholder="Home Wi-Fi" aria-describedby="wifi-floor-hint">${text(managed.wifi_ssids)}</textarea>
+    </label>
+    <label class="check"><input type="checkbox" name="device_owner_lock_wifi_config" value="on" ${checked(managed.lock_wifi_config)}><span>Block adding or changing Wi-Fi networks</span></label>
+    <label class="check"><input type="checkbox" name="device_owner_lock_airplane_mode" value="on" ${checked(managed.lock_airplane_mode)}><span>Block airplane mode</span></label>
+    <label class="check"><input type="checkbox" name="device_owner_lock_data_roaming" value="on" ${checked(managed.lock_data_roaming)}><span>Block data roaming</span></label>
+    <label class="check"><input type="checkbox" name="device_owner_lock_mobile_network_config" value="on" ${checked(managed.lock_mobile_network_config)}><span>Block changes to mobile network settings (protects a prepaid eSIM)</span></label>
+    <label class="check"><input type="checkbox" name="device_owner_lock_location_config" value="on" ${checked(managed.lock_location_config)}><span>Block changes to location settings</span></label>
+
+    <p class="meta field-hint" id="os-update-hint">App updates are the self-updater's business; this is Android's own
+    system update. A window installs overnight and keeps a school morning free of restarts; a freeze holds updates
+    until a parent lifts it. A window starts and ends on the half hour, because that is all Android accepts.</p>
+    <label class="block" for="device_owner_os_update_mode"><span class="meta">Android system updates</span>
+      <select id="device_owner_os_update_mode" name="device_owner_os_update_mode" aria-describedby="os-update-hint">
+        <option value="automatic" ${managed.os_update_mode === "automatic" ? "selected" : ""}>Install automatically, whenever Android decides</option>
+        <option value="windowed" ${managed.os_update_mode === "windowed" ? "selected" : ""}>Install only inside an overnight window</option>
+        <option value="freeze" ${managed.os_update_mode === "freeze" ? "selected" : ""}>Freeze updates until a parent lifts the freeze</option>
+      </select>
+    </label>
+    <div class="row">
+      <label class="block" for="device_owner_os_update_start"><span class="meta">Window starts (phone's clock)</span>
+        <input id="device_owner_os_update_start" name="device_owner_os_update_start" type="time" step="1800" value="${escapeHtml(updateStart)}"${fieldAria(updateStartProblem, "device_owner_os_update_start", ["os-update-hint"])}>
+        ${fieldErrorHtml(updateStartProblem, "device_owner_os_update_start")}
+      </label>
+      <label class="block" for="device_owner_os_update_end"><span class="meta">Window ends (phone's clock)</span>
+        <input id="device_owner_os_update_end" name="device_owner_os_update_end" type="time" step="1800" value="${escapeHtml(updateEnd)}"${fieldAria(updateEndProblem, "device_owner_os_update_end", ["os-update-hint"])}>
+        ${fieldErrorHtml(updateEndProblem, "device_owner_os_update_end")}
+      </label>
+    </div>
+    ${dayWindowSentence({ start: updateStart, end: updateEnd }, "The update window", "update-window")}
+    <label class="block" for="device_owner_os_update_stale_days"><span class="meta">Tell me when a security patch has waited (days, 1–90)</span>
+      <input id="device_owner_os_update_stale_days" name="device_owner_os_update_stale_days" type="number" inputmode="numeric" min="1" max="90" step="1" value="${escapeHtml(String(managed.os_update_stale_days))}" aria-describedby="os-update-hint">
+    </label>
+
     <p class="meta">Android validates package names, DNS hostnames, account addresses, signer continuity,
     and Device Owner status before applying these settings. Offboarding restores controls before ownership is removed.</p>
   </fieldset>`;

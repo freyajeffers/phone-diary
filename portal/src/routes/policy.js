@@ -4,6 +4,9 @@
 import { config } from "../env.js";
 import {
   BEDTIME_WINDOW,
+  UPDATE_MODE_WINDOWED,
+  UPDATE_WINDOW,
+  clockMinutes,
   editorRequiredCategories,
   managedDevicePolicyFromEditorFields,
   readAppBudget,
@@ -517,6 +520,46 @@ export async function postPolicy(c) {
     if (String(formValue(c, "managed_device_owner") ?? "").trim()) {
       const bedtime = readDailyWindow(/** @type {any} */ (form), BEDTIME_WINDOW);
       problems.push(...bedtime.problems);
+
+      // A windowed update policy needs a window the platform can express: two clock times,
+      // both on the half hour, that differ. Android accepts nothing else, and a phone that
+      // silently fell back to its own 02:00-04:00 would install at hours nobody chose.
+      const updateMode = String(formValue(c, "device_owner_os_update_mode") ?? "").trim();
+      if (updateMode === UPDATE_MODE_WINDOWED) {
+        const update = readDailyWindow(/** @type {any} */ (form), UPDATE_WINDOW);
+        problems.push(...update.problems);
+        if (update.problems.length === 0 && update.window === null) {
+          problems.push({
+            field: UPDATE_WINDOW.startField,
+            message: "An overnight update window needs a start time, like 02:00",
+          });
+        }
+        if (update.window) {
+          for (const [field, value] of [
+            [UPDATE_WINDOW.startField, update.window.start],
+            [UPDATE_WINDOW.endField, update.window.end],
+          ]) {
+            const minutes = clockMinutes(value);
+            if (minutes === null || minutes % 30 !== 0) {
+              problems.push({
+                field,
+                message: "The update window starts and ends on the half hour, like 02:00 or 02:30",
+              });
+            }
+          }
+        }
+      }
+
+      const staleDays = String(formValue(c, "device_owner_os_update_stale_days") ?? "").trim();
+      if (staleDays !== "") {
+        const days = Number(staleDays);
+        if (!Number.isFinite(days) || days < 1 || days > 90) {
+          problems.push({
+            field: "device_owner_os_update_stale_days",
+            message: "The patch reminder is between 1 and 90 days",
+          });
+        }
+      }
     }
 
     // Answered before anything is signed or published, and after every field has been
