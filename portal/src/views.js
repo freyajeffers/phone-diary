@@ -34,3 +34,4 @@ export { advancedPolicyPage, policyPage } from "./views/pages-policy.js";
 export { reportsPage, requestsPage } from "./views/pages-reports.js";
 export { diaryPage, statsPage } from "./views/pages-stats.js";
 export { homeAnswer, homePanel, invitePanel, pairingPanel } from "./views/pairing.js";
+export { provisionPage } from "./views/provisioning.js";

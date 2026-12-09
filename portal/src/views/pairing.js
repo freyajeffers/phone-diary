@@ -42,6 +42,11 @@ export function pairingPanel({
   const action = `/f/${escapeHtml(familyId)}/pairing-code`;
   const csrfField = `<input type="hidden" name="csrf" value="${escapeHtml(csrf)}">`;
 
+  // The other way to set up a phone: a Device Owner phone is provisioned from a factory
+  // reset, where a typed code is the hardest thing to do, so the link is offered before
+  // the code rather than buried on a settings page.
+  const zeroTouch = `<p class="meta">Setting up a phone as fully managed? <a href="/f/${escapeHtml(familyId)}/devices/provision-qr">Show a zero-touch QR code</a> instead of typing.</p>`;
+
   if (!code) {
     return `${failure}<p>${firstPhone
       ? "No phone is reporting to this family yet. Get a code, then type it into the app on your child's phone."
@@ -49,7 +54,8 @@ export function pairingPanel({
 <form method="post" action="${action}">
   ${csrfField}
   <button type="submit">Get a pairing code</button>
-</form>`;
+</form>
+${zeroTouch}`;
   }
 
   // Grouped the way it will be typed. The server ignores separators
@@ -77,6 +83,7 @@ export function pairingPanel({
         <button type="submit" class="secondary">Get a new code</button>
       </form>
       <p class="meta">Asking again replaces this one; the phone can only use the newest.</p>
+      ${zeroTouch}
     </div>
   </div>
 </div>`;

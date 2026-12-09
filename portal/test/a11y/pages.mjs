@@ -11,6 +11,7 @@
 // a page function nobody rendered. A page with distinct branches gets one entry per
 // branch: the empty family and the populated one, the applied revision and the refused one.
 
+import { provisioningQrSvg, zeroTouchPayload } from "../../src/lib/provision-qr.js";
 import * as views from "../../src/views.js";
 
 const NOW = "2026-12-06T18:00:00Z";
@@ -236,6 +237,21 @@ const activity = [
  * @param {string} body
  * @param {Record<string, any>} [options]
  */
+// A real square for the audit: the zero-touch page's second state exists to be looked at,
+// and an empty `<div class="pair-qr">` would audit a page nobody can reach. It is drawn
+// from the whole provisioning document — the 640-byte one, a version-20 symbol — because
+// that is what the page actually shows, and the size is the part a reader notices.
+const provisionQr = provisioningQrSvg(
+  zeroTouchPayload({
+    portalUrl: "https://portal.example.test",
+    supabaseUrl: "https://backend.example.test",
+    token: "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+    nickname: "Casey's phone",
+    downloadUrl: "https://fdroid.example.test/repo/com.jeffers.phonediary.apk",
+    signerChecksum: "T3vcIJLEhW_sRl-Xw2r-cD--okc9YyjgiH5QpAuNdyM",
+  }),
+);
+
 const frame = (body, options = {}) =>
   views.layout({
     title: "Phone Diary",
@@ -697,6 +713,27 @@ export const RENDERS = [
     name: "fragment: pairing panel without a code",
     fullPage: false,
     html: views.pairingPanel({ csrf, familyId: family.id }),
+  },
+  {
+    source: "provisionPage",
+    name: "zero-touch: the form that makes a square",
+    html: frame(views.provisionPage({ csrf, familyId: family.id, devices: [device] })),
+  },
+  {
+    source: "provisionPage",
+    name: "zero-touch: the square itself",
+    html: frame(
+      views.provisionPage({
+        csrf,
+        familyId: family.id,
+        devices: [device],
+        token: "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        tokenId: "11111111-2222-3333-4444-555555555555",
+        expiresAt: NOW,
+        qr: provisionQr,
+        nickname: "Casey's phone",
+      }),
+    ),
   },
   {
     source: null,
