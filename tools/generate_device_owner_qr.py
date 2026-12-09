@@ -4,6 +4,13 @@
 The Android Enterprise setup QR carries a JSON payload.  The payload binds the
 DPC download to the APK's signing certificate, not merely to its HTTPS URL.
 
+A *zero-touch* QR is the same document plus one more key: the admin extras
+bundle, which is how a portal hands a factory-reset phone its pairing token
+without a keyboard.  Pass ``--portal-url``, ``--supabase-url``, ``--token`` and
+``--nickname`` to include it; the keys are the flat ones
+``android/feature-admin`` parses, and the same contract file the portal and the
+phone's unit tests read is ``contracts/zerotouch-bundle.json``.
+
 Requires the third-party ``qrcode`` package.  A reproducible invocation is:
 
     uv run --with 'qrcode>=7.4,<9' tools/generate_device_owner_qr.py ...
@@ -20,7 +27,7 @@ import subprocess
 import sys
 from pathlib import Path
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 try:
     import qrcode
@@ -40,6 +47,10 @@ class WhiteBackgroundSvgPathImage(SvgPathImage):
 
 
 PACKAGE = "com.jeffers.phonediary"
+EXTRAS_KEY = "android.app.extra.PROVISIONING_ADMIN_EXTRAS_BUNDLE"
+FULLY_MANAGED = "fully_managed"
+LOOPBACK_HOSTS = ("127.0.0.1", "localhost", "[::1]")
+TOKEN_RE = re.compile(r"^[A-Za-z0-9_-]{43}$")
 ADMIN_COMPONENT = f"{PACKAGE}/.admin.PhoneDiaryAdmin"
 PROVISIONING_VARIANTS = (
     ("system-apps-disabled", False),
@@ -86,20 +97,78 @@ def read_signature_checksum(apk: Path, apksigner: str | None) -> str:
     return signature_checksum_from_digest(match.group(1))
 
 
+def acceptable_url(value: str) -> bool:
+    """HTTPS, or HTTP on this machine — the phone applies the same rule."""
+
+    if not value or len(value) > 200 or any(char.isspace() for char in value):
+        return False
+    parts = urlparse(value)
+    if not parts.hostname:
+        return False
+    if parts.scheme == "https":
+        return True
+    return parts.scheme == "http" and parts.hostname in LOOPBACK_HOSTS
+
+
+def build_extras(
+    portal_url: str,
+    supabase_url: str,
+    token: str,
+    nickname: str,
+    profile: str = FULLY_MANAGED,
+) -> dict[str, str]:
+    """The admin extras bundle a zero-touch square carries, as the phone parses it.
+
+    A dict, because the target key's value is a JSON *object*: Android flattens it into the
+    PersistableBundle that reaches `DevicePolicyManager.EXTRA_PROVISIONING_ADMIN_EXTRAS_BUNDLE`
+    in the DPC's provisioning intent. A string here would arrive as a String extra and no
+    Bundle at all, which the app cannot read.
+    """
+
+    name = nickname.strip()
+    if not TOKEN_RE.fullmatch(token or ""):
+        raise SystemExit("the provisioning token must be 43 url-safe characters")
+    if not name or len(name) > 60:
+        raise SystemExit("the nickname must be 1..60 characters")
+    if not acceptable_url(portal_url) or not acceptable_url(supabase_url):
+        raise SystemExit("portal and backend URLs must be HTTPS (or loopback HTTP)")
+    if profile not in (FULLY_MANAGED, "managed_profile"):
+        raise SystemExit("unknown provisioning profile")
+    return {
+        "portal_url": portal_url,
+        "supabase_url": supabase_url,
+        "token": token,
+        "nickname": name,
+        "profile": profile,
+    }
+
+
 def build_payload(
     download_url: str,
     signature_checksum: str,
     leave_all_system_apps_enabled: bool,
+    extras: str | None = None,
 ) -> dict[str, Any]:
-    """Build an Android Enterprise QR payload for one system-app policy."""
+    """Build an Android Enterprise QR payload for one system-app policy.
 
-    return {
+    ``extras`` turns the square into a zero-touch one: the same provisioning document
+    plus the bundle that makes the phone pair itself after it is provisioned. The bundle is
+    nested under its own key because the platform flattens that object into a Bundle.
+    """
+
+    # Both flags default to false in the platform's ProvisioningParams, and a false that
+    # means the default is ~60 bytes of symbol per key — a denser square for a phone camera
+    # to resolve, and a document that no longer matches the portal's byte for byte.
+    payload: dict[str, Any] = {
         "android.app.extra.PROVISIONING_DEVICE_ADMIN_COMPONENT_NAME": ADMIN_COMPONENT,
         "android.app.extra.PROVISIONING_DEVICE_ADMIN_PACKAGE_DOWNLOAD_LOCATION": download_url,
         "android.app.extra.PROVISIONING_DEVICE_ADMIN_SIGNATURE_CHECKSUM": signature_checksum,
-        "android.app.extra.PROVISIONING_SKIP_ENCRYPTION": False,
-        "android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED": leave_all_system_apps_enabled,
     }
+    if leave_all_system_apps_enabled:
+        payload["android.app.extra.PROVISIONING_LEAVE_ALL_SYSTEM_APPS_ENABLED"] = True
+    if extras is not None:
+        payload[EXTRAS_KEY] = extras
+    return payload
 
 
 def latest_release_from_index(repo_dir: Path, base_url: str) -> tuple[Path, str]:
@@ -166,6 +235,21 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         default=Path("docs/assets/device-owner"),
         help="directory for generated SVG and payload files",
     )
+    zero_touch = parser.add_argument_group(
+        "zero-touch",
+        "include the admin extras bundle that makes a scanned phone pair itself; "
+        "all four of portal-url, supabase-url, token and nickname are required together",
+    )
+    zero_touch.add_argument("--portal-url", help="public portal origin, e.g. https://portal.example")
+    zero_touch.add_argument("--supabase-url", help="backend URL the phone should use")
+    zero_touch.add_argument("--token", help="43-character provisioning token from the portal")
+    zero_touch.add_argument("--nickname", help="what the phone is called in the family")
+    zero_touch.add_argument(
+        "--profile",
+        default=FULLY_MANAGED,
+        choices=(FULLY_MANAGED, "managed_profile"),
+        help="provisioning profile (default: fully_managed)",
+    )
     return parser.parse_args(argv)
 
 
@@ -187,6 +271,28 @@ def main(argv: list[str] | None = None) -> int:
     if not download_url.startswith("https://"):
         raise SystemExit("the provisioning download URL must use HTTPS")
 
+    extras = None
+    if any(value is not None for value in (args.portal_url, args.supabase_url, args.token, args.nickname)):
+        missing = [
+            flag
+            for flag, value in (
+                ("--portal-url", args.portal_url),
+                ("--supabase-url", args.supabase_url),
+                ("--token", args.token),
+                ("--nickname", args.nickname),
+            )
+            if value is None
+        ]
+        if missing:
+            raise SystemExit(f"zero-touch needs {', '.join(missing)} as well")
+        extras = build_extras(
+            args.portal_url,
+            args.supabase_url,
+            args.token,
+            args.nickname,
+            args.profile,
+        )
+
     signature_checksum = read_signature_checksum(apk, args.apksigner)
     output_dir = args.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -203,6 +309,7 @@ def main(argv: list[str] | None = None) -> int:
             download_url,
             signature_checksum,
             leave_all_system_apps_enabled,
+            extras,
         )
         payload_path = output_dir / f"device-owner-provisioning-{suffix}.json"
         svg_path = output_dir / f"device-owner-provisioning-{suffix}.svg"
