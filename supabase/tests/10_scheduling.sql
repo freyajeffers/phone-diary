@@ -133,10 +133,13 @@ end;
 $$;
 
 -- No Vault secrets now, so the job must report the reason instead of failing.
+-- On a server without Vault at all the job stops one branch earlier, and says
+-- so — the reason matters more than which one it is.
 select extensions.is(
   public.job_flush_push_v1() ->> 'skipped',
-  'not_configured',
-  'a due device with no Vault configuration reports not_configured');
+  case when to_regclass('vault.decrypted_secrets') is null
+       then 'vault_unavailable' else 'not_configured' end,
+  'a due device with no Vault configuration reports why it did not send');
 
 select extensions.is(
   (public.job_flush_push_v1() ->> 'due')::int >= 1,
@@ -146,10 +149,19 @@ select extensions.is(
 -- ---------------------------------------------------------------------------
 -- scheduling and privileges
 -- ---------------------------------------------------------------------------
+-- pg_cron is a platform service: a bare PostgreSQL has no cron.job, and the
+-- migration skips its schedule blocks there. The assertion below is about the
+-- hosted schedule, so it reports a skip instead of failing the suite on a
+-- server that never had pg_cron to begin with.
+select case when to_regclass('cron.job') is null then 'false' else 'true' end as pd_has_cron \gset
+\if :pd_has_cron
 select extensions.is(
   (select count(*)::int from cron.job where jobname in ('pd_flush_push', 'pd_retention')),
   2,
   'both jobs are registered with pg_cron');
+\else
+select extensions.skip('pg_cron is not installed on this server', 1);
+\endif
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';

@@ -211,10 +211,15 @@ reset app.storage_budget_bytes;
 -- ---------------------------------------------------------------------------
 -- scheduling
 -- ---------------------------------------------------------------------------
+select case when to_regclass('cron.job') is null then 'false' else 'true' end as pd_has_cron \gset
+\if :pd_has_cron
 select extensions.is(
   (select count(*)::int from cron.job where jobname = 'pd_storage'),
   1,
   'the breaker is on the schedule');
+\else
+select extensions.skip('pg_cron is not installed on this server', 1);
+\endif
 
 select * from extensions.finish();
 
