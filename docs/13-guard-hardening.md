@@ -9,7 +9,7 @@ each option actually buys, because "parental control" products routinely imply m
 | Escape | Detectable? | Preventable? |
 |---|---|---|
 | Switch the accessibility service off | **Yes**, at once | Only by Device Owner |
-| Uninstall the app | **No** — no code runs in a package being removed | Only by Device Owner (`setUninstallBlocked`) |
+| Uninstall the app | Only if an ordinary-install admin was active (§24.4) | Only by Device Owner (`setUninstallBlocked`); an ordinary install can make Android ask |
 | Clear the app's data | Partly (enrolment is gone on next sync) | Only by Device Owner |
 | Safe mode / ADB disable | Yes, on next check-in | Only by Device Owner |
 | Factory reset | Only as an absence afterwards | FRP flags it; cannot prevent |
@@ -92,7 +92,54 @@ Constraints, all real:
 - **It is not stealth.** The switch is visibly on and the phone's screen says limits are in
   force. A parent who chooses this knows the phone is managed; so does the child.
 
-## 24.4 Not claimed
+## 24.4 The ordinary install: what Android 13 and OEM battery managers take away
+
+The F-Droid build is the normal way this app is installed, and three things stand between
+the child and a working guard that have nothing to do with this app's own code.
+
+**Restricted settings (Android 13+, non-Play installs).** Android greys out the Accessibility
+and Notification-access switches for an app it did not get from the Play Store until the user
+allows restricted settings once, in App info → ⋮ → *Allow restricted settings*. F-Droid is on
+the wrong side of that line, and the phone says nothing about it: the switch simply does not
+move. The guard section now draws the three taps and a button that opens App info for *this*
+package, while a grant is missing and the installer is not `com.android.vending`
+(`device/InstallSource.kt`). The platform has no query for "already allowed", so the card's
+copy is conditional and the card disappears as soon as either switch is on.
+
+**OEM battery managers.** A phone that is not exempt from battery optimisation can have its
+background work — the overnight sync, the guard's own wake-ups — stopped silently, which the
+diary shows as a gap it cannot explain. While the exemption is not proven, the guard section
+offers the platform's own dialog (`REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, which names this
+package) and the manufacturer's own path from
+`android/app/src/main/assets/oem-quirks.json` (`device/OemQuirks.kt`). A failed read is
+`UNKNOWN` — guidance, never a claim that the phone is exempt — and an image without the
+per-app dialog gets the battery list rather than a dead button. The catalogue is data so the
+cross-OEM bench (W11-03) can diff what it tests against what shipped.
+
+**One notice, and no resident service.** The plan's "consolidated transparent foreground
+notification" is met by the one ongoing notice the app already keeps: the paused-limits
+notification, a single channel and a single id, shown only when enforcement is actually off.
+A permanent foreground service was deliberately not added. `docs/07-android-and-sync.md`
+§15.1 allows a foreground service only where Android requires visible work, an
+`AccessibilityService` may not start one from the background on API 31+, and a keep-alive
+service that draws nothing would be exactly the kind of invisible process this project
+refuses to run. The supported lever is the exemption dialog above; the receipt and the
+guard's own heartbeat are how a stop becomes visible.
+
+**One real deterrent, priced honestly.** `admin/UserSpaceAdmin` is a device-admin receiver
+that requests **no policies**: it cannot lock, wipe, force a password or write a setting. It
+is offered only when the phone is paired, has a published policy, is not a Device Owner, and
+has not already accepted (`admin/UserSpaceAdminOffer`). Accepting makes Android ask before the
+app is removed or switched off — Android's confirmation lists no capabilities, so the request
+carries an explanation sentence — and both the request and the deactivation are written to the
+child's own receipt. The receipt is local: the portal does not report the admin state yet, so
+a deactivation is not a parent notification, and this card says that instead of promising one
+(a sync would upload nothing new; reporting it is a separate surface change). It is deterrence,
+not enforcement: the child can still deactivate it, and the receipt says that they did. A phone
+that never taps the button adds no admin at all, which is why the `dumpsys deviceadmin` row in
+§24.6 is now "0 until the child accepts".
+
+## 24.5 Not claimed
 
 - The child can still switch the service off for a while; re-arming restores it at the next
   check, which is up to a sync window.
@@ -100,11 +147,16 @@ Constraints, all real:
 - No companion-APK watcher was built: it would detect `ACTION_PACKAGE_REMOVED` for this app,
   and it can be removed in the same way, so it buys detection at the cost of a second install.
 
-## 24.5 Verification
+## 24.6 Verification
 
 | Claim | Evidence |
 |---|---|
-| A normal install requests no admin rights | `dumpsys deviceadmin` → 0 active admins; `dumpsys device_policy` → no device owner, on the installed build |
+| A normal install requests no admin rights | `dumpsys deviceadmin` → 0 active admins until the child accepts the §24.4 offer; `dumpsys device_policy` → no device owner, on the installed build |
+| An ordinary install is offered an admin only where it means something | `UserSpaceAdminOfferTest` — a Device Owner, an already-active admin, or a phone with no published policy is never offered |
+| The ordinary-install admin receiver survives a manifest merge | `tools/verify-dpc-manifest.sh` DPC-09 (exported, `BIND_DEVICE_ADMIN`, `device_admin` metadata) with four negative controls |
+| The restricted-settings guide appears only where the switch can be greyed out | `InstallSourceTest` (Play exempt, sideload and unknown installer restricted, pre-13 never) and `PermissionCardsTest` |
+| Battery guidance never claims an exemption it did not read | `BatteryOptimizationTest` (failed read is `UNKNOWN`, which is guidance) and `OemQuirksTest` (the shipped catalogue parses, every vendor has steps, an unknown manufacturer falls back) |
 | The re-arm decision never fires off-owner | `DeviceOwnerGuardTest` — owner+off re-arms; owner+on and non-owner do nothing |
 | The watchdog's own decision | `LimitsWatchdogTest` — no limits is never "paused", master toggle alone is not enough |
 | Provisioning works | **Not executed.** Doing so would have required a factory reset of the only test device, or leaving it unusable. Steps above are from the platform contract, not from a run. |
+| The restricted-settings card, the battery card and the admin offer look right on a handset | **Not executed** in this card: the guides render on a device (`OnboardingRendersTest` covers the setup screen only) and the visual matrix does not paint the child home. The three composables are held by source contracts (`GuardGuidanceTest`) and by the shared semantics gate. |

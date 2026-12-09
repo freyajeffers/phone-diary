@@ -14,4 +14,29 @@
     <string name="guard_notifications_sentence">Phone Diary needs notifications to show limit and safety notices. You can change this permission at any time.</string>
     <string name="guard_notifications_action">Allow notifications</string>
     <string name="guard_notifications_settings_action">Open notification settings</string>
+
+    <!-- Android 13's restricted settings (v7 W08-01). The steps are Android's own menu, so
+         they are quoted rather than paraphrased; the intro is conditional because the
+         platform has no query for "already allowed". -->
+    <string name="restricted_settings_title">If the switch is greyed out</string>
+    <string name="restricted_settings_intro">Android 13 and later hide Accessibility and Notification access from apps that did not come from the Play Store. This phone installed Phone Diary another way, so allow it once:</string>
+    <string name="restricted_settings_action">Open App info</string>
+    <string name="restricted_settings_note">Then come back here. The switch will work, and this card disappears.</string>
+
+    <!-- The OEM battery manager (v7 W08-01). "Gaps" is the honest word: the app cannot tell
+         a paused night apart from a quiet one, and the receipt shows both the same way. -->
+    <string name="battery_guidance_title">Keep the diary running</string>
+    <string name="battery_guidance_sentence">Android can pause Phone Diary while the screen is off, so there may be gaps overnight. Allowing background activity keeps the diary whole. Nothing about what is recorded changes.</string>
+    <string name="battery_guidance_action">Allow background activity</string>
+    <!-- %1$s is the manufacturer's name from assets/oem-quirks.json, %2$s its steps. -->
+    <string name="battery_guidance_oem_steps">On this %1$s phone: %2$s</string>
+
+    <!-- The user-space device admin (v7 W08-01). It asks Android to confirm before the app is
+         removed or switched off; it grants no policy power and changes nothing recorded, and
+         the copy has to say so because the system dialog cannot. -->
+    <string name="user_admin_title">If someone tries to remove Phone Diary</string>
+    <string name="user_admin_sentence">You can make Android ask before this app is removed or switched off. It does not change what is recorded, and it does not stop you using the phone.</string>
+    <string name="user_admin_action">Ask before removing</string>
+    <string name="user_admin_later">Not now</string>
+    <string name="user_admin_active_note">Once it is on, Android asks before Phone Diary can be removed or switched off. If it is turned off, the receipt on this phone shows it.</string>
 </resources>

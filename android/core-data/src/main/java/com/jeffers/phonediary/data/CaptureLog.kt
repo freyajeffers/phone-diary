@@ -150,6 +150,9 @@ class CaptureLog private constructor(
                 "LIMIT_REACHED" -> "times a limit was reached"
                 "BOOT" -> "phone restarts"
                 "GUARD_REARMED" -> "times the limits were switched back on"
+                "ADMIN_ACTIVATED" -> "asking before the app is removed"
+                "ADMIN_DEACTIVATE_REQUESTED" -> "times someone asked to remove the app"
+                "ADMIN_DEACTIVATED" -> "times the app was allowed to be removed"
                 else -> "other activity"
             }
 
@@ -175,6 +178,9 @@ class CaptureLog private constructor(
                 "times the limits were switched back on" to "time the limits were switched back on",
                 "phone screen on and off" to "phone screen change",
                 "where the phone was" to "place the phone was",
+                // A count of one must not read "1 times someone asked to remove the app".
+                "times someone asked to remove the app" to "time someone asked to remove the app",
+                "times the app was allowed to be removed" to "time the app was allowed to be removed",
             )
 
         /**
