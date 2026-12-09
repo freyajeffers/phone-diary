@@ -43,6 +43,13 @@ import java.util.UUID
  *    a managed package re-checks whether the block screen is still showing.
  *  - time must stop accruing while the block screen is up, or a child who
  *    leaves the screen open keeps "using" the app.
+ *
+ * A third assumption had to go with multi-window: that the focused package is the only app
+ * on screen. Split screen, freeform windows and a foldable's two panes keep a second managed
+ * app visible and usable while something else has focus, so [SidePanes] accrues and
+ * enforces the panes [VisibleWindows] reports beside the focused one. Without it, "put the
+ * video in one half" is a free pass on a limit — Android offers that from the recent-apps
+ * button, and the model this service was written against could not see it.
  */
 class AppGuardService : AccessibilityService() {
     private lateinit var policy: PolicyStore
@@ -56,6 +63,30 @@ class AppGuardService : AccessibilityService() {
 
     private var currentPackage: String? = null
     private var currentWindow: UsageWindow? = null
+
+    /**
+     * The panes beside the focused window — the other half of a split screen, a freeform
+     * window, a second display, or the pane a folded phone is not using. The bookkeeping
+     * lives in [SidePanes]; this service supplies the screen, the ledger, the diary and the
+     * block screen.
+     */
+    private val sidePanes by lazy {
+        SidePanes(
+            onScreen = { windowsOnScreen() },
+            onOpened = { pkg -> recordForeground(pkg) },
+            onAccrue = { pkg, window, emitEvent -> flush(pkg, window, emitEvent) },
+            onEnforce = { pkg -> enforce(pkg, allowWhileShowing = false) },
+        )
+    }
+
+    /**
+     * Whether a pane beside the focused app is worth counting: usage is collected, the
+     * package has a rule, and it is not one of the guard's own exemptions.
+     */
+    private val trackablePane: (String) -> Boolean = { pkg ->
+        "usage" in policy.requiredCategories() && pkg in policy.rules().keys && pkg !in exemptPackages
+    }
+
     private var lastBlockAtMillis: Long = 0
     private var lastSeedAtMillis: Long = 0
 
@@ -93,6 +124,7 @@ class AppGuardService : AccessibilityService() {
                 // goes dark. Without this, leaving it open on a table would
                 // keep consuming budget until the next window event.
                 endCurrent()
+                sidePanes.closeAll()
                 scheduleBudgetTick()
             }
         }
@@ -134,6 +166,14 @@ class AppGuardService : AccessibilityService() {
                         flushCurrent(emitEvent = false)
                         enforce(pkg, allowWhileShowing = true)
                         nextDelayMillis = nextBudgetTickDelay(pkg)
+                    }
+                    // The same steps for the panes beside the focused one: accrue without
+                    // writing a row, re-check the limit, and let a pane's own deadline wake
+                    // the tick if it is sooner than the focused app's.
+                    val now = SystemClock.elapsedRealtime()
+                    sidePanes.reconcile(currentPackage, trackablePane, now, emitEndedEvents = false)
+                    sidePanes.soonestDeadline(::nextBudgetTickDelay)?.let { sideDelay ->
+                        nextDelayMillis = minOf(nextDelayMillis, sideDelay)
                     }
                 } finally {
                     scheduleBudgetTick(nextDelayMillis)
@@ -182,8 +222,9 @@ class AppGuardService : AccessibilityService() {
 
         if (pkg == currentPackage) {
             // Same app, new window: it may have raced back on top of the block.
+            sidePanes.reconcile(currentPackage, trackablePane, SystemClock.elapsedRealtime(), emitEndedEvents = true)
             enforce(pkg, allowWhileShowing = true)
-            scheduleBudgetTick(nextBudgetTickDelay(pkg))
+            scheduleBudgetTick(nextTickDelay())
             return
         }
 
@@ -192,8 +233,11 @@ class AppGuardService : AccessibilityService() {
         currentWindow = UsageWindow(pkg, SystemClock.elapsedRealtime())
         recordForeground(pkg)
         captureScreenText(pkg, event)
+        // Before enforcement: a pane that has been on screen for the last minute is over its
+        // budget at this event, and the ledger is what says so.
+        sidePanes.reconcile(currentPackage, trackablePane, SystemClock.elapsedRealtime(), true)
         enforce(pkg, allowWhileShowing = false)
-        scheduleBudgetTick(nextBudgetTickDelay(pkg))
+        scheduleBudgetTick(nextTickDelay())
     }
 
     /**
@@ -465,6 +509,19 @@ class AppGuardService : AccessibilityService() {
         return BudgetTick.delayMillis(budget - ledger.secondsToday(pkg))
     }
 
+    /**
+     * The soonest deadline across the focused app and every pane beside it.
+     *
+     * A single tick drives all of them, so the delay is the earliest limit: a split screen
+     * whose second pane expires in ten seconds must not wait for the focused app's hour.
+     * No managed package at all leaves the tick at its resting interval.
+     */
+    private fun nextTickDelay(): Long {
+        val focused = currentPackage?.let { nextBudgetTickDelay(it) } ?: BudgetTick.MAX_DELAY_MILLIS
+        val side = sidePanes.soonestDeadline(::nextBudgetTickDelay) ?: BudgetTick.MAX_DELAY_MILLIS
+        return minOf(focused, side)
+    }
+
     private fun scheduleBudgetTick(delayMillis: Long = BudgetTick.MAX_DELAY_MILLIS) {
         tickHandler.removeCallbacks(budgetTick)
         tickHandler.postDelayed(budgetTick, delayMillis)
@@ -473,6 +530,22 @@ class AppGuardService : AccessibilityService() {
     private fun flushCurrent(emitEvent: Boolean = true) {
         val pkg = currentPackage ?: return
         val window = currentWindow ?: return
+        flush(pkg, window, emitEvent)
+    }
+
+    /**
+     * Records one window's accumulated time, and — when asked — the event that closes it.
+     *
+     * The focused window and each pane beside it go through here, so a minute spent in a
+     * split screen is written exactly like a minute spent on a phone: seconds into the
+     * ledger (the authority for "used today") and one APP_FOREGROUND_ENDED row describing
+     * the whole interval rather than its last tick.
+     */
+    private fun flush(
+        pkg: String,
+        window: UsageWindow,
+        emitEvent: Boolean,
+    ) {
         val nowElapsed = SystemClock.elapsedRealtime()
         val accruedSeconds = window.accrueWholeSeconds(nowElapsed)
         ledger.addSeconds(pkg, accruedSeconds)
@@ -515,6 +588,32 @@ class AppGuardService : AccessibilityService() {
         currentPackage = null
         currentWindow = null
     }
+
+    /**
+     * The managed packages on screen that are not the focused one, topmost first.
+     *
+     * `getWindowsOnAllDisplays()` is the only view Android offers of a second pane, and it
+     * answers with an empty list unless the service declares
+     * `flagRetrieveInteractiveWindows` — which
+     * `res/xml/accessibility_service_config.xml` does. An empty answer is therefore a real
+     * answer (one window, or a device whose window backend refuses) and never an error.
+     */
+    private fun windowsOnScreen(): List<String> =
+        runCatching {
+            val displays = getWindowsOnAllDisplays()
+            val windows = mutableListOf<GuardWindow>()
+            for (index in 0 until displays.size()) {
+                displays.valueAt(index).forEach { info ->
+                    windows +=
+                        GuardWindow(
+                            packageName = runCatching { info.root?.packageName?.toString() }.getOrNull(),
+                            type = info.type,
+                            layer = info.layer,
+                        )
+                }
+            }
+            VisibleWindows.beside(windows, currentPackage, exemptPackages)
+        }.getOrDefault(emptyList())
 
     /**
      * The five-minute warning, if this app has one coming.
@@ -720,7 +819,10 @@ class AppGuardService : AccessibilityService() {
     override fun onInterrupt() = Unit
 
     override fun onDestroy() {
-        if (this::policy.isInitialized) endCurrent()
+        if (this::policy.isInitialized) {
+            endCurrent()
+            sidePanes.closeAll()
+        }
         tickHandler.removeCallbacks(budgetTick)
         unregisterAccessibilitySettingsObserver()
         runCatching { unregisterReceiver(screenReceiver) }
