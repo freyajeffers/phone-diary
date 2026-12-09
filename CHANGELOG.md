@@ -14,7 +14,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
-- **CodeQL now compiles every Android module before Kotlin analysis.** The security workflow previously compiled only `:app:compileDebugKotlin`, leaving the five library modules outside the CodeQL build and causing the analyzer to fail with “no source code seen during build.” It now invokes the unqualified `compileDebugKotlin` task, matching the repository's all-module quality gate.
+- **CodeQL now compiles every Android module before Kotlin analysis.** The security workflow previously compiled only `:app:compileDebugKotlin`, leaving the five library modules outside the CodeQL build and causing the analyzer to fail with “no source code seen during build.” It now performs a clean, uncached `:app:assembleDebug` build with configuration caching disabled, which compiles the app and all library dependencies while guaranteeing CodeQL observes fresh compiler executions.
 
 
 - **A family deletion no longer fails on a table no migration creates.** The purge counted and deleted `provisioning_tokens` unconditionally, but that table is referenced by enrollment code issuance and created by no migration in this checkout — it existed only in databases built from an older branch. On a fresh database the purge failed and the family stayed `pending_deletion` forever, invisible in the portal. The purge now skips any counted or referenced table that is absent, and pgTAP `59` has a regression case that renames `push_endpoints` away and asserts the purge still completes and reports it as absent.
