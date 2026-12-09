@@ -92,6 +92,49 @@ Constraints, all real:
 - **It is not stealth.** The switch is visibly on and the phone's screen says limits are in
   force. A parent who chooses this knows the phone is managed; so does the child.
 
+### What the managed policy reaches beyond time limits
+
+Once the phone is a Device Owner, the signed `device_owner` block can also reach three things
+that are not user restrictions and not limits. They are additive: a policy that does not name
+them changes nothing on the phone, and a block that is absent is a control that is off.
+
+**Browsers.** `DevicePolicyManager.setApplicationRestrictions` writes a typed bundle into
+Chrome, Brave and Edge: `DnsOverHttpsMode = "off"` so the browser obeys the Private DNS host
+the policy already locks, `IncognitoModeAvailability = 1`, and — when the parent leaves them
+on — `ForceGoogleSafeSearch` and `ForceYouTubeRestrict = 2`. The types matter: Chromium reads
+`IncognitoModeAvailability` as an integer, so writing the string `"1"` would read as "no
+preference" and leave incognito available while the portal said it was blocked. The bundle is
+written for every named browser even when it is not installed yet;
+`setApplicationRestrictions` keeps it for the install, which is what makes "block DoH in the
+browser they install tomorrow" possible. **Firefox for Android is not listed**, because its
+DNS-over-HTTPS setting is not exposed through managed configuration at all — the portal says
+so rather than implying a control that does not exist. Removing the block from the policy
+clears the bundle from every package this app configured, including packages the *previous*
+policy named (the list is remembered for exactly that reason).
+
+**Wi-Fi and cellular.** Five user restrictions (`no_add_wifi_config`, `no_airplane_mode`,
+`no_data_roaming`, `no_config_mobile_networks`, `no_config_location`) work on every release
+this app supports — the last one protects a prepaid eSIM profile and the mobile-data toggle.
+On Android 13+ the policy can also set a Wi-Fi security floor
+(`setMinimumRequiredWifiSecurityLevel`, so an open hotspot or an evil twin is refused) and an
+SSID allowlist (`setWifiSsidPolicy`). On an older release those two calls do not exist: the
+phone applies the restrictions, records `DO_WIFI_GUARDRAILS_UNSUPPORTED` in the child's own
+receipt, and does **not** fail the whole policy — throwing away every other control because
+one cannot be expressed on that release would leave the phone with no policy at all. Both
+values are read back, and a value the platform changed counts as a failure.
+
+**Android system updates.** `setSystemUpdatePolicy` holds Android's own update installs to an
+overnight window (the platform accepts only clock times on the half hour), or freezes them
+until a parent lifts the freeze. This is not the self-updater: app updates keep their own
+schedule and channel. A pending update can be reported when it has carried a security patch
+and waited longer than the policy's allowance (`getPendingSystemUpdate` →
+`DO_OS_UPDATE_PENDING`); the default is 14 days and the validator caps the field at 90.
+
+What is **not** claimed: none of this is a claim about an app that ignores managed
+configuration, and none of it is visible in the phone's settings as a Phone Diary control —
+the child sees the effect (no incognito, no open Wi-Fi, no update at 8am) and the receipt,
+not a switch with this app's name on it.
+
 ## 24.4 The ordinary install: what Android 13 and OEM battery managers take away
 
 The F-Droid build is the normal way this app is installed, and three things stand between
