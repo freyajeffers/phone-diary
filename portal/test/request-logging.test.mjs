@@ -89,3 +89,23 @@ test("an error response is still logged once, without the message, and reaches t
     capture.restore();
   }
 });
+
+test("a request that carries the session cookie is logged as a session, not as anonymous", async () => {
+  // Found by running it: /account is not under /f/*, so no route-level session object is
+  // ever set, and the first version of this middleware logged every signed-in page as
+  // "anonymous" — the one distinction the field exists to make.
+  const capture = captureStdout();
+  try {
+    const { config } = await import("../src/env.js");
+    const app = new Hono();
+    app.use("*", requestLogging);
+    app.get("/account", (c) => c.text("account"));
+
+    await app.request("/account", { headers: { Cookie: `${config.cookieName}=abc` } });
+    const line = JSON.parse(capture.lines.join("").trim().split("\n")[0]);
+    assert.equal(line.principal, "session");
+    assert.equal(line.route, "account");
+  } finally {
+    capture.restore();
+  }
+});

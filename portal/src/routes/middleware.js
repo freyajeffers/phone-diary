@@ -53,6 +53,12 @@ export async function requestLogging(c, next) {
 
   const durationMs = elapsedMs();
   metrics.recordRequest({ route: c.req.routePath, status: c.res.status, durationMs });
+  // `session` means the request carried a session — a resolved one on a family route, or
+  // the cookie everywhere else. It is deliberately not a claim that the request was
+  // authorized: that is the route's decision, and a log line that called a revoked cookie
+  // "authenticated" would be wrong in the one case an operator is reading it for.
+  const hasSession = Boolean(c.get("session") || getCookie(c, config.cookieName));
+  const principal = hasSession ? "session" : "anonymous";
   logger.log({
     event: "request",
     request_id: requestId,
@@ -61,7 +67,7 @@ export async function requestLogging(c, next) {
     status: c.res.status,
     status_class: statusClass(c.res.status),
     duration_ms: durationMs,
-    principal: c.get("session") ? "session" : "anonymous",
+    principal,
   });
 }
 
