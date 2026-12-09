@@ -44,6 +44,7 @@ ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""
 <p class="lede">${members.length === 1 ? "One adult" : `${members.length} adults`} · ${
     children.length === 1 ? "1 child" : `${children.length} children`
   } · ${devices.length === 1 ? "1 screen" : `${devices.length} screens`}.</p>
+<p class="meta"><a href="/f/${family.id}">Back to household overview</a></p>
 
 <p class="meta">What each tier may do: an <strong>owner</strong> manages adults, the household
 and its phones; a <strong>parent</strong> sets limits and reads the diary; a

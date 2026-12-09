@@ -20,6 +20,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The household page always offers a no-script way back to the family overview.** A viewer correctly receives no write controls, but the page then had no link or form inside `<main>` for the zero-JS contract to count as a way out. The server-rendered page now includes a same-family overview link for every tier; it does not add any mutation or expose a viewer control.
+
 - **CodeQL now compiles every Android module before Kotlin analysis.** The security workflow previously compiled only `:app:compileDebugKotlin`, leaving the five library modules outside the CodeQL build and causing the analyzer to fail with “no source code seen during build.” It now performs a clean, uncached `:app:assembleDebug` build with configuration caching disabled, which compiles the app and all library dependencies while guaranteeing CodeQL observes fresh compiler executions.
 
 
