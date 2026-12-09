@@ -47,6 +47,7 @@ export type Database = {
           dedupe_key: string
           device_id: string | null
           evidence: Json
+          evidence_refs: Json
           family_id: string
           id: string
           kind: string
@@ -61,6 +62,7 @@ export type Database = {
           dedupe_key: string
           device_id?: string | null
           evidence?: Json
+          evidence_refs?: Json
           family_id: string
           id?: string
           kind: string
@@ -75,6 +77,7 @@ export type Database = {
           dedupe_key?: string
           device_id?: string | null
           evidence?: Json
+          evidence_refs?: Json
           family_id?: string
           id?: string
           kind?: string
@@ -400,6 +403,171 @@ export type Database = {
             columns: ["issued_by"]
             isOneToOne: false
             referencedRelation: "users"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      comms_metadata: {
+        Row: {
+          device_id: string
+          direction: string
+          duration_seconds: number | null
+          expires_at: string
+          family_id: string
+          id: string
+          kind: string
+          meta: Json
+          occurred_at: string
+          package_name: string | null
+          peer_hash: string
+          peer_hash_key: string
+          received_at: string
+        }
+        Insert: {
+          device_id: string
+          direction?: string
+          duration_seconds?: number | null
+          expires_at?: string
+          family_id: string
+          id?: string
+          kind: string
+          meta?: Json
+          occurred_at: string
+          package_name?: string | null
+          peer_hash: string
+          peer_hash_key?: string
+          received_at?: string
+        }
+        Update: {
+          device_id?: string
+          direction?: string
+          duration_seconds?: number | null
+          expires_at?: string
+          family_id?: string
+          id?: string
+          kind?: string
+          meta?: Json
+          occurred_at?: string
+          package_name?: string | null
+          peer_hash?: string
+          peer_hash_key?: string
+          received_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comms_metadata_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comms_metadata_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      context_snapshots: {
+        Row: {
+          captured_at: string
+          device_id: string
+          expires_at: string
+          family_id: string
+          fields: Json
+          id: string
+          local_date: string
+        }
+        Insert: {
+          captured_at?: string
+          device_id: string
+          expires_at?: string
+          family_id: string
+          fields: Json
+          id?: string
+          local_date: string
+        }
+        Update: {
+          captured_at?: string
+          device_id?: string
+          expires_at?: string
+          family_id?: string
+          fields?: Json
+          id?: string
+          local_date?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "context_snapshots_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "context_snapshots_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      daily_summaries: {
+        Row: {
+          aggregation_version: number
+          bucket_rows: number
+          completeness: string
+          computed_at: string
+          device_id: string
+          family_id: string
+          id: string
+          local_date: string
+          timezone: string
+          top_apps: Json
+          total_foreground_seconds: number
+        }
+        Insert: {
+          aggregation_version?: number
+          bucket_rows?: number
+          completeness: string
+          computed_at?: string
+          device_id: string
+          family_id: string
+          id?: string
+          local_date: string
+          timezone: string
+          top_apps?: Json
+          total_foreground_seconds: number
+        }
+        Update: {
+          aggregation_version?: number
+          bucket_rows?: number
+          completeness?: string
+          computed_at?: string
+          device_id?: string
+          family_id?: string
+          id?: string
+          local_date?: string
+          timezone?: string
+          top_apps?: Json
+          total_foreground_seconds?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "daily_summaries_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "devices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "daily_summaries_family_id_fkey"
+            columns: ["family_id"]
+            isOneToOne: false
+            referencedRelation: "families"
             referencedColumns: ["id"]
           },
         ]
@@ -1684,6 +1852,7 @@ export type Database = {
       job_check_device_heartbeats_v1: { Args: never; Returns: Json }
       job_check_job_liveness_v1: { Args: never; Returns: Json }
       job_expire_commands: { Args: never; Returns: number }
+      job_explainable_alerts_v1: { Args: never; Returns: Json }
       job_flush_push_v1: { Args: never; Returns: Json }
       job_offload_excess_v1: { Args: { p_keep?: number; p_limit?: number }; Returns: Json }
       job_offload_expired_v1: { Args: { p_limit?: number }; Returns: Json }
@@ -1693,6 +1862,10 @@ export type Database = {
         Returns: Json
       }
       job_retention_v1: { Args: never; Returns: Json }
+      job_rollup_daily_summaries_v1: {
+        Args: { p_days?: number }
+        Returns: Json
+      }
       job_run_record: {
         Args: { p_error?: string; p_job: string; p_ok: boolean; p_result?: Json }
         Returns: undefined
@@ -1702,6 +1875,7 @@ export type Database = {
         Args: { p_embedding: string; p_event_row_id: string }
         Returns: boolean
       }
+      job_shed_context_snapshots_v1: { Args: never; Returns: Json }
       job_storage_circuit_breaker_v1: { Args: { p_bytes?: number }; Returns: Json }
       job_unembedded_events_v1: { Args: { p_limit?: number }; Returns: Json }
       policy_capture_interval: {
@@ -1810,6 +1984,10 @@ export type Database = {
         }
         Returns: Json
       }
+      rpc_family_daily_summaries_v1: {
+        Args: { p_days?: number; p_family: string }
+        Returns: Json
+      }
       rpc_fetch_commands_v1: { Args: never; Returns: Json }
       rpc_fetch_policy_v1: { Args: never; Returns: Json }
       rpc_heartbeat_v1: { Args: { p_state?: Json }; Returns: Json }
@@ -1828,6 +2006,7 @@ export type Database = {
         }
         Returns: Json
       }
+      rpc_latest_context_snapshot_v1: { Args: { p_device: string }; Returns: Json }
       rpc_latest_location_v1: { Args: { p_device: string }; Returns: Json }
       rpc_my_capture_policy_v1: { Args: never; Returns: Json }
       rpc_notification_digest_v1: {
@@ -1873,6 +2052,11 @@ export type Database = {
         Returns: Json
       }
       rpc_report_apps_v1: { Args: { p_apps: Json }; Returns: Json }
+      rpc_report_comms_metadata_v1: {
+        Args: { p_permission?: string; p_rows: Json }
+        Returns: Json
+      }
+      rpc_report_context_snapshot_v1: { Args: { p_fields: Json }; Returns: Json }
       rpc_request_time_v1: {
         Args: { p_minutes?: number; p_note?: string; p_package: string }
         Returns: Json

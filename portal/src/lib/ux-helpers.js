@@ -38,6 +38,9 @@ export const FLASH_KEYS = Object.freeze({
   captureFailed: "capture-failed",
   bundleImported: "bundle-imported",
   deletionRequested: "deletion-requested",
+  // Acknowledging an alert is a POST that redirects back to the queue, where the row has
+  // already changed shape, so the sentence is the only record of what just happened.
+  alertAcknowledged: "alert-acknowledged",
 });
 
 /** A flash key that is safe in a URL and in a lookup table. */

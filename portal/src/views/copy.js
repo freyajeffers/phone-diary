@@ -49,6 +49,9 @@ export function noticeSentence(notice) {
     // Deleting the family is the one action with nothing behind it, so the confirmation
     // says what happened and where the proof of it is.
     "deletion-requested": { text: "Deletion is scheduled. Every phone has stopped reporting, and the records are erased within a few minutes. Your receipt is below." },
+    // An acknowledgement is a record, not a repair. The sentence says which, so a parent
+    // does not read "acknowledged" as "fixed" and stop looking.
+    "alert-acknowledged": { text: "Alert acknowledged. Nothing changed on the phone — this records that you have seen it." },
   };
   // `Object.hasOwn`, not a plain lookup: the key arrives in a URL, and `?notice=constructor`
   // would otherwise find Object.prototype.constructor and render "undefined" in a green
@@ -151,6 +154,13 @@ export function formErrorSentence(code) {
     // them would be a page answering a different question.
     case "session-others-failed":
       return "The other browsers could not be signed out just now. Nothing changed; try again.";
+    // An acknowledgement is its own POST, and the queue is the page that can answer for
+    // it. "Already gone" and "could not be saved" need different fixes, so they are
+    // different sentences.
+    case "alert-expired":
+      return "That form expired, so the alert was not acknowledged. Try again.";
+    case "alert-failed":
+      return "That alert could not be acknowledged just now. Nothing changed; try again.";
     default:
       return "";
   }

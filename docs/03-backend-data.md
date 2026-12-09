@@ -259,12 +259,41 @@ create table daily_summaries (
   device_id uuid not null references devices(id) on delete cascade,
   local_date date not null,
   timezone text not null,
-  total_foreground_seconds integer not null,
-  top_apps jsonb not null,           -- [{package, seconds, category}]
-  completeness text not null,
+  total_foreground_seconds integer not null check (total_foreground_seconds >= 0),
+  top_apps jsonb not null,           -- [{package, seconds}], at most three, no labels
+  completeness text not null check (completeness in ('complete','partial','degraded')),
   aggregation_version integer not null,
+  bucket_rows integer not null,      -- how many usage_buckets the day was built from
   computed_at timestamptz not null default now(),
   unique (device_id, local_date, aggregation_version)
+);
+
+create table context_snapshots (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  captured_at timestamptz not null default now(),
+  local_date date not null,
+  fields jsonb not null,             -- {name: {state: ok|unavailable|permission_denied, value}}
+  expires_at timestamptz not null,   -- captured_at + 7 days, enforced by a CHECK
+  check (octet_length(fields::text) <= 1024)
+);
+
+create table comms_metadata (
+  id uuid primary key,
+  family_id uuid not null references families(id) on delete cascade,
+  device_id uuid not null references devices(id) on delete cascade,
+  kind text not null check (kind in ('CALL_LIFECYCLE','SMS_METADATA','MEDIA_SESSION')),
+  direction text not null,
+  occurred_at timestamptz not null,
+  duration_seconds integer,
+  peer_hash text not null check (peer_hash ~ '^[0-9a-f]{64}$'),   -- salted HMAC, never a number
+  peer_hash_key text not null,
+  package_name text,
+  meta jsonb not null default '{}'::jsonb,
+  received_at timestamptz not null default now(),
+  expires_at timestamptz not null,   -- 90 days
+  unique (device_id, kind, occurred_at, peer_hash)
 );
 ```
 
@@ -596,3 +625,67 @@ bounded, and the function takes no jsonb argument — so the detail object it wr
 (`{category, rows[, window_days]}`) cannot carry content. The portal calls it *before* serving
 `/diary` and `/export` and answers `503` if it fails: a Class D read that cannot be recorded is
 not served. `pgTAP` `60` pins the shape, the bounds and the privileges.
+
+### 13.6 Daily summaries, context snapshots and explainable alerts
+
+A month of history is what a parent actually asks about, and the free tier cannot hold a
+month of events. Four things now make that possible, and each one is a claim about evidence
+rather than a score.
+
+**The day.** `job_rollup_daily_summaries_v1(p_days)` (hourly, through `job_run_v1('rollups')`)
+writes one row per device per local date from the phone's own `usage_buckets`, through the
+single definition `daily_summary_compute(device, date)`. Three words say how much to trust it:
+`complete` (every bucket the phone sent was itself complete), `partial` (something in it was
+estimated or cut short), and `degraded` (no bucket arrived — the day is *unknown*, not zero
+use). A day before the phone was paired is not written at all: it is not a day it missed. The
+row stays under 500 bytes because `top_apps` holds three packages and no labels — labels live
+in `device_apps` — which `pgTAP` `61` measures with `pg_column_size` on a realistic row.
+
+`rpc_family_daily_summaries_v1(p_family, p_days)` returns every device at once, for up to 730
+days. Completed days come back as stored; **today** is computed live and marked `provisional`,
+because the rollup runs hourly and a page read at 16:00 must not present last night's figure
+as today's. The rollup only rewrites a row whose numbers changed, so an idle household is not
+a thousand dead tuples a day.
+
+**The context.** A snapshot is at most sixteen fields and 1,024 bytes, each field carrying one
+of three states — `ok` with a typed value, `unavailable`, or `permission_denied` — from a
+closed vocabulary encoded once in `context_field_valid(key, value)`, which the table's `CHECK`,
+the RPC and the tests all read.
+`rpc_report_context_snapshot_v1` answers `stored`, `throttled` (inside the floor interval,
+default 15 minutes) or `shed`, and none of those is an error: a dropped context line must not
+block the events in the same check-in. Above 80% of `app.storage_budget_bytes` new snapshots
+are shed before anything a parent would call history, and `job_shed_context_snapshots_v1`
+narrows the window to two days. Class C: `expires_at` is seven days from capture, enforced by a
+`CHECK` as well as by the retention sweep.
+
+**The comms metadata.** Three keys open the door and the server can check two of them itself:
+the family's policy opts in (`rules.collection.required` names `comms`, or
+`rules.comms.enabled`), and the child's own `comms` consent is enabled. The third — the
+operating-system permission — is visible only to the phone, so the RPC refuses any batch whose
+`p_permission` is not `granted` and records that this is an attestation, not a verification.
+A `BEFORE INSERT OR UPDATE` trigger (`comms_metadata_strip_bodies_v1`) recursively removes
+content-bearing keys, arrays and strings longer than 64 characters from `meta`, and refuses
+anything that is not a 64-character hex `peer_hash`. There is no column that could hold a body,
+a number or a recording — `pgTAP` `61` asserts that against `information_schema` rather than
+trusting the trigger alone.
+
+**The alerts.** `alerts.kind` gains `GUARD_DISABLED_BURST` (three or more `GUARD_DISABLED`
+events in 24 hours) and `USAGE_SPIKE` (a completed day at more than twice the mean of up to
+seven earlier days that reported, with a 30-minute floor). Neither is a risk score: each row
+carries `evidence_refs`, the rows it was computed from, and a `CHECK` refuses an explainable
+alert with an empty list. `job_explainable_alerts_v1` raises and refreshes them by
+`dedupe_key`, so an hourly job is one row per fact rather than twenty-four. A *state* resolves
+when it stops being true (`DEVICE_SILENT`, when the phone speaks again); a *fact about a day*
+resolves when the day it names is a week old, so a parent who was away still finds it.
+Acknowledgement is the existing `rpc_ack_alert_v1` and is unchanged.
+
+**Retention.** `job_retention_v1` now also sweeps `context_snapshots` (7 days),
+`comms_metadata` (90 days, matching `usage_buckets`) and resolved alerts past 180 days.
+Summaries are kept — 500 bytes a day is the reason they exist.
+
+**Host keys and settings.** `app.storage_budget_bytes` (default 500 MB),
+`app.context_shed_ratio` (0.80), `app.context_snapshot_min_seconds` (900, clamped 60–3600),
+`app.context_snapshot_ttl_days` (7, clamped 1–7), `app.guard_burst_threshold` (3),
+`app.usage_spike_ratio` (2.0), `app.usage_spike_floor_seconds` (1800) and `app.alert_fact_days`
+(7). Every one is clamped in the function that reads it, so a mistyped setting is a floor, not
+an outage.

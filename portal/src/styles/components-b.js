@@ -234,5 +234,24 @@ export const COMPONENTS_B_CSS = `
     background: var(--card); color: var(--fg); border: 2px solid var(--accent);
     border-radius: var(--radius-sm); }
   .skip-link:focus { top: .75rem; }
+  /* --- Alerts: what needs an answer, and what it was computed from -----------------
+     The queue is a list of facts, not a scoreboard: each row carries its own evidence,
+     and the acknowledgement sits under the evidence rather than beside the headline, so
+     the button is pressed after reading rather than before. */
+  .alert-list { list-style: none; margin: .6rem 0 0; padding: 0; display: grid; gap: .9rem; }
+  .alert-row { border-top: 1px solid var(--line); padding-top: .9rem; }
+  .alert-list > .alert-row:first-child { border-top: 0; padding-top: 0; }
+  .alert-head { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin: 0 0 .25rem; }
+  .alert-row p { margin: .25rem 0; }
+  .evidence { margin: .4rem 0 .6rem; padding-left: 1.1rem; font-size: var(--text-xs); color: var(--muted); }
+  .alert-row form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0 0; }
+  .alert-row form .meta { flex-basis: 100%; }
+  /* The working behind a number, closed until asked for: a parent who trusts the figure
+     is not made to scroll past its arithmetic. */
+  .drill { margin-top: .4rem; font-size: var(--text-xs); }
+  .drill > summary { cursor: pointer; color: var(--muted); }
+  .drill-list { margin: .35rem 0 0; padding-left: 1.1rem; font-size: var(--text-xs); color: var(--muted); }
+  .drill-list strong { color: var(--fg); font-weight: 600; }
+  .summary-minutes { font-variant-numeric: tabular-nums; }
 }
 `;

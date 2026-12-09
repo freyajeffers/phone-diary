@@ -167,6 +167,32 @@ Unauthorized family ids return a generic not-found page, not a permission error 
 
 **Reports.** Date range presets (today, 7 days, 30 days, custom ≤ 92 days), device filter, per-day stacked bars by category, top-apps table, completeness badges, and a "data source" footnote. Charts need a table equivalent and must not be the only representation of the data.
 
+The page has four parts, in the order a parent asks the questions.
+
+*What needs an answer.* The alert queue comes first: one row per fact, said as a comparison
+rather than a score — "2h 30m on 2026-12-05, against 12m a day over the 2 days before it" —
+with the rows it was computed from listed underneath as links (a summarized day anchors at
+`#summary-<device>-<date>` on this same page; a diary entry goes to that phone's diary). An
+unfamiliar record type is named rather than linked, because a link to a page that does not
+show the row is worse than no link. Acknowledging is a POST with the page's own token; it
+records that the alert was seen and says so, and the answered row offers no second
+acknowledgement. Alerts that closed in the last two weeks are a separate disclosure, so the
+queue's length means what it says.
+
+*The days.* One row per phone, one column per date, and every cell carries the duration **and**
+its completeness. A day with no report shows the words and no number at all: `0m` beside "no
+report" is the one combination the page exists to avoid, and an absent day is an em dash. The
+top apps behind each day are a `<details>`, not a tooltip, so the evidence is reachable by
+keyboard and touch. Today's cell is marked "so far today" because the hourly rollup has not
+closed it.
+
+*What the phone was doing.* One sentence per phone from its latest context snapshot — battery,
+power, network, Do Not Disturb — with the gaps named: "battery not available", "network not
+permitted". A phone that reported no snapshot in seven days says exactly that.
+
+*What closed.* The alerts that resolved themselves while the parent was away, collapsed and
+counted.
+
 **People.** Members with role, status, last active, and actions permitted by the matrix. Invites show pending/expired with resend and revoke. Removing a member requires confirmation that names the consequence.
 
 **Data settings.** Retention controls limited to what the plan permits, export with scope checkboxes and format choice, deletion with typed confirmation and a receipt link. Deletion explains device-offline behavior and backup lag; it must not claim immediate erasure everywhere.

@@ -993,6 +993,49 @@ BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/reports")
 grep -q "Usage reports" <<<"$BODY" && pass "reports page renders" || bad "reports page missing"
 grep -q "Freya phone" <<<"$BODY" && pass "report row present" || bad "report row missing"
 
+echo "== daily summaries and explained alerts =="
+# A summarized day the page can show, placed thirty days back: inside the 90-day window
+# and outside every other assertion's week, so nothing else in this gate moves.
+SUM_DATE=$("${PSQL[@]}" "select (current_date - 30)::text;" | tr -d ' ')
+"${PSQL[@]}" "insert into public.daily_summaries (family_id, device_id, local_date, timezone,
+    total_foreground_seconds, top_apps, completeness, aggregation_version, bucket_rows)
+  values ('$FAMILY','$DEVICE','$SUM_DATE','UTC',5400,
+    '[{\"package\":\"com.android.chrome\",\"seconds\":5400}]'::jsonb,'complete',1,1)
+  on conflict (device_id, local_date, aggregation_version) do update
+    set total_foreground_seconds = 5400, completeness = 'complete', bucket_rows = 1;" >/dev/null
+SUM_ID=$("${PSQL[@]}" "select id::text from public.daily_summaries
+  where device_id='$DEVICE' and local_date='$SUM_DATE' and aggregation_version=1;" | tr -d ' ')
+"${PSQL[@]}" "insert into public.alerts (family_id, device_id, kind, severity, dedupe_key, evidence, evidence_refs)
+  values ('$FAMILY','$DEVICE','GUARD_DISABLED_BURST','warning','e2e-61:$DEVICE',
+    jsonb_build_object('event_count',3,'threshold',3,'window_hours',24,'last_at',now()),
+    jsonb_build_array(jsonb_build_object('type','daily_summary','id','$SUM_ID','local_date','$SUM_DATE')))
+  on conflict do nothing;" >/dev/null
+
+REPORT=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/reports?days=90")
+grep -q "Day by day" <<<"$REPORT" && pass "the day-by-day summaries render" || bad "no summary section"
+grep -q "id=\"summary-$DEVICE-$SUM_DATE\"" <<<"$REPORT" \
+  && pass "each day is an anchor an alert can point at" || bad "no anchor for the summarized day"
+grep -q "1h 30m" <<<"$REPORT" && pass "and carries the figure the summary holds" || bad "summary figure missing"
+grep -q "The time-limit switch was turned off more than once" <<<"$REPORT" \
+  && pass "the alert is explained in words" || bad "alert sentence missing"
+grep -q "#summary-$DEVICE-$SUM_DATE" <<<"$REPORT" \
+  && pass "the alert links to the row it was computed from" || bad "no evidence link"
+ACK_CSRF=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$REPORT" | head -1)
+ALERT_ID=$("${PSQL[@]}" "select id::text from public.alerts where dedupe_key='e2e-61:$DEVICE';" | tr -d ' ')
+ACK_LOC=$(curl -s -o /dev/null -D - -b "$JAR" -c "$JAR" -d "csrf=$ACK_CSRF" \
+  "$BASE/f/$FAMILY/alerts/$ALERT_ID/ack" | tr -d '\r' | grep -i '^location:' | awk '{print $2}')
+check "acknowledging an alert returns to the queue" "$ACK_LOC" "/f/$FAMILY/reports?notice=alert-acknowledged"
+AFTER=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/reports?days=90&notice=alert-acknowledged")
+grep -q "Alert acknowledged" <<<"$AFTER" && pass "the confirmation says what acknowledging did" || bad "no acknowledgement sentence"
+grep -q "/alerts/$ALERT_ID/ack" <<<"$AFTER" && bad "an answered alert still offers the button" \
+  || pass "an answered alert offers no second acknowledgement"
+check "the alert is acknowledged in the database" \
+  "$("${PSQL[@]}" "select state from public.alerts where id='$ALERT_ID';" | tr -d ' ')" "acknowledged"
+# The rows this section made are removed: the seeded family is shared by every later
+# assertion, and by the next run of this gate.
+"${PSQL[@]}" "delete from public.alerts where dedupe_key='e2e-61:$DEVICE';
+  delete from public.daily_summaries where device_id='$DEVICE' and local_date='$SUM_DATE' and aggregation_version=1;" >/dev/null
+
 echo "== limits and advanced are separate pages, and neither clobbers the other =="
 # The search box only exists once the phone has reported apps; give the harness one,
 # rather than asserting a control that cannot appear on an empty inventory.

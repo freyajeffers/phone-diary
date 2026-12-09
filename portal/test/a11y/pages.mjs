@@ -598,6 +598,90 @@ export const RENDERS = [
     ),
   },
   {
+    source: "reportsPage",
+    name: "reports with summaries and alerts",
+    html: frame(
+      views.reportsPage({
+        family,
+        devices: [device],
+        totals: new Map([["dev1", { "2026-12-05": 9000 }]]),
+        dates: ["2026-12-04", "2026-12-05", "2026-12-06"],
+        days: 7,
+        email,
+        csrf,
+        // One of each completeness word, a provisional day, and both evidence kinds, so
+        // the audit sees every shape the page can put on screen at once.
+        summaries: new Map([
+          [
+            "dev1",
+            {
+              days: [
+                { local_date: "2026-12-04", total_foreground_seconds: 1800, completeness: "complete", top_apps: [{ package: "com.android.chrome", seconds: 1800 }] },
+                { local_date: "2026-12-05", total_foreground_seconds: 9000, completeness: "partial", top_apps: [{ package: "com.android.chrome", seconds: 9000 }] },
+                { local_date: "2026-12-06", total_foreground_seconds: 0, completeness: "degraded", top_apps: [] },
+                { local_date: "2026-12-07", total_foreground_seconds: 600, completeness: "partial", provisional: true, top_apps: [] },
+              ],
+            },
+          ],
+        ]),
+        alerts: [
+          {
+            id: "alert-spike",
+            device_id: "dev1",
+            kind: "USAGE_SPIKE",
+            severity: "warning",
+            state: "open",
+            created_at: EARLIER,
+            evidence: { local_date: "2026-12-05", day_seconds: 9000, baseline_seconds: 750, days_compared: 2 },
+            evidence_refs: [
+              { type: "daily_summary", id: "s1", local_date: "2026-12-05" },
+              { type: "device_event", id: "e1", observed_at: EARLIER },
+              { type: "unknown_row", id: "u1" },
+            ],
+          },
+          {
+            id: "alert-burst",
+            device_id: "dev1",
+            kind: "GUARD_DISABLED_BURST",
+            severity: "critical",
+            state: "acknowledged",
+            created_at: NOW,
+            acknowledged_at: NOW,
+            evidence: { event_count: 3, threshold: 3, first_at: EARLIER, last_at: NOW },
+            evidence_refs: [{ type: "device_event", id: "e2", observed_at: NOW }],
+          },
+        ],
+        closedAlerts: [
+          {
+            id: "alert-closed",
+            device_id: "dev1",
+            kind: "DEVICE_SILENT",
+            state: "resolved",
+            resolved_at: NOW,
+            evidence: {},
+            evidence_refs: [],
+          },
+        ],
+        contexts: new Map([
+          [
+            "dev1",
+            {
+              available: true,
+              captured_at: NOW,
+              fields: {
+                battery_pct: { state: "ok", value: 72 },
+                is_charging: { state: "ok", value: true },
+                network_type: { state: "ok", value: "wifi" },
+                dnd_mode: { state: "permission_denied" },
+                sensors: { state: "unavailable" },
+              },
+            },
+          ],
+        ]),
+      }),
+    ),
+  },
+  {
     source: "statsPage",
     name: "stats",
     html: frame(views.statsPage({ device, stats, family, email, days: 7, screenTime })),
