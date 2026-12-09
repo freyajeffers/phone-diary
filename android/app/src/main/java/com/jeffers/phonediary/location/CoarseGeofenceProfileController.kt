@@ -1,8 +1,10 @@
 package com.jeffers.phonediary.location
 
+import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import com.jeffers.phonediary.consent.ConsentPreferences
@@ -53,7 +55,7 @@ object CoarseGeofenceProfileController {
         val ids = armed.ids()
         if (ids.isEmpty()) return
         val manager = context.getSystemService(LocationManager::class.java) ?: return
-        ids.forEach { id -> remove(context, manager, id) }
+        ids.forEach { id -> cancel(context, manager, id) }
         armed.remember(emptyList())
     }
 
@@ -71,7 +73,7 @@ object CoarseGeofenceProfileController {
         if (!decision.active) return null
         val manager = context.getSystemService(LocationManager::class.java) ?: return null
         val provider = manager.getProvider(LocationManager.NETWORK_PROVIDER)?.name ?: return null
-        val last = runCatching { manager.getLastKnownLocation(provider) }.getOrNull() ?: return null
+        val last = lastKnown(manager, provider) ?: return null
         return PlaceProfileDecision.placeAt(decision.places, last.latitude, last.longitude)
     }
 
@@ -103,9 +105,22 @@ object CoarseGeofenceProfileController {
         places: List<GeofencePlace>,
     ) {
         val manager = context.getSystemService(LocationManager::class.java) ?: return
-        places.forEach { place -> remove(context, manager, place.id) }
+        places.forEach { place -> cancel(context, manager, place.id) }
     }
 
+    /**
+     * The last position the platform already has, or null.
+     *
+     * The permission decision belongs to [PlaceProfileDecision.decide], which every caller
+     * runs first; the suppression is about that ordering, not about skipping the check.
+     */
+    @SuppressLint("MissingPermission")
+    private fun lastKnown(
+        manager: LocationManager,
+        provider: String,
+    ): Location? = runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+
+    @SuppressLint("MissingPermission")
     private fun addProximity(
         context: Context,
         manager: LocationManager,
@@ -122,7 +137,7 @@ object CoarseGeofenceProfileController {
             true
         }.getOrElse { error -> onRegistrationFailure(context, error) }
 
-    private fun remove(
+    private fun cancel(
         context: Context,
         manager: LocationManager,
         placeId: String,
@@ -141,22 +156,19 @@ object CoarseGeofenceProfileController {
     private fun proximityIntent(
         context: Context,
         placeId: String,
-    ): PendingIntent =
-        PendingIntent.getBroadcast(
-            context,
-            REQUEST_BASE + placeId.hashCode(),
+    ): PendingIntent {
+        val flags =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+        val intent =
             Intent(context, PlaceGeofenceReceiver::class.java)
                 .setAction(ACTION_GEOFENCE)
-                .putExtra(EXTRA_PLACE_ID, placeId),
-            flags(),
-        )
-
-    private fun flags(): Int =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
-        } else {
-            PendingIntent.FLAG_UPDATE_CURRENT
-        }
+                .putExtra(EXTRA_PLACE_ID, placeId)
+        return PendingIntent.getBroadcast(context, REQUEST_BASE + placeId.hashCode(), intent, flags)
+    }
 }
 
 /**
