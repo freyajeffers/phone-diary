@@ -1372,6 +1372,44 @@ LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" \
   "$BASE/f/$FAMILY/devices/$DEVICE/sneakernet/events")
 [[ "$LOC" == *"error=bundle-not-bundle"* ]] && pass "the wrong passphrase is a refusal, not a partial import" || bad "wrong passphrase went to: $LOC"
 
+echo "== sensitive reads and family deletion =="
+# The diary and the export are Class D reads. The page is only served after the family's
+# audit chain has the entry, so counting rows around the request proves the handler wrote
+# one — a rendered page alone would not.
+audit_count() { "${PSQL[@]}" "select count(*) from public.audit_log where family_id='$FAMILY' and action='READ_SENSITIVE_DATA'" | tr -d ' '; }
+last_category() { "${PSQL[@]}" "select coalesce(detail->>'category','') from public.audit_log where family_id='$FAMILY' and action='READ_SENSITIVE_DATA' order by created_at desc limit 1" | tr -d ' '; }
+
+BEFORE=$(audit_count)
+curl -s -o /dev/null -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary"
+AFTER=$(audit_count)
+check "opening the diary writes an audit entry" "$AFTER" "$((BEFORE + 1))"
+check "…and the entry names the read, not the content" "$(last_category)" "diary"
+CONTENT=$("${PSQL[@]}" "select coalesce(detail::text,'') from public.audit_log where family_id='$FAMILY' and action='READ_SENSITIVE_DATA' order by created_at desc limit 1")
+[[ "$CONTENT" == *"payload"* || "$CONTENT" == *"text"* ]] && bad "the audit detail carries content: $CONTENT" || pass "the audit detail carries only the allowlisted keys"
+
+BEFORE=$(audit_count)
+curl -s -o /dev/null -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/export?format=json"
+AFTER=$(audit_count)
+check "downloading the export writes an audit entry" "$AFTER" "$((BEFORE + 1))"
+check "…named as an export" "$(last_category)" "export"
+
+# The overview offers the deletion control to the owner and nobody else, and the form's
+# refusal path is a sentence rather than a 400 page. The seeded family is never actually
+# deleted: pgTAP `59` proves the purge, and this harness must survive to run again.
+PAGE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY")
+grep -q 'id="delete-family"' <<<"$PAGE" && pass "the owner is offered the way to delete the family" || bad "no deletion control on the overview"
+FAMILY_NAME=$("${PSQL[@]}" "select name from public.families where id='$FAMILY'" | tr -d ' ')
+LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" --data-urlencode "csrf=$CSRF" --data-urlencode "confirm=not this family" "$BASE/f/$FAMILY/delete")
+[[ "$LOC" == *"error=confirm-family"* ]] && pass "a wrong family name deletes nothing" || bad "wrong-name deletion went to: $LOC"
+STATE=$("${PSQL[@]}" "select deletion_state from public.families where id='$FAMILY'" | tr -d ' ')
+check "…and the family is still active" "$STATE" "active"
+JOBS=$("${PSQL[@]}" "select count(*) from public.deletion_jobs where family_id='$FAMILY'" | tr -d ' ')
+check "…with no deletion queued" "$JOBS" "0"
+LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" --data-urlencode "csrf=not-the-cookie" --data-urlencode "confirm=$FAMILY_NAME" "$BASE/f/$FAMILY/delete")
+[[ "$LOC" == *"error=session"* ]] && pass "a stale deletion form is refused" || bad "stale-token deletion went to: $LOC"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/deletion-receipt/$(printf 'f%.0s' $(seq 1 64))")
+check "an unknown receipt code is not found" "$CODE" "404"
+
 echo "== sign out =="
 # A GET must never end a session. Prefetchers, link scanners, and any page that can
 # include an <img src="/sign-out"> fire it with the parent's cookies attached, so the

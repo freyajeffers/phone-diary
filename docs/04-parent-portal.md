@@ -141,6 +141,8 @@ If a feature cannot fit the budget, it is server-rendered or dropped — not add
 | `/f/[familyId]/people` | members and invites | owner/parent | invite: no, remove: yes |
 | `/f/[familyId]/settings/data` | retention, export, deletion | owner | yes |
 | `/f/[familyId]/audit` | audit log | member (scoped) | sensitive: yes |
+| `/f/[familyId]/delete` | delete the family and issue a receipt | owner | sensitive: yes |
+| `/deletion-receipt/[code]` | signed deletion receipt | none (64-hex code) | no |
 | `/account/security` | sessions, MFA, recovery | user | no |
 
 Unauthorized family ids return a generic not-found page, not a permission error that confirms existence.

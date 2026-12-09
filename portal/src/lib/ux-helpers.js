@@ -37,6 +37,7 @@ export const FLASH_KEYS = Object.freeze({
   captureSaved: "capture-saved",
   captureFailed: "capture-failed",
   bundleImported: "bundle-imported",
+  deletionRequested: "deletion-requested",
 });
 
 /** A flash key that is safe in a URL and in a lookup table. */
