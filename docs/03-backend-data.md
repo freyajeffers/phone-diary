@@ -582,7 +582,9 @@ fingerprint) with `app.deletion_receipt_key`, then deletes in FK-safe order:
 `audit_log` and `family_chain` (which are `on delete restrict`), `archived_device_events` and
 `device_events` (the archive table has no foreign key to `families`, because `LIKE` does not
 copy one), `provisioning_tokens` and `enrollment_sessions` (which reference `devices` with
-`NO ACTION`), then the family row — after which everything else cascades. A device identity
+`NO ACTION`, and are skipped only if the table does not exist — no migration in this
+checkout creates `provisioning_tokens`, so a fresh database has none and a purge must not
+fail because a schema lacks something), then the family row — after which everything else cascades. A device identity
 that existed only for this family is removed; an account that is also a member or creator
 elsewhere is not.
 
