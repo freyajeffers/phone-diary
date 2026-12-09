@@ -125,10 +125,28 @@ ${calendar
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="action" value="clear">
   <div class="row">
-    <button type="submit" class="plain">Remove the imported calendar</button>
+    <button type="submit">Remove the imported calendar</button>
   </div>
   <p class="meta">The phone keeps the dates it already holds until it picks up the next
   revision; removing the calendar publishes one.</p>
+</form>`
+  : ""}
+
+${managementReady
+  ? `<form method="post" action="${base}/commands" class="stack">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="kind" value="day_override">
+
+  <fieldset class="stack">
+    <legend>Today is not a school day</legend>
+    <p class="meta" id="day-override-hint">For a snow day or a sick day the district did not
+    publish. The phone stops school Focus Mode for its own date and starts again tomorrow;
+    nothing about the weekly schedule changes, and the calendar is left alone.</p>
+    <div class="row">
+      <button type="submit" name="day" value="snow_day" aria-describedby="day-override-hint">Snow day today</button>
+      <button type="submit" name="day" value="sick_day" aria-describedby="day-override-hint">Sick day today</button>
+    </div>
+  </fieldset>
 </form>`
   : ""}
 

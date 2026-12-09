@@ -11,7 +11,7 @@ import { parseIcs, storedCalendar } from "../lib/icsParser.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
 import { formErrorPath } from "../lib/portal-controls.js";
 import { getDevice, getPolicy, latestRevision } from "../lib/queries.js";
-import { errorPage, schoolCalendarPage } from "../views.js";
+import { errorPage, formErrorSentence, schoolCalendarPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
 import { formValue, stableStringify } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
@@ -68,6 +68,8 @@ export async function getSchoolCalendar(c) {
         email: session.email,
         csrf: ensureCsrf(c),
         flash,
+        notice: c.req.query("notice") ?? "",
+        error: formErrorSentence(c.req.query("error")),
       }),
     }),
   );

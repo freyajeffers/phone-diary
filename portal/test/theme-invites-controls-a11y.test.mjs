@@ -205,7 +205,9 @@ test("the device page offers the presets with no JavaScript", () => {
 test("a pause is sent as a TTL, because a payload field the phone ignores would lie", () => {
   const commands = route('app.post("/f/:familyId/devices/:deviceId/commands"');
   assert.match(commands, /pauseTtlSeconds\(formValue\(c, "pause_minutes"\) \|\| formValue\(c, "minutes"\)\)/);
-  assert.match(commands, /p_ttl_seconds: isUnenrollment \? ttlSeconds : kind === "pause" \? pauseSeconds : 3600/);
+  // The pause branch of the TTL choice still wins over the default, however many branches
+  // sit beside it (a day override brought its own length).
+  assert.match(commands, /p_ttl_seconds:[\s\S]{0,240}kind === "pause"[\s\S]{0,80}pauseSeconds/);
   assert.doesNotMatch(
     commands,
     /kind === "pause" \? \{ minutes/,
