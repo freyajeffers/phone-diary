@@ -764,3 +764,13 @@ leaving the phone holding dates nobody meant any more. The advanced collection e
 carries all three policy blocks it does not render (`calendar`, `location_profiles`,
 `study_presets`) through a publish unchanged, so changing a limit never quietly deletes the
 year.
+
+The same page carries the one press the calendar cannot make for you: **Today is not a
+school day — Snow day / Sick day**. A district does not publish a snow day, and a parent
+should not have to edit a signed policy from the school car park. These two buttons do not
+publish anything; they queue a `day_override` command on the ordinary command channel, and
+the phone applies it to *its own* date and forgets it at midnight. The portal never decides
+which day the child is having: a parent travelling, or a tab left open since yesterday,
+would otherwise switch off the wrong day. The override outranks the imported calendar and
+the place profile for that day and leaves both untouched.
+

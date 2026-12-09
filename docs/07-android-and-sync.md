@@ -447,7 +447,10 @@ manual override  >  calendar exception  >  geofence overlay  >  base weekly sche
 - **Manual override** — a one-tap *Snow day* / *Sick day*, stored with the date it was
   pressed (`guard/ProfileState.kt`). It expires at midnight because the date travels with
   the kind; nothing has to clean it up. It outranks everything because it is the parent's
-  most recent, most specific decision.
+  most recent, most specific decision. The press reaches the phone as a `day_override`
+  command (`sync/DayOverrideCommand.kt`): the portal sends only the word, the phone stamps
+  its own date, and the ordinary command ledger records the delivery and the
+  acknowledgement like any other command.
 - **Calendar exception** — a `no_school` or `summer_break` day switches school-hours Focus
   Mode off and leaves bedtime at the base policy; an `early_release` day keeps the focus
   window but ends it at the dismissal time, and only shortens it — a dismissal published

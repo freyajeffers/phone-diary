@@ -655,3 +655,13 @@ still judged once, in one place, before it is signed.
 family that wants "the school profile when the phone is at school" should not have to
 grant precise tracking for it, and enabling one never implies the other. The Android side
 maps the same category to `ACCESS_COARSE_LOCATION` in `ConsentPermissionPlan`.
+
+**A pressed snow day is a command, not a policy revision.**
+`20261209140000_day_override_command.sql` adds `day_override` to `commands` and to the
+kind list `rpc_issue_command_v1` accepts, with one payload rule: `day` must be `snow_day`
+or `sick_day`, so a third word is refused at issue time rather than arriving on a phone as
+a silent no-op. Nothing else is needed — the existing role check (`owner`/`parent`), the
+active-device guard, the audit `ISSUE_COMMAND` entry and the fetch/ack ledger all apply
+unchanged, and the override itself never leaves the phone: the command carries the word
+only, and the device stamps its own date.
+
