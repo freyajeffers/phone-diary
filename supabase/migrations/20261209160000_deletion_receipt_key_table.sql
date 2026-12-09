@@ -18,6 +18,11 @@ create table if not exists public.deletion_receipt_keys (
 
 revoke all on public.deletion_receipt_keys from anon, authenticated;
 
+-- RLS on with no policies: the table is read only through the definer helper, and this
+-- keeps the "every public table has RLS" invariant true for a table that exists only to
+-- hold a secret.
+alter table public.deletion_receipt_keys enable row level security;
+
 insert into public.deletion_receipt_keys (key_id, secret)
 select 'host-hmac-sha256-v1', encode(gen_random_bytes(32), 'hex')
 where not exists (

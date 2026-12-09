@@ -100,7 +100,11 @@ select public.append_audit(
 -- ---------------------------------------------------------------------------
 -- Refusals change nothing
 -- ---------------------------------------------------------------------------
-set local app.deletion_receipt_key = 'test-deletion-receipt-key-0123456789abcdef';
+-- Sign with a known key. The table is authoritative, so the test replaces its row rather
+-- than relying on the GUC fallback; the transaction rolls back either way.
+insert into public.deletion_receipt_keys (key_id, secret)
+values ('host-hmac-sha256-v1', 'test-deletion-receipt-key-0123456789abcdef')
+on conflict (key_id) do update set secret = excluded.secret;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000003","role":"authenticated"}';
 
