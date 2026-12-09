@@ -434,3 +434,46 @@ chat attachment. The carrier is not trusted, so the file is not readable to it.
 | Bundle naming another device or family | refused by name; nothing imported |
 | Imported bundle replay | accepted 0; no duplicate rows |
 | Imported event from a capture-blocked app | counted `blocked`, never written |
+
+### 16.9 School days, place profiles and study windows
+
+The phone has four inputs that all claim to describe "a school day". They resolve in one
+place, `guard/DayPlan.kt`, in a fixed order:
+
+```text
+manual override  >  calendar exception  >  geofence overlay  >  base weekly schedule
+```
+
+- **Manual override** — a one-tap *Snow day* / *Sick day*, stored with the date it was
+  pressed (`guard/ProfileState.kt`). It expires at midnight because the date travels with
+  the kind; nothing has to clean it up. It outranks everything because it is the parent's
+  most recent, most specific decision.
+- **Calendar exception** — a `no_school` or `summer_break` day switches school-hours Focus
+  Mode off and leaves bedtime at the base policy; an `early_release` day keeps the focus
+  window but ends it at the dismissal time, and only shortens it — a dismissal published
+  as 23:00 does not stretch an 08:00–15:00 window.
+- **Geofence overlay** — the overlay for the place the platform last reported. A field the
+  overlay did not write is not defaulted: an overlay that sets bedtime must not silently
+  switch Focus Mode off.
+- **Base schedule** — the weekly `bedtime` / `focus_lock_task.schedule`.
+
+**Watching a place without following the child.** The app ships without Google Play
+Services, so `location/CoarseGeofenceProfileController.kt` uses the framework's proximity
+alerts when precise location was granted, and a single `getLastKnownLocation` read at the
+moments the guard already wakes when only approximate location was granted. There is no
+location stream in either mode, and what leaves the phone is a profile name in the child's
+own receipt (`PROFILE_SWITCHED: School profile`) — never a latitude, a longitude or a
+distance. Place work starts only when every gate is open:
+`PlaceProfileDecision.decide` requires the policy to enable profiles, at least one place,
+the child's `location_coarse` consent, the permission, and the phone's Location switch.
+
+**Study windows** (`guard/StudyPresetComposer.kt`) compose Focus Mode with a shorter
+allowlist and, on a Device Owner phone, a camera pause
+(`admin/StudySessionController.kt`). The exit is not a countdown: it is the preset's own
+end, recomputed from the wall clock on every reconcile, so a reboot or a clock correction
+still releases Lock Task at the time the parent chose. A `school_days_only` preset skips
+every day the imported calendar closes.
+
+**Boundaries.** `DeviceOwnerScheduleCoordinator.nextBoundary` now also arms the end of a
+running or upcoming study window, so the release happens without the child touching
+anything.
