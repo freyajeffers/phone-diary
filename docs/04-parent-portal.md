@@ -785,3 +785,47 @@ capped by its container now (`minmax(min(17rem, 100%), 1fr)`), a labelled table 
 one column when the row is narrower than sixteen of its own type sizes (a container query in
 `em`, so 100% is untouched), and unbreakable tokens — a zone name, a package id, the
 signed-in address — break inside their box rather than widening the page.
+
+## The household page
+
+`/f/:familyId/household` is the page that shows what the family actually is: the adults and
+their tiers, each child with her screens and her shared budget, and — for an owner or a
+parent — the controls to change them. It is drawn for all three tiers and editable only
+where the matrix allows, and the controls are absent rather than disabled-and-listed: a
+viewer is not sent a form that posts a role change, and the database would refuse it anyway.
+
+- **Adults.** An owner gets a role select and an optional end date per active adult, plus a
+  Remove button. The last active owner's controls are disabled with the rule written beside
+  them ("a family always keeps one owner"), because a button that only ever produces an error
+  teaches a parent to distrust the page.
+- **Children.** Each child is a card: the shared figure (used of budget, the overshoot when
+  there is one), a row per limited app with its own limit and over-by badge, the screens filed
+  under her with their last check-in, a "move a screen here" select, and the settings (name,
+  timezone, offline grace). A silent screen raises the split-brain note: the figure may be
+  lower than what the household spent, and the difference is counted when it reconnects.
+- **Every form is a POST that redirects**, with the double-submit token, and refusals come
+  back as sentences on the same page: `?error=role-last-owner`, `role-forbidden`,
+  `child-invalid`, `child-failed`.
+
+## Two parents editing one policy
+
+The policy form used to re-read `current_revision` at publish time, which meant
+`rpc_publish_policy_v1`'s optimistic lock could never fire from the portal: a co-parent who
+published while a parent was editing was silently overwritten. Both editors now carry the
+revision they were drawn from, and a refusal is a **409 with a merge**, not a reload:
+
+1. `threeWayPolicyMerge(base, theirs, mine)` (`portal/src/lib/policy-merge.js`) keeps every
+   field only one side touched, takes theirs where only they touched it, and reports only the
+   fields both changed differently. `rules.apps` is compared by `package`, so a reordered list
+   is not a conflict and a package one parent added while the other limited it is.
+2. The page (`portal/src/views/pages-merge.js`) shows both values per conflicting field with
+   a Yours/Theirs choice, plus a sentence saying nothing was lost and which revision it started
+   from and which will be created.
+3. Submitting posts the body it displayed, both revisions and one choice per conflict; the
+   route recomputes the same conflicts in the same order, applies the choices, signs the merged
+   document and publishes with `expected_revision = theirs`. If a third publish lands first,
+   the page is redrawn against the newer revision.
+
+A merge whose result already equals the published body redirects as "nothing changed"; a merge
+with no conflicts (both edited the same fields the same way) is retried rather than shown as an
+empty page.

@@ -1453,6 +1453,129 @@ LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$JAR" --data-urlencode "csrf
 CODE=$(curl -s -o /dev/null -w '%{http_code}' "$BASE/deletion-receipt/$(printf 'f%.0s' $(seq 1 64))")
 check "an unknown receipt code is not found" "$CODE" "404"
 
+echo "== households, roles and two-parent policy edits =="
+# Two more adults, made the way the product makes them: through the auth admin, because a
+# hand-written auth.users row misses the columns GoTrue looks up and the next admin call
+# answers "Database error finding user". public.users is created lazily by ensure_user(),
+# so the membership needs it first.
+make_adult() {
+  local email=$1
+  local id
+  id=$(docker exec -i "$DB_CONTAINER" psql -U postgres -tAc "select id from auth.users where email = '$email'" | tr -d '[:space:]')
+  if [ -z "$id" ]; then
+    id=$(curl -s -X POST "$API/auth/v1/admin/users" \
+      -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
+      -d "{\"email\":\"$email\",\"password\":\"local-dev-password-1\",\"email_confirm\":true}" |
+      python3 -c 'import json,sys;print(json.load(sys.stdin).get("id",""))')
+  fi
+  echo "$id"
+}
+sign_in_as() {
+  local email=$1 jar=$2
+  local hash
+  hash=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
+    -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
+    -d "{\"type\":\"magiclink\",\"email\":\"$email\"}" |
+    python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token",""))')
+  curl -s -o /dev/null -c "$jar" "$BASE/auth/callback?token_hash=$hash&type=magiclink"
+  # A page render mints the double-submit cookie; posting without it is a 303 to
+  # ?error=session, which reads like a broken form rather than a missing token.
+  curl -s -o /dev/null -b "$jar" -c "$jar" "$BASE/f/$FAMILY"
+  awk '$6=="pd_csrf" {print $7}' "$jar" | tail -1
+}
+
+CO_ID=$(make_adult "coparent@local.test")
+VIEW_ID=$(make_adult "viewer@local.test")
+for pair in "$CO_ID:parent" "$VIEW_ID:viewer"; do
+  uid=${pair%%:*}; role=${pair##*:}
+  "${PSQL[@]}" "insert into public.users (id, display_name) values ('$uid', '$role') on conflict (id) do nothing" >/dev/null
+  "${PSQL[@]}" "insert into public.family_memberships (family_id, user_id, role, status)
+    values ('$FAMILY', '$uid', '$role', 'active')
+    on conflict (family_id, user_id) do update set role = excluded.role, status = 'active'" >/dev/null
+done
+[ -n "$CO_ID" ] && [ -n "$VIEW_ID" ] && pass "a co-parent and a viewer are in the household" || bad "could not make the extra adults"
+
+CO_JAR=$(mktemp); VIEW_JAR=$(mktemp)
+# The token rotates as forms are posted, so read the one this browser has now.
+CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
+CO_CSRF=$(sign_in_as "coparent@local.test" "$CO_JAR")
+VIEW_CSRF=$(sign_in_as "viewer@local.test" "$VIEW_JAR")
+
+HOUSE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/household")
+[[ "$HOUSE" == *"Adults in this household"* ]] && pass "the household page renders for an owner" || bad "no household page"
+[[ "$HOUSE" == *"$CO_ID"* || "$HOUSE" == *"parent"* ]] && pass "it lists the adults with their tier" || bad "no member rows"
+[[ "$HOUSE" == *"/household/members/$CO_ID/role"* ]] && pass "an owner is offered a role control" || bad "no role control"
+VIEW_HOUSE=$(curl -s -b "$VIEW_JAR" "$BASE/f/$FAMILY/household")
+[[ "$VIEW_HOUSE" == *'name="role"'* ]] && bad "a viewer was sent a role control" || pass "a viewer is offered no role control"
+[[ "$VIEW_HOUSE" == *"Only an owner can change these"* ]] && pass "…and is told why" || bad "no explanation for the viewer"
+
+# The tier is enforced by the database, and the page says so rather than pretending.
+LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$VIEW_JAR" -X POST \
+  -d "csrf=$VIEW_CSRF&role=owner" "$BASE/f/$FAMILY/household/members/$CO_ID/role")
+[[ "$LOC" == *"error=role-forbidden"* ]] && pass "a viewer's role change is refused by rule" || bad "viewer role change went to: $LOC"
+ROLE_NOW=$("${PSQL[@]}" "select role from public.family_memberships where family_id='$FAMILY' and user_id='$CO_ID'" | tr -d '[:space:]')
+check "…and the role did not change" "$ROLE_NOW" "parent"
+
+# Two parents, one policy. The co-parent publishes first; the parent's form still carries
+# the revision it was drawn from, so their publish must be a conflict, not an overwrite.
+REV=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE'" | tr -d '[:space:]')
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -X POST \
+  -d "csrf=$CSRF&mode=editor&section=limits&exceptions=%5B%7B%22kind%22%3A%22emergency_calling%22%7D%5D&expected_revision=$REV&app_package=com.example.chat&app_minutes=30" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+check "the parent publishes a starting limit" "$CODE" "303"
+R1=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE'" | tr -d '[:space:]')
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$CO_JAR" -X POST \
+  -d "csrf=$CO_CSRF&mode=editor&section=limits&exceptions=%5B%7B%22kind%22%3A%22emergency_calling%22%7D%5D&expected_revision=$R1&app_package=com.example.chat&app_minutes=45" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+check "the co-parent publishes on top of it" "$CODE" "303"
+R2=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE'" | tr -d '[:space:]')
+check "…one revision later" "$R2" "$((R1 + 1))"
+
+MERGE_PAGE=$(mktemp)
+CODE=$(curl -s -o "$MERGE_PAGE" -w '%{http_code}' -b "$JAR" -X POST \
+  -d "csrf=$CSRF&mode=editor&section=limits&exceptions=%5B%7B%22kind%22%3A%22emergency_calling%22%7D%5D&expected_revision=$R1&app_package=com.example.chat&app_minutes=20" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+check "a stale publish is a 409" "$CODE" "409"
+grep -q "45 minutes a day" "$MERGE_PAGE" && pass "the merge page shows the co-parent's value" || bad "no co-parent value"
+grep -q "20 minutes a day" "$MERGE_PAGE" && pass "…and the value this parent typed" || bad "no own value"
+grep -q "Nothing has been lost" "$MERGE_PAGE" && pass "…and says nothing was lost" || bad "no reassurance sentence"
+AFTER=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE'" | tr -d '[:space:]')
+check "the refused publish changed nothing" "$AFTER" "$R2"
+
+# Taking her own value for the field both of them changed, and publishing the merge.
+MERGE_BASE=$(sed -n 's/.*name="merge_base" value="\([^"]*\)".*/\1/p' "$MERGE_PAGE" | head -1)
+MERGE_THEIRS=$(sed -n 's/.*name="merge_theirs" value="\([^"]*\)".*/\1/p' "$MERGE_PAGE" | head -1)
+MERGE_MINE=$(python3 - "$MERGE_PAGE" <<'PYEOF'
+import html, re, sys
+page = open(sys.argv[1], encoding="utf-8").read()
+match = re.search(r'name="merge_mine" value="([^"]*)"', page)
+print(html.unescape(match.group(1)) if match else "")
+PYEOF
+)
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -X POST \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "mode=merge" --data-urlencode "section=limits" \
+  --data-urlencode "merge_base=$MERGE_BASE" --data-urlencode "merge_theirs=$MERGE_THEIRS" \
+  --data-urlencode "merge_mine=$MERGE_MINE" --data-urlencode "merge_0=mine" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/policy")
+check "the merged policy publishes" "$CODE" "303"
+FINAL=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE'" | tr -d '[:space:]')
+check "…as exactly one more revision" "$FINAL" "$((R2 + 1))"
+CHOSEN=$("${PSQL[@]}" "select b->>'daily_budget_seconds' from public.policy_revisions pr, jsonb_array_elements(pr.body->'rules'->'apps') b
+  where pr.device_id='$DEVICE' and pr.revision=$FINAL and b->>'package'='com.example.chat'" | tr -d '[:space:]')
+check "…carrying the value she chose" "$CHOSEN" "1200"
+
+# The household page draws the child, not the phone: one budget per child.
+HOUSE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/household")
+[[ "$HOUSE" == *"used today"* || "$HOUSE" == *"Nothing is limited today"* ]] && pass "the household page shows the shared figure" || bad "no shared figure"
+rm -f "$MERGE_PAGE"
+
+# The accounts stay (the audit chain names them and is append-only); the membership goes,
+# so a second run of this script starts from the same household.
+for uid in "$CO_ID" "$VIEW_ID"; do
+  "${PSQL[@]}" "delete from public.family_memberships where family_id='$FAMILY' and user_id='$uid'" >/dev/null
+done
+rm -f "$CO_JAR" "$VIEW_JAR"
+
 echo "== sign out =="
 # A GET must never end a session. Prefetchers, link scanners, and any page that can
 # include an <img src="/sign-out"> fire it with the parent's cookies attached, so the

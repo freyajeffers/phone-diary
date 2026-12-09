@@ -73,6 +73,7 @@ export function layout({
     ? `
          <a href="/f/${familyId}" ${current === "overview" ? 'aria-current="page"' : ""}>Home</a>
          <a href="/f/${familyId}/requests" ${current === "requests" ? 'aria-current="page"' : ""}>Requests${requestsBadge(pendingAsksCount)}</a>
+         <a href="/f/${familyId}/household" ${current === "household" ? 'aria-current="page"' : ""}>Household</a>
          <a href="/f/${familyId}/reports" ${current === "reports" ? 'aria-current="page"' : ""}>Reports</a>
          <a href="/account">Account</a>
        `

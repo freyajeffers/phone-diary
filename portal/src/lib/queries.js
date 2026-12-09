@@ -673,3 +673,138 @@ export async function acknowledgeAlert(client, alertId) {
   if (error) throw new Error([error.code, error.message, error.details].filter(Boolean).join(" | "));
   return data ?? null;
 }
+// Households, roles and shared budgets
+//
+// All of these go through the RPCs rather than the tables: a role change is an audited
+// write (§17.2: clients hold no write grant anywhere), and the budget is derived on the
+// server so the portal cannot show a figure the phone would not agree with.
+// ---------------------------------------------------------------------------
+
+/**
+ * The adults in a family, with their tier, expiry and whether each is the caller.
+ *
+ * @param {any} client @param {string} familyId
+ */
+export async function householdMembers(client, familyId) {
+  const { data, error } = await client.rpc("rpc_list_members_v1", { p_family: familyId });
+  if (error) throw new Error(error.message);
+  return Array.isArray(data?.members) ? data.members : [];
+}
+
+/**
+ * The whole household in one read: the caller's tier, the adults, and each child's shared
+ * figures. One RPC because the page has to draw all three from the same moment — an adult
+ * who changed a role between two reads would otherwise be shown in a page that disagrees
+ * with itself.
+ *
+ * @param {any} client @param {string} familyId
+ */
+export async function householdOverview(client, familyId) {
+  const { data, error } = await client.rpc("rpc_household_overview_v1", { p_family: familyId });
+  if (error) throw new Error(error.message);
+  return {
+    role: String(data?.role ?? ""),
+    members: Array.isArray(data?.members) ? data.members : [],
+    children: Array.isArray(data?.children) ? data.children : [],
+  };
+}
+
+/**
+ * @param {any} client
+ * @param {{familyId: string, userId: string, role: string, expiresAt?: string | null}} change
+ */
+export async function setMemberRole(client, { familyId, userId, role, expiresAt = null }) {
+  const { data, error } = await client.rpc("rpc_set_member_role_v1", {
+    p_family: familyId,
+    p_user: userId,
+    p_role: role,
+    p_expires_at: expiresAt,
+  });
+  if (error) throw rpcFailure(error);
+  return data ?? null;
+}
+
+/**
+ * @param {any} client @param {{familyId: string, userId: string}} membership
+ */
+export async function removeMember(client, { familyId, userId }) {
+  const { data, error } = await client.rpc("rpc_remove_member_v1", {
+    p_family: familyId,
+    p_user: userId,
+  });
+  if (error) throw rpcFailure(error);
+  return data ?? null;
+}
+
+/**
+ * @param {any} client
+ * @param {{familyId: string, name: string, timezone?: string | null, offlineGraceSeconds?: number | null}} child
+ */
+export async function createChildProfile(client, { familyId, name, timezone = null, offlineGraceSeconds = null }) {
+  const { data, error } = await client.rpc("rpc_create_child_profile_v1", {
+    p_family: familyId,
+    p_name: name,
+    p_timezone: timezone,
+    p_offline_grace_seconds: offlineGraceSeconds,
+  });
+  if (error) throw rpcFailure(error);
+  return data ?? null;
+}
+
+/**
+ * @param {any} client
+ * @param {{profileId: string, name?: string | null, timezone?: string | null, offlineGraceSeconds?: number | null}} child
+ */
+export async function updateChildProfile(client, { profileId, name = null, timezone = null, offlineGraceSeconds = null }) {
+  const { data, error } = await client.rpc("rpc_update_child_profile_v1", {
+    p_profile: profileId,
+    p_name: name,
+    p_timezone: timezone,
+    p_offline_grace_seconds: offlineGraceSeconds,
+  });
+  if (error) throw rpcFailure(error);
+  return data ?? null;
+}
+
+/**
+ * @param {any} client @param {{deviceId: string, profileId: string}} move
+ */
+export async function assignDeviceProfile(client, { deviceId, profileId }) {
+  const { data, error } = await client.rpc("rpc_assign_device_profile_v1", {
+    p_device: deviceId,
+    p_profile: profileId,
+  });
+  if (error) throw rpcFailure(error);
+  return data ?? null;
+}
+
+/**
+ * The body of one policy revision, which is what a merge needs: the document the form was
+ * drawn from, not the latest one it no longer matches.
+ *
+ * @param {any} client @param {string} deviceId @param {number} revision
+ */
+export async function revisionBody(client, deviceId, revision) {
+  const { data, error } = await client
+    .from("policy_revisions")
+    .select("body, revision")
+    .eq("device_id", deviceId)
+    .eq("revision", revision)
+    .maybeSingle();
+  if (error) return null;
+  return data?.body ?? null;
+}
+
+/**
+ * The RPC error, with its SQLSTATE kept. A route that maps PT409 to "somebody else got
+ * there first" needs the code; a thrown message alone would make it guess.
+ *
+ * @param {{code?: string, message?: string, details?: string}} error
+ * @returns {Error}
+ */
+function rpcFailure(error) {
+  const failure = new Error([error.code, error.message, error.details].filter(Boolean).join(" | "));
+  // @ts-expect-error — see logSensitiveRead(): the SQLSTATE is not on Error.
+  failure.code = error.code;
+  return failure;
+}

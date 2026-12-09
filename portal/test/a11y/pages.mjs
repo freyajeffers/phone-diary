@@ -925,4 +925,82 @@ export const RENDERS = [
       { familyId: "" },
     ),
   },
+  {
+    source: "householdPage",
+    name: "household",
+    html: frame(
+      views.householdPage({
+        family,
+        role: "owner",
+        csrf,
+        members: [
+          { user_id: "u1", display_name: "Ada Owner", role: "owner", status: "active", is_self: true, expires_at: null },
+          { user_id: "u2", display_name: "Pat Parent", role: "parent", status: "active", is_self: false, expires_at: NOW },
+          { user_id: "u3", display_name: "Vic Viewer", role: "viewer", status: "active", is_self: false, expires_at: null },
+        ],
+        children: [
+          {
+            profile_id: "c1",
+            name: "Robin",
+            timezone: "America/Los_Angeles",
+            local_date: "2026-12-06",
+            offline_grace_margin_seconds: 600,
+            budget_seconds: 5400,
+            used_seconds: 3600,
+            remaining_seconds: 1800,
+            overshoot_seconds: 600,
+            split_brain: true,
+            apps: [
+              { package: "com.example.chat", budget_seconds: 1800, used_seconds: 2400, remaining_seconds: 0, overshoot_seconds: 600 },
+              { package: "com.android.chrome", budget_seconds: 3600, used_seconds: 1200, remaining_seconds: 2400, overshoot_seconds: 0 },
+            ],
+            devices: [
+              { id: "dev1", nickname: "Robin's phone", last_seen_at: NOW, stale: false },
+              { id: "dev2", nickname: "Robin's tablet", last_seen_at: EARLIER, stale: true },
+            ],
+          },
+        ],
+        devices: [device, secondDevice],
+      }),
+      { current: "household" },
+    ),
+  },
+  {
+    source: "householdPage",
+    name: "household as a viewer",
+    html: frame(
+      views.householdPage({
+        family,
+        role: "viewer",
+        csrf,
+        members: [
+          { user_id: "u1", display_name: "Ada Owner", role: "owner", status: "active", is_self: false, expires_at: null },
+          { user_id: "u3", display_name: "Vic Viewer", role: "viewer", status: "active", is_self: true, expires_at: NOW },
+        ],
+        children: [],
+        devices: [],
+      }),
+      { current: "household" },
+    ),
+  },
+  {
+    source: "policyMergePage",
+    name: "policy merge",
+    html: frame(
+      views.policyMergePage({
+        device,
+        family,
+        csrf,
+        baseRevision: 4,
+        theirsRevision: 5,
+        mineJson: JSON.stringify(policyBody),
+        conflicts: [
+          { path: ["rules", "apps", "com.example.chat"], base: { package: "com.example.chat", daily_budget_seconds: 900 }, theirs: { package: "com.example.chat", daily_budget_seconds: 1800 }, mine: { package: "com.example.chat", daily_budget_seconds: 1200 } },
+          { path: ["rules", "capture", "screen_text_seconds"], base: 30, theirs: 60, mine: 45 },
+          { path: ["rules", "apps", "com.example.game"], base: { package: "com.example.game", daily_budget_seconds: 1800 }, theirs: undefined, mine: { package: "com.example.game", daily_budget_seconds: 2400 } },
+        ],
+      }),
+      { current: "overview" },
+    ),
+  },
 ];

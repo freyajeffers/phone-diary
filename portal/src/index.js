@@ -42,6 +42,14 @@ import {
   postInvite,
   postPairingCode,
 } from "./routes/family-actions.js";
+import {
+  getHousehold,
+  postChildCreate,
+  postChildDevice,
+  postChildUpdate,
+  postMemberRemove,
+  postMemberRole,
+} from "./routes/household.js";
 import { getFamilyPage, getHome } from "./routes/home.js";
 import {
   familyGuard,
@@ -143,6 +151,14 @@ app.get("/", getHome);
 // Overview
 // ---------------------------------------------------------------------------
 app.get("/f/:familyId", getFamilyPage);
+// The adults, the children and which screen belongs to whom. Registered after the
+// family guard, like every other /f/ route: the handlers read the loaded family.
+app.get("/f/:familyId/household", getHousehold);
+app.post("/f/:familyId/household/members/:userId/role", postMemberRole);
+app.post("/f/:familyId/household/members/:userId/remove", postMemberRemove);
+app.post("/f/:familyId/household/children", postChildCreate);
+app.post("/f/:familyId/household/children/:profileId", postChildUpdate);
+app.post("/f/:familyId/household/children/:profileId/devices", postChildDevice);
 app.post("/f/:familyId/home", postHome);
 app.post("/f/:familyId/home/clear", postHomeClear);
 // Deleting the family itself. Registered here, not above the family guard: the handler

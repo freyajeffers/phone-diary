@@ -28,9 +28,11 @@ export {
   startPage,
 } from "./views/pages-auth.js";
 export { devicePage } from "./views/pages-device.js";
+export { householdPage } from "./views/pages-household.js";
 export { deletionReceiptPage, familyDeletionPanel } from "./views/pages-deletion.js";
 export { overviewPage } from "./views/pages-overview.js";
 export { deviceOwnerPage } from "./views/pages-owner.js";
+export { policyMergePage } from "./views/pages-merge.js";
 export { advancedPolicyPage, policyPage } from "./views/pages-policy.js";
 export { reportsPage, requestsPage } from "./views/pages-reports.js";
 export { diaryPage, statsPage } from "./views/pages-stats.js";

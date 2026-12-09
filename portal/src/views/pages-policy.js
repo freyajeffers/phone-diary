@@ -187,6 +187,9 @@ ${appSearch}
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="mode" value="editor">
   <input type="hidden" name="section" value="limits">
+  <!-- The revision this form was drawn from. Without it the publish re-read "current" and
+       the RPC's optimistic lock could never fire, so a co-parent's edit was overwritten. -->
+  <input type="hidden" name="expected_revision" value="${escapeHtml(String(revision?.revision ?? policy?.current_revision ?? 0))}">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
   <fieldset class="stack">
     <legend>Daily limits</legend>
@@ -238,6 +241,7 @@ page and are not changed here.</p>
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="mode" value="editor">
   <input type="hidden" name="section" value="advanced">
+  <input type="hidden" name="expected_revision" value="${escapeHtml(String(revision?.revision ?? policy?.current_revision ?? 0))}">
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
 
   <fieldset class="stack">

@@ -15,6 +15,7 @@ import {
   readCaptureIntervals,
   readLocationInterval,
 } from "../lib/policy-errors.js";
+import { resolvePolicyMerge, threeWayPolicyMerge } from "../lib/policy-merge.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
 import { formErrorPath } from "../lib/portal-controls.js";
 import {
@@ -23,9 +24,16 @@ import {
   getPolicy,
   latestAcknowledgement,
   latestRevision,
+  revisionBody,
   usagePackages,
 } from "../lib/queries.js";
-import { advancedPolicyPage, errorPage, formErrorSentence, policyPage } from "../views.js";
+import {
+  advancedPolicyPage,
+  errorPage,
+  formErrorSentence,
+  policyMergePage,
+  policyPage,
+} from "../views.js";
 import { deviceInFamily } from "./device.js";
 import { formValue, stableStringify } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
@@ -171,13 +179,194 @@ export async function postPolicy(c) {
     return html(
       c,
       familyLayout(c, { title: "Policy", email: session.email, familyId: family.id, body }),
-      400,
+      opts.status ?? 400,
     );
   };
 
   if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
     // The same page she posted from, with a fresh token and the expired-form sentence.
     return c.redirect(formErrorPath(pagePath), 303);
+  }
+
+  /**
+   * Sign-then-publish, with the two answers a caller has to tell apart: published, or
+   * "somebody else got there first" (PT412), which is not a failure but a merge.
+   *
+   * @param {{client: any, deviceId: string, body: any, expected: number, signed: any}} attempt
+   * @returns {Promise<{ok?: true, stale?: boolean, current?: number, error?: any}>}
+   */
+  const publishSigned = async ({ client: db, deviceId: target, body, expected, signed }) => {
+    const { error } = await db.rpc("rpc_publish_policy_v1", {
+      p_device: target,
+      p_expected_revision: expected,
+      p_body: body,
+      p_signature: signed.signature,
+      p_signing_key_id: signed.key_id,
+    });
+
+    if (!error) return { ok: true };
+
+    if (error.code === "PT412") {
+      // The RPC names the revision that landed in its detail; a server that does not is
+      // asked for the current one rather than guessed at.
+      const named = revisionNumber(error.details);
+      const current = named ?? ((await getPolicy(db, target))?.current_revision ?? expected + 1);
+      return { stale: true, current };
+    }
+    return { error };
+  };
+
+  /**
+   * The 409 page: base, theirs, mine, and only the fields both of them changed.
+   *
+   * Returns null when nothing actually collided — the two edits agree, or one is a subset
+   * of the other — because a conflict page with no rows is a dead end. The caller then
+   * retries the publish on the revision that landed instead.
+   *
+   * @param {{mine: any, baseRevision: number, theirsRevision: number, error?: string}} state
+   */
+  const renderMerge = async ({ mine, baseRevision, theirsRevision, error = "" }) => {
+    const [device, baseBody, theirBody] = await Promise.all([
+      getDevice(client, deviceId),
+      baseRevision > 0 ? revisionBody(client, deviceId, baseRevision) : Promise.resolve({}),
+      revisionBody(client, deviceId, theirsRevision),
+    ]);
+
+    const { conflicts } = threeWayPolicyMerge(baseBody ?? {}, theirBody ?? {}, mine);
+    if (conflicts.length === 0) return null;
+
+    return html(
+      c,
+      familyLayout(c, {
+        title: `Merge · ${device?.nickname ?? "policy"}`,
+        email: session.email,
+        familyId: family.id,
+        body: policyMergePage({
+          device,
+          family,
+          csrf: ensureCsrf(c),
+          conflicts,
+          baseRevision,
+          theirsRevision,
+          mineJson: JSON.stringify(mine),
+          section,
+          error,
+        }),
+      }),
+      409,
+    );
+  };
+
+  /**
+   * A revision number from a form, or null when the form did not carry one.
+   *
+   * @param {unknown} value
+   * @returns {number | null}
+   */
+  const revisionNumber = (value) => {
+    const text = String(value ?? "").trim();
+    if (!/^[0-9]{1,9}$/.test(text)) return null;
+    return Number(text);
+  };
+
+  // The revision this form was drawn from. The portal used to re-read the current
+  // revision here, which meant `rpc_publish_policy_v1`'s optimistic lock could never fire
+  // from the portal at all: a co-parent's publish was silently overwritten. A form that
+  // does not carry the field (an old bookmark, a harness) keeps the old behaviour.
+  const expectedRevision = revisionNumber(formValue(c, "expected_revision"));
+
+  // -------------------------------------------------------------------------
+  // A merge submit: the three documents and the choices made between them
+  // -------------------------------------------------------------------------
+  // The form posts the body it was showing (not the editor's fields), the two revisions it
+  // was built from, and one radio per conflict. The conflicts are recomputed here from the
+  // same three documents, in the same order, so a position in `merge_0…n` is a stable name
+  // for a field and no path is ever parsed back out of a form key.
+  if (String(formValue(c, "mode")) === "merge") {
+    /** @type {any} */
+    let mine;
+    try {
+      mine = JSON.parse(String(formValue(c, "merge_mine") ?? ""));
+    } catch {
+      return render({ error: "That merge form could not be read, so nothing was published. Reload the page and try again." });
+    }
+
+    const baseRevision = revisionNumber(formValue(c, "merge_base"));
+    let theirsRevision = revisionNumber(formValue(c, "merge_theirs"));
+    if (baseRevision === null || theirsRevision === null) {
+      return render({
+        error: "That merge form expired, so nothing was published. Reload the policy page and try again.",
+        draftBody: mine,
+        draft: form,
+      });
+    }
+
+    /** @type {string[]} */
+    const choices = [];
+    for (let index = 0; index < 200; index += 1) {
+      const value = String(formValue(c, `merge_${index}`) ?? "").trim();
+      if (value === "") break;
+      choices.push(value === "theirs" ? "theirs" : "mine");
+    }
+
+    const base = (baseRevision > 0 ? await revisionBody(client, deviceId, baseRevision) : {}) ?? {};
+    const theirs = (await revisionBody(client, deviceId, theirsRevision)) ?? {};
+    const { body: merged } = resolvePolicyMerge(base, theirs, mine, choices);
+
+    const latest = await latestRevision(client, deviceId);
+    if (latest?.body && stableStringify(latest.body) === stableStringify(merged)) {
+      return c.redirect(`${pagePath}?ok=unchanged`, 303);
+    }
+
+    const mergeSign = await requestPolicySignature({
+      url: `${config.functionsUrl}/sign-policy`,
+      headers: {
+        apikey: config.anonKey,
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      request: { device_id: deviceId, body: merged },
+    });
+    if (!mergeSign.ok) {
+      return render({
+        error: policySignFailureMessage(mergeSign.reason),
+        draftBody: merged,
+        draft: form,
+      });
+    }
+
+    let mergeResult = await publishSigned({
+      client,
+      deviceId,
+      body: merged,
+      expected: theirsRevision,
+      signed: mergeSign.signed,
+    });
+    if (mergeResult.stale) {
+      const page = await renderMerge({
+        mine: merged,
+        baseRevision: theirsRevision,
+        theirsRevision: /** @type {number} */ (mergeResult.current),
+        error: "Somebody else published while you were merging, so this is the difference now.",
+      });
+      if (page) return page;
+      mergeResult = await publishSigned({
+        client,
+        deviceId,
+        body: merged,
+        expected: /** @type {number} */ (mergeResult.current),
+        signed: mergeSign.signed,
+      });
+    }
+    if (mergeResult.error) {
+      return render({
+        error: mergeResult.error.code === "PT422"
+          ? `The server rejected the merged policy: ${mergeResult.error.details ?? mergeResult.error.message}`
+          : mergeResult.error.message,
+        draftBody: merged,
+        draft: form,
+      });
+    }
+    return c.redirect(`${pagePath}?ok=published`, 303);
   }
 
   /** @type {any} */
@@ -368,23 +557,40 @@ export async function postPolicy(c) {
   // 3. Publish the signed revision. The RPC revalidates and refuses a stale
   //    expected_revision, so a concurrent edit cannot be silently overwritten.
   const policy = await getPolicy(client, deviceId);
-  const expected = policy?.current_revision ?? 0;
+  const current = policy?.current_revision ?? 0;
+  const expected = expectedRevision ?? current;
 
-  const { data, error } = await client.rpc("rpc_publish_policy_v1", {
-    p_device: deviceId,
-    p_expected_revision: expected,
-    p_body: parsed,
-    p_signature: signed.signature,
-    p_signing_key_id: signed.key_id,
-  });
+  let result = await publishSigned({ client, deviceId, body: parsed, expected, signed });
 
-  if (error) {
+  if (result.stale) {
+    // Both edits survive: the page shows what collided and what was already merged, and
+    // publishing from it makes the next revision. Re-rendering the editor instead (with a
+    // sentence asking her to reload) would throw her work away, which is the defect this
+    // replaces.
+    const page = await renderMerge({
+      mine: parsed,
+      baseRevision: expected,
+      theirsRevision: /** @type {number} */ (result.current),
+    });
+    if (page) return page;
+
+    // Nothing collided: the other edit touched fields this one did not, or touched the
+    // same ones the same way. Publishing on top of it is exactly what she asked for, and
+    // the signature is over a body that has not changed.
+    result = await publishSigned({
+      client,
+      deviceId,
+      body: parsed,
+      expected: /** @type {number} */ (result.current),
+      signed,
+    });
+  }
+
+  if (result.error) {
     const friendly =
-      error.code === "PT412"
-        ? "Someone else published a policy while you were editing. Reload and try again."
-        : error.code === "PT422"
-          ? `The server rejected this policy: ${error.details ?? error.message}`
-          : error.message;
+      result.error.code === "PT422"
+        ? `The server rejected this policy: ${result.error.details ?? result.error.message}`
+        : result.error.message;
     // The form comes back with her values: a rejected body is still the body she spent
     // ten minutes writing, and the sentence says which part the server refused.
     return render({ error: friendly, draftBody: parsed, draft: form });
