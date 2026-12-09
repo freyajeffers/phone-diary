@@ -50,6 +50,9 @@ Use clear ownership boundaries. A feature may call a domain repository, but UI c
 | Visible status notifications | `POST_NOTIFICATIONS` on supported API | app status | explain, request natively | app works without notification but health is degraded |
 | App usage summaries | Usage Access Settings | usage | explain scope, open Settings, recheck on return | no usage totals; policy can use manual/local fallback |
 | App blocking | Accessibility service scoped to package blocking (decided) | enforcement | explain exact behavior before Settings | budgets/reporting work; blocking disabled |
+| Restricted settings (Android 13+, non-Play install) | App info → ⋮ → **Allow restricted settings** | enforcement, notification metadata | explain the three taps, open App info for this package, recheck on return | switch stays greyed out; the guide stays and names the cause |
+| Battery optimisation exemption | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` dialog, or the manufacturer's battery screen | background recording | explain, request the exemption, name this manufacturer's path (`oem-quirks.json`) | gaps between syncs; the guidance stays until the exemption reads as granted |
+| Uninstall deterrence (ordinary install) | standard device admin via `ACTION_ADD_DEVICE_ADMIN`, no policies | deterrence only | offer once, say what it does *not* do | Android does not ask before removal; the offer returns on the next launch, and the deactivation appears in the child's receipt, not in the portal |
 | Notification metadata | `NotificationListenerService` access | notification metadata | explain package/timestamp fields, open Settings | module stays off |
 | Location | fine/coarse runtime permission; background only if justified | location | request only if selected | snapshots mark unavailable |
 | Sensors | normal/special hardware access as applicable | sensors | explain sampled values | unavailable fields; no fake zeros |
@@ -60,6 +63,8 @@ Use clear ownership boundaries. A feature may call a domain repository, but UI c
 | Export | Storage Access Framework | cloud/export | system picker on first export or Settings | local encrypted export remains available |
 
 The app must not request special access merely because it exists. It must explain why the selected module needs it, show the data scope, and offer a reduced-functionality path.
+
+The restricted-settings, battery-exemption and uninstall-deterrence rows are the ordinary-install tier of §24.4 in [docs/13-guard-hardening.md](13-guard-hardening.md): Android 13 gates the accessibility and notification switches for anything the Play Store did not install, an OEM battery manager can stop the app between syncs without leaving a symptom, and an ordinary install can narrow the uninstall gap only by asking Android to confirm. None of the three changes what is recorded; all three change whether enforcement and reporting happen at all.
 
 #### Local state machine
 
