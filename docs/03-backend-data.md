@@ -585,3 +585,41 @@ bounded, and the function takes no jsonb argument — so the detail object it wr
 (`{category, rows[, window_days]}`) cannot carry content. The portal calls it *before* serving
 `/diary` and `/export` and answers `503` if it fails: a Class D read that cannot be recorded is
 not served. `pgTAP` `60` pins the shape, the bounds and the privileges.
+
+## Households, roles and shared budgets
+
+Three adults, with different jobs, are now three different rows rather than three names.
+
+| Table / function | What it is for |
+| :-- | :-- |
+| `family_memberships.role` | `owner`, `parent` or `viewer` — the only three, checked by the column |
+| `family_memberships.expires_at` | When access ends. `NULL` means it does not; an owner may never carry one |
+| `is_family_member` / `has_family_role` / `family_role_of` / `require_family_role` | The four helpers every policy and RPC asks; all four honour `status` and `expires_at` |
+| `rpc_list_members_v1(family)` | Adults with tier, expiry and whether each is the caller |
+| `rpc_set_member_role_v1(family, user, role, expires_at?)` | Owner-only. Refuses an unknown tier, a past expiry, an expiry on an owner, and (through the trigger) the last owner leaving |
+| `rpc_remove_member_v1(family, user)` | Anyone may end their own access; ending someone else's is an owner's decision; both are audited |
+| `child_profiles` | The person a budget belongs to: name, timezone, `offline_grace_margin_seconds` (0–900), `budget_seq` |
+| `devices.child_profile_id` | Which child this screen reports into. Filled by `pd_device_profile_default` on insert |
+| `shared_budget_snapshots` | The last computed figure per child and local day. Derived, never written by a client |
+| `rpc_child_profile_budget_v1(profile)` / `rpc_device_shared_budget_v1()` | The shared figure for a parent, and for the phone itself |
+| `rpc_household_overview_v1(family)` | Members, the caller's tier and every child's figures in one read |
+
+**How the shared figure is computed.** `pd_child_budget_rows(profile, day)` declares, per
+package, the *minimum* `daily_budget_seconds` across the profile's non-revoked devices'
+current policy revisions, and the *sum* of `usage_buckets.foreground_seconds` for that
+package and day across the same devices. `recompute_shared_budget` serialises on the profile
+row, writes `shared_budget_snapshots`, and increments `child_profiles.budget_seq` only when
+something changed, so a retried upload is a genuine no-op and a sibling can tell whether its
+own view is stale. `split_brain` is true when the profile has more than one device and at
+least one has been silent longer than the grace margin; `overshoot_seconds` is what the
+household spent past the limit, which is the honest number when a screen was counting alone.
+
+**Why expiry lives in the helpers.** `devices_read`, `usage_buckets_read`, the diary policies
+and every RPC call one of the four functions. Replacing their bodies in place means an
+expiry is honoured by every policy that exists and every one added later — there is no second
+place to remember.
+
+**Last owner.** `pd_guard_last_owner` is a `BEFORE UPDATE` trigger: a row that stops being an
+active owner is refused unless another active owner exists. It fires on the table, so a path
+nobody has written yet is guarded too; the family's own deletion cascade is not a lockout,
+because a deleted family has no memberships to keep.
