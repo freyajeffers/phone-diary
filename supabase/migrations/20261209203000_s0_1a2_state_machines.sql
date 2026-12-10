@@ -623,17 +623,20 @@ begin
 
   v_blocks := public.pd_policy_blocked_apps(v_revision.body);
 
-  if not (v_package = any (v_blocks)) then
-    if tg_op = 'DELETE' then
+  -- A row projected from the signed policy belongs to that policy: while the policy still
+  -- blocks the package, the row cannot be removed by hand — publish a policy without the
+  -- package first. Once the policy stops naming it, the delete is what retires the row.
+  if tg_op = 'DELETE' then
+    if v_package = any (v_blocks) then
       raise exception using errcode = 'PT403', message = 'POLICY_OWNS_CAPTURE_BLOCKS',
         detail = 'the signed policy still blocks this package; publish a policy without it first';
     end if;
-    raise exception using errcode = 'PT409', message = 'POLICY_NOT_SIGNED',
-      detail = 'rules.capture.blocked_apps of the newest signed policy does not list this package';
+    return old;
   end if;
 
-  if tg_op = 'DELETE' then
-    return old;
+  if not (v_package = any (v_blocks)) then
+    raise exception using errcode = 'PT409', message = 'POLICY_NOT_SIGNED',
+      detail = 'rules.capture.blocked_apps of the newest signed policy does not list this package';
   end if;
 
   if tg_op = 'UPDATE' then
