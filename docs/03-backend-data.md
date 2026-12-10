@@ -772,7 +772,7 @@ already trusts exactly one document. A calendar row on the server would be a sec
 to sync, a second thing to fail, and a second thing a parent cannot read. The signed body
 is the whole answer, and the portal shows the list it signed before it signs it.
 
-**Caps.** `20261209130000_school_calendar_and_profiles.sql` refuses at publish time what
+**Caps.** `20261209135000_school_calendar_and_profiles.sql` refuses at publish time what
 the phone would otherwise have to scan past: more than 400 exceptions, a kind outside
 `early_release | summer_break | no_school`, an end before its start, a dismissal time that
 is not `HH:MM`, more than 12 places, a radius outside 100–5000 m, a profile name outside
