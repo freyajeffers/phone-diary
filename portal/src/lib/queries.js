@@ -531,7 +531,38 @@ export async function requestFamilyDeletion(client, familyId, confirmName) {
   });
 }
 
-/** The deletion in flight, or the state of a family with none. Owner-only on the server. */
+/**
+ * Taking the notice back.
+ *
+ * A refusal here is about state, not about permission (the role is checked first): either
+ * there is no pending deletion any more, or it has already started and the rows it is
+ * deleting are the rows a cancel would have to restore.
+ *
+ * @param {any} client @param {string} familyId
+ */
+export async function cancelFamilyDeletion(client, familyId) {
+  return client.rpc("rpc_cancel_family_deletion_v1", { p_family: familyId });
+}
+
+/**
+ * A co-parent's agreement to a deletion the owner asked for.
+ *
+ * The signature arguments are optional because this portal does not hold custody keys yet;
+ * what it records is which parent agreed to which hashed intent, which is the part the
+ * database can enforce.
+ *
+ * @param {any} client @param {string} familyId
+ */
+export async function approveFamilyDeletion(client, familyId) {
+  return client.rpc("rpc_approve_family_deletion_v1", {
+    p_family: familyId,
+    p_key_fingerprint: null,
+    p_signature: null,
+    p_intent_sha256: null,
+  });
+}
+
+/** The deletion in flight, or the state of a family with none. Owner or parent on the server. */
 /** @param {any} client @param {string} familyId */
 export async function familyDeletionStatus(client, familyId) {
   const { data, error } = await client.rpc("rpc_family_deletion_status_v1", { p_family: familyId });
