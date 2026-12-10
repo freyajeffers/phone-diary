@@ -165,7 +165,8 @@ select extensions.is(
        'occurred_at', now() - interval '2 minutes',
        'duration_seconds', 42,
        'peer_hash', repeat('a', 64),
-       'peer_hash_key', 'family-v1',
+       -- No peer_hash_key: KB-S0-1B1 gives the phone a per-device label on its first row
+       -- and refuses the old family-wide one, so the row is what registers the label.
        'meta', jsonb_build_object('sim', 'primary'))),
      'granted')) ->> 'accepted',
   '1',
