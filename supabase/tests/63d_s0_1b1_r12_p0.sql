@@ -16,7 +16,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(30);
+select extensions.plan(32);
 
 -- ---------------------------------------------------------------------------
 -- fixtures: one household, one phone with a policy that collects comms
@@ -209,6 +209,28 @@ select extensions.throws_ok(
 reset role;
 reset app.hourly_comms_budget;
 reset app.hourly_enforcement_budget;
+
+-- ---------------------------------------------------------------------------
+-- §4 R12-PG-04 — how many parents a deletion needs is the household's answer
+-- ---------------------------------------------------------------------------
+-- One parent here, two in 59: the fallback (no custody keys registered) is the number of
+-- active parents, and the latch rule takes over when the stage-2 keys exist.
+select extensions.is(
+  public.pd_deletion_required_approvals('b2000000-0000-0000-0000-000000000001'),
+  1::smallint,
+  'a one-parent household needs the one signature it has');
+
+insert into public.family_memberships (family_id, user_id, role, status) values
+  ('b2000000-0000-0000-0000-000000000001', 'b1000000-0000-0000-0000-000000000003', 'parent', 'active');
+
+select extensions.is(
+  public.pd_deletion_required_approvals('b2000000-0000-0000-0000-000000000001'),
+  2::smallint,
+  'and a second parent makes it a two-signature household');
+
+delete from public.family_memberships
+ where family_id = 'b2000000-0000-0000-0000-000000000001'
+   and user_id = 'b1000000-0000-0000-0000-000000000003';
 
 -- ---------------------------------------------------------------------------
 -- §5 R12-A8-04 — helplines, the per-device salt, and a consent a child can withdraw

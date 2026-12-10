@@ -1052,6 +1052,46 @@ $$;
 
 revoke all on function public.pd_deletion_execute_after(timestamptz, jsonb) from public, anon, authenticated;
 
+-- How many signatures a deletion needs.
+--
+-- The plan's rule is "2-of-2 K_parent co-sign when latched", and the latch is already
+-- defined in the stage-2 state-machine migration (two distinct active custody keys). When
+-- that function is present it decides; when this migration is applied without it, the
+-- household's own shape stands in — two or more active parents means two signatures, because
+-- the rule exists to stop one of them ending a household the other still lives in. Checked
+-- with `to_regprocedure` rather than assumed, so this file is correct on either tree.
+create or replace function public.pd_deletion_required_approvals(p_family uuid)
+returns smallint
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_latched boolean := false;
+  v_parents integer := 0;
+begin
+  if to_regprocedure('public.pd_family_latched(uuid)') is not null then
+    execute 'select public.pd_family_latched($1)' into v_latched using p_family;
+  end if;
+
+  if v_latched then
+    return 2::smallint;
+  end if;
+
+  select count(*) into v_parents
+  from public.family_memberships m
+  where m.family_id = p_family
+    and m.status = 'active'
+    and m.role in ('owner', 'parent')
+    and (m.expires_at is null or m.expires_at > now());
+
+  return case when v_parents >= 2 then 2::smallint else 1::smallint end;
+end;
+$$;
+
+revoke all on function public.pd_deletion_required_approvals(uuid) from public, anon, authenticated;
+
 create or replace function public.rpc_request_family_deletion_v1(
   p_family uuid,
   p_confirm_name text,
@@ -1069,7 +1109,6 @@ declare
   v_code text;
   v_execute timestamptz;
   v_required smallint := 1;
-  v_parents integer := 0;
   v_intent text;
   v_approvals integer := 0;
 begin
@@ -1121,14 +1160,7 @@ begin
   -- How many parents the household has decides whether this needs a second signature. The
   -- rule is about the household, not the request: a family that will still have two parents
   -- living in it tomorrow must not be erased by one of them today.
-  select count(*) into v_parents
-  from public.family_memberships m
-  where m.family_id = p_family
-    and m.status = 'active'
-    and m.role in ('owner', 'parent')
-    and (m.expires_at is null or m.expires_at > now());
-
-  v_required := case when v_parents >= 2 then 2 else 1 end;
+  v_required := public.pd_deletion_required_approvals(p_family);
 
   v_code := encode(extensions.gen_random_bytes(32), 'hex');
   v_execute := public.pd_deletion_execute_after(now(), p_rekor);

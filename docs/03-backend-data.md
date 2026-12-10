@@ -575,7 +575,8 @@ be erased, and a receipt is read through a function that requires its code.
 end a household instantly, with no cooling-off, no second parent and no way back. The request
 now computes `execute_after = now() + 72h` (or the transparency-log `integratedTime` it was
 given, plus 72h — an anchor can only push the clock later), decides `required_approvals` from
-the household (2 when two or more active owner/parent memberships exist, otherwise 1), records
+the household (2 when two or more active owner/parent memberships exist, otherwise 1 — and
+2 whenever the custody latch is on, i.e. two active `K_parent` keys are registered), records
 the requester's own approval in `deletion_approvals`, marks
 `families.deletion_state = 'pending_deletion'`, appends `FAMILY_DELETION_REQUESTED`, and
 queues the job. It no longer revokes the phones: they keep working and recording, so a
