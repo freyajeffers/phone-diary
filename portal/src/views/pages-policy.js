@@ -3,10 +3,13 @@
 
 import { escapeHtml } from "../lib/format.js";
 import { APP_BUDGET_EXACT, APP_BUDGET_PRESETS, appBudgetPreset } from "../lib/policy-editor.js";
+import { lintPolicyChange } from "../lib/policy-linter.js";
 import { prettifyPackage } from "../lib/usage.js";
 import { noticeSentence } from "./copy.js";
 import { fieldKey } from "./device-summary.js";
 import { deviceNavigation } from "./frame.js";
+import { policyLintSection } from "./policy-lint.js";
+import { trustLevelSection } from "./trust-presets.js";
 import {
   draftValue,
   fieldAria,
@@ -216,16 +219,19 @@ Emergency calls are always allowed, whatever you set.</p>`;
  * one number that was refused keeps the text she typed), and the sentences to put
  * beside their fields. On a GET all three are absent and the revision is the source.
  *
- * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, ack?: any, flash?: string, notice?: string, error?: string, retryHref?: string, draftBody?: any, draft?: any, problems?: ReadonlyArray<any>}} opts
+ * @param {{device: any, policy: any, revision: any, family: any, email: string, csrf: string, ack?: any, flash?: string, notice?: string, error?: string, retryHref?: string, draftBody?: any, draft?: any, problems?: ReadonlyArray<any>, preset?: any}} opts
  */
 export function advancedPolicyPage({
   device, policy, revision, family, email, csrf, ack = null, flash = "", notice = "", error = "",
-  retryHref = "", draftBody = null, draft = null, problems = [],
+  retryHref = "", draftBody = null, draft = null, problems = [], preset = null,
 }) {
   const body = draftBody ?? policyBody(revision);
   const exceptions = Array.isArray(body?.rules?.exceptions) && body.rules.exceptions.length
     ? body.rules.exceptions
     : [{ kind: "emergency_calling" }];
+  // The panel is computed against the document in force, so a block that is already live
+  // is reported as such rather than pretending this publish created it.
+  const lint = lintPolicyChange(body, policyBody(revision));
 
   return `
 <h1>Advanced collection · ${escapeHtml(device.nickname)}</h1>
@@ -236,6 +242,18 @@ ${noticeSentence(notice)}
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">Return to the policy editor and try again</a>` : ""}</div>` : ""}
 <p class="lede">How the phone collects, and what it must collect. Limits live on their own
 page and are not changed here.</p>
+
+${preset ? `<div class="notice" role="status"><p>A trust level is previewed below and in the editor. Nothing has been published yet — press Publish to make it real.</p></div>` : ""}
+
+${trustLevelSection({
+  familyId: family.id,
+  deviceId: device.id,
+  csrf,
+  currentLevel: String(body?.rules?.trust_level ?? ""),
+  preview: preset,
+})}
+
+${policyLintSection(lint)}
 
 <form method="post" action="/f/${family.id}/devices/${device.id}/policy" class="stack">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">

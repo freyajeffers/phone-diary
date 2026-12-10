@@ -19,6 +19,8 @@ import {
   readLocationInterval,
 } from "../lib/policy-errors.js";
 import { resolvePolicyMerge, threeWayPolicyMerge } from "../lib/policy-merge.js";
+import { blockingFindings, lintPolicyChange } from "../lib/policy-linter.js";
+import { applyTrustPreset } from "../lib/trust-presets.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
 import { formErrorPath } from "../lib/portal-controls.js";
 import {
@@ -91,10 +93,60 @@ export async function getPolicyPage(c) {
   );
 }
 
-// The page a parent uses to set a limit now holds only limits. Everything that tunes
-// collection — intervals, categories, location sources, raw JSON — lives here, so a
-// time limit and `usage_reseed_seconds` are not one scroll apart.
+// A trust level is a preview, never a publish. The rung pre-fills the advanced editor and
+// lists what it would change; the parent reads it and presses the ordinary Publish button,
+// so the signature, the revision lock and the safety linter all still run.
+export async function postPolicyPreset(c) {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+  const back = `/f/${family.id}/devices/${deviceId}/policy/advanced`;
+
+  const device = await getDevice(client, deviceId);
+  if (!device || device.family_id !== family.id) {
+    return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({}) }), 404);
+  }
+  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
+    return c.redirect(formErrorPath(back), 303);
+  }
+
+  const [policy, revision, ack] = await Promise.all([
+    getPolicy(client, deviceId),
+    latestRevision(client, deviceId),
+    latestAcknowledgement(client, deviceId),
+  ]);
+  const preview = applyTrustPreset(revision?.body ?? {}, String(formValue(c, "level") ?? ""));
+  if (!preview) {
+    return c.redirect(`${back}?error=${encodeURIComponent("That is not a trust level this portal knows.")}`, 303);
+  }
+
+  return html(
+    c,
+    familyLayout(c, {
+      title: "Policy",
+      email: session.email,
+      familyId: family.id,
+      body: advancedPolicyPage({
+        device,
+        policy,
+        revision,
+        family,
+        email: session.email,
+        csrf: ensureCsrf(c),
+        ack,
+        draftBody: preview.body,
+        preset: preview,
+      }),
+    }),
+    200,
+  );
+}
+
 export async function getPolicyAdvanced(c) {
+  // The page a parent uses to set a limit now holds only limits. Everything that tunes
+  // collection — intervals, categories, location sources, raw JSON — lives here, so a
+  // time limit and `usage_reseed_seconds` are not one scroll apart.
   const client = c.get("client");
   const session = c.get("session");
   const family = c.get("family");
@@ -569,6 +621,25 @@ export async function postPolicy(c) {
     if (problems.length > 0) {
       return render({ error: policyProblemsSentence(problems), draftBody: parsed, draft: form, problems });
     }
+  }
+
+  // The pre-publish safety linter. A well-formed document can still be a phone nobody can
+  // reset, a home screen with nothing on it, or a dialer the child cannot reach — so the
+  // combinations are checked before anything is signed. Only a *new* block stops the
+  // publish: a phone already carrying one must stay editable, or the only way out would
+  // be the editor that refuses to save.
+  const inForce = await latestRevision(client, deviceId);
+  const safety = lintPolicyChange(parsed, inForce?.body ?? null);
+  const introduced = blockingFindings(safety);
+  if (introduced.length > 0) {
+    return render({
+      error:
+        introduced.length === 1
+          ? `Nothing was published: ${introduced[0].sentence}`
+          : `Nothing was published. ${introduced.length} settings would leave the phone unable to recover.`,
+      draftBody: parsed,
+      draft: form,
+    });
   }
 
   const signResult = await requestPolicySignature({
