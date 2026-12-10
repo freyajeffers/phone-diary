@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityEvent
 import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
+import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.UsageCollector
@@ -277,7 +278,7 @@ class AppGuardService : AccessibilityService() {
                     payload =
                         buildJsonObject {
                             put("package_name", packageName)
-                            put("label", labelFor(packageName))
+                            put("label", resolvePackageLabel(applicationContext, packageName))
                         },
                 ),
             )
@@ -360,7 +361,7 @@ class AppGuardService : AccessibilityService() {
                     payload =
                         buildJsonObject {
                             put("package_name", packageName)
-                            put("label", labelFor(packageName))
+                            put("label", resolvePackageLabel(applicationContext, packageName))
                             // Not "text": ingest strips a key named `text` when
                             // notification-text consent is absent, which silently
                             // deleted every screen capture.
@@ -409,13 +410,6 @@ class AppGuardService : AccessibilityService() {
                 .filter { it.isNotEmpty() }
                 .toSet()
         }.getOrDefault(emptySet())
-
-    /** Best effort: the label is for a parent reading the diary, not identity. */
-    private fun labelFor(packageName: String): String =
-        runCatching {
-            val pm = applicationContext.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-        }.getOrDefault(packageName)
 
     /**
      * The guard only sees usage while it is running, but the limit covers the
@@ -572,13 +566,28 @@ class AppGuardService : AccessibilityService() {
                         payload =
                             buildJsonObject {
                                 put("package_name", pkg)
-                                put("label", labelFor(pkg))
+                                put("label", resolvePackageLabel(applicationContext, pkg))
                                 put("duration_seconds", totalSeconds)
                             },
                     ),
                 )
             }
         }
+    }
+
+    /**
+     * Tonight's bedtime, after the day's own inputs.
+     *
+     * A place profile may move bedtime (a child at a grandparent's house), and a policy
+     * that names no place leaves the base window untouched. The policy store reads the
+     * signed body; the place and any one-tap override come from local state.
+     */
+    private fun dayBedtime(now: ZonedDateTime): ManagedDevicePolicy.DailyWindow? {
+        val model =
+            runCatching { policy.load()?.let { stored -> ManagedDevicePolicy.fromBody(stored.body) } }.getOrNull()
+                ?: return policy.bedtimeWindow()
+        val state = ProfileState(this)
+        return DayPlan.resolve(now, model, state.placeIn(model), state.override(now.toLocalDate())).bedtime
     }
 
     private fun endCurrent() {
@@ -695,7 +704,8 @@ class AppGuardService : AccessibilityService() {
         // rather than one they can negotiate. Until this card only the Device Owner
         // reconcile path enforced bedtime, so an overlay-mode phone honoured the window in
         // the portal and not on the phone.
-        val bedtimeEnd = BlockCause.bedtimeEndMillis(ZonedDateTime.now(), policy.bedtimeWindow())
+        val wallNow = ZonedDateTime.now()
+        val bedtimeEnd = BlockCause.bedtimeEndMillis(wallNow, dayBedtime(wallNow))
         if (bedtimeEnd != null) {
             block(
                 pkg,

@@ -106,7 +106,7 @@ Local stack ports: API `54321`, DB `54322`, Studio `54323`, Mailpit `54324`. Ser
 
 ### Docker fallback
 
-`tools/migrate/run.sh` applies the same migrations to a throwaway `postgres` container and runs the suite through `psql`. It needs no network and no CLI, which makes it the option for CI sandboxes or an offline host:
+`tools/migrate/run.sh` builds a throwaway `pd-migrate:17-pgtap` image from `tools/migrate/Dockerfile` (pgvector plus pgTAP), applies the same migrations, and runs the suite through `psql`. The default image includes both extensions required by the schema and tests; it needs no Supabase CLI, which makes it the option for CI sandboxes or an offline host:
 
 ```bash
 ./tools/migrate/run.sh

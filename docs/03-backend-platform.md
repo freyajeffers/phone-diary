@@ -190,33 +190,35 @@ Alerts route to an on-call owner with a runbook link. Each alert names the user-
 
 ### 13.20 Capacity and performance budgets
 
-Measured on PostgreSQL 17.11 with the §13.2 schema and §19.4 retention (100 and 200 synthetic devices, `pg_total_relation_size`): **2.97 MB per device**, linear across the range. Full measurements in §19.4.
+Measured on PostgreSQL 17.11 with the §13.2 schema and §19.4 retention (100 synthetic
+devices, `pg_total_relation_size`): **11.2 MB per device**, linear with device count. Full
+measurements in §19.4.
 
 | Dimension | Value | Basis |
 |---|---|---|
-| Database ceiling | **~27 devices at 500 MB**; alarm at ~19 | measured (§19.4) |
+| Database ceiling | **~47 devices at 500 MB**; alarm at ~33 | measured (§19.4) |
 | Devices per family | 1–4 | product assumption |
 | Buffered events per device | 2,000 rows / 72 h | retention decision, enforced by `job_offload_excess_v1` |
 | Usage buckets per device | 40 packages × 90 days = 3,600 rows | measurement input |
-| Embeddings per device | 2,000 vectors (768-dim) + HNSW | measurement input |
+| Embeddings per device | 2,000 vectors (768-dim `halfvec`) + HNSW | measurement input |
 | Ingest sustained | 50 events/s | batch insert on a single Postgres |
 | Report query | ≤ 300 ms p95 over 30 days | precomputed summaries only |
-| Publish burst | 27 devices in 60 s | fan-out queue with backpressure |
+| Publish burst | 47 devices in 60 s | fan-out queue with backpressure |
 
 Sensitivity, computed from the per-table split rather than guessed:
 
 | Tracked packages per device | Usage-bucket cost | Total per device | Devices at 500 MB |
 |---:|---:|---:|---:|
-| 20 | 0.61 MB | 18.5 MB | ~27 |
-| 40 (measured) | 1.22 MB | 19.1 MB | ~26 |
-| 80 | 2.43 MB | 20.3 MB | ~24 |
-| 200 | 6.08 MB | 24.0 MB | ~20 |
+| 20 | 0.61 MB | 10.6 MB | ~49 |
+| 40 (measured) | 1.21 MB | 11.2 MB | ~47 |
+| 80 | 2.42 MB | 12.4 MB | ~42 |
+| 200 | 6.05 MB | 16.0 MB | ~33 |
 
-`usage_buckets` is only 6% of storage; the per-event **embedding** is 85%, and it does not
+`usage_buckets` is only 11% of storage; the per-event **embedding** is 71.5%, and it does not
 scale with packages at all. Capping embeddings or dropping the HNSW index moves the ceiling
 far more than the tracked-package count does — the opposite of what this table was written to
 show, which is the correction in §19.4.
 
 Partition `device_events` by month only if a paid plan ever makes raw history large; at 2,000 rows per device even a hundred devices stays near 200k rows, and partitioning would be premature.
 
-**Free-tier budget.** The free tier is the production target (§19.4): no raw event history on the server, a 72-hour/2,000-row buffer, and derived state only. **~27 devices at 500 MB** is the measured ceiling — enough for a household, not for a user base. Beyond it the options are a paid plan, a second project, or one of the embedding levers in §19.4; none of them is decided here.
+**Free-tier budget.** The free tier is the production target (§19.4): no raw event history on the server, a 72-hour/2,000-row buffer, and derived state only. **~47 devices at 500 MB** is the measured ceiling — enough for a household, not for a user base. Beyond it the options are a paid plan, a second project, or one of the embedding levers in §19.4; none of them is decided here.

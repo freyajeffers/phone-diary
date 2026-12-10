@@ -104,6 +104,49 @@ that prints the database's share of the budget, open operator alerts, each job's
 success and cadence, and any open family alert. It needs `DATABASE_URL` in the
 environment (the session pooler) and never writes.
 
+#### Observability: one log stream, two loopback endpoints, one watchdog
+
+The deployment has no APM vendor and no third-party collector. Three pieces cover what an
+operator needs, and each is loopback-bound or host-local:
+
+| Piece | Where | What it may contain |
+|---|---|---|
+| request logger | NDJSON on stdout → journald | an allow-list of fields: route **class**, status **class**, duration, a UUIDv7 `request_id`, a principal class. Unknown fields are **dropped**, and free text is redacted for JWTs, tokens, e-mail addresses, coordinates and long opaque blobs |
+| `/metrics` | `127.0.0.1:8090`, OpenMetrics | bounded-cardinality series: requests by route class × status class, duration histogram, storage band (four series), backup age/result, jobs late, ops snapshot age |
+| `phone-diary-alerts.timer` | host, every 60 s | hysteresis, quiet hours and notification; `--dry-run` and `--simulate` for drills |
+
+Why this shape, and not the obvious one:
+
+- **A log record is built from a list, not filtered from a payload.** Notification text,
+  screen text, a diary line and a Wi-Fi password have no field to travel in, so a careless
+  caller cannot log one. `portal/test/pii-log-linter.test.mjs` injects all four kinds of
+  secret into every field name it knows and a few it does not, with a negative control
+  that proves the scanner can fail.
+- **A metric label is a route class, never a path.** A path carries a family or device id
+  and a query string carries an e-mail address; both are identifiers in a time series. The
+  class comes from a closed table in `portal/src/lib/metrics.js`, so the series count is a
+  constant however many households a deployment serves.
+- **Both endpoints refuse forwarded requests, not just Cloudflare's.** A tunnel connection
+  arrives from loopback, so `CF-Connecting-IP` disqualifies it — and so do `X-Forwarded-For`,
+  `X-Real-IP` and `Forwarded`, because a proxy that is not Cloudflare leaves the peer address
+  as loopback and forgets to add Cloudflare's header. `portal/test/metrics-route.test.mjs`
+  mounts the real handlers and asserts the 404.
+- **The portal holds no service-role key.** The watchdog reads `job_runs`, `ops_alerts` and
+  `devices.info` with the key and writes `/var/lib/phone-diary/ops-status.json` (0640);
+  `/metrics` serves that file. Widening those grants so a scrape endpoint could read them
+  would put operator state behind the credential every phone uses.
+- **The p95 the SLO is about is computed from the histogram**, not from a gauge the process
+  maintains: `tools/ops/alerts.mjs` sums the buckets across route classes and takes the first
+  boundary covering 95% of observations. Keeping every sample in memory to compute an exact
+  quantile would make the monitoring process the thing that falls over.
+- **journald is capped** at 200 MB / 14 days by `deploy/journald/50-phone-diary-caps.conf`.
+  The last time this host filled its root filesystem, journald fell back to volatile storage
+  and every unit looked silent; a cap is the other half of keeping that from recurring.
+
+The alert catalogue, the quiet-hours rule (21:00–07:00 Pacific, with the Device Owner P0
+bypassing it), the drills and the five incident runbooks are in
+[docs/14-incident-runbooks.md](14-incident-runbooks.md).
+
 ### 13.18 Backend and portal test plan
 
 | Layer | Tests | Evidence |
@@ -232,3 +275,64 @@ Consequences and how not to be fooled:
 
 Old journal files were preserved as
 `/var/log/journal/edc4f15e2c3847719acf39830e6c22b4.bak-20261123-0116`, not deleted.
+
+## Schema evolution and disaster recovery (§13.23)
+
+Two things a deployment keeps only by practice: the ability to change the schema
+without breaking the phones that have not updated, and the ability to come back
+from a lost host. Both are enforced rather than described.
+
+**Expand and contract.** `supabase/migrations/*.sql` may add, but not remove,
+while any enrolled APK still sends the old shape. `tools/migrate/policy.py`
+enforces that by reading the chain and failing on `drop column`, `rename`,
+`alter … type`, `set not null` and a drop of a table, function, type or view —
+unless the migration declares the second half of a two-phase change:
+
+```sql
+-- pd-contract: 20261209130000 devices.legacy replaced by devices.modern; every
+-- phone on 0.31 reported the new column before this ran.
+alter table devices drop column legacy;
+```
+
+The marker names the migration that added the replacement, and the checker
+verifies it exists and comes earlier. `set not null` takes `-- pd-backfill:`
+instead, because a not-null column is safe only once every row has a value.
+`supabase/migrations/.expand-contract-baseline` lists the pre-policy exceptions
+with their reason and a count, so a second break in an old file still fails, and
+a baseline line whose finding is gone also fails — a rule that quietly stopped
+applying is worse than a noisy one. pgTAP `66` is the runtime half: it calls the
+sync surface the way the oldest supported build calls it (no `schema_version`,
+no optional arguments) and asserts each call still runs and still stores the
+right defaults, with a control proving the assertion can fail.
+
+**Portability.** `docs/ops/postgres-portability-runbook.md` maps every
+platform-provided seam — `auth.uid()`, `auth.users`, the API roles, pg_cron,
+pg_net, Vault, pgvector, PostgREST, GoTrue and the Edge Functions — to its
+self-hosted replacement, and `tools/migrate/portability.py --strict` fails when
+the code uses a seam the runbook does not name. `tools/migrate/run.sh` is the
+proof that the schema itself is portable: it applies the whole chain, then the
+whole pgTAP suite, to a stock PostgreSQL 17 built from
+`tools/migrate/Dockerfile` (pgvector and pgTAP, nothing Supabase). Platform-only
+assertions — `cron.job`, Vault-specific skip reasons — report a skip with a
+reason on that server instead of failing it.
+
+**Disaster recovery.** Nightly, `tools/backup/run-backup.sh` writes an encrypted
+`pg_dump`; `tools/backup/backup-secrets.sh` writes the other half — the Ed25519
+policy-signing private key, the break-glass KEK and the deletion-receipt key —
+from the operator's vault, also encrypted with the same age recipient. Quarterly,
+`tools/backup/dr-drill.sh` decrypts the newest of each into a throwaway
+container and proves the result is usable: counts match the live source, every
+family's audit chain verifies with zero broken links, RLS is probed as a real
+parent so the other family's phones stay invisible, the vault key is checked
+against the active row in `signing_keys` and made to sign, a stored break-glass
+seed is opened with the KEK, and (with `DRILL_PORTAL=1`) the portal serves a page
+against the restored database. The whole run is measured against `RTO_SECONDS`
+(default 1800); passing the ceiling fails the drill. With `DRILL_START_API=1` the
+drill starts PostgREST against the restored database itself, so the portal stage
+needs no separately built stack.
+
+`--dry-run` validates the configuration and prints the plan without starting a
+container, so a missing artifact is found before the restore rather than after
+it. Both scripts take their configuration from `BACKUP_ENV`
+(`/etc/phone-diary/backup.env`, mode 0600) and never from arguments, so an
+identity path cannot end up in shell history.

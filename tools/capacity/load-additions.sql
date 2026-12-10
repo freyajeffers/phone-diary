@@ -7,8 +7,15 @@
 --
 -- Counts mirror what a real device accumulates under the retention policy:
 --   2,000 embeddings (one per retained event, 768-dim — the dominant new cost)
+--     400 daily summaries (400 days, < 500 bytes each — §14.3)
+--      20 context snapshots (Class C, 7-day expiry)
+--     100 comms-metadata rows (90-day expiry)
 --      40 apps, 2 consents, 20 acknowledgements, 10 commands, 5 time requests,
 --       4 capability reports, 1 push endpoint, 1 spent enrollment session
+--
+-- The three post-§19.4 tables are loaded inside `to_regclass` guards: this harness must
+-- run against the schema a checkout actually ships, and an older database without them
+-- should measure what it has rather than fail on a table it does not.
 --
 -- Column names are taken from the live schema, not assumed: device_apps carries
 -- package_name (no family_id), event_embeddings keys on device_events.id (not on a
@@ -67,3 +74,46 @@ insert into public.enrollment_sessions (family_id, created_by, code_hash, expire
 select d.family_id, d.user_id, digest('spent-' || d.id::text, 'sha256'),
        now() - interval '1 day', now() - interval '1 day', d.id
 from new_dev d;
+
+-- ---------------------------------------------------------------------------
+-- Tables added after the §19.4 measurement, guarded by presence
+-- ---------------------------------------------------------------------------
+do $$
+begin
+  if to_regclass('public.daily_summaries') is not null then
+    insert into public.daily_summaries (
+      family_id, device_id, local_date, timezone, total_foreground_seconds,
+      top_apps, completeness, aggregation_version, bucket_rows, computed_at)
+    select d.family_id, d.id, (current_date - n), 'UTC', 5400,
+           jsonb_build_array(
+             jsonb_build_object('package', 'com.example.app1', 'seconds', 2400),
+             jsonb_build_object('package', 'com.example.app2', 'seconds', 1800),
+             jsonb_build_object('package', 'com.example.app3', 'seconds', 1200)),
+           'complete', 1, 40, now()
+    from new_dev d cross join generate_series(1, 400) n;
+  end if;
+
+  if to_regclass('public.context_snapshots') is not null then
+    insert into public.context_snapshots (family_id, device_id, captured_at, local_date, fields, expires_at)
+    select d.family_id, d.id, now() - (n || ' hours')::interval, (now() - (n || ' hours')::interval)::date,
+           jsonb_build_object(
+             'battery', 'ok', 'network', 'wifi', 'dnd', 'off', 'rotation', 'portrait',
+             'theme', 'light', 'fold', 'flat', 'sensors', 'ok'),
+           (now() - (n || ' hours')::interval) + interval '7 days'
+    from new_dev d cross join generate_series(1, 20) n;
+  end if;
+
+  if to_regclass('public.comms_metadata') is not null then
+    insert into public.comms_metadata (
+      family_id, device_id, kind, direction, occurred_at, duration_seconds,
+      peer_hash, peer_hash_key, package_name, meta, expires_at)
+    select d.family_id, d.id,
+           case when n % 3 = 0 then 'SMS_METADATA' when n % 3 = 1 then 'CALL_LIFECYCLE' else 'MEDIA_SESSION' end,
+           case when n % 2 = 0 then 'incoming' else 'outgoing' end,
+           now() - (n || ' hours')::interval, 120,
+           encode(extensions.digest(d.id::text || n, 'sha256'), 'hex'),
+           'family-v1', 'com.example.messenger', '{}'::jsonb, now() + interval '90 days'
+    from new_dev d cross join generate_series(1, 100) n;
+  end if;
+end
+$$;

@@ -18,6 +18,7 @@ import {
   postSessionsEndOthers,
   postSignOut,
 } from "./routes/account.js";
+import { getSchoolCalendar, postSchoolCalendar } from "./routes/calendar.js";
 import { postDeviceCommands, postDeviceSync, postTimeRequest } from "./routes/commands.js";
 import { postAttest, postAttestChallenge } from "./routes/attest.js";
 import {
@@ -59,12 +60,13 @@ import { getFamilyPage, getHome } from "./routes/home.js";
 import {
   familyGuard,
   parseFormBody,
+  requestLogging,
   resolveTheme,
   securityHeadersMiddleware,
 } from "./routes/middleware.js";
 import { getPolicyAdvanced, getPolicyPage, postPolicy } from "./routes/policy.js";
 import { getProvisionQr, postProvisionQr, postProvisionQrRevoke } from "./routes/provisioning.js";
-import { getDemo, getHealth, getHealthDetail, getTheme } from "./routes/public.js";
+import { getDemo, getHealth, getHealthDetail, getMetrics, getTheme } from "./routes/public.js";
 import { getReports, getRequests, postAlertAck } from "./routes/reports.js";
 import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.js";
 import {
@@ -93,6 +95,9 @@ assertConfigured();
 
 const app = new Hono();
 
+// First, so every response — including a security-header failure or an error — gets a
+// request id and one log line.
+app.use("*", requestLogging);
 app.use("*", securityHeadersMiddleware);
 app.use("*", parseFormBody);
 app.use("*", resolveTheme);
@@ -112,6 +117,7 @@ for (const [path, asset] of STATIC_ICONS) {
 }
 app.get("/health", getHealth);
 app.get("/health/detail", getHealthDetail);
+app.get("/metrics", getMetrics);
 // ---------------------------------------------------------------------------
 // Device attestation: unauthenticated by necessity (a phone has no account yet),
 // rate-limited, and stateless — it returns a short-lived token and stores nothing.
@@ -219,6 +225,11 @@ app.post("/f/:familyId/time-requests/:requestId", postTimeRequest);
 app.get("/f/:familyId/devices/:deviceId/policy", getPolicyPage);
 app.get("/f/:familyId/devices/:deviceId/policy/advanced", getPolicyAdvanced);
 app.post("/f/:familyId/devices/:deviceId/policy", postPolicy);
+
+// The school calendar is its own page and its own publish: it edits one block of the
+// policy, and a parent importing a calendar should not have to walk the advanced form.
+app.get("/f/:familyId/devices/:deviceId/calendar", getSchoolCalendar);
+app.post("/f/:familyId/devices/:deviceId/calendar", postSchoolCalendar);
 // ---------------------------------------------------------------------------
 // Requests and reports
 // ---------------------------------------------------------------------------

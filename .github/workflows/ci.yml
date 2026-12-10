@@ -46,6 +46,24 @@ jobs:
       - name: pgTAP
         run: npx supabase test db
 
+      # Retrieval quality and the search envelope, against the stack pgTAP just used. The
+      # vectors are recorded in the fixture from the pinned local model, so this needs no
+      # Ollama and gives the same answer twice; `--scale` seeds 2,000 filler events so the
+      # HNSW index is what the latency is measured against. Everything it writes is inside
+      # one transaction that rolls back.
+      - name: Diary search benchmark
+        run: node tools/eval/search-bench.mjs --scale 2000
+
+      # The migration chain is a contract with phones that have not updated yet, and
+      # with the day this deployment leaves the platform. These are static checks: they
+      # fail in seconds, and each one carries a negative-control suite next to it.
+      - name: Schema discipline (expand-and-contract, portability seams)
+        run: |
+          python3 tools/migrate/policy.py --check
+          python3 tools/migrate/test_policy.py
+          python3 tools/migrate/portability.py --strict
+          python3 tools/migrate/test_portability.py
+
       - name: Portal dependencies
         working-directory: portal
         env:
@@ -302,3 +320,10 @@ jobs:
 
       - name: Reproducibility comparer tests
         run: python3 tools/test_reproducible_build.py
+
+      # The disaster-recovery drill's own logic: which artifact it picks, what it
+      # refuses before starting a container, and that a dry run does not call docker.
+      # The drill itself needs a backup this runner does not have; its restore path is
+      # exercised against a real dump on the deployment host, quarterly.
+      - name: Restore-drill tests
+        run: python3 tools/backup/test_dr_drill.py

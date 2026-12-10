@@ -30,6 +30,16 @@ object ConsentPermissionPlan {
                     runtimePermissions = listOf("android.permission.ACCESS_FINE_LOCATION"),
                     capability = "location_precise",
                 ),
+            // Coarse location exists for place profiles, and it is deliberately its own
+            // category: a family that wants "school profile when the phone is at school"
+            // must not be made to grant precise tracking for it, and enabling this one
+            // never implies the other.
+            "location_coarse" to
+                ConsentPermission(
+                    category = "location_coarse",
+                    runtimePermissions = listOf("android.permission.ACCESS_COARSE_LOCATION"),
+                    capability = "location",
+                ),
             "usage" to
                 ConsentPermission(
                     category = "usage",

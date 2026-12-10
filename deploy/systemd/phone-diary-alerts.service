@@ -1,0 +1,29 @@
+[Unit]
+Description=Phone Diary SLO watchdog and alert sender
+Documentation=file:/usr/local/bin/pd-alerts.mjs
+Documentation=file:/usr/local/share/doc/phone-diary/14-incident-runbooks.md
+# Nothing to check on a host that has not been configured; without this the timer would
+# fail every minute and fill the journal with the same sentence.
+ConditionPathExists=/etc/phone-diary/alerts.env
+
+[Service]
+Type=oneshot
+User=phone-diary
+Group=phone-diary
+EnvironmentFile=/etc/phone-diary/alerts.env
+ExecStart=/usr/bin/node /usr/local/bin/pd-alerts.mjs
+TimeoutStartSec=120
+
+# The watchdog reads two sentinels and writes two: the snapshot /metrics serves and its
+# own hysteresis state. It needs no privilege beyond that, and it must not be able to
+# write to the backup directory it is monitoring.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/phone-diary
+# The pointing matters: this process talks to Supabase and to the ntfy/SMTP endpoint,
+# so the network is not restricted — only the filesystem is.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=yes
+MemoryDenyWriteExecute=yes

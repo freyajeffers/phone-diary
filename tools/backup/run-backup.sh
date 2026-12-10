@@ -8,10 +8,61 @@
 # Connection settings, the age recipient and the backup directory come from
 # BACKUP_ENV (default /etc/phone-diary/backup.env) — never from Git, never from
 # command-line arguments.
+#
+# Every run, successful or not, writes a completion sentinel
+# (/var/lib/phone-diary/backup-status.json, 0640) with the UTC start and finish, the
+# exit code, the published size and SHA-256. That file is the only thing the portal
+# and the SLO watchdog read: an operator should not have to parse journald to learn
+# that the backup has been failing since Tuesday. It holds no key, no recipient and
+# no connection string — a status file is not a secret store.
 set -euo pipefail
 umask 077
 
 BACKUP_ENV="${BACKUP_ENV:-/etc/phone-diary/backup.env}"
+STATUS_FILE="${BACKUP_STATUS_FILE:-/var/lib/phone-diary/backup-status.json}"
+STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+STATUS="failed"
+EXIT_CODE=1
+BYTES=0
+DIGEST=""
+PUBLISHED=""
+tmp=""
+
+# Atomic replace: a reader either sees the previous status or the new one, never a
+# half-written document. Failure to write is reported but does not change the exit
+# status — the backup's own result is what the unit reports.
+write_status() {
+  local target_tmp="${STATUS_FILE}.tmp.$$"
+  local finished_at
+  finished_at="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  mkdir -p -- "$(dirname -- "$STATUS_FILE")" 2>/dev/null || true
+  {
+    printf '{\n'
+    printf '  "status": "%s",\n' "$STATUS"
+    printf '  "started_at": "%s",\n' "$STARTED_AT"
+    printf '  "finished_at": "%s",\n' "$finished_at"
+    printf '  "exit_code": %s,\n' "$EXIT_CODE"
+    printf '  "bytes": %s,\n' "$BYTES"
+    printf '  "sha256": "%s",\n' "$DIGEST"
+    printf '  "artifact": "%s"\n' "${PUBLISHED##*/}"
+    printf '}\n'
+  } >"$target_tmp" 2>/dev/null || {
+    rm -f -- "$target_tmp"
+    echo "backup: could not write status file $STATUS_FILE" >&2
+    return 0
+  }
+  chmod 640 -- "$target_tmp" 2>/dev/null || true
+  mv -f -- "$target_tmp" "$STATUS_FILE" 2>/dev/null || rm -f -- "$target_tmp"
+}
+
+on_exit() {
+  EXIT_CODE=$?
+  if [ "$EXIT_CODE" -eq 0 ]; then STATUS="ok"; fi
+  [ -n "$tmp" ] && rm -f -- "$tmp"
+  write_status
+}
+trap on_exit EXIT
+
 if [[ ! -r "$BACKUP_ENV" ]]; then
   echo "backup: cannot read config $BACKUP_ENV" >&2
   exit 1
@@ -49,15 +100,16 @@ stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 tmp="$BACKUP_DIR/.pending-$stamp-$$.dump.age"
 final="$BACKUP_DIR/pd-$stamp.dump.age"
 
-trap 'rm -f -- "$tmp"' EXIT
-
 # pipefail means a dump failure cannot be mistaken for a successful encryption.
 dump | age --recipient "$BACKUP_AGE_PUBLIC_KEY" --output "$tmp"
 chmod 600 -- "$tmp"
 [[ -s "$tmp" ]] || { echo "backup: empty artifact, refusing to publish" >&2; exit 1; }
 
 mv -- "$tmp" "$final"
-trap - EXIT
+tmp=""
+PUBLISHED="$final"
+BYTES="$(stat -c %s -- "$final")"
+DIGEST="$(sha256sum -- "$final" | awk '{print $1}')"
 
 # Prune only after a successful, non-empty new artifact exists. Failures above
 # leave older backups alone so a broken run never destroys recovery options.

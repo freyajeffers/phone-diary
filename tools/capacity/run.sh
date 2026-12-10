@@ -2,9 +2,10 @@
 # Re-measure the storage ceiling in §19.4 against the schema that actually ships.
 #
 # Why a script: the previous numbers came from a hand-built container whose schema
-# drifted. `daily_summaries`, for one, was loaded into every measurement and has never
-# existed in a migration, so the published ceiling counted a table the product does not
-# have. A measurement you cannot re-run is a number you cannot defend.
+# drifted. `daily_summaries`, for one, was loaded into a measurement years before any
+# migration created it, so the published ceiling counted a table the product did not have
+# (the v7 rollups now create and load it). A measurement you cannot re-run is a number you
+# cannot defend.
 #
 # Usage:  tools/capacity/run.sh [devices] [container]
 # Needs:  the local Supabase stack running (for the schema dump).

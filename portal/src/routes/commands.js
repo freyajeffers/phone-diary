@@ -5,13 +5,15 @@ import { publicBaseUrl } from "../auth.js";
 import { config } from "../env.js";
 import {
   DANGER_FALLBACK_WORDS,
+  DAY_OVERRIDE_TTL_SECONDS,
   UNENROLL_CONFIRMATION,
   dangerConfirmationName,
+  dayOverridePayload,
   formErrorPath,
   pauseTtlSeconds,
   typedConfirmationMatches,
 } from "../lib/portal-controls.js";
-import { requestManualSync } from "../lib/queries.js";
+import { requestManualSync, latestRevision } from "../lib/queries.js";
 import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "../lib/ux-helpers.js";
 import { errorPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
@@ -145,12 +147,42 @@ export async function postDeviceCommands(c) {
     }
   }
 
+  // A snow day is a word, not a number: `snow_day` or `sick_day`, and anything else is
+  // refused here rather than queued as a command the phone would reject on arrival.
+  const dayOverride = kind === "day_override" ? dayOverridePayload(formValue(c, "day")) : null;
+  if (kind === "day_override" && dayOverride === null) {
+    return c.redirect(
+      formErrorPath(`/f/${family.id}/devices/${deviceId}/calendar`, "day-override-unknown"),
+      303,
+    );
+  }
+
+  if (dayOverride) {
+    // The control is only drawn on a phone with a managed-device block, so the route has
+    // to agree: a command queued for a phone with no school schedule would be delivered,
+    // acknowledged, and change nothing on screen — a success message covering a no-op.
+    const revision = await latestRevision(client, deviceId);
+    const owner = revision?.body?.device_owner ?? revision?.body?.rules?.device_owner ?? null;
+    if (!owner || typeof owner !== "object") {
+      return c.redirect(
+        formErrorPath(`/f/${family.id}/devices/${deviceId}/calendar`, "day-override-no-policy"),
+        303,
+      );
+    }
+  }
+
   /** @type {Record<string, any>} */
   let rpcArgs = {
     p_device: deviceId,
     p_kind: kind,
-    p_payload: kind === "bonus_time" ? { minutes } : {},
-    p_ttl_seconds: isUnenrollment ? ttlSeconds : kind === "pause" ? pauseSeconds : 3600,
+    p_payload: kind === "bonus_time" ? { minutes } : dayOverride ?? {},
+    p_ttl_seconds: isUnenrollment
+      ? ttlSeconds
+      : dayOverride
+        ? DAY_OVERRIDE_TTL_SECONDS
+        : kind === "pause"
+          ? pauseSeconds
+          : 3600,
   };
 
   try {
@@ -209,7 +241,12 @@ export async function postDeviceCommands(c) {
     );
   }
 
-  return c.redirect(flashPath(`/f/${family.id}/devices/${deviceId}`, { notice: FLASH_KEYS.commandSent }), 303);
+  return c.redirect(
+    flashPath(dayOverride ? `/f/${family.id}/devices/${deviceId}/calendar` : `/f/${family.id}/devices/${deviceId}`, {
+      notice: FLASH_KEYS.commandSent,
+    }),
+    303,
+  );
 }
 
 // ---------------------------------------------------------------------------

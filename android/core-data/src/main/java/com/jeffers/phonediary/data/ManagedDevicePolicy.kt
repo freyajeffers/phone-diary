@@ -37,6 +37,9 @@ data class ManagedDevicePolicy(
     val browserPolicy: ManagedDevicePolicyGuardrails.BrowserPolicy? = null,
     val networkGuardrails: ManagedDevicePolicyGuardrails.NetworkGuardrails? = null,
     val osUpdate: ManagedDevicePolicyGuardrails.OsUpdatePolicy? = null,
+    val calendar: SchoolCalendar? = null,
+    val locationProfiles: LocationProfiles = LocationProfiles(),
+    val studyPresets: List<StudyPreset> = emptyList(),
 ) {
     enum class HardeningProfile { DEV, STANDARD, STRICT }
 

@@ -11,6 +11,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { config } from "./env.js";
+import { requestIdHeaders } from "./lib/request-context.js";
 
 /**
  * A client per call, with no storage: the portal is server-side, and a shared
@@ -18,6 +19,7 @@ import { config } from "./env.js";
  */
 export function authClient() {
   return createClient(config.supabaseUrl, config.anonKey, {
+    global: { headers: requestIdHeaders() },
     auth: {
       persistSession: false,
       autoRefreshToken: false,
