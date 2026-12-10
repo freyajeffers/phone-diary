@@ -728,3 +728,70 @@ place to remember.
 active owner is refused unless another active owner exists. It fires on the table, so a path
 nobody has written yet is guarded too; the family's own deletion cascade is not a lockout,
 because a deleted family has no memberships to keep.
+### 13.6 School calendars, place profiles and study presets
+
+Three policy blocks describe *when* and *where* the ordinary rules apply. All three live
+inside `device_owner` in the signed body — there is no calendar service, no location table,
+and no second source of truth for the phone to reconcile.
+
+```jsonc
+"device_owner": {
+  "calendar": {                       // written by the portal's .ics importer
+    "v": 1, "source": "school_district", "imported_at": "2026-08-01T12:00:00.000Z",
+    "early_release_end": "12:30",     // family default, "HH:MM" or null
+    "exceptions": [                   // inclusive date ranges, sorted by start
+      { "kind": "no_school",     "start": "2026-11-26", "end": "2026-11-27",
+        "start_time": null, "end_time": null, "summary": "Thanksgiving Holiday" },
+      { "kind": "early_release", "start": "2026-12-11", "end": "2026-12-11",
+        "start_time": "11:30", "end_time": "12:30", "summary": "Early Release Day" }
+    ]
+  },
+  "location_profiles": {
+    "enabled": true,
+    "places": [                       // circles, not a trail: the family's own places
+      { "id": "home",   "label": "Home",   "lat": 39.5296, "lon": -119.8138,
+        "radius_m": 250, "profile": "home" },
+      { "id": "school", "label": "School", "lat": 39.5400, "lon": -119.8200,
+        "radius_m": 400, "profile": "school" }
+    ],
+    "overlays": {                     // a null field means "leave the base policy alone"
+      "school": { "bedtime": { "start": "21:30", "end": "07:00" },
+                  "focus": true, "focus_packages": ["org.kiwix.kiwixmobile"] }
+    }
+  },
+  "study_presets": [
+    { "id": "homework", "label": "Homework", "days": ["MO","TU","WE","TH","FR"],
+      "start": "16:00", "end": "17:30", "packages": ["com.android.calculator2"],
+      "camera_paused": true, "school_days_only": true }
+  ]
+}
+```
+
+**Why in the policy and not in tables.** The phone must decide these offline, and it
+already trusts exactly one document. A calendar row on the server would be a second thing
+to sync, a second thing to fail, and a second thing a parent cannot read. The signed body
+is the whole answer, and the portal shows the list it signed before it signs it.
+
+**Caps.** `20261209130000_school_calendar_and_profiles.sql` refuses at publish time what
+the phone would otherwise have to scan past: more than 400 exceptions, a kind outside
+`early_release | summer_break | no_school`, an end before its start, a dismissal time that
+is not `HH:MM`, more than 12 places, a radius outside 100–5000 m, a profile name outside
+`home | school | travel`, more than 8 study presets, a preset day outside `MO…SU`, or an
+allowlist entry that is not a package name. `rpc_validate_policy_v1` gained one call
+(`policy_device_owner_schedule_issues`) rather than a second validator, so a policy is
+still judged once, in one place, before it is signed.
+
+**Coarse location has its own consent.** `rpc_record_consent_v1` accepts
+`location_coarse`, gated on the `location` capability and *not* on `location_precise`: a
+family that wants "the school profile when the phone is at school" should not have to
+grant precise tracking for it, and enabling one never implies the other. The Android side
+maps the same category to `ACCESS_COARSE_LOCATION` in `ConsentPermissionPlan`.
+
+**A pressed snow day is a command, not a policy revision.**
+`20261209140000_day_override_command.sql` adds `day_override` to `commands` and to the
+kind list `rpc_issue_command_v1` accepts, with one payload rule: `day` must be `snow_day`
+or `sick_day`, so a third word is refused at issue time rather than arriving on a phone as
+a silent no-op. Nothing else is needed — the existing role check (`owner`/`parent`), the
+active-device guard, the audit `ISSUE_COMMAND` entry and the fetch/ack ledger all apply
+unchanged, and the override itself never leaves the phone: the command carries the word
+only, and the device stamps its own date.

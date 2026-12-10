@@ -94,6 +94,27 @@ const revision = {
 };
 const policy = { id: "pol1", current_revision: 2, status: "active" };
 
+const calendarRevision = {
+  ...revision,
+  body: {
+    ...policyBody,
+    device_owner: {
+      ...policyBody.device_owner,
+      calendar: {
+        v: 1,
+        source: "school_district",
+        imported_at: "2026-08-01T12:00:00.000Z",
+        early_release_end: "12:30",
+        exceptions: [
+          { kind: "no_school", start: "2026-11-26", end: "2026-11-27", start_time: null, end_time: null, summary: "Thanksgiving Holiday" },
+          { kind: "early_release", start: "2026-12-11", end: "2026-12-11", start_time: "11:30", end_time: "12:30", summary: "Early Release Day" },
+          { kind: "summer_break", start: "2027-06-10", end: "2027-08-18", start_time: null, end_time: null, summary: "Summer Break" },
+        ],
+      },
+    },
+  },
+};
+
 const capabilities = [
   { capability: "location", state: "granted", checked_at: EARLIER },
   { capability: "location_background", state: "denied", checked_at: EARLIER },
@@ -289,6 +310,42 @@ export const RENDERS = [
     source: "managedPhonePage",
     name: "managed-phone",
     html: frame(views.managedPhonePage({ device, family, email }), { current: "status" }),
+  },
+  {
+    source: "schoolCalendarPage",
+    name: "school calendar with an imported year",
+    html: frame(
+      views.schoolCalendarPage({
+        device,
+        family,
+        revision: calendarRevision,
+        email,
+        csrf,
+        flash: "Calendar imported into the signed policy. The phone applies it on its next check-in.",
+      }),
+      { current: "calendar" },
+    ),
+  },
+  {
+    source: "schoolCalendarPage",
+    name: "school calendar that could not be imported",
+    html: frame(
+      views.schoolCalendarPage({
+        device,
+        family,
+        revision,
+        email,
+        csrf,
+        error: "That calendar could not be imported.",
+        problems: [
+          "That is not an iCalendar file: it has no BEGIN:VCALENDAR line.",
+          "That calendar is incomplete: it has no END:VCALENDAR line. Download it again.",
+        ],
+        draftIcs: "BEGIN:VCALENDAR",
+        draftEarlyEnd: "12:30",
+      }),
+      { current: "calendar" },
+    ),
   },
   {
     source: "accountPage",

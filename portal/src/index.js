@@ -18,6 +18,7 @@ import {
   postSessionsEndOthers,
   postSignOut,
 } from "./routes/account.js";
+import { getSchoolCalendar, postSchoolCalendar } from "./routes/calendar.js";
 import { postDeviceCommands, postDeviceSync, postTimeRequest } from "./routes/commands.js";
 import { postAttest, postAttestChallenge } from "./routes/attest.js";
 import {
@@ -215,6 +216,11 @@ app.post("/f/:familyId/time-requests/:requestId", postTimeRequest);
 app.get("/f/:familyId/devices/:deviceId/policy", getPolicyPage);
 app.get("/f/:familyId/devices/:deviceId/policy/advanced", getPolicyAdvanced);
 app.post("/f/:familyId/devices/:deviceId/policy", postPolicy);
+
+// The school calendar is its own page and its own publish: it edits one block of the
+// policy, and a parent importing a calendar should not have to walk the advanced form.
+app.get("/f/:familyId/devices/:deviceId/calendar", getSchoolCalendar);
+app.post("/f/:familyId/devices/:deviceId/calendar", postSchoolCalendar);
 // ---------------------------------------------------------------------------
 // Requests and reports
 // ---------------------------------------------------------------------------

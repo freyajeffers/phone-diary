@@ -156,6 +156,7 @@ export function deviceNavigation(family, device, current) {
     ["Limits", `${base}/policy`, "limits"],
     ["Stats", `${base}/stats`, "stats"],
     ["Advanced collection", `${base}/policy/advanced`, "advanced"],
+    ["School calendar", `${base}/calendar`, "calendar"],
     ["Diary", `${base}/diary`, "diary"],
   ];
   return `<nav class="subnav" aria-label="Phone navigation">${links

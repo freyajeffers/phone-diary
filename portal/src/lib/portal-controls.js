@@ -356,6 +356,33 @@ export function pauseTtlSeconds(value) {
 }
 
 // ---------------------------------------------------------------------------
+// A one-tap snow day or sick day
+// ---------------------------------------------------------------------------
+
+/**
+ * The two days a parent can press, and the payload each command carries.
+ *
+ * The phone dates the override itself when it applies the command — a portal session in
+ * another timezone must not decide which calendar day a child's phone is having — so the
+ * payload names only which kind of day it is.
+ */
+export const DAY_OVERRIDE_KINDS = Object.freeze(["snow_day", "sick_day"]);
+
+/** Long enough to survive a check-in cycle, short enough that a stale press cannot linger. */
+export const DAY_OVERRIDE_TTL_SECONDS = 12 * 60 * 60;
+
+/**
+ * The `p_payload` for a day override, or null when the posted word is not one of the two.
+ *
+ * @param {string | undefined | null} value
+ * @returns {{day: string} | null}
+ */
+export function dayOverridePayload(value) {
+  const day = String(value ?? "").trim().toLowerCase();
+  return DAY_OVERRIDE_KINDS.includes(day) ? { day } : null;
+}
+
+// ---------------------------------------------------------------------------
 // What a danger action asks a parent to type
 // ---------------------------------------------------------------------------
 //

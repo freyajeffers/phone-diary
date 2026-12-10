@@ -829,3 +829,36 @@ revision they were drawn from, and a refusal is a **409 with a merge**, not a re
 A merge whose result already equals the published body redirects as "nothing changed"; a merge
 with no conflicts (both edited the same fields the same way) is retried rather than shown as an
 empty page.
+### The school calendar
+
+A district publishes the year as one `.ics` file, and the phone needs exactly one thing
+from it: which dates are not school days. The page at
+`/f/:familyId/devices/:deviceId/calendar` (linked from the phone's sub-navigation) takes
+the file's text, and does the whole import server-side — no OAuth, no calendar account, no
+refresh token, nothing that can later fetch on its own.
+
+The importer is deliberately narrow. It reads `VEVENT`s, expands bounded `DAILY`/`WEEKLY`
+recurrences, honours `EXDATE`, converts a UTC timestamp into the phone's own zone so a
+holiday that starts at 04:00Z is still the 26th where the school is, and classifies a
+summary as `no_school`, `early_release` or `summer_break` only when the words say so.
+*Picture day* and *PTA meeting* are school days, and treating every entry as a holiday
+would switch Focus Mode off for a year. A calendar it cannot read exactly is refused with
+a sentence per problem and the pasted text kept, because an import that silently drops one
+holiday is a child sitting in Focus Mode at home on Thanksgiving.
+
+Nothing is signed until the list is shown. The page renders the date ranges the signed
+policy already carries, the early-release default and where it came from, and a separate
+control removes the calendar — which publishes a revision without the block rather than
+leaving the phone holding dates nobody meant any more. The advanced collection editor
+carries all three policy blocks it does not render (`calendar`, `location_profiles`,
+`study_presets`) through a publish unchanged, so changing a limit never quietly deletes the
+year.
+
+The same page carries the one press the calendar cannot make for you: **Today is not a
+school day — Snow day / Sick day**. A district does not publish a snow day, and a parent
+should not have to edit a signed policy from the school car park. These two buttons do not
+publish anything; they queue a `day_override` command on the ordinary command channel, and
+the phone applies it to *its own* date and forgets it at midnight. The portal never decides
+which day the child is having: a parent travelling, or a tab left open since yesterday,
+would otherwise switch off the wrong day. The override outranks the imported calendar and
+the place profile for that day and leaves both untouched.

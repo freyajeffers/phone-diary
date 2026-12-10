@@ -130,6 +130,14 @@ export function formErrorSentence(code) {
       return "That sync form expired. Reload the page and try again.";
     case "sync-request-failed":
       return "The sync request could not be queued. The phone was not changed; try again.";
+    // A day override names one of two days; anything else is refused before it is
+    // queued, so the phone never receives a command it would reject on arrival.
+    case "day-override-unknown":
+      return "That is not a snow day or a sick day, so nothing was sent. Use one of the two buttons.";
+    // A day override only means something on a phone whose policy has a school schedule;
+    // queueing one for a phone with no managed block would report success over a no-op.
+    case "day-override-no-policy":
+      return "This phone has no managed-device controls yet, so there is no school day to override. Turn on managed-device controls first.";
     // A capture toggle is its own POST, so its refusal has to be a sentence on the page
     // it came back to: the old 400 page left the parent on a dead end with no way back
     // to the control she was using.

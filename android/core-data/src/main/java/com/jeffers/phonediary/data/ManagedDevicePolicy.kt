@@ -37,6 +37,9 @@ data class ManagedDevicePolicy(
     val browserPolicy: ManagedDevicePolicyGuardrails.BrowserPolicy? = null,
     val networkGuardrails: ManagedDevicePolicyGuardrails.NetworkGuardrails? = null,
     val osUpdate: ManagedDevicePolicyGuardrails.OsUpdatePolicy? = null,
+    val calendar: SchoolCalendar? = null,
+    val locationProfiles: LocationProfiles = LocationProfiles(),
+    val studyPresets: List<StudyPreset> = emptyList(),
 ) {
     enum class HardeningProfile { DEV, STANDARD, STRICT }
 
@@ -144,7 +147,6 @@ data class ManagedDevicePolicy(
             key: String,
             alias: String,
         ): Set<String> = strings(key).ifEmpty { strings(alias) }.filter(::validPackage).toSet()
-
         private fun ownerFrom(rootObject: JsonObject): JsonObject =
             (rootObject["device_owner"] as? JsonObject)
                 ?: ((rootObject["rules"] as? JsonObject)?.get("device_owner") as? JsonObject)

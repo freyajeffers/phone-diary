@@ -287,7 +287,7 @@ object DeviceOwnerPolicyController {
         return allGranted
     }
 
-    private fun emergencyPackages(context: Context): Set<String> =
+    internal fun emergencyPackages(context: Context): Set<String> =
         emergencyIntentActions()
             .flatMap { action ->
                 runCatching {
