@@ -165,7 +165,6 @@ select extensions.is(
        'occurred_at', now() - interval '2 minutes',
        'duration_seconds', 42,
        'peer_hash', repeat('a', 64),
-       'peer_hash_key', 'family-v1',
        'meta', jsonb_build_object('sim', 'primary'))),
      'granted')) ->> 'accepted',
   '1',
