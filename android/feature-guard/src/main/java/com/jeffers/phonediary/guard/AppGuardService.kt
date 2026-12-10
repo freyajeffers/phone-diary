@@ -566,7 +566,7 @@ class AppGuardService : AccessibilityService() {
                         payload =
                             buildJsonObject {
                                 put("package_name", pkg)
-                                put("label", labelFor(pkg))
+                                put("label", resolvePackageLabel(applicationContext, pkg))
                                 put("duration_seconds", totalSeconds)
                             },
                     ),
