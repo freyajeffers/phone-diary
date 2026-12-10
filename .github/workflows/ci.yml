@@ -46,6 +46,14 @@ jobs:
       - name: pgTAP
         run: npx supabase test db
 
+      # Retrieval quality and the search envelope, against the stack pgTAP just used. The
+      # vectors are recorded in the fixture from the pinned local model, so this needs no
+      # Ollama and gives the same answer twice; `--scale` seeds 2,000 filler events so the
+      # HNSW index is what the latency is measured against. Everything it writes is inside
+      # one transaction that rolls back.
+      - name: Diary search benchmark
+        run: node tools/eval/search-bench.mjs --scale 2000
+
       - name: Portal dependencies
         working-directory: portal
         env:

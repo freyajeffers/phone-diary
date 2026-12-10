@@ -355,6 +355,79 @@ search returned nothing whenever the words were absent — now pinned by a test.
 `assignment` returned nothing, and `mode:semantic` for "school assignment"
 returned the "homework is due tomorrow" message first (cosine 0.577 vs 0.460).
 
+## 22.14 Retrieval evaluation and the storage cost of the embeddings — measured
+
+Two numbers decide whether semantic search is worth its price: does it find the right
+entry, and what does it cost to keep. Both are measured here rather than estimated,
+because both have already been wrong once in this repository's history.
+
+### Retrieval: `tools/eval/search-bench.mjs`
+
+24 fixture events (a synthetic week of a child's diary) and 17 queries, each naming
+exactly one target. Eight queries are paraphrases with no word in common with the answer
+— "a picture of our pet" for "took a photo of the dog" — because a query whose words
+already appear measures nothing a `LIKE` could not. Nine are hybrid (a real word plus a
+vector) and two of those have two plausible candidates, so the blend has to choose.
+
+| Metric | Measured | Plan's SLA |
+|---|---:|---:|
+| MRR@5 | **0.912** | ≥ 0.85 |
+| Hit@1 | **0.882** | ≥ 0.75 |
+| lexical Hit@1 (same words, no vector) | 0.471 | — comparison only |
+| hybrid p95, 2,024 embedded rows (2,000 filler + the fixtures) | **8.9–10.2 ms** (5 runs × 9 queries each time) | < 250 ms |
+| `total` covers the rows returned | yes | envelope invariant |
+
+The lexical baseline is the honest half of the report: the vectors nearly double Hit@1,
+so the feature is not a synonym table with extra steps. The two misses are real and left
+in place — "schoolwork my teacher set me" ranks the classroom entry seventh, and the bare
+query `maths` prefers the fractions entry to the revision sheet. A benchmark with no misses
+is a benchmark that was tuned to its own answers.
+
+Vectors are recorded in `tools/eval/search-corpus.json` from `nomic-embed-text`, so the
+gate runs without Ollama, twice the same. `--record` re-embeds after a deliberate model
+change; `--live` embeds at run time and prints the cosine drift against the recorded
+vectors (measured: 1.000000, worst case, so the fixture is not stale). The fixtures are
+written inside one transaction that rolls back — the benchmark leaves no family behind.
+The latency figure moves a little with machine load (8.9–10.2 ms across repeated runs on
+the development host), which is why the gate compares it to a 250 ms ceiling rather than
+to the previous run's number.
+
+One assertion here found a bug rather than confirming a number: in `semantic` mode the
+result list returned every embedded row while `total` counted only the rows whose words
+matched, so a page could show ten matches and claim one, and the pager could not reach
+them. `rpc_search_events_v2` now uses the same predicate in both places
+(`20261209141000_search_total_matches_rows.sql`, pinned by pgTAP `65`), and the benchmark
+fails when `total` is smaller than the row count.
+
+Offline behaviour is asserted, not assumed: with the model's port pointed at a closed
+socket, `portal/src/lib/embed.js` returns null inside its 2.5 s search budget and the
+query runs as words. The alternative — a page that waits — is what the backoff exists to
+prevent.
+
+### Storage: autovacuum, fillfactor, and the index verdict
+
+`event_embeddings` is the largest table in the database, and its defaults were written for
+a table that grows quietly rather than one that retention empties twice an hour:
+
+| Setting | Value | Why exactly that |
+|---|---|---|
+| `autovacuum_vacuum_scale_factor` | 0.05 | 20% dead on the largest table is bloat held inside the budget the sweep protects |
+| `autovacuum_vacuum_threshold` | 250 | the floor and 5% cross at 5,000 rows: below it the floor dominates, above it the fraction does |
+| `autovacuum_analyze_scale_factor` | 0.02 | the planner's row estimate is what decides whether the HNSW index is used at all |
+| `fillfactor` (live table only) | 90 | re-embedding is a 1.5 KB in-place update; the archive's updates are a bulk null-out before deletion, so it gets none |
+
+Deleted entries stay in an HNSW graph until vacuum removes them, and past roughly a fifth
+dead the graph costs more to traverse than it saves. That is an operator decision, not a
+scheduled one: `REINDEX INDEX CONCURRENTLY` cannot run inside a transaction, so it cannot
+be called from a function. `embedding_storage_health_v1()` reports rows, bytes, dead ratio,
+the configured parameters and a `reindex_recommended` verdict (≥ 20% dead, ≥ 1,000 dead
+rows, and no autovacuum in the last hour); `tools/ops/reindex-embeddings.sh` prints it and,
+with `--apply`, vacuums and rebuilds both HNSW indexes concurrently.
+
+The budget the table is held to is §19.4's 245 MiB share, overridable with
+`app.embedding_budget_bytes`; `embedding_storage_health_v1()` answers `over_budget` from
+the measured sizes of the live and archived tables together.
+
 ## 22.11 Phasing
 
 | Phase | Work | Gate |

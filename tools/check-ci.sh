@@ -138,6 +138,21 @@ else
 fi
 
 echo
+echo "########## diary search retrieval ##########"
+# The plan's blocking retrieval SLAs, measured rather than asserted: MRR@5 >= 0.85,
+# Hit@1 >= 0.75, hybrid p95 < 250 ms, and `total` covering the rows beside it. The
+# vectors are recorded in the fixture, so this is deterministic and needs no Ollama —
+# the embedder being *absent* is itself one of the assertions (the search must fail
+# fast to words rather than hang). `--scale` seeds filler events so the latency is
+# measured against an HNSW index and not a sequential scan of 24 rows.
+if node tools/eval/search-bench.mjs --scale "${PD_SEARCH_BENCH_SCALE:-2000}"; then
+  echo "SEARCH RETRIEVAL: PASS"
+else
+  echo "SEARCH RETRIEVAL: FAIL" >&2
+  fail=1
+fi
+
+echo
 echo "########## android ##########"
 if ./tools/check-android.sh; then
   :
