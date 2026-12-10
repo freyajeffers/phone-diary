@@ -21,12 +21,23 @@ docker run -d --rm --name "$NAME" -e POSTGRES_HOST_AUTH_METHOD=trust \
   -p "${PORT}:5432" "$IMG" >/dev/null
 
 printf 'waiting for postgres'
+ready=0
 for _ in $(seq 1 60); do
-  if docker exec "$NAME" psql -U postgres -tAc 'select 1' >/dev/null 2>&1; then
-    echo ' ready'; break
+  if docker exec "$NAME" pg_isready -U postgres -d postgres >/dev/null 2>&1 \
+      && docker exec "$NAME" psql -U postgres -d postgres -tAc 'select 1' >/dev/null 2>&1; then
+    ready=$((ready + 1))
+    if [ "$ready" -ge 2 ]; then
+      echo ' ready'; break
+    fi
+  else
+    ready=0
   fi
   printf '.'; sleep 1
 done
+if [ "$ready" -lt 2 ]; then
+  echo ' postgres did not become ready' >&2
+  exit 1
+fi
 
 for f in "$ROOT"/supabase/migrations/*.sql; do
   echo "apply  $(basename "$f")"
