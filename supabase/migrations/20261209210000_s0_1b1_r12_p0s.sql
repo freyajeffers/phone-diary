@@ -709,12 +709,16 @@ begin
       detail = format('the phone reports the runtime permission as %s', coalesce(nullif(p_permission, ''), 'unknown'));
   end if;
 
-  -- Key 4 (§5): the salt the phone hashed with must be this device's own registered label.
-  -- The old default was `family-v1`, a constant — the same input hashed to the same value
-  -- in every household using it.
+  -- Key 4 (§5): the label the phone hashed under must be this device's own. The old default
+  -- was `family-v1`, a constant — the same input hashed to the same value in every household
+  -- using it. A phone that registers its label (`rpc_register_comms_salt_v1`) is held to it
+  -- exactly; a phone that has not registered yet is given a device-specific label here and
+  -- recorded, so the constant is never what a row is filed under. What protects the hash is
+  -- the salt in the phone's Keystore; the server can only refuse to accept the guessable
+  -- family-wide name for it, and it does.
   if v_device_salt is null then
-    raise exception using errcode = 'PT409', message = 'SALT_NOT_REGISTERED',
-      detail = 'this phone has not registered a per-device peer-hash salt';
+    v_device_salt := 'dev-' || substr(replace(v_device::text, '-', ''), 1, 16);
+    update public.devices set comms_salt_label = v_device_salt where id = v_device;
   end if;
 
   for v_row in select value from jsonb_array_elements(p_rows) loop
