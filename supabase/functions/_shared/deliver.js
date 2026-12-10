@@ -9,14 +9,61 @@ import { encryptWebPush } from "./webpush.js";
 import { encodeParentPush } from "./push-copy.js";
 
 /**
+ * Is this literal address private, loopback, link-local, carrier-NAT,
+ * multicast or otherwise not a public unicast destination?
+ *
+ * Both the URL's own host and every address a hostname resolves to go through
+ * this one predicate — one list of ranges, so a range cannot be known to the
+ * literal check and forgotten by the resolver check.
+ *
+ * @param {string} address
+ * @returns {boolean}
+ */
+export function isPrivateOrReservedAddress(address) {
+  const host = String(address ?? "").trim().toLowerCase().replace(/^\[|\]$/g, "");
+
+  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (v4) {
+    const octets = v4.slice(1).map(Number);
+    if (octets.some((part) => part > 255)) return true;
+    const [a, b] = octets;
+    return (
+      a === 0 || // 0.0.0.0/8, including "this host"
+      a === 10 ||
+      (a === 100 && b >= 64 && b <= 127) || // carrier NAT
+      a === 127 ||
+      (a === 169 && b === 254) || // link-local, incl. cloud metadata
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && b === 168) ||
+      (a === 198 && (b === 18 || b === 19)) || // benchmarking
+      a >= 224 // multicast, reserved, broadcast
+    );
+  }
+
+  if (host.includes(":")) {
+    const v6 = host.split("%")[0];
+    if (v6 === "::" || v6 === "::1") return true;
+    if (/^f[cd]/.test(v6)) return true; // unique local fc00::/7
+    if (/^fe[89ab]/.test(v6)) return true; // link-local fe80::/10
+    if (/^ff/.test(v6)) return true; // multicast ff00::/8
+    const mapped = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/.exec(v6);
+    if (mapped) return isPrivateOrReservedAddress(mapped[1]);
+    if (/^::ffff:/.test(v6)) return true; // a form we cannot read, so not a destination
+    return false;
+  }
+
+  return false;
+}
+
+/**
  * Reject endpoints that could reach a private network or a cloud metadata
  * service. Distributor URLs come from a device-owned table, so the Edge
  * Function must not trust them as ordinary public URLs.
  *
- * This checks the URL's literal address. A public hostname that resolves to a
- * private address is still a risk at the network layer; egress policy must
- * cover that case, and redirects are disabled so a public host cannot redirect
- * us there after this check.
+ * This checks the URL's *literal* address and its shape. A public hostname that
+ * resolves to a private address is caught by `assertPublicResolution` below,
+ * immediately before the request; redirects are disabled so a public host
+ * cannot redirect us there after both checks.
  *
  * @param {string} endpoint
  * @returns {URL}
@@ -37,39 +84,89 @@ export function validateEndpoint(endpoint) {
   if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".internal")) {
     throw new Error("unsupported push endpoint: local hostname");
   }
-
-  const v4 = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (v4) {
-    const [a, b] = v4.slice(1).map(Number);
-    if (
-      a === 0 || // 0.0.0.0/8, including this host
-      a === 10 ||
-      (a === 100 && b >= 64 && b <= 127) || // carrier NAT
-      a === 127 ||
-      (a === 169 && b === 254) || // link-local, incl. cloud metadata
-      (a === 172 && b >= 16 && b <= 31) ||
-      (a === 192 && b === 168) ||
-      (a === 198 && (b === 18 || b === 19)) ||
-      a >= 224
-    ) {
-      throw new Error("unsupported push endpoint: private or reserved address");
-    }
-    if (v4.slice(1).some((part) => Number(part) > 255)) {
-      throw new Error("unsupported push endpoint: malformed address");
-    }
-  } else if (host.includes(":")) {
-    const v6 = host.split("%")[0];
-    if (
-      v6 === "::" ||
-      v6 === "::1" ||
-      /^f[cd]/.test(v6) || // unique local
-      /^fe[89ab]/.test(v6) || // link-local
-      /^::ffff:/.test(v6)
-    ) {
-      throw new Error("unsupported push endpoint: private or reserved address");
-    }
+  if (isPrivateOrReservedAddress(host)) {
+    throw new Error("unsupported push endpoint: private or reserved address");
   }
   return url;
+}
+
+/** @param {string} host */
+export function isLiteralAddress(host) {
+  return /^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.includes(":");
+}
+
+/**
+ * Resolve a hostname to its A and AAAA addresses.
+ *
+ * Deno's resolver is preferred because this code runs in the Edge Runtime; the
+ * `node:dns` path exists so the same module can be tested and reused under
+ * Node. It is injectable everywhere it is used.
+ *
+ * @param {string} host
+ * @returns {Promise<string[]>}
+ */
+export async function defaultResolveHost(host) {
+  const deno = /** @type {{resolveDns?: (name: string, type: string) => Promise<string[]>} | undefined} */ (
+    /** @type {any} */ (globalThis).Deno
+  );
+  if (deno && typeof deno.resolveDns === "function") {
+    /** @type {string[]} */
+    const addresses = [];
+    let failure = null;
+    for (const type of ["A", "AAAA"]) {
+      try {
+        addresses.push(...await deno.resolveDns(host, type));
+      } catch (err) {
+        // NXDOMAIN for one family is normal for a v4-only host; both failing is
+        // reported by the caller as an unresolvable endpoint.
+        failure = err;
+      }
+    }
+    if (addresses.length === 0 && failure) throw failure;
+    return addresses;
+  }
+
+  const dns = await import("node:dns/promises");
+  const records = await dns.lookup(host, { all: true, verbatim: true });
+  return records.map((record) => record.address);
+}
+
+/**
+ * Refuse an endpoint whose hostname resolves to any private or reserved
+ * address — the DNS-rebinding case (R12-CR-06).
+ *
+ * A name that resolves to a mix is refused rather than filtered: the fetch that
+ * follows picks an address itself, so "one of these is public" is not a promise
+ * that the public one is the one contacted. An empty answer is refused too; a
+ * name with no address is not a destination.
+ *
+ * There is a residual window between this resolution and the connection, which
+ * only egress filtering closes completely. What this removes is the case that
+ * needs no race at all: a stored endpoint pointed at a name the attacker
+ * controls and can resolve to 169.254.169.254.
+ *
+ * @param {URL} url
+ * @param {(host: string) => Promise<string[]>} [resolveHost]
+ */
+export async function assertPublicResolution(url, resolveHost = defaultResolveHost) {
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (isLiteralAddress(host)) return;
+
+  /** @type {string[]} */
+  let addresses;
+  try {
+    addresses = await resolveHost(host);
+  } catch {
+    throw new Error("unsupported push endpoint: hostname does not resolve");
+  }
+  if (!Array.isArray(addresses) || addresses.length === 0) {
+    throw new Error("unsupported push endpoint: hostname does not resolve");
+  }
+  for (const address of addresses) {
+    if (isPrivateOrReservedAddress(address)) {
+      throw new Error("unsupported push endpoint: resolves to a private address");
+    }
+  }
 }
 
 /** Content-free wake marker. No device, command, or family identifiers. */
@@ -86,6 +183,7 @@ export const WAKE_PAYLOAD = new TextEncoder().encode(JSON.stringify({ v: 1, t: "
  * @param {number} [opts.timeoutMs]
  * @param {string} [opts.ttl]      seconds the distributor may hold the message
  * @param {string} [opts.urgency]  WebPush Urgency header
+ * @param {(host: string) => Promise<string[]>} [opts.resolveHost]
  * @returns {Promise<{ok: boolean, status: number, detail: string}>}
  */
 export async function deliverWake({
@@ -98,6 +196,7 @@ export async function deliverWake({
   timeoutMs = 8000,
   ttl = "900",
   urgency = "high",
+  resolveHost = defaultResolveHost,
 }) {
   try {
     // Validate before encryption or any network call. The endpoint is a
@@ -108,6 +207,9 @@ export async function deliverWake({
     // from outside as well — an invalid key pair plus a private endpoint
     // reports the endpoint, not the key.
     const target = validateEndpoint(endpoint);
+    // A public name that resolves into a private network is the same refusal,
+    // discovered one step later: the stored string looked fine (R12-CR-06).
+    await assertPublicResolution(target, resolveHost);
 
     /** @type {Record<string,string>} */
     const headers = {
@@ -173,6 +275,7 @@ export async function deliverWake({
  * @param {string|null} [opts.auth]
  * @param {typeof fetch} [opts.fetchImpl]
  * @param {number} [opts.timeoutMs]
+ * @param {(host: string) => Promise<string[]>} [opts.resolveHost]
  * @returns {Promise<{ok: boolean, status: number, detail: string,
  *   copy: import("./push-copy.js").ParentPush, bytes: number, truncated: boolean}>}
  */
@@ -184,6 +287,7 @@ export async function deliverParentAlert({
   auth = null,
   fetchImpl = fetch,
   timeoutMs = 8000,
+  resolveHost = defaultResolveHost,
 }) {
   const encoded = encodeParentPush(alert);
   const delivery = await deliverWake({
@@ -194,6 +298,7 @@ export async function deliverParentAlert({
     payload: encoded.payload,
     fetchImpl,
     timeoutMs,
+    resolveHost,
     ttl: "3600",
     urgency: "normal",
   });
