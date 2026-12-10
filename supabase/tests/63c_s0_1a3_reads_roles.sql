@@ -87,7 +87,7 @@ values ('f6000000-0000-0000-0000-000000000001', 'f2000000-0000-0000-0000-0000000
         '{"rules":{"collection":{"required":["comms"]}}}'::jsonb, '{}'::jsonb,
         repeat('e', 64), 'sig', 'test-key', 'f1000000-0000-0000-0000-000000000001');
 
-select extensions.plan(56);
+select extensions.plan(64);
 
 -- ---------------------------------------------------------------------------
 -- §1 R10-04 — the allowlists accept the vocabulary the phone already speaks
@@ -569,14 +569,84 @@ select extensions.is(
 select extensions.skip('no vault schema here; the grant is asserted on the platform', 1);
 \endif
 
+-- ---------------------------------------------------------------------------
+-- §2b — the readers that were already there are audited too
+-- ---------------------------------------------------------------------------
+-- Closing five tables does not close the four older `SECURITY DEFINER` readers that hand a
+-- parent the same content: the coordinate, the context snapshot, the activity feed and the
+-- superseded search. Each is called here and each must leave exactly one entry.
+set local role authenticated;
+set local request.jwt.claims =
+  '{"sub":"f1000000-0000-0000-0000-000000000001","role":"authenticated"}';
+
+select extensions.is(
+  round((public.rpc_latest_location_v1('f3000000-0000-0000-0000-00000000000a')
+         ->> 'latitude')::numeric, 2),
+  39.52,
+  'the single-device location reader still answers with the last fix');
+
+select extensions.is(
+  jsonb_array_length(public.rpc_activity_v1('f3000000-0000-0000-0000-00000000000a')),
+  2,
+  'the activity feed returns the phone''s events');
+
+select extensions.is(
+  public.rpc_latest_context_snapshot_v1('f3000000-0000-0000-0000-00000000000a') ->> 'available',
+  'false',
+  'and the context reader answers "nothing captured" without inventing a snapshot');
+
+select extensions.is(
+  (public.rpc_search_events_v1(
+     'f3000000-0000-0000-0000-00000000000a', 'dinner') ->> 'total')::int,
+  2,
+  'the superseded search still answers the same rows as its successor');
+
+reset role;
+
+select extensions.is(
+  (select count(*)::int from public.audit_log
+    where family_id = 'f2000000-0000-0000-0000-00000000000a'
+      and action = 'READ_SENSITIVE_DATA'
+      and detail ->> 'category' = 'location'),
+  2,
+  'a single-device coordinate read is a location read, recorded like the household one');
+
+select extensions.is(
+  (select count(*)::int from public.audit_log
+    where family_id = 'f2000000-0000-0000-0000-00000000000a'
+      and action = 'READ_SENSITIVE_DATA'
+      and detail ->> 'category' = 'diary'
+      and (detail ->> 'rows')::int = 2),
+  3,
+  'the audited search, the activity feed and the superseded search each logged two rows');
+
+select extensions.is(
+  (select count(*)::int from public.audit_log
+    where family_id = 'f2000000-0000-0000-0000-00000000000a'
+      and action = 'READ_SENSITIVE_DATA'
+      and detail ->> 'category' = 'diary'
+      and (detail ->> 'rows')::int = 0),
+  1,
+  'and an empty context read is logged as one, with a row count of zero');
+
+select extensions.is(
+  (select count(*)::int from public.audit_log
+    where family_id = 'f2000000-0000-0000-0000-00000000000a'
+      and action = 'READ_SENSITIVE_DATA'),
+  10,
+  'ten sensitive reads in all, every one of them through a reader');
+
 select extensions.is(
   (select count(*)::int
    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public'
-     and p.proname in ('rpc_read_diary_v1', 'rpc_read_export_v1', 'rpc_latest_guard_event_v1')
+     and p.proname in ('rpc_read_diary_v1', 'rpc_read_export_v1', 'rpc_latest_guard_event_v1',
+                       'rpc_latest_location_v1', 'rpc_latest_context_snapshot_v1',
+                       'rpc_activity_v1', 'rpc_search_events_v1', 'rpc_search_events_v2',
+                       'rpc_home_status_v1', 'rpc_log_sensitive_read_v1')
      and has_function_privilege('public', p.oid, 'EXECUTE')),
   0,
-  'none of the new readers has a PUBLIC execute grant');
+  'none of the audited readers has a PUBLIC execute grant');
 
 select * from extensions.finish();
 

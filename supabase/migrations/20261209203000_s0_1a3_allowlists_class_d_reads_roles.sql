@@ -21,10 +21,12 @@
 --    direct `SELECT` on the five Class D tables let any family member read the diary, the
 --    archive, the context snapshots and the call metadata *around* the audit chain. The
 --    portal logged those reads itself, which made the chain a record of what the portal
---    chose to confess. The grant goes, and the four readers a parent actually uses become
---    `SECURITY DEFINER` functions that append the entry and return the rows in one
---    transaction — a caller cannot read and then fail to record, because there is no
---    moment between the two in which it could.
+--    chose to confess. The grant goes, and the content readers become `SECURITY DEFINER`
+--    functions that append the entry and return the rows in one transaction — a caller
+--    cannot read and then fail to record, because there is no moment between the two in
+--    which it could. That includes the four readers that already existed (§2b): closing the
+--    tables while `rpc_search_events_v1` or `rpc_latest_location_v1` still handed out the
+--    same rows would have made the revoke cosmetic.
 --
 -- §3 `R10-A6-06` — the push flush held a service-role key in Vault and posted it from
 --    `pg_net`, so the database was one `vault.decrypted_secrets` read away from the key
@@ -905,6 +907,289 @@ revoke select on public.archived_device_events from anon;
 revoke select on public.all_device_events from anon;
 revoke select on public.comms_metadata from anon;
 revoke select on public.context_snapshots from anon;
+
+-- ---------------------------------------------------------------------------
+-- §2b R10-ADV8-03 (cont.) — the readers that were not rebuilt, and why they had to be
+-- ---------------------------------------------------------------------------
+-- Closing the tables is only half the finding. Four older readers still hand a parent the
+-- same content through `SECURITY DEFINER` — the coordinate, the context snapshot, the
+-- activity feed, and the superseded search — and each one left no entry. An audit chain
+-- that a caller can step around by naming a different function is a record of what the
+-- portal chose to confess, which is the sentence this migration opened with.
+--
+-- They are rebuilt rather than revoked because the portal calls three of them on ordinary
+-- page loads (`rpc_latest_location_v1` on the device page, `rpc_latest_context_snapshot_v1`
+-- on the diary, `rpc_activity_v1` on the activity card) and `20_activity_search.sql` drives
+-- the old search. A revoke would be a page that stops loading; the audit is one `perform`
+-- in a body that already had the family check.
+--
+-- `stable` becomes `volatile` on all four: a function that writes an audit row is not
+-- stable, and PostgreSQL refuses the insert if the marker says otherwise. The two
+-- aggregate readers (`rpc_device_stats_v1`, `rpc_app_digest_v1`, `rpc_device_rhythm_v1`)
+-- are left alone deliberately — they return counts and minutes, not diary rows, and §5 of
+-- the plan (R12-PG-05) owns the viewer-scope restriction over summaries.
+--
+-- `rpc_home_status_v1` above was redefined without a grant line and inherited the PRE-EXISTING
+-- ACL, which still carried PUBLIC execute. It is the audited replacement for a coordinate
+-- read; a role that no longer exists in any request should not be able to call it.
+revoke all on function public.rpc_home_status_v1(uuid) from public, anon;
+
+-- "Where is she right now", one device. The row count is 1 when there is a fix and 0 when
+-- there is not: an absent fix is still an answer a parent asked for, and logging it as a
+-- read of nothing keeps the counts honest.
+create or replace function public.rpc_latest_location_v1(p_device uuid)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_family uuid;
+  v_row record;
+begin
+  select family_id into v_family from public.devices where id = p_device;
+  if v_family is null then
+    raise exception using errcode = 'PT404', message = 'NOT_FOUND';
+  end if;
+  perform public.require_family_role(v_family, array['owner', 'parent']);
+
+  select e.observed_at, e.payload
+    into v_row
+  from public.all_device_events e
+  where e.device_id = p_device and e.event_type = 'LOCATION_SAMPLE'
+  order by e.observed_at desc
+  limit 1;
+
+  if not found then
+    perform public.pd_audit_sensitive_read(v_family, p_device, 'location', 0, null);
+    return jsonb_build_object('available', false);
+  end if;
+
+  perform public.pd_audit_sensitive_read(v_family, p_device, 'location', 1, null);
+
+  return jsonb_build_object(
+    'available', true,
+    'observed_at', v_row.observed_at,
+    'latitude', v_row.payload ->> 'latitude',
+    'longitude', v_row.payload ->> 'longitude',
+    'accuracy_m', v_row.payload ->> 'accuracy_m',
+    'provider', v_row.payload ->> 'provider',
+    'precision', v_row.payload ->> 'precision',
+    'altitude_m', v_row.payload ->> 'altitude_m',
+    'speed_mps', v_row.payload ->> 'speed_mps',
+    'bearing_deg', v_row.payload ->> 'bearing_deg',
+    'fix_age_seconds', v_row.payload ->> 'fix_age_seconds',
+    'is_mocked', (v_row.payload ->> 'is_mocked')::boolean
+  );
+end;
+$function$;
+
+revoke all on function public.rpc_latest_location_v1(uuid) from public, anon;
+grant execute on function public.rpc_latest_location_v1(uuid) to authenticated;
+
+-- The context snapshot is what the diary page shows above the feed: foreground app, screen
+-- state, the last notification the phone was willing to describe. It is diary content in
+-- a different shape, so it is logged as one rather than given a category of its own; the
+-- closed list in `pd_sensitive_read_categories()` is what keeps this honest.
+create or replace function public.rpc_latest_context_snapshot_v1(p_device uuid)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_family uuid;
+  v_row record;
+begin
+  select d.family_id into v_family from public.devices d where d.id = p_device;
+  if v_family is null then
+    raise exception using errcode = 'PT404', message = 'NOT_FOUND';
+  end if;
+  perform public.require_family_role(v_family, array['owner', 'parent']);
+
+  select c.captured_at, c.fields
+    into v_row
+  from public.context_snapshots c
+  where c.device_id = p_device
+    and c.expires_at > now()
+  order by c.captured_at desc
+  limit 1;
+
+  if not found then
+    perform public.pd_audit_sensitive_read(v_family, p_device, 'diary', 0, null);
+    return jsonb_build_object('available', false);
+  end if;
+
+  perform public.pd_audit_sensitive_read(v_family, p_device, 'diary', 1, null);
+
+  return jsonb_build_object(
+    'available', true,
+    'captured_at', v_row.captured_at,
+    'fields', v_row.fields);
+end;
+$function$;
+
+revoke all on function public.rpc_latest_context_snapshot_v1(uuid) from public, anon;
+grant execute on function public.rpc_latest_context_snapshot_v1(uuid) to authenticated;
+
+-- The activity feed, row for row out of `device_events`. The entry carries the number of
+-- rows returned, which is what a parent's own page actually saw.
+create or replace function public.rpc_activity_v1(p_device uuid, p_limit integer default 100)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_family uuid;
+  v_result jsonb;
+begin
+  select family_id into v_family from public.devices where id = p_device;
+  if v_family is null then
+    raise exception using errcode = 'PT404', message = 'NOT_FOUND';
+  end if;
+  perform public.require_family_role(v_family, array['owner', 'parent']);
+
+  select coalesce(jsonb_agg(row_to_json(t)::jsonb order by t.observed_at desc), '[]'::jsonb)
+    into v_result
+  from (
+    select e.event_type,
+           coalesce(e.payload ->> 'package_name', e.payload ->> 'package') as package,
+           e.payload ->> 'label' as label,
+           e.payload ->> 'title' as title,
+           e.payload ->> 'precision' as precision,
+           (e.payload ->> 'duration_seconds')::int as duration_seconds,
+           left(coalesce(e.payload ->> 'screen_text', e.payload ->> 'text', ''), 2048) as text,
+           (e.payload ->> 'truncated')::boolean as truncated,
+           e.observed_at
+    from public.device_events e
+    where e.device_id = p_device
+      and e.event_type in (
+        'APP_FOREGROUND_STARTED', 'APP_FOREGROUND_ENDED',
+        'APP_INSTALLED', 'APP_UNINSTALLED', 'APP_UPDATED',
+        'NOTIFICATION_POSTED', 'SCREEN_TEXT',
+        'SCREEN_ON', 'SCREEN_OFF', 'UNLOCK', 'LOCK', 'BOOT',
+           'LIMIT_REACHED')
+    order by e.observed_at desc
+    limit greatest(1, least(p_limit, 500))
+  ) t;
+
+  perform public.pd_audit_sensitive_read(
+    v_family, p_device, 'diary', jsonb_array_length(v_result), null);
+
+  return v_result;
+end;
+$function$;
+
+revoke all on function public.rpc_activity_v1(uuid, integer) from public, anon;
+grant execute on function public.rpc_activity_v1(uuid, integer) to authenticated;
+
+-- The superseded search. `rpc_search_events_v2` is what the portal calls and what this
+-- migration audited; v1 kept the same rows behind a different name, which is exactly the
+-- bypass the revoke above is meant to prevent. Kept callable for the clients that ask for
+-- it by name (and for `20_activity_search.sql`, which pins its query parsing), but logged
+-- like its successor. Deleting it is R12-PG-05's call, not this file's.
+create or replace function public.rpc_search_events_v1(
+  p_device uuid,
+  p_query text default null,
+  p_package text default null,
+  p_type text default null,
+  p_from timestamptz default null,
+  p_to timestamptz default null,
+  p_limit integer default 50,
+  p_offset integer default 0
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_family uuid;
+  v_tsq tsquery;
+  v_term text;
+  v_terms text[] := '{}';
+  v_result jsonb;
+  v_total integer;
+begin
+  select family_id into v_family from public.devices where id = p_device;
+  if v_family is null then
+    raise exception using errcode = 'PT404', message = 'NOT_FOUND';
+  end if;
+  perform public.require_family_role(v_family, array['owner', 'parent']);
+
+  if p_query is not null and btrim(p_query) <> '' then
+    foreach v_term in array regexp_split_to_array(btrim(p_query), '\s+') loop
+      v_term := regexp_replace(v_term, '[^A-Za-z0-9]', '', 'g');
+      if v_term <> '' then
+        v_terms := v_terms || (v_term || ':*');
+      end if;
+    end loop;
+
+    if array_length(v_terms, 1) is not null then
+      v_tsq := to_tsquery('english', array_to_string(v_terms, ' & '));
+    end if;
+  end if;
+
+  with filtered as (
+    select e.event_id,
+           e.event_type,
+           e.observed_at,
+           coalesce(e.payload ->> 'package_name', e.payload ->> 'package') as package,
+           e.payload ->> 'label' as label,
+           e.payload ->> 'title' as title,
+           case
+             when v_tsq is null then null
+             else ts_headline(
+               'english',
+               public.event_search_text(e.payload),
+               v_tsq,
+               'StartSel=<mark>, StopSel=</mark>, MaxWords=24, MinWords=8')
+           end as snippet,
+           case when v_tsq is null then 0 else ts_rank_cd(e.search_vector, v_tsq) end as score,
+           count(*) over () as total
+    from public.device_events e
+    where e.device_id = p_device
+      and (v_tsq is null or e.search_vector @@ v_tsq)
+      and (p_package is null or coalesce(e.payload ->> 'package_name', e.payload ->> 'package') = p_package)
+      and (p_type is null or e.event_type = p_type)
+      and (p_from is null or e.observed_at >= p_from)
+      and (p_to is null or e.observed_at < p_to)
+  )
+  select coalesce(jsonb_agg(row_to_json(t)::jsonb order by t.score desc, t.observed_at desc), '[]'::jsonb)
+    into v_result
+  from (
+    select event_id, event_type, observed_at, package, label, title, snippet, score
+    from filtered
+    order by score desc, observed_at desc
+    limit greatest(1, least(p_limit, 200))
+    offset greatest(0, p_offset)
+  ) t;
+
+  select count(*)
+    into v_total
+  from public.device_events e
+  where e.device_id = p_device
+    and (v_tsq is null or e.search_vector @@ v_tsq)
+    and (p_package is null or coalesce(e.payload ->> 'package_name', e.payload ->> 'package') = p_package)
+    and (p_type is null or e.event_type = p_type)
+    and (p_from is null or e.observed_at >= p_from)
+    and (p_to is null or e.observed_at < p_to);
+
+  perform public.pd_audit_sensitive_read(v_family, p_device, 'diary', v_total, null);
+
+  return jsonb_build_object('results', v_result, 'total', v_total);
+end;
+$function$;
+
+revoke all on function public.rpc_search_events_v1(
+  uuid, text, text, text, timestamptz, timestamptz, integer, integer) from public, anon;
+grant execute on function public.rpc_search_events_v1(
+  uuid, text, text, text, timestamptz, timestamptz, integer, integer) to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- §3 R10-A6-06 — the flush leaves the database, and the workers stop being gods
