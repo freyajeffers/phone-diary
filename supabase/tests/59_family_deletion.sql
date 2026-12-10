@@ -1,18 +1,25 @@
--- 59 — COPPA/CCPA family deletion: who may ask, what the receipt says, and what is left
+-- 59 — COPPA/CCPA family deletion: who may ask, how long it waits, who agrees, and what
+-- the receipt says
 -- pgTAP: run with `npx supabase test db`
 --
--- Two halves of a deletion are asserted: the refusals (a wrong role or a wrong name
--- changes nothing) and the completion (the family's rows are gone, the receipt still
--- verifies, and a neighbouring family is untouched).
+-- Two halves of a deletion are asserted: the refusals (a wrong role, a wrong name, an early
+-- purge, a signature that is not from a second parent) and the completion (the family's rows
+-- are gone, the receipt still verifies, and a neighbouring family is untouched).
+--
+-- KB-S0-1B1 (R12-PG-04 / R9-SM-04) changed the shape of the act. One owner used to end a
+-- household instantly: phones revoked in the same statement, the audit chain and the family
+-- gone within five minutes. Now the request starts a 72-hour notice, records the requester's
+-- approval, needs a second parent's when the household has two, can be cancelled by the
+-- owner until it runs, and only then revokes the phones and erases the rows.
 --
 -- The RPC calls run as `authenticated` because that is the role whose rules are being
--- tested; every read of `deletion_jobs` or `deletion_receipts` runs as the owner, because
--- those tables have no grants at all — the absence of a grant is itself one of the facts
--- this file relies on.
+-- tested; every read of `deletion_jobs`, `deletion_approvals` or `deletion_receipts` runs as
+-- the owner, because those tables have no grants at all — the absence of a grant is itself
+-- one of the facts this file relies on.
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(42);
+select extensions.plan(68);
 
 -- ---------------------------------------------------------------------------
 -- Two households: one to delete, one to prove isolation
@@ -100,11 +107,12 @@ select public.append_audit(
 -- ---------------------------------------------------------------------------
 -- Refusals change nothing
 -- ---------------------------------------------------------------------------
--- Sign with a known key. The table is authoritative, so the test replaces its row rather
--- than relying on the GUC fallback; the transaction rolls back either way.
-insert into public.deletion_receipt_keys (key_id, secret)
-values ('host-hmac-sha256-v1', 'test-deletion-receipt-key-0123456789abcdef')
-on conflict (key_id) do update set secret = excluded.secret;
+-- Sign with a known key. KB-S0-1B1 moved it from a database GUC into `host_secrets`, so the
+-- test writes the row the way an operator would.
+insert into public.host_secrets (name, secret)
+values ('deletion_receipt_key', 'test-deletion-receipt-key-0123456789abcdef')
+on conflict (name) do update set secret = excluded.secret;
+
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000003","role":"authenticated"}';
 
@@ -150,7 +158,7 @@ select extensions.is(
   'refusal did not touch the events');
 
 -- ---------------------------------------------------------------------------
--- The real request
+-- The real request: a notice, not an erasure (R9-SM-04)
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000001","role":"authenticated"}';
@@ -168,6 +176,21 @@ select extensions.is(
   length(:'first_request'::jsonb ->> 'receipt_code'),
   64,
   'the receipt address is 32 random bytes of hex, handed out at request time');
+
+select extensions.is(
+  (:'first_request'::jsonb ->> 'required_approvals')::int,
+  2,
+  'a household with two parents needs both of them');
+
+select extensions.is(
+  (:'first_request'::jsonb ->> 'approvals')::int,
+  1,
+  'the request itself is the owner''s approval, counted like any other');
+
+select extensions.ok(
+  (:'first_request'::jsonb ->> 'execute_after')::timestamptz
+    >= now() + interval '71 hours 55 minutes',
+  'the purge may not run for 72 hours');
 
 select public.rpc_request_family_deletion_v1(
   'c2000000-0000-0000-0000-000000000001', 'Winslow household') as second_request \gset
@@ -191,8 +214,8 @@ select extensions.is(
 
 select extensions.is(
   (select enrollment_state from public.devices where id = 'c3000000-0000-0000-0000-000000000001'),
-  'revoked',
-  'every phone stops reporting the moment deletion is asked for');
+  'active',
+  'the phones keep working during the notice: a cancellation must find the household as it was');
 
 select extensions.ok(
   exists (
@@ -219,6 +242,150 @@ select extensions.throws_ok(
   'no job is running, so the session marker alone cannot wipe the chain');
 
 -- ---------------------------------------------------------------------------
+-- The notice: nothing runs early, by the cron entry point or by hand
+-- ---------------------------------------------------------------------------
+select public.job_process_deletions_v1() as early_run \gset
+
+select extensions.is(
+  (:'early_run'::jsonb ->> 'completed')::int,
+  0,
+  'the cron entry point does not purge a family inside its notice');
+
+select extensions.is(
+  (:'early_run'::jsonb ->> 'waiting')::int,
+  1,
+  'and it reports the job as waiting rather than as an error');
+
+select extensions.is(
+  (select count(*)::int from public.families where id = 'c2000000-0000-0000-0000-000000000001'),
+  1,
+  'the family is still here');
+
+select extensions.throws_ok(
+  format(
+    $$ select public.process_family_deletion_v1(%L::uuid) $$,
+    (select id::text from public.deletion_jobs
+      where family_id = 'c2000000-0000-0000-0000-000000000001')),
+  'PT409', 'COOLING_OFF',
+  'a purge invoked by hand inside the notice is refused by name');
+
+-- ---------------------------------------------------------------------------
+-- 2-of-2: a second parent, once, and only with the same intent (R12-PG-04)
+-- ---------------------------------------------------------------------------
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000002","role":"authenticated"}';
+
+select extensions.throws_ok(
+  $$ select public.rpc_approve_family_deletion_v1(
+       'c2000000-0000-0000-0000-000000000001', null, null, repeat('0', 64)) $$,
+  'PT400', 'INTENT_MISMATCH',
+  'an approval of a different deletion is refused');
+
+select public.rpc_approve_family_deletion_v1(
+  'c2000000-0000-0000-0000-000000000001') as parent_approval \gset
+
+select extensions.is(
+  (:'parent_approval'::jsonb ->> 'approvals')::int,
+  2,
+  'the second parent''s approval is the second signature');
+
+select extensions.is(
+  (:'parent_approval'::jsonb ->> 'ready')::boolean,
+  true,
+  'with both approvals the deletion is ready when the notice expires');
+
+select extensions.throws_ok(
+  $$ select public.rpc_approve_family_deletion_v1('c2000000-0000-0000-0000-000000000001') $$,
+  'PT409', 'ALREADY_APPROVED',
+  'a second press by the same person is not a third signature');
+
+reset role;
+
+select extensions.is(
+  (select count(*)::int from public.audit_log
+    where family_id = 'c2000000-0000-0000-0000-000000000001'
+      and action = 'FAMILY_DELETION_APPROVED'),
+  1,
+  'the approval is in the chain');
+
+-- ---------------------------------------------------------------------------
+-- Cancelling: the owner can take it back while it is still a notice
+-- ---------------------------------------------------------------------------
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000002","role":"authenticated"}';
+
+select extensions.throws_ok(
+  $$ select public.rpc_cancel_family_deletion_v1('c2000000-0000-0000-0000-000000000001') $$,
+  'PT403', 'FORBIDDEN',
+  'a parent may agree to a deletion and may not cancel the owner''s notice');
+
+set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000001","role":"authenticated"}';
+
+select extensions.is(
+  (public.rpc_cancel_family_deletion_v1('c2000000-0000-0000-0000-000000000001') ->> 'state'),
+  'cancelled',
+  'the owner cancels the notice');
+
+reset role;
+
+select extensions.is(
+  (select deletion_state from public.families where id = 'c2000000-0000-0000-0000-000000000001'),
+  'active',
+  'the family is active again');
+
+select extensions.is(
+  (select enrollment_state from public.devices where id = 'c3000000-0000-0000-0000-000000000001'),
+  'active',
+  'and the phone never stopped reporting, because nothing ran');
+
+select public.job_process_deletions_v1() as after_cancel \gset
+
+select extensions.is(
+  ((:'after_cancel'::jsonb ->> 'completed')::int + (:'after_cancel'::jsonb ->> 'waiting')::int),
+  0,
+  'a cancelled job is neither purged nor still waiting');
+
+select extensions.ok(
+  exists (
+    select 1 from public.audit_log
+    where family_id = 'c2000000-0000-0000-0000-000000000001'
+      and action = 'FAMILY_DELETION_CANCELLED'
+  ),
+  'the cancellation is in the chain too');
+
+-- Asking again after a cancellation is a new notice with a new address.
+set local role authenticated;
+select public.rpc_request_family_deletion_v1(
+  'c2000000-0000-0000-0000-000000000001', 'Winslow household') as third_request \gset
+
+select extensions.is(
+  (:'third_request'::jsonb ->> 'already_requested')::boolean,
+  false,
+  'a fresh ask after a cancellation is a new job');
+
+select extensions.isnt(
+  :'third_request'::jsonb ->> 'receipt_code',
+  :'first_request'::jsonb ->> 'receipt_code',
+  'and it gets its own receipt address');
+
+-- Approve the new job from the second parent, then let the notice expire.
+set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000002","role":"authenticated"}';
+select public.rpc_approve_family_deletion_v1('c2000000-0000-0000-0000-000000000001');
+
+reset role;
+
+update public.deletion_jobs
+   set execute_after = now() - interval '1 minute'
+ where family_id = 'c2000000-0000-0000-0000-000000000001'
+   and state = 'queued';
+
+select extensions.is(
+  (select required_approvals from public.deletion_jobs
+    where family_id = 'c2000000-0000-0000-0000-000000000001' and state = 'queued'),
+  2::smallint,
+  'the new job kept the household''s two-parent rule');
+
+-- ---------------------------------------------------------------------------
 -- The purge
 -- ---------------------------------------------------------------------------
 select public.job_process_deletions_v1() as job_result \gset
@@ -226,7 +393,7 @@ select public.job_process_deletions_v1() as job_result \gset
 select extensions.is(
   (:'job_result'::jsonb ->> 'completed')::int,
   1,
-  'the cron entry point processes the queued family');
+  'the cron entry point processes the family once its notice has expired');
 
 select extensions.is(
   (select count(*)::int from public.families where id = 'c2000000-0000-0000-0000-000000000001'),
@@ -256,6 +423,13 @@ select extensions.is(
     where family_id = 'c2000000-0000-0000-0000-000000000001'),
   0,
   'the chain head is gone with them');
+
+select extensions.is(
+  (select count(*)::int from public.deletion_approvals a
+    join public.deletion_jobs j on j.id = a.job_id
+    where j.receipt_code = :'third_request'::jsonb ->> 'receipt_code'),
+  2,
+  'the approvals survive the purge: they are the evidence of who agreed');
 
 select extensions.is(
   (select count(*)::int from public.users where id = 'c1000000-0000-0000-0000-000000000004'),
@@ -304,52 +478,14 @@ select extensions.is(
   'a different family keeps its chain');
 
 select extensions.is(
-  (select state from public.deletion_jobs where receipt_code = :'first_request'::jsonb ->> 'receipt_code'),
+  (select state from public.deletion_jobs where receipt_code = :'third_request'::jsonb ->> 'receipt_code'),
   'done',
   'the job records that it finished');
 
 select extensions.ok(
   (select family_id is null from public.deletion_jobs
-    where receipt_code = :'first_request'::jsonb ->> 'receipt_code'),
+    where receipt_code = :'third_request'::jsonb ->> 'receipt_code'),
   'the finished job holds no pointer to the deleted family');
-
--- ---------------------------------------------------------------------------
--- The receipt
--- ---------------------------------------------------------------------------
-create temporary table receipt_response as
-select public.rpc_deletion_receipt_v1(
-  :'first_request'::jsonb ->> 'receipt_code') as body;
-
-select extensions.is(
-  (select (body ->> 'valid')::boolean from receipt_response),
-  true,
-  'the receipt verifies against the host key');
-
-select extensions.is(
-  (select (body -> 'receipt' -> 'counts' ->> 'devices')::int from receipt_response),
-  1,
-  'the receipt counts what was removed');
-
-select extensions.is(
-  (select (body -> 'receipt' -> 'counts' ->> 'device_events')::int from receipt_response),
-  2,
-  'the receipt counts the events');
-
-select extensions.is(
-  (select (body -> 'receipt' -> 'audit' ->> 'entries')::int from receipt_response),
-  3,
-  'the receipt states how long the chain was when it closed');
-
-select extensions.ok(
-  (select (body -> 'receipt' ->> 'family_fingerprint') ~ '^[0-9a-f]{64}$'
-      and position('c2000000-0000-0000-0000-000000000001' in body::text) = 0
-   from receipt_response),
-  'the receipt carries a one-way fingerprint and no family id');
-
-select extensions.throws_ok(
-  $$ select public.rpc_deletion_receipt_v1(repeat('f', 64)) $$,
-  'PT404', 'NOT_FOUND',
-  'a code nobody was given finds nothing');
 
 -- ---------------------------------------------------------------------------
 -- The purge must not depend on a table no migration creates
@@ -383,6 +519,11 @@ select public.rpc_request_family_deletion_v1(
   'c2000000-0000-0000-0000-000000000003', 'Second household') as second_request \gset
 reset role;
 
+update public.deletion_jobs
+   set execute_after = now() - interval '1 minute'
+ where family_id = 'c2000000-0000-0000-0000-000000000003'
+   and state = 'queued';
+
 -- A counted table that does not exist. The purge has to complete anyway.
 alter table public.push_endpoints rename to push_endpoints_missing;
 
@@ -412,14 +553,82 @@ select extensions.ok(
 
 alter table public.push_endpoints_missing rename to push_endpoints;
 
+-- ---------------------------------------------------------------------------
+-- The receipt
+-- ---------------------------------------------------------------------------
+create temporary table receipt_response as
+select public.rpc_deletion_receipt_v1(
+  :'third_request'::jsonb ->> 'receipt_code') as body;
+
+select extensions.is(
+  (select (body ->> 'valid')::boolean from receipt_response),
+  true,
+  'the receipt verifies against the host key');
+
+select extensions.is(
+  (select (body -> 'receipt' ->> 'v')::int from receipt_response),
+  2,
+  'the receipt is the version that states the notice and the approvals');
+
+select extensions.ok(
+  (select (body -> 'receipt' ->> 'execute_after')::timestamptz is not null
+      and (body -> 'receipt' ->> 'approvals')::int = 2
+   from receipt_response),
+  'it records when the purge was allowed and how many parents agreed');
+
+select extensions.is(
+  (select (body -> 'receipt' -> 'counts' ->> 'devices')::int from receipt_response),
+  1,
+  'the receipt counts what was removed');
+
+select extensions.is(
+  (select (body -> 'receipt' -> 'counts' ->> 'device_events')::int from receipt_response),
+  2,
+  'the receipt counts the events');
+
+select extensions.ok(
+  (select (body -> 'receipt' -> 'audit' ->> 'entries')::int >= 3 from receipt_response),
+  'the receipt states how long the chain was when it closed');
+
+select extensions.ok(
+  (select (body -> 'receipt' ->> 'family_fingerprint') ~ '^[0-9a-f]{64}$'
+      and position('c2000000-0000-0000-0000-000000000001' in body::text) = 0
+   from receipt_response),
+  'the receipt carries a one-way fingerprint and no family id');
+
+select extensions.throws_ok(
+  $$ select public.rpc_deletion_receipt_v1(repeat('f', 64)) $$,
+  'PT404', 'NOT_FOUND',
+  'a code nobody was given finds nothing');
+
 -- Tampering is visible, which is the whole point of signing it.
 update public.deletion_receipts
    set payload = replace(payload, '"devices": 1', '"devices": 0');
 
 select extensions.is(
   (public.rpc_deletion_receipt_v1(
-     :'first_request'::jsonb ->> 'receipt_code') ->> 'valid')::boolean,
+     :'third_request'::jsonb ->> 'receipt_code') ->> 'valid')::boolean,
   false,
   'an edited receipt no longer verifies');
+
+-- ---------------------------------------------------------------------------
+-- The guard that authorises the purge is the ALWAYS-mode tenant guard (R12-PG-04)
+-- ---------------------------------------------------------------------------
+select extensions.is(
+  (select t.tgenabled
+     from pg_trigger t
+    where t.tgrelid = 'public.audit_log'::regclass
+      and t.tgname = 'audit_log_delete_guard'),
+  'A',
+  'the audit chain''s delete guard fires even under session_replication_role = replica');
+
+select extensions.is(
+  (select p.proname
+     from pg_trigger t
+     join pg_proc p on p.oid = t.tgfoid
+    where t.tgrelid = 'public.audit_log'::regclass
+      and t.tgname = 'audit_log_delete_guard'),
+  'guard_tenant_delete',
+  'and it is the one tenant guard, not a second delete rule to reason about');
 
 rollback;

@@ -27,7 +27,12 @@ import {
   postDeviceCapture,
   postDeviceRestoreCode,
 } from "./routes/device-data.js";
-import { getDeletionReceipt, postFamilyDelete } from "./routes/deletion.js";
+import {
+  getDeletionReceipt,
+  postFamilyDelete,
+  postFamilyDeleteApprove,
+  postFamilyDeleteCancel,
+} from "./routes/deletion.js";
 import {
   getDeviceLive,
   getDeviceManaged,
@@ -164,6 +169,10 @@ app.post("/f/:familyId/home/clear", postHomeClear);
 // Deleting the family itself. Registered here, not above the family guard: the handler
 // needs the loaded family, for the same reason every other /f/ form does.
 app.post("/f/:familyId/delete", postFamilyDelete);
+// The notice can be taken back by the owner and agreed to by the other parent; both are
+// POSTs that redirect, so a reload cannot repeat them.
+app.post("/f/:familyId/delete/cancel", postFamilyDeleteCancel);
+app.post("/f/:familyId/delete/approve", postFamilyDeleteApprove);
 app.post("/f/:familyId/invite", postInvite);
 app.post("/f/:familyId/devices/:deviceId/remove", postDeviceRemove);
 app.post("/f/:familyId/pairing-code", postPairingCode);
