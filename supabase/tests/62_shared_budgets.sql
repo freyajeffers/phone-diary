@@ -104,15 +104,26 @@ select p.id, p.family_id, p.device_id, 1,
 from public.policies p
 where p.family_id = 'b2000000-0000-0000-0000-000000000001';
 
+-- The product keys a day by the *profile's* timezone, not the session's
+-- (`(now() at time zone profile.timezone)::date`). This file used `(select d from budget_day)`, which
+-- agreed with that all day and disagreed for the eight hours after UTC midnight while
+-- Pacific was still on the previous day — five assertions failed in that window and passed
+-- in the rest. One fixture day, taken from the same expression the reader uses.
+create temporary table budget_day on commit drop as
+  select (now() at time zone p.timezone)::date as d
+  from public.child_profiles p
+  where p.id = (select child_profile_id from public.devices
+                 where id = 'b3000000-0000-0000-0000-000000000001');
+
 insert into public.usage_buckets
   (family_id, device_id, local_date, package_name, foreground_seconds)
 values
   ('b2000000-0000-0000-0000-000000000001', 'b3000000-0000-0000-0000-000000000001',
-   current_date, 'com.example.chat', 1200),
+   (select d from budget_day), 'com.example.chat', 1200),
   ('b2000000-0000-0000-0000-000000000001', 'b3000000-0000-0000-0000-000000000001',
-   current_date, 'com.example.game', 600),
+   (select d from budget_day), 'com.example.game', 600),
   ('b2000000-0000-0000-0000-000000000001', 'b3000000-0000-0000-0000-000000000002',
-   current_date, 'com.example.chat', 900);
+   (select d from budget_day), 'com.example.chat', 900);
 
 -- The tablet is the same child as the phone.
 set local role authenticated;
@@ -186,7 +197,7 @@ reset role;
 select extensions.is(
   public.recompute_shared_budget(
     (select child_profile_id from public.devices
-      where id = 'b3000000-0000-0000-0000-000000000001'), current_date),
+      where id = 'b3000000-0000-0000-0000-000000000001'), (select d from budget_day)),
   (select budget_seq from public.child_profiles
     where id = (select child_profile_id from public.devices
                  where id = 'b3000000-0000-0000-0000-000000000001')),
@@ -197,11 +208,11 @@ update public.usage_buckets
    set foreground_seconds = greatest(foreground_seconds, 1200)
  where device_id = 'b3000000-0000-0000-0000-000000000001'
    and package_name = 'com.example.chat'
-   and local_date = current_date;
+   and local_date = (select d from budget_day);
 
 select extensions.is(
   (select used_seconds from public.shared_budget_snapshots
-    where local_date = current_date
+    where local_date = (select d from budget_day)
       and child_profile_id = (select child_profile_id from public.devices
                                where id = 'b3000000-0000-0000-0000-000000000001')),
   2700,
@@ -211,11 +222,11 @@ update public.usage_buckets
    set foreground_seconds = 1300
  where device_id = 'b3000000-0000-0000-0000-000000000001'
    and package_name = 'com.example.chat'
-   and local_date = current_date;
+   and local_date = (select d from budget_day);
 
 select extensions.is(
   (select used_seconds from public.shared_budget_snapshots
-    where local_date = current_date
+    where local_date = (select d from budget_day)
       and child_profile_id = (select child_profile_id from public.devices
                                where id = 'b3000000-0000-0000-0000-000000000001')),
   2800,
@@ -223,7 +234,7 @@ select extensions.is(
 
 select extensions.is(
   (select overshoot_seconds from public.shared_budget_snapshots
-    where local_date = current_date
+    where local_date = (select d from budget_day)
       and child_profile_id = (select child_profile_id from public.devices
                                where id = 'b3000000-0000-0000-0000-000000000001')),
   400,
@@ -236,11 +247,11 @@ insert into public.usage_buckets
   (family_id, device_id, local_date, package_name, foreground_seconds)
 values
   ('b2000000-0000-0000-0000-000000000001', 'b3000000-0000-0000-0000-000000000001',
-   current_date - 1, 'com.example.chat', 300);
+   (select d from budget_day) - 1, 'com.example.chat', 300);
 
 select extensions.is(
   (select used_seconds from public.shared_budget_snapshots
-    where local_date = current_date
+    where local_date = (select d from budget_day)
       and child_profile_id = (select child_profile_id from public.devices
                                where id = 'b3000000-0000-0000-0000-000000000001')),
   2800,
@@ -249,16 +260,16 @@ select extensions.is(
 select extensions.is(
   (select public.recompute_shared_budget(
      (select child_profile_id from public.devices
-       where id = 'b3000000-0000-0000-0000-000000000001'), current_date - 1)),
+       where id = 'b3000000-0000-0000-0000-000000000001'), (select d from budget_day) - 1)),
   (select seq from public.shared_budget_snapshots
-     where local_date = current_date - 1
+     where local_date = (select d from budget_day) - 1
        and child_profile_id = (select child_profile_id from public.devices
                                 where id = 'b3000000-0000-0000-0000-000000000001')),
   'yesterday has its own snapshot and its own sequence');
 
 select extensions.is(
   (select used_seconds from public.shared_budget_snapshots
-    where local_date = current_date - 1
+    where local_date = (select d from budget_day) - 1
       and child_profile_id = (select child_profile_id from public.devices
                                where id = 'b3000000-0000-0000-0000-000000000001')),
   300,
@@ -391,7 +402,7 @@ select extensions.is(
     where s.child_profile_id = (select id from public.child_profiles
                                  where name = 'Her tablet'
                                    and family_id = 'b2000000-0000-0000-0000-000000000001')
-      and s.local_date = current_date),
+      and s.local_date = (select d from budget_day)),
   0,
   'the profile the tablet left no longer claims the time it spent there');
 

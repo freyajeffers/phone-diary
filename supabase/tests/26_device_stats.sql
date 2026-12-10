@@ -28,8 +28,16 @@ values ('dddddddd-0000-0000-0000-0000000000d1', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaa
         '33333333-3333-3333-3333-333333333333', 'Stats Device', 'k', 'fp-stats', 'active',
         'America/Los_Angeles');
 
-insert into public.device_apps (device_id, package_name, label)
-values ('dddddddd-0000-0000-0000-0000000000d1', 'com.example.chat', 'Chat');
+-- An inventory row names the device batch it arrived in (R7-02), so the fixture makes one.
+insert into public.device_sync_proofs (family_id, device_id, batch_sha256)
+values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+        'dddddddd-0000-0000-0000-0000000000d1',
+        encode(extensions.digest('stats-apps-fixture', 'sha256'), 'hex'));
+
+insert into public.device_apps (device_id, package_name, label, sync_proof_id)
+values ('dddddddd-0000-0000-0000-0000000000d1', 'com.example.chat', 'Chat',
+        (select id from public.device_sync_proofs
+          where device_id = 'dddddddd-0000-0000-0000-0000000000d1'));
 
 insert into public.app_capture_blocks (device_id, package_name, blocked_by)
 values ('dddddddd-0000-0000-0000-0000000000d1', 'com.example.bank', '11111111-1111-1111-1111-111111111111');

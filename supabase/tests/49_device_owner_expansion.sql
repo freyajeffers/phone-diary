@@ -20,13 +20,24 @@ values ('94949494-9494-9494-9494-949494949494', '93939393-9393-9393-9393-9393939
         '92929292-9292-9292-9292-929292929292', 'Managed Device', 'key-managed', 'fp-managed', 'active'),
        ('95959595-9595-9595-9595-959595959595', '93939393-9393-9393-9393-939393939393',
         '96969696-9696-9696-9696-969696969696', 'Unreported Device', 'key-unreported', 'fp-unreported', 'active');
-insert into public.device_apps (device_id, package_name, label)
+-- Inventory rows name the device batch they arrived in (R7-02).
+insert into public.device_sync_proofs (family_id, device_id, batch_sha256)
+values ('93939393-9393-9393-9393-939393939393',
+        '94949494-9494-9494-9494-949494949494',
+        encode(extensions.digest('managed-apps-fixture', 'sha256'), 'hex'));
+
+insert into public.device_apps (device_id, package_name, label, sync_proof_id)
 values
-  ('94949494-9494-9494-9494-949494949494', 'com.example.bloat', 'Bloat'),
-  ('94949494-9494-9494-9494-949494949494', 'com.example.study', 'Study'),
-  ('94949494-9494-9494-9494-949494949494', 'com.example.vpn', 'VPN'),
-  ('94949494-9494-9494-9494-949494949494', 'com.example.sync', 'Sync'),
-  ('94949494-9494-9494-9494-949494949494', 'bad', 'Malformed package');
+  ('94949494-9494-9494-9494-949494949494', 'com.example.bloat', 'Bloat',
+        (select id from public.device_sync_proofs where device_id = '94949494-9494-9494-9494-949494949494')),
+  ('94949494-9494-9494-9494-949494949494', 'com.example.study', 'Study',
+        (select id from public.device_sync_proofs where device_id = '94949494-9494-9494-9494-949494949494')),
+  ('94949494-9494-9494-9494-949494949494', 'com.example.vpn', 'VPN',
+        (select id from public.device_sync_proofs where device_id = '94949494-9494-9494-9494-949494949494')),
+  ('94949494-9494-9494-9494-949494949494', 'com.example.sync', 'Sync',
+        (select id from public.device_sync_proofs where device_id = '94949494-9494-9494-9494-949494949494')),
+  ('94949494-9494-9494-9494-949494949494', 'bad', 'Malformed package',
+        (select id from public.device_sync_proofs where device_id = '94949494-9494-9494-9494-949494949494'));
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"91919191-9191-9191-9191-919191919191","role":"authenticated"}';

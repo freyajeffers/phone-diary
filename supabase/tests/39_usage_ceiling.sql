@@ -62,7 +62,13 @@ select extensions.ok(
 -- a plausible total passes through untouched
 -- ---------------------------------------------------------------------------
 reset role;
+-- A usage bucket is retained evidence: `guard_tenant_delete()` refuses an ordinary delete.
+-- This is a fixture rewind inside the test transaction, which is the one case the marker
+-- exists for. It is transaction-local and requires the table's owner, so it cannot be
+-- reached from an API role.
+select set_config('app.fixture_rewind', 'on', true);
 delete from public.usage_buckets where device_id = 'dddddddd-0000-0000-0000-000000000039';
+select set_config('app.fixture_rewind', '', true);
 -- Half of the day so far, not a constant. A fixed 600 s is above the ceiling in the
 -- first ten minutes after midnight — the day has not contained 600 s yet — so this file
 -- failed once a day, at exactly the moment nobody is watching.
