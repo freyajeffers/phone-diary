@@ -1,0 +1,11 @@
+[Unit]
+Description=Phone Diary — wake phones with a command waiting, every minute
+
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=10s
+Unit=pd-flush.service
+
+[Install]
+WantedBy=timers.target

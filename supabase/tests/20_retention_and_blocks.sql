@@ -79,6 +79,10 @@ values
 
 set local role authenticated;
 
+-- KB-S0-1A3: no direct SELECT on the diary for the API role any more; the row is read as
+-- the owner. What this checks is the consent trigger, not the policy.
+reset role;
+
 select extensions.is(
   (select payload ? 'screen_text'
    from public.device_events
@@ -88,6 +92,8 @@ select extensions.is(
    limit 1),
   false,
   'screen text is removed when the device has no screen-text consent');
+
+set local role authenticated;
 
 -- Blocking is forward-only. The first version deleted the app's history, which was
 -- wrong twice: it is not what a block means, and deleting rows out of a hash-chained

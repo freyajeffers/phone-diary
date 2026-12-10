@@ -123,34 +123,26 @@ select extensions.is(
   'resolving an open alert reports the row it closed');
 
 -- ---------------------------------------------------------------------------
--- the push flush is recorded too
+-- the push flush is *not* recorded here any more
 -- ---------------------------------------------------------------------------
--- It is the one job that existed before this card and the one whose silence is hardest to
--- read: a queue that stops draining looks like a household with nothing to say.
-select public.job_run_v1('flush_push');
-
-select extensions.ok(
-  (select last_success_at is not null and last_error is null
-     from public.job_runs where job = 'flush_push'),
-  'the push flush records its run like every other scheduled job');
+-- It was the one job that existed before this card, and its silence was the hardest to
+-- read: a queue that stops draining looks like a household with nothing to say. KB-S0-1A3
+-- moved the tick to the host (`deploy/systemd/pd-flush.timer`), so the thing to pin is the
+-- absence: no schedule, no monitored row, and a wrapper that says where the work went.
+select extensions.is(
+  (select count(*)::int from cron.job where jobname = 'pd_flush_push'),
+  0,
+  'no pg_cron entry schedules the push flush from inside the database');
 
 select extensions.is(
-  (select command from cron.job where jobname = 'pd_flush_push'),
-  'select public.job_run_v1(''flush_push'')',
-  'and the schedule goes through the wrapper, so a crash is recorded rather than lost');
-
-update public.job_runs
-   set since = now() - interval '10 minutes',
-       last_success_at = now() - interval '10 minutes'
- where job = 'flush_push';
-
-select public.job_check_job_liveness_v1();
+  (select count(*)::int from public.job_runs where job = 'flush_push'),
+  0,
+  'and no job row monitors it, so a host timer cannot be paged as a stale database job');
 
 select extensions.is(
-  (select count(*)::int from public.ops_alerts
-    where dedupe_key = 'JOB_STALE:flush_push' and state = 'open'),
-  1,
-  'three missed one-minute ticks raise a stale alert for it');
+  public.job_run_v1('flush_push') ->> 'skipped',
+  'moved_to_host',
+  'the old wrapper still answers, and says the flush is not its job any more');
 
 -- ---------------------------------------------------------------------------
 -- the rows are the operator's, not a client's

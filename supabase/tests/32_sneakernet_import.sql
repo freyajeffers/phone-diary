@@ -88,6 +88,9 @@ select extensions.is(
   'importing the same bundle twice stores nothing twice');
 
 -- Consent is not something a carrier can vouch for: without it the text is dropped.
+-- KB-S0-1A3: read as the owner, because the API role has no direct SELECT on the diary.
+reset role;
+
 select extensions.is(
   (select payload ->> 'text'
      from public.device_events
@@ -144,6 +147,9 @@ select extensions.is(
      '[{"event_id":"00000000-0000-0000-0000-000000000401","event_type":"APP_FOREGROUND_STARTED","observed_at":"2026-12-06T13:00:00Z","payload":{"package_name":"com.example.blocked"}}]'::jsonb)) ->> 'blocked',
   '1',
   'a capture-blocked app is counted as blocked, not accepted');
+
+-- KB-S0-1A3: read as the owner; the API role has no direct SELECT on the diary.
+reset role;
 
 select extensions.is(
   (select count(*)::int

@@ -51,6 +51,10 @@ select extensions.is(
   'false',
   'the server reports that text is not allowed');
 
+-- KB-S0-1A3: the API role has no direct SELECT on `device_events` any more, so "what got
+-- stored" is read as the owner. The stripping this checks is a trigger, not a policy.
+reset role;
+
 select extensions.is(
   (select payload ? 'text' from public.device_events
     where event_id = '00000000-0000-0000-0000-000000000101'),
@@ -73,6 +77,8 @@ select extensions.is(
 -- ---------------------------------------------------------------------------
 -- the device records consent; text then lands
 -- ---------------------------------------------------------------------------
+set local role authenticated;
+
 select extensions.is(
   public.rpc_record_consent_v1('notification_text', true, 1, 'onboarding') ->> 'enabled',
   'true',
@@ -90,11 +96,15 @@ select extensions.is(
   'true',
   'consent flips the gate');
 
+reset role;
+
 select extensions.is(
   (select payload ->> 'text' from public.device_events
     where event_id = '00000000-0000-0000-0000-000000000102'),
   'dinner at 7',
   'with consent, the text is stored');
+
+set local role authenticated;
 
 -- ---------------------------------------------------------------------------
 -- consent is enable-only; native permission loss is handled as a capability gap
