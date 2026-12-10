@@ -57,7 +57,7 @@ import {
   resolveTheme,
   securityHeadersMiddleware,
 } from "./routes/middleware.js";
-import { getPolicyAdvanced, getPolicyPage, postPolicy } from "./routes/policy.js";
+import { getPolicyAdvanced, getPolicyPage, postPolicy, postPolicyPreset } from "./routes/policy.js";
 import { getProvisionQr, postProvisionQr, postProvisionQrRevoke } from "./routes/provisioning.js";
 import { getDemo, getHealth, getHealthDetail, getTheme } from "./routes/public.js";
 import { getReports, getRequests, postAlertAck } from "./routes/reports.js";
@@ -210,6 +210,7 @@ app.post("/f/:familyId/time-requests/:requestId", postTimeRequest);
 app.get("/f/:familyId/devices/:deviceId/policy", getPolicyPage);
 app.get("/f/:familyId/devices/:deviceId/policy/advanced", getPolicyAdvanced);
 app.post("/f/:familyId/devices/:deviceId/policy", postPolicy);
+app.post("/f/:familyId/devices/:deviceId/policy/preset", postPolicyPreset);
 // ---------------------------------------------------------------------------
 // Requests and reports
 // ---------------------------------------------------------------------------
