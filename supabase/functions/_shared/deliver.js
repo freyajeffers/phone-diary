@@ -126,7 +126,11 @@ export async function defaultResolveHost(host) {
     return addresses;
   }
 
-  const dns = await import("node:dns/promises");
+  // Built at request time so a bundler does not try to resolve a Node builtin
+  // into an Edge Runtime bundle. The runtime this runs in has Deno.resolveDns,
+  // so this branch is only reached by a test or a tool running under Node.
+  const builtin = ["node", "dns", "promises"].join(":");
+  const dns = await import(builtin);
   const records = await dns.lookup(host, { all: true, verbatim: true });
   return records.map((record) => record.address);
 }
