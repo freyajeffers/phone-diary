@@ -8,7 +8,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(67);
+select extensions.plan(68);
 
 grant usage on schema extensions to authenticated;
 grant execute on all functions in schema extensions to authenticated;
@@ -287,10 +287,22 @@ select extensions.throws_ok(
   'PT403', 'APPEND_ONLY',
   'a published policy revision cannot be deleted ad hoc');
 
+-- Postgres refuses this one itself: `app_capture_blocks.policy_revision_id` (added in
+-- 20261209203000) references `policy_revisions`, so the truncate fails on the foreign key
+-- before a BEFORE TRUNCATE trigger is reached — the same shape as `device_events` above.
+-- The guard is still attached, and asserted next, for the day that reference changes.
 select extensions.throws_ok(
   $$truncate public.policy_revisions$$,
-  'PT403', 'APPEND_ONLY',
-  'the policy revision table cannot be truncated');
+  '0A000', null,
+  'the policy revision table cannot be truncated: a foreign key refuses it');
+
+select extensions.ok(
+  exists (
+    select 1 from pg_trigger t
+    where t.tgrelid = 'public.policy_revisions'::regclass
+      and t.tgname = 'policy_revisions_truncate_guard'
+      and t.tgenabled = 'A'),
+  'and it carries its own ENABLE ALWAYS truncate guard as well');
 
 select extensions.throws_ok(
   $$update public.policy_acknowledgements set result = 'applied'::text where result = 'applied'$$,
