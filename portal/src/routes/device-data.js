@@ -2,6 +2,7 @@
 // Diary, capture, statistics, export and restore: what the phone recorded.
 
 import { config } from "../env.js";
+import { postPolicy } from "./policy.js";
 import { embed, toVectorLiteral } from "../lib/embed.js";
 import { buildManifest, exportFileName, toCsvFile, toJson } from "../lib/export.js";
 import { deviceTimezone, parsePageParam, reportDates } from "../lib/format.js";
@@ -225,6 +226,13 @@ export async function postDeviceCapture(c) {
 
   const action = String(formValue(c, "action") ?? "");
   let result;
+
+  // Once a signed revision exists, capture blocks are policy state. Reuse the policy
+  // publisher so the signed body and its projection cannot drift; an unenrolled device
+  // with no signed policy yet keeps the legacy direct-write path below.
+  if ((action === "block" || action === "unblock") && await latestRevision(client, deviceId)) {
+    return postPolicy(c);
+  }
 
   if (action === "retention") {
     result = await client.rpc("rpc_set_retention_v1", {

@@ -49,6 +49,8 @@ export function deviceIdentitySection(device) {
 export function captureSection(device, family, csrf, capture, installedApps, readOnly = false) {
   const days = capture?.retention_days ?? 7;
   const blocked = capture?.blocked ?? [];
+  const policyRevision = capture?.policy_revision;
+  const policySource = capture?.policy_source ?? "projection";
   const choices = [1, 7, 14, 30, 90]
     .map(
       (d) =>
@@ -65,6 +67,7 @@ export function captureSection(device, family, csrf, capture, installedApps, rea
         : `<form method="post" action="/f/${family.id}/devices/${device.id}/capture">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
         <input type="hidden" name="action" value="unblock">
+        ${policyRevision ? `<input type="hidden" name="expected_revision" value="${escapeHtml(String(policyRevision))}">` : ""}
         <input type="hidden" name="package" value="${escapeHtml(pkg)}">
         <button type="submit" class="plain">Stop blocking</button>
       </form>`}</td></tr>`,
@@ -96,10 +99,14 @@ search and the diary still find it. The maximum is 90 days; shorter is safer.</p
 <p class="meta">A blocked app is skipped before anything is read, and nothing new is recorded for it.
 What was already recorded is kept — a block is about what happens next, not about rewriting
 the past. The phone shows this same list to whoever uses it.</p>
+<p class="meta">${policySource === "signed policy"
+    ? `These blocks come from signed policy revision ${escapeHtml(String(policyRevision))}; the phone applies them on its next check-in.`
+    : "This list is the server projection until this phone has a signed policy."}</p>
 <table><tbody>${blockedRows}</tbody></table>
 ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="action" value="block">
+  ${policyRevision ? `<input type="hidden" name="expected_revision" value="${escapeHtml(String(policyRevision))}">` : ""}
   <label>Block <select name="package">${options}</select></label>
   <button type="submit">Block this app</button>
 </form>` : ""}`;
