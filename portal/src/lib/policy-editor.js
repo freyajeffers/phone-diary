@@ -68,6 +68,21 @@ const DEFAULT_MANAGED_DEVICE = Object.freeze({
   vpn_lockdown: false,
   vpn_allowlist: [],
   frp_account_ids: [],
+  browser_enabled: false,
+  browser_packages: [],
+  browser_safe_search: true,
+  browser_youtube_restricted: true,
+  wifi_security: "open",
+  wifi_ssids: [],
+  lock_wifi_config: false,
+  lock_airplane_mode: false,
+  lock_data_roaming: false,
+  lock_mobile_network_config: false,
+  lock_location_config: false,
+  os_update_mode: "automatic",
+  os_update_start: "",
+  os_update_end: "",
+  os_update_stale_days: 14,
 });
 
 function lines(value) {
@@ -88,6 +103,10 @@ export function managedDevicePolicyDefaults(body = {}) {
   const systemApps = owner?.system_apps && typeof owner.system_apps === "object" ? owner.system_apps : {};
   const focus = owner?.focus_lock_task && typeof owner.focus_lock_task === "object" ? owner.focus_lock_task : {};
   const vpn = owner?.always_on_vpn && typeof owner.always_on_vpn === "object" ? owner.always_on_vpn : {};
+  const browser = owner?.browser_policy && typeof owner.browser_policy === "object" ? owner.browser_policy : {};
+  const network =
+    owner?.network_guardrails && typeof owner.network_guardrails === "object" ? owner.network_guardrails : {};
+  const update = owner?.os_update && typeof owner.os_update === "object" ? owner.os_update : {};
   const autoUpdate = owner?.auto_update;
   const updateRepositoryUrl = typeof owner?.update_repository_url === "string"
     ? owner.update_repository_url
@@ -132,6 +151,30 @@ export function managedDevicePolicyDefaults(body = {}) {
       ? [...vpn.allowlist]
       : Array.isArray(vpn.exempt) ? [...vpn.exempt] : [],
     frp_account_ids: Array.isArray(owner?.frp_account_ids) ? [...owner.frp_account_ids] : [],
+    browser_enabled: owner?.browser_policy !== undefined && owner?.browser_policy !== null && browser.enabled !== false,
+    browser_packages: Array.isArray(browser.packages) ? [...browser.packages] : [],
+    browser_safe_search: browser.safe_search !== false,
+    browser_youtube_restricted: browser.youtube_restricted !== false,
+    wifi_security: ["open", "personal", "enterprise"].includes(network.min_wifi_security)
+      ? network.min_wifi_security
+      : DEFAULT_MANAGED_DEVICE.wifi_security,
+    wifi_ssids: Array.isArray(network.wifi_ssid_allowlist)
+      ? [...network.wifi_ssid_allowlist]
+      : Array.isArray(network.ssids) ? [...network.ssids] : [],
+    lock_wifi_config: network.lock_wifi_config === true,
+    lock_airplane_mode: network.lock_airplane_mode === true,
+    lock_data_roaming: network.lock_data_roaming === true,
+    lock_mobile_network_config: network.lock_mobile_network_config === true,
+    lock_location_config: network.lock_location_config === true,
+    os_update_mode: ["automatic", "windowed", "freeze"].includes(update.mode)
+      ? update.mode
+      : DEFAULT_MANAGED_DEVICE.os_update_mode,
+    os_update_start: typeof update.window?.start === "string" ? update.window.start : "",
+    os_update_end: typeof update.window?.end === "string" ? update.window.end : "",
+    os_update_stale_days:
+      Number.isInteger(update.stale_after_days) && update.stale_after_days >= 1
+        ? update.stale_after_days
+        : DEFAULT_MANAGED_DEVICE.os_update_stale_days,
   };
 }
 
@@ -212,6 +255,14 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     },
     frp_account_ids: lines(form.get("device_owner_frp_accounts")),
   };
+  const guardrails = managedGuardrailBlocks(form, existingOwner);
+  for (const key of ["browser_policy", "network_guardrails", "os_update"]) {
+    const value = guardrails[key];
+    // Absent or `null` both mean "no such control": the document's rule is that a missing
+    // block is off, and a JSON null would be neither the object nor the boolean the shape
+    // validator expects.
+    if (value !== undefined && value !== null) managed[key] = value;
+  }
   if (!managed.focus_lock_task.schedule.start || !managed.focus_lock_task.schedule.end) {
     delete managed.focus_lock_task.schedule;
   }
@@ -219,6 +270,89 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
   if (!managed.always_on_vpn.package) delete managed.always_on_vpn;
   next.device_owner = managed;
   return next;
+}
+
+/**
+ * The browser, wireless and Android-update blocks, as the advanced form posts them.
+ *
+ * The three groups are returned separately rather than merged into one object because each
+ * has a different way of saying "off": an absent key. A `null` in the policy document would
+ * be a value the shape validator has to reject (it is neither the object nor the boolean it
+ * expects), so removing a control means deleting the key, and `null` here is that
+ * instruction rather than a value to write.
+ *
+ * `undefined` means "this form did not carry the fields at all" — an older bookmarked form,
+ * or a harness that posts only the limits. Leaving the stored block alone is the only safe
+ * reading: rewriting it from fields the form never showed would erase a parent's setting by
+ * saving a different section.
+ *
+ * @param {URLSearchParams|FormData} form
+ * @param {any} existingOwner the document's current `device_owner`, for the untouched case
+ * @returns {{browser_policy?: any, network_guardrails?: any, os_update?: any}}
+ */
+export function managedGuardrailBlocks(form, existingOwner) {
+  const hasEditorFields = [
+    "device_owner_browser_enabled",
+    "device_owner_wifi_security",
+    "device_owner_os_update_mode",
+  ].some((name) => form.has(name));
+  if (!hasEditorFields) {
+    return {
+      browser_policy: existingOwner?.browser_policy,
+      network_guardrails: existingOwner?.network_guardrails,
+      os_update: existingOwner?.os_update,
+    };
+  }
+
+  const get = (name) => String(form.get(name) ?? "").trim();
+  const browserPackages = lines(form.get("device_owner_browser_packages"));
+  const browserPolicy = form.has("device_owner_browser_enabled")
+    ? {
+        enabled: true,
+        ...(browserPackages.length > 0 ? { packages: browserPackages } : {}),
+        safe_search: form.has("device_owner_browser_safe_search"),
+        youtube_restricted: form.has("device_owner_browser_youtube_restricted"),
+      }
+    : null;
+
+  const wifiSecurity = ["open", "personal", "enterprise"].includes(get("device_owner_wifi_security"))
+    ? get("device_owner_wifi_security")
+    : "open";
+  const wifiSsids = lines(form.get("device_owner_wifi_ssids"));
+  const locks = {
+    lock_wifi_config: form.has("device_owner_lock_wifi_config"),
+    lock_airplane_mode: form.has("device_owner_lock_airplane_mode"),
+    lock_data_roaming: form.has("device_owner_lock_data_roaming"),
+    lock_mobile_network_config: form.has("device_owner_lock_mobile_network_config"),
+    lock_location_config: form.has("device_owner_lock_location_config"),
+  };
+  const guardrailsInert =
+    wifiSecurity === "open" && wifiSsids.length === 0 && Object.values(locks).every((locked) => !locked);
+  const networkGuardrails = guardrailsInert
+    ? null
+    : {
+        min_wifi_security: wifiSecurity,
+        ...(wifiSsids.length > 0 ? { wifi_ssid_allowlist: wifiSsids } : {}),
+        ...locks,
+      };
+
+  const updateMode = ["automatic", "windowed", "freeze"].includes(get("device_owner_os_update_mode"))
+    ? get("device_owner_os_update_mode")
+    : "automatic";
+  const staleDays = Number(get("device_owner_os_update_stale_days"));
+  const updateStart = get("device_owner_os_update_start");
+  const updateEnd = get("device_owner_os_update_end");
+  const keepsWindow = updateMode === "windowed" && updateStart !== "" && updateEnd !== "";
+  const osUpdate =
+    updateMode === "automatic"
+      ? null
+      : {
+          mode: updateMode,
+          ...(keepsWindow ? { window: { start: updateStart, end: updateEnd } } : {}),
+          ...(Number.isFinite(staleDays) && staleDays >= 1 ? { stale_after_days: Math.round(staleDays) } : {}),
+        };
+
+  return { browser_policy: browserPolicy, network_guardrails: networkGuardrails, os_update: osUpdate };
 }
 
 /**
@@ -232,6 +366,16 @@ export const BEDTIME_WINDOW = Object.freeze({
   endField: "device_owner_bedtime_end",
   label: "Bedtime",
 });
+
+/** The overnight Android-update window: the same shape, a different question. */
+export const UPDATE_WINDOW = Object.freeze({
+  startField: "device_owner_os_update_start",
+  endField: "device_owner_os_update_end",
+  label: "Update window",
+});
+
+/** The windowed update mode, which is the only one that needs a window. */
+export const UPDATE_MODE_WINDOWED = "windowed";
 
 /** A whole day, in minutes. */
 const DAY_MINUTES = 24 * 60;

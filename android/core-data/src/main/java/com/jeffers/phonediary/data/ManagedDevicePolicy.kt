@@ -34,6 +34,9 @@ data class ManagedDevicePolicy(
     val vpnLockdown: Boolean = false,
     val vpnAllowlist: Set<String> = emptySet(),
     val frpAccountIds: List<String> = emptyList(),
+    val browserPolicy: ManagedDevicePolicyGuardrails.BrowserPolicy? = null,
+    val networkGuardrails: ManagedDevicePolicyGuardrails.NetworkGuardrails? = null,
+    val osUpdate: ManagedDevicePolicyGuardrails.OsUpdatePolicy? = null,
 ) {
     enum class HardeningProfile { DEV, STANDARD, STRICT }
 
@@ -70,33 +73,12 @@ data class ManagedDevicePolicy(
                 } else {
                     owner.boolean("auto_update") ?: true
                 }
-            val hiddenSystemApps =
-                systemApps
-                    ?.strings("hidden")
-                    ?.ifEmpty { systemApps.strings("hide") }
-                    ?.filter(::validPackage)
-                    ?.toSet()
-                    .orEmpty()
-            val allowedSystemApps =
-                systemApps
-                    ?.strings("allow")
-                    ?.filter(String::isNotBlank)
-                    ?.toSet()
-                    .orEmpty()
-            val focusPackages =
-                focusObject
-                    ?.strings("packages")
-                    ?.ifEmpty { focusObject.strings("allow_packages") }
-                    ?.filter(::validPackage)
-                    ?.toSet()
-                    .orEmpty()
-            val vpnAllowlist =
-                vpn
-                    ?.strings("allowlist")
-                    ?.ifEmpty { vpn.strings("exempt") }
-                    ?.filter(::validPackage)
-                    ?.toSet()
-                    .orEmpty()
+            val hiddenSystemApps = systemApps?.packageSet("hidden", "hide").orEmpty()
+            val allowed = systemApps?.strings("allow").orEmpty()
+            val allowedSystemApps = allowed.filter(String::isNotBlank).toSet()
+            val focusPackages = focusObject?.packageSet("packages", "allow_packages").orEmpty()
+            val vpnAllowlist = vpn?.packageSet("allowlist", "exempt").orEmpty()
+            val guardrails = ManagedDevicePolicyGuardrails.of(owner)
 
             return ManagedDevicePolicy(
                 autoUpdate = autoUpdate,
@@ -144,15 +126,32 @@ data class ManagedDevicePolicy(
                         .map(String::trim)
                         .filter(String::isNotEmpty)
                         .distinct(),
+                browserPolicy = guardrails.browser,
+                networkGuardrails = guardrails.network,
+                osUpdate = guardrails.update,
             )
         }
+
+        /**
+         * A package list under a key, or its older alias when that key is absent.
+         *
+         * The aliases exist because two waves of the policy document spelled these fields
+         * differently (`hidden`/`hide`, `packages`/`allow_packages`, `allowlist`/`exempt`).
+         * Both spellings are still accepted, the newer one wins, and every entry keeps the
+         * package shape — an unreadable name is dropped rather than passed to Android.
+         */
+        private fun JsonObject.packageSet(
+            key: String,
+            alias: String,
+        ): Set<String> = strings(key).ifEmpty { strings(alias) }.filter(::validPackage).toSet()
 
         private fun ownerFrom(rootObject: JsonObject): JsonObject =
             (rootObject["device_owner"] as? JsonObject)
                 ?: ((rootObject["rules"] as? JsonObject)?.get("device_owner") as? JsonObject)
                 ?: JsonObject(emptyMap())
 
-        private fun validPackage(value: String): Boolean = packagePattern.matches(value)
+        /** The same package shape Supabase validates; shared so the two cannot drift. */
+        internal fun validPackage(value: String): Boolean = packagePattern.matches(value)
 
         private fun JsonObject.string(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull
 

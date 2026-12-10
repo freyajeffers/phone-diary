@@ -40,6 +40,7 @@ enum class UnenrollStep {
     RESTORE_PRIVATE_DNS,
     RESTORE_VPN,
     RESTORE_FRP,
+    RELEASE_GUARDRAILS,
     CLEAR_DEVICE_OWNER,
 }
 
@@ -57,6 +58,7 @@ object DeviceOwnerUnenroller {
             UnenrollStep.RESTORE_PRIVATE_DNS,
             UnenrollStep.RESTORE_VPN,
             UnenrollStep.RESTORE_FRP,
+            UnenrollStep.RELEASE_GUARDRAILS,
             UnenrollStep.CLEAR_DEVICE_OWNER,
         )
 
@@ -235,6 +237,12 @@ object DeviceOwnerUnenroller {
         }
         runStep(errors, "restore_frp") {
             errors += DeviceOwnerNetworkStateRestorer.restoreFrp(context)
+        }
+        // The browser configuration, the Wi-Fi floor and Android's update policy are owned by
+        // this app only while it is the owner. They must be released before ownership goes
+        // away, because after `clearDeviceOwnerApp()` there is no call that can take them off.
+        runStep(errors, "release_guardrails") {
+            errors += DeviceOwnerGuardrailRestorer.release(context)
         }
 
         if (errors.isNotEmpty()) {

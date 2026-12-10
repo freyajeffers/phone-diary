@@ -13,6 +13,11 @@ object DeviceOwnerRestrictions {
     const val CONFIG_PRIVATE_DNS = "no_config_private_dns"
     const val CONFIG_VPN = "no_config_vpn"
     const val CONFIG_TETHERING = "no_config_tethering"
+    const val ADD_WIFI_CONFIG = "no_add_wifi_config"
+    const val AIRPLANE_MODE = "no_airplane_mode"
+    const val DATA_ROAMING = "no_data_roaming"
+    const val CONFIG_MOBILE_NETWORKS = "no_config_mobile_networks"
+    const val CONFIG_LOCATION = "no_config_location"
 }
 
 /** Pure policy decisions shared by DPM integration and JVM tests. */
