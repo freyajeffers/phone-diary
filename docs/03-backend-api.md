@@ -66,7 +66,9 @@ Every function is `security definer`, pins `search_path`, is revoked from `publi
 | `rpc_save_policy_draft_v1(device_id, body)` | owner/parent | store draft, return revision |
 | `rpc_validate_policy_v1(device_id, body)` | owner/parent | structural and semantic issues |
 | `rpc_policy_canonical_v1(device_id, body)` | owner/parent | canonical JSON + SHA-256 for signing |
-| `rpc_publish_policy_v1(device_id, expected_revision, body, signature, key_id)` | owner/parent | atomic publish + fanout enqueue |
+| `rpc_publish_policy_v1(device_id, expected_revision, body, signature, key_id)` | owner/parent | atomic publish of a v1 envelope (signature over the body text) |
+| `rpc_publish_policy_v2(device_id, expected_revision, body, signature, key_id, envelope_version, signed_payload)` | owner/parent | atomic publish of a v2 envelope; refuses a payload whose bound fields disagree with the row (§13.7) |
+| `rpc_signing_context_v1(device_id)` | owner/parent | what sign-policy may know before it signs: family, active key, current revision, `envelope_v2` capability, custody latch |
 | `rpc_issue_command_v1(device_id, kind, payload, ttl_seconds)` | owner/parent | pause, bonus, data request |
 | `rpc_cancel_command_v1(command_id)` | issuer | cancel while queued |
 | `rpc_request_export_v1(scope, format)` | owner/parent | queue export job |
@@ -248,7 +250,47 @@ draft (editable)
 
 #### Canonicalization and signing
 
-Sign a deterministic serialization: sorted keys, normalized whitespace, explicit null handling, and no float ambiguity. Store `body_sha256` over the canonical body and sign the envelope containing `policy_id`, `revision`, `device_id`, `issued_at`, `effective_from`, `expires_at`, and the body hash. The device verifies signature, audience, revision monotonicity, and clock window before applying.
+Two envelope versions are accepted. The version is chosen by `sign-policy`
+from the device's own capability, never by the caller (R9-CR-01, R10-05).
+
+**`envelope_version = 1`** — the deployed contract. The signed bytes are the
+canonical body text (`jsonb::text`, returned by `rpc_policy_canonical_v1`), and
+`body_sha256` hashes exactly those bytes. The device verifies the signature over
+the body it received, checks `body_sha256`, the revision it already holds, and
+the key id against the keys pinned in the APK.
+
+**`envelope_version = 2`** — emitted only when the phone reports
+`envelope_v2 = granted` or the family's split custody is latched. The signed
+bytes are a non-overlapping ASCII domain tag followed by NUL, then the RFC 8785
+(JCS) canonical form of:
+
+```
+PD_POLICY_V1\0{"body_sha256":"…","device_id":"…","envelope_version":2,
+               "family_id":"…","issued_at":"…","policy_version":n,
+               "signing_key_id":"…"}
+```
+
+`issued_at` is strict RFC 3339 UTC with milliseconds. The body itself is not
+inside the envelope; `body_sha256` binds the exact bytes the phone receives and
+applies. Publication (`rpc_publish_policy_v2`) refuses a payload whose device,
+family, revision, body hash or key disagree with the row being written, whose
+tag is not `PD_POLICY_V1`, which is older than ten minutes, or which names a
+phone that never advertised the capability. The signed bytes are stored
+(base64 — a text column cannot hold the tag's NUL) and `rpc_fetch_policy_v1`
+returns them beside the body, so the phone verifies what was signed rather than
+reconstructing it.
+
+The domains are `PD_POLICY_V1\0`, `PD_UNENROLL_V1\0`, `PD_CMD_V1|<kind>\0` and
+the `PD_COSIGN_V1|<op>|<sha256>` challenge. No tag is a prefix of another, so a
+signature made for one kind of message cannot be presented as another.
+
+Unenrollments carry the same choice: `authorization.envelope_version = 2` adds
+`domain`, `signed_payload` and a hash over those bytes to the object
+`rpc_issue_command_v1` already re-checks against live device state.
+
+`ENFORCE_ENVELOPE_V2_ONLY=true` (Wave S0-2B) retires v1: `sign-policy` then
+refuses a request that names v1 and signs v2 unconditionally. It must not be
+set until every active phone reports `envelope_v2`.
 
 #### Rollback
 

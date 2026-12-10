@@ -418,6 +418,36 @@ Stated explicitly so nobody mistakes this for a stronger guarantee than it is:
 
 The honest claim is: *the application cannot rewrite its own history, and a rewrite that bypasses the application is detectable.* That is a narrower and more defensible guarantee than "the data can never be changed."
 
+### 17.12 Signature domains and the v1/v2 envelope
+
+One server key signs three kinds of message: a published policy, a device
+enrollment removal, and (through the same key material in the co-signing flow)
+an operation approval. Signing the message alone does not say what the message
+*is*. A policy body is attacker-influenced JSON, so a signature over a policy
+whose canonical form happens to equal an unenrollment's could be replayed as
+the other.
+
+Every v2 signature therefore begins with a domain tag — ASCII, NUL-terminated,
+and not a prefix of any other tag: `PD_POLICY_V1\0`, `PD_UNENROLL_V1\0`,
+`PD_CMD_V1|<kind>\0`, `PD_COSIGN_V1|<op>|<sha256>`. The tag is part of the
+signed bytes, so a signature made under one tag does not verify under another;
+the cross-context replay cases in
+`supabase/functions/sign-policy/envelope_test.mjs` pin that.
+
+The envelope behind the tag is RFC 8785 canonical JSON, so Postgres, Deno, Node
+and Kotlin produce one byte string from one object; key insertion order is not
+part of any runtime's contract. It binds `device_id`, `family_id`,
+`policy_version`, `body_sha256`, `signing_key_id` and `issued_at`, which closes
+the gap where a revision number travelled in unsigned outer JSON.
+
+Version choice is a rollout property, not a preference. A phone that verifies
+only v1 must not receive v2 bytes: it would refuse the policy and stop applying
+limits, which is a silent outage for a child. `sign-policy` emits v2 only for a
+phone that advertised `envelope_v2` (or a family whose custody is latched), the
+database refuses to publish v2 for any other phone, and `ENFORCE_ENVELOPE_V2_ONLY`
+retires v1 only after the fleet reports the capability. A caller may not request
+a downgrade on a capable phone or an upgrade on an incapable one.
+
 ## 18. Device-side data integrity
 
 Server immutability is worthless if the phone can be edited into reporting whatever it likes. This section covers the other half: the device is treated as an **untrusted claimant**, and every local control is designed so tampering either fails or becomes visible.

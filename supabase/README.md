@@ -211,11 +211,13 @@ Policy envelopes are signed with Ed25519 in the `sign-policy` Edge Function. Pos
 1. Generate a keypair: `tools/signing/generate-key.sh <key-id> [env-file]`. The private half (base64 PKCS#8) is written to `supabase/functions/.env.local` at mode 600 — gitignored — and the public half is printed as an INSERT.
 2. Register the public half in `signing_keys`. At most one row may be `active`, so "the active key" is never ambiguous.
 3. Deploy the private half with `supabase secrets set POLICY_SIGNING_KEY_ID=… POLICY_SIGNING_KEY_PKCS8=…`.
-4. Call the function, then publish: it returns `{signature, key_id, sha256, canonical}`, and `signature` + `key_id` go to `rpc_publish_policy_v1`.
+4. Call the function, then publish. It returns `{signature, key_id, sha256, envelope_version, canonical, signed_payload}`, and the version decides the RPC: `rpc_publish_policy_v1` takes `signature` + `key_id`; `rpc_publish_policy_v2` additionally takes `envelope_version` and the base64 `signed_payload` (the portal does this for you).
 
 The server cannot verify Ed25519, so it enforces only what it can: the key id must be registered and `active`. The device verifies the signature against the pinned public key — that is the real enforcement point, and the reason the function is never in the device's trust path.
 
 The canonical bytes come from Postgres (`rpc_policy_canonical_v1`), not from the function, so what gets signed is byte-identical to what gets hashed. Verified end to end locally: `sha256sum` agreed with `extensions.digest()`, `openssl pkeyutl -verify` accepted the signature, and one appended space made it fail.
+
+A second envelope version prepends a domain tag and signs an RFC 8785 envelope (device, family, revision, body hash, key, issue time). It is emitted only for a phone that reports `envelope_v2` (or a family whose split custody is latched), because a phone that verifies only v1 would refuse it. `ENFORCE_ENVELOPE_V2_ONLY=true` retires v1 — set it only after every active device reports the capability (Wave S0-2B, packet 30). The contract is described in `docs/03-backend-api.md` §13.7 and pinned by `supabase/tests/64_s0_2a1_envelope_v2.sql`.
 
 Rotation: register the new key as active, publish with it, then retire the old row. `guard_signing_key_transition` keeps key material immutable and makes retirement one-way.
 
