@@ -17,6 +17,7 @@
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
 import { deliverWake } from "../_shared/deliver.js";
+import { pushCallerAllowed } from "./auth.js";
 import { classifyPushOutcome, preflightTarget } from "./dispatch.js";
 
 import { corsHeaders, handleCors } from "../_shared/cors.js";
@@ -45,7 +46,14 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const url = Deno.env.get("SUPABASE_URL");
   if (!serviceKey || !url) return json(req, { error: "server_misconfigured" }, 500);
 
-  if ((req.headers.get("Authorization") ?? "") !== `Bearer ${serviceKey}`) {
+  // Two callers: the platform's own service key, and the host timer's webhook secret. The
+  // secret exists because the flush moved out of Postgres (KB-S0-1A3) — the database no
+  // longer holds a service-role key, so the thing that wakes phones holds one capability
+  // instead: permission to ask this function to send a content-free wake.
+  if (!pushCallerAllowed(req.headers.get("Authorization"), {
+    serviceKey,
+    webhookSecret: Deno.env.get("NOTIFY_PUSH_WEBHOOK_SECRET"),
+  })) {
     return json(req, { error: "unauthorized" }, 401);
   }
 

@@ -416,7 +416,9 @@ check "this family's own phone still renders /owner" "$CODE" "200"
 "${PSQL[@]}" "$REWIND delete from public.audit_log where family_id='$OTHER_FAMILY';" >/dev/null
 "${PSQL[@]}" "delete from public.devices where id='$OTHER_DEVICE';" >/dev/null
 "${PSQL[@]}" "delete from public.family_memberships where family_id='$OTHER_FAMILY';" >/dev/null
-"${PSQL[@]}" "delete from public.families where id='$OTHER_FAMILY';" >/dev/null
+# `families` carries the same tenant guard as the evidence tables, so the rewind has to be
+# in the same statement (it is transaction-local, and each psql call is its own transaction).
+"${PSQL[@]}" "$REWIND delete from public.families where id='$OTHER_FAMILY';" >/dev/null
 OTHER_LEFT=$("${PSQL[@]}" "select count(*) from public.families where id='$OTHER_FAMILY';" | tr -d ' ')
 check "the second household is gone again" "$OTHER_LEFT" "0"
 
@@ -1431,7 +1433,10 @@ last_category() { "${PSQL[@]}" "select coalesce(detail->>'category','') from pub
 BEFORE=$(audit_count)
 curl -s -o /dev/null -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary"
 AFTER=$(audit_count)
-check "opening the diary writes an audit entry" "$AFTER" "$((BEFORE + 1))"
+# Two readers, two entries: the diary feed (`rpc_read_diary_v1`) and the context snapshot
+# above it (`rpc_latest_context_snapshot_v1`). The page cannot render without both, so a
+# delta of two is the honest count — one would mean a content read went unrecorded.
+check "opening the diary writes an audit entry" "$AFTER" "$((BEFORE + 2))"
 check "…and the entry names the read, not the content" "$(last_category)" "diary"
 CONTENT=$("${PSQL[@]}" "select coalesce(detail::text,'') from public.audit_log where family_id='$FAMILY' and action='READ_SENSITIVE_DATA' order by created_at desc limit 1")
 [[ "$CONTENT" == *"payload"* || "$CONTENT" == *"text"* ]] && bad "the audit detail carries content: $CONTENT" || pass "the audit detail carries only the allowlisted keys"

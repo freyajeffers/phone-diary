@@ -69,33 +69,33 @@ set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","r
 
 -- ---------------------------------------------------------------------------
 select extensions.is(
-  jsonb_array_length(public.rpc_notification_digest_v1('dddddddd-0000-0000-0000-000000000051')),
+  jsonb_array_length(public.rpc_read_diary_v1('dddddddd-0000-0000-0000-000000000051')),
   2,
   'three updates to one conversation collapse into one entry');
 
 select extensions.is(
   (select e ->> 'updates' from jsonb_array_elements(
-     public.rpc_notification_digest_v1('dddddddd-0000-0000-0000-000000000051')) e
+     public.rpc_read_diary_v1('dddddddd-0000-0000-0000-000000000051')) e
    where e ->> 'notification_key' = 'k1'),
   '3',
   'the entry says how many times the notification changed');
 
 select extensions.is(
   (select e #>> '{latest,text}' from jsonb_array_elements(
-     public.rpc_notification_digest_v1('dddddddd-0000-0000-0000-000000000051')) e
+     public.rpc_read_diary_v1('dddddddd-0000-0000-0000-000000000051')) e
    where e ->> 'notification_key' = 'k1'),
   'third',
   'the newest payload is the one shown');
 
 select extensions.is(
   (select e ->> 'notification_key' from jsonb_array_elements(
-     public.rpc_notification_digest_v1('dddddddd-0000-0000-0000-000000000051')) e
+     public.rpc_read_diary_v1('dddddddd-0000-0000-0000-000000000051')) e
    limit 1),
   'k2',
   'entries are ordered by most recent activity');
 
 select extensions.throws_ok(
-  $$select public.rpc_notification_digest_v1('dddddddd-0000-0000-0000-000000000051', 0)$$,
+  $$select public.rpc_read_diary_v1('dddddddd-0000-0000-0000-000000000051', 0)$$,
   'PT400',
   null,
   'a nonsense limit is refused');
@@ -103,7 +103,7 @@ select extensions.throws_ok(
 set local request.jwt.claims = '{"sub":"22222222-2222-2222-2222-222222222222","role":"authenticated"}';
 
 select extensions.throws_ok(
-  $$select public.rpc_notification_digest_v1('dddddddd-0000-0000-0000-000000000051')$$,
+  $$select public.rpc_read_diary_v1('dddddddd-0000-0000-0000-000000000051')$$,
   'PT404',
   null,
   'another family gets a bare not-found');

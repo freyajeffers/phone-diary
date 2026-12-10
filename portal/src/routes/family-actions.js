@@ -28,9 +28,24 @@ import { getCookie, setCookie } from "hono/cookie";
  * The declared home, where each phone sits relative to it, and the newest location any
  * phone reported. Shared by the page and the "use the last place" action so both mean
  * the same fix.
+ *
+ * The status RPC is a location read and records itself (KB-S0-1A3). When that record
+ * cannot be written the coordinates are not handed over — but the rest of the overview is
+ * ordinary household data, so the page still renders with a sentence in place of the map
+ * rather than a 503 for the whole household.
  */
 export async function homePicture(client, familyId) {
-  const status = await homeStatus(client, familyId);
+  let status;
+  try {
+    status = await homeStatus(client, familyId);
+  } catch {
+    return {
+      home: null,
+      homeStatus: { devices: [] },
+      newestFix: null,
+      homeNotice: "Where everyone is cannot be shown right now: the read could not be recorded.",
+    };
+  }
   const reported = (status.devices ?? [])
     .filter((d) => d.observed_at)
     .sort((a, b) => new Date(b.observed_at) - new Date(a.observed_at));
