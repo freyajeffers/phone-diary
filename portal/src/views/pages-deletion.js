@@ -1,7 +1,7 @@
 // @ts-check
 // Deleting a family, and the receipt that says what was deleted.
 
-import { absoluteTime, escapeHtml, isoDateTime } from "../lib/format.js";
+import { absoluteTime, escapeHtml, isoDateTime, timeUntil } from "../lib/format.js";
 import { DANGER_FALLBACK_WORDS, dangerConfirmationName } from "../lib/portal-controls.js";
 
 /**
@@ -69,23 +69,88 @@ function orderedCounts(counts) {
  * the owner's decision. The server enforces the same rule; hiding the form is what keeps
  * the page from offering a button that would be refused.
  *
- * @param {{family: any, csrf: string, isOwner: boolean, receiptCode?: string, deletionState?: string}} opts
+ * Since KB-S0-1B1 a deletion is a 72-hour notice rather than an erasure, so the panel has
+ * three shapes instead of two: the form that starts one, the notice itself (deadline, how
+ * many parents have agreed, a way to cancel, a way for the other parent to agree), and the
+ * receipt once it has run. A parent who is not the owner sees the notice — they are the
+ * second signature it may be waiting for — but never the form.
+ *
+ * @param {{
+ *   family: any,
+ *   csrf: string,
+ *   isOwner: boolean,
+ *   isParent?: boolean,
+ *   status?: any,
+ *   receiptCode?: string,
+ *   deletionState?: string,
+ * }} opts
  */
-export function familyDeletionPanel({ family, csrf, isOwner, receiptCode = "", deletionState = "active" }) {
+export function familyDeletionPanel({
+  family,
+  csrf,
+  isOwner,
+  isParent = false,
+  status = null,
+  receiptCode = "",
+  deletionState = "active",
+}) {
+  const familyId = escapeHtml(String(family?.id ?? ""));
+
+  if (deletionState === "pending_deletion") {
+    const code = receiptCode || status?.receipt_code || "";
+    const executeAfter = status?.execute_after ? isoDateTime(status.execute_after) : "";
+    const when = executeAfter
+      ? `in ${escapeHtml(timeUntil(status.execute_after))}, on <time datetime="${executeAfter}">${escapeHtml(absoluteTime(status.execute_after))}</time>`
+      : "when the notice expires";
+    const approvals = Number(status?.approvals ?? 0);
+    const required = Number(status?.required_approvals ?? 1);
+    const needsAnotherParent = required > approvals;
+
+    const approve =
+      isParent && !isOwner && needsAnotherParent
+        ? `<form method="post" action="/f/${familyId}/delete/approve" class="stack">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <p class="meta">The owner asked for this. A household with two parents needs both of
+      them before the records are erased.</p>
+      <button type="submit">I agree to this deletion</button>
+    </form>`
+        : "";
+
+    const cancel = isOwner
+      ? `<form method="post" action="/f/${familyId}/delete/cancel" class="stack">
+      <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+      <p class="meta">Cancelling leaves the family and its phones exactly as they were.</p>
+      <button type="submit" class="secondary">Cancel this deletion</button>
+    </form>`
+      : "";
+
+    const receipt = code
+      ? `<p class="meta">Your receipt address: <code>/deletion-receipt/${escapeHtml(code)}</code>.
+  Keep it: it is what proves what was deleted, once it has been.</p>`
+      : "";
+
+    return `<section class="panel" id="delete-family" aria-labelledby="delete-family-heading">
+  <h2 id="delete-family-heading">This family is scheduled for deletion</h2>
+  <p>The records are erased ${when}. The phones keep working until then, so cancelling now
+  leaves everything as it was.</p>
+  <p class="meta">${approvals} of ${required} ${required === 1 ? "parent has" : "parents have"} agreed.</p>
+  ${receipt}
+  ${approve}
+  ${cancel}
+</section>`;
+  }
+
   if (!isOwner) return "";
 
-  if (deletionState === "pending_deletion" || deletionState === "deleted") {
-    // The deletion is already in flight: the useful thing on this page is the receipt,
-    // not a second confirmation form that would be refused.
+  if (deletionState === "deleted") {
     const receipt = receiptCode
       ? `<p><a class="button" href="/deletion-receipt/${escapeHtml(receiptCode)}">Open your deletion receipt</a></p>
   <p class="meta">The receipt is also at <code>/deletion-receipt/${escapeHtml(receiptCode)}</code>.
   Keep that address: it is what proves what was deleted, and it is the only way back to it.</p>`
       : `<p class="meta">The receipt appears here when the deletion finishes.</p>`;
     return `<section class="panel" id="delete-family" aria-labelledby="delete-family-heading">
-  <h2 id="delete-family-heading">This family is being deleted</h2>
-  <p>Every phone has stopped reporting and nothing new is being recorded. The records are
-  erased within a few minutes. This cannot be undone, and a new family starts empty.</p>
+  <h2 id="delete-family-heading">This family has been deleted</h2>
+  <p>Nothing new is being recorded, and a new family starts empty.</p>
   ${receipt}
 </section>`;
   }

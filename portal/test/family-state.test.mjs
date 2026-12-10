@@ -28,5 +28,5 @@ test("an active family gets no banner", () => {
 test("a pending family warns before the buttons that no longer work", () => {
   const banner = familyStateNotice("pending_deletion");
   assert.match(banner, /scheduled for deletion/);
-  assert.match(banner, /nothing new is being recorded/);
+  assert.match(banner, /[Nn]othing new is being recorded/);
 });

@@ -74,8 +74,15 @@ export async function familyGuard(c, next) {
   // A family being deleted used to look entirely normal: every page rendered, every button
   // worked, nothing said the records were about to go. Say it once, on the family's own
   // page, and send other routes there rather than letting a parent act on a dying family.
+  //
+  // Two POSTs are the exception, because they are the ones that act on the notice itself:
+  // the owner cancelling it and the other parent agreeing to it. Sending those to the
+  // overview would make the two controls on that page the only ones that do nothing.
   if (family.deletion_state && family.deletion_state !== "active") {
-    if (c.req.path !== `/f/${family.id}`) return c.redirect(`/f/${family.id}`, 303);
+    const closingControl = new RegExp(`^/f/${family.id}/(delete/cancel|delete/approve)$`);
+    if (c.req.path !== `/f/${family.id}` && !closingControl.test(c.req.path)) {
+      return c.redirect(`/f/${family.id}`, 303);
+    }
   }
 
   c.set("session", session);
