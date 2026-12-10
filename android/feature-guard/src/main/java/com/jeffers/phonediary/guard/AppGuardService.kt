@@ -278,7 +278,7 @@ class AppGuardService : AccessibilityService() {
                     payload =
                         buildJsonObject {
                             put("package_name", packageName)
-                            put("label", labelFor(packageName))
+                            put("label", resolvePackageLabel(applicationContext, packageName))
                         },
                 ),
             )
@@ -361,7 +361,7 @@ class AppGuardService : AccessibilityService() {
                     payload =
                         buildJsonObject {
                             put("package_name", packageName)
-                            put("label", labelFor(packageName))
+                            put("label", resolvePackageLabel(applicationContext, packageName))
                             // Not "text": ingest strips a key named `text` when
                             // notification-text consent is absent, which silently
                             // deleted every screen capture.
@@ -410,13 +410,6 @@ class AppGuardService : AccessibilityService() {
                 .filter { it.isNotEmpty() }
                 .toSet()
         }.getOrDefault(emptySet())
-
-    /** Best effort: the label is for a parent reading the diary, not identity. */
-    private fun labelFor(packageName: String): String =
-        runCatching {
-            val pm = applicationContext.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-        }.getOrDefault(packageName)
 
     /**
      * The guard only sees usage while it is running, but the limit covers the
