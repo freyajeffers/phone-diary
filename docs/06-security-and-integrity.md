@@ -497,21 +497,67 @@ create table public.device_attestations (
 create index on device_attestations (device_id, observed_at desc);
 ```
 
-Attestation verdicts are recorded, not trusted blindly. A `software` security level is a signal that the device cannot meaningfully attest; the parent sees that on the device card.
+Attestation verdicts are recorded, not trusted blindly. A `software` security level is a signal that the device cannot meaningfully attest (and, since R12-CR-02, a refusal); the parent sees that on the device card.
 
 **As built.** `POST /attest/challenge` on the portal mints 32 random bytes and returns them
 with an HMAC token that expires in ten minutes; the phone creates an EC P-256 key inside
 its Keystore with that challenge (StrongBox first, TEE fallback) and posts the resulting
 chain to `POST /attest`. The portal checks every signature up to a pinned Google anchor,
 decodes the `KeyDescription`, and answers with a short-lived `pda1` token naming the
-security level, boot state and package. `rpc_enroll_device_v1` verifies that token with
-`extensions.hmac` against the `attestation_secret` row in `public.host_secrets` (a session `set app.*` cannot substitute one), records `devices.attestation_level`,
-and writes a `device_attestations` row holding only the level and whether the claim was
-verified. Setting `app.attestation_required` to `on` makes a verdict mandatory; it is off
-by default because a phone that cannot attest (an emulator, a vendor without keymaster
-attestation, a Waydroid test device) must still be able to pair, and §19.3 asks for that
-opt-in by name. The verification code is `portal/src/lib/attest.js`; `tools/attest/verify.mjs`
-imports it, so an operator checking a chain by hand runs exactly what the server runs.
+security level, boot state, package and the attested key.
+
+The verdict is fail-closed on everything it claims (R12-CR-01..03):
+
+* the `AuthorizationList` tags are the ones the AOSP schema names (`[704]` rootOfTrust,
+  `[705]` osVersion, `[706]` osPatchLevel, `[709]` attestationApplicationId, `[10]`
+  ecCurve), and an extension that cannot be decoded is refused rather than accepted with
+  an "unknown" level — a wrong tag map used to make every real Pixel chain throw;
+* the chain must be five-deep at most (a real chain is leaf + per-device attestation key +
+  two Google batch CAs + root), every non-leaf certificate must carry
+  `BasicConstraints.cA` and `KeyUsage.keyCertSign`, and every serial is checked against
+  Google's published revocation list at `https://android.googleapis.com/attestation/status`
+  — with no list, or a stale one, the answer is a refusal, because "not revoked" is not
+  something an unreachable list can say. Certificates under the factory (pre-2021) root are
+  exempt from expiry, per Google's guidance for those keys;
+* `teeEnforced.rootOfTrust` is required with `deviceLocked: true` and
+  `verifiedBootState: VERIFIED`; a `rootOfTrust` in the `softwareEnforced` list is refused
+  outright, and so is a `software` or unknown security level;
+* `package_name` must equal `com.jeffers.phonediary` (a missing one is a refusal) and
+  `attestationApplicationId.signatureDigests` must contain the pinned release signer.
+  `PORTAL_ATTESTATION_SIGNER_SHA256` is that pin — the same certificate digest the
+  zero-touch QR carries — and with it unset the endpoints answer `503` rather than
+  accept an APK nobody pinned.
+
+Two identifiers make the verdict single-use. The challenge token carries a random `j`, and
+`POST /attest` spends it through `rpc_attestation_challenge_burn_v1` (anon-executable,
+identifier clamped to 16..64 url-safe characters and to a fifteen-minute life) before it
+looks at the chain, so a captured challenge cannot be replayed and a caller cannot grind
+candidate chains against one minted value. The `pda1` token carries `jti` and `kfp` (the
+attested key's SPKI digest); `rpc_enroll_device_v1` spends the `jti` through
+`pd_attestation_claim()` as the last guard before it writes, so a second enrollment with
+the same verdict is refused `PT409` and a refusal that writes nothing does not burn it.
+`consumed_attestation_jtis` is that ledger: no API role may read it, and rows are pruned an
+hour after the token they guard expires.
+
+`key_fp` names the *attested* key, not the phone's software identity key: Android cannot
+hold Ed25519 in the Keystore, so attestation uses a separate EC key by construction, and
+the verdict says "this hardware attested a chain for this key" — it does not claim the
+enrolled identity key is hardware-backed. An endorsement signature over the identity key is
+R6-04 custody work.
+
+`rpc_enroll_device_v1` verifies the token with `extensions.hmac` against the
+`attestation_secret` row in `public.host_secrets` (a session `set app.*` cannot substitute
+one), records `devices.attestation_level`, and writes a `device_attestations` row holding
+the level, whether the claim was verified, and the attested key's fingerprint — never the
+chain, the challenge or a hardware serial. Setting `app.attestation_required` to `on` makes
+a verdict mandatory; it is off by default because a phone that cannot attest (an emulator, a
+vendor without keymaster attestation, a Waydroid test device) must still be able to pair,
+and §19.3 asks for that opt-in by name. The verification code is `portal/src/lib/attest.js`
+(revocation list in `attest-crl.js`, single-use store in `attest-store.js`);
+`tools/attest/verify.mjs` imports the same module, so an operator checking a chain by hand
+runs exactly what the server runs, and `tools/attest/vectors/` holds two real Pixel chains
+(an unlocked TEE device and a locked StrongBox one) with AOSP's own decode of each, so the
+parser is tested against hardware rather than against its own builder.
 
 ### 18.5 Request signing and replay defense
 
