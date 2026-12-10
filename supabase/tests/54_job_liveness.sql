@@ -134,10 +134,15 @@ select extensions.ok(
      from public.job_runs where job = 'flush_push'),
   'the push flush records its run like every other scheduled job');
 
+select case when to_regclass('cron.job') is null then 'false' else 'true' end as pd_has_cron \gset
+\if :pd_has_cron
 select extensions.is(
   (select command from cron.job where jobname = 'pd_flush_push'),
   'select public.job_run_v1(''flush_push'')',
   'and the schedule goes through the wrapper, so a crash is recorded rather than lost');
+\else
+select extensions.skip('pg_cron is not installed on this server', 1);
+\endif
 
 update public.job_runs
    set since = now() - interval '10 minutes',
@@ -155,10 +160,15 @@ select extensions.is(
 -- ---------------------------------------------------------------------------
 -- the rows are the operator's, not a client's
 -- ---------------------------------------------------------------------------
+select case when to_regclass('cron.job') is null then 'false' else 'true' end as pd_has_cron \gset
+\if :pd_has_cron
 select extensions.is(
   (select count(*)::int from cron.job where jobname in ('pd_retention', 'pd_job_liveness', 'pd_heartbeats', 'pd_storage')),
   4,
   'all four scheduled jobs are registered with pg_cron');
+\else
+select extensions.skip('pg_cron is not installed on this server', 1);
+\endif
 
 grant usage on schema extensions to authenticated;
 grant execute on all functions in schema extensions to authenticated;

@@ -129,6 +129,40 @@ else
 fi
 
 echo
+echo "########## schema discipline ##########"
+# Two static gates that cost seconds and cover the failures a green pgTAP run
+# cannot see: a migration that removes something an older APK still sends, and a
+# coupling to a Supabase-provided seam that the portability runbook never
+# mentions. Both carry negative-control suites, run here by name so an edit to
+# either one cannot quietly drop it.
+if python3 tools/migrate/policy.py --check; then
+  echo "MIGRATION DISCIPLINE (expand-and-contract): PASS"
+else
+  echo "MIGRATION DISCIPLINE: FAIL" >&2
+  fail=1
+fi
+if python3 tools/migrate/test_policy.py >/dev/null 2>&1; then
+  echo "MIGRATION DISCIPLINE TESTS (with negative controls): PASS"
+else
+  echo "MIGRATION DISCIPLINE TESTS: FAIL" >&2
+  python3 tools/migrate/test_policy.py
+  fail=1
+fi
+if python3 tools/migrate/portability.py --strict; then
+  echo "PORTABILITY SEAMS (every seam documented): PASS"
+else
+  echo "PORTABILITY SEAMS: FAIL" >&2
+  fail=1
+fi
+if python3 tools/migrate/test_portability.py >/dev/null 2>&1; then
+  echo "PORTABILITY TESTS (with negative controls): PASS"
+else
+  echo "PORTABILITY TESTS: FAIL" >&2
+  python3 tools/migrate/test_portability.py
+  fail=1
+fi
+
+echo
 echo "########## portal and database ##########"
 if ./tools/check-ux.sh; then
   echo "PORTAL GATE: PASS"
@@ -174,6 +208,7 @@ python3 tools/test_reproducible_build.py || plumbing=1
 # by design, run against a fake pg_dump/age so both the published and failed paths are
 # exercised. /metrics and the SLO watchdog both read the file it writes.
 python3 tools/backup/test_run_backup.py || plumbing=1
+python3 tools/backup/test_dr_drill.py || plumbing=1
 if [ "$plumbing" -eq 0 ]; then
   echo "RELEASE PLUMBING: PASS"
 else

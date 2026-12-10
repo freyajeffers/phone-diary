@@ -8,6 +8,11 @@
 # they are pushed to the hosted project. Nothing here touches a hosted database.
 set -euo pipefail
 
+if ! command -v docker >/dev/null 2>&1; then
+  echo "run: docker is required (the chain is proven on a real server, not on paper)" >&2
+  exit 1
+fi
+
 # The migrations use the vector extension; plain postgres:17 cannot apply them.
 DEFAULT_IMG="pd-migrate:17-pgtap"
 IMG="${IMG:-$DEFAULT_IMG}"
@@ -19,7 +24,13 @@ if [ "$IMG" = "$DEFAULT_IMG" ]; then
   docker build --quiet -t "$IMG" "$ROOT/tools/migrate" >/dev/null
 fi
 
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
+cleanup() {
+  if [ "${KEEP:-0}" = "1" ]; then
+    echo "kept   $NAME (port $PORT) — docker rm -f $NAME when done"
+    return
+  fi
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
+}
 trap cleanup EXIT
 
 docker rm -f "$NAME" >/dev/null 2>&1 || true
@@ -110,9 +121,21 @@ docker exec -e PGOPTIONS='-c search_path=public,extensions' "$NAME" \
 
 for f in "$ROOT"/supabase/tests/*.sql; do
   echo "test   $(basename "$f")"
-  docker exec -e PGOPTIONS='-c search_path=public,extensions' -i "$NAME" \
-    psql -U postgres -q -v ON_ERROR_STOP=1 -f - < "$f"
+  # psql exits 0 even when a pgTAP assertion fails: inspect the TAP stream.
+  tap="$(mktemp "${TMPDIR:-/tmp}/pd-tap.XXXXXX")"
+  if ! docker exec -e PGOPTIONS='-c search_path=public,extensions' -i "$NAME" \
+      psql -U postgres -q -v ON_ERROR_STOP=1 -f - < "$f" | tee "$tap"; then
+    rm -f -- "$tap"
+    echo "run: $(basename "$f") did not execute" >&2
+    exit 1
+  fi
+  if grep -qE '^[[:space:]]*not ok|Looks like you failed' "$tap"; then
+    rm -f -- "$tap"
+    echo "run: $(basename "$f") reported a failing assertion" >&2
+    exit 1
+  fi
+  rm -f -- "$tap"
 done
 
 echo
-echo "MIGRATIONS AND TESTS: ALL GREEN"
+echo "MIGRATIONS AND TESTS: ALL GREEN — schema portability proven on $IMG"
