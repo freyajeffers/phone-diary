@@ -24,7 +24,7 @@ revoke all on public.deletion_receipt_keys from anon, authenticated;
 alter table public.deletion_receipt_keys enable row level security;
 
 insert into public.deletion_receipt_keys (key_id, secret)
-select 'host-hmac-sha256-v1', encode(gen_random_bytes(32), 'hex')
+select 'host-hmac-sha256-v1', encode(extensions.gen_random_bytes(32), 'hex')
 where not exists (
   select 1 from public.deletion_receipt_keys where key_id = 'host-hmac-sha256-v1'
 );
