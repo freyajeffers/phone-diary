@@ -545,7 +545,12 @@ create table deletion_jobs (
   receipt_code text not null unique,         -- 32 random bytes, hex; issued at request time
   requested_by uuid references users(id) on delete set null,
   requested_at timestamptz not null,
-  state text not null check (state in ('queued','running','done','failed')),
+  state text not null check (state in ('queued','running','done','failed','cancelled')),
+  execute_after timestamptz not null,        -- requested_at (or the Rekor anchor) + 72h
+  required_approvals smallint not null,      -- 2 when the household has two parents
+  intent_sha256 text not null,               -- what an approval is bound to
+  rekor jsonb not null default '{}',         -- the anchor, when a host supplied one
+  cancelled_at timestamptz, cancelled_by uuid references users(id) on delete set null,
   attempts integer not null,
   last_error text, started_at timestamptz, completed_at timestamptz, receipt_id uuid
 );
@@ -566,19 +571,31 @@ create table deletion_receipts (
 Neither table has a client grant or an RLS policy: a job row names a family that is about to
 be erased, and a receipt is read through a function that requires its code.
 
-**Asking.** `rpc_request_family_deletion_v1(p_family, p_confirm_name)` is owner-only, requires
-the family's exact name (folded for case, surrounding space and the curly apostrophe a phone
-keyboard inserts), refuses if the host has no receipt key, then: revokes every device,
-cancels queued commands, marks `families.deletion_state = 'pending_deletion'`, appends
-`FAMILY_DELETION_REQUESTED` to the chain, and queues a job. Asking twice returns the same job
-and the same receipt address rather than queueing a second.
+**Asking — a 72-hour notice, not an erasure (`KB-S0-1B1`).** A single owner used to be able to
+end a household instantly, with no cooling-off, no second parent and no way back. The request
+now computes `execute_after = now() + 72h` (or the transparency-log `integratedTime` it was
+given, plus 72h — an anchor can only push the clock later), decides `required_approvals` from
+the household (2 when two or more active owner/parent memberships exist, otherwise 1 — and
+2 whenever the custody latch is on, i.e. two active `K_parent` keys are registered), records
+the requester's own approval in `deletion_approvals`, marks
+`families.deletion_state = 'pending_deletion'`, appends `FAMILY_DELETION_REQUESTED`, and
+queues the job. It no longer revokes the phones: they keep working and recording, so a
+cancellation finds the household exactly as it was. `rpc_approve_family_deletion_v1` records
+a co-parent's agreement against the job's hashed intent (one per person; a second call is
+`ALREADY_APPROVED`), and `rpc_cancel_family_deletion_v1` — owner only, and only while the job
+is `queued` — sets the job `cancelled` and the family back to `active`.
 
-**Finishing.** `pg_cron` runs `job_process_deletions_v1()` every five minutes. Each job runs in
-its own subtransaction so one failure cannot stop the family behind it; a job that fails three
-times becomes `failed` and raises `DELETION_STALLED`. `process_family_deletion_v1(job)` counts
+**Finishing.** `pg_cron` runs `job_process_deletions_v1()` every five minutes, but it only
+attempts a job whose `execute_after` has passed and whose approvals are complete; everything
+else is reported as `waiting`. Each job runs in its own subtransaction so one failure cannot
+stop the family behind it; a job that fails three times becomes `failed` and raises
+`DELETION_STALLED`. `process_family_deletion_v1` refuses by name if it is called early
+(`COOLING_OFF`) or without the approvals (`APPROVAL_REQUIRED`), and it is here — not at request
+time — that every phone is revoked and queued commands are cancelled. `process_family_deletion_v1(job)` counts
 what it is about to remove, reads the chain head and the `broken` count from
 `verify_audit_chain`, signs a zero-PII payload (counts, chain head, timestamps, family
-fingerprint) with `app.deletion_receipt_key`, then deletes in FK-safe order:
+fingerprint) with the host receipt key (payload `v: 2`, which now also states `execute_after`, the approval
+count and the anchor), then deletes in FK-safe order:
 `audit_log` and `family_chain` (which are `on delete restrict`), `archived_device_events` and
 `device_events` (the archive table has no foreign key to `families`, because `LIKE` does not
 copy one), `provisioning_tokens` and `enrollment_sessions` (which reference `devices` with
@@ -588,24 +605,23 @@ fail because a schema lacks something), then the family row — after which ever
 that existed only for this family is removed; an account that is also a member or creator
 elsewhere is not.
 
-**The audit log is erasable exactly once, by that job.** The append-only trigger still refuses
-every update, and refuses a delete unless both are true: the transaction set
+**The audit log is erasable exactly once, by that job.** Its delete guard is the same
+`ENABLE ALWAYS` `guard_tenant_delete()` every other protected table uses (it fires even under
+`session_replication_role = replica`). The trigger refuses every update, and refuses a delete
+unless both are true: the transaction set
 `app.family_deletion` to this family's id, *and* a `deletion_jobs` row for the same family is
 `running`. A session flag alone cannot clear a chain; neither can a job row alone. `pgTAP` `59`
 asserts the refusal first.
 
-**Where the key lives.** The key is a row in `public.deletion_receipt_keys`, generated by the
-migration `20261209160000` and read only by the definer helper `pd_deletion_receipt_key()`,
-which is revoked from everyone but its owner. Only the database can sign, and only the
-database can verify, so the secret never reaches the portal or the phone; the table is
-revoked from `anon`/`authenticated` and so is the helper. This replaced
-`alter database ... set app.deletion_receipt_key`, which needed the database owner or a
-superuser and was dropped by `supabase db reset` — and the hosted project's CLI role is
-read-only, so a deletion there was refused with `DELETION_KEY_MISSING` until the key row
-existed. The GUC is still accepted as a fallback for environments that carry the older
-setting. Rotating the key (replace the row, or add a new `key_id` and point the helper at
-it) invalidates receipts signed with the old one, so rotate only in a window when no
-receipt is being read.
+**Where the key lives.** The key is a row in `public.host_secrets` (`name = 'deletion_receipt_key'`),
+read only by the definer helper `pd_deletion_receipt_key()`, which is revoked from everyone
+but its owner. Only the database can sign, and only the database can verify, so the secret
+never reaches the portal or the phone; the table has no grants to any API role and no
+policy, and the reader is not executable by one. Since `KB-S0-1B1` (`20261209210000`) the
+same table holds the break-glass KEK and the attestation HMAC, and the three `app.*` GUCs
+are gone: a session `set app.deletion_receipt_key` used to be able to shadow the key, and
+`pg_db_role_setting` was readable by any role. Rotating the key (replace the row) invalidates
+receipts signed with the old one, so rotate only in a window when no receipt is being read.
 
 **Reading the receipt.** `rpc_deletion_receipt_v1(code)` re-hashes the stored payload,
 recomputes the HMAC and compares the fingerprint, and returns `valid`, `reason`, the payload
@@ -617,7 +633,11 @@ to authenticate as; the code is the credential. The portal serves it at
 verify a stored receipt rather than calling an unverifiable one valid:
 
 ```sql
-alter database postgres set app.deletion_receipt_key = '<32+ characters>';
+-- The row the migration seeds can be replaced by the database owner; nothing in the API can
+-- read or write this table, and a missing row refuses a deletion before anything is marked.
+update public.host_secrets
+   set secret = '<32+ random characters>', rotated_at = now()
+ where name = 'deletion_receipt_key';
 ```
 
 **Sensitive reads.** `rpc_log_sensitive_read_v1(p_family, p_device, p_category, p_rows,

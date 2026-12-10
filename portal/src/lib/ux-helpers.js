@@ -38,6 +38,10 @@ export const FLASH_KEYS = Object.freeze({
   captureFailed: "capture-failed",
   bundleImported: "bundle-imported",
   deletionRequested: "deletion-requested",
+  // A deletion is a notice now, so it can also be taken back or agreed to by the other
+  // parent. Both are POSTs that redirect, and the sentence is the only record of it.
+  deletionCancelled: "deletion-cancelled",
+  deletionApproved: "deletion-approved",
   // Acknowledging an alert is a POST that redirects back to the queue, where the row has
   // already changed shape, so the sentence is the only record of what just happened.
   alertAcknowledged: "alert-acknowledged",

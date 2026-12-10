@@ -1,17 +1,23 @@
--- 57 — the storage circuit breaker: warn, shed, and never cross the line
+-- 57 — the storage circuit breaker: alert, shed what is derived, never touch the archive
 -- pgTAP: run with `supabase test db`
 --
 -- The breaker is given its byte count as an argument for exactly this reason: each band
 -- has to be provable at its boundary without filling half a gigabyte. The scheduled run
 -- passes null and measures `pg_database_size`, so the tested path and the running path are
 -- the same code, one argument apart.
+--
+-- KB-S0-1B1 (R12-PG-03) changed what the breaker is allowed to do. It used to delete whole
+-- rows out of `archived_device_events` at 85% and 95% — erasing, to save space, exactly the
+-- archive that makes "kept for 7 days" true. The assertions below therefore pin the opposite
+-- of the old ones: the archive is immutable at every band, and the only thing shed is a
+-- vector on a live row whose window has already closed.
 begin;
 
 create extension if not exists pgtap with schema extensions;
 select extensions.plan(21);
 
 -- ---------------------------------------------------------------------------
--- fixtures: a household, an archived history with three ages, one expired live event
+-- fixtures: a household, an archived history with three ages, expired live events
 -- ---------------------------------------------------------------------------
 insert into auth.users (id) values ('a7000000-0000-0000-0000-000000000001');
 insert into public.users (id, display_name)
@@ -28,9 +34,10 @@ values ('c7000000-0000-0000-0000-000000000001', 'a7000000-0000-0000-0000-0000000
 insert into public.devices (id, family_id, user_id, nickname, public_key_pem,
                             key_fingerprint, enrollment_state, created_at, timezone)
 values ('d7000000-0000-0000-0000-000000000001', 'c7000000-0000-0000-0000-000000000001',
-        null, 'Storage phone', 'k', 'fp-57', 'active', now() - interval '30 days', 'UTC');
+        null, 'Storage phone', 'k', 'fp-57', 'active', now() - interval '300 days', 'UTC');
 
--- One archived row per shed horizon, each with a vector so the vector shed is observable.
+-- Three archived rows, one per horizon, each carrying its vector. These are the evidence rows
+-- the old breaker deleted; nothing in this file may remove or rewrite one.
 insert into public.archived_device_events (
   id, family_id, device_id, event_id, event_type, observed_at, recorded_at, timezone,
   payload, prev_hash, entry_hash, retention_expires_at, archived_at, embedding)
@@ -50,21 +57,36 @@ select gen_random_uuid(),
        (select array_agg(0.01::real)::vector from generate_series(1, 768))
 from (values (120), (40), (10)) as ages(age_days);
 
--- A live event already past its window: the critical band moves it now rather than waiting
--- up to half an hour for the retention tick.
+-- Live events already past their window, each with a vector. The 100- and 40-day ones are
+-- what the two shed horizons reach; the 1-day one is offloaded by the critical band.
 insert into public.device_events (
-  family_id, device_id, event_id, event_type, observed_at, recorded_at, retention_expires_at)
-values ('c7000000-0000-0000-0000-000000000001', 'd7000000-0000-0000-0000-000000000001',
-        gen_random_uuid(), 'APP_FOREGROUND_STARTED', now() - interval '9 days',
-        now() - interval '9 days', now() - interval '1 day');
+  id, family_id, device_id, event_id, event_type, observed_at, recorded_at,
+  retention_expires_at)
+select gen_random_uuid(),
+       'c7000000-0000-0000-0000-000000000001',
+       'd7000000-0000-0000-0000-000000000001',
+       gen_random_uuid(), 'APP_FOREGROUND_STARTED',
+       now() - make_interval(days => age_days),
+       now() - make_interval(days => age_days),
+       now() - make_interval(days => age_days)
+from (values (100), (40), (1)) as ages(age_days)
+returning id;
 
--- An audit row: the one thing the breaker is forbidden to touch. The count is taken
--- rather than assumed, because a seeded development database already has audit rows and
--- this file must pass there too.
+insert into public.event_embeddings (event_row_id, embedding)
+select e.id, (select array_agg(0.02::real)::vector from generate_series(1, 768))
+from public.device_events e
+where e.device_id = 'd7000000-0000-0000-0000-000000000001';
+
+-- An audit row: the other thing the breaker is forbidden to touch.
 select public.append_audit('c7000000-0000-0000-0000-000000000001', 'system', null,
                            'STORAGE_PROBE', null, null, '{}'::jsonb);
 create temporary table audit_before on commit drop as
   select count(*)::int as n from public.audit_log;
+
+create temporary table archive_before on commit drop as
+  select count(*)::int as n,
+         count(*) filter (where embedding is not null)::int as with_vector
+  from public.archived_device_events;
 
 -- ---------------------------------------------------------------------------
 -- Each band is one invocation, captured: re-running the breaker to read a second field
@@ -101,34 +123,43 @@ select extensions.is(
   'the first band raises one warning');
 
 select extensions.is(
-  (select (r ->> 'shed_archived')::int from r_warn),
+  (select (r ->> 'shed_embeddings')::int from r_warn),
   0,
-  'and it deletes nothing: 400 MiB is a busy household, not a fault');
+  'and it sheds nothing: 400 MiB is a busy household, not a fault');
 
 -- ---------------------------------------------------------------------------
--- 85%: the archive past the shed horizon goes
+-- 85%: the vectors on rows whose window has closed go; the archive does not
 -- ---------------------------------------------------------------------------
 create temporary table r_high on commit drop as
   select public.job_storage_circuit_breaker_v1(450 * 1024 * 1024) as r;
 
 select extensions.is(
-  (select (r ->> 'shed_archived')::int from r_high),
+  (select (r ->> 'shed_embeddings')::int from r_high),
   1,
-  'the high band sheds one row in the fixture: the one past the 90-day horizon');
+  'the high band sheds one vector: the expired live event past the 90-day horizon');
 
 select extensions.is(
-  (select count(*)::int from public.archived_device_events
-    where archived_at < now() - interval '90 days'),
+  (select count(*)::int from public.device_events e
+    join public.event_embeddings m on m.event_row_id = e.id
+    where e.retention_expires_at < now() - interval '90 days'),
   0,
-  'nothing older than the shed horizon is left behind');
+  'nothing that far past its window keeps a vector');
 
 select extensions.is(
-  (select count(*)::int from public.archived_device_events),
-  2,
-  'the rows inside the horizon are untouched');
+  (select (r ->> 'archive_mutated')::boolean from r_high),
+  false,
+  'and the run says it did not touch the archive');
+
+select extensions.is(
+  (select format('%s/%s',
+                 (select count(*)::int from public.archived_device_events),
+                 (select count(*)::int from public.archived_device_events
+                   where embedding is not null))),
+  (select format('%s/%s', n, with_vector) from archive_before),
+  'every archived row and every archived vector is still there after the high band');
 
 -- ---------------------------------------------------------------------------
--- 95%: critical, shed to 30 days, drop the vectors on what remains
+-- 95%: critical, shed to 30 days, offload now — still no archive mutation
 -- ---------------------------------------------------------------------------
 create temporary table r_critical on commit drop as
   select public.job_storage_circuit_breaker_v1(480 * 1024 * 1024) as r;
@@ -139,41 +170,38 @@ select extensions.is(
   'the 95% band is critical');
 
 select extensions.is(
-  (select (r ->> 'shed_archived')::int from r_critical),
+  (select (r ->> 'shed_embeddings')::int from r_critical),
   1,
-  'and it sheds the row past the critical horizon');
+  'and it sheds the vector past the critical horizon');
 
 select extensions.is(
-  (select count(*)::int from public.archived_device_events
-    where archived_at < now() - interval '30 days'),
+  (select count(*)::int from public.device_events e
+    join public.event_embeddings m on m.event_row_id = e.id
+    where e.retention_expires_at < now() - interval '30 days'),
   0,
-  'nothing older than the critical horizon survives');
-
-select extensions.is(
-  (select count(*)::int from public.archived_device_events
-    where archived_at > now() - interval '20 days'),
-  2,
-  'the youngest archived row and the event offloaded by this same run remain');
+  'nothing older than the critical horizon keeps one');
 
 select extensions.ok(
-  (select bool_and(embedding is null) from public.archived_device_events),
-  'their vectors are dropped: the largest per-row cost on a database at its limit');
+  (select bool_and(embedding is not null) from public.archived_device_events
+    where archived_at < now() - interval '5 days'),
+  'the archived rows that were there before the run still carry their vectors');
 
 select extensions.is(
-  (select (r ->> 'dropped_vectors')::int from r_critical),
-  1,
-  'and the run reports how many it dropped');
+  (select count(*)::int from public.archived_device_events
+    where archived_at < now() - interval '5 days'),
+  (select n from archive_before),
+  'and none of them was deleted, at any band');
 
 select extensions.is(
   (select (r ->> 'offloaded_live')::int from r_critical),
-  1,
-  'an expired live event is offloaded immediately instead of at the next retention tick');
+  3,
+  'expired live events are offloaded immediately instead of at the next retention tick');
 
 select extensions.is(
   (select count(*)::int from public.device_events
     where device_id = 'd7000000-0000-0000-0000-000000000001'),
   0,
-  'and the live buffer no longer holds it');
+  'and the live buffer no longer holds them');
 
 select extensions.is(
   (select count(*)::int from public.audit_log),

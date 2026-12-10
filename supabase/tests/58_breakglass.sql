@@ -14,7 +14,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(25);
+select extensions.plan(26);
 
 insert into auth.users (id) values
   ('e1000000-0000-0000-0000-000000000001'), -- owner
@@ -105,10 +105,10 @@ select extensions.ok(
 -- ---------------------------------------------------------------------------
 -- No KEK: nothing is stored, and the failure is named
 -- ---------------------------------------------------------------------------
--- An empty value rather than `reset`: a developer's local database may carry a
--- database-level app.breakglass_kek on purpose, and `reset` would restore it. Empty is
--- exactly what an unconfigured host looks like to pd_breakglass_kek.
-set local app.breakglass_kek = '';
+-- KB-S0-1B1 (R12-PG-02): the KEK lives in `host_secrets` now, so "unconfigured" is a
+-- missing row rather than an empty setting. A session `set app.*` cannot stand in for it,
+-- which is asserted below.
+delete from public.host_secrets where name = 'breakglass_kek';
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"e1000000-0000-0000-0000-000000000003","role":"authenticated"}';
@@ -121,7 +121,21 @@ select extensions.throws_ok(
   'without app.breakglass_kek a seed is refused, never stored in the clear');
 
 -- The test's own KEK. Long enough to satisfy the floor; obviously not a production one.
-set local app.breakglass_kek = 'test-breakglass-kek-0123456789abcdef';
+-- Written as the owner, because no API role has a grant on the secret table — that absence
+-- is the control, so the test works around it the way an operator does.
+reset role;
+insert into public.host_secrets (name, secret)
+values ('breakglass_kek', 'test-breakglass-kek-0123456789abcdef')
+on conflict (name) do update set secret = excluded.secret;
+
+select extensions.ok(
+  (select set_config('app.breakglass_kek', 'a-session-substitute-0123456789abcdef', true)
+     is not null)::boolean
+  and (select public.pd_breakglass_kek()) = 'test-breakglass-kek-0123456789abcdef',
+  'a session-level app.breakglass_kek cannot override the host secret');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"e1000000-0000-0000-0000-000000000003","role":"authenticated"}';
 
 select extensions.is(
   (public.rpc_register_breakglass_seed_v1(
@@ -256,9 +270,14 @@ begin
 end;
 $$;
 
+-- The host secret is written as the owner (no API role has a grant on the table), then the
+-- session becomes the parent whose budget is being spent.
+insert into public.host_secrets (name, secret)
+values ('breakglass_kek', 'test-breakglass-kek-0123456789abcdef')
+on conflict (name) do update set secret = excluded.secret;
+
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"e1000000-0000-0000-0000-000000000002","role":"authenticated"}';
-set local app.breakglass_kek = 'test-breakglass-kek-0123456789abcdef';
 
 select extensions.throws_ok(
   $$ select public.rpc_derive_breakglass_code_v1(
@@ -267,9 +286,11 @@ select extensions.throws_ok(
 
 -- The owner is not the parent who spent the budget: the count is per person.
 reset role;
+insert into public.host_secrets (name, secret)
+values ('breakglass_kek', 'test-breakglass-kek-0123456789abcdef')
+on conflict (name) do update set secret = excluded.secret;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"e1000000-0000-0000-0000-000000000001","role":"authenticated"}';
-set local app.breakglass_kek = 'test-breakglass-kek-0123456789abcdef';
 
 select extensions.is(
   (public.rpc_derive_breakglass_code_v1(
