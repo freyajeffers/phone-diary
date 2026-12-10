@@ -208,6 +208,10 @@ create index if not exists family_authorizations_lookup
 create table if not exists public.family_authorization_approvals (
   authorization_id uuid not null
     references public.family_authorizations(id) on delete cascade,
+  -- Denormalised on purpose: the delete guard has to know which household an approval
+  -- belongs to while a cascade is removing the authorization it names, and at that point
+  -- the parent row is already gone.
+  family_id uuid not null references public.families(id) on delete cascade,
   user_id uuid not null references public.users(id) on delete cascade,
   key_fingerprint text not null check (length(key_fingerprint) >= 8),
   signature text not null check (length(signature) >= 32),
@@ -236,16 +240,8 @@ language plpgsql
 security definer
 set search_path = public, pg_temp
 as $$
-declare
-  v_family uuid;
 begin
-  v_family := case tg_table_name
-    when 'family_authorizations' then old.family_id
-    else (select a.family_id from public.family_authorizations a
-           where a.id = old.authorization_id)
-  end;
-
-  if public.pd_purge_permitted(v_family) then
+  if public.pd_purge_permitted(old.family_id) then
     return old;
   end if;
 
@@ -438,8 +434,8 @@ begin
   end if;
 
   insert into public.family_authorization_approvals (
-    authorization_id, user_id, key_fingerprint, signature)
-  values (v_id, v_actor, p_key_fingerprint, p_signature);
+    authorization_id, family_id, user_id, key_fingerprint, signature)
+  values (v_id, p_family, v_actor, p_key_fingerprint, p_signature);
 
   select count(*) into v_approvals
   from public.family_authorization_approvals ap

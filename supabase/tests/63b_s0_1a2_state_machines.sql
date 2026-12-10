@@ -116,7 +116,7 @@ grant usage on schema extensions to authenticated;
 grant execute on all functions in schema extensions to authenticated;
 grant select on pem to authenticated;
 
-select extensions.plan(54);
+select extensions.plan(57);
 
 -- ===========================================================================
 -- §1  R8-03: the device row is locked, and an inactive phone is refused
@@ -657,6 +657,45 @@ select extensions.throws_ok(
      where device_id = 'd1000000-0000-0000-0000-000000000001'$$,
   'PT403', 'APPEND_ONLY',
   'inventory rows are retired, never deleted');
+
+-- ===========================================================================
+-- §7  R9-SM-03: a verified purge can take an authorisation and its approvals
+-- ===========================================================================
+-- The approvals guard reads the household from the approval's own row. At the moment a
+-- cascade removes them, the authorisation they name is already gone, so a lookup through
+-- it would find nothing and refuse the purge — which would make any household that ever
+-- ran a two-of-two action impossible to delete.
+insert into public.family_authorizations (
+  id, family_id, action, target_user, state, approved_at, created_by)
+values ('f6000000-0000-0000-0000-0000000000a1', 'f5000000-0000-0000-0000-000000000005',
+        'claim_same_email', 'a0000000-0000-0000-0000-000000000008', 'approved', now(),
+        'a0000000-0000-0000-0000-000000000007');
+
+insert into public.family_authorization_approvals
+  (authorization_id, family_id, user_id, key_fingerprint, signature)
+values
+  ('f6000000-0000-0000-0000-0000000000a1', 'f5000000-0000-0000-0000-000000000005',
+   'a0000000-0000-0000-0000-000000000007', 's01a2-probe-key', repeat('c', 64)),
+  ('f6000000-0000-0000-0000-0000000000a1', 'f5000000-0000-0000-0000-000000000005',
+   'a0000000-0000-0000-0000-000000000008', 's01a2-probe-key', repeat('d', 64));
+
+insert into public.deletion_jobs (family_id, family_fingerprint, receipt_code, state)
+values ('f5000000-0000-0000-0000-000000000005', repeat('a', 64), repeat('b', 64), 'running');
+
+select set_config('app.family_deletion', 'f5000000-0000-0000-0000-000000000005', true);
+
+select extensions.lives_ok(
+  $$delete from public.family_authorizations
+     where id = 'f6000000-0000-0000-0000-0000000000a1'$$,
+  'a running purge removes an authorisation and the approvals that name it');
+
+select extensions.is(
+  (select count(*)::int from public.family_authorization_approvals
+    where authorization_id = 'f6000000-0000-0000-0000-0000000000a1'),
+  0,
+  'and the approvals went with it rather than blocking the purge');
+
+select set_config('app.family_deletion', '', true);
 
 select * from extensions.finish();
 rollback;
