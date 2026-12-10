@@ -2,16 +2,22 @@
 # Apply migrations and run the SQL test suite against a throwaway PostgreSQL.
 #
 #   ./tools/migrate/run.sh
-#   IMG=postgres:17 ./tools/migrate/run.sh
+#   IMG=pgvector/pgvector:pg17 ./tools/migrate/run.sh
 #
 # Uses Docker because the migrations must be proven on a real Postgres before
 # they are pushed to the hosted project. Nothing here touches a hosted database.
 set -euo pipefail
 
-IMG="${IMG:-postgres:17}"
+# The migrations use the vector extension; plain postgres:17 cannot apply them.
+DEFAULT_IMG="pd-migrate:17-pgtap"
+IMG="${IMG:-$DEFAULT_IMG}"
 NAME="${NAME:-pd-migrate}"
 PORT="${PORT:-55434}"
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+if [ "$IMG" = "$DEFAULT_IMG" ]; then
+  docker build --quiet -t "$IMG" "$ROOT/tools/migrate" >/dev/null
+fi
 
 cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
@@ -39,14 +45,73 @@ if [ "$ready" -lt 2 ]; then
   exit 1
 fi
 
+# Supabase owns pg_cron and Vault, while the clean-room image intentionally does
+# not. Provide narrow compatibility shims so migrations and pgTAP can verify the
+# application contracts without pretending that jobs actually execute or that a
+# production secret exists.
+docker exec -i -e PGOPTIONS='-c search_path=public,extensions' "$NAME" \
+  psql -U postgres -q -v ON_ERROR_STOP=1 <<'SQL'
+create schema if not exists cron;
+create table if not exists cron.job (
+  jobid bigserial primary key,
+  schedule text not null,
+  command text not null,
+  jobname text not null unique
+);
+create or replace function cron.schedule(p_jobname text, p_schedule text, p_command text)
+returns bigint language sql as $$
+  insert into cron.job (jobname, schedule, command)
+  values (p_jobname, p_schedule, p_command)
+  on conflict (jobname) do update
+    set schedule = excluded.schedule, command = excluded.command
+  returning jobid
+$$;
+create or replace function cron.unschedule(p_jobid bigint)
+returns boolean language plpgsql as $$
+begin
+  delete from cron.job where jobid = p_jobid;
+  return found;
+end
+$$;
+create schema if not exists vault;
+create table if not exists vault.decrypted_secrets (
+  name text primary key,
+  decrypted_secret text
+);
+create schema if not exists auth;
+create table if not exists auth.users (
+  id uuid primary key,
+  email text,
+  email_confirmed_at timestamptz,
+  is_anonymous boolean not null default false,
+  created_at timestamptz not null default now()
+);
+create or replace function auth.uid()
+returns uuid language sql stable as $$
+  select nullif(current_setting('request.jwt.claims', true)::jsonb ->> 'sub', '')::uuid
+$$;
+create or replace function auth.jwt()
+returns jsonb language sql stable as $$
+  select coalesce(current_setting('request.jwt.claims', true)::jsonb, '{}'::jsonb)
+$$;
+SQL
+
 for f in "$ROOT"/supabase/migrations/*.sql; do
   echo "apply  $(basename "$f")"
-  docker exec -i "$NAME" psql -U postgres -q -v ON_ERROR_STOP=1 -f - < "$f"
+  docker exec -e PGOPTIONS='-c search_path=public,extensions' -i "$NAME" \
+    psql -U postgres -q -v ON_ERROR_STOP=1 -f - < "$f"
 done
+
+# Migration hardening closes the extensions schema. The clean-room test runner
+# must explicitly receive the same grants that Supabase gives its API roles.
+docker exec -e PGOPTIONS='-c search_path=public,extensions' "$NAME" \
+  psql -U postgres -q -v ON_ERROR_STOP=1 -c \
+  'grant usage on schema extensions to postgres, anon, authenticated, service_role; grant execute on all functions in schema extensions to postgres, anon, authenticated, service_role; grant usage on schema auth to postgres, anon, authenticated, service_role; grant select on auth.users to postgres, anon, authenticated, service_role;'
 
 for f in "$ROOT"/supabase/tests/*.sql; do
   echo "test   $(basename "$f")"
-  docker exec -i "$NAME" psql -U postgres -q -v ON_ERROR_STOP=1 -f - < "$f"
+  docker exec -e PGOPTIONS='-c search_path=public,extensions' -i "$NAME" \
+    psql -U postgres -q -v ON_ERROR_STOP=1 -f - < "$f"
 done
 
 echo

@@ -16,6 +16,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **The shared-budget pgTAP fixture now uses the child profile's local day, eliminating the UTC-midnight failure window in CI.**
 - **Release gates now treat local PostgreSQL startup as ready only after consecutive successful probes, preventing clean-room migration races.**
+- **The clean-room migration fallback now defaults to `pgvector/pgvector:pg17`, matching the schema’s required `vector` extension instead of failing under plain PostgreSQL.**
+- **The clean-room fallback now builds a pinned pgvector+pgTAP image and sets the extension search path, preventing the follow-up pgTAP `_set()` failure.**
+- **The clean-room runner now restores explicit pgTAP extension grants after migration hardening, so tests can execute under the same closed-schema policy as CI.**
+- **The clean-room runner now supplies narrow Vault, cron, and GoTrue-compatible auth shims, allowing platform-dependent migration contracts to run deterministically offline.**
 - **Clean-room migrations now qualify the `pgcrypto` helper in the deletion-receipt seed, matching the schema where the extension is installed.**
 
 ### Added
