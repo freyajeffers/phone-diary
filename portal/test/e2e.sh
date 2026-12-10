@@ -25,6 +25,12 @@ FAMILY=d0d0d0d0-0000-0000-0000-000000000001
 DEVICE=d0d0d0d0-0000-0000-0000-0000000000d1
 JAR=$(mktemp)
 PSQL=(docker exec -i "$DB_CONTAINER" psql -U postgres -tAc)
+# Evidence tables refuse an ordinary delete: `guard_tenant_delete()` and
+# `pd_audit_delete_guard()` only permit one inside a verified family deletion, and
+# `audit_log.family_id` is on delete restrict, so a fixture family cannot be removed while
+# its chain row exists. A fixture rewind declares itself in the transaction and requires
+# the table's owner, which the harness psql connection is and no API role is.
+REWIND="select set_config('app.fixture_rewind','on',true);"
 # Notification and screen text are consent-gated at the table, so the harness
 # grants it for its own device — the same thing a real phone does on setup.
 "${PSQL[@]}" "insert into public.permission_consents (family_id, device_id, category, disclosure_version, enabled, source, granted_at) select family_id, id, 'notification_text', 1, true, 'settings', now() from public.devices where id='$DEVICE' and not exists (select 1 from public.permission_consents c where c.device_id='$DEVICE' and c.category='notification_text');" >/dev/null
@@ -407,7 +413,7 @@ check "this family's own phone still renders /owner" "$CODE" "200"
 # who belongs to two households, and every later assertion here — and every later run of
 # this file — expects the one seeded family. The check is the scoping, not the second
 # household; leaving it behind would quietly change the product's first page.
-"${PSQL[@]}" "delete from public.audit_log where family_id='$OTHER_FAMILY';" >/dev/null
+"${PSQL[@]}" "$REWIND delete from public.audit_log where family_id='$OTHER_FAMILY';" >/dev/null
 "${PSQL[@]}" "delete from public.devices where id='$OTHER_DEVICE';" >/dev/null
 "${PSQL[@]}" "delete from public.family_memberships where family_id='$OTHER_FAMILY';" >/dev/null
 "${PSQL[@]}" "delete from public.families where id='$OTHER_FAMILY';" >/dev/null
@@ -570,13 +576,13 @@ check "policy POST to an unknown device" "$CODE" "404"
 echo "== a device rejection is explained =="
 # A rejected policy means the limits are not in force, so the portal must say so
 # in words a parent can act on rather than showing a status code.
-"${PSQL[@]}" "delete from public.policy_acknowledgements where device_id='$DEVICE' and revision=999;" >/dev/null
+"${PSQL[@]}" "$REWIND delete from public.policy_acknowledgements where device_id='$DEVICE' and revision=999;" >/dev/null
 "${PSQL[@]}" "insert into public.policy_acknowledgements (family_id, device_id, revision, result, reason_code) values ('$FAMILY','$DEVICE',999,'rejected','signature_invalid');" >/dev/null
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "refused revision 999" <<<"$BODY" && pass "the rejection is surfaced on the device page" || bad "rejection not shown"
 grep -q "did not verify against the key" <<<"$BODY" && pass "the reason is explained in plain language" || bad "reason not explained"
 grep -q "not in force" <<<"$BODY" && pass "the consequence is stated" || bad "consequence not stated"
-"${PSQL[@]}" "delete from public.policy_acknowledgements where device_id='$DEVICE' and revision=999;" >/dev/null
+"${PSQL[@]}" "$REWIND delete from public.policy_acknowledgements where device_id='$DEVICE' and revision=999;" >/dev/null
 
 echo "== a child's request can be answered =="
 # The block screen tells a child to ask a parent. This is that ask, end to end.
