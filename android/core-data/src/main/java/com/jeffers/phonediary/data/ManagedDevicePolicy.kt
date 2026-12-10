@@ -147,6 +147,7 @@ data class ManagedDevicePolicy(
             key: String,
             alias: String,
         ): Set<String> = strings(key).ifEmpty { strings(alias) }.filter(::validPackage).toSet()
+
         private fun ownerFrom(rootObject: JsonObject): JsonObject =
             (rootObject["device_owner"] as? JsonObject)
                 ?: ((rootObject["rules"] as? JsonObject)?.get("device_owner") as? JsonObject)
