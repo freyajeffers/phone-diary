@@ -505,7 +505,7 @@ its Keystore with that challenge (StrongBox first, TEE fallback) and posts the r
 chain to `POST /attest`. The portal checks every signature up to a pinned Google anchor,
 decodes the `KeyDescription`, and answers with a short-lived `pda1` token naming the
 security level, boot state and package. `rpc_enroll_device_v1` verifies that token with
-`extensions.hmac` against `app.attestation_secret`, records `devices.attestation_level`,
+`extensions.hmac` against the `attestation_secret` row in `public.host_secrets` (a session `set app.*` cannot substitute one), records `devices.attestation_level`,
 and writes a `device_attestations` row holding only the level and whether the claim was
 verified. Setting `app.attestation_required` to `on` makes a verdict mandatory; it is off
 by default because a phone that cannot attest (an emulator, a vendor without keymaster
@@ -627,7 +627,7 @@ phone alone decides whether a code is good.
 - **One seed per phone, never in the clear.** The phone generates a 32-byte master seed on
   its own (`BreakGlass.newSeed`), keeps it wrapped by a non-exportable Keystore key
   (`DeviceKeyVault`, StrongBox or TEE), and hands the server a copy sealed with a key that
-  exists only on the host: `app.breakglass_kek` (`device_breakglass_keys`). With no KEK
+  exists only on the host: the `breakglass_kek` row in `public.host_secrets` (`device_breakglass_keys`). With no KEK
   configured, registration and derivation both refuse with `PT500` —
   unconfigured means unavailable, never unencrypted.
 - **One subkey per action.** `HKDF-SHA256(master, salt = device_id, info = "pd:bg:v1:" +
