@@ -7,7 +7,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(18);
+select extensions.plan(19);
 
 -- ---------------------------------------------------------------------------
 -- fixtures: one family, and one pairing code per case
@@ -63,7 +63,7 @@ create function pg_temp.attestation_token(
   p_level text,
   p_expires_in bigint,
   p_app text default 'com.jeffers.phonediary',
-  p_secret text default 'test-attestation-secret'
+  p_secret text default 'test-attestation-secret-0123456789abcdef'
 )
 returns text
 language sql
@@ -115,8 +115,11 @@ as $$
 $$;
 grant execute on function pg_temp.attestation_token(text, bigint, text, text) to authenticated;
 
--- The portal and the database are configured with the same secret.
-set local app.attestation_secret = 'test-attestation-secret';
+-- The portal and the database are configured with the same secret. KB-S0-1B1 (R12-PG-02):
+-- it lives in `host_secrets`, not in a session-overridable GUC.
+insert into public.host_secrets (name, secret)
+values ('attestation_secret', 'test-attestation-secret-0123456789abcdef')
+on conflict (name) do update set secret = excluded.secret;
 
 -- ---------------------------------------------------------------------------
 -- no token: an unattested enrollment is allowed, recorded as nothing at all
@@ -253,16 +256,27 @@ select extensions.is(
 -- ---------------------------------------------------------------------------
 -- a database with no shared secret cannot verify a token, and says so by ignoring it
 -- ---------------------------------------------------------------------------
-reset app.attestation_secret;
+-- KB-S0-1B1: absent from `host_secrets` is what "no secret configured" now means. A
+-- session `set app.*` cannot substitute one, which is the whole point of the move.
+delete from public.host_secrets where name = 'attestation_secret';
 select extensions.is(
   public.pd_attestation_level(pg_temp.attestation_token('strongbox', 600)),
   null::text,
-  'without app.attestation_secret a token is unverifiable, not trusted');
+  'without a host secret a token is unverifiable, not trusted');
+
+select extensions.is(
+  (set_config('app.attestation_secret', 'test-attestation-secret', true)
+     is not null)::boolean
+  and public.pd_attestation_level(pg_temp.attestation_token('strongbox', 600)) is null,
+  true,
+  'a session-level app.attestation_secret cannot stand in for the host secret');
 
 -- ---------------------------------------------------------------------------
 -- re-enrollment without a token does not erase what was already known
 -- ---------------------------------------------------------------------------
-set local app.attestation_secret = 'test-attestation-secret';
+insert into public.host_secrets (name, secret)
+values ('attestation_secret', 'test-attestation-secret-0123456789abcdef')
+on conflict (name) do update set secret = excluded.secret;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"b1000000-0000-0000-0000-000000000002","role":"authenticated"}';
 

@@ -15,7 +15,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(59);
+select extensions.plan(60);
 
 -- ---------------------------------------------------------------------------
 -- fixtures
@@ -411,6 +411,14 @@ values ('c9000000-0000-0000-0000-000000000001', 'd9000000-0000-0000-0000-0000000
 
 set local role authenticated;
 
+-- KB-S0-1B1 (R12-A8-04): the peer hash must be salted with a per-device label the phone
+-- registered, not the family-wide 'family-v1' constant. Registered here as the device, the
+-- only session that can.
+select extensions.is(
+  (public.rpc_register_comms_salt_v1('busyphone-61')) ->> 'label',
+  'busyphone-61',
+  'the phone registers its own peer-hash salt label');
+
 select extensions.throws_ok(
   $$select public.rpc_report_comms_metadata_v1(
       jsonb_build_array(jsonb_build_object(
@@ -485,11 +493,14 @@ reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a9000000-0000-0000-0000-000000000002","role":"authenticated"}';
 
-select extensions.is(
-  (select count(*)::int from public.comms_metadata
-    where family_id = 'c9000000-0000-0000-0000-000000000001'),
-  0,
-  'another household reads no comms metadata');
+-- KB-S0-1A3 / KB-S0-1B1: comms metadata is not readable through the table by any API role,
+-- so the cross-household case is a refusal rather than a zero-row count. A zero-row count
+-- would pass just as well if the table had been empty, which is the weaker assertion.
+select extensions.throws_ok(
+  $$ select count(*) from public.comms_metadata
+      where family_id = 'c9000000-0000-0000-0000-000000000001' $$,
+  '42501', null,
+  'another household reads no comms metadata, because nobody reads it through the table');
 
 -- ---------------------------------------------------------------------------
 -- explainable alerts
