@@ -4,10 +4,29 @@
 import { publicBaseUrl } from "../auth.js";
 import { config } from "../env.js";
 import { healthDetailAllowed, publicHealth } from "../lib/http-security.js";
+import { metrics, readBackupStatus, readOpsStatus } from "../lib/metrics.js";
 import { themeBackTarget } from "../lib/portal-controls.js";
 import { DEMO, devicePage, layout, statsPage } from "../views.js";
 import { THEMES, html } from "./page-frame.js";
 import { setCookie } from "hono/cookie";
+
+/**
+ * The loopback guard /health/detail and /metrics share: a real loopback peer, no
+ * proxy headers, or the bearer token. A tunnel connection arrives from loopback too,
+ * which is why `CF-Connecting-IP` is refused rather than trusted.
+ * @param {import("hono").Context} c
+ */
+function loopbackAllowed(c) {
+  return healthDetailAllowed({
+    remoteIp: c.env?.incoming?.socket?.remoteAddress ?? null,
+    cfConnectingIp: c.req.header("cf-connecting-ip") ?? null,
+    xForwardedFor: c.req.header("x-forwarded-for") ?? null,
+    xRealIp: c.req.header("x-real-ip") ?? null,
+    forwarded: c.req.header("forwarded") ?? null,
+    authorization: c.req.header("authorization") ?? null,
+    token: process.env.PORTAL_HEALTH_TOKEN ?? "",
+  });
+}
 
 export async function getHealth(c) {
   const res = await fetch(`${config.supabaseUrl}/auth/v1/health`, {
@@ -20,13 +39,7 @@ export async function getHealth(c) {
 }
 
 export async function getHealthDetail(c) {
-  const allowed = healthDetailAllowed({
-    remoteIp: c.env?.incoming?.socket?.remoteAddress ?? null,
-    cfConnectingIp: c.req.header("cf-connecting-ip") ?? null,
-    authorization: c.req.header("authorization") ?? null,
-    token: process.env.PORTAL_HEALTH_TOKEN ?? "",
-  });
-  if (!allowed) return c.json({ error: "not_found" }, 404);
+  if (!loopbackAllowed(c)) return c.json({ error: "not_found" }, 404);
   const res = await fetch(`${config.supabaseUrl}/auth/v1/health`, {
     headers: { apikey: config.anonKey },
     signal: AbortSignal.timeout(3000),
@@ -49,6 +62,32 @@ export async function getHealthDetail(c) {
     },
     res?.ok ? 200 : 503,
   );
+}
+
+/**
+ * OpenMetrics for a local scraper. Same guard as /health/detail: the deployment's
+ * route mix, latency and backup age are operational facts, not public ones.
+ * @param {import("hono").Context} c
+ */
+export async function getMetrics(c) {
+  if (!loopbackAllowed(c)) return c.json({ error: "not_found" }, 404);
+
+  const started = process.hrtime.bigint();
+  const res = await fetch(`${config.supabaseUrl}/auth/v1/health`, {
+    headers: { apikey: config.anonKey },
+    signal: AbortSignal.timeout(3000),
+  }).catch(() => null);
+  metrics.recordSupabase({
+    up: Boolean(res?.ok),
+    rttSeconds: Number(process.hrtime.bigint() - started) / 1e9,
+  });
+  metrics.recordBackup(readBackupStatus(config.backupStatusPath));
+  metrics.recordOps(readOpsStatus(config.opsStatusPath));
+
+  return c.body(metrics.render(), 200, {
+    "Content-Type": "application/openmetrics-text; version=1.0.0; charset=utf-8",
+    "Cache-Control": "no-store",
+  });
 }
 
 /**

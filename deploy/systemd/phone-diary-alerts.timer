@@ -1,0 +1,15 @@
+[Unit]
+Description=Evaluate Phone Diary SLOs every minute
+
+[Timer]
+# Every minute on the minute: the same slot the hysteresis counts assume, and one slot
+# for every other timer in this repository to avoid racing.
+OnCalendar=*:0/1
+AccuracySec=1s
+# A missed check is caught up once rather than replayed: the conditions it measures are
+# current state, not events, so ten stale evaluations would only be ten stale pages.
+Persistent=false
+Unit=phone-diary-alerts.service
+
+[Install]
+WantedBy=timers.target

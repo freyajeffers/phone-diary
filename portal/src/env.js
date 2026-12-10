@@ -87,6 +87,12 @@ export const config = {
   // CA (an MDM fleet, a test harness). Google's two published anchors are always trusted;
   // this only adds, and nothing here can remove them.
   attestationExtraRoots: process.env.PORTAL_ATTESTATION_EXTRA_ROOTS ?? "",
+  // Where the backup unit leaves its completion sentinel. Read by /metrics and by the
+  // SLO watchdog; absent is a normal state on a host that has not run a backup yet.
+  backupStatusPath: process.env.PD_BACKUP_STATUS ?? "/var/lib/phone-diary/backup-status.json",
+  // Where the SLO watchdog leaves what it measured (storage band, job liveness, client
+  // counters). /metrics serves it so the portal needs no service-role key of its own.
+  opsStatusPath: process.env.PD_OPS_STATUS ?? "/var/lib/phone-diary/ops-status.json",
   version: readVersion(),
   commit: readCommit(),
   startedAt,
