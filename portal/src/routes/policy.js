@@ -19,6 +19,7 @@ import {
   readLocationInterval,
 } from "../lib/policy-errors.js";
 import { resolvePolicyMerge, threeWayPolicyMerge } from "../lib/policy-merge.js";
+import { envelopeVersionOf, publishRequest } from "../lib/policy-envelope.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
 import { formErrorPath } from "../lib/portal-controls.js";
 import {
@@ -199,13 +200,11 @@ export async function postPolicy(c) {
    * @returns {Promise<{ok?: true, stale?: boolean, current?: number, error?: any}>}
    */
   const publishSigned = async ({ client: db, deviceId: target, body, expected, signed }) => {
-    const { error } = await db.rpc("rpc_publish_policy_v1", {
-      p_device: target,
-      p_expected_revision: expected,
-      p_body: body,
-      p_signature: signed.signature,
-      p_signing_key_id: signed.key_id,
-    });
+    // A v2 signature names the revision it was made for, so that is the revision
+    // to publish; a v1 signature covers the body text and can be reused on a
+    // revision that landed in between.
+    const request = publishRequest({ deviceId: target, expectedRevision: expected, body, signed });
+    const { error } = await db.rpc(request.rpc, request.args);
 
     if (!error) return { ok: true };
 
@@ -352,12 +351,23 @@ export async function postPolicy(c) {
         error: "Somebody else published while you were merging, so this is the difference now.",
       });
       if (page) return page;
+      let retrySigned = mergeSign.signed;
+      if (envelopeVersionOf(retrySigned) === 2) {
+        retrySigned = await signBody(merged);
+        if (!retrySigned) {
+          return render({
+            error: policySignFailureMessage("unavailable"),
+            draftBody: merged,
+            draft: form,
+          });
+        }
+      }
       mergeResult = await publishSigned({
         client,
         deviceId,
         body: merged,
         expected: /** @type {number} */ (mergeResult.current),
-        signed: mergeSign.signed,
+        signed: retrySigned,
       });
     }
     if (mergeResult.error) {
@@ -571,6 +581,21 @@ export async function postPolicy(c) {
     }
   }
 
+  /**
+   * Sign one body. Called again after a stale publish when the envelope is v2:
+   * that signature names the revision it was made for, and the revision it named
+   * lost the race — so it cannot be reused on the one that landed.
+   */
+    const signBody = async (body) =>
+    requestPolicySignature({
+      url: `${config.functionsUrl}/sign-policy`,
+      headers: {
+        apikey: config.anonKey,
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      request: { device_id: deviceId, body },
+    });
+
   const signResult = await requestPolicySignature({
     url: `${config.functionsUrl}/sign-policy`,
     headers: {
@@ -620,12 +645,24 @@ export async function postPolicy(c) {
     // Nothing collided: the other edit touched fields this one did not, or touched the
     // same ones the same way. Publishing on top of it is exactly what she asked for, and
     // the signature is over a body that has not changed.
+    let retrySigned = signed;
+    if (envelopeVersionOf(signed) === 2) {
+      // Nothing collided, but the signature is bound to the revision that lost.
+      retrySigned = await signBody(parsed);
+      if (!retrySigned) {
+        return render({
+          error: policySignFailureMessage("unavailable"),
+          draftBody: parsed,
+          draft: form,
+        });
+      }
+    }
     result = await publishSigned({
       client,
       deviceId,
       body: parsed,
       expected: /** @type {number} */ (result.current),
-      signed,
+      signed: retrySigned,
     });
   }
 
