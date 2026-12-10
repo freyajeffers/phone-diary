@@ -14,6 +14,7 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **The shared-budget pgTAP fixture now uses the child profile's local day, eliminating the UTC-midnight failure window in CI.**
 - **Release gates now treat local PostgreSQL startup as ready only after consecutive successful probes, preventing clean-room migration races.**
 - **Clean-room migrations now qualify the `pgcrypto` helper in the deletion-receipt seed, matching the schema where the extension is installed.**
 
