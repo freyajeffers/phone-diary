@@ -47,6 +47,10 @@ select extensions.is(
   'false',
   'the server reports that precise location is not allowed');
 
+-- KB-S0-1A3: the API role has no direct SELECT on the diary any more, so "what got stored"
+-- is read as the owner. Coarsening is a trigger, not a policy.
+reset role;
+
 select extensions.is(
   (select payload ->> 'latitude' from public.device_events
     where event_id = '00000000-0000-0000-0000-000000000301'),
@@ -74,6 +78,8 @@ select extensions.is(
 -- ---------------------------------------------------------------------------
 -- with precise consent, coordinates are kept
 -- ---------------------------------------------------------------------------
+set local role authenticated;
+
 select public.rpc_report_capabilities_v1('[
   {"capability":"location_precise","state":"granted"}
 ]'::jsonb);
@@ -89,6 +95,8 @@ select extensions.is(
   ) ->> 'location_precise_allowed',
   'true',
   'consent flips the gate');
+
+reset role;
 
 select extensions.is(
   (select payload ->> 'precision' from public.device_events

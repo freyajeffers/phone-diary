@@ -34,3 +34,7 @@ echo
 
 echo "== push outcome persistence tests =="
 node supabase/functions/notify-push/dispatch.test.mjs
+
+echo
+echo "== who may call notify-push (service key or host webhook secret) =="
+node --test supabase/functions/notify-push/auth.test.mjs

@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(12);
+select extensions.plan(13);
 
 -- ---------------------------------------------------------------------------
 -- fixtures: two families, each with a parent and an enrolled device
@@ -110,20 +110,29 @@ select extensions.is(
 -- ---------------------------------------------------------------------------
 -- isolation and chain
 -- ---------------------------------------------------------------------------
+-- KB-S0-1A3 revoked the API role's direct SELECT on `device_events`, so isolation is no
+-- longer *observed* through the table: it is enforced twice over. The view/table read is
+-- refused outright (there is no direct read to leak through), and the audited reader the
+-- portal actually uses refuses a device because it wants a parent. Both are pinned here
+-- because a grant that came back would be invisible through the RPC alone.
 set local request.jwt.claims = '{"sub":"44444444-4444-4444-4444-444444444444","role":"authenticated","is_anonymous":true}';
 
-select extensions.is(
-  (select count(*)::int from public.device_events),
-  0,
-  'device B sees no events from device A');
+select extensions.throws_ok(
+  $$ select count(*) from public.device_events $$,
+  '42501', null,
+  'device B has no direct read of the diary at all');
+
+select extensions.throws_ok(
+  $$ select public.rpc_read_export_v1('dddddddd-dddd-dddd-dddd-dddddddddddd') $$,
+  'PT404', 'NOT_FOUND',
+  'and the audited reader will not hand a device the family''s events');
 
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
 
 select extensions.is(
-  (select count(*)::int from public.device_events
-    where device_id = 'dddddddd-dddd-dddd-dddd-dddddddddddd'),
+  jsonb_array_length(public.rpc_read_export_v1('dddddddd-dddd-dddd-dddd-dddddddddddd')),
   4,
-  'the parent sees all four events for the device');
+  'the parent sees all four events for the device, through the audited reader');
 
 reset role;
 

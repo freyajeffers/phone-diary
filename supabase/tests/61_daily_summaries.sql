@@ -485,11 +485,14 @@ reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a9000000-0000-0000-0000-000000000002","role":"authenticated"}';
 
-select extensions.is(
-  (select count(*)::int from public.comms_metadata
-    where family_id = 'c9000000-0000-0000-0000-000000000001'),
-  0,
-  'another household reads no comms metadata');
+-- KB-S0-1A3: comms metadata is not readable through the table by any API role, so the
+-- cross-household case is a refusal rather than a zero-row count. A zero-row count would
+-- pass just as well if the table had been empty, which is the weaker assertion.
+select extensions.throws_ok(
+  $$ select count(*) from public.comms_metadata
+      where family_id = 'c9000000-0000-0000-0000-000000000001' $$,
+  '42501', null,
+  'another household reads no comms metadata, because nobody reads it through the table');
 
 -- ---------------------------------------------------------------------------
 -- explainable alerts
