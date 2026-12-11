@@ -8,8 +8,8 @@ import com.jeffers.phonediary.data.CommandEnvelope
 import com.jeffers.phonediary.data.CustodyLatch
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
-import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.PolicyAcceptance
+import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
@@ -110,7 +110,7 @@ object CommandApplier {
 
         // R8-01. A command is a signed document or it is not applied. The gates run before the
         // kind is dispatched, so no branch below can be reached by a command that failed them.
-        val gate = gate(command, id, kind, context)
+        val gate = commandGate(command, id, kind, context)
         if (gate != null) {
             api.ackCommand(id, "rejected", gate)
             return CommandResult(error = gate)
@@ -118,19 +118,19 @@ object CommandApplier {
 
         val outcome =
             when (kind) {
-            "bonus_time" -> applyBonusTime(api, bonuses, usage, context, id, command)
-            "pause" -> applyPause(api, pauses, context, id, command)
-            "resume" -> applyResume(api, pauses, context, id)
-            "policy_refresh" -> applyPolicyRefresh(api, id)
-            "day_override" -> {
-                val reason = DayOverrideCommand.apply(api, context, id, command)
-                if (reason == null) CommandResult(applied = true) else CommandResult(error = reason)
+                "bonus_time" -> applyBonusTime(api, bonuses, usage, context, id, command)
+                "pause" -> applyPause(api, pauses, context, id, command)
+                "resume" -> applyResume(api, pauses, context, id)
+                "policy_refresh" -> applyPolicyRefresh(api, id)
+                "day_override" -> {
+                    val reason = DayOverrideCommand.apply(api, context, id, command)
+                    if (reason == null) CommandResult(applied = true) else CommandResult(error = reason)
+                }
+                "check_update", "CHECK_UPDATE" -> applyUpdateCheck(api, context, id)
+                "unenroll_device_owner", "UNENROLL_DEVICE_OWNER" -> applyUnenroll(api, context, id, command)
+                "reset_device" -> applyReset(api, context, id)
+                else -> rejectUnsupported(api, id, kind)
             }
-            "check_update", "CHECK_UPDATE" -> applyUpdateCheck(api, context, id)
-            "unenroll_device_owner", "UNENROLL_DEVICE_OWNER" -> applyUnenroll(api, context, id, command)
-            "reset_device" -> applyReset(api, context, id)
-            else -> rejectUnsupported(api, id, kind)
-        }
         // Only an applied command is remembered: a rejected one may be legitimately reissued
         // after the reason is fixed, and a replay of it would be refused for the same reason.
         if (outcome.applied) AppliedCommands.remember(id, context)
@@ -302,44 +302,6 @@ object CommandApplier {
      * latched custody, because the latch is the promise that no single party can spend the
      * child's day — and until it is latched the daily ceiling below is what bounds the damage.
      */
-    private fun gate(
-        command: JsonObject,
-        commandId: String,
-        kind: String,
-        context: Context,
-    ): String? {
-        if (AppliedCommands.contains(commandId, context)) return "command_replayed"
-        val stored = PolicyStore(context).load() ?: return null
-        val deviceId =
-            runCatching { DeviceStore(context).load()?.deviceId }.getOrNull()
-                ?: return if (CustodyLatch.latched()) "command_unbound" else null
-        val payload = command["payload"] as? JsonObject
-        val expected =
-            CommandEnvelope.Fields(
-                commandId = commandId,
-                deviceId = deviceId,
-                kind = kind.lowercase(),
-                nonce = command["nonce"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                expiresAt = command["expires_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                issuedAt = command["issued_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                payloadSha256 = CommandEnvelope.payloadSha256(payload, PolicyAcceptance::sha256Hex),
-                signingKeyId = stored.keyId,
-            )
-        return when (
-            val verdict =
-                CommandEnvelope.verify(
-                    authorization = payload?.get("authorization") as? JsonObject,
-                    expected = expected,
-                    pinnedKeyPem = stored.signingKeyPem,
-                    sha256 = PolicyAcceptance::sha256Hex,
-                )
-        ) {
-            CommandEnvelope.Verification.Verified -> null
-            is CommandEnvelope.Verification.Refused -> verdict.reason
-            CommandEnvelope.Verification.Unsigned -> if (CustodyLatch.latched()) "command_unsigned" else null
-        }
-    }
-
     internal fun requiresGovernanceReconcile(kind: String?): Boolean =
         kind == "bonus_time" ||
             kind == "pause" ||
@@ -399,6 +361,44 @@ internal fun resetDevice(
         return false
     }
     return true
+}
+
+private fun commandGate(
+    command: JsonObject,
+    commandId: String,
+    kind: String,
+    context: Context,
+): String? {
+    if (AppliedCommands.contains(commandId, context)) return "command_replayed"
+    val stored = PolicyStore(context).load() ?: return null
+    val deviceId =
+        runCatching { DeviceStore(context).load()?.deviceId }.getOrNull()
+            ?: return if (CustodyLatch.latched()) "command_unbound" else null
+    val payload = command["payload"] as? JsonObject
+    val expected =
+        CommandEnvelope.Fields(
+            commandId = commandId,
+            deviceId = deviceId,
+            kind = kind.lowercase(),
+            nonce = command["nonce"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            expiresAt = command["expires_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            issuedAt = command["issued_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+            payloadSha256 = CommandEnvelope.payloadSha256(payload, PolicyAcceptance::sha256Hex),
+            signingKeyId = stored.keyId,
+        )
+    return when (
+        val verdict =
+            CommandEnvelope.verify(
+                authorization = payload?.get("authorization") as? JsonObject,
+                expected = expected,
+                pinnedKeyPem = stored.signingKeyPem,
+                sha256 = PolicyAcceptance::sha256Hex,
+            )
+    ) {
+        CommandEnvelope.Verification.Verified -> null
+        is CommandEnvelope.Verification.Refused -> verdict.reason
+        CommandEnvelope.Verification.Unsigned -> if (CustodyLatch.latched()) "command_unsigned" else null
+    }
 }
 
 /**

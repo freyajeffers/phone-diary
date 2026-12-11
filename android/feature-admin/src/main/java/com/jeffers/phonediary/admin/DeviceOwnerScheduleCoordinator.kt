@@ -91,11 +91,11 @@ object DeviceOwnerScheduleCoordinator {
      * Called from MainActivity only; Lock Task is an Activity lifecycle operation.
      *
      * The action is derived from the stored policy and nothing else. It used to be overridable
-     * by an intent extra (`com.jeffers.phonediary.extra.FOCUS_ACTION=exit`), which meant any
-     * app, notification or web page able to start this Activity could take the phone out of
-     * Lock Task during bedtime — the lock was only as strong as the hardest intent to forge,
-     * and forging an intent is not hard (R9-AN-02). A boundary that needs the phone to leave
-     * focus says so by changing what [focusNow] answers, never by handing the Activity a word.
+     * by an intent extra naming a focus command, which meant any app, notification or web page
+     * able to start this Activity could take the phone out of Lock Task during bedtime — the
+     * lock was only as strong as the hardest intent to forge, and forging an intent is not hard
+     * (R9-AN-02). A boundary that needs the phone to leave focus says so by changing what
+     * [focusNow] answers, never by handing the Activity a word.
      */
     fun applyToActivity(activity: Activity) {
         if (!DeviceOwnerGuard.isOwner(activity)) return

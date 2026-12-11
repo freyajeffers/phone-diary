@@ -600,7 +600,6 @@ class BackupService(
                 LegacyMigration.CAPTURES_FILE,
             ) + neverRestoredKeys
 
-
         /** The same hash the server stores, so both sides name the file identically. */
         fun sha256Hex(bytes: ByteArray): String =
             java.security.MessageDigest

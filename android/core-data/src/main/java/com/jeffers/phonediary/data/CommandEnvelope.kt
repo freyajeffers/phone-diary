@@ -60,8 +60,7 @@ object CommandEnvelope {
         )
 
     /** `PD_CMD_V1|<kind>\0` — the tag a command signature must begin with. */
-    fun domain(kind: String): String? =
-        kind.lowercase().takeIf { it in KINDS }?.let { "$DOMAIN_PREFIX$it\u0000" }
+    fun domain(kind: String): String? = kind.lowercase().takeIf { it in KINDS }?.let { "$DOMAIN_PREFIX$it\u0000" }
 
     /**
      * The v2 command envelope, canonicalised in JCS order.
@@ -118,6 +117,7 @@ object CommandEnvelope {
      * @param expected what the command row itself says, so the envelope is compared to the
      *   command rather than to itself.
      */
+    @Suppress("ReturnCount") // one named refusal per check, which is the point of the codes
     fun verify(
         authorization: JsonObject?,
         expected: Fields,
@@ -127,10 +127,12 @@ object CommandEnvelope {
         if (authorization == null) return Verification.Unsigned
         val version = authorization["envelope_version"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
         if (version != 2) return Verification.Refused("command_envelope_version_unsupported")
-        val signedPayload = authorization["signed_payload"]?.jsonPrimitive?.contentOrNull
-            ?: return Verification.Refused("command_signed_payload_missing")
-        val signature = authorization["signature"]?.jsonPrimitive?.contentOrNull
-            ?: return Verification.Refused("command_signature_missing")
+        val signedPayload =
+            authorization["signed_payload"]?.jsonPrimitive?.contentOrNull
+                ?: return Verification.Refused("command_signed_payload_missing")
+        val signature =
+            authorization["signature"]?.jsonPrimitive?.contentOrNull
+                ?: return Verification.Refused("command_signature_missing")
 
         val bytes =
             runCatching { Base64.getDecoder().decode(signedPayload) }
@@ -141,8 +143,10 @@ object CommandEnvelope {
             return Verification.Refused("command_domain_mismatch")
         }
         val body = String(bytes, tagBytes.size, bytes.size - tagBytes.size)
-        val parsed = runCatching { Json.parseToJsonElement(body) as? JsonObject }.getOrNull()
-            ?: return Verification.Refused("command_envelope_unreadable")
+        val parsed =
+            runCatching { Json.parseToJsonElement(body) as? JsonObject }
+                .getOrNull()
+                ?: return Verification.Refused("command_envelope_unreadable")
         if (parsed.keys != KEYS) return Verification.Refused("command_envelope_unknown_fields")
         val fields =
             Fields(
@@ -161,19 +165,25 @@ object CommandEnvelope {
         }
         // Every field of the envelope has to match the command being applied, or the signature
         // is over a different command than the one in hand.
-        if (fields.commandId != expected.commandId ||
-            fields.deviceId != expected.deviceId ||
-            fields.kind != expected.kind.lowercase() ||
-            fields.nonce != expected.nonce ||
-            fields.expiresAt != expected.expiresAt ||
-            fields.payloadSha256 != expected.payloadSha256 ||
-            fields.signingKeyId != expected.signingKeyId
-        ) {
-            return Verification.Refused("command_not_bound")
-        }
+        if (!bound(fields, expected)) return Verification.Refused("command_not_bound")
         val failure = PolicyEnvelopeCheck.checkSignature(pinnedKeyPem, bytes, signature)
         return if (failure == null) Verification.Verified else Verification.Refused(failure)
     }
+
+    /** Every field of the envelope, compared to the command row it is meant to authorise. */
+    private fun bound(
+        fields: Fields,
+        expected: Fields,
+    ): Boolean =
+        listOf(
+            fields.commandId to expected.commandId,
+            fields.deviceId to expected.deviceId,
+            fields.kind to expected.kind.lowercase(),
+            fields.nonce to expected.nonce,
+            fields.expiresAt to expected.expiresAt,
+            fields.payloadSha256 to expected.payloadSha256,
+            fields.signingKeyId to expected.signingKeyId,
+        ).all { (signed, row) -> signed == row }
 
     /** The hash of the payload a command carries, in the same form the signer used. */
     fun payloadSha256(

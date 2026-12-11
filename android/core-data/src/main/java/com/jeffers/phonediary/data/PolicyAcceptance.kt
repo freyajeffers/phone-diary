@@ -185,6 +185,7 @@ object PolicyAcceptance {
      * signature apply to *this* phone; and the signature last, so a malformed envelope is
      * refused without spending an asymmetric verification on it.
      */
+    @Suppress("ReturnCount") // one named refusal per binding, so an acknowledgement says which
     private fun verifyVersion2(
         delivery: PolicyDelivery,
         verifierPem: String,

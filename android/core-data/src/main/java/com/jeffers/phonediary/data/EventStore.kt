@@ -39,7 +39,11 @@ class EventStore private constructor(
     private val signer: OverflowSigner? = null,
 ) {
     /** Production: the app-wide encrypted store, opened on first use. */
-    constructor(context: Context) : this(null, context.applicationContext, DeviceOverflowSigner(context.applicationContext))
+    constructor(context: Context) : this(
+        null,
+        context.applicationContext,
+        DeviceOverflowSigner(context.applicationContext),
+    )
 
     /** Tests and callers that already hold the store. */
     constructor(database: PhoneDiaryDatabase) : this(database, null, null)
@@ -94,16 +98,16 @@ class EventStore private constructor(
                 var replaced = false
                 db.runInTransaction {
                     val events = db.events()
-                    val existing = events.firstSeqForKey(notificationKey)
+                    val existing = events.rowForKey(notificationKey)
                     if (existing == null) {
                         events.insert(event.copy(localSeq = allocateLocalSeq(db)).toRow())
                         makeRoom(db)
                         replaced = true
                     } else {
-                        val previous = events.contentHashAt(existing)
+                        val previous = existing.contentHash
                         val fresh = event.contentHash()
                         if (previous == null || previous != fresh) {
-                            events.replace(existing, event.eventType, fresh, event.encoded)
+                            events.replace(existing.seq, event.eventType, fresh, event.encoded)
                             replaced = true
                         }
                     }
@@ -158,12 +162,12 @@ class EventStore private constructor(
      */
     private fun makeRoom(db: PhoneDiaryDatabase) {
         val events = db.events()
+        val protectedTypes = QueueOverflow.PROTECTED_TYPES.toList()
         val total = events.count()
         val excess = total - SyncLimits.MAX_EVENTS
         if (excess > 0) {
             // Reserve the row the receipt itself will occupy, so writing it cannot push the
             // queue back over the cap it was just trimmed to.
-            val protectedTypes = QueueOverflow.PROTECTED_TYPES.toList()
             val room = excess + 1
             val evictedAt = Instant.now().toString()
             val eventId = UUID.randomUUID().toString()
@@ -176,11 +180,7 @@ class EventStore private constructor(
 
         // The lane has its own ceiling: a phone that emits a governance event every minute is
         // the same unbounded queue in a different place.
-        val protectedTypes = QueueOverflow.PROTECTED_TYPES.toList()
-        val protectedCount = events.countOf(protectedTypes)
-        if (protectedCount > QueueOverflow.PROTECTED_KEEP) {
-            events.deleteOldestOf(protectedCount - QueueOverflow.PROTECTED_KEEP, protectedTypes)
-        }
+        events.trimProtected(QueueOverflow.PROTECTED_KEEP, protectedTypes)
     }
 
     private fun writeOverflow(

@@ -65,12 +65,15 @@ object PolicyEnvelopeV2 {
 
     /** @param signedPayloadBase64 what `rpc_fetch_policy_v1` returns as `signed_payload`. */
     fun parsePolicy(signedPayloadBase64: String): Parsed {
-        val parsed = payload(signedPayloadBase64, PolicyEnvelope.POLICY_DOMAIN) ?: return Parsed.Invalid(REASON)
+        val parsed =
+            payload(signedPayloadBase64, PolicyEnvelope.POLICY_DOMAIN)
+                ?: return Parsed.Invalid(REASON)
         val (body, bytes) = parsed
         val fields = fields(body, POLICY_KEYS) ?: return Parsed.Invalid("envelope_unknown_or_missing_fields")
         val version = fields["envelope_version"]?.intOrNull
         if (version != VERSION) return Parsed.Invalid("envelope_version_unsupported")
-        val policyVersion = fields["policy_version"]?.intOrNull ?: return Parsed.Invalid("envelope_policy_version_invalid")
+        val policyVersion =
+            fields["policy_version"]?.intOrNull ?: return Parsed.Invalid("envelope_policy_version_invalid")
         val envelope =
             PolicyEnvelope.Policy(
                 deviceId = fields["device_id"]?.contentOrNull.orEmpty(),
@@ -86,13 +89,16 @@ object PolicyEnvelopeV2 {
 
     /** @param signedPayloadBase64 the `signed_payload` of an offboarding authorization. */
     fun parseUnenroll(signedPayloadBase64: String): ParsedUnenroll {
-        val parsed = payload(signedPayloadBase64, PolicyEnvelope.UNENROLL_DOMAIN) ?: return ParsedUnenroll.Invalid(REASON)
+        val parsed =
+            payload(signedPayloadBase64, PolicyEnvelope.UNENROLL_DOMAIN)
+                ?: return ParsedUnenroll.Invalid(REASON)
         val (body, bytes) = parsed
         val fields = fields(body, UNENROLL_KEYS) ?: return ParsedUnenroll.Invalid("envelope_unknown_or_missing_fields")
         if (fields["envelope_version"]?.intOrNull != VERSION) {
             return ParsedUnenroll.Invalid("envelope_version_unsupported")
         }
-        val revision = fields["policy_revision"]?.intOrNull ?: return ParsedUnenroll.Invalid("envelope_revision_invalid")
+        val revision =
+            fields["policy_revision"]?.intOrNull ?: return ParsedUnenroll.Invalid("envelope_revision_invalid")
         val envelope =
             PolicyEnvelope.Unenroll(
                 commandId = fields["command_id"]?.contentOrNull.orEmpty(),
