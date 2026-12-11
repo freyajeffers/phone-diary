@@ -765,3 +765,84 @@ modules, the DPC manifest gate) plus `./gradlew :app:testDebugUnitTest`. The new
 `UserControlSupportTest`, `SidePanesTest`, `ZeroTouchBundleTest` (the shared contract gained a
 `pinned_rejected` section and a `compiled` environment per case), `GraduationDisclosureTest`,
 `BackupServiceTest`, `PolicyAcceptanceTest`, and `tools/test-pinned-signing-keys.sh`.
+
+### 18.15 Signed commands, a tagged envelope, and a queue that admits what it lost
+
+Eight holes from the earlier rounds, found by the same method as §18.14: read what the phone
+actually verifies, not what the design says it verifies.
+
+- **A command was not signed.** `commands` rows were applied as written, so the ability to
+  write a row was the ability to spend the child's day (*bonus_time* of 900 minutes) or wipe
+  the phone (*reset_device*), and the policy's signature had nothing to do with it. Commands
+  now carry an authorization signed with the family's policy key over `PD_CMD_V1|<kind>\0`
+  followed by a canonical envelope that binds command id, device, kind, nonce, expiry, issue
+  time, payload hash and key id. The kind lives in the tag, so a pause signature is not a
+  bonus grant; the payload hash means the minutes approved are the minutes applied. Three
+  gates run before any kind is dispatched: an already-applied command id is a replay, bonus
+  time accrues to 240 minutes a day per app, and an unsigned command is refused once custody
+  is latched. Before the latch — with no edge signing deployed yet — an unsigned command
+  still applies, bounded by the cap and the replay ledger; `W12-02C` is the signing end.
+- **The device's private key was inside the backup** (`R3-01`). The container is sealed with
+  a key Supabase holds, so an Ed25519 key that travels in it is a key the server can obtain,
+  which is the one thing that key exists to prevent. Schema 2 carries the public half only
+  (fingerprint plus PEM); a schema-1 file still imports and its key field is ignored. A
+  restore therefore restores settings and receipt but does not write a pairing — the phone
+  pairs again and the fresh key is generated and attested on the device.
+- **An export was not gated on custody** (`R9-SM-05`). Export is the operation that copies
+  everything and then erases the phone, so under latched split custody it needs two
+  signatures. `ExportGate.refusal` refuses a latched export until a co-signature is
+  presented, and nothing can present one yet, which is deliberate: a latched family gets a
+  refusal it can see (and a sentence pointing at the portal) rather than a half-run gate.
+  `BackupService.neverRestoredKeys` keeps `split_custody_latched`, `pinned_parent_keys`,
+  `boot_counter` and `last_sync_seq` out of a restore, refused as a value and as a file
+  name, and counted into the refusals the person restoring is shown.
+- **Only one policy format could be read** (`R10-05`, `R8-04`). A v1 signature covers the
+  body alone: no device, no family, no revision, no document kind. The phone now accepts the
+  tagged v2 envelope always and v1 only while custody is unlatched, and reports
+  `envelope_v2` in the optional second capability report so a server that has never heard
+  the name still receives every other capability. `PolicyEnvelopeV2.parsePolicy` re-derives
+  the canonical form of the parsed fields and compares it to the bytes that arrived *before*
+  the signature is checked — the phone verifies what was signed, not its own
+  reconstruction — and an offboarding authorization that claims v2 without its signed bytes
+  is refused rather than read as v1.
+- **A full queue lost history silently** (`R6-01`). `existing.removeAt(0)` made room and said
+  nothing, so a flood of chat notifications could evict the record of a limit being reached
+  and the diary read as a quiet week. Two rules replace it: a reserved lane
+  (`QueueOverflow.PROTECTED_TYPES` — limit reached, emergency stop, break-glass, the admin
+  receipts, the summary itself) that is never evicted to make room, and one
+  `QUEUE_OVERFLOW` event written *before* the delete carrying the count the delete actually
+  returned, signed with this phone's key over `PD_QUEUE_OVERFLOW_V1`. Every event also
+  carries `local_seq` from a single counter (`meta.event_local_seq`), reserved as well for
+  the location sample that is sent without being queued; the row id could not serve it,
+  because it is reused once the table is emptied and a gap would then look like a replay.
+- **A managed phone could pair itself again** (`R9-AN-01`). The action cleared the device
+  store while Device Owner survived, leaving a phone enforcing a policy it could no longer
+  fetch and a family it could no longer reach. `DeviceOwnerPairing.rePairAllowed` gates it
+  and `MainScreen` passes `null` instead of the callback on a managed phone, so no code path
+  from the screen can clear `DeviceStore`, `PolicyStore`, `BonusStore` or `UsageLedger`; the
+  screen draws the absence as a sentence naming the portal, where re-pairing is signed.
+- **A Lock Task exit was one intent extra away** (`R9-AN-02`).
+  `com.jeffers.phonediary.extra.FOCUS_ACTION=exit` left Lock Task during bedtime, so any app
+  able to start the Activity could end the lock — and the coordinator sent the same extra on
+  its own launcher intent, which is what made it look authoritative. The action is now
+  `DeviceOwnerRuntimePolicy.focusAction` computed from the stored policy and recomputed on
+  every resume, the coordinator's extra is deleted, and `GovernancePolicyTest` scans main
+  sources so no focus-action extra can come back.
+- **The pin is compile-time for policies, and the applier says so** (`R9-CR-02`, paired with
+  §18.14's `R12-A2-02`). `PolicyApplier` passes the fetched envelope to `PolicyAcceptance`
+  with its version and signed bytes and leaves key resolution to
+  `BuildConfig.PINNED_SIGNING_KEYS`; a `signing_keys` row the APK does not carry is refused
+  as `key_not_pinned` even when its id matches.
+
+**What this does not do yet.** Two seams are declared and un-installed, both owned by
+`W12-02C`: `CustodyLatch.install` (the reader is `false` until the vault-backed store exists,
+and reads as *latched* if its reader throws) and the export co-signature flow. Until then a
+v1 envelope is accepted on a phone whose family has not latched, an unsigned command applies
+while unlatched, and no export is ever authorised — each the safe end of its trade, and each
+recorded here so the next audit does not have to rediscover which end it is on.
+
+**Verification:** `./tools/check-android.sh` (ktlint, detekt, lint across all six modules, the
+DPC manifest gate, `:app:testDebugUnitTest`) with the new `CommandEnvelopeTest`,
+`QueueOverflowTest`, `PreviousEnrollmentWipeTest` and `DeviceOwnerUnenrollerTest`, plus
+additions to `PolicyAcceptanceTest`, `BackupServiceTest`, `CapabilityReporterTest` and
+`GovernancePolicyTest`.
