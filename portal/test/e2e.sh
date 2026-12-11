@@ -1331,26 +1331,8 @@ HASH_SESSION=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
 [ -n "$HASH_SESSION" ] && pass "a second sign-in link was minted" || bad "no second token"
 CODE=$(pay_magic_link "$BASE" "$JAR2" "$HASH_SESSION" | cut -d' ' -f1)
 check "the second browser signs in" "$CODE" "303"
-SID2=$(python3 - "$JAR2" <<'PY_SID'
-import base64, json, sys
-for line in open(sys.argv[1]):
-    line = line.replace("#HttpOnly_", "")
-    if line.startswith("#") or not line.strip():
-        continue
-    parts = line.split("\t")
-    if len(parts) < 7:
-        continue
-    value = parts[6].strip()
-    try:
-        data = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
-    except Exception:
-        continue
-    if isinstance(data, dict) and data.get("sid"):
-        print(data["sid"])
-        break
-PY_SID
-)
-[ -n "$SID2" ] && pass "the second session has an id" || bad "no session id in the second cookie"
+SID2=$("${PSQL[@]}" "select s.id from public.portal_sessions s join auth.users u on u.id=s.user_id where u.email='$EMAIL' and s.revoked_at is null order by s.created_at desc limit 1" | tr -d '[:space:]')
+[ -n "$SID2" ] && pass "the second session has a server-side id" || bad "no server-side id for the second session"
 CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -d "csrf=$CSRF" "$BASE/account/sessions/$SID2/end")
 check "the first browser ends the second" "$CODE" "303"
