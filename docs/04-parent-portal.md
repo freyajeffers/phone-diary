@@ -515,7 +515,7 @@ the decision behind that.
 
 - OIDC authorization code with PKCE; no implicit flow.
 - Session stored in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie issued by the portal function; no token in `localStorage` and no session state in client JavaScript.
-- CSRF protection for mutations via double-submit token or strict `SameSite` plus origin checks.
+- CSRF protection for mutations via double-submit token or strict `SameSite` plus origin checks. **Implemented:** one guard for every `POST`/`PUT`/`PATCH`/`DELETE` (`csrfGuard` in `portal/src/routes/middleware.js`, decision in `portal/src/lib/csrf.js`), not one copy per route. The token is a signed double-submit value (`pd1.<issued-at>.<nonce>.<HMAC-SHA256>`, key from `PORTAL_CSRF_SECRET`, 12-hour life) compared with `timingSafeEqual`; empty never matches, which closes the `"" === ""` bypass the inline copies had. `Origin` and `Sec-Fetch-Site` are checked as well — `same-site` is refused as well as `cross-site`, because a sibling subdomain is a different origin — and a refusal answers a form with a `303` back to the page it was drawn on (`?error=session`, "nothing was changed") while a foreign `Origin` gets a `403`, because "your tab expired" would be false. `__Host-pd_csrf` is `HttpOnly` and `SameSite=Strict` (the token is rendered into every form); the session cookie is `SameSite=Lax` so an emailed link or an OAuth redirect still arrives signed in. A magic link never signs anyone in on the `GET` that opens it: the link renders a page with one button, and the button's `POST` spends the token.
 - MFA required for owners and parents before any sensitive action; step-up issues a short-lived claim recorded in the audit log.
 - Refresh-token rotation with reuse detection: a replayed refresh token revokes the session family and alerts the account owner.
 - Idle timeout (configurable, default 30 minutes) and absolute session lifetime (default 12 hours) for the portal. **Implemented:** each cookie names a row in
@@ -566,6 +566,16 @@ Notes worth keeping:
 - Pass `PORTAL_PUBLIC_URL=https://portal.freyajeffers.rocks` when running behind the
   tunnel, or auth callbacks are computed from the proxy's own origin and magic links
   come back to the wrong host.
+- **A public deployment now refuses to start unless its configuration is complete.** With
+  `PORTAL_PUBLIC_URL` naming a real host (or `NODE_ENV=production` / `PORTAL_ENV=production`)
+  the portal requires `PORTAL_ALLOWED_HOSTS` (`portal.freyajeffers.rocks`) and
+  `PORTAL_CSRF_SECRET` (`openssl rand -base64 32`), refuses a `http://` or loopback public
+  URL, and lists every problem in one startup error rather than one per restart. Signing
+  keys and host lists live in `~/.config/phone-diary/hosted.env` (0600) — never in the unit
+  file, which is world-readable. `PORTAL_CSRF_SECRET` has to survive restarts: without it
+  the process mints a fresh random key, which signs every parent out of any form she has
+  open. A request addressed to a hostname that is not on the allowlist is answered `421`
+  before any handler reads it.
 - Supabase Auth's Site URL and redirect allowlist must include
   `https://portal.freyajeffers.rocks/auth/callback` for magic links to return.
 - `PORTAL_DEV_PASSWORD_LOGIN=1` mounts a password form for local testing. Without it
