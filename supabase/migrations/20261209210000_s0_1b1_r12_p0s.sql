@@ -1971,6 +1971,7 @@ begin
     when 'notification_text' then 'notification_access'
     when 'location' then 'location'
     when 'location_precise' then 'location_precise'
+    when 'location_coarse' then 'location'
     else null
   end;
 
@@ -2043,7 +2044,7 @@ immutable
 as $$
   select p_category in (
     'usage', 'screen', 'notifications', 'notification_text',
-    'location', 'location_precise', 'screen_text',
+    'location', 'location_precise', 'location_coarse', 'screen_text',
     'sms_metadata', 'sms_text', 'call_log',
     'comms'
   );
