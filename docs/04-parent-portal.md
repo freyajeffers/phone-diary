@@ -568,14 +568,21 @@ Notes worth keeping:
   come back to the wrong host.
 - **A public deployment now refuses to start unless its configuration is complete.** With
   `PORTAL_PUBLIC_URL` naming a real host (or `NODE_ENV=production` / `PORTAL_ENV=production`)
-  the portal requires `PORTAL_ALLOWED_HOSTS` (`portal.freyajeffers.rocks`) and
-  `PORTAL_CSRF_SECRET` (`openssl rand -base64 32`), refuses a `http://` or loopback public
-  URL, and lists every problem in one startup error rather than one per restart. Signing
-  keys and host lists live in `~/.config/phone-diary/hosted.env` (0600) — never in the unit
-  file, which is world-readable. `PORTAL_CSRF_SECRET` has to survive restarts: without it
-  the process mints a fresh random key, which signs every parent out of any form she has
-  open. A request addressed to a hostname that is not on the allowlist is answered `421`
-  before any handler reads it.
+  the portal requires `PORTAL_ALLOWED_HOSTS` (`portal.freyajeffers.rocks`),
+  `PORTAL_CSRF_SECRET` **and `PORTAL_SESSION_SECRET`** (`openssl rand -base64 32` each),
+  refuses a `http://` or loopback public URL, and lists every problem in one startup error
+  rather than one per restart. Signing keys, host lists and secrets live in
+  `~/.config/phone-diary/hosted.env` (0600) — never in the unit file, which is
+  world-readable. Both secrets have to survive restarts: without `PORTAL_CSRF_SECRET` the
+  process mints a fresh key and every open form is dead, and without
+  `PORTAL_SESSION_SECRET` every session, OAuth flow and step-up ticket is sealed with a key
+  that dies with the process, so every restart signs every parent out. A request addressed
+  to a hostname that is not on the allowlist is answered `421` before any handler reads it.
+- Behind the Cloudflare tunnel, also set `PORTAL_TRUST_CF_PROXY=1`. The socket behind the
+  tunnel is loopback for every request, so without it the rate limiter would put every parent
+  in one bucket; with it, `cf-connecting-ip` — and only a single plausible address in it — is
+  the caller's key. A development instance reached directly must leave it unset, or a caller
+  could choose their own bucket by forging the header.
 - Supabase Auth's Site URL and redirect allowlist must include
   `https://portal.freyajeffers.rocks/auth/callback` for magic links to return.
 - `PORTAL_DEV_PASSWORD_LOGIN=1` mounts a password form for local testing. Without it
