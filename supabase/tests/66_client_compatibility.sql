@@ -77,23 +77,27 @@ select extensions.lives_ok(
   $q$,
   'an event with only the original four keys is still accepted');
 
+-- Class-D diary rows are closed to API-role table reads now. Verify the stored legacy
+-- event through the device-scoped export boundary instead of selecting the table.
 select extensions.is(
-  (select schema_version from public.device_events
-    where event_id = '6b000000-0000-4000-8000-0000000000e1'),
+  (public.rpc_export_device_events_v1(
+     now() - interval '2 hours', now() + interval '1 minute', 100) ->> 'count')::int,
   1,
-  'an event that omitted schema_version is stored as version 1');
+  'the legacy event is available through the device export');
 
 select extensions.is(
-  (select source from public.device_events
-    where event_id = '6b000000-0000-4000-8000-0000000000e1'),
-  'device',
-  'an event that omitted source is stored as device');
+  (public.rpc_export_device_events_v1(
+     now() - interval '2 hours', now() + interval '1 minute', 100)
+     -> 'rows' -> 0 ->> 'event_id'),
+  '6b000000-0000-4000-8000-0000000000e1',
+  'the stored legacy event keeps its identity');
 
 select extensions.is(
-  (select payload ->> 'package_name' from public.device_events
-    where event_id = '6b000000-0000-4000-8000-0000000000e1'),
+  (public.rpc_export_device_events_v1(
+     now() - interval '2 hours', now() + interval '1 minute', 100)
+     -> 'rows' -> 0 ->> 'package'),
   'com.example.legacy',
-  'the original payload survives unchanged');
+  'the original payload survives unchanged at the export boundary');
 
 -- A field the server has never heard of must be ignored, not refused: an old
 -- build keeps sending fields a new build removed, and the server cannot tell

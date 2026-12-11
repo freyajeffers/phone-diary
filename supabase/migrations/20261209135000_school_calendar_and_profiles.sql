@@ -424,6 +424,8 @@ begin
   v_issues := v_issues || public.policy_device_owner_issues(v_normalized);
   v_issues := v_issues || public.policy_device_owner_package_issues(p_device, v_normalized);
   v_issues := v_issues || public.policy_device_owner_schedule_issues(v_normalized);
+  -- Read raw clocks as well as normalized policy fields so long windows are rejected.
+  v_issues := v_issues || public.policy_schedule_span_issues(p_body);
 
   return jsonb_build_object(
     'valid', not exists (

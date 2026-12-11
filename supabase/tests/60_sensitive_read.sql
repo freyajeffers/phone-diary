@@ -111,7 +111,7 @@ set local request.jwt.claims = '{"sub":"d1000000-0000-0000-0000-000000000001","r
 select extensions.throws_ok(
   $$ select public.rpc_log_sensitive_read_v1(
        'd2000000-0000-0000-0000-000000000001',
-       'd3000000-0000-0000-0000-000000000001', 'location', 1) $$,
+       'd3000000-0000-0000-0000-000000000001', 'contacts', 1) $$,
   'PT400', 'VALIDATION_FAILED',
   'a category nobody defined is refused');
 

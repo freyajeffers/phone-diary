@@ -125,17 +125,21 @@ set local role authenticated;
 set local request.jwt.claims =
   '{"sub":"e1000000-0000-0000-0000-000000000001","role":"authenticated"}';
 
-select extensions.is(
-  (select count(*)::int from public.all_device_events
-    where device_id = 'e3000000-0000-0000-0000-00000000000b'),
-  0,
-  'a parent in house A sees none of house B''s events through the view');
+-- KB-S0-1A3 revoked the API role's SELECT on this view (and on both base tables), so the
+-- cross-household read is a permission error rather than a zero-row count. That is the
+-- stronger of the two: a zero would also be the answer for an empty view. The row-level
+-- isolation is still exercised — by the audited readers in `63c`, which run as the owner
+-- and have to apply the policy themselves.
+select extensions.throws_ok(
+  $$ select count(*) from public.all_device_events
+      where device_id = 'e3000000-0000-0000-0000-00000000000b' $$,
+  '42501', null,
+  'no API role reads the view at all, so a parent cannot reach another house''s events through it');
 
-select extensions.is(
-  (select count(*)::int from public.all_device_events
-    where device_id = 'e3000000-0000-0000-0000-00000000000a'),
-  1,
-  'and still sees their own household''s event');
+select extensions.throws_ok(
+  $$ select count(*) from public.device_events $$,
+  '42501', null,
+  'and the base table refuses the same caller');
 
 reset role;
 
@@ -392,6 +396,12 @@ select extensions.throws_ok(
 -- ---------------------------------------------------------------------------
 -- §8 sync proofs, witness chain and the command archive
 -- ---------------------------------------------------------------------------
+-- These guards are per row: `UPDATE ... WHERE` over an empty table raises nothing at all,
+-- so a fresh database would report the guard as missing. The checkpoint row is created
+-- here for the probe to attack (and `witness_one` below relies on a checkpoint existing
+-- anyway). Nothing is asserted by this call — it is the fixture.
+select public.job_witness_checkpoint_v1();
+
 select extensions.throws_ok(
   $$update public.device_sync_proofs set batch_sha256 = repeat('f', 64)$$,
   'PT403', 'APPEND_ONLY',
@@ -513,6 +523,14 @@ select coalesce((select r.rolsuper from pg_roles r where r.rolname = current_use
 \gset
 
 \if :pd_is_superuser
+-- Same reason as the witness probe: the guard raises per row, and an update over an empty
+-- audit_log raises nothing, which would report "the ALWAYS guard is missing" on a database
+-- that has simply never been written to.
+select public.append_audit(
+  'e2000000-0000-0000-0000-00000000000a', 'user',
+  'e1000000-0000-0000-0000-000000000001', 'PROBE_FIXTURE', 'device',
+  'e3000000-0000-0000-0000-00000000000a', '{}'::jsonb);
+
 set local session_replication_role = replica;
 
 select extensions.throws_ok(
