@@ -209,6 +209,9 @@ python3 tools/test_reproducible_build.py || plumbing=1
 # exercised. /metrics and the SLO watchdog both read the file it writes.
 python3 tools/backup/test_run_backup.py || plumbing=1
 python3 tools/backup/test_dr_drill.py || plumbing=1
+# The compiled-in policy signing pin (R12-A2-02): the value build-release.sh passes to
+# Gradle, and the refusals that stop a plausible-but-wrong one from dropping the pin.
+./tools/test-pinned-signing-keys.sh || plumbing=1
 if [ "$plumbing" -eq 0 ]; then
   echo "RELEASE PLUMBING: PASS"
 else

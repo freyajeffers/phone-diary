@@ -10,6 +10,30 @@ plugins {
 apply(from = rootProject.file("versioning.gradle.kts"))
 val phoneDiaryVersionCode = rootProject.extensions.extraProperties["phoneDiaryVersionCode"] as Int
 
+/*
+ * The policy signing keys this build pins (R12-A2-02).
+ *
+ * One string of `keyId:base64(PEM)` pairs: a buildConfigField is a single string, and a
+ * PEM's newlines cannot survive in it. Base64 is the transport, and a pair the app cannot
+ * decode is dropped rather than kept half-read (see `PinnedSigningKeys.parse`).
+ *
+ * Empty is a real state and a dangerous one: with no pin, `PolicyAcceptance` falls back to
+ * trust-on-first-use for the first policy a phone sees, which is exactly the substitution
+ * this pin exists to stop. It is allowed because a developer build has no production key to
+ * pin, and it is announced — the release path warns below and `tools/build-release.sh`
+ * refuses to hide it.
+ */
+val pinnedSigningKeys = (project.findProperty("pdPinnedSigningKeys") as String?)?.trim().orEmpty()
+require(pinnedSigningKeys.none { it == '"' || it == '\\' || it == '$' }) {
+    "pdPinnedSigningKeys may only hold keyId:base64(PEM) pairs; see tools/pinned-signing-keys.sh"
+}
+if (pinnedSigningKeys.isBlank()) {
+    logger.warn(
+        "warning: no -PpdPinnedSigningKeys: this app will trust the first policy signing key it " +
+            "sees instead of refusing a key it was not built with (R12-A2-02).",
+    )
+}
+
 android {
     namespace = "com.jeffers.phonediary"
     compileSdk = 37
@@ -50,6 +74,8 @@ android {
             "PORTAL_URL",
             "\"${project.findProperty("pdPortalUrl") ?: ""}\"",
         )
+        // The policy signing keys this build pins (R12-A2-02), `keyId:base64(PEM)` pairs.
+        buildConfigField("String", "PINNED_SIGNING_KEYS", "\"$pinnedSigningKeys\"")
     }
 
     buildFeatures {
