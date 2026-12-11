@@ -14,12 +14,36 @@
 //     function is never in the device's trust path
 //
 // The function does not publish. It returns a signature, and the caller then
-// calls rpc_publish_policy_v1 with it, so publication stays auditable in SQL.
-
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2.119.2";
+// calls rpc_publish_policy_v1 (or _v2) with it, so publication stays auditable
+// in SQL.
+//
+// Two envelope versions (R9-CR-01, R10-05):
+//
+//   * **v1** — the body text Postgres produced, signed directly. What every
+//     deployed phone knows how to verify.
+//   * **v2** — a domain tag, then the RFC 8785 canonical form of an envelope
+//     binding device, family, revision, body hash, signing key and issue time.
+//     Emitted only for a phone that advertised `envelope_v2` (or a family whose
+//     split custody is latched), because a v1 phone that receives v2 bytes
+//     refuses the policy and stops applying limits.
+//
+// The version is chosen here and nowhere else: `ENFORCE_ENVELOPE_V2_ONLY`
+// (Wave S0-2B) retires v1, and a caller cannot ask for a downgrade on a capable
+// device or an upgrade on an incapable one.
 
 import { corsHeaders, handleCors } from "../_shared/cors.js";
+import { createRestClient } from "../_shared/postgrest.js";
 import { classifyCanonicalError } from "./contract.js";
+import { signCanonical } from "./crypto.mjs";
+import {
+  POLICY_DOMAIN,
+  UNENROLL_DOMAIN,
+  envelopeText,
+  policyEnvelope,
+  selectEnvelopeVersion,
+  unenrollEnvelope,
+} from "./envelope.mjs";
+import { parseSignRequest } from "./operations.js";
 
 function json(req: Request, body: unknown, status = 200): Response {
   const headers = corsHeaders(req);
@@ -27,21 +51,14 @@ function json(req: Request, body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers });
 }
 
-// Returns a plain ArrayBuffer: importKey expects BufferSource, and a
-// Uint8Array<ArrayBufferLike> does not satisfy that overload under strict TS.
-function b64ToBytes(b64: string): ArrayBuffer {
-  const bin = atob(b64.replace(/\s+/g, ""));
-  const buf = new ArrayBuffer(bin.length);
-  const view = new Uint8Array(buf);
-  for (let i = 0; i < bin.length; i++) view[i] = bin.charCodeAt(i);
-  return buf;
+async function sha256Hex(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-function bytesToB64(buf: ArrayBuffer): string {
-  const bytes = new Uint8Array(buf);
-  let s = "";
-  for (let i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]);
-  return btoa(s);
+/** The tag without its NUL, for callers that want a name rather than bytes. */
+function domainName(domain: string): string {
+  return domain.replace(/\u0000$/, "");
 }
 
 Deno.serve(async (req: Request): Promise<Response> => {
@@ -56,6 +73,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const keyId = Deno.env.get("POLICY_SIGNING_KEY_ID");
   const pkcs8 = Deno.env.get("POLICY_SIGNING_KEY_PKCS8");
+  const enforceV2Only = Deno.env.get("ENFORCE_ENVELOPE_V2_ONLY") === "true";
 
   if (!url || !anonKey) return json(req, { error: "server_misconfigured" }, 500);
   if (!keyId || !pkcs8) {
@@ -63,96 +81,169 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json(req, { error: "signing_key_unavailable" }, 503);
   }
 
-  let payload: {
-    device_id?: string;
-    body?: unknown;
-    operation?: string;
-    command_id?: string;
-    kind?: string;
-    ttl_seconds?: number;
-  };
+  let payload: unknown;
   try {
     payload = await req.json();
   } catch {
     return json(req, { error: "invalid_json" }, 400);
   }
 
-  const deviceId = payload.device_id;
-  if (!deviceId || typeof deviceId !== "string") {
-    return json(req, { error: "device_id_required" }, 400);
-  }
-  if (payload.operation !== "unenroll_device_owner" && (payload.body === undefined || payload.body === null)) {
-    return json(req, { error: "body_required" }, 400);
-  }
-  if (payload.operation === "unenroll_device_owner") {
-    const validCommandId = typeof payload.command_id === "string"
-      && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(payload.command_id);
-    const validKind = payload.kind === "unenroll_device_owner" || payload.kind === "UNENROLL_DEVICE_OWNER";
-    if (!validCommandId || !validKind || !Number.isInteger(payload.ttl_seconds)
-        || (payload.ttl_seconds as number) < 60 || (payload.ttl_seconds as number) > 86400) {
-      return json(req, { error: "invalid_unenrollment_request" }, 400);
-    }
-  }
+  const parsed = parseSignRequest(payload);
+  if (!parsed.ok) return json(req, { error: parsed.error }, parsed.status);
+  const request = parsed.value;
 
-  // Caller-scoped client: RLS and require_family_role decide permission.
-  const supabase = createClient(url, anonKey, {
-    global: { headers: { Authorization: auth } },
-    auth: { persistSession: false },
-  });
+  // Caller-scoped client: RLS and require_family_role decide permission. The
+  // user's token is forwarded unchanged; this function has no privilege of its
+  // own beyond the signing key.
+  const rest = createRestClient({ url, apiKey: anonKey, authorization: auth });
 
-  const { data: canonical, error: canonError } = payload.operation === "unenroll_device_owner"
-    ? await supabase.rpc(
-      "rpc_prepare_unenroll_v1",
-      {
-        p_device: deviceId,
-        p_command_id: payload.command_id,
-        p_kind: payload.kind,
-        p_ttl_seconds: payload.ttl_seconds,
-      },
-    )
-    : await supabase.rpc(
-      "rpc_policy_canonical_v1",
-      { p_device: deviceId, p_body: payload.body },
-    );
-
-  if (canonError) {
-    const failure = classifyCanonicalError(canonError);
+  // What the database says about this device: which family it belongs to, which
+  // signing key it considers active, whether it advertised v2, and whether the
+  // family's custody is latched. Every one of those decisions belongs to
+  // Postgres; the function only reads them.
+  const context = await rest.rpc("rpc_signing_context_v1", { p_device: request.device_id });
+  if (context.error) {
+    const failure = classifyCanonicalError(context.error);
     return json(req, { error: failure.error }, failure.status);
   }
+  const signing = context.data as {
+    family_id?: string;
+    signing_key_id?: string | null;
+    envelope_v2?: boolean;
+    split_custody_latched?: boolean;
+    current_revision?: number;
+  };
 
-  const canonicalText = (canonical as { canonical: string }).canonical;
-  if (typeof canonicalText !== "string" || canonicalText.length === 0) {
+  // R12-CR-08: the key this function holds must be the key the database calls
+  // active, on every operation — not only the unenroll path.
+  if (signing.signing_key_id !== keyId) {
+    return json(req, { error: "signing_key_mismatch" }, 503);
+  }
+  if (typeof signing.family_id !== "string") {
     return json(req, { error: "canonical_form_unavailable" }, 500);
   }
-  if (payload.operation === "unenroll_device_owner"
-      && (canonical as { policy_key_id?: string }).policy_key_id !== keyId) {
-    return json(req, { error: "signing_key_mismatch" }, 503);
+
+  const selected = selectEnvelopeVersion({
+    enforceV2Only,
+    requested: request.envelope_version,
+    advertisedV2: signing.envelope_v2 === true,
+    custodyLatched: signing.split_custody_latched === true,
+  });
+  if (selected.error) return json(req, { error: selected.error }, selected.status);
+  const envelopeVersion = selected.version;
+
+  let canonicalText: string;
+  let signedText: string;
+  let bodySha256: string;
+  let domain: string | null = null;
+  let expectedRevision: number | null = null;
+
+  if (request.operation === "publish_policy") {
+    const canonical = await rest.rpc("rpc_policy_canonical_v1", {
+      p_device: request.device_id,
+      p_body: request.body,
+    });
+    if (canonical.error) {
+      const failure = classifyCanonicalError(canonical.error);
+      return json(req, { error: failure.error }, failure.status);
+    }
+
+    const result = canonical.data as { canonical?: string; sha256?: string };
+    if (typeof result.canonical !== "string" || result.canonical.length === 0
+      || typeof result.sha256 !== "string") {
+      return json(req, { error: "canonical_form_unavailable" }, 500);
+    }
+
+    canonicalText = result.canonical;
+    bodySha256 = result.sha256;
+    const current = Number.isInteger(signing.current_revision) ? Number(signing.current_revision) : 0;
+
+    if (envelopeVersion === 2) {
+      const envelope = policyEnvelope({
+        deviceId: request.device_id,
+        familyId: signing.family_id,
+        policyVersion: current + 1,
+        bodySha256,
+        issuedAt: new Date(),
+        signingKeyId: keyId,
+      });
+      domain = POLICY_DOMAIN;
+      signedText = envelopeText(POLICY_DOMAIN, envelope);
+      expectedRevision = current;
+      canonicalText = signedText.slice(POLICY_DOMAIN.length);
+    } else {
+      signedText = canonicalText;
+    }
+  } else {
+    const prepared = await rest.rpc("rpc_prepare_unenroll_v1", {
+      p_device: request.device_id,
+      p_command_id: request.command_id,
+      p_kind: request.kind,
+      p_ttl_seconds: request.ttl_seconds,
+    });
+    if (prepared.error) {
+      const failure = classifyCanonicalError(prepared.error);
+      return json(req, { error: failure.error }, failure.status);
+    }
+
+    const authorization = prepared.data as {
+      canonical?: string;
+      sha256?: string;
+      policy_key_id?: string;
+      policy_revision?: number;
+      device_key_fingerprint?: string;
+      expires_at?: string;
+    };
+    if (typeof authorization.canonical !== "string" || authorization.canonical.length === 0) {
+      return json(req, { error: "canonical_form_unavailable" }, 500);
+    }
+    if (authorization.policy_key_id !== keyId) {
+      return json(req, { error: "signing_key_mismatch" }, 503);
+    }
+
+    canonicalText = authorization.canonical;
+    bodySha256 = String(authorization.sha256 ?? "");
+    if (envelopeVersion === 2) {
+      const envelope = unenrollEnvelope({
+        commandId: request.command_id,
+        deviceId: request.device_id,
+        deviceKeyFingerprint: String(authorization.device_key_fingerprint ?? ""),
+        expiresAt: String(authorization.expires_at ?? ""),
+        familyId: signing.family_id,
+        kind: request.kind,
+        policyKeyId: keyId,
+        policyRevision: Number(authorization.policy_revision),
+      });
+      domain = UNENROLL_DOMAIN;
+      signedText = envelopeText(UNENROLL_DOMAIN, envelope);
+      canonicalText = signedText.slice(UNENROLL_DOMAIN.length);
+    } else {
+      signedText = canonicalText;
+    }
   }
 
   let signature: string;
   try {
-    const key = await crypto.subtle.importKey(
-      "pkcs8",
-      b64ToBytes(pkcs8),
-      { name: "Ed25519" },
-      false,
-      ["sign"],
-    );
-    const sig = await crypto.subtle.sign(
-      { name: "Ed25519" },
-      key,
-      new TextEncoder().encode(canonicalText),
-    );
-    signature = bytesToB64(sig);
+    signature = await signCanonical(pkcs8, signedText);
   } catch (_e) {
     return json(req, { error: "signing_failed" }, 500);
   }
 
+  // `sha256` is the hash of the exact bytes that were signed, in both versions,
+  // because that is the value the queue RPC and the device recompute. For v1 it
+  // equals the body hash the caller already knows.
+  const signedSha256 = await sha256Hex(signedText);
+
   return json(req, {
     key_id: keyId,
     algorithm: "Ed25519",
-    sha256: (canonical as { sha256: string }).sha256,
+    envelope_version: envelopeVersion,
+    domain: domain === null ? null : domainName(domain),
+    sha256: signedSha256,
+    body_sha256: bodySha256,
+    expected_revision: expectedRevision,
     canonical: canonicalText,
+    signed_payload: signedText,
     signature,
   });
 });

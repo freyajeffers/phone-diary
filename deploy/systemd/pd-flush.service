@@ -1,0 +1,20 @@
+[Unit]
+Description=Phone Diary — wake phones that have a command waiting (push flush)
+Documentation=file:///home/freya/Projects/phone-diary/docs/07-device-owner.md
+
+# The flush used to run inside Postgres, with a service-role key in Vault and `pg_net` posting
+# it. KB-S0-1A3 removed both: the database no longer holds the key that bypasses it, and the
+# one-minute tick is this timer's job. The secret in the environment file opens notify-push
+# and nothing else.
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/freya/Projects/phone-diary
+EnvironmentFile=%h/.config/phone-diary/flush.env
+ExecStart=/usr/bin/bash tools/push/flush.sh
+UMask=0077
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+TimeoutStartSec=60

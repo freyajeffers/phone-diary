@@ -1,21 +1,32 @@
-# Encrypted database backups
+# Encrypted backups, the vault, and the restore drill
 
-`run-backup.sh` dumps the database in custom format with `pg_dump`, encrypts it
-with `age`, writes it atomically with mode 0600, and prunes artifacts older than
-30 days **only after** a new non-empty artifact exists. `verify-restore.sh`
-decrypts the newest artifact into a throwaway Postgres container and compares
-`families`/`devices`/`audit_log` row counts with the live source.
+Three scripts, one contract: everything needed to rebuild this deployment is
+encrypted off-host, and the rebuild is exercised rather than assumed.
 
-No credentials, recipient, or identity belong in Git.
+| Script | Writes | Runs |
+| :-- | :-- | :-- |
+| `run-backup.sh` | `pd-<stamp>.dump.age` — the database, custom-format, age-encrypted, mode 0600 | nightly, `pd-backup.timer` |
+| `backup-secrets.sh` | `pd-keys-<stamp>.tar.age` — the operator's vault directory: policy-signing key, break-glass KEK, deletion-receipt key | nightly, after the dump |
+| `verify-restore.sh` | nothing | after the first backup, then whenever |
+| `dr-drill.sh` | nothing | quarterly, and before any migration that touches many rows |
+
+`verify-restore.sh` proves the dump restores with matching counts.
+`dr-drill.sh` proves the *deployment* recovers — chain, RLS, keys, portal — and
+fails when it takes longer than the recovery objective.
+
+No credentials, recipient, identity, or passphrase belong in Git.
 
 ## Install (production)
 
 ```sh
-# One-time: dedicated account and an owner-only config file
+# One-time: dedicated account and owner-only directories
 useradd --system --home-dir /nonexistent --shell /usr/sbin/nologin phone-diary
 install -d -o phone-diary -g phone-diary -m 0700 /etc/phone-diary /var/backups/phone-diary
+install -d -o root -g phone-diary -m 0750 /etc/phone-diary/vault
 install -m 0750 tools/backup/run-backup.sh /usr/local/bin/run-backup.sh
+install -m 0750 tools/backup/backup-secrets.sh /usr/local/bin/backup-secrets.sh
 install -m 0750 tools/backup/verify-restore.sh /usr/local/bin/verify-restore.sh
+install -m 0750 tools/backup/dr-drill.sh /usr/local/bin/dr-drill.sh
 install -m 0644 deploy/systemd/pd-backup.service deploy/systemd/pd-backup.timer /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now pd-backup.timer
@@ -29,10 +40,14 @@ least these variables (values deliberately not shown):
 | `BACKUP_DIR` | Directory holding encrypted artifacts; must match `ReadWritePaths` in the unit |
 | `BACKUP_AGE_PUBLIC_KEY` | age recipient used for encryption |
 | `BACKUP_IDENTITY_FILE` | path to the age identity used by the restore drill |
+| `BACKUP_SECRETS_DIR` | the vault directory `backup-secrets.sh` archives |
 | `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, `PGPASSWORD` | database connection |
 | `DB_CONTAINER` | optional: run `pg_dump`/`psql` inside this Docker container instead of on the host |
 | `RESTORE_IMAGE` | optional: defaults to `public.ecr.aws/supabase/postgres:17.12.0.000` |
-| `RESTORE_DB_USER` | optional: superuser used by `pg_restore`; defaults to `supabase_admin` for the Supabase image |
+| `RESTORE_DB_USER` | optional: superuser used by `pg_restore`; detected (`supabase_admin` else `postgres`) when unset |
+| `RTO_SECONDS` | optional: recovery objective for the drill, default 1800 |
+| `DRILL_SECRETS_DIR` | optional: read the vault directly instead of decrypting the newest keys archive |
+| `DRILL_PORTAL` | optional: `1` makes the drill boot the portal (needs `DRILL_SUPABASE_URL`, or `DRILL_START_API=1` to have the drill start PostgREST against the restored database) |
 
 If `BACKUP_DIR` differs from `/var/backups/phone-diary`, update `ReadWritePaths`
 in the unit too — `ProtectSystem=strict` will otherwise block writes.
@@ -41,13 +56,50 @@ in the unit too — `ProtectSystem=strict` will otherwise block writes.
 has no clients, set `DB_CONTAINER` to the database container; `age` is still
 required on the host.
 
-## Restore drill
+## The vault
+
+The vault is a directory the database dump cannot contain, because none of it is
+in the database:
+
+| File (default name) | Why the restore needs it |
+| :-- | :-- |
+| `policy-signing.pem` (`DRILL_SIGNING_KEY`) | the Ed25519 private key; `signing_keys` holds only the public half, and a phone refuses a policy it cannot verify |
+| `breakglass.kek` (`DRILL_BREAKGLASS_KEK_FILE`) | the passphrase behind `app.breakglass_kek`; without it the sealed seeds in `device_breakglass_keys` cannot be opened and offline lift stops working |
+| `deletion-receipt.key` | the HMAC key behind `app.deletion_receipt_key`; without it a stored family-deletion receipt answers 503 |
+
+An empty directory is refused rather than archived: "the backup succeeded" and
+"the key was never there" must not be the same message. Archives are pruned
+after a year, not after 30 days — a phone still accepts a key that was active
+when it was built.
+
+## The drill
 
 ```sh
-/etc/phone-diary/backup.env  # supplies BACKUP_IDENTITY_FILE
-sudo -u phone-diary /usr/local/bin/verify-restore.sh
+# Validate configuration and read the plan; starts nothing.
+tools/backup/dr-drill.sh --dry-run
+
+# Rehearse the whole recovery.
+sudo -u phone-diary /usr/local/bin/dr-drill.sh
+
+# Include the portal boot and the RTO measurement. With DRILL_START_API=1 the
+# drill stands PostgREST up in front of the restored database itself, so the
+# portal can serve a page without the operator building a stack first.
+DRILL_PORTAL=1 DRILL_START_API=1 sudo -u phone-diary /usr/local/bin/dr-drill.sh
 ```
 
-Nothing is written to the production database. The throwaway container is
-removed even on failure. Run the drill after the first backup and regularly
-thereafter: an untested backup is not a backup.
+Nothing is written to the production database, which is only ever read for the
+count comparison and, when `DRILL_SECRETS_DIR` is set, not at all. The throwaway
+container is removed on every path unless `DRILL_KEEP=1`, and a dry run never
+invokes docker at all — `tools/backup/test_dr_drill.py` asserts that with a
+docker that records being called.
+
+The drill is a report you can act on when it fails:
+
+| Stage | Failure means |
+| :-- | :-- |
+| `counts` | the artifact is not the night you think it is |
+| `audit chain` | the restore is lossy, or the chain was broken before it |
+| `row-level security` | a parent can see another family's phones — stop and fix before serving |
+| `vault` | the offline key is not the key the phones pinned, or the KEK does not open the seeds |
+| `portal` | the application cannot serve the recovered database |
+| `verdict` | recovery took longer than `RTO_SECONDS` |

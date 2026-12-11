@@ -1,13 +1,14 @@
--- 53 — device attestation: the verdict token enrollment accepts (§19.3)
+-- 53 — device attestation: the verdict token enrollment accepts (§19.3, R12-CR-03)
 -- pgTAP: run with `supabase test db`
 --
 -- What is under test is the database half only: the MAC, the expiry, the package binding,
--- the recorded level, and the opt-in that makes a verdict mandatory. The chain itself is
--- verified on the portal host and is covered by portal/test/attest.test.mjs.
+-- the single-use identifier, the attested key, the recorded level, and the opt-in that
+-- makes a verdict mandatory. The chain itself is verified on the portal host and is
+-- covered by portal/test/attest.test.mjs.
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(18);
+select extensions.plan(33);
 
 -- ---------------------------------------------------------------------------
 -- fixtures: one family, and one pairing code per case
@@ -58,12 +59,17 @@ grant select on pem to authenticated;
 -- ---------------------------------------------------------------------------
 -- Mint a token exactly as portal/src/lib/attest.js does: `pda1.<payload>.<mac>`, both
 -- segments base64url without padding, the MAC over `pda1.<payload>`.
+--
+-- The payload now carries `jti` (single use) and `kfp` (the attested key), which is what
+-- makes a verdict spendable once and about one key rather than about "a chain".
 -- ---------------------------------------------------------------------------
 create function pg_temp.attestation_token(
   p_level text,
   p_expires_in bigint,
   p_app text default 'com.jeffers.phonediary',
-  p_secret text default 'test-attestation-secret'
+  p_jti text default 'jti0000000000000001',
+  p_kfp text default repeat('ab', 32),
+  p_secret text default 'test-attestation-secret-0123456789abcdef'
 )
 returns text
 language sql
@@ -75,9 +81,11 @@ as $$
           encode(
             convert_to(
               jsonb_build_object(
-                'v', 1,
+                'v', 2,
                 'lvl', p_level,
                 'app', p_app,
+                'jti', p_jti,
+                'kfp', p_kfp,
                 'exp', (extract(epoch from now())::bigint + p_expires_in)
               )::text,
               'utf8'
@@ -113,10 +121,19 @@ as $$
           )
   from payload;
 $$;
-grant execute on function pg_temp.attestation_token(text, bigint, text, text) to authenticated;
+grant execute on function pg_temp.attestation_token(text, bigint, text, text, text, text)
+  to authenticated;
 
--- The portal and the database are configured with the same secret.
-set local app.attestation_secret = 'test-attestation-secret';
+-- The portal and the database are configured with the same secret. KB-S0-1B1 (R12-PG-02):
+-- it lives in `host_secrets`, not in a session-overridable GUC.
+insert into public.host_secrets (name, secret)
+values ('attestation_secret', 'test-attestation-secret-0123456789abcdef')
+on conflict (name) do update set secret = excluded.secret;
+
+-- The strongbox verdict used by more than one case below.
+create temporary table token_strongbox as
+  select pg_temp.attestation_token('strongbox', 600) as body;
+grant select on token_strongbox to authenticated;
 
 -- ---------------------------------------------------------------------------
 -- no token: an unattested enrollment is allowed, recorded as nothing at all
@@ -144,7 +161,7 @@ select extensions.is(
   'and no verdict row is written');
 
 -- ---------------------------------------------------------------------------
--- a valid strongbox verdict is recorded
+-- a valid strongbox verdict is recorded, and names the key it attested
 -- ---------------------------------------------------------------------------
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"b1000000-0000-0000-0000-000000000002","role":"authenticated"}';
@@ -153,7 +170,7 @@ select extensions.lives_ok(
   format(
     $$select public.rpc_enroll_device_v1('GOODTKN1', 'Pixel 8', %L, 'fp-attest-good-0002', 'install-attest-0002', %L)$$,
     (select body from pem),
-    pg_temp.attestation_token('strongbox', 600)
+    (select body from token_strongbox)
   ),
   'a phone that brings a strongbox verdict enrolls');
 
@@ -172,11 +189,73 @@ select extensions.ok(
   'a redacted verdict row says the claim was verified');
 
 select extensions.is(
+  (select verdict ->> 'key_fp' from public.device_attestations da
+   join public.devices d on d.id = da.device_id
+   where d.install_id = 'install-attest-0002'),
+  repeat('ab', 32),
+  'and records which attested key the verdict was about');
+
+select extensions.is(
   (select verdict ? 'chain' from public.device_attestations da
    join public.devices d on d.id = da.device_id
    where d.install_id = 'install-attest-0002'),
   false,
   'the row keeps no chain, challenge or hardware serial');
+
+-- ---------------------------------------------------------------------------
+-- the verdict is single use: the same token cannot enroll a second time
+-- ---------------------------------------------------------------------------
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"b1000000-0000-0000-0000-000000000002","role":"authenticated"}';
+
+select extensions.throws_ok(
+  format(
+    $$select public.rpc_enroll_device_v1('AGAIN001', 'Pixel 8', %L, 'fp-attest-good-0002', 'install-attest-0002', %L)$$,
+    (select body from pem),
+    (select body from token_strongbox)
+  ),
+  'PT409', 'CONFLICT_STATE',
+  'replaying a verdict at a second enrollment is refused');
+
+reset role;
+select extensions.is(
+  (select count(*)::int from public.consumed_attestation_jtis where kind = 'verdict'),
+  1,
+  'the identifier was spent exactly once');
+
+-- A refusal above the claim must not burn the verdict, or a phone with a typo in its
+-- nickname would need a fresh attestation to retry.
+select extensions.ok(
+  (select consumed_at from public.enrollment_sessions
+   where code_hash = extensions.digest('AGAIN001', 'sha256')) is null,
+  'and the refused attempt left its pairing code unspent');
+
+-- ---------------------------------------------------------------------------
+-- the claim is the single-use step, and it says so by returning nothing the second time
+-- ---------------------------------------------------------------------------
+create temporary table token_claim as
+  select pg_temp.attestation_token('tee', 600, 'com.jeffers.phonediary', 'jti0000000000000099')
+    as body;
+
+select extensions.is(
+  (public.pd_attestation_claim((select body from token_claim)) ->> 'lvl'),
+  'tee',
+  'a fresh verdict can be claimed once');
+
+select extensions.is(
+  public.pd_attestation_claim((select body from token_claim)),
+  null::jsonb,
+  'and not twice');
+
+-- ---------------------------------------------------------------------------
+-- a verdict minted before this migration (no jti, no kfp) is not upgraded, it is refused
+-- ---------------------------------------------------------------------------
+select extensions.is(
+  public.pd_attestation_level(
+    pg_temp.attestation_token('strongbox', 600, 'com.jeffers.phonediary', null, null)
+  ),
+  null::text,
+  'a verdict with no single-use identifier and no attested key proves nothing');
 
 -- ---------------------------------------------------------------------------
 -- a tampered payload, an expired token and another app's token are all "unverified"
@@ -187,7 +266,8 @@ select extensions.is(
     -- covers different bytes.
     'pda1.'
     || rtrim(translate(replace(encode(convert_to(
-         jsonb_build_object('v', 1, 'lvl', 'strongbox', 'app', 'com.jeffers.phonediary',
+         jsonb_build_object('v', 2, 'lvl', 'strongbox', 'app', 'com.jeffers.phonediary',
+                            'jti', 'jti0000000000000002', 'kfp', repeat('ab', 32),
                             'exp', extract(epoch from now())::bigint + 600)::text, 'utf8'),
          'base64'), chr(10), ''), '+/', '-_'), '=')
     || '.' || (string_to_array(pg_temp.attestation_token('tee', 600), '.'))[3]
@@ -239,7 +319,7 @@ select extensions.lives_ok(
   format(
     $$select public.rpc_enroll_device_v1('REQUIRE2', 'Attested', %L, 'fp-attest-req-0007', 'install-attest-0007', %L)$$,
     (select body from pem),
-    pg_temp.attestation_token('tee', 600)
+    pg_temp.attestation_token('tee', 600, 'com.jeffers.phonediary', 'jti0000000000000007')
   ),
   'the same deployment accepts a phone that brought a verdict');
 
@@ -251,18 +331,75 @@ select extensions.is(
   'and records the level it verified');
 
 -- ---------------------------------------------------------------------------
+-- burning a challenge: the one unauthenticated write, and its limits
+-- ---------------------------------------------------------------------------
+select extensions.is(
+  public.rpc_attestation_challenge_burn_v1('challenge-jti-0001', now() + interval '10 minutes'),
+  true,
+  'a fresh challenge identifier is burned');
+
+select extensions.is(
+  public.rpc_attestation_challenge_burn_v1('challenge-jti-0001', now() + interval '10 minutes'),
+  false,
+  'and the second presentation of the same one says so');
+
+select extensions.throws_ok(
+  $$ select public.rpc_attestation_challenge_burn_v1('short', now() + interval '10 minutes') $$,
+  'PT400', 'VALIDATION_FAILED',
+  'an identifier that is not an identifier is refused');
+
+select extensions.throws_ok(
+  $$ select public.rpc_attestation_challenge_burn_v1('challenge-jti-0002', now() - interval '1 minute') $$,
+  'PT400', 'VALIDATION_FAILED',
+  'a challenge that has already expired is refused');
+
+select extensions.is(
+  (select expires_at <= now() + interval '16 minutes'
+     from public.consumed_attestation_jtis
+    where jti = 'challenge-jti-0001'),
+  true,
+  'an identifier is never stored past the token it guards');
+
+-- The phone calls the burn before it has an account, so the anon role must be able to
+-- execute it; the table itself must stay invisible to every API role.
+set local role anon;
+select extensions.is(
+  public.rpc_attestation_challenge_burn_v1('challenge-jti-0003', now() + interval '10 minutes'),
+  true,
+  'an unauthenticated caller can spend a challenge it holds');
+reset role;
+
+select extensions.throws_ok(
+  $$ set local role authenticated; select count(*) from public.consumed_attestation_jtis $$,
+  '42501', null,
+  'but no API role can read the ledger of spent identifiers');
+
+-- ---------------------------------------------------------------------------
 -- a database with no shared secret cannot verify a token, and says so by ignoring it
 -- ---------------------------------------------------------------------------
-reset app.attestation_secret;
+-- KB-S0-1B1: absent from `host_secrets` is what "no secret configured" now means. A
+-- session `set app.*` cannot substitute one, which is the whole point of the move.
+delete from public.host_secrets where name = 'attestation_secret';
 select extensions.is(
-  public.pd_attestation_level(pg_temp.attestation_token('strongbox', 600)),
+  public.pd_attestation_level(pg_temp.attestation_token('strongbox', 600, 'com.jeffers.phonediary', 'jti0000000000000008')),
   null::text,
-  'without app.attestation_secret a token is unverifiable, not trusted');
+  'without a host secret a token is unverifiable, not trusted');
+
+select extensions.is(
+  (set_config('app.attestation_secret', 'test-attestation-secret', true)
+     is not null)::boolean
+  and public.pd_attestation_level(
+        pg_temp.attestation_token('strongbox', 600, 'com.jeffers.phonediary', 'jti0000000000000009')
+      ) is null,
+  true,
+  'a session-level app.attestation_secret cannot stand in for the host secret');
 
 -- ---------------------------------------------------------------------------
 -- re-enrollment without a token does not erase what was already known
 -- ---------------------------------------------------------------------------
-set local app.attestation_secret = 'test-attestation-secret';
+insert into public.host_secrets (name, secret)
+values ('attestation_secret', 'test-attestation-secret-0123456789abcdef')
+on conflict (name) do update set secret = excluded.secret;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"b1000000-0000-0000-0000-000000000002","role":"authenticated"}';
 

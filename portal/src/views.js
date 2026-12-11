@@ -20,13 +20,14 @@ export { LIVE_REFRESH_SCRIPT_URL, liveRefreshScript, liveRefreshUrl } from "./vi
 export { accountPage, browserLabel, passkeysPage, sessionsPage } from "./views/pages-account.js";
 export {
   familyUnavailablePage,
-  fragmentCallbackPage,
   joinPage,
+  magicLinkPage,
   managedPhonePage,
   noFamilyPage,
   signInPage,
   startPage,
 } from "./views/pages-auth.js";
+export { schoolCalendarPage } from "./views/pages-calendar.js";
 export { devicePage } from "./views/pages-device.js";
 export { householdPage } from "./views/pages-household.js";
 export { deletionReceiptPage, familyDeletionPanel } from "./views/pages-deletion.js";

@@ -9,18 +9,16 @@ import {
   CONTROL_COOKIE_TTL_SECONDS,
   RESTORE_CODE_COOKIE,
   encodeRestoreCode,
-  formErrorPath,
   restoreCodePath,
 } from "../lib/portal-controls.js";
 import {
   activityFeed,
-  allEvents,
   createRestoreCode,
   deviceApps,
   deviceStats,
   latestRevision,
-  logSensitiveRead,
-  notificationDigest,
+  readDiary,
+  readExport,
   searchEvents,
   usageTotalsByDate,
 } from "../lib/queries.js";
@@ -31,7 +29,7 @@ import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
-import { getCookie, setCookie } from "hono/cookie";
+import { setCookie } from "hono/cookie";
 
 /** How many diary entries one page holds. */
 export const DIARY_PAGE_SIZE = 25;
@@ -78,12 +76,22 @@ export async function getDeviceDiary(c) {
   const entriesPage = searching ? 1 : page;
   const digestLimit = Math.min(entriesPage * DIARY_PAGE_SIZE + 1, DIARY_PAGE_MAX_ROWS);
 
+  // The diary first, and on its own. It is the Class D read and it records itself inside
+  // `rpc_read_diary_v1` (KB-S0-1A3), so a page whose content could not be recorded must not
+  // be composed at all — not even the strip above it, which would look like a diary that has
+  // nothing in it. Everything below is ordinary household data and is read afterwards.
+  let digest;
+  try {
+    digest = await readDiary(client, device.id, digestLimit);
+  } catch {
+    return diaryUnavailable(c, family, device, session);
+  }
+
   // The seven-day shape above the list. It is a separate read because the activity feed is
   // the last hundred events, not a week: grouping those by day would show a quiet Tuesday
   // whenever Monday was busy enough to fill the window. A failing stats RPC costs the strip
   // and not the diary, which is the record — so the page still renders.
-  const [digest, activity, installed, weekStats] = await Promise.all([
-    notificationDigest(client, device.id, digestLimit),
+  const [activity, installed, weekStats] = await Promise.all([
     activityFeed(client, device.id, 100),
     deviceApps(client, device.id),
     deviceStats(client, device.id, 7).catch(() => null),
@@ -100,86 +108,15 @@ export async function getDeviceDiary(c) {
 
   const parsed = parseQuery(rawQuery, installed.filter((a) => !a.removed), deviceTimezone(device));
 
-  /** @type {null | {q: string, results: any[], total: number, described: string, unknown: string[], mode: string, degraded: boolean, page: number, pageSize: number, filters: {token: string, label: string, q: string}[], recovery: {label: string, q: string}[]}} */
+  // A search reads the diary too, and its read is recorded inside the RPC as well. A
+  // failure here is the same refusal as above: the results are not served unrecorded.
   let search = null;
   if (searching) {
-    // Semantic search needs the query embedded, locally. If the model is not
-    // answering, fall back to keywords and say so — a dead embedder must not look
-    // like "nothing matched".
-    const wantsSemantic = parsed.mode === "semantic" || parsed.mode === "hybrid";
-    let embedding = null;
-    let degraded = false;
-
-    if (wantsSemantic) {
-      const vector = await embed(parsed.terms.join(" ") || rawQuery);
-      if (vector) embedding = toVectorLiteral(vector);
-      else degraded = true;
+    try {
+      search = await searchDiary(client, device, { parsed, rawQuery, page });
+    } catch {
+      return diaryUnavailable(c, family, device, session);
     }
-
-    const mode = wantsSemantic && embedding ? parsed.mode : parsed.mode === "semantic" ? "all" : parsed.mode;
-
-    const found = await searchEvents(client, device.id, {
-      query: parsed.terms.join(" ").trim() || null,
-      package: parsed.package,
-      type: parsed.type,
-      channel: parsed.channel,
-      hasText: parsed.hasText,
-      negate: parsed.negate,
-      mode,
-      embedding,
-      from: parsed.from,
-      to: parsed.to,
-      limit: DIARY_PAGE_SIZE,
-      offset: (page - 1) * DIARY_PAGE_SIZE,
-    });
-    search = {
-      q: rawQuery,
-      results: found.results,
-      total: found.total,
-      described: describeQuery(parsed),
-      unknown: parsed.unknown,
-      mode: found.mode,
-      degraded,
-      page,
-      pageSize: DIARY_PAGE_SIZE,
-      // The filters the query is narrowed by, each with the tokens it was spelled with,
-      // so the page can offer a chip that removes exactly one of them.
-      filters: parsed.filters,
-      // Offered only when nothing matched, and only by the view that knows where the
-      // diary lives. A degraded semantic search already ran as words, so it is not
-      // offered "search by words" as though that were a different answer.
-      recovery: zeroResultRecovery(rawQuery, parsed, { degraded }),
-    };
-  }
-
-  // The diary is a Class D read: the child's own words and apps, and the audit chain is
-  // the family's answer to "who looked at this". It fails closed — a read that cannot be
-  // recorded is exactly the read that must not happen quietly, so the content is not
-  // served rather than served unlogged.
-  try {
-    await logSensitiveRead(client, {
-      familyId: family.id,
-      deviceId: device.id,
-      category: "diary",
-      rows: search ? search.results.length : entries.length,
-    });
-  } catch {
-    return html(
-      c,
-      familyLayout(c, {
-        title: "Diary unavailable",
-        email: session.email,
-        familyId: family.id,
-        body: errorPage({
-          heading: "This page cannot be shown right now",
-          message:
-            "The diary could not be written into the family's audit log, and the portal will not show it unrecorded. Try again in a moment.",
-          actionHref: `/f/${family.id}/devices/${device.id}`,
-          actionLabel: "Back to this phone",
-        }),
-      }),
-      503,
-    );
   }
 
   return html(
@@ -207,6 +144,90 @@ export async function getDeviceDiary(c) {
   );
 }
 
+/**
+ * The diary could not be read as a *recorded* read, so it is not served at all.
+ *
+ * Since KB-S0-1A3 the Class D RPCs write the READ_SENSITIVE_DATA entry and return the rows
+ * in one transaction. A read that cannot be entered into the family's chain is exactly the
+ * read that must not happen quietly, so the answer is a 503 with a sentence — never a diary,
+ * and never an empty one that would read as "nothing was recorded".
+ */
+function diaryUnavailable(c, family, device, session) {
+  return html(
+    c,
+    familyLayout(c, {
+      title: "Diary unavailable",
+      email: session.email,
+      familyId: family.id,
+      body: errorPage({
+        heading: "This page cannot be shown right now",
+        message:
+          "The diary could not be written into the family's audit log, and the portal will not show it unrecorded. Try again in a moment.",
+        actionHref: `/f/${family.id}/devices/${device.id}`,
+        actionLabel: "Back to this phone",
+      }),
+    }),
+    503,
+  );
+}
+
+/**
+ * One page of search results, assembled the way the view wants them.
+ *
+ * Kept out of the handler so the handler reads as an order of reads rather than a screenful
+ * of parsing: it throws on a failed (or unrecorded) search and the caller decides what that
+ * means for the page.
+ */
+async function searchDiary(client, device, { parsed, rawQuery, page }) {
+  // Semantic search needs the query embedded, locally. If the model is not answering, fall
+  // back to keywords and say so — a dead embedder must not look like "nothing matched".
+  const wantsSemantic = parsed.mode === "semantic" || parsed.mode === "hybrid";
+  let embedding = null;
+  let degraded = false;
+
+  if (wantsSemantic) {
+    const vector = await embed(parsed.terms.join(" ") || rawQuery);
+    if (vector) embedding = toVectorLiteral(vector);
+    else degraded = true;
+  }
+
+  const mode = wantsSemantic && embedding ? parsed.mode : parsed.mode === "semantic" ? "all" : parsed.mode;
+
+  const found = await searchEvents(client, device.id, {
+    query: parsed.terms.join(" ").trim() || null,
+    package: parsed.package,
+    type: parsed.type,
+    channel: parsed.channel,
+    hasText: parsed.hasText,
+    negate: parsed.negate,
+    mode,
+    embedding,
+    from: parsed.from,
+    to: parsed.to,
+    limit: DIARY_PAGE_SIZE,
+    offset: (page - 1) * DIARY_PAGE_SIZE,
+  });
+
+  return {
+    q: rawQuery,
+    results: found.results,
+    total: found.total,
+    described: describeQuery(parsed),
+    unknown: parsed.unknown,
+    mode: found.mode,
+    degraded,
+    page,
+    pageSize: DIARY_PAGE_SIZE,
+    // The filters the query is narrowed by, each with the tokens it was spelled with, so the
+    // page can offer a chip that removes exactly one of them.
+    filters: parsed.filters,
+    // Offered only when nothing matched, and only by the view that knows where the diary
+    // lives. A degraded semantic search already ran as words, so it is not offered "search
+    // by words" as though that were a different answer.
+    recovery: zeroResultRecovery(rawQuery, parsed, { degraded }),
+  };
+}
+
 // ---------------------------------------------------------------------------
 // Retention and capture blocks
 // ---------------------------------------------------------------------------
@@ -218,9 +239,6 @@ export async function postDeviceCapture(c) {
 
   if (!(await deviceInFamily(client, family, deviceId))) {
     return c.redirect(back, 303);
-  }
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(back), 303);
   }
 
   const action = String(formValue(c, "action") ?? "");
@@ -330,21 +348,14 @@ export async function getDeviceExport(c) {
   }
 
   const format = c.req.query("format") === "csv" ? "csv" : "json";
-  const rows = await allEvents(client, device.id);
-  // toCsvFile carries the UTF-8 byte-order mark: the mark is part of the file, so it is
-  // part of the hash the manifest publishes.
-  const body = format === "csv" ? toCsvFile(rows) : toJson(rows);
-  const manifest = buildManifest({ device, rows, format, body });
 
-  // An export is the whole diary in one file, so the audit entry is written before a byte
-  // of it leaves — a manifest request included, because the manifest describes the file.
+  // One call that records the read and returns every row in the same transaction. The entry
+  // is therefore written before a byte leaves — a manifest request included, because the
+  // manifest describes the file — and there is no page loop that could fail after the first
+  // page and leave the export taken but unrecorded.
+  let rows;
   try {
-    await logSensitiveRead(client, {
-      familyId: family.id,
-      deviceId: device.id,
-      category: "export",
-      rows: rows.length,
-    });
+    rows = await readExport(client, device.id);
   } catch {
     return c.json(
       {
@@ -354,6 +365,11 @@ export async function getDeviceExport(c) {
       503,
     );
   }
+
+  // toCsvFile carries the UTF-8 byte-order mark: the mark is part of the file, so it is
+  // part of the hash the manifest publishes.
+  const body = format === "csv" ? toCsvFile(rows) : toJson(rows);
+  const manifest = buildManifest({ device, rows, format, body });
 
   // A manifest-only request is how a parent checks a file they already have.
   if (c.req.query("manifest") === "1") {
@@ -389,12 +405,6 @@ export async function postDeviceRestoreCode(c) {
   const client = c.get("client");
   /** @type {any} */
   const family = c.get("family");
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    // The restore form lives on the device page; the overview is where this used to go,
-    // which said nothing at all.
-    return c.redirect(formErrorPath(`/f/${family.id}/devices/${c.req.param("deviceId")}`), 303);
-  }
 
   const device = await deviceInFamily(client, family, c.req.param("deviceId"));
   if (!device) return c.notFound();

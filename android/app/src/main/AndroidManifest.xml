@@ -134,11 +134,14 @@
             </intent-filter>
         </activity>
 
+        <!-- The child's disclosure. It used to carry @android:style/Theme.NoDisplay, which
+             made the policy-compliance step invisible: the phone became the family's and the
+             person holding it was told nothing. It now draws the disclosure and waits to be
+             continued. -->
         <activity
             android:name=".admin.PolicyComplianceActivity"
             android:exported="true"
-            android:permission="android.permission.BIND_DEVICE_ADMIN"
-            android:theme="@android:style/Theme.NoDisplay">
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
             <intent-filter>
                 <action android:name="android.app.action.ADMIN_POLICY_COMPLIANCE" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -255,6 +258,13 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
+        <!-- Place transitions arrive through this app's own PendingIntent, so the
+             receiver stays unexported and is addressed by component: an implicit
+             broadcast carrying a location signal must never be routable from outside. -->
+        <receiver
+            android:name=".location.PlaceGeofenceReceiver"
+            android:enabled="true"
+            android:exported="false" />
 
         <receiver
             android:name=".guard.ScreenStateReceiver"

@@ -10,8 +10,10 @@ import android.os.Build
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.guard.DayPlan
 import com.jeffers.phonediary.guard.DeviceOwnerRuntimePolicy
 import com.jeffers.phonediary.guard.PauseStore
+import com.jeffers.phonediary.guard.ProfileState
 import com.jeffers.phonediary.guard.ScheduleEvaluator
 import java.time.Instant
 import java.time.ZoneId
@@ -72,6 +74,7 @@ object DeviceOwnerScheduleCoordinator {
             }
         schedule(context, policy)
         DeviceOwnerPackageController.reconcile(context)
+        StudySessionController.reconcile(context, policy)
         // Bedtime boundaries wake us here, which is what opens the camera when the night
         // ends — no network, no second alarm, no chance of the two disagreeing.
         CameraPause.sync(context, policy)
@@ -95,9 +98,7 @@ object DeviceOwnerScheduleCoordinator {
     fun applyToActivity(activity: Activity) {
         if (!DeviceOwnerGuard.isOwner(activity)) return
         val policy = loadPolicy(activity) ?: return
-        val now = now(activity)
-        val enabled =
-            DeviceOwnerRuntimePolicy.focusIsActive(now, policy)
+        val enabled = focusNow(activity, policy, now(activity))
         val policyAction =
             DeviceOwnerRuntimePolicy.focusAction(
                 isOwner = DeviceOwnerGuard.isOwner(activity),
@@ -128,8 +129,14 @@ object DeviceOwnerScheduleCoordinator {
         policy: ManagedDevicePolicy,
     ): ZonedDateTime? {
         val now = now(context)
-        return listOfNotNull(policy.bedtime, policy.focusSchedule)
-            .map { window -> ScheduleEvaluator.nextBoundary(now, window.start, window.end) }
+        val windows =
+            listOfNotNull(policy.bedtime, policy.focusSchedule, planFor(context, policy, now).focusWindow)
+                .distinct()
+                .map { window -> ScheduleEvaluator.nextBoundary(now, window.start, window.end) }
+        // A study session ends at its own published time, which is not a repeating window
+        // the base schedule knows about.
+        return (windows + listOfNotNull(StudySessionController.endBoundary(context, policy)))
+            .filter { boundary -> boundary.isAfter(now) }
             .minOrNull()
     }
 
@@ -138,8 +145,7 @@ object DeviceOwnerScheduleCoordinator {
         policy: ManagedDevicePolicy,
     ) {
         val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val shouldBeActive =
-            DeviceOwnerRuntimePolicy.focusIsActive(now(context), policy)
+        val shouldBeActive = focusNow(context, policy, now(context))
         val wasRequested = prefs.getBoolean(FOCUS_REQUESTED, false)
         if (!shouldBeActive && !wasRequested) return
         val action = if (shouldBeActive) FOCUS_ENTER else FOCUS_EXIT
@@ -189,6 +195,29 @@ object DeviceOwnerScheduleCoordinator {
             Intent(context, DeviceOwnerScheduleReceiver::class.java).setAction(ACTION_BOUNDARY),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+}
+
+/**
+ * Today's plan, with the two facts the policy cannot carry: the place the phone is in and
+ * any override a parent pressed.
+ */
+private fun planFor(
+    context: Context,
+    policy: ManagedDevicePolicy,
+    now: ZonedDateTime,
+): DayPlan {
+    val state = ProfileState(context)
+    return DayPlan.resolve(now, policy, state.placeIn(policy), state.override(now.toLocalDate()))
+}
+
+/** Whether Focus Mode applies now, calendar exceptions and place profiles included. */
+private fun focusNow(
+    context: Context,
+    policy: ManagedDevicePolicy,
+    now: ZonedDateTime,
+): Boolean {
+    val state = ProfileState(context)
+    return DeviceOwnerRuntimePolicy.focusIsActive(now, policy, state.placeIn(policy), state.override(now.toLocalDate()))
 }
 
 fun attemptFocusActivityStart(start: () -> Unit): Boolean = runCatching { start() }.isSuccess

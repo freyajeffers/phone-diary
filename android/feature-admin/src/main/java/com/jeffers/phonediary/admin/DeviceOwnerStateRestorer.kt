@@ -51,7 +51,7 @@ object DeviceOwnerStateRestorer {
             }
         }
 
-        if (state.userControlCaptured && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (state.userControlCaptured && UserControlSupport.available()) {
             runCatching {
                 manager.setUserControlDisabledPackages(
                     admin,

@@ -22,6 +22,25 @@ test("a Cloudflare client is never treated as loopback", () => {
   }
 });
 
+test("any forwarding header disqualifies a loopback peer, not only Cloudflare's", () => {
+  // A proxy that is not Cloudflare leaves the peer address as loopback and forgets
+  // CF-Connecting-IP. The header is what says the connection came through one.
+  for (const header of ["xForwardedFor", "xRealIp", "forwarded"]) {
+    assert.equal(
+      healthDetailAllowed({ remoteIp: "127.0.0.1", [header]: "203.0.113.4" }),
+      false,
+      `${header} must disqualify loopback`,
+    );
+    assert.equal(
+      healthDetailAllowed({ remoteIp: "::1", [header]: "203.0.113.4" }),
+      false,
+      `${header} must disqualify IPv6 loopback too`,
+    );
+  }
+  // And the honest loopback request still works.
+  assert.equal(healthDetailAllowed({ remoteIp: "127.0.0.1" }), true);
+});
+
 test("IPv6 loopback works", () => {
   assert.equal(healthDetailAllowed({ remoteIp: "::1" }), true);
 });

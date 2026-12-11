@@ -100,56 +100,46 @@ select extensions.is(
   'a queued command is never removed by retention');
 
 -- ---------------------------------------------------------------------------
--- push flush contract
+-- push flush contract: the flush is not a database job any more
 -- ---------------------------------------------------------------------------
--- Take the invariant rather than assume an empty world: cancel anything queued
--- so "nothing pending" is a real state inside this transaction.
-update public.commands set state = 'cancelled' where state = 'queued';
-
+-- It used to hold a service-role key in Vault and POST it through `pg_net`, which put the
+-- key that bypasses every policy in this schema inside the database. KB-S0-1A3 moved the
+-- tick to `deploy/systemd/pd-flush.timer`; what is left here is a tombstone, no schedule,
+-- no monitored job, and no secret.
 select extensions.is(
   public.job_flush_push_v1() ->> 'skipped',
-  'nothing_pending',
-  'with nothing collectable the flush skips the HTTP call entirely');
+  'moved_to_host',
+  'the in-database flush says where it went instead of calling pg_net with a stored key');
 
-insert into public.commands (family_id, device_id, kind, expires_at, state)
-values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'dddddddd-0000-0000-0000-000000000001',
-        'pause', now() + interval '1 hour', 'queued');
-
-insert into public.push_endpoints (device_id, family_id, distributor, endpoint)
-values ('dddddddd-0000-0000-0000-000000000001', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-        'ntfy', 'https://ntfy.sh/up_v2_retention')
-on conflict (device_id) do update set status = 'active';
-
--- Take the state rather than assume it: a developer's local stack may have the
--- Vault secrets configured (as this one did, which broke the first version of
--- this test). Removing them inside the transaction makes the unconfigured
--- branch deterministic, and the rollback restores them.
-do $$
-begin
-  if to_regclass('vault.secrets') is not null then
-    delete from vault.secrets where name in ('pd_functions_url', 'pd_service_role_key');
-  end if;
-end;
-$$;
-
--- No Vault secrets now, so the job must report the reason instead of failing.
+-- pg_cron is optional in the clean-room runner; hosted Supabase exercises the
+-- schedule assertion, while a bare PostgreSQL run records an explicit skip.
+select case when to_regclass('cron.job') is null then 'false' else 'true' end as pd_has_cron \gset
+\if :pd_has_cron
 select extensions.is(
-  public.job_flush_push_v1() ->> 'skipped',
-  'not_configured',
-  'a due device with no Vault configuration reports not_configured');
-
+  (select coalesce(string_agg(jobname, ',' order by jobname), '')
+     from cron.job where jobname in ('pd_flush_push', 'pd_retention')),
+  'pd_retention',
+  'pg_cron no longer schedules the flush, and the jobs that stayed are untouched');
+\else
+select extensions.skip('pg_cron is not installed on this server', 1);
+\endif
 select extensions.is(
-  (public.job_flush_push_v1() ->> 'due')::int >= 1,
-  true,
-  'the skipped report still says how much work was waiting');
+  (select count(*)::int from public.job_runs where job = 'flush_push'),
+  0,
+  'and nothing monitors it here, so a host timer is not reported as a stale database job');
 
--- ---------------------------------------------------------------------------
--- scheduling and privileges
--- ---------------------------------------------------------------------------
+-- Take the state rather than assume it: Supabase always has a vault schema, a bare
+-- Postgres used for a migration check may not.
+select (to_regclass('vault.secrets') is not null) as pd_has_vault \gset
+\if :pd_has_vault
 select extensions.is(
-  (select count(*)::int from cron.job where jobname in ('pd_flush_push', 'pd_retention')),
-  2,
-  'both jobs are registered with pg_cron');
+  (select count(*)::int from vault.secrets
+    where name in ('pd_service_role_key', 'pd_functions_url')),
+  0,
+  'the service-role key and the functions URL are out of Vault');
+\else
+select extensions.skip('no vault schema in this database; the purge is unverifiable here', 1);
+\endif
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';

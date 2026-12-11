@@ -8,21 +8,23 @@ import {
   DEFAULT_OVERRIDE_MINUTES,
   MAX_OVERRIDE_MINUTES,
   MIN_OVERRIDE_MINUTES,
+  DAY_OVERRIDE_TTL_SECONDS,
   UNENROLL_CONFIRMATION,
   commandPayload,
   commandTtlSeconds,
   dangerConfirmationName,
+  dayOverridePayload,
   formErrorPath,
   pauseTtlSeconds,
   typedConfirmationMatches,
 } from "../lib/portal-controls.js";
-import { requestManualSync } from "../lib/queries.js";
+import { requestManualSync, latestRevision } from "../lib/queries.js";
+import { unenrollAuthorization } from "../lib/policy-envelope.js";
 import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "../lib/ux-helpers.js";
 import { errorPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
-import { getCookie } from "hono/cookie";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -51,6 +53,10 @@ export async function signUnenrollment(session, deviceId, commandId, kind, ttlSe
       kind,
       ttl_seconds: ttlSeconds,
     }),
+    // A signing function that accepts the connection and then says nothing must not hold a
+    // parent's page open: this is one step of a command she is waiting on, and a timeout is
+    // reported as a failed command rather than as a hung request.
+    signal: AbortSignal.timeout(8000),
   });
   let body = null;
   try {
@@ -61,17 +67,10 @@ export async function signUnenrollment(session, deviceId, commandId, kind, ttlSe
   if (!response.ok || !body || typeof body !== "object") {
     throw new Error(`signing function returned HTTP ${response.status}`);
   }
-  for (const field of ["key_id", "canonical", "signature", "sha256"]) {
-    if (typeof body[field] !== "string" || body[field].length === 0) {
-      throw new Error("signing function returned an incomplete authorization");
-    }
-  }
-  return {
-    key_id: body.key_id,
-    canonical: body.canonical,
-    signature: body.signature,
-    sha256: body.sha256,
-  };
+  // Both shapes end up here: a v1 canonical object, or a v2 envelope that names
+  // its domain and carries the signed bytes. The database accepts either and
+  // refuses a payload whose bound fields disagree with live state.
+  return unenrollAuthorization(body);
 }
 
 export async function postDeviceSync(c) {
@@ -82,9 +81,6 @@ export async function postDeviceSync(c) {
   const deviceId = c.req.param("deviceId");
   const back = `/f/${family.id}/devices/${deviceId}`;
   if (!(await deviceInFamily(client, family, deviceId))) return c.redirect(back, 303);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(back, "sync-request-expired"), 303);
-  }
 
   try {
     await requestManualSync(client, deviceId);
@@ -115,10 +111,6 @@ export async function postDeviceCommands(c) {
       }),
       404,
     );
-  }
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(`/f/${family.id}/devices/${deviceId}`), 303);
   }
 
   const kind = String(formValue(c, "kind"));
@@ -167,21 +159,47 @@ export async function postDeviceCommands(c) {
     }
   }
 
+  // A snow day is a word, not a number: `snow_day` or `sick_day`, and anything else is
+  // refused here rather than queued as a command the phone would reject on arrival.
+  const dayOverride = kind === "day_override" ? dayOverridePayload(formValue(c, "day")) : null;
+  if (kind === "day_override" && dayOverride === null) {
+    return c.redirect(
+      formErrorPath(`/f/${family.id}/devices/${deviceId}/calendar`, "day-override-unknown"),
+      303,
+    );
+  }
+
+  if (dayOverride) {
+    // The control is only drawn on a phone with a managed-device block, so the route has
+    // to agree: a command queued for a phone with no school schedule would be delivered,
+    // acknowledged, and change nothing on screen — a success message covering a no-op.
+    const revision = await latestRevision(client, deviceId);
+    const owner = revision?.body?.device_owner ?? revision?.body?.rules?.device_owner ?? null;
+    if (!owner || typeof owner !== "object") {
+      return c.redirect(
+        formErrorPath(`/f/${family.id}/devices/${deviceId}/calendar`, "day-override-no-policy"),
+        303,
+      );
+    }
+  }
+
   /** @type {Record<string, any>} */
   let rpcArgs = {
     p_device: deviceId,
     p_kind: kind,
-    p_payload: commandPayload(kind, {
+    p_payload: dayOverride ?? commandPayload(kind, {
       minutes,
       overridePackage,
       overrideMinutes: overrideLength,
       lost: String(formValue(c, "lost") ?? "") === "on",
     }),
-    p_ttl_seconds: commandTtlSeconds(kind, {
-      unenrollSeconds: ttlSeconds,
-      pauseSeconds,
-      overrideMinutes: overrideLength,
-    }),
+    p_ttl_seconds: dayOverride
+      ? DAY_OVERRIDE_TTL_SECONDS
+      : commandTtlSeconds(kind, {
+          unenrollSeconds: ttlSeconds,
+          pauseSeconds,
+          overrideMinutes: overrideLength,
+        }),
   };
 
   try {
@@ -240,7 +258,12 @@ export async function postDeviceCommands(c) {
     );
   }
 
-  return c.redirect(flashPath(`/f/${family.id}/devices/${deviceId}`, { notice: FLASH_KEYS.commandSent }), 303);
+  return c.redirect(
+    flashPath(dayOverride ? `/f/${family.id}/devices/${deviceId}/calendar` : `/f/${family.id}/devices/${deviceId}`, {
+      notice: FLASH_KEYS.commandSent,
+    }),
+    303,
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -265,11 +288,6 @@ export async function postTimeRequest(c) {
     baseUrl: publicBaseUrl(c.req.raw),
   });
 
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    // Back to the page she answered from, with the expired-form sentence, rather than to
-    // Requests: the request is still listed there and she can answer it again.
-    return c.redirect(formErrorPath(target), 303);
-  }
   // Three shapes reach this route and all three mean the same thing. The queue's quick
   // answers name the minutes they grant (`grant=15|30`, or `asked` for the child's own
   // number); the phone's own page posts a number in `minutes` beside `decision=approve`;

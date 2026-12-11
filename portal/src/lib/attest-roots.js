@@ -36,3 +36,13 @@ export const GOOGLE_ATTESTATION_ROOTS = [
 
 /** The fingerprints, as a Set, for a cheap membership test. */
 export const PINNED_ROOT_DIGESTS = new Set(GOOGLE_ATTESTATION_ROOTS.map((root) => root.spki_sha256));
+
+/**
+ * The factory (pre-2021) root. Certificates under it keep their validity-period
+ * exemption: Google documents that expired factory attestation keys stay trustworthy
+ * unless they appear on the revocation list, while RKP keys are short-lived on purpose.
+ */
+export const FACTORY_ATTESTATION_ROOT = GOOGLE_ATTESTATION_ROOTS[0];
+
+/** The RKP root — the anchor for chains whose certificates must still be in date. */
+export const RKP_ATTESTATION_ROOT = GOOGLE_ATTESTATION_ROOTS[1];

@@ -13,11 +13,15 @@ import {
   getAccountPasskeys,
   getAccountSessions,
   getSignOut,
+  postPasskeyRegistrationOptions,
+  postPasskeyRegistrationVerify,
+  postPasskeyStepUp,
   postSessionEnd,
   postSessionsEndAll,
   postSessionsEndOthers,
   postSignOut,
 } from "./routes/account.js";
+import { getSchoolCalendar, postSchoolCalendar } from "./routes/calendar.js";
 import { postDeviceCommands, postDeviceSync, postTimeRequest } from "./routes/commands.js";
 import { postAttest, postAttestChallenge } from "./routes/attest.js";
 import {
@@ -27,7 +31,13 @@ import {
   postDeviceCapture,
   postDeviceRestoreCode,
 } from "./routes/device-data.js";
-import { getDeletionReceipt, postFamilyDelete } from "./routes/deletion.js";
+import {
+  getDeletionReceipt,
+  postFamilyDelete,
+  postFamilyDeleteApprove,
+  postFamilyDeleteCancel,
+} from "./routes/deletion.js";
+import { errorHandler, notFoundHandler } from "./routes/errors.js";
 import {
   getDeviceLive,
   getDeviceManaged,
@@ -52,21 +62,25 @@ import {
 } from "./routes/household.js";
 import { getFamilyPage, getHome } from "./routes/home.js";
 import {
+  authRateGuard,
+  csrfGuard,
   familyGuard,
+  hostGuard,
   parseFormBody,
+  requestLogging,
   resolveTheme,
   securityHeadersMiddleware,
 } from "./routes/middleware.js";
 import { getPolicyAdvanced, getPolicyPage, postPolicy, postPolicyPreset } from "./routes/policy.js";
 import { getProvisionQr, postProvisionQr, postProvisionQrRevoke } from "./routes/provisioning.js";
-import { getDemo, getHealth, getHealthDetail, getTheme } from "./routes/public.js";
+import { getDemo, getHealth, getHealthDetail, getMetrics, getTheme } from "./routes/public.js";
 import { getReports, getRequests, postAlertAck } from "./routes/reports.js";
 import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.js";
 import {
   getAuthCallback,
   getAuthGoogle,
-  getAuthSessionToken,
   getSignIn,
+  postAuthCallback,
   postAuthSession,
   postMagicLink,
   postSignIn,
@@ -88,8 +102,21 @@ assertConfigured();
 
 const app = new Hono();
 
+// First, so every response — including a security-header failure or an error — gets a
+// request id and one log line.
+app.use("*", requestLogging);
 app.use("*", securityHeadersMiddleware);
+// Host pinning before anything reads the request: a request whose Host (or forwarded host)
+// is not one this deployment answers to is refused with 421, so no later handler can build
+// a magic link, an OAuth redirect or an invite from a hostname an attacker chose.
+app.use("*", hostGuard);
+// Ceilings on the endpoints an anonymous caller can reach, before anything is parsed or
+// signed: sending mail, spending a token, guessing a bearer code in a URL.
+app.use("*", authRateGuard);
 app.use("*", parseFormBody);
+// One CSRF decision for every mutating request, before any handler touches the database.
+// The route modules carry no token comparison of their own (see routes/middleware.js).
+app.use("*", csrfGuard);
 app.use("*", resolveTheme);
 app.use("/f/*", familyGuard);
 // ---------------------------------------------------------------------------
@@ -107,6 +134,7 @@ for (const [path, asset] of STATIC_ICONS) {
 }
 app.get("/health", getHealth);
 app.get("/health/detail", getHealthDetail);
+app.get("/metrics", getMetrics);
 // ---------------------------------------------------------------------------
 // Device attestation: unauthenticated by necessity (a phone has no account yet),
 // rate-limited, and stateless — it returns a short-lived token and stores nothing.
@@ -127,8 +155,10 @@ app.post("/auth/magic-link", postMagicLink);
 app.post("/sign-in", postSignIn);
 app.get("/auth/google", getAuthGoogle);
 app.get("/auth/callback", getAuthCallback);
+// The button on the magic-link page. The token is spent here and nowhere else, so a link
+// that a mail client fetched on its own has done nothing.
+app.post("/auth/callback", postAuthCallback);
 app.post("/auth/session", postAuthSession);
-app.get("/auth/session/token", getAuthSessionToken);
 app.get("/account/sessions", getAccountSessions);
 app.post("/account/sessions/end-all", postSessionsEndAll);
 app.post("/account/sessions/end-others", postSessionsEndOthers);
@@ -138,6 +168,14 @@ app.post("/account/sessions/:id/end", postSessionEnd);
 // ---------------------------------------------------------------------------
 app.get("/account", getAccount);
 app.get("/account/passkeys", getAccountPasskeys);
+// The registration ceremony, proxied: the page gets a challenge, posts an attestation, and
+// never sees a token. These replace `GET /auth/session/token`, which handed the account's
+// bearer credential to page JavaScript just so the SDK could start the same ceremony.
+app.post("/account/passkeys/registration", postPasskeyRegistrationOptions);
+app.post("/account/passkeys/registration/verify", postPasskeyRegistrationVerify);
+// Split custody: an existing passkey re-asserted here mints the five-minute ticket that lets
+// the two routes above proceed in a latched household (`lib/step-up.js`).
+app.post("/account/passkeys/step-up", postPasskeyStepUp);
 app.get("/assets/portal-auth.js", getPortalAuthJs);
 app.get("/assets/device-refresh.js", getDeviceRefreshJs);
 app.get("/assets/supabase.js", getSupabaseJs);
@@ -164,6 +202,10 @@ app.post("/f/:familyId/home/clear", postHomeClear);
 // Deleting the family itself. Registered here, not above the family guard: the handler
 // needs the loaded family, for the same reason every other /f/ form does.
 app.post("/f/:familyId/delete", postFamilyDelete);
+// The notice can be taken back by the owner and agreed to by the other parent; both are
+// POSTs that redirect, so a reload cannot repeat them.
+app.post("/f/:familyId/delete/cancel", postFamilyDeleteCancel);
+app.post("/f/:familyId/delete/approve", postFamilyDeleteApprove);
 app.post("/f/:familyId/invite", postInvite);
 app.post("/f/:familyId/devices/:deviceId/remove", postDeviceRemove);
 app.post("/f/:familyId/pairing-code", postPairingCode);
@@ -211,6 +253,11 @@ app.get("/f/:familyId/devices/:deviceId/policy", getPolicyPage);
 app.get("/f/:familyId/devices/:deviceId/policy/advanced", getPolicyAdvanced);
 app.post("/f/:familyId/devices/:deviceId/policy", postPolicy);
 app.post("/f/:familyId/devices/:deviceId/policy/preset", postPolicyPreset);
+
+// The school calendar is its own page and its own publish: it edits one block of the
+// policy, and a parent importing a calendar should not have to walk the advanced form.
+app.get("/f/:familyId/devices/:deviceId/calendar", getSchoolCalendar);
+app.post("/f/:familyId/devices/:deviceId/calendar", postSchoolCalendar);
 // ---------------------------------------------------------------------------
 // Requests and reports
 // ---------------------------------------------------------------------------
@@ -219,6 +266,16 @@ app.get("/f/:familyId/reports", getReports);
 // The acknowledgement lives beside the queue it answers, and comes back to it: an alert
 // acknowledged from a page that then shows nothing is a control a parent presses twice.
 app.post("/f/:familyId/alerts/:alertId/ack", postAlertAck);
+
+// ---------------------------------------------------------------------------
+// The two handlers that decide what an unmatched URL and an uncaught throw look
+// like. Registered last: Hono looks them up per request, after routing has failed
+// or a handler has thrown, so their position here is about reading order, not
+// precedence. Both are HTML — a parent who mistypes a link gets a page with a way
+// back, not `404 Not Found` in a browser tab.
+// ---------------------------------------------------------------------------
+app.notFound(notFoundHandler);
+app.onError(errorHandler);
 
 serve({ fetch: app.fetch, port: config.port, hostname: "127.0.0.1" }, (info) => {
   console.log(`phone-diary portal listening on http://127.0.0.1:${info.port}`);

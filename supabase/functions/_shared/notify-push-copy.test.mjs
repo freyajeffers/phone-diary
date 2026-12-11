@@ -26,6 +26,11 @@ import {
   truncateUtf8,
 } from "./push-copy.js";
 import { deliverParentAlert, deliverWake, WAKE_PAYLOAD } from "./deliver.js";
+
+// Every endpoint below is a name, and delivery resolves a name before it makes a
+// request (R12-CR-06). A fixed public answer keeps these cases about copy and
+// ordering rather than about DNS.
+const resolveHost = async () => ["93.184.216.34"];
 import { preflightTarget } from "../notify-push/dispatch.js";
 
 const encoder = new TextEncoder();
@@ -84,6 +89,7 @@ test("a blocked endpoint is refused before any WebPush encryption or request", a
     p256dh: "not-a-key",
     auth: "not-a-secret",
     fetchImpl: recorder.impl,
+    resolveHost,
   });
 
   assert.equal(refused.ok, false);
@@ -100,6 +106,7 @@ test("the same ordering holds for deliverWake itself", async () => {
     p256dh: "not-a-key",
     auth: "not-a-secret",
     fetchImpl: recorder.impl,
+    resolveHost,
   });
   assert.equal(blocked.ok, false);
   assert.match(blocked.detail, /unsupported push endpoint/i);
@@ -111,6 +118,7 @@ test("the same ordering holds for deliverWake itself", async () => {
     p256dh: UA_PUBLIC,
     auth: AUTH,
     fetchImpl: recorder.impl,
+    resolveHost,
   });
   assert.equal(reachable.ok, true);
   assert.equal(recorder.seen.length, 1);
@@ -134,7 +142,7 @@ test("preflight refuses the same endpoints the delivery path does", async () => 
     assert.equal(verdict.ok, false, `${endpoint} must not pass preflight`);
     assert.match(verdict.detail, /unsupported push endpoint/i);
 
-    const delivery = await deliverWake({ endpoint, fetchImpl: recordingFetch().impl });
+    const delivery = await deliverWake({ endpoint, fetchImpl: recordingFetch().impl, resolveHost });
     assert.equal(delivery.ok, false, `${endpoint} must fail delivery too`);
   }
 });
@@ -145,7 +153,7 @@ test("a device wake stays content-free and a parent alert carries no wake marker
   assert.deepEqual(Object.keys(wake).sort(), ["t", "v"]);
 
   const recorder = recordingFetch();
-  await deliverWake({ endpoint: ENDPOINT, fetchImpl: recorder.impl });
+  await deliverWake({ endpoint: ENDPOINT, fetchImpl: recorder.impl, resolveHost });
   const sentWake = JSON.parse(recorder.seen[0].body.toString());
   assert.deepEqual(sentWake, { v: 1, t: "sync" });
   assert.equal(
@@ -365,6 +373,7 @@ test("a delivered parent alert is the copy, with parent urgency and a vetted POS
     endpoint: ENDPOINT,
     alert: timeRequest,
     fetchImpl: recorder.impl,
+    resolveHost,
   });
 
   assert.equal(delivered.ok, true);
@@ -391,6 +400,7 @@ test("a distributor token travels as a bearer header, and encryption still appli
     p256dh: UA_PUBLIC,
     auth: AUTH,
     fetchImpl: recorder.impl,
+    resolveHost,
   });
 
   assert.equal(delivered.ok, true);
@@ -409,6 +419,7 @@ test("a gone subscription reports 410 so the caller can disable the endpoint", a
     endpoint: ENDPOINT,
     alert: timeRequest,
     fetchImpl: recorder.impl,
+    resolveHost,
   });
   assert.equal(delivered.ok, false);
   assert.equal(delivered.status, 410);
@@ -439,6 +450,7 @@ test("an alert with unusable copy is refused before any request is built", async
       endpoint: ENDPOINT,
       alert: /** @type {any} */ ({ kind: "shout", familyId: FAMILY }),
       fetchImpl: recorder.impl,
+    resolveHost,
     }),
     /unknown parent alert kind/,
   );

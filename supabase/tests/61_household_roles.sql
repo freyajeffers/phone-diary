@@ -139,11 +139,13 @@ select extensions.throws_ok(
   'PT403', 'FORBIDDEN',
   'an expired adult is refused by name rather than told the family does not exist');
 
-select extensions.is(
-  (select count(*)::int from public.device_events
-    where device_id = 'a3000000-0000-0000-0000-000000000001'),
-  0,
-  'a lapsed viewer reads no diary row through the table policy');
+-- KB-S0-1A3 removed the table grant, so a lapsed viewer reads no diary row for a stronger
+-- reason than the policy: there is no table read for the policy to filter.
+select extensions.throws_ok(
+  $$ select count(*) from public.device_events
+      where device_id = 'a3000000-0000-0000-0000-000000000001' $$,
+  '42501', null,
+  'a lapsed viewer reads no diary row, because no API role reads the table at all');
 reset role;
 
 -- ---------------------------------------------------------------------------
@@ -152,10 +154,13 @@ reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a1000000-0000-0000-0000-000000000003","role":"authenticated"}';
 
-select extensions.is(
-  (select count(*)::int from public.device_events
-    where device_id = 'a3000000-0000-0000-0000-000000000001'),
-  0,
+-- KB-S0-1A3 removed the grant, so the table refuses a viewer outright. That is what "the
+-- table refuses her, not only the RPC" means now: there is no row-level decision left to
+-- make, which is the stronger statement.
+select extensions.throws_ok(
+  $$ select count(*) from public.device_events
+      where device_id = 'a3000000-0000-0000-0000-000000000001' $$,
+  '42501', null,
   'a viewer reads no diary row: the table refuses her, not only the RPC');
 
 select extensions.is(
@@ -234,9 +239,10 @@ select extensions.ok(
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a1000000-0000-0000-0000-000000000002","role":"authenticated"}';
 
+-- KB-S0-1A3: the parent's diary read is the audited reader now, not a table SELECT. The
+-- count stays one event; what changed is that the read is recorded.
 select extensions.is(
-  (select count(*)::int from public.device_events
-    where device_id = 'a3000000-0000-0000-0000-000000000001'),
+  jsonb_array_length(public.rpc_read_export_v1('a3000000-0000-0000-0000-000000000001')),
   1,
   'a parent reads the diary her household records');
 
@@ -261,9 +267,11 @@ reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a1000000-0000-0000-0000-000000000006","role":"authenticated"}';
 
+-- KB-S0-1A3: the device's own copy comes from the device-side export RPC, which is the
+-- device path this sentence meant; the table itself is closed to every API role now.
 select extensions.is(
-  (select count(*)::int from public.device_events
-    where device_id = 'a3000000-0000-0000-0000-000000000001'),
+  (public.rpc_export_device_events_v1(
+     now() - interval '30 days', now() + interval '1 minute', 1000) ->> 'count')::int,
   1,
   'a phone that is not an adult here still reads its own diary, by the device path');
 reset role;

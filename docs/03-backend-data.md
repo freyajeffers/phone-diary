@@ -518,7 +518,7 @@ Rules:
 | Create enrollment session | yes | yes | no | no | no | no |
 | Revoke device | yes | yes | no | self | no | no |
 | Read device health | yes | yes | yes | self | redacted | internal |
-| Read usage summaries | yes | yes | yes | self | no | internal |
+| Read usage summaries | yes | yes | no | self | no | internal |
 | Read raw events | yes | yes | no | self | no | internal |
 | Read notification metadata | yes | yes | no | self | no | internal |
 | Read media | yes | yes | no | self | no | no |
@@ -545,7 +545,12 @@ create table deletion_jobs (
   receipt_code text not null unique,         -- 32 random bytes, hex; issued at request time
   requested_by uuid references users(id) on delete set null,
   requested_at timestamptz not null,
-  state text not null check (state in ('queued','running','done','failed')),
+  state text not null check (state in ('queued','running','done','failed','cancelled')),
+  execute_after timestamptz not null,        -- requested_at (or the Rekor anchor) + 72h
+  required_approvals smallint not null,      -- 2 when the household has two parents
+  intent_sha256 text not null,               -- what an approval is bound to
+  rekor jsonb not null default '{}',         -- the anchor, when a host supplied one
+  cancelled_at timestamptz, cancelled_by uuid references users(id) on delete set null,
   attempts integer not null,
   last_error text, started_at timestamptz, completed_at timestamptz, receipt_id uuid
 );
@@ -566,19 +571,31 @@ create table deletion_receipts (
 Neither table has a client grant or an RLS policy: a job row names a family that is about to
 be erased, and a receipt is read through a function that requires its code.
 
-**Asking.** `rpc_request_family_deletion_v1(p_family, p_confirm_name)` is owner-only, requires
-the family's exact name (folded for case, surrounding space and the curly apostrophe a phone
-keyboard inserts), refuses if the host has no receipt key, then: revokes every device,
-cancels queued commands, marks `families.deletion_state = 'pending_deletion'`, appends
-`FAMILY_DELETION_REQUESTED` to the chain, and queues a job. Asking twice returns the same job
-and the same receipt address rather than queueing a second.
+**Asking — a 72-hour notice, not an erasure (`KB-S0-1B1`).** A single owner used to be able to
+end a household instantly, with no cooling-off, no second parent and no way back. The request
+now computes `execute_after = now() + 72h` (or the transparency-log `integratedTime` it was
+given, plus 72h — an anchor can only push the clock later), decides `required_approvals` from
+the household (2 when two or more active owner/parent memberships exist, otherwise 1 — and
+2 whenever the custody latch is on, i.e. two active `K_parent` keys are registered), records
+the requester's own approval in `deletion_approvals`, marks
+`families.deletion_state = 'pending_deletion'`, appends `FAMILY_DELETION_REQUESTED`, and
+queues the job. It no longer revokes the phones: they keep working and recording, so a
+cancellation finds the household exactly as it was. `rpc_approve_family_deletion_v1` records
+a co-parent's agreement against the job's hashed intent (one per person; a second call is
+`ALREADY_APPROVED`), and `rpc_cancel_family_deletion_v1` — owner only, and only while the job
+is `queued` — sets the job `cancelled` and the family back to `active`.
 
-**Finishing.** `pg_cron` runs `job_process_deletions_v1()` every five minutes. Each job runs in
-its own subtransaction so one failure cannot stop the family behind it; a job that fails three
-times becomes `failed` and raises `DELETION_STALLED`. `process_family_deletion_v1(job)` counts
+**Finishing.** `pg_cron` runs `job_process_deletions_v1()` every five minutes, but it only
+attempts a job whose `execute_after` has passed and whose approvals are complete; everything
+else is reported as `waiting`. Each job runs in its own subtransaction so one failure cannot
+stop the family behind it; a job that fails three times becomes `failed` and raises
+`DELETION_STALLED`. `process_family_deletion_v1` refuses by name if it is called early
+(`COOLING_OFF`) or without the approvals (`APPROVAL_REQUIRED`), and it is here — not at request
+time — that every phone is revoked and queued commands are cancelled. `process_family_deletion_v1(job)` counts
 what it is about to remove, reads the chain head and the `broken` count from
 `verify_audit_chain`, signs a zero-PII payload (counts, chain head, timestamps, family
-fingerprint) with `app.deletion_receipt_key`, then deletes in FK-safe order:
+fingerprint) with the host receipt key (payload `v: 2`, which now also states `execute_after`, the approval
+count and the anchor), then deletes in FK-safe order:
 `audit_log` and `family_chain` (which are `on delete restrict`), `archived_device_events` and
 `device_events` (the archive table has no foreign key to `families`, because `LIKE` does not
 copy one), `provisioning_tokens` and `enrollment_sessions` (which reference `devices` with
@@ -588,24 +605,23 @@ fail because a schema lacks something), then the family row — after which ever
 that existed only for this family is removed; an account that is also a member or creator
 elsewhere is not.
 
-**The audit log is erasable exactly once, by that job.** The append-only trigger still refuses
-every update, and refuses a delete unless both are true: the transaction set
+**The audit log is erasable exactly once, by that job.** Its delete guard is the same
+`ENABLE ALWAYS` `guard_tenant_delete()` every other protected table uses (it fires even under
+`session_replication_role = replica`). The trigger refuses every update, and refuses a delete
+unless both are true: the transaction set
 `app.family_deletion` to this family's id, *and* a `deletion_jobs` row for the same family is
 `running`. A session flag alone cannot clear a chain; neither can a job row alone. `pgTAP` `59`
 asserts the refusal first.
 
-**Where the key lives.** The key is a row in `public.deletion_receipt_keys`, generated by the
-migration `20261209160000` and read only by the definer helper `pd_deletion_receipt_key()`,
-which is revoked from everyone but its owner. Only the database can sign, and only the
-database can verify, so the secret never reaches the portal or the phone; the table is
-revoked from `anon`/`authenticated` and so is the helper. This replaced
-`alter database ... set app.deletion_receipt_key`, which needed the database owner or a
-superuser and was dropped by `supabase db reset` — and the hosted project's CLI role is
-read-only, so a deletion there was refused with `DELETION_KEY_MISSING` until the key row
-existed. The GUC is still accepted as a fallback for environments that carry the older
-setting. Rotating the key (replace the row, or add a new `key_id` and point the helper at
-it) invalidates receipts signed with the old one, so rotate only in a window when no
-receipt is being read.
+**Where the key lives.** The key is a row in `public.host_secrets` (`name = 'deletion_receipt_key'`),
+read only by the definer helper `pd_deletion_receipt_key()`, which is revoked from everyone
+but its owner. Only the database can sign, and only the database can verify, so the secret
+never reaches the portal or the phone; the table has no grants to any API role and no
+policy, and the reader is not executable by one. Since `KB-S0-1B1` (`20261209210000`) the
+same table holds the break-glass KEK and the attestation HMAC, and the three `app.*` GUCs
+are gone: a session `set app.deletion_receipt_key` used to be able to shadow the key, and
+`pg_db_role_setting` was readable by any role. Rotating the key (replace the row) invalidates
+receipts signed with the old one, so rotate only in a window when no receipt is being read.
 
 **Reading the receipt.** `rpc_deletion_receipt_v1(code)` re-hashes the stored payload,
 recomputes the HMAC and compares the fingerprint, and returns `valid`, `reason`, the payload
@@ -617,7 +633,11 @@ to authenticate as; the code is the credential. The portal serves it at
 verify a stored receipt rather than calling an unverifiable one valid:
 
 ```sql
-alter database postgres set app.deletion_receipt_key = '<32+ characters>';
+-- The row the migration seeds can be replaced by the database owner; nothing in the API can
+-- read or write this table, and a missing row refuses a deletion before anything is marked.
+update public.host_secrets
+   set secret = '<32+ random characters>', rotated_at = now()
+ where name = 'deletion_receipt_key';
 ```
 
 **Sensitive reads.** `rpc_log_sensitive_read_v1(p_family, p_device, p_category, p_rows,
@@ -651,8 +671,8 @@ a thousand dead tuples a day.
 
 **The context.** A snapshot is at most sixteen fields and 1,024 bytes, each field carrying one
 of three states — `ok` with a typed value, `unavailable`, or `permission_denied` — from a
-closed vocabulary encoded once in `context_field_valid(key, value)`, which the table's `CHECK`,
-the RPC and the tests all read.
+closed vocabulary encoded once in `context_field_valid(key, value)`, which the table's
+`BEFORE INSERT OR UPDATE` trigger, the RPC and the tests all read.
 `rpc_report_context_snapshot_v1` answers `stored`, `throttled` (inside the floor interval,
 default 15 minutes) or `shed`, and none of those is an error: a dropped context line must not
 block the events in the same check-in. Above 80% of `app.storage_budget_bytes` new snapshots
@@ -665,9 +685,9 @@ the family's policy opts in (`rules.collection.required` names `comms`, or
 `rules.comms.enabled`), and the child's own `comms` consent is enabled. The third — the
 operating-system permission — is visible only to the phone, so the RPC refuses any batch whose
 `p_permission` is not `granted` and records that this is an attestation, not a verification.
-A `BEFORE INSERT OR UPDATE` trigger (`comms_metadata_strip_bodies_v1`) recursively removes
-content-bearing keys, arrays and strings longer than 64 characters from `meta`, and refuses
-anything that is not a 64-character hex `peer_hash`. There is no column that could hold a body,
+A `BEFORE INSERT OR UPDATE` trigger (`comms_metadata_strip_bodies_v1`) rewrites `meta`
+through a closed allowlist (below), refuses a crisis helpline wherever it appears in the
+object, and refuses anything that is not a 64-character hex `peer_hash`. There is no column that could hold a body,
 a number or a recording — `pgTAP` `61` asserts that against `information_schema` rather than
 trusting the trigger alone.
 
@@ -681,6 +701,52 @@ when it stops being true (`DEVICE_SILENT`, when the phone speaks again); a *fact
 resolves when the day it names is a week old, so a parent who was away still finds it.
 Acknowledgement is the existing `rpc_ack_alert_v1` and is unchanged.
 
+**Who may read the day.** A viewer is a member, not a reader. `daily_summaries`,
+`context_snapshots` and `enforcement_decisions` carry no API-role `GRANT` at all — every
+reader of them is a `SECURITY DEFINER` RPC that already demands an owner or a parent, so the
+grant was only ever a second door. `alerts` keeps its grant, because the family page reads it
+with the parent's own token, and narrows its policy to owner/parent instead: a viewer's read is
+zero rows rather than an error page.
+
+**A sensor reading is a number with a name.** `sensors` used to be "an object, at most 512
+bytes", which says nothing about the values — 512 bytes of a notification body under a key
+called `preview` fitted. It is now a closed vocabulary in `context_sensor_valid(key, value)`:
+nine named physical quantities, each with the unit in its key and the range it can physically
+take, one to eight of them per snapshot. A table trigger (`context_snapshots_fields_vocabulary`)
+runs the same function, so a writer that skips the RPC cannot store a shape the RPC refuses.
+
+**A timezone is checked, normalised and contained.** `devices.timezone` is a phone's claim, and
+the hourly rollup and alert jobs cast it to a date: `at time zone 'Europe/Berln'` raises
+SQLSTATE 22023, so one typo stopped every household's summaries. `pd_timezone_exists(name)`
+asks the server's own tzdata, `pd_safe_timezone(name)` answers the zone or `UTC` and never
+raises, a `BEFORE INSERT OR UPDATE` trigger normalises the column on write, and both jobs read
+through the normaliser. The rollup additionally runs each device in its own block: a row that
+cannot be read is named in the reply (`failed_devices`) instead of taking the run with it.
+
+**Silence expires.** Reporting `battery_pct: 3` used to suppress `DEVICE_SILENT` indefinitely,
+so the one alert that exists to notice a phone gone dark was the one a phone could switch off
+by lying about its battery — or by being genuinely flat for a week.
+`pd_device_silence_suppressed(silent, battery, low, cap)` is the single definition, the default
+cap is 24 hours (`app.device_silent_low_battery_suppression_seconds`, clamped 1–7 days), and
+both the raise loop and the resolve predicate use it. A burst of guard switch-offs is now
+counted from `all_device_events` — both the live table and the archive — because flooding the
+2,000-row buffer used to move that evidence out of the only table the burst query looked at.
+
+**The meta bag is an allowlist.** `comms_metadata_clean_meta` keeps six named scalar facts
+(`media_type`, `call_state`, `sim`, `duration_source`, `sim_slot`, `is_duplicate`), each with
+the type and range its value must have, and drops everything else; a denylist is a list of the
+words someone thought of, and `sms_body`, `Text` and a base64 body under `preview` all walked
+through the old one. The trigger is `ENABLE ALWAYS` with a pinned `search_path`, and it scans
+the bag the caller sent for a crisis helpline *before* the allowlist narrows it — a number under
+a key the allowlist would drop is refused (`HELPLINE_EXCLUDED`), not quietly emptied.
+
+**The last owner.** `pd_guard_last_owner` watched `UPDATE` only, so the last owner's membership
+could be deleted, and it counted the other owners without a lock, so two owners demoting each
+other in the same instant could leave a household with none. It now covers `BEFORE UPDATE OR
+DELETE` and takes a transaction-scoped advisory lock keyed by the family — not a row lock on
+`families`, which would deadlock against the deletion cascade. A household's own removal is
+still allowed: by the time the cascade reaches the memberships the `families` row is gone.
+
 **Retention.** `job_retention_v1` now also sweeps `context_snapshots` (7 days),
 `comms_metadata` (90 days, matching `usage_buckets`) and resolved alerts past 180 days.
 Summaries are kept — 500 bytes a day is the reason they exist.
@@ -688,9 +754,10 @@ Summaries are kept — 500 bytes a day is the reason they exist.
 **Host keys and settings.** `app.storage_budget_bytes` (default 500 MB),
 `app.context_shed_ratio` (0.80), `app.context_snapshot_min_seconds` (900, clamped 60–3600),
 `app.context_snapshot_ttl_days` (7, clamped 1–7), `app.guard_burst_threshold` (3),
-`app.usage_spike_ratio` (2.0), `app.usage_spike_floor_seconds` (1800) and `app.alert_fact_days`
-(7). Every one is clamped in the function that reads it, so a mistyped setting is a floor, not
-an outage.
+`app.usage_spike_ratio` (2.0), `app.usage_spike_floor_seconds` (1800),
+`app.alert_fact_days` (7) and `app.device_silent_low_battery_suppression_seconds` (86400,
+clamped 1–7 days). Every one is clamped in the function that reads it, so a mistyped setting is
+a floor, not an outage.
 ## Households, roles and shared budgets
 
 Three adults, with different jobs, are now three different rows rather than three names.
@@ -728,3 +795,70 @@ place to remember.
 active owner is refused unless another active owner exists. It fires on the table, so a path
 nobody has written yet is guarded too; the family's own deletion cascade is not a lockout,
 because a deleted family has no memberships to keep.
+### 13.6 School calendars, place profiles and study presets
+
+Three policy blocks describe *when* and *where* the ordinary rules apply. All three live
+inside `device_owner` in the signed body — there is no calendar service, no location table,
+and no second source of truth for the phone to reconcile.
+
+```jsonc
+"device_owner": {
+  "calendar": {                       // written by the portal's .ics importer
+    "v": 1, "source": "school_district", "imported_at": "2026-08-01T12:00:00.000Z",
+    "early_release_end": "12:30",     // family default, "HH:MM" or null
+    "exceptions": [                   // inclusive date ranges, sorted by start
+      { "kind": "no_school",     "start": "2026-11-26", "end": "2026-11-27",
+        "start_time": null, "end_time": null, "summary": "Thanksgiving Holiday" },
+      { "kind": "early_release", "start": "2026-12-11", "end": "2026-12-11",
+        "start_time": "11:30", "end_time": "12:30", "summary": "Early Release Day" }
+    ]
+  },
+  "location_profiles": {
+    "enabled": true,
+    "places": [                       // circles, not a trail: the family's own places
+      { "id": "home",   "label": "Home",   "lat": 39.5296, "lon": -119.8138,
+        "radius_m": 250, "profile": "home" },
+      { "id": "school", "label": "School", "lat": 39.5400, "lon": -119.8200,
+        "radius_m": 400, "profile": "school" }
+    ],
+    "overlays": {                     // a null field means "leave the base policy alone"
+      "school": { "bedtime": { "start": "21:30", "end": "07:00" },
+                  "focus": true, "focus_packages": ["org.kiwix.kiwixmobile"] }
+    }
+  },
+  "study_presets": [
+    { "id": "homework", "label": "Homework", "days": ["MO","TU","WE","TH","FR"],
+      "start": "16:00", "end": "17:30", "packages": ["com.android.calculator2"],
+      "camera_paused": true, "school_days_only": true }
+  ]
+}
+```
+
+**Why in the policy and not in tables.** The phone must decide these offline, and it
+already trusts exactly one document. A calendar row on the server would be a second thing
+to sync, a second thing to fail, and a second thing a parent cannot read. The signed body
+is the whole answer, and the portal shows the list it signed before it signs it.
+
+**Caps.** `20261209135000_school_calendar_and_profiles.sql` refuses at publish time what
+the phone would otherwise have to scan past: more than 400 exceptions, a kind outside
+`early_release | summer_break | no_school`, an end before its start, a dismissal time that
+is not `HH:MM`, more than 12 places, a radius outside 100–5000 m, a profile name outside
+`home | school | travel`, more than 8 study presets, a preset day outside `MO…SU`, or an
+allowlist entry that is not a package name. `rpc_validate_policy_v1` gained one call
+(`policy_device_owner_schedule_issues`) rather than a second validator, so a policy is
+still judged once, in one place, before it is signed.
+
+**Coarse location has its own consent.** `rpc_record_consent_v1` accepts
+`location_coarse`, gated on the `location` capability and *not* on `location_precise`: a
+family that wants "the school profile when the phone is at school" should not have to
+grant precise tracking for it, and enabling one never implies the other. The Android side
+maps the same category to `ACCESS_COARSE_LOCATION` in `ConsentPermissionPlan`.
+
+**A pressed snow day is a command, not a policy revision.**
+`20261209140000_day_override_command.sql` adds `day_override` to `commands` and to the
+kind list `rpc_issue_command_v1` accepts, with one payload rule: `day` must be `snow_day`
+or `sick_day`, so a third word is refused at issue time rather than arriving on a phone as
+a silent no-op. Nothing else is needed — the existing role check (`owner`/`parent`), the
+active-device guard, the audit `ISSUE_COMMAND` entry and the fetch/ack ledger all apply
+unchanged, and the override itself never leaves the phone: the command carries the word
+only, and the device stamps its own date.

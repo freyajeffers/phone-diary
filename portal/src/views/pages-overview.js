@@ -21,6 +21,7 @@ export function overviewPage({
   asks = [],
   appLabels = new Map(),
   isOwner = false,
+  isParent = false,
   deletion = null,
 }) {
   const guardBanner = guardOff.length
@@ -164,6 +165,8 @@ ${familyDeletionPanel({
     family,
     csrf,
     isOwner,
+    isParent,
+    status: deletion,
     deletionState: familyState,
     receiptCode: deletion?.receipt_code ?? "",
   })}`;

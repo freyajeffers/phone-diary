@@ -25,6 +25,11 @@ function walk(sub = "src") {
   return out.sort();
 }
 
+/** Every `.js` under `src/`, in a stable order. @param {string} [sub] */
+export function walkSourceFiles(sub = "src") {
+  return walk(sub);
+}
+
 /** One file's text. @param {string} path relative to portal/ */
 export function readSource(path) {
   return readFileSync(join(ROOT, path), "utf8");
@@ -58,7 +63,7 @@ export function indexSource() {
   return readSource("src/index.js");
 }
 
-const REGISTRATION = /^app\.(get|post|use)\("([^"]+)",\s*(.*)$/;
+const REGISTRATION = /^app\.(get|post|put|patch|delete|use)\("([^"]+)",\s*(.*)$/;
 
 /**
  * Every route the app registers, with its handler's text.

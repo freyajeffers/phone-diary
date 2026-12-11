@@ -13,6 +13,8 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { config } from "./env.js";
+import { requestIdHeaders } from "./lib/request-context.js";
+import { openPayload, sealPayload } from "./lib/session-seal.js";
 
 const enc = new TextEncoder();
 
@@ -49,22 +51,43 @@ export function normaliseSession(session) {
   };
 }
 
+/**
+ * What a session cookie looks like on the wire.
+ *
+ * `encodeSession` seals, `decodeSession` opens, and the associated data names the purpose
+ * and the cookie's own name: a sealed payload lifted out of this cookie and pasted into
+ * another one fails to authenticate, and so does one moved between deployments with
+ * different keys. Nothing about the tokens is readable in the value any more — which is
+ * also why the shape of the cookie cannot be used to argue about what is inside it.
+ *
+ * There is no unsealed path. An unsigned cookie from a previous version does not decode,
+ * which is the intended outcome: the old format let anyone who could write a cookie choose
+ * which `portal_sessions` row it named, and honouring one "just until everyone has signed
+ * in again" would leave exactly that hole open for as long as the code shipped.
+ *
+ * @param {object} session
+ */
 export function encodeSession(session) {
-  return Buffer.from(JSON.stringify(normaliseSession(session)), "utf8").toString("base64url");
+  return sealPayload(normaliseSession(session), config.sessionKey, sessionAad());
 }
 
 /** @param {string} value */
 export function decodeSession(value) {
-  try {
-    const json = Buffer.from(value, "base64url").toString("utf8");
-    const parsed = JSON.parse(json);
-    if (typeof parsed?.access_token !== "string") return null;
-    // Normalised on read as well: cookies already issued in the old shape stay usable,
-    // and the blank identity they carry is repaired rather than propagated.
-    return normaliseSession(parsed);
-  } catch {
-    return null;
-  }
+  const parsed = openPayload(value, config.sessionKey, sessionAad());
+  if (!parsed || typeof parsed.access_token !== "string") return null;
+  return normaliseSession(parsed);
+}
+
+/**
+ * Associated data for the session payload.
+ *
+ * The cookie's name already carries the deployment's backend (see `env.sessionCookieName`),
+ * so binding to it means a session sealed by a portal talking to one Supabase project
+ * cannot be presented to a portal talking to another — even if an operator reused the
+ * secret between them, which they should not.
+ */
+export function sessionAad() {
+  return `session|${config.cookieName}`;
 }
 
 /** @param {Request} req */
@@ -77,7 +100,21 @@ export function readSessionCookie(req) {
   return null;
 }
 
-/** @param {object} session */
+/**
+ * The session cookie's attributes.
+ *
+ * `SameSite=Lax`, not `Strict`: a magic link or an OAuth redirect arrives as a top-level
+ * navigation *from another site*, and a Strict cookie is not sent with it — so a parent
+ * clicking the link in her inbox would land signed out, which is the bug this matrix
+ * exists to avoid. Lax sends the cookie on exactly those top-level GET navigations and
+ * withholds it from cross-site subrequests and cross-site POSTs, and the mutations that
+ * matter are already refused by the central CSRF guard.
+ *
+ * `__Host-` (applied to the name by `env.authCookieName` on an https deployment) requires
+ * `Secure`, `Path=/` and no `Domain`, which is what the rest of this object states.
+ *
+ * @param {object} session
+ */
 export function cookieAttributes(session) {
   return {
     httpOnly: true,
@@ -116,6 +153,10 @@ export async function refreshSession(refreshToken) {
       method: "POST",
       headers: { apikey: config.anonKey, "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refreshToken }),
+      // An auth server that accepts the connection and then says nothing is
+      // indistinguishable from one that is down, and both must end as `unreachable`
+      // rather than holding a page render open indefinitely.
+      signal: AbortSignal.timeout(8000),
     });
   } catch {
     return { status: "unreachable" };
@@ -209,22 +250,27 @@ export async function endPortalSession(session) {
  */
 export function anonClient() {
   return createClient(config.supabaseUrl, config.anonKey, {
+    global: { headers: requestIdHeaders() },
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
 
 export function clientFor(session) {
   return createClient(config.supabaseUrl, config.anonKey, {
-    global: { headers: { Authorization: `Bearer ${session.access_token}` } },
+    // Every backend call carries the request id, so append_audit() can join a
+    // READ_SENSITIVE_DATA row to the portal line that caused it.
+    global: { headers: requestIdHeaders({ Authorization: `Bearer ${session.access_token}` }) },
     auth: { persistSession: false, autoRefreshToken: false },
   });
 }
 
-/** CSRF tokens: double-submit cookie, no server state. */
-export function newCsrfToken() {
-  const bytes = crypto.getRandomValues(new Uint8Array(24));
-  return Buffer.from(bytes).toString("base64url");
-}
+/**
+ * CSRF tokens live in `lib/csrf.js`: they are signed with this instance's key, they carry
+ * their own issue time, and the decision is in one middleware rather than one branch per
+ * route. Re-exported here because this module is the portal's session vocabulary and a
+ * caller that mints a token should not have to know which file it moved to.
+ */
+export { newCsrfToken } from "./lib/csrf.js";
 
 /** @param {Request} req @param {string} name */
 export function readCookie(req, name) {

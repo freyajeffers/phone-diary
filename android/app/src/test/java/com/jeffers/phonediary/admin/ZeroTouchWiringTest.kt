@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.admin
 
+import com.jeffers.phonediary.codeOnly
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -66,6 +67,42 @@ class ZeroTouchWiringTest {
         // exception here is a setup wizard that cannot continue.
         assertEquals(false, handler.contains("throw "))
         assertTrue(handler.contains("runCatching"))
+    }
+
+    @Test
+    fun `the disclosure is drawn and waits to be continued`() {
+        val code = codeOnly(compliance)
+        assertTrue(
+            "the policy-compliance step must draw the disclosure, not answer and vanish",
+            code.contains("R.layout.activity_policy_compliance"),
+        )
+        assertTrue("the graduation date is shown", code.contains("R.id.policy_graduation"))
+        assertTrue("the QR's outcome is shown", code.contains("R.id.policy_pairing_state"))
+        // Nothing finishes on its own any more: the only finish is behind the button, so a
+        // child cannot be walked past the screen that tells them what their family can see.
+        assertTrue(
+            "the only way out is the Continue button",
+            code.contains("setOnClickListener") && code.indexOf("setOnClickListener") < code.indexOf("finish()"),
+        )
+    }
+
+    @Test
+    fun `the staged token is written synchronously and its address re-checked`() {
+        val store = source("core-security/src/main/java/com/jeffers/phonediary/security/ZeroTouchStore.kt")
+        val stage = codeOnly(store).substringAfter("fun stage(").substringBefore("fun stagedAtMillis")
+        assertTrue("stage() must commit, not queue a write the process may outlive", stage.contains(".commit()"))
+        assertEquals(false, stage.contains(".apply()"))
+
+        val worker = source("app/src/main/java/com/jeffers/phonediary/pairing/ZeroTouchPairWorker.kt")
+        val spend = codeOnly(worker)
+        assertTrue(
+            "the backend is re-checked at the point of use, not only when the square was scanned",
+            spend.contains("namesCompiledBackend()"),
+        )
+        assertTrue(
+            "the check happens before the token is redeemed",
+            spend.indexOf("namesCompiledBackend()") < spend.indexOf("redeemAndPair("),
+        )
     }
 
     private fun source(moduleRelative: String): String = File("../$moduleRelative").readText()

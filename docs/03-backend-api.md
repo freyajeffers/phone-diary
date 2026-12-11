@@ -35,24 +35,43 @@ Clients hold **no** INSERT/UPDATE/DELETE grant on tenant tables. Reads go throug
 
 #### Attestation endpoints (portal host)
 
-Two unauthenticated, rate-limited, stateless endpoints on the portal. A phone has no
-account before it enrolls, so neither can require one; what replaces authentication is the
-challenge, which the server mints and the device's attestation key is created with.
+Two unauthenticated, rate-limited endpoints on the portal. A phone has no account before it
+enrolls, so neither can require one; what replaces authentication is the challenge, which
+the server mints and the device's attestation key is created with.
 
 | Endpoint | Body | Answer |
 |---|---|---|
-| `POST /attest/challenge` | `{}` | `{challenge, challenge_token, expires_at}` — 32 random bytes, token valid 10 minutes |
+| `POST /attest/challenge` | `{}` | `{challenge, challenge_token, expires_at}` — 32 random bytes, token valid 10 minutes and single use |
 | `POST /attest` | `{challenge_token, chain[], app_version}` | `{token, security_level, verified_boot_state, device_locked, expires_at}` on success; `422 {error, reasons[]}` on a refused chain |
+
+`POST /attest` also answers `409 {error: "challenge_replayed"}` when the challenge token has
+already been spent, `413 {error: "payload_too_large", max_bytes}` when the body exceeds 16 KiB
+(the cap is enforced while streaming, so a request without `Content-Length` is caught too),
+`503 {error: "attestation_store_unavailable"}` when the single-use ledger cannot be reached,
+and `503 {error: "attestation_not_configured"}` when the secret or the signer pin is missing.
 
 `token` is `pda1.<base64url payload>.<base64url HMAC-SHA256>` signed with
 `PORTAL_ATTESTATION_SECRET`; the same secret is set on the database as
-`app.attestation_secret`, which is what lets `rpc_enroll_device_v1` check it with
-`extensions.hmac`. With no secret configured the endpoints answer `503
-attestation_not_configured` rather than minting a token nothing could verify.
+the `attestation_secret` row in `public.host_secrets` (read only inside definer helpers), which is what lets `rpc_enroll_device_v1` check it with
+`extensions.hmac`. The payload carries `lvl`, `boot`, `app`, `ver`, `ch`, `exp`, plus `kfp`
+(SHA-256 of the attested key's SubjectPublicKeyInfo) and `jti` (single use). With no secret
+configured the endpoints answer `503 attestation_not_configured` rather than minting a token
+nothing could verify; with no `PORTAL_ATTESTATION_SIGNER_SHA256` pinned they answer the same,
+because an attestation that does not name our signing certificate attests some other app.
+
+Configuration for the verifier:
+
+| Variable | Meaning |
+|---|---|
+| `PORTAL_ATTESTATION_SECRET` | HMAC key for `pdc1`/`pda1`; same value as `host_secrets.attestation_secret` |
+| `PORTAL_ATTESTATION_SIGNER_SHA256` | Comma-separated SHA-256 digests of the release signing certificate(s): hex, `AA:BB:..` or base64url. Unset means "cannot verify" |
+| `PORTAL_ATTESTATION_EXTRA_ROOTS` | Extra PEM anchors for a private fleet; Google's two roots are always trusted and cannot be removed |
+| `PORTAL_ATTESTATION_CRL_URL` | Override for Google's revocation list (default `https://android.googleapis.com/attestation/status`) |
+| `PORTAL_ATTESTATION_STORE_URL` | PostgREST base for the single-use ledger (default `SUPABASE_URL`) |
 
 #### RPC catalog
 
-Every function is `security definer`, pins `search_path`, is revoked from `public`/`anon`, and is granted only to the intended role.
+Every function is `security definer`, pins `search_path`, is revoked from `public`/`anon`, and is granted only to the intended role — with one deliberate exception, the challenge burn, which an unenrolled phone has to reach with the anon key.
 
 | Function | Caller | Purpose |
 |---|---|---|
@@ -66,14 +85,21 @@ Every function is `security definer`, pins `search_path`, is revoked from `publi
 | `rpc_save_policy_draft_v1(device_id, body)` | owner/parent | store draft, return revision |
 | `rpc_validate_policy_v1(device_id, body)` | owner/parent | structural and semantic issues |
 | `rpc_policy_canonical_v1(device_id, body)` | owner/parent | canonical JSON + SHA-256 for signing |
-| `rpc_publish_policy_v1(device_id, expected_revision, body, signature, key_id)` | owner/parent | atomic publish + fanout enqueue |
+| `rpc_publish_policy_v1(device_id, expected_revision, body, signature, key_id)` | owner/parent | atomic publish of a v1 envelope (signature over the body text) |
+| `rpc_publish_policy_v2(device_id, expected_revision, body, signature, key_id, envelope_version, signed_payload)` | owner/parent | atomic publish of a v2 envelope; refuses a payload whose bound fields disagree with the row (§13.7) |
+| `rpc_signing_context_v1(device_id)` | owner/parent | what sign-policy may know before it signs: family, active key, current revision, `envelope_v2` capability, custody latch |
 | `rpc_issue_command_v1(device_id, kind, payload, ttl_seconds)` | owner/parent | pause, bonus, data request |
 | `rpc_cancel_command_v1(command_id)` | issuer | cancel while queued |
 | `rpc_request_export_v1(scope, format)` | owner/parent | queue export job |
 | `rpc_request_deletion_v1(scope, target_id)` | owner | queue deletion job |
 | `rpc_ack_alert_v1(alert_id)` | owner/parent | acknowledge a silence alert (idempotent, audited) |
-| `rpc_enroll_device_v1(code, nickname, public_key_pem, key_fingerprint, install_id, attestation_token)` | anonymous device | bind `auth.uid()` to a device row; records the attested security level when a portal verdict is supplied |
+| `rpc_attestation_challenge_burn_v1(jti, expires_at)` | anonymous device (`anon`) | spend an attestation challenge once; `true` on first use, `false` on a replay |
+| `rpc_enroll_device_v1(code, nickname, public_key_pem, key_fingerprint, install_id, attestation_token)` | anonymous device | bind `auth.uid()` to a device row; records the attested security level and attested key when a portal verdict is supplied, and spends that verdict's `jti` (`PT409` on a replay) |
 | `rpc_heartbeat_v1(state)` | device | last-seen, capabilities, policy state |
+| `rpc_update_device_info_v1(info)` | device | bounded device metadata — identity, Device Owner evidence, the form-factor snapshot; a timezone the tzdata does not know is dropped, and `attestation_posture` is written from the recorded verdict, never from the request |
+| `rpc_report_enforcement_decisions_v1(rows)` | device | ≤50 decisions per batch under a per-device hourly budget; `source` must be `device`, because `server` is the word the server's own rows carry |
+| `rpc_register_breakglass_seed_v1(seed)` | device | one seed per enrollment (a `BEFORE UPDATE` guard, `ENABLE ALWAYS`); re-registering under the same device key is a rotation and needs both custody keys |
+| `rpc_derive_breakglass_code_v1(device, scope)` | owner (any scope), parent (except `unenroll`) | TOTP for one scope; `unenroll` needs a still-enrolled phone (`PT409`) and, once the household holds two custody keys, the second one (`PT403`) |
 | `rpc_sync_v1(envelope, idempotency_key)` | device | batched events, usage, acks, and media manifest in one call; returns policy and commands (§16) |
 | `rpc_ingest_events_v1(batch)` | device | validate + idempotent insert ≤500, refused with `PT429` past 2,000 events in a rolling hour |
 | `rpc_ingest_usage_v1(batch)` | device | upsert ≤200 buckets |
@@ -248,7 +274,47 @@ draft (editable)
 
 #### Canonicalization and signing
 
-Sign a deterministic serialization: sorted keys, normalized whitespace, explicit null handling, and no float ambiguity. Store `body_sha256` over the canonical body and sign the envelope containing `policy_id`, `revision`, `device_id`, `issued_at`, `effective_from`, `expires_at`, and the body hash. The device verifies signature, audience, revision monotonicity, and clock window before applying.
+Two envelope versions are accepted. The version is chosen by `sign-policy`
+from the device's own capability, never by the caller (R9-CR-01, R10-05).
+
+**`envelope_version = 1`** — the deployed contract. The signed bytes are the
+canonical body text (`jsonb::text`, returned by `rpc_policy_canonical_v1`), and
+`body_sha256` hashes exactly those bytes. The device verifies the signature over
+the body it received, checks `body_sha256`, the revision it already holds, and
+the key id against the keys pinned in the APK.
+
+**`envelope_version = 2`** — emitted only when the phone reports
+`envelope_v2 = granted` or the family's split custody is latched. The signed
+bytes are a non-overlapping ASCII domain tag followed by NUL, then the RFC 8785
+(JCS) canonical form of:
+
+```
+PD_POLICY_V1\0{"body_sha256":"…","device_id":"…","envelope_version":2,
+               "family_id":"…","issued_at":"…","policy_version":n,
+               "signing_key_id":"…"}
+```
+
+`issued_at` is strict RFC 3339 UTC with milliseconds. The body itself is not
+inside the envelope; `body_sha256` binds the exact bytes the phone receives and
+applies. Publication (`rpc_publish_policy_v2`) refuses a payload whose device,
+family, revision, body hash or key disagree with the row being written, whose
+tag is not `PD_POLICY_V1`, which is older than ten minutes, or which names a
+phone that never advertised the capability. The signed bytes are stored
+(base64 — a text column cannot hold the tag's NUL) and `rpc_fetch_policy_v1`
+returns them beside the body, so the phone verifies what was signed rather than
+reconstructing it.
+
+The domains are `PD_POLICY_V1\0`, `PD_UNENROLL_V1\0`, `PD_CMD_V1|<kind>\0` and
+the `PD_COSIGN_V1|<op>|<sha256>` challenge. No tag is a prefix of another, so a
+signature made for one kind of message cannot be presented as another.
+
+Unenrollments carry the same choice: `authorization.envelope_version = 2` adds
+`domain`, `signed_payload` and a hash over those bytes to the object
+`rpc_issue_command_v1` already re-checks against live device state.
+
+`ENFORCE_ENVELOPE_V2_ONLY=true` (Wave S0-2B) retires v1: `sign-policy` then
+refuses a request that names v1 and signs v2 unconditionally. It must not be
+set until every active phone reports `envelope_v2`.
 
 #### Rollback
 

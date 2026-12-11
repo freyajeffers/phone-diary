@@ -330,7 +330,7 @@ A bookmark to a device page used to sign a parent in and drop her on `/`. Every 
 redirect now goes through `signInRedirect()`, which parks the relative path in a
 `pd_return_to` cookie (`HttpOnly`, `SameSite=Lax`, ten minutes) before sending the browser
 to `/sign-in`; the callback, the development password route, and the browser-driven
-fragment/passkey flow (through `next` in the `/auth/session` JSON) all consume it.
+passkey flow (through `next` in the `/auth/session` JSON) all consume it.
 
 Only `safeReturnPath()` in `portal/src/session.js` decides what may be stored: a path that
 starts with exactly one `/`, no backslashes, no control characters, at most 512 characters,
@@ -515,7 +515,7 @@ the decision behind that.
 
 - OIDC authorization code with PKCE; no implicit flow.
 - Session stored in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie issued by the portal function; no token in `localStorage` and no session state in client JavaScript.
-- CSRF protection for mutations via double-submit token or strict `SameSite` plus origin checks.
+- CSRF protection for mutations via double-submit token or strict `SameSite` plus origin checks. **Implemented:** one guard for every `POST`/`PUT`/`PATCH`/`DELETE` (`csrfGuard` in `portal/src/routes/middleware.js`, decision in `portal/src/lib/csrf.js`), not one copy per route. The token is a signed double-submit value (`pd1.<issued-at>.<nonce>.<HMAC-SHA256>`, key from `PORTAL_CSRF_SECRET`, 12-hour life) compared with `timingSafeEqual`; empty never matches, which closes the `"" === ""` bypass the inline copies had. `Origin` and `Sec-Fetch-Site` are checked as well — `same-site` is refused as well as `cross-site`, because a sibling subdomain is a different origin — and a refusal answers a form with a `303` back to the page it was drawn on (`?error=session`, "nothing was changed") while a foreign `Origin` gets a `403`, because "your tab expired" would be false. `__Host-pd_csrf` is `HttpOnly` and `SameSite=Strict` (the token is rendered into every form); the session cookie is `SameSite=Lax` so an emailed link or an OAuth redirect still arrives signed in. A magic link never signs anyone in on the `GET` that opens it: the link renders a page with one button, and the button's `POST` spends the token.
 - MFA required for owners and parents before any sensitive action; step-up issues a short-lived claim recorded in the audit log.
 - Refresh-token rotation with reuse detection: a replayed refresh token revokes the session family and alerts the account owner.
 - Idle timeout (configurable, default 30 minutes) and absolute session lifetime (default 12 hours) for the portal. **Implemented:** each cookie names a row in
@@ -566,6 +566,23 @@ Notes worth keeping:
 - Pass `PORTAL_PUBLIC_URL=https://portal.freyajeffers.rocks` when running behind the
   tunnel, or auth callbacks are computed from the proxy's own origin and magic links
   come back to the wrong host.
+- **A public deployment now refuses to start unless its configuration is complete.** With
+  `PORTAL_PUBLIC_URL` naming a real host (or `NODE_ENV=production` / `PORTAL_ENV=production`)
+  the portal requires `PORTAL_ALLOWED_HOSTS` (`portal.freyajeffers.rocks`),
+  `PORTAL_CSRF_SECRET` **and `PORTAL_SESSION_SECRET`** (`openssl rand -base64 32` each),
+  refuses a `http://` or loopback public URL, and lists every problem in one startup error
+  rather than one per restart. Signing keys, host lists and secrets live in
+  `~/.config/phone-diary/hosted.env` (0600) — never in the unit file, which is
+  world-readable. Both secrets have to survive restarts: without `PORTAL_CSRF_SECRET` the
+  process mints a fresh key and every open form is dead, and without
+  `PORTAL_SESSION_SECRET` every session, OAuth flow and step-up ticket is sealed with a key
+  that dies with the process, so every restart signs every parent out. A request addressed
+  to a hostname that is not on the allowlist is answered `421` before any handler reads it.
+- Behind the Cloudflare tunnel, also set `PORTAL_TRUST_CF_PROXY=1`. The socket behind the
+  tunnel is loopback for every request, so without it the rate limiter would put every parent
+  in one bucket; with it, `cf-connecting-ip` — and only a single plausible address in it — is
+  the caller's key. A development instance reached directly must leave it unset, or a caller
+  could choose their own bucket by forging the header.
 - Supabase Auth's Site URL and redirect allowlist must include
   `https://portal.freyajeffers.rocks/auth/callback` for magic links to return.
 - `PORTAL_DEV_PASSWORD_LOGIN=1` mounts a password form for local testing. Without it
@@ -592,10 +609,17 @@ Notes worth keeping:
 
 **Two things that will look like bugs and are not:**
 
-1. Supabase returns OAuth tokens in the URL **fragment** (`#access_token=…`), which the
-   server never sees. `/auth/callback` therefore renders a page that posts them to
-   `/auth/session`, which verifies with `getUser` before issuing a cookie — the same
-   rule as passkeys. A server-only callback sees "nothing to verify".
+1. Google sign-in is an authorization-code flow with **PKCE, held on the server**
+   (`portal/src/lib/oauth-flow.js`). `/auth/google` mints a verifier, seals it into
+   `__Host-pd_oauth_state` (`HttpOnly`, `SameSite=Lax`, ten minutes) and sends only
+   `SHA-256(verifier)` to the provider. `/auth/callback` opens that cookie, deletes it
+   before spending anything, exchanges the code with `grant_type=pkce`, and answers **403**
+   when there is no pending flow — a callback that was not started in this browser, or a
+   second visit to the same URL, has nothing to spend. There is no fragment flow: a page
+   that reads `#access_token=…` puts a bearer token in reach of every script on it.
+   `GET /auth/session/token` is gone for the same reason; passkey registration is proxied
+   through `/account/passkeys/registration` (options) and `…/registration/verify`, so the
+   page gets a challenge and never a token.
 2. The portal sends `Content-Security-Policy: script-src 'self'`, so **inline scripts
    never run**. Browser-side auth logic lives in `/assets/portal-auth.js` and takes its
    configuration from a `<script type="application/json">` block. Any new page that
@@ -829,3 +853,36 @@ revision they were drawn from, and a refusal is a **409 with a merge**, not a re
 A merge whose result already equals the published body redirects as "nothing changed"; a merge
 with no conflicts (both edited the same fields the same way) is retried rather than shown as an
 empty page.
+### The school calendar
+
+A district publishes the year as one `.ics` file, and the phone needs exactly one thing
+from it: which dates are not school days. The page at
+`/f/:familyId/devices/:deviceId/calendar` (linked from the phone's sub-navigation) takes
+the file's text, and does the whole import server-side — no OAuth, no calendar account, no
+refresh token, nothing that can later fetch on its own.
+
+The importer is deliberately narrow. It reads `VEVENT`s, expands bounded `DAILY`/`WEEKLY`
+recurrences, honours `EXDATE`, converts a UTC timestamp into the phone's own zone so a
+holiday that starts at 04:00Z is still the 26th where the school is, and classifies a
+summary as `no_school`, `early_release` or `summer_break` only when the words say so.
+*Picture day* and *PTA meeting* are school days, and treating every entry as a holiday
+would switch Focus Mode off for a year. A calendar it cannot read exactly is refused with
+a sentence per problem and the pasted text kept, because an import that silently drops one
+holiday is a child sitting in Focus Mode at home on Thanksgiving.
+
+Nothing is signed until the list is shown. The page renders the date ranges the signed
+policy already carries, the early-release default and where it came from, and a separate
+control removes the calendar — which publishes a revision without the block rather than
+leaving the phone holding dates nobody meant any more. The advanced collection editor
+carries all three policy blocks it does not render (`calendar`, `location_profiles`,
+`study_presets`) through a publish unchanged, so changing a limit never quietly deletes the
+year.
+
+The same page carries the one press the calendar cannot make for you: **Today is not a
+school day — Snow day / Sick day**. A district does not publish a snow day, and a parent
+should not have to edit a signed policy from the school car park. These two buttons do not
+publish anything; they queue a `day_override` command on the ordinary command channel, and
+the phone applies it to *its own* date and forgets it at midnight. The portal never decides
+which day the child is having: a parent travelling, or a tab left open since yesterday,
+would otherwise switch off the wrong day. The override outranks the imported calendar and
+the place profile for that day and leaves both untouched.

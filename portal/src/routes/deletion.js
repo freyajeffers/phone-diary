@@ -1,20 +1,17 @@
 // @ts-check
 // Asking for a family to be deleted, and reading the receipt afterwards.
 
-import { config } from "../env.js";
 import {
   DANGER_FALLBACK_WORDS,
   dangerConfirmationName,
-  formErrorPath,
   typedConfirmationMatches,
 } from "../lib/portal-controls.js";
-import { deletionReceipt, familyRole, requestFamilyDeletion } from "../lib/queries.js";
+import { deletionReceipt, familyRole, requestFamilyDeletion, cancelFamilyDeletion, approveFamilyDeletion } from "../lib/queries.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import { anonClient } from "../session.js";
 import { deletionReceiptPage, errorPage, layout, notFoundPage } from "../views.js";
 import { formValue } from "./form-values.js";
 import { html } from "./page-frame.js";
-import { getCookie } from "hono/cookie";
 
 /** A receipt address: 32 random bytes, lower-case hex, and nothing else. */
 const RECEIPT_CODE = /^[0-9a-f]{64}$/;
@@ -39,10 +36,6 @@ export async function postFamilyDelete(c) {
   /** @type {any} */
   const family = c.get("family");
   const back = `/f/${family.id}`;
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(back), 303);
-  }
 
   // A parent may run the household; only the owner may end it. The membership read is
   // the same one the page uses to decide whether to draw the form at all.
@@ -71,6 +64,67 @@ export async function postFamilyDelete(c) {
   }
 
   return c.redirect(flashPath(back, { notice: DELETION_NOTICE }), 303);
+}
+
+/**
+ * Taking a deletion back.
+ *
+ * The owner asked for it, so the owner can unmake it — until it runs. The RPC decides which
+ * of those two moments it is; this handler only turns the answer into a sentence.
+ *
+ * @param {any} c
+ */
+export async function postFamilyDeleteCancel(c) {
+  const client = c.get("client");
+  const session = c.get("session");
+  /** @type {any} */
+  const family = c.get("family");
+  const back = `/f/${family.id}`;
+
+  if ((await familyRole(client, family.id, session.user_id)) !== "owner") {
+    return c.redirect(flashPath(back, { error: "delete-forbidden" }), 303);
+  }
+
+  const { error } = await cancelFamilyDeletion(client, family.id);
+  if (error) {
+    const message = String(error.message ?? "");
+    const key =
+      message === "CONFLICT_STATE" ? "delete-too-late"
+        : String(error.code ?? "") === "PT404" ? "delete-not-pending"
+          : "delete-failed";
+    return c.redirect(flashPath(back, { error: key }), 303);
+  }
+
+  return c.redirect(flashPath(back, { notice: FLASH_KEYS.deletionCancelled }), 303);
+}
+
+/**
+ * The other parent agreeing to a deletion the owner asked for.
+ *
+ * A household with two parents needs both of them; the server decides that, and refuses the
+ * request when the household has only one parent at all. The page draws the button only when
+ * there is something to agree to, so a refusal here is a race rather than the usual path.
+ *
+ * @param {any} c
+ */
+export async function postFamilyDeleteApprove(c) {
+  const client = c.get("client");
+  /** @type {any} */
+  const family = c.get("family");
+  const back = `/f/${family.id}`;
+
+  const { error } = await approveFamilyDeletion(client, family.id);
+  if (error) {
+    const message = String(error.message ?? "");
+    const key =
+      message === "ALREADY_APPROVED" ? "approve-already"
+        : message === "FORBIDDEN" || String(error.code ?? "") === "PT403" ? "approve-forbidden"
+          : message === "NOT_FOUND" || String(error.code ?? "") === "PT404" ? "delete-not-pending"
+            : "approve-failed";
+    return c.redirect(flashPath(back, { error: key }), 303);
+  }
+
+  return c.redirect(flashPath(back, { notice: FLASH_KEYS.deletionApproved }), 303);
 }
 
 /**

@@ -54,6 +54,8 @@ class BackupService(
         val prefFiles: Int,
         val prefEntries: Int,
         val extras: Int,
+        /** Entries a restore refused: a path outside the sandbox, or a file this build never writes. */
+        val refused: Int = 0,
     )
 
     /**
@@ -298,6 +300,11 @@ class BackupService(
     /**
      * The second half: the only step that destroys local state, and it runs after
      * [verify] has already agreed the file is this device's.
+     *
+     * Provenance is settled by then; the *paths inside* are not, so every entry goes through
+     * [BackupConfinement] before anything is written. An entry that is refused is counted
+     * rather than obeyed or silently dropped: the person restoring sees the number, which is
+     * the difference between "your settings came back" and "most of them did".
      */
     fun apply(
         verified: Verified,
@@ -309,9 +316,16 @@ class BackupService(
         // asked to keep this phone's data, which the UI offers but does not default to.
         val cleared = if (clearExisting) clearLocalState() else 0
 
+        val prefDir = File(context.applicationInfo.dataDir, "shared_prefs")
         var entries = 0
+        var refusedPrefs = 0
         payload.prefs.forEach { (name, values) ->
-            val prefs = context.getSharedPreferences(name, Context.MODE_PRIVATE)
+            val safe = BackupConfinement.prefsName(prefDir, name)
+            if (safe == null) {
+                refusedPrefs += 1
+                return@forEach
+            }
+            val prefs = context.getSharedPreferences(safe, Context.MODE_PRIVATE)
             val editor = prefs.edit().clear()
             values.forEach { (key, pref) ->
                 val value = BackupPref.decode(pref) ?: return@forEach
@@ -327,21 +341,36 @@ class BackupService(
             }
             // commit, not apply: the caller is about to leave the app, and a queued
             // write that dies with the process is a lost migration.
-            check(editor.commit()) { "could not write preferences $name" }
+            check(editor.commit()) { "could not write preferences $safe" }
         }
 
         var extras = 0
+        var refusedExtras = 0
         payload.extras.forEach { (name, base64) ->
-            val target = File(context.noBackupFilesDir, name)
+            val target = BackupConfinement.extraTarget(context.noBackupFilesDir, name, ::isExcludedFromBackup)
+            if (target == null) {
+                refusedExtras += 1
+                return@forEach
+            }
             target.parentFile?.mkdirs()
             target.writeBytes(Base64.decode(base64, Base64.NO_WRAP))
             extras += 1
         }
 
         val deviceRestored = payload.device?.let { restoreDevice(it) } ?: false
+        val refused = refusedPrefs + refusedExtras
 
-        Log.i(TAG, "imported prefs=$entries extras=$extras device=$deviceRestored cleared=$cleared")
-        return Result(deviceRestored, verified.prefFiles, entries, verified.extras)
+        Log.i(
+            TAG,
+            "imported prefs=$entries extras=$extras device=$deviceRestored cleared=$cleared refused=$refused",
+        )
+        return Result(
+            deviceRestored = deviceRestored,
+            prefFiles = verified.prefFiles,
+            prefEntries = entries,
+            extras = extras,
+            refused = refused,
+        )
     }
 
     /**
@@ -489,21 +518,12 @@ class BackupService(
             }
 
     /**
-     * What must not travel inside the app's own backup.
+     * The export's exclusion rule, applied on the way in as well as out.
      *
-     * `device.json` has always been excluded because the identity is carried as a
-     * re-wrappable field rather than a file. The rest are the encrypted store's key and
-     * the plaintext queue files it replaces: a Keystore-wrapped key restored onto another
-     * phone is useless, and one restored over a freshly generated key locks the new
-     * database out; the JSON files are exactly the plaintext this change removes, so a
-     * backup must not become the last place they survive.
+     * The list itself is [excludedFromBackup]; this is the question
+     * [BackupConfinement.extraTarget] asks about each payload entry.
      */
-    private fun isExcludedFromBackup(name: String): Boolean =
-        name == DEVICE_FILE ||
-            name == DatabaseKeyVault.FILE_NAME ||
-            name == LegacyMigration.EVENTS_FILE ||
-            name == LegacyMigration.POLICY_FILE ||
-            name == LegacyMigration.CAPTURES_FILE
+    private fun isExcludedFromBackup(name: String): Boolean = name in excludedFromBackup
 
     private fun restoreDevice(device: BackupDevice): Boolean =
         runCatching {
@@ -544,6 +564,20 @@ class BackupService(
         private const val TAG = "PD_BACKUP"
         private const val DEVICE_FILE = "device.json"
         private const val MAX_EXTRA_BYTES = 1_000_000L
+
+        /**
+         * What must not travel inside the app's own backup, applied on the way in as well
+         * as out (see [BackupConfinement]): a payload that names one of these is a payload
+         * this build did not write.
+         */
+        val excludedFromBackup: Set<String> =
+            setOf(
+                DEVICE_FILE,
+                DatabaseKeyVault.FILE_NAME,
+                LegacyMigration.EVENTS_FILE,
+                LegacyMigration.POLICY_FILE,
+                LegacyMigration.CAPTURES_FILE,
+            )
 
         /** The same hash the server stores, so both sides name the file identically. */
         fun sha256Hex(bytes: ByteArray): String =

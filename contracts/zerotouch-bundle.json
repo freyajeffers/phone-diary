@@ -8,6 +8,11 @@
     "nickname": "nickname",
     "profile": "profile"
   },
+  "compiled": {
+    "note": "What the phone was compiled for. The portal cannot check this (it is the server), so the phone applies it: R12-A1-03. A square is accepted only when it names the backend and portal this build was built against, which is what stops a QR that points a child's phone at somebody else's server. An accepted case may override this block when it is a bench square.",
+    "portalUrl": "https://portal.freyajeffers.rocks",
+    "supabaseUrl": "https://uwkvafirzncltapkbnjx.supabase.co"
+  },
   "accepted": [
     {
       "why": "the portal's default square: five keys, fully managed, no profile key needed",
@@ -74,6 +79,10 @@
         "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
         "nickname": "Bench",
         "profile": "fully_managed"
+      },
+      "compiled": {
+        "portalUrl": "http://127.0.0.1:8091",
+        "supabaseUrl": "http://127.0.0.1:54321"
       }
     }
   ],
@@ -215,6 +224,69 @@
       },
       "reason": "UNKNOWN_PROFILE",
       "field": "profile"
+    }
+  ],
+  "pinned_rejected": [
+    {
+      "why": "an https square naming somebody else's server: well formed, wrong family",
+      "compiled": {
+        "portalUrl": "https://portal.freyajeffers.rocks",
+        "supabaseUrl": "https://uwkvafirzncltapkbnjx.supabase.co"
+      },
+      "fields": {
+        "portal_url": "https://portal.attacker.example",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone"
+      },
+      "reason": "BAD_URL",
+      "field": "portal_url"
+    },
+    {
+      "why": "the bench square scanned by a build compiled for production",
+      "compiled": {
+        "portalUrl": "https://portal.freyajeffers.rocks",
+        "supabaseUrl": "https://uwkvafirzncltapkbnjx.supabase.co"
+      },
+      "fields": {
+        "portal_url": "http://127.0.0.1:8091",
+        "supabase_url": "http://127.0.0.1:54321",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Bench"
+      },
+      "reason": "BAD_URL",
+      "field": "portal_url"
+    },
+    {
+      "why": "a backend that is not the one this build was compiled for",
+      "compiled": {
+        "portalUrl": "https://portal.freyajeffers.rocks",
+        "supabaseUrl": "https://uwkvafirzncltapkbnjx.supabase.co"
+      },
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://otheproject.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone"
+      },
+      "reason": "BAD_URL",
+      "field": "supabase_url"
+    },
+    {
+      "why": "a build with no compiled backend refuses every square, because it could enrol against nothing",
+      "compiled": {
+        "portalUrl": "",
+        "supabaseUrl": ""
+      },
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone"
+      },
+      "reason": "BAD_URL",
+      "field": "supabase_url",
+      "note": "The portal address falls back to the shape rule on a build that compiled none (see ZeroTouchBundle.portalAcceptable); the backend never falls back, so this is the field that refuses."
     }
   ]
 }

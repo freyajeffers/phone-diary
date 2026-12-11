@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityEvent
 import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
+import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.OverrideStore
 import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PolicyStore
@@ -81,15 +82,31 @@ class AppGuardService : AccessibilityService() {
     }
 
     /**
-     * Whether a pane beside the focused app is worth counting: usage is collected, the
-     * package has a rule, and it is not one of the guard's own exemptions.
+     * Whether a pane beside the focused app has to be watched: a family rule names it, or a
+     * pause that covers unmanaged apps is running, and it is not one of the guard's own
+     * exemptions.
+     *
+     * Usage collection is *not* part of this question — see [PaneScope]. Gating enforcement
+     * on `usage` is what let a paused or bedtime-bound phone run a second app in the other
+     * half of a split screen with no limit at all.
      */
     private val trackablePane: (String) -> Boolean = { pkg ->
-        "usage" in policy.requiredCategories() && pkg in policy.rules().keys && pkg !in exemptPackages
+        PaneScope.watch(
+            packageName = pkg,
+            managed = policy.rules().keys,
+            exempt = exemptPackages,
+            pauseCoversUnmanaged =
+                homeResolved &&
+                    pauses.activeDeadline() != null &&
+                    policy.pauseScope() == PauseScope.ALL,
+        )
     }
 
     private var lastBlockAtMillis: Long = 0
     private var lastSeedAtMillis: Long = 0
+
+    /** Last time the panes were re-read after a window-list or content change. */
+    private var lastPaneSweepAtMillis: Long = 0
 
     /** Last foreground event per package, to keep the queue readable. */
     private val lastForegroundAt = mutableMapOf<String, Long>()
@@ -210,13 +227,35 @@ class AppGuardService : AccessibilityService() {
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return
+        val type = event?.eventType ?: return
+        if (type != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
+            // A pane appears or vanishes without the app in front changing: dragging one in
+            // from the recent-apps button is a window-list change, and a video that stops is
+            // a content change. Neither reached the panes before this card, so the second
+            // half of a split screen could run a full tick — up to a minute — past its limit.
+            // Content changes arrive in bursts while anything scrolls, so they are swept on a
+            // bounded beat; a window-list change is acted on as it arrives, because a pane
+            // that just disappeared is a session that has really ended.
+            val isWindowListChange = type == AccessibilityEvent.TYPE_WINDOWS_CHANGED
+            if (isWindowListChange || type == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+                val now = SystemClock.elapsedRealtime()
+                if (isWindowListChange || now - lastPaneSweepAtMillis >= PANE_SWEEP_INTERVAL_MILLIS) {
+                    lastPaneSweepAtMillis = now
+                    sidePanes.reconcile(currentPackage, trackablePane, now, emitEndedEvents = isWindowListChange)
+                }
+            }
+            return
+        }
         val pkg = event.packageName?.toString() ?: return
 
         // Our own screens are not usage; they also end the previous app's turn.
         if (pkg == applicationContext.packageName) {
             endCurrent()
-            scheduleBudgetTick()
+            // Our own screen — the block screen included — takes focus away from the app, but
+            // a pane beside it is still visible and usable. Re-check the panes now, with no
+            // app in front, instead of leaving a second blocked app running until the tick.
+            sidePanes.reconcile(null, trackablePane, SystemClock.elapsedRealtime(), emitEndedEvents = true)
+            scheduleBudgetTick(nextTickDelay())
             return
         }
         if (pkg == SYSTEM_UI) return
@@ -278,7 +317,7 @@ class AppGuardService : AccessibilityService() {
                     payload =
                         buildJsonObject {
                             put("package_name", packageName)
-                            put("label", labelFor(packageName))
+                            put("label", resolvePackageLabel(applicationContext, packageName))
                         },
                 ),
             )
@@ -361,7 +400,7 @@ class AppGuardService : AccessibilityService() {
                     payload =
                         buildJsonObject {
                             put("package_name", packageName)
-                            put("label", labelFor(packageName))
+                            put("label", resolvePackageLabel(applicationContext, packageName))
                             // Not "text": ingest strips a key named `text` when
                             // notification-text consent is absent, which silently
                             // deleted every screen capture.
@@ -410,13 +449,6 @@ class AppGuardService : AccessibilityService() {
                 .filter { it.isNotEmpty() }
                 .toSet()
         }.getOrDefault(emptySet())
-
-    /** Best effort: the label is for a parent reading the diary, not identity. */
-    private fun labelFor(packageName: String): String =
-        runCatching {
-            val pm = applicationContext.packageManager
-            pm.getApplicationLabel(pm.getApplicationInfo(packageName, 0)).toString()
-        }.getOrDefault(packageName)
 
     /**
      * The guard only sees usage while it is running, but the limit covers the
@@ -573,13 +605,28 @@ class AppGuardService : AccessibilityService() {
                         payload =
                             buildJsonObject {
                                 put("package_name", pkg)
-                                put("label", labelFor(pkg))
+                                put("label", resolvePackageLabel(applicationContext, pkg))
                                 put("duration_seconds", totalSeconds)
                             },
                     ),
                 )
             }
         }
+    }
+
+    /**
+     * Tonight's bedtime, after the day's own inputs.
+     *
+     * A place profile may move bedtime (a child at a grandparent's house), and a policy
+     * that names no place leaves the base window untouched. The policy store reads the
+     * signed body; the place and any one-tap override come from local state.
+     */
+    private fun dayBedtime(now: ZonedDateTime): ManagedDevicePolicy.DailyWindow? {
+        val model =
+            runCatching { policy.load()?.let { stored -> ManagedDevicePolicy.fromBody(stored.body) } }.getOrNull()
+                ?: return policy.bedtimeWindow()
+        val state = ProfileState(this)
+        return DayPlan.resolve(now, model, state.placeIn(model), state.override(now.toLocalDate())).bedtime
     }
 
     private fun endCurrent() {
@@ -696,7 +743,8 @@ class AppGuardService : AccessibilityService() {
         // rather than one they can negotiate. Until this card only the Device Owner
         // reconcile path enforced bedtime, so an overlay-mode phone honoured the window in
         // the portal and not on the phone.
-        val bedtimeEnd = BlockCause.bedtimeEndMillis(ZonedDateTime.now(), policy.bedtimeWindow())
+        val wallNow = ZonedDateTime.now()
+        val bedtimeEnd = BlockCause.bedtimeEndMillis(wallNow, dayBedtime(wallNow))
         if (bedtimeEnd != null) {
             block(
                 pkg,
@@ -725,12 +773,15 @@ class AppGuardService : AccessibilityService() {
         if (OverrideStore(applicationContext).active(pkg)) return
 
         val now = SystemClock.elapsedRealtime()
-        if (BlockState.showing && !allowWhileShowing) return
-        if (now - lastBlockAtMillis < RELAUNCH_GUARD_MILLIS) return
-        if (BlockState.showing) {
+        // The block screen stands in for the one app it names. A different app beside it is a
+        // different question — a split screen holds two — so a pane over its own limit is
+        // still enforced while our screen is up for its neighbour.
+        if (BlockState.showing && BlockState.blockedPackage == pkg) {
+            if (!allowWhileShowing) return
             // The app is on top again while our screen is still alive: re-block.
             Log.i(TAG, "re-blocking $pkg after a launch race")
         }
+        if (now - lastBlockAtMillis < RELAUNCH_GUARD_MILLIS) return
 
         lastBlockAtMillis = now
         // A rule of zero seconds is not a budget that ran out — it is an app this family
@@ -887,6 +938,9 @@ class AppGuardService : AccessibilityService() {
 
         private const val RELAUNCH_GUARD_MILLIS = 1_200L
 
+        /** How often a content change may make the panes re-read the window list. */
+        private const val PANE_SWEEP_INTERVAL_MILLIS = 500L
+
         /** One screen capture per package per twenty seconds. */
     }
 }
@@ -894,8 +948,31 @@ class AppGuardService : AccessibilityService() {
 /**
  * Whether the block screen is currently resumed. The service needs this to tell
  * "the app is on top and unbocked" from "our screen is on top, leave it alone".
+ *
+ * It also names the app the screen is about, because "our screen is up" and "this app is
+ * being blocked" stopped being the same statement once a split screen could hold a second
+ * managed app: suppressing enforcement for every package while our screen showed for one of
+ * them left the other half unblocked.
  */
 object BlockState {
     @Volatile
     var showing: Boolean = false
+        private set
+
+    /** The package the visible block screen is about; null whenever [showing] is false. */
+    @Volatile
+    var blockedPackage: String? = null
+        private set
+
+    /** The block screen for [packageName] is on screen. */
+    fun opened(packageName: String) {
+        blockedPackage = packageName
+        showing = true
+    }
+
+    /** Nothing of ours is on screen any more. */
+    fun closed() {
+        showing = false
+        blockedPackage = null
+    }
 }

@@ -418,6 +418,36 @@ Stated explicitly so nobody mistakes this for a stronger guarantee than it is:
 
 The honest claim is: *the application cannot rewrite its own history, and a rewrite that bypasses the application is detectable.* That is a narrower and more defensible guarantee than "the data can never be changed."
 
+### 17.12 Signature domains and the v1/v2 envelope
+
+One server key signs three kinds of message: a published policy, a device
+enrollment removal, and (through the same key material in the co-signing flow)
+an operation approval. Signing the message alone does not say what the message
+*is*. A policy body is attacker-influenced JSON, so a signature over a policy
+whose canonical form happens to equal an unenrollment's could be replayed as
+the other.
+
+Every v2 signature therefore begins with a domain tag — ASCII, NUL-terminated,
+and not a prefix of any other tag: `PD_POLICY_V1\0`, `PD_UNENROLL_V1\0`,
+`PD_CMD_V1|<kind>\0`, `PD_COSIGN_V1|<op>|<sha256>`. The tag is part of the
+signed bytes, so a signature made under one tag does not verify under another;
+the cross-context replay cases in
+`supabase/functions/sign-policy/envelope_test.mjs` pin that.
+
+The envelope behind the tag is RFC 8785 canonical JSON, so Postgres, Deno, Node
+and Kotlin produce one byte string from one object; key insertion order is not
+part of any runtime's contract. It binds `device_id`, `family_id`,
+`policy_version`, `body_sha256`, `signing_key_id` and `issued_at`, which closes
+the gap where a revision number travelled in unsigned outer JSON.
+
+Version choice is a rollout property, not a preference. A phone that verifies
+only v1 must not receive v2 bytes: it would refuse the policy and stop applying
+limits, which is a silent outage for a child. `sign-policy` emits v2 only for a
+phone that advertised `envelope_v2` (or a family whose custody is latched), the
+database refuses to publish v2 for any other phone, and `ENFORCE_ENVELOPE_V2_ONLY`
+retires v1 only after the fleet reports the capability. A caller may not request
+a downgrade on a capable phone or an upgrade on an incapable one.
+
 ## 18. Device-side data integrity
 
 Server immutability is worthless if the phone can be edited into reporting whatever it likes. This section covers the other half: the device is treated as an **untrusted claimant**, and every local control is designed so tampering either fails or becomes visible.
@@ -497,21 +527,67 @@ create table public.device_attestations (
 create index on device_attestations (device_id, observed_at desc);
 ```
 
-Attestation verdicts are recorded, not trusted blindly. A `software` security level is a signal that the device cannot meaningfully attest; the parent sees that on the device card.
+Attestation verdicts are recorded, not trusted blindly. A `software` security level is a signal that the device cannot meaningfully attest (and, since R12-CR-02, a refusal); the parent sees that on the device card.
 
 **As built.** `POST /attest/challenge` on the portal mints 32 random bytes and returns them
 with an HMAC token that expires in ten minutes; the phone creates an EC P-256 key inside
 its Keystore with that challenge (StrongBox first, TEE fallback) and posts the resulting
 chain to `POST /attest`. The portal checks every signature up to a pinned Google anchor,
 decodes the `KeyDescription`, and answers with a short-lived `pda1` token naming the
-security level, boot state and package. `rpc_enroll_device_v1` verifies that token with
-`extensions.hmac` against `app.attestation_secret`, records `devices.attestation_level`,
-and writes a `device_attestations` row holding only the level and whether the claim was
-verified. Setting `app.attestation_required` to `on` makes a verdict mandatory; it is off
-by default because a phone that cannot attest (an emulator, a vendor without keymaster
-attestation, a Waydroid test device) must still be able to pair, and §19.3 asks for that
-opt-in by name. The verification code is `portal/src/lib/attest.js`; `tools/attest/verify.mjs`
-imports it, so an operator checking a chain by hand runs exactly what the server runs.
+security level, boot state, package and the attested key.
+
+The verdict is fail-closed on everything it claims (R12-CR-01..03):
+
+* the `AuthorizationList` tags are the ones the AOSP schema names (`[704]` rootOfTrust,
+  `[705]` osVersion, `[706]` osPatchLevel, `[709]` attestationApplicationId, `[10]`
+  ecCurve), and an extension that cannot be decoded is refused rather than accepted with
+  an "unknown" level — a wrong tag map used to make every real Pixel chain throw;
+* the chain must be five-deep at most (a real chain is leaf + per-device attestation key +
+  two Google batch CAs + root), every non-leaf certificate must carry
+  `BasicConstraints.cA` and `KeyUsage.keyCertSign`, and every serial is checked against
+  Google's published revocation list at `https://android.googleapis.com/attestation/status`
+  — with no list, or a stale one, the answer is a refusal, because "not revoked" is not
+  something an unreachable list can say. Certificates under the factory (pre-2021) root are
+  exempt from expiry, per Google's guidance for those keys;
+* `teeEnforced.rootOfTrust` is required with `deviceLocked: true` and
+  `verifiedBootState: VERIFIED`; a `rootOfTrust` in the `softwareEnforced` list is refused
+  outright, and so is a `software` or unknown security level;
+* `package_name` must equal `com.jeffers.phonediary` (a missing one is a refusal) and
+  `attestationApplicationId.signatureDigests` must contain the pinned release signer.
+  `PORTAL_ATTESTATION_SIGNER_SHA256` is that pin — the same certificate digest the
+  zero-touch QR carries — and with it unset the endpoints answer `503` rather than
+  accept an APK nobody pinned.
+
+Two identifiers make the verdict single-use. The challenge token carries a random `j`, and
+`POST /attest` spends it through `rpc_attestation_challenge_burn_v1` (anon-executable,
+identifier clamped to 16..64 url-safe characters and to a fifteen-minute life) before it
+looks at the chain, so a captured challenge cannot be replayed and a caller cannot grind
+candidate chains against one minted value. The `pda1` token carries `jti` and `kfp` (the
+attested key's SPKI digest); `rpc_enroll_device_v1` spends the `jti` through
+`pd_attestation_claim()` as the last guard before it writes, so a second enrollment with
+the same verdict is refused `PT409` and a refusal that writes nothing does not burn it.
+`consumed_attestation_jtis` is that ledger: no API role may read it, and rows are pruned an
+hour after the token they guard expires.
+
+`key_fp` names the *attested* key, not the phone's software identity key: Android cannot
+hold Ed25519 in the Keystore, so attestation uses a separate EC key by construction, and
+the verdict says "this hardware attested a chain for this key" — it does not claim the
+enrolled identity key is hardware-backed. An endorsement signature over the identity key is
+R6-04 custody work.
+
+`rpc_enroll_device_v1` verifies the token with `extensions.hmac` against the
+`attestation_secret` row in `public.host_secrets` (a session `set app.*` cannot substitute
+one), records `devices.attestation_level`, and writes a `device_attestations` row holding
+the level, whether the claim was verified, and the attested key's fingerprint — never the
+chain, the challenge or a hardware serial. Setting `app.attestation_required` to `on` makes
+a verdict mandatory; it is off by default because a phone that cannot attest (an emulator, a
+vendor without keymaster attestation, a Waydroid test device) must still be able to pair,
+and §19.3 asks for that opt-in by name. The verification code is `portal/src/lib/attest.js`
+(revocation list in `attest-crl.js`, single-use store in `attest-store.js`);
+`tools/attest/verify.mjs` imports the same module, so an operator checking a chain by hand
+runs exactly what the server runs, and `tools/attest/vectors/` holds two real Pixel chains
+(an unlocked TEE device and a locked StrongBox one) with AOSP's own decode of each, so the
+parser is tested against hardware rather than against its own builder.
 
 ### 18.5 Request signing and replay defense
 
@@ -627,9 +703,19 @@ phone alone decides whether a code is good.
 - **One seed per phone, never in the clear.** The phone generates a 32-byte master seed on
   its own (`BreakGlass.newSeed`), keeps it wrapped by a non-exportable Keystore key
   (`DeviceKeyVault`, StrongBox or TEE), and hands the server a copy sealed with a key that
-  exists only on the host: `app.breakglass_kek` (`device_breakglass_keys`). With no KEK
+  exists only on the host: the `breakglass_kek` row in `public.host_secrets` (`device_breakglass_keys`). With no KEK
   configured, registration and derivation both refuse with `PT500` —
   unconfigured means unavailable, never unencrypted.
+- **The seed is written once per enrollment, and the row remembers which key sealed it.**
+  `device_breakglass_keys.key_fingerprint` is the device key in force when the seed was
+  registered, and a `BEFORE UPDATE` trigger — `ENABLE ALWAYS`, so a restore cannot rewrite
+  one either — refuses any update unless `rpc_register_breakglass_seed_v1` set the
+  transaction-local marker. Re-registering **under the same key** is a rotation and needs
+  both parents' keys once the household has two; a **different key** is a re-enrolment,
+  which is the only way a Keystore-wrapped seed can legitimately vanish, and may write once.
+  Before this, a phone could silently replace the seed whenever it liked and every code a
+  parent had written on paper stopped working — the exact opposite of what an out-of-band
+  recovery code is for.
 - **One subkey per action.** `HKDF-SHA256(master, salt = device_id, info = "pd:bg:v1:" +
   scope)` yields independent keys for `bonus_30m`, `dns_pause_15m`, `exit_focus` and
   owner-only `unenroll`. The eight digits are RFC 6238 TOTP over that subkey, thirty-second
@@ -641,7 +727,12 @@ phone alone decides whether a code is good.
   arm an `elapsedRealtime` lockout after 3, 5 and 8 attempts. Rebooting clears the lockout;
   the block screen it belongs to does not clear.
 - **Only an owner can ask for `unenroll`,** and the phone never accepts that scope at all:
-  removing management stays the portal's typed confirmation.
+  removing management stays the portal's typed confirmation. The code is only minted for a
+  phone that is still enrolled (`PT409 CONFLICT_STATE` otherwise — a code that opens nothing
+  should not be given a ceremony of its own), and once the household holds two custody keys
+  the scope that removes management entirely also needs the second one
+  (`PT403 SECOND_PARENT_REQUIRED`). A single-parent household is not locked out of its own
+  recovery path: the predicate is the family's, not a count of parents.
 - **Every derivation is audited before the code is returned** (`BREAKGLASS_CODE` in the
   family chain), and the same rows bound the next request: twenty codes in five minutes is
   a rate limit, per person.
@@ -687,19 +778,30 @@ after it has been provisioned.
 - **The phone stages before it acts.** `PolicyComplianceActivity` (API 31+) and
   `PhoneDiaryAdmin.onProfileProvisioningComplete` both hand the extras to one idempotent
   `ZeroTouchEnrollmentHandler`, which validates, wraps the bundle with `DeviceKeyVault`
-  (StrongBox/TEE) in `ZeroTouchStore`, and queues `ZeroTouchPairWorker` with
-  `ExistingWorkPolicy.KEEP` — so a wizard that delivers the bundle twice cannot redeem it
-  twice. A phone that is already paired ignores the bundle entirely.
+  (StrongBox/TEE) in `ZeroTouchStore` — with `commit()`, because a queued write that dies
+  with the wizard's process is a phone that reports "staged" and pairs into nothing — and
+  queues `ZeroTouchPairWorker` with `ExistingWorkPolicy.KEEP`, so a wizard that delivers the
+  bundle twice cannot redeem it twice. A phone that is already paired ignores the bundle
+  entirely.
 - **A refusal names the field, never the value.** The handler records
   `PROVISION_QR_REJECTED/<reason>/<field>`; the token is not a log line, an exception
   message, or a query parameter anywhere on either side.
 - **Retries are bounded by the token's own life.** `ZeroTouchPairing.decide` retries only
   transport, rate-limit and unknown failures, at most six times; a spent, expired, revoked
   or malformed token abandons immediately and clears the staged copy.
-- **Cleartext is refused except on this machine.** Both ends apply the same rule — HTTPS,
-  or HTTP on `127.0.0.1`/`localhost`/`[::1]` — so a bench square for the local stack works
-  and a square that would hand a token to the network does not. On a handset, reach the
-  local stack with `adb reverse tcp:54321 tcp:54321` rather than a LAN address.
+- **The square is this build's square or it is refused.** The backend URL is compared with
+  the address the APK itself was compiled with (`DiaryEnvironment`, fed from `BuildConfig`),
+  folding case and a trailing slash; *well-formed HTTPS to somebody else's server* is a
+  refusal, not a shortcut, because the enrolment that follows sends this app's backend key
+  and the device's identity there. The portal URL is pinned the same way when the build
+  compiled one in (`-PpdPortalUrl`) and keeps the older shape rule when it did not — a build
+  with no portal address cannot honestly compare against one, and that field is not used for
+  a network call. The check runs when the square is scanned, again when the staged bundle is
+  read back, and once more in `ZeroTouchPairWorker` before the token is spent: an app update
+  between staging and spending can leave a token aimed at a backend the installed build does
+  not trust. A build compiled with no backend refuses every square.
+  On a handset, reach the local stack with `adb reverse tcp:54321 tcp:54321` and build with
+  that loopback URL, rather than expecting a LAN address to be honoured.
 - **Withdrawal is immediate.** `rpc_revoke_provisioning_token_v1` stamps `revoked_at`; a
   phone that scans the withdrawn square finds nothing, and the portal's page says so.
 
@@ -707,3 +809,50 @@ What this does not do: it does not make the square secret from someone looking a
 screen, and it does not stop an operator with SQL access from issuing a token by hand —
 the same operator can already read every event. What it removes is the requirement that a
 parent type a credential on a phone that has just been wiped.
+
+### 18.14 The Round-12 Android P0 patch set
+
+Five holes found by the Round-12 audit, each of them a control that existed on paper and
+did not run on the phone.
+
+- **Force Stop and Clear Storage were only taken away on Android 14.** Every call site of
+  `DevicePolicyManager.setUserControlDisabledPackages()` in `:feature-admin` carried an
+  `UPSIDE_DOWN_CAKE` (API 34) guard for a method that has been public since API 30, so on
+  Android 13 — this build's `minSdk` floor is 31 — the call never ran. Clearing storage is a
+  full local reset of the paired identity, the policy cache and the usage ledger. One
+  wrapper, `UserControlSupport.available()`, now answers the question for all six sites, and
+  a test scans the module so the constant cannot come back.
+- **A split screen was outside the guard in three ways.** A pane was watched only when
+  `usage` was collected as well as a rule existing, so a paused or bedtime-bound phone
+  without usage collection ran a second app with no limit (`PaneScope.watch` separates "must
+  be watched" from "may be recorded"). The service subscribed to `TYPE_WINDOW_STATE_CHANGED`
+  only, and a pane added from the recent-apps button changes the window *list*; the config
+  now declares `typeWindowsChanged` too, and content changes sweep the panes on a bounded
+  beat. And the block screen suppressed enforcement for every package while it was up, so
+  the other half of the split ran free — `BlockState` now names the app it stands in for.
+- **A provisioning square could point a phone at any HTTPS host.** `acceptableUrl()` checked
+  the shape of the URL, so a redrawn square reached `https://attacker.example` and the
+  enrolment that followed sent this app's backend key and the device's identity there. See
+  §18.13: the square is now compared with the address the APK was compiled with, at three
+  points. The staged token is written with `commit()`.
+- **A restore could write outside the sandbox.** A backup payload names preference files and
+  `noBackupFilesDir` paths as text, and `apply()` used them directly — so `../../databases/
+  diary.db`, a symlinked leaf, or a `device.json` that carried someone else's identity was a
+  write the restore would perform. `BackupConfinement` refuses traversal, absolute paths,
+  symlinks (checked on the parent as well as the leaf) and the export's own exclusions; a
+  preference file is writable only if this install already has it, and refused entries are
+  counted and shown to the person restoring.
+- **A policy was verified with the key the delivery carried.** The pin was established at run
+  time and compared by key *id*, so a server that kept the id and swapped the key material was
+  believed — over HTTPS and the sneakernet bundle alike, because both share
+  `PolicyAcceptance`. The pin is now compiled in (`BuildConfig.PINNED_SIGNING_KEYS`, parsed by
+  `PinnedSigningKeys`); when a build carries one it is exclusive, a key id it does not carry is
+  refused as `key_not_pinned`, and the delivery's own PEM is believed only for the first policy
+  on a build with no pin. A release without a pin warns at build time in Gradle and in
+  `tools/build-release.sh`, and `tools/pinned-signing-keys.sh` produces the value.
+
+**Verification:** `./tools/check-android.sh` (ktlint, detekt, lint, unit tests across all six
+modules, the DPC manifest gate) plus `./gradlew :app:testDebugUnitTest`. The new suites are
+`UserControlSupportTest`, `SidePanesTest`, `ZeroTouchBundleTest` (the shared contract gained a
+`pinned_rejected` section and a `compiled` environment per case), `GraduationDisclosureTest`,
+`BackupServiceTest`, `PolicyAcceptanceTest`, and `tools/test-pinned-signing-keys.sh`.

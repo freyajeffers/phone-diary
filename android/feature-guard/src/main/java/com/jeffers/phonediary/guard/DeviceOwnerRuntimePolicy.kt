@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.guard
 
+import com.jeffers.phonediary.data.GeofencePlace
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import java.time.ZonedDateTime
 
@@ -43,11 +44,41 @@ object DeviceOwnerRuntimePolicy {
     fun focusIsActive(
         now: ZonedDateTime,
         policy: ManagedDevicePolicy,
+    ): Boolean = focusIsActive(now, policy, place = null, override = ManualOverride.NONE)
+
+    /**
+     * Whether Focus Mode is running, with what the policy alone cannot know.
+     *
+     * Three things can change the answer: today's calendar exception, the profile for the
+     * place the phone is in, and a one-tap override a parent pressed this morning. All
+     * three are inputs here rather than lookups, so the same function serves the Activity
+     * lifecycle, the boundary alarm and the guard.
+     *
+     * A study session is focus too: it is a bounded window with its own allowlist, and a
+     * child inside one must not find themselves outside Lock Task because the weekly
+     * schedule says the school day ended.
+     */
+    fun focusIsActive(
+        now: ZonedDateTime,
+        policy: ManagedDevicePolicy,
+        place: GeofencePlace?,
+        override: ManualOverride,
     ): Boolean {
-        // Bound to a local before the null check: `focusSchedule` is a property of a
-        // type from another module, so Kotlin cannot smart-cast it in place.
-        val schedule = policy.focusSchedule
-        return policy.focusLockTask && (schedule == null || isWindowActive(now, schedule))
+        val plan = DayPlan.resolve(now, policy, place, override)
+        if (DayPlan.focusActive(now, plan)) return true
+        return StudyPresetComposer.active(now, policy) != null
+    }
+
+    /** The allowlist that applies now: a study session's tools, else the day's focus set. */
+    fun focusPackages(
+        now: ZonedDateTime,
+        policy: ManagedDevicePolicy,
+        place: GeofencePlace?,
+        override: ManualOverride,
+    ): Set<String> {
+        val session = StudyPresetComposer.active(now, policy)
+        if (session != null) return session.allow
+        return DayPlan.resolve(now, policy, place, override).focusPackages
     }
 
     fun applyFocusCommand(

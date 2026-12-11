@@ -16,7 +16,6 @@ import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
-import { getCookie } from "hono/cookie";
 import { formErrorSentence, provisionPage } from "../views.js";
 
 /** True when the deployment has the two values only the release pipeline knows. */
@@ -109,10 +108,6 @@ export async function postProvisionQr(c) {
   const client = c.get("client");
   const family = c.get("family");
 
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(`/f/${family.id}/devices/provision-qr`), 303);
-  }
-
   // Before anything is issued. A token created for a square that cannot be drawn is a
   // redeemable credential sitting in `provisioning_tokens` until it expires, visible to
   // nobody — and the page below already says which two values an operator has to set.
@@ -176,10 +171,6 @@ export async function postProvisionQr(c) {
 export async function postProvisionQrRevoke(c) {
   const family = c.get("family");
   const client = c.get("client");
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(`/f/${family.id}/devices/provision-qr`), 303);
-  }
 
   const tokenId = formValue(c, "token_id");
   if (!/^[0-9a-f-]{36}$/i.test(tokenId)) {

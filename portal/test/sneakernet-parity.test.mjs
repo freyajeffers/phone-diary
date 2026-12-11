@@ -9,6 +9,9 @@ import {
   MIN_PASSPHRASE_LENGTH,
   NotBundleError,
   WrongPassphraseError,
+  MAX_ITERATIONS,
+  MIN_ITERATIONS,
+  SNEAKERNET_ITERATIONS,
   headerBytes,
   importableEvents,
   inspectBundle,
@@ -31,14 +34,14 @@ const vectors = JSON.parse(
 const SALT = Buffer.from(vectors.salt_hex, "hex");
 const IV = Buffer.from(vectors.iv_hex, "hex");
 
-test("the portal opens the container the phone wrote", () => {
+test("the portal opens the container the phone wrote", async () => {
   const container = Buffer.from(vectors.container_base64, "base64");
-  const opened = openBundle({ container, passphrase: vectors.passphrase });
+  const opened = await openBundle({ container, passphrase: vectors.passphrase });
   assert.equal(opened.toString("utf8"), vectors.plaintext);
 });
 
-test("the portal writes the same bytes the phone wrote", () => {
-  const container = sealBundle({
+test("the portal writes the same bytes the phone wrote", async () => {
+  const container = await sealBundle({
     plaintext: vectors.plaintext,
     passphrase: vectors.passphrase,
     salt: SALT,
@@ -59,26 +62,50 @@ test("the header names the algorithm the file was written with", () => {
   assert.equal(headerBytes(vectors.iterations, SALT, IV).length, vectors.header_bytes);
 });
 
-test("a wrong passphrase does not open the file", () => {
+test("a wrong passphrase does not open the file", async () => {
   const container = Buffer.from(vectors.container_base64, "base64");
-  assert.throws(
+  await assert.rejects(
     () => openBundle({ container, passphrase: "not the right passphrase" }),
     WrongPassphraseError,
   );
 });
 
-test("a tampered header fails closed instead of weakening the key", () => {
-  // Lowering the declared iteration count is the attack the associated data exists for:
-  // without it the file would open under a much cheaper key.
-  const container = Buffer.from(vectors.container_base64, "base64");
-  container[9] = 1;
-  assert.throws(() => openBundle({ container, passphrase: vectors.passphrase }), WrongPassphraseError);
+test("a declared cost this side will not pay is refused before any key is derived", async () => {
+  // The count is in the file, so a file can ask for four billion iterations. Deriving
+  // first and checking afterwards would already have spent the hours; the check is in
+  // `inspectBundle`, which reads the header and nothing else.
+  for (const [iterations, why] of [
+    [1, "a count that is no cost at all"],
+    [MIN_ITERATIONS - 1, "just under the floor"],
+    [MAX_ITERATIONS + 1, "past the ceiling"],
+    [0xffff_ffff, "the largest a four-byte field can hold"],
+  ]) {
+    const container = Buffer.from(vectors.container_base64, "base64");
+    container.writeUInt32BE(iterations >>> 0, 6);
+    assert.throws(() => inspectBundle(container), NotBundleError, why);
+    // `openBundle` refuses through the same header read, so nothing is derived.
+    await assert.rejects(() => openBundle({ container, passphrase: vectors.passphrase }), NotBundleError, why);
+  }
 });
 
-test("a tampered body does not open", () => {
+test("a header tampered within the accepted range fails closed instead of weakening the key", async () => {
+  // The declared count is part of the associated data, so a file whose count was edited
+  // does not open under either count. This is the attack the AAD exists for.
+  const container = Buffer.from(vectors.container_base64, "base64");
+  container.writeUInt32BE(MIN_ITERATIONS + 50_000, 6);
+  await assert.rejects(
+    () => openBundle({ container, passphrase: vectors.passphrase }),
+    WrongPassphraseError,
+  );
+});
+
+test("a tampered body does not open", async () => {
   const container = Buffer.from(vectors.container_base64, "base64");
   container[container.length - 1] ^= 0x01;
-  assert.throws(() => openBundle({ container, passphrase: vectors.passphrase }), WrongPassphraseError);
+  await assert.rejects(
+    () => openBundle({ container, passphrase: vectors.passphrase }),
+    WrongPassphraseError,
+  );
 });
 
 test("a file that is not a bundle is refused by name", () => {
@@ -89,15 +116,40 @@ test("a file that is not a bundle is refused by name", () => {
   assert.throws(() => inspectBundle(Buffer.from("PDS", "ascii")), NotBundleError);
 });
 
-test("two seals of the same sentence do not produce the same file", () => {
-  const first = sealBundle({ plaintext: "hello", passphrase: "correct horse battery" });
-  const second = sealBundle({ plaintext: "hello", passphrase: "correct horse battery" });
-  assert.notEqual(first.toString("base64"), second.toString("base64"));
-  assert.equal(openBundle({ container: second, passphrase: "correct horse battery" }).toString("utf8"), "hello");
+test("the cost this side writes is the clamped one, and the file says so", async () => {
+  assert.equal(SNEAKERNET_ITERATIONS, 600_000);
+  for (const [asked, written] of [
+    [1, MIN_ITERATIONS],
+    [0, MIN_ITERATIONS],
+    [0xffff_ffff, MAX_ITERATIONS],
+    [SNEAKERNET_ITERATIONS, SNEAKERNET_ITERATIONS],
+  ]) {
+    const container = await sealBundle({
+      plaintext: "hello",
+      passphrase: "correct horse battery",
+      iterations: asked,
+    });
+    assert.equal(inspectBundle(container).iterations, written, `asked ${asked}`);
+    // And what was written is what opens.
+    assert.equal(
+      (await openBundle({ container, passphrase: "correct horse battery" })).toString("utf8"),
+      "hello",
+    );
+  }
 });
 
-test("a short passphrase is refused rather than accepted quietly", () => {
-  assert.throws(() => sealBundle({ plaintext: "hello", passphrase: "short" }));
+test("two seals of the same sentence do not produce the same file", async () => {
+  const first = await sealBundle({ plaintext: "hello", passphrase: "correct horse battery" });
+  const second = await sealBundle({ plaintext: "hello", passphrase: "correct horse battery" });
+  assert.notEqual(first.toString("base64"), second.toString("base64"));
+  assert.equal(
+    (await openBundle({ container: second, passphrase: "correct horse battery" })).toString("utf8"),
+    "hello",
+  );
+});
+
+test("a short passphrase is refused rather than accepted quietly", async () => {
+  await assert.rejects(() => sealBundle({ plaintext: "hello", passphrase: "short" }));
   assert.equal(MIN_PASSPHRASE_LENGTH, 12);
 });
 

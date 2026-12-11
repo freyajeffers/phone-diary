@@ -76,28 +76,56 @@ test("a family name cannot break out of the confirmation label", () => {
   assert.match(panel, /&lt;script&gt;/);
 });
 
-test("a deletion in flight replaces the form with its receipt", () => {
+test("a pending deletion is a notice: its deadline, its receipt address, and the way back", () => {
   const code = "e".repeat(64);
+  const executeAfter = new Date(Date.now() + 72 * 3600 * 1000).toISOString();
   const panel = familyDeletionPanel({
     family: { ...family, deletion_state: "pending_deletion" },
     csrf,
     isOwner: true,
     deletionState: "pending_deletion",
     receiptCode: code,
+    status: { receipt_code: code, execute_after: executeAfter, approvals: 1, required_approvals: 2 },
   });
-  assert.match(panel, new RegExp(`href="/deletion-receipt/${code}"`));
+  assert.match(panel, new RegExp(`/deletion-receipt/${code}`));
   assert.ok(!panel.includes('name="confirm"'), "no second confirmation form once the first was accepted");
-  assert.match(textOf(panel), /erased within a few minutes/);
+  assert.match(textOf(panel), /erased/, "it says when the records go");
+  assert.match(textOf(panel), /1 of 2 parents have agreed/);
+  assert.match(textOf(panel), /Cancel this deletion/, "the owner can take it back until it runs");
 });
 
-test("a scheduled deletion without a receipt yet says so", () => {
+test("the second parent is offered the signature the notice is waiting for, and only then", () => {
+  const pending = {
+    family: { ...family, deletion_state: "pending_deletion" },
+    csrf,
+    isOwner: false,
+    isParent: true,
+    deletionState: "pending_deletion",
+    status: { approvals: 1, required_approvals: 2 },
+  };
+  assert.match(familyDeletionPanel(pending), /I agree to this deletion/);
+  assert.match(familyDeletionPanel(pending), /action="\/f\/[^"]+\/delete\/approve"/);
+  assert.ok(
+    !familyDeletionPanel({ ...pending, status: { approvals: 2, required_approvals: 2 } }).includes(
+      "I agree to this deletion",
+    ),
+    "no button once both parents have agreed",
+  );
+  assert.ok(
+    !familyDeletionPanel({ ...pending, isOwner: true }).includes("I agree to this deletion"),
+    "the owner's approval is the request itself",
+  );
+});
+
+test("a scheduled deletion without a receipt yet says where it will appear", () => {
   const panel = familyDeletionPanel({
     family,
     csrf,
     isOwner: true,
     deletionState: "pending_deletion",
   });
-  assert.match(textOf(panel), /receipt appears here when the deletion finishes/);
+  assert.match(textOf(panel), /when the notice expires/);
+  assert.ok(!textOf(panel).includes("Keep it"), "no receipt address to keep yet");
 });
 
 test("the overview draws the panel for an owner, and never for a parent", () => {
@@ -145,7 +173,10 @@ test("the delete route reads the role, the typed name and the RPC's own answer",
   assert.match(handler, /"owner"/);
   assert.match(handler, /typedConfirmationMatches\(/);
   assert.match(handler, /requestFamilyDeletion\(/);
-  assert.match(handler, /formErrorPath\(/, "a stale token goes back to the page it came from");
+  // A stale token is answered by the central guard, which sends the parent back to the
+  // overview with `?error=session` (routes/middleware.js). What this route must not do is
+  // keep a second copy of the comparison, which is how one of them drifts from the other.
+  assert.doesNotMatch(handler, /formValue\(c, "csrf"\)/);
   assert.match(handler, /flashPath\(/, "a refusal is a sentence on the overview, not a 400 page");
 
   // The RPC name lives with the other queries, so the handler names a function rather

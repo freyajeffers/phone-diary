@@ -8,19 +8,22 @@ import {
   parseAllowedOrigins,
 } from "./cors.js";
 
-test("default CORS policy allows exactly the documented portal origins", () => {
+test("default CORS policy allows the portal origin and no loopback", () => {
   assert.deepEqual(
     [...DEFAULT_ALLOWED_ORIGINS].sort(),
-    [
-      "http://127.0.0.1:8090",
-      "http://127.0.0.1:8091",
-      "http://localhost:8090",
-      "http://localhost:8091",
-      "https://portal.freyajeffers.rocks",
-    ],
-    "the default allowlist is exactly the documented origins, with no wildcard",
+    ["https://portal.freyajeffers.rocks"],
+    "the default allowlist is the production portal, with no wildcard and no loopback",
   );
-  assert.ok(!parseAllowedOrigins().has("*"), "a parsed default never yields a wildcard");
+  const defaults = parseAllowedOrigins();
+  assert.ok(!defaults.has("*"), "a parsed default never yields a wildcard");
+  // R12-CR-10: a page on localhost must not be able to call a deployed function
+  // by default. Local development opts in through PORTAL_ALLOWED_ORIGINS.
+  assert.ok(!defaults.has("http://127.0.0.1:8090"), "loopback is not a default origin");
+  assert.ok(!defaults.has("http://localhost:8091"), "loopback is not a default origin");
+  assert.ok(
+    parseAllowedOrigins("http://127.0.0.1:8090, http://localhost:8091").has("http://127.0.0.1:8090"),
+    "a developer can still allow loopback explicitly",
+  );
 });
 
 test("configured CORS origins are normalized and constrained to HTTP origins", () => {
@@ -68,7 +71,7 @@ test("allowed preflight advertises only the supported POST surface", async () =>
   const request = new Request("https://api.example.test/functions/v1/sign-policy", {
     method: "OPTIONS",
     headers: {
-      Origin: "http://127.0.0.1:8091",
+      Origin: "https://portal.freyajeffers.rocks",
       "Access-Control-Request-Method": "POST",
     },
   });
@@ -77,6 +80,23 @@ test("allowed preflight advertises only the supported POST surface", async () =>
   assert.equal(response.headers.get("Access-Control-Allow-Methods"), "POST, OPTIONS");
   assert.match(response.headers.get("Access-Control-Allow-Headers"), /authorization/);
   assert.equal(response.headers.get("Vary"), "Origin");
+});
+
+test("a loopback preflight is refused unless it is configured", () => {
+  const request = new Request("https://api.example.test/functions/v1/sign-policy", {
+    method: "OPTIONS",
+    headers: {
+      Origin: "http://127.0.0.1:8091",
+      "Access-Control-Request-Method": "POST",
+    },
+  });
+  const response = handleCors(request);
+  assert.equal(response?.status, 403, "the default policy does not admit loopback");
+  assert.equal(
+    handleCors(request, new Set(["http://127.0.0.1:8091"]))?.status,
+    204,
+    "an explicitly configured loopback origin still works",
+  );
 });
 
 test("preflight cannot expand the function to another method", async () => {

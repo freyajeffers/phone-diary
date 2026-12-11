@@ -19,23 +19,34 @@
  * the library it replaces, and a malformed chain fails at a bounds check rather than in
  * a third-party parser.
  *
- * Failure philosophy (§19.3): a chain that verifies cryptographically but whose
- * extension cannot be decoded is *accepted with security_level = 'unknown' and flagged*.
- * A decoder gap degrades metadata; it does not deny service to a real phone.
+ * Failure philosophy (§19.3, R12-CR-01): a chain that verifies cryptographically but
+ * whose extension cannot be decoded is *refused*. It used to be accepted with
+ * `security_level = 'unknown'`, which meant a real Android chain — whose tags this
+ * module read with fabricated numbers — was refused for length, and a fabricated
+ * extension was accepted for nothing. Evidence that cannot be read is not evidence.
  */
 
 import { createHash, createHmac, timingSafeEqual, X509Certificate } from "node:crypto";
 
-import { GOOGLE_ATTESTATION_ROOTS } from "./attest-roots.js";
+import { FACTORY_ATTESTATION_ROOT, GOOGLE_ATTESTATION_ROOTS } from "./attest-roots.js";
 
 /** The attestation extension, `KeyDescription`, on the leaf certificate. */
 export const ATTESTATION_OID = "1.3.6.1.4.1.11129.2.1.17";
 
+/** The provisioning-information extension RKP chains carry one certificate above the leaf. */
+export const PROVISIONING_INFO_OID = "1.3.6.1.4.1.11129.2.1.30";
+
 /** Android's package name for this app; an attestation for anything else is not ours. */
 export const PACKAGE_NAME = "com.jeffers.phonediary";
 
-/** A chain longer than this is not an Android attestation chain. */
-const MAX_CHAIN_LENGTH = 4;
+/**
+ * A chain longer than this is not an Android attestation chain.
+ *
+ * A real one is five certificates: the leaf, the per-device attestation key that signs
+ * it, Google's two batch CAs, and the root. The old limit of four refused every chain a
+ * real phone produces — which is how the fabricated tag numbers below went unnoticed.
+ */
+const MAX_CHAIN_LENGTH = 8;
 
 /** Keymaster security levels, in the order the schema defines them. */
 const SECURITY_LEVELS = ["software", "tee", "strongbox"];
@@ -52,10 +63,26 @@ export const BLOCKING_REASONS = new Set([
   "not_issued_by_parent",
   "expired",
   "root_not_pinned",
+  "chain_not_ca",
+  "chain_usage_not_cert_sign",
+  "chain_unreadable",
+  "crl_unavailable",
+  "crl_stale",
+  "cert_revoked",
   "extension_missing",
+  "extension_unreadable",
   "challenge_mismatch",
+  "challenge_missing",
   "package_mismatch",
+  "signer_pins_missing",
+  "signer_not_pinned",
   "security_level_software",
+  "security_level_unknown",
+  "attestation_version_unsupported",
+  "root_of_trust_missing",
+  "root_of_trust_software",
+  "device_unlocked",
+  "boot_not_verified",
 ]);
 
 // ---------------------------------------------------------------------------
@@ -213,53 +240,77 @@ function derOid(buf, node) {
 
 /**
  * Tags of `AuthorizationList` that carry a single integer.
- * The numbers are from the Keymaster `AuthorizationList` schema and are stable; they
- * are explicit context tags, so `[503]` is tag class 2, number 503, constructed.
+ *
+ * The numbers are the Keymaster/KeyMint `Tag` values (AOSP
+ * `hardware/interfaces/security/keymint/aidl/.../Tag.aidl`, published in the ASN.1 schema
+ * at source.android.com/docs/security/features/keystore/attestation). They are explicit
+ * context tags: `[704]` rootOfTrust arrives as `bf 85 40`. An earlier version of this
+ * table used invented numbers — `[502]` for rootOfTrust, `[503]` for osVersion, `[600]`
+ * for attestationApplicationId, `[9]` for ecCurve — so every real chain threw on the
+ * first `[503] noAuthRequired` NULL it met and the caller fell through to "accepted".
  */
 const INTEGER_FIELDS = new Map([
   [2, "algorithm"],
   [3, "keySize"],
-  [9, "ecCurve"],
-  [300, "userAuthType"],
-  [301, "authTimeout"],
-  [403, "origin"],
-  [503, "osVersion"],
-  [504, "osPatchLevel"],
-  [609, "vendorPatchLevel"],
-  [610, "bootPatchLevel"],
+  [8, "minMacLength"],
+  [10, "ecCurve"],
+  [11, "mlDsaVariant"],
+  [200, "rsaPublicExponent"],
+  [400, "activeDateTime"],
+  [401, "originationExpireDateTime"],
+  [402, "usageExpireDateTime"],
+  [405, "usageCountLimit"],
+  [504, "userAuthType"],
+  [505, "authTimeout"],
+  [701, "creationDateTime"],
+  [702, "origin"],
+  [705, "osVersion"],
+  [706, "osPatchLevel"],
+  [718, "vendorPatchLevel"],
+  [719, "bootPatchLevel"],
 ]);
 
-/** Tags of `AuthorizationList` that carry a SET OF INTEGER. */
+/** Tags of `AuthorizationList` that carry a SET OF INTEGER (or a lone INTEGER). */
 const SET_FIELDS = new Map([
   [1, "purpose"],
   [4, "blockMode"],
   [5, "digest"],
   [6, "padding"],
+  [203, "mgfDigest"],
+  [502, "userSecureId"],
 ]);
 
 /** Presence-only tags: their value is NULL, and their meaning is the tag itself. */
 const FLAG_FIELDS = new Map([
-  [200, "rollbackResistance"],
-  [201, "earlyBootOnly"],
-  [205, "noAuthRequired"],
-  [302, "allowWhileOnBody"],
-  [303, "trustedUserPresenceRequired"],
-  [304, "trustedConfirmationRequired"],
-  [305, "unlockedDeviceRequired"],
-  [400, "allApplications"],
-  [709, "deviceUniqueAttestation"],
+  [7, "callerNonce"],
+  [303, "rollbackResistance"],
+  [305, "earlyBootOnly"],
+  [503, "noAuthRequired"],
+  [506, "allowWhileOnBody"],
+  [507, "trustedUserPresenceRequired"],
+  [508, "trustedConfirmationRequired"],
+  [509, "unlockedDeviceRequired"],
+  [720, "deviceUniqueAttestation"],
 ]);
 
-/** The attestation IDs a device can include; they identify hardware, not the user. */
+/**
+ * The attestation IDs a device can include; they identify hardware, not the user.
+ *
+ * `attestationIdBrand` is `[710]`, not `[601]`: 601 is `applicationId`, the value a key
+ * was bound to when it was generated, and reading it as a brand name would put a package
+ * name in a field that is supposed to name a manufacturer.
+ */
 const TEXT_FIELDS = new Map([
-  [601, "attestationIdBrand"],
-  [602, "attestationIdDevice"],
-  [603, "attestationIdProduct"],
-  [604, "attestationIdSerial"],
-  [605, "attestationIdImei"],
-  [606, "attestationIdMeid"],
-  [607, "attestationIdManufacturer"],
-  [608, "attestationIdModel"],
+  [710, "attestationIdBrand"],
+  [711, "attestationIdDevice"],
+  [712, "attestationIdProduct"],
+  [713, "attestationIdSerial"],
+  [714, "attestationIdImei"],
+  [715, "attestationIdMeid"],
+  [716, "attestationIdManufacturer"],
+  [717, "attestationIdModel"],
+  [723, "attestationIdSecondImei"],
+  [724, "moduleHash"],
 ]);
 
 /**
@@ -316,10 +367,10 @@ function parseAuthorizationList(buf, node) {
     }
 
     switch (entry.number) {
-      case 502:
+      case 704:
         fields.rootOfTrust = parseRootOfTrust(buf, valueNode);
         break;
-      case 600:
+      case 709:
         fields.attestationApplicationId = parseApplicationId(derOctets(buf, valueNode));
         break;
       default:
@@ -350,10 +401,14 @@ function parseRootOfTrust(buf, node) {
 
 /**
  * `AttestationApplicationId ::= SEQUENCE { SET OF PackageInfo, SET OF OCTET STRING }`,
- * where `PackageInfo ::= SEQUENCE { version INTEGER, packageName OCTET STRING }`.
+ * where `PackageInfo ::= SEQUENCE { packageName OCTET STRING, version INTEGER }`.
  *
  * The value is itself DER inside an OCTET STRING — the one place in this format where a
  * buffer holds another buffer's worth of ASN.1.
+ *
+ * Field order matters and is the reverse of what this module used to assume: the package
+ * name comes first. Reading it backwards gave a version of `0` for a package named after
+ * four bytes of DER, which is why `package_mismatch` never fired on a real chain.
  *
  * @param {Buffer} der the decoded OCTET STRING contents
  */
@@ -366,8 +421,8 @@ function parseApplicationId(der) {
     ? derChildren(der, packageSet).map((info) => {
         const parts = derChildren(der, info);
         return {
-          version: parts[0] ? derInteger(der, parts[0]) : null,
-          packageName: parts[1] ? derOctets(der, parts[1]).toString("utf8") : null,
+          packageName: parts[0] ? derOctets(der, parts[0]).toString("utf8") : null,
+          version: parts[1] ? derInteger(der, parts[1]) : null,
         };
       })
     : [];
@@ -440,40 +495,115 @@ export function parseKeyDescription(der) {
 // ---------------------------------------------------------------------------
 
 /**
- * The attestation extension's value, from a raw certificate.
+ * Every extension on a raw certificate, keyed by dotted OID.
  *
  * Walks `Certificate → TBSCertificate → [3] extensions` instead of searching the DER for
- * the OID. A byte search would also match the OID if it appeared in a subject or an
+ * an OID. A byte search would also match an OID that appeared in a subject or an
  * unrelated extension, and would then read whatever followed as the extension value.
+ *
+ * @param {Buffer} certDer
+ * @returns {Map<string, {critical: boolean, value: Buffer}>}
+ */
+function certificateExtensions(certDer) {
+  const certificate = derRead(certDer, 0);
+  expectTag(certificate, 0x30);
+  const [tbs] = derChildren(certDer, certificate);
+  expectTag(tbs, 0x30);
+
+  /** @type {Map<string, {critical: boolean, value: Buffer}>} */
+  const extensions = new Map();
+  for (const child of derChildren(certDer, tbs)) {
+    // [3] EXPLICIT Extensions
+    if (child.cls !== 2 || child.number !== 3) continue;
+    const [list] = derChildren(certDer, child);
+    expectTag(list, 0x30);
+    for (const extension of derChildren(certDer, list)) {
+      const parts = derChildren(certDer, extension);
+      const oid = derOid(certDer, parts[0]);
+      const value = parts[parts.length - 1];
+      extensions.set(oid, {
+        critical: parts.length === 3 ? derBoolean(certDer, parts[1]) : false,
+        value: Buffer.from(derOctets(certDer, value)),
+      });
+    }
+  }
+  return extensions;
+}
+
+/**
+ * The attestation extension's value, from a raw certificate.
  *
  * @param {Buffer} certDer
  * @returns {{present: false} | {present: true, value: Buffer} | {present: 'unreadable', reason: string}}
  */
 export function extractAttestationExtension(certDer) {
   try {
-    const certificate = derRead(certDer, 0);
-    expectTag(certificate, 0x30);
-    const [tbs] = derChildren(certDer, certificate);
-    expectTag(tbs, 0x30);
-
-    for (const child of derChildren(certDer, tbs)) {
-      // [3] EXPLICIT Extensions
-      if (child.cls === 2 && child.number === 3) {
-        const [extensions] = derChildren(certDer, child);
-        expectTag(extensions, 0x30);
-        for (const extension of derChildren(certDer, extensions)) {
-          const parts = derChildren(certDer, extension);
-          const oid = derOid(certDer, parts[0]);
-          if (oid !== ATTESTATION_OID) continue;
-          const value = parts[parts.length - 1];
-          return { present: true, value: Buffer.from(derOctets(certDer, value)) };
-        }
-      }
-    }
-    return { present: false };
+    const extension = certificateExtensions(certDer).get(ATTESTATION_OID);
+    return extension ? { present: true, value: extension.value } : { present: false };
   } catch (error) {
     return { present: "unreadable", reason: /** @type {Error} */ (error).message };
   }
+}
+
+/**
+ * `BasicConstraints ::= SEQUENCE { cA BOOLEAN DEFAULT FALSE, pathLenConstraint INTEGER OPTIONAL }`.
+ *
+ * Absent means "not a CA": a certificate without the extension cannot sign another.
+ *
+ * @param {Buffer} der
+ */
+function basicConstraintsIsCa(der) {
+  const seq = derRead(der, 0);
+  expectTag(seq, 0x30);
+  for (const part of derChildren(der, seq)) {
+    if (part.tag === 0x01) return derBoolean(der, part);
+  }
+  return false;
+}
+
+/**
+ * Whether bit `index` of a `KeyUsage` BIT STRING is set.
+ *
+ * BIT STRING content is `unusedBits` followed by the bits, most significant first:
+ * keyCertSign is bit 5, so it is `0x04` in the second content byte.
+ *
+ * @param {Buffer} der
+ * @param {number} index
+ */
+function keyUsageHasBit(der, index) {
+  const bits = derRead(der, 0);
+  expectTag(bits, 0x03);
+  const content = der.subarray(bits.start, bits.end);
+  const byte = content[1 + Math.floor(index / 8)];
+  if (byte === undefined) return false;
+  return (byte & (0x80 >> index % 8)) !== 0;
+}
+
+/**
+ * The certificate's serial number as the CRL spells it: lowercase hexadecimal with
+ * leading zeros stripped.
+ *
+ * @param {Buffer} certDer
+ */
+function certificateSerialHex(certDer) {
+  const certificate = derRead(certDer, 0);
+  expectTag(certificate, 0x30);
+  const [tbs] = derChildren(certDer, certificate);
+  expectTag(tbs, 0x30);
+
+  /** @type {Buffer | null} */
+  let serial = null;
+  for (const child of derChildren(certDer, tbs)) {
+    // [0] EXPLICIT version comes first and is not the serial.
+    if (child.cls === 2 && child.number === 0) continue;
+    if (child.tag !== 0x02) continue;
+    serial = certDer.subarray(child.start, child.end);
+    break;
+  }
+  if (serial === null) throw new Error("DER: certificate has no serial number");
+
+  const hex = serial.toString("hex").replace(/^0+/, "");
+  return hex === "" ? "0" : hex;
 }
 
 /** @param {X509Certificate} cert */
@@ -485,16 +615,29 @@ function spkiDigest(cert) {
 
 /**
  * Verifies that every certificate in the chain was issued and signed by the next one,
- * and that the top of the chain is one of the pinned anchors.
+ * that every issuer is allowed to issue, that nothing has been revoked, and that the top
+ * of the chain is one of the pinned anchors.
+ *
+ * The CA rules are not decoration (R12-CR-03): without them a chain of any certificates
+ * that happen to sign each other is an attestation, and the only thing standing between
+ * an attacker and a "TEE" verdict is whether they bothered to set BasicConstraints.
  *
  * @param {X509Certificate[]} chain leaf first
- * @param {{pem: string}[]} roots
+ * @param {{pem: string, spki_sha256?: string}[]} roots
  * @param {number} nowMs
+ * @param {{ok: true, entries: Set<string>, fetchedAt: number, maxAgeMs: number}
+ *   | {ok: false, reason: string} | null} revocation
  */
-function walkChain(chain, roots, nowMs) {
+function walkChain(chain, roots, nowMs, revocation) {
   /** @type {string[]} */
   const reasons = [];
-  const anchors = roots.map((root) => new X509Certificate(root.pem));
+  /** @type {X509Certificate[]} */
+  let anchors;
+  try {
+    anchors = roots.map((root) => new X509Certificate(root.pem));
+  } catch {
+    return { reasons: ["root_not_pinned"], anchored: false, factoryRoot: false };
+  }
 
   for (let i = 0; i + 1 < chain.length; i++) {
     const child = chain[i];
@@ -512,29 +655,91 @@ function walkChain(chain, roots, nowMs) {
     if (!valid) reasons.push("signature_invalid");
   }
 
+  // Every issuer must be a CA and must be allowed to sign certificates.
+  for (let i = 1; i < chain.length; i++) {
+    let extensions;
+    try {
+      extensions = certificateExtensions(chain[i].raw);
+    } catch {
+      reasons.push("chain_unreadable");
+      continue;
+    }
+    const constraints = extensions.get("2.5.29.19");
+    if (!constraints) {
+      reasons.push("chain_not_ca");
+    } else {
+      try {
+        if (!basicConstraintsIsCa(constraints.value)) reasons.push("chain_not_ca");
+      } catch {
+        reasons.push("chain_unreadable");
+      }
+    }
+    const usage = extensions.get("2.5.29.15");
+    if (!usage) {
+      reasons.push("chain_usage_not_cert_sign");
+    } else {
+      try {
+        if (!keyUsageHasBit(usage.value, 5)) reasons.push("chain_usage_not_cert_sign");
+      } catch {
+        reasons.push("chain_unreadable");
+      }
+    }
+  }
+
   const top = chain[chain.length - 1];
   const topDigest = spkiDigest(top);
-  if (!anchors.some((anchor) => spkiDigest(anchor) === topDigest)) {
+  let anchor = anchors.find((candidate) => spkiDigest(candidate) === topDigest) ?? null;
+  if (!anchor) {
     // The chain may legally omit the root. Then the last certificate must itself be
     // issued and signed by a pinned anchor.
-    const reachedAnchor = anchors.some((anchor) => {
-      if (!top.checkIssued(anchor)) return false;
+    anchor =
+      anchors.find((candidate) => {
+        if (!top.checkIssued(candidate)) return false;
+        try {
+          return top.verify(candidate.publicKey);
+        } catch {
+          return false;
+        }
+      }) ?? null;
+  }
+  if (!anchor) reasons.push("root_not_pinned");
+
+  // Google's guidance: devices launched before 2021 hold factory attestation keys whose
+  // certificates have expired, and those keys stay trustworthy unless revoked. RKP keys
+  // are short-lived on purpose, so their validity is still enforced.
+  const factoryRoot =
+    anchor !== null &&
+    FACTORY_ATTESTATION_ROOT.spki_sha256 === spkiDigest(anchor);
+  if (!factoryRoot) {
+    for (const cert of chain) {
+      const from = Date.parse(cert.validFrom);
+      const to = Date.parse(cert.validTo);
+      if (!(nowMs >= from && nowMs <= to)) reasons.push("expired");
+    }
+  }
+
+  if (!revocation || revocation.ok === false) {
+    // No list, or a refresh that failed: "not revoked" is not something an unreachable
+    // list can say.
+    reasons.push("crl_unavailable");
+  } else if (!(nowMs - revocation.fetchedAt <= revocation.maxAgeMs)) {
+    reasons.push("crl_stale");
+  } else {
+    for (const cert of chain) {
+      let serial;
       try {
-        return top.verify(anchor.publicKey);
+        serial = certificateSerialHex(cert.raw);
       } catch {
-        return false;
+        reasons.push("chain_unreadable");
+        continue;
       }
-    });
-    if (!reachedAnchor) reasons.push("root_not_pinned");
+      if (revocation.entries.has(serial) || revocation.entries.has(cert.serialNumber.toLowerCase())) {
+        reasons.push("cert_revoked");
+      }
+    }
   }
 
-  for (const cert of chain) {
-    const from = Date.parse(cert.validFrom);
-    const to = Date.parse(cert.validTo);
-    if (!(nowMs >= from && nowMs <= to)) reasons.push("expired");
-  }
-
-  return { reasons, anchored: !reasons.includes("root_not_pinned") };
+  return { reasons, anchored: anchor !== null, factoryRoot };
 }
 
 // ---------------------------------------------------------------------------
@@ -542,7 +747,49 @@ function walkChain(chain, roots, nowMs) {
 // ---------------------------------------------------------------------------
 
 /**
+ * @typedef {object} AttestationVerdict
+ * @property {boolean} accepted
+ * @property {string[]} reasons
+ * @property {string} security_level
+ * @property {string} verified_boot_state
+ * @property {boolean | null} device_locked
+ * @property {number | null} os_version
+ * @property {number | null} os_patch_level
+ * @property {number | null} attestation_version
+ * @property {string | null} package_name
+ * @property {number | null} app_version
+ * @property {string | null} key_fp  SHA-256 of the attested key's SubjectPublicKeyInfo
+ * @property {boolean} challenge_matches
+ * @property {{length: number, anchored: boolean, factory_root: boolean,
+ *   signatures_valid: boolean, within_validity: boolean, issued_by_cas: boolean,
+ *   revoked: boolean}} chain
+ */
+
+/**
+ * Normalises a digest to lowercase hex, accepting the `AA:BB:..` form `apksigner` prints
+ * and the base64url form the zero-touch QR carries.
+ *
+ * @param {string} value
+ */
+export function normaliseDigest(value) {
+  const trimmed = value.trim();
+  const hex = trimmed.replace(/:/g, "");
+  if (/^[0-9a-fA-F]{64}$/.test(hex)) return hex.toLowerCase();
+  if (/^[A-Za-z0-9_-]{43}$/.test(trimmed)) {
+    const decoded = Buffer.from(trimmed, "base64url");
+    if (decoded.length === 32) return decoded.toString("hex");
+  }
+  return null;
+}
+
+/**
  * Verifies a device attestation chain.
+ *
+ * Fail-closed on every field the verdict depends on (R12-CR-01..03): an unreadable
+ * extension, a missing package name, an unpinned signer, a software security level, an
+ * unlocked or unverified boot, a revoked certificate, or no revocation data at all are
+ * all refusals. A phone that cannot produce a chain still enrolls — it just enrolls
+ * *unattested*, which is a different answer from "attested, trust me".
  *
  * @param {{
  *   chain: string[],
@@ -551,6 +798,9 @@ function walkChain(chain, roots, nowMs) {
  *   trustedRoots?: {pem: string}[],
  *   now?: number,
  *   allowSoftware?: boolean,
+ *   signerDigests?: string[],
+ *   revocation?: {ok: true, entries: Set<string>, fetchedAt: number, maxAgeMs: number}
+ *     | {ok: false, reason: string} | null,
  * }} options
  */
 export function verifyKeyAttestation({
@@ -559,8 +809,11 @@ export function verifyKeyAttestation({
   packageName = PACKAGE_NAME,
   trustedRoots = GOOGLE_ATTESTATION_ROOTS,
   now = Date.now(),
-  allowSoftware = true,
+  allowSoftware = false,
+  signerDigests = [],
+  revocation = null,
 }) {
+  /** @type {AttestationVerdict} */
   const result = {
     accepted: false,
     reasons: /** @type {string[]} */ ([]),
@@ -568,14 +821,20 @@ export function verifyKeyAttestation({
     verified_boot_state: "unknown",
     device_locked: null,
     os_version: null,
+    os_patch_level: null,
+    attestation_version: null,
     package_name: null,
     app_version: null,
+    key_fp: null,
     challenge_matches: false,
     chain: {
       length: 0,
       anchored: false,
+      factory_root: false,
       signatures_valid: false,
       within_validity: false,
+      issued_by_cas: false,
+      revoked: false,
     },
   };
 
@@ -598,74 +857,123 @@ export function verifyKeyAttestation({
   }
   result.chain.length = certs.length;
 
-  const walked = walkChain(certs, trustedRoots, now);
+  const walked = walkChain(certs, trustedRoots, now, revocation);
   result.reasons.push(...walked.reasons);
   result.chain.anchored = walked.anchored;
+  result.chain.factory_root = walked.factoryRoot;
   result.chain.signatures_valid = !walked.reasons.includes("signature_invalid");
   result.chain.within_validity = !walked.reasons.includes("expired");
+  result.chain.issued_by_cas =
+    !walked.reasons.includes("chain_not_ca") &&
+    !walked.reasons.includes("chain_usage_not_cert_sign");
+  result.chain.revoked = walked.reasons.includes("cert_revoked");
 
   const leaf = certs[0];
+  result.key_fp = spkiDigest(leaf);
+
   const extension = extractAttestationExtension(leaf.raw);
   if (extension.present === false) {
     result.reasons.push("extension_missing");
     return finalize(result, allowSoftware);
   }
   if (extension.present === "unreadable") {
-    // The chain verified; we cannot read the attestation. Keep what we know.
+    result.reasons.push("extension_unreadable");
     return finalize(result, allowSoftware);
   }
 
   const described = parseKeyDescription(extension.value);
-  if (!described.ok) return finalize(result, allowSoftware);
+  if (!described.ok) {
+    result.reasons.push("extension_unreadable");
+    return finalize(result, allowSoftware);
+  }
 
   const keyDescription = described.value;
   result.security_level = keyDescription.attestationSecurityLevel;
+  result.attestation_version = keyDescription.attestationVersion;
+  // An enum value the schema does not define is not a security level.
+  if (result.security_level === "unknown") result.reasons.push("security_level_unknown");
 
-  // The TEE list is authoritative for hardware-backed keys; a software-enforced boot
-  // state on a StrongBox key would be a downgrade, so read whichever list has it.
-  const rootOfTrust =
-    keyDescription.teeEnforced.rootOfTrust ?? keyDescription.softwareEnforced.rootOfTrust ?? null;
-  if (rootOfTrust) {
-    result.verified_boot_state = rootOfTrust.verifiedBootState;
-    result.device_locked = rootOfTrust.deviceLocked;
+  // Version 1 (Android 7) has no rootOfTrust, so it cannot answer the boot question at
+  // all. Saying so is more useful than an empty verdict.
+  if (!(keyDescription.attestationVersion >= 2)) {
+    result.reasons.push("attestation_version_unsupported");
   }
 
-  const osVersion =
-    keyDescription.teeEnforced.osVersion ?? keyDescription.softwareEnforced.osVersion ?? null;
-  result.os_version = typeof osVersion === "number" ? osVersion : null;
+  // The TEE list is authoritative. A rootOfTrust in the software list is the phone saying
+  // "trust my boot state because my own app says so", which proves nothing.
+  if (keyDescription.softwareEnforced.rootOfTrust) {
+    result.reasons.push("root_of_trust_software");
+  }
+  const rootOfTrust = /** @type {ReturnType<typeof parseRootOfTrust> | null} */ (
+    keyDescription.teeEnforced.rootOfTrust ?? null
+  );
+  if (!rootOfTrust) {
+    result.reasons.push("root_of_trust_missing");
+  } else {
+    result.verified_boot_state = rootOfTrust.verifiedBootState;
+    result.device_locked = rootOfTrust.deviceLocked;
+    if (rootOfTrust.deviceLocked !== true) result.reasons.push("device_unlocked");
+    if (rootOfTrust.verifiedBootState !== "verified") result.reasons.push("boot_not_verified");
+  }
 
-  const applicationId =
+  const osVersion = keyDescription.teeEnforced.osVersion ?? null;
+  result.os_version = typeof osVersion === "number" ? osVersion : null;
+  const osPatchLevel = keyDescription.teeEnforced.osPatchLevel ?? null;
+  result.os_patch_level = typeof osPatchLevel === "number" ? osPatchLevel : null;
+
+  const applicationId = /** @type {ReturnType<typeof parseApplicationId> | null} */ (
     keyDescription.softwareEnforced.attestationApplicationId ??
-    keyDescription.teeEnforced.attestationApplicationId ??
-    null;
+      keyDescription.teeEnforced.attestationApplicationId ??
+      null
+  );
   if (applicationId) {
     result.package_name = applicationId.packageName;
     result.app_version = applicationId.versionCode;
   }
 
-  if (challenge !== null && challenge !== undefined && challenge !== "") {
-    const expected = typeof challenge === "string" ? Buffer.from(challenge, "base64url") : challenge;
+  // A null package name is a refusal: "we could not tell whose app this is" cannot mean
+  // "probably ours".
+  if (packageName && result.package_name !== packageName) {
+    result.reasons.push("package_mismatch");
+  }
+
+  const pins = signerDigests
+    .map((digest) => normaliseDigest(digest))
+    .filter((digest) => digest !== null);
+  if (pins.length === 0) {
+    result.reasons.push("signer_pins_missing");
+  } else {
+    const attested = (applicationId?.signatureDigests ?? []).map((digest) =>
+      digest.toLowerCase(),
+    );
+    if (!attested.some((digest) => pins.includes(digest))) {
+      result.reasons.push("signer_not_pinned");
+    }
+  }
+
+  if (challenge === null || challenge === undefined || challenge === "") {
+    result.reasons.push("challenge_missing");
+  } else {
+    const expected =
+      typeof challenge === "string" ? Buffer.from(challenge, "base64url") : challenge;
     result.challenge_matches =
       expected.length === keyDescription.challenge.length &&
       timingSafeEqual(expected, keyDescription.challenge);
     if (!result.challenge_matches) result.reasons.push("challenge_mismatch");
   }
 
-  if (packageName && result.package_name !== null && result.package_name !== packageName) {
-    result.reasons.push("package_mismatch");
-  }
-
   return finalize(result, allowSoftware);
 }
 
 /**
- * Applies the "software is a signal, not a refusal" rule and derives `accepted`.
+ * Applies the "software is a refusal unless a caller explicitly opted in" rule and
+ * derives `accepted`.
  *
  * @param {ReturnType<typeof verifyKeyAttestation>} result
  * @param {boolean} allowSoftware
  */
 function finalize(result, allowSoftware) {
-  if (!allowSoftware && result.security_level === "software") {
+  if (result.security_level === "software" && !allowSoftware) {
     result.reasons.push("security_level_software");
   }
   // One entry per reason: a chain of three expired certificates is one problem, and a
@@ -769,6 +1077,11 @@ export function openToken(token, secret, { kind, now = Date.now() } = {}) {
  * minutes is long enough for an enrollment over a slow connection and short enough that
  * a captured challenge is not useful later.
  *
+ * The token carries a random `j` as well as the challenge. That identifier is what the
+ * host burns on first use (R12-CR-03): without it, a captured `challenge_token` can be
+ * replayed for the whole ten minutes, because verifying the MAC says only that this
+ * server minted the token — not that nobody has spent it yet.
+ *
  * @param {string} secret
  * @param {{bytes?: number, ttlSeconds?: number, now?: number}} options
  */
@@ -779,7 +1092,7 @@ export function issueChallenge(secret, { bytes = 32, ttlSeconds = 600, now = Dat
   const exp = Math.floor(now / 1000) + ttlSeconds;
   const token = sealToken(
     "challenge",
-    { c: challenge.toString("base64url"), exp },
+    { c: challenge.toString("base64url"), exp, j: newTokenId() },
     secret,
   );
   return {
@@ -787,4 +1100,15 @@ export function issueChallenge(secret, { bytes = 32, ttlSeconds = 600, now = Dat
     challenge_token: token,
     expires_at: new Date(exp * 1000).toISOString(),
   };
+}
+
+/**
+ * A random identifier for a single-use token.
+ *
+ * 128 bits in base64url: unguessable, and short enough for a text column.
+ */
+export function newTokenId(bytes = 16) {
+  return Buffer.from(
+    /** @type {Uint8Array} */ (globalThis.crypto.getRandomValues(new Uint8Array(bytes))),
+  ).toString("base64url");
 }

@@ -1837,6 +1837,15 @@ export type Database = {
       }
       current_device_id: { Args: never; Returns: string }
       device_collection_gaps: { Args: { p_device: string }; Returns: Json }
+      embedding_storage_health_v1: {
+        Args: {
+          p_dead_tuples?: number
+          p_last_autovacuum?: string
+          p_live_bytes?: number
+          p_live_tuples?: number
+        }
+        Returns: Json
+      }
       ensure_user: { Args: { p_display_name?: string }; Returns: string }
       event_search_text: { Args: { p_payload: Json }; Returns: string }
       event_type_allowed: { Args: { p_type: string }; Returns: boolean }

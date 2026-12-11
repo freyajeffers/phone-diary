@@ -1,7 +1,6 @@
 // @ts-check
 // Requests waiting for an answer, and the usage reports.
 
-import { config } from "../env.js";
 import { familyTimezone, parseWindowDays, reportDates } from "../lib/format.js";
 import { formErrorPath } from "../lib/portal-controls.js";
 import {
@@ -17,10 +16,8 @@ import {
 } from "../lib/queries.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import { formErrorSentence, reportsPage, requestsPage } from "../views.js";
-import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
-import { getCookie } from "hono/cookie";
 
 // ---------------------------------------------------------------------------
 // Requests and reports
@@ -173,10 +170,6 @@ export async function postAlertAck(c) {
   /** @type {any} */
   const family = c.get("family");
   const back = `/f/${family.id}/reports`;
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(back, "alert-expired"), 303);
-  }
 
   try {
     await acknowledgeAlert(client, String(c.req.param("alertId")));

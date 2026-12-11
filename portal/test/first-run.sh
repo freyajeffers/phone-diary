@@ -8,6 +8,8 @@ set -uo pipefail
 # environment details. Hardcoding them meant these tests only ran on one machine — CI
 # failed on the very first run with "No such file or directory" from a `cd`.
 ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+# shellcheck source=lib/magic-link.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/magic-link.sh"
 DB_CONTAINER=${DB_CONTAINER:-$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -1)}
 if [ -z "${DB_CONTAINER:-}" ]; then
   echo "error: no supabase_db_* container is running; start the stack with: supabase start" >&2
@@ -76,7 +78,7 @@ HASH=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
   python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token",""))')
 [ -n "$HASH" ] && pass "a brand-new address gets a magic link" || { bad "no token"; exit 1; }
 
-CB=$(curl -s -b "$JAR" -c "$JAR" -o /dev/null -w "%{http_code} %{redirect_url}" "$BASE/auth/callback?token_hash=$HASH&type=magiclink")
+CB=$(pay_magic_link "$BASE" "$JAR" "$HASH")
 [[ "$CB" == 303* && "$CB" != *sign-in* ]] && pass "the link signs the parent in ($CB)" || bad "callback: $CB"
 
 echo "== a new account cannot land on a dead end =="
@@ -184,7 +186,7 @@ HASH2=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
   -d "{\"type\":\"magiclink\",\"email\":\"$EMAIL2\"}" |
   python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token",""))')
 JAR2=$(mktemp)
-curl -s -b "$JAR2" -c "$JAR2" -o /dev/null "$BASE/auth/callback?token_hash=$HASH2&type=magiclink"
+pay_magic_link "$BASE" "$JAR2" "$HASH2" >/dev/null
 
 TOKEN=${LINKFOUND##*/}
 curl -s -b "$JAR2" -c "$JAR2" -o /dev/null "$BASE/join/${TOKEN}"

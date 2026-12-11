@@ -18,9 +18,17 @@
   that exist and which package owns each. Nothing is captured from a window the
   policy does not ask about, and the block screen's own window is filtered out by
   package before anything is counted.
+
+  typeWindowsChanged is the other half of that flag, and it is a bypass without it.
+  A pane added or removed from the recent-apps button changes the *window list* and
+  raises no window-state change for the app already in front, so a guard subscribed
+  to state changes alone never learned that a second app had appeared beside it —
+  the pane ran until the minute tick, and an app closed by dragging it away kept
+  being counted. The service now also re-checks the panes on a content change, on a
+  bounded beat, because a video that stops is not a window-list change either.
 -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged"
+    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowsChanged|typeWindowContentChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"

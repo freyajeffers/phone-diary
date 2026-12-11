@@ -8,6 +8,8 @@ set -uo pipefail
 # environment details. Hardcoding them meant these tests only ran on one machine — CI
 # failed on the very first run with "No such file or directory" from a `cd`.
 ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+# shellcheck source=lib/magic-link.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/magic-link.sh"
 DB_CONTAINER=${DB_CONTAINER:-$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -1)}
 if [ -z "${DB_CONTAINER:-}" ]; then
   echo "error: no supabase_db_* container is running; start the stack with: supabase start" >&2
@@ -25,6 +27,12 @@ FAMILY=d0d0d0d0-0000-0000-0000-000000000001
 DEVICE=d0d0d0d0-0000-0000-0000-0000000000d1
 JAR=$(mktemp)
 PSQL=(docker exec -i "$DB_CONTAINER" psql -U postgres -tAc)
+# Evidence tables refuse an ordinary delete: `guard_tenant_delete()` and
+# `pd_audit_delete_guard()` only permit one inside a verified family deletion, and
+# `audit_log.family_id` is on delete restrict, so a fixture family cannot be removed while
+# its chain row exists. A fixture rewind declares itself in the transaction and requires
+# the table's owner, which the harness psql connection is and no API role is.
+REWIND="select set_config('app.fixture_rewind','on',true);"
 # Notification and screen text are consent-gated at the table, so the harness
 # grants it for its own device — the same thing a real phone does on setup.
 "${PSQL[@]}" "insert into public.permission_consents (family_id, device_id, category, disclosure_version, enabled, source, granted_at) select family_id, id, 'notification_text', 1, true, 'settings', now() from public.devices where id='$DEVICE' and not exists (select 1 from public.permission_consents c where c.device_id='$DEVICE' and c.category='notification_text');" >/dev/null
@@ -134,8 +142,7 @@ HASH=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("hashed
 # The portal's callback is exercised first, because it consumes this token. Minting a
 # second link before that invalidates the first — GoTrue keeps one magic-link token per
 # address — and the callback then reports "email link is invalid or has expired".
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
-  "$BASE/auth/callback?token_hash=$HASH&type=magiclink")
+CODE=$(pay_magic_link "$BASE" "$JAR" "$HASH" | cut -d' ' -f1)
 check "the callback accepts the link" "$CODE" "303"
 grep -q "pd_session" "$JAR" && pass "a session cookie was set" || bad "no session cookie"
 
@@ -407,10 +414,12 @@ check "this family's own phone still renders /owner" "$CODE" "200"
 # who belongs to two households, and every later assertion here — and every later run of
 # this file — expects the one seeded family. The check is the scoping, not the second
 # household; leaving it behind would quietly change the product's first page.
-"${PSQL[@]}" "delete from public.audit_log where family_id='$OTHER_FAMILY';" >/dev/null
+"${PSQL[@]}" "$REWIND delete from public.audit_log where family_id='$OTHER_FAMILY';" >/dev/null
 "${PSQL[@]}" "delete from public.devices where id='$OTHER_DEVICE';" >/dev/null
 "${PSQL[@]}" "delete from public.family_memberships where family_id='$OTHER_FAMILY';" >/dev/null
-"${PSQL[@]}" "delete from public.families where id='$OTHER_FAMILY';" >/dev/null
+# `families` carries the same tenant guard as the evidence tables, so the rewind has to be
+# in the same statement (it is transaction-local, and each psql call is its own transaction).
+"${PSQL[@]}" "$REWIND delete from public.families where id='$OTHER_FAMILY';" >/dev/null
 OTHER_LEFT=$("${PSQL[@]}" "select count(*) from public.families where id='$OTHER_FAMILY';" | tr -d ' ')
 check "the second household is gone again" "$OTHER_LEFT" "0"
 
@@ -570,13 +579,13 @@ check "policy POST to an unknown device" "$CODE" "404"
 echo "== a device rejection is explained =="
 # A rejected policy means the limits are not in force, so the portal must say so
 # in words a parent can act on rather than showing a status code.
-"${PSQL[@]}" "delete from public.policy_acknowledgements where device_id='$DEVICE' and revision=999;" >/dev/null
+"${PSQL[@]}" "$REWIND delete from public.policy_acknowledgements where device_id='$DEVICE' and revision=999;" >/dev/null
 "${PSQL[@]}" "insert into public.policy_acknowledgements (family_id, device_id, revision, result, reason_code) values ('$FAMILY','$DEVICE',999,'rejected','signature_invalid');" >/dev/null
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
 grep -q "refused revision 999" <<<"$BODY" && pass "the rejection is surfaced on the device page" || bad "rejection not shown"
 grep -q "did not verify against the key" <<<"$BODY" && pass "the reason is explained in plain language" || bad "reason not explained"
 grep -q "not in force" <<<"$BODY" && pass "the consequence is stated" || bad "consequence not stated"
-"${PSQL[@]}" "delete from public.policy_acknowledgements where device_id='$DEVICE' and revision=999;" >/dev/null
+"${PSQL[@]}" "$REWIND delete from public.policy_acknowledgements where device_id='$DEVICE' and revision=999;" >/dev/null
 
 echo "== a child's request can be answered =="
 # The block screen tells a child to ask a parent. This is that ask, end to end.
@@ -823,7 +832,13 @@ BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=type%3Anotific
 grep -q "1 match" <<<"$BODY" && pass "type: narrows to notifications" || bad "type filter failed"
 
 # in: resolves against the device's inventory, so the test needs the app to be in it.
-"${PSQL[@]}" "insert into public.device_apps (device_id, package_name, label, version_name, is_system) values ('$DEVICE','com.example.chat','Chat','1.0',false) on conflict (device_id, package_name) do update set removed_at = null, label = excluded.label;" >/dev/null
+"${PSQL[@]}" "insert into public.device_sync_proofs (family_id, device_id, batch_sha256, event_count)
+  values ('$FAMILY','$DEVICE',repeat('a',64),0) on conflict (device_id,batch_sha256) do nothing;
+  insert into public.device_apps (device_id, package_name, label, version_name, is_system, sync_proof_id)
+  values ('$DEVICE','com.example.chat','Chat','1.0',false,
+          (select id from public.device_sync_proofs where device_id='$DEVICE' and batch_sha256=repeat('a',64)))
+  on conflict (device_id, package_name) do update
+    set removed_at = null, label = excluded.label, sync_proof_id = excluded.sync_proof_id;" >/dev/null
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=in%3Achat")
 # A filter on its own carries no search terms, so there is nothing to highlight;
 # what matters is that it resolved the label and narrowed the result set.
@@ -1039,9 +1054,13 @@ check "the alert is acknowledged in the database" \
 echo "== limits and advanced are separate pages, and neither clobbers the other =="
 # The search box only exists once the phone has reported apps; give the harness one,
 # rather than asserting a control that cannot appear on an empty inventory.
-"${PSQL[@]}" "insert into public.device_apps (device_id, package_name, label, version_name, is_system)
-  select '$DEVICE','com.instagram.android','Instagram','1.0',false
-  where not exists (select 1 from public.device_apps where device_id='$DEVICE' and package_name='com.instagram.android');" >/dev/null
+"${PSQL[@]}" "insert into public.device_sync_proofs (family_id, device_id, batch_sha256, event_count)
+  values ('$FAMILY','$DEVICE',repeat('b',64),0) on conflict (device_id,batch_sha256) do nothing;
+  insert into public.device_apps (device_id, package_name, label, version_name, is_system, sync_proof_id)
+  select '$DEVICE','com.instagram.android','Instagram','1.0',false,id
+  from public.device_sync_proofs where device_id='$DEVICE' and batch_sha256=repeat('b',64)
+  on conflict (device_id, package_name) do update
+    set removed_at = null, sync_proof_id = excluded.sync_proof_id;" >/dev/null
 LIMITS=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 grep -q "Find an app" <<<"$LIMITS" && pass "the limits page offers an app search" || bad "no app search"
 grep -q "How often the phone reports" <<<"$LIMITS" && bad "interval tuning is still on the limits page" || pass "interval tuning is off the limits page"
@@ -1310,28 +1329,10 @@ HASH_SESSION=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
   -d "{\"type\":\"magiclink\",\"email\":\"$EMAIL\"}" \
   | python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token") or "")')
 [ -n "$HASH_SESSION" ] && pass "a second sign-in link was minted" || bad "no second token"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR2" -c "$JAR2" "$BASE/auth/callback?token_hash=$HASH_SESSION&type=magiclink")
+CODE=$(pay_magic_link "$BASE" "$JAR2" "$HASH_SESSION" | cut -d' ' -f1)
 check "the second browser signs in" "$CODE" "303"
-SID2=$(python3 - "$JAR2" <<'PY_SID'
-import base64, json, sys
-for line in open(sys.argv[1]):
-    line = line.replace("#HttpOnly_", "")
-    if line.startswith("#") or not line.strip():
-        continue
-    parts = line.split("\t")
-    if len(parts) < 7:
-        continue
-    value = parts[6].strip()
-    try:
-        data = json.loads(base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)))
-    except Exception:
-        continue
-    if isinstance(data, dict) and data.get("sid"):
-        print(data["sid"])
-        break
-PY_SID
-)
-[ -n "$SID2" ] && pass "the second session has an id" || bad "no session id in the second cookie"
+SID2=$("${PSQL[@]}" "select s.id from public.portal_sessions s join auth.users u on u.id=s.user_id where u.email='$EMAIL' and s.revoked_at is null order by s.created_at desc limit 1" | tr -d '[:space:]')
+[ -n "$SID2" ] && pass "the second session has a server-side id" || bad "no server-side id for the second session"
 CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -d "csrf=$CSRF" "$BASE/account/sessions/$SID2/end")
 check "the first browser ends the second" "$CODE" "303"
@@ -1351,7 +1352,7 @@ HASH_OTHER=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
   -d "{\"type\":\"magiclink\",\"email\":\"$EMAIL\"}" \
   | python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token") or "")')
 [ -n "$HASH_OTHER" ] && pass "a third sign-in link was minted" || bad "no third token"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR3" -c "$JAR3" "$BASE/auth/callback?token_hash=$HASH_OTHER&type=magiclink")
+CODE=$(pay_magic_link "$BASE" "$JAR3" "$HASH_OTHER" | cut -d' ' -f1)
 check "the third browser signs in" "$CODE" "303"
 WITH_OTHER=$(curl -s -b "$JAR" "$BASE/account/sessions")
 grep -q 'action="/account/sessions/end-others"' <<<"$WITH_OTHER" \
@@ -1425,7 +1426,10 @@ last_category() { "${PSQL[@]}" "select coalesce(detail->>'category','') from pub
 BEFORE=$(audit_count)
 curl -s -o /dev/null -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary"
 AFTER=$(audit_count)
-check "opening the diary writes an audit entry" "$AFTER" "$((BEFORE + 1))"
+# Two readers, two entries: the diary feed (`rpc_read_diary_v1`) and the context snapshot
+# above it (`rpc_latest_context_snapshot_v1`). The page cannot render without both, so a
+# delta of two is the honest count — one would mean a content read went unrecorded.
+check "opening the diary writes an audit entry" "$AFTER" "$((BEFORE + 2))"
 check "…and the entry names the read, not the content" "$(last_category)" "diary"
 CONTENT=$("${PSQL[@]}" "select coalesce(detail::text,'') from public.audit_log where family_id='$FAMILY' and action='READ_SENSITIVE_DATA' order by created_at desc limit 1")
 [[ "$CONTENT" == *"payload"* || "$CONTENT" == *"text"* ]] && bad "the audit detail carries content: $CONTENT" || pass "the audit detail carries only the allowlisted keys"
@@ -1477,7 +1481,7 @@ sign_in_as() {
     -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
     -d "{\"type\":\"magiclink\",\"email\":\"$email\"}" |
     python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token",""))')
-  curl -s -o /dev/null -c "$jar" "$BASE/auth/callback?token_hash=$hash&type=magiclink"
+  pay_magic_link "$BASE" "$jar" "$hash" >/dev/null
   # A page render mints the double-submit cookie; posting without it is a 303 to
   # ?error=session, which reads like a broken form rather than a missing token.
   curl -s -o /dev/null -b "$jar" -c "$jar" "$BASE/f/$FAMILY"
@@ -1586,14 +1590,26 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
 check "…and the session survives the GET" "$CODE" "200"
 
 # A POST without the double-submit token is refused, and refused without touching the
-# session: the failure mode of a forged request has to be "nothing happened".
+# session: the failure mode of a forged request has to be "nothing happened". The refusal
+# is the central guard's, and it answers a form post with a 303 back to the page the form
+# lives on — the sign-out page, which reads ?error=session and says nothing was ended.
 CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" -X POST "$BASE/sign-out")
-check "a POST with no CSRF token is refused" "$CODE" "400"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -d "csrf=not-the-cookie" "$BASE/sign-out")
-check "a POST with a mismatched CSRF token is refused" "$CODE" "400"
+REFUSED=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" -X POST "$BASE/sign-out")
+check "a POST with no CSRF token is refused" "${REFUSED%% *}" "303"
+check "…back to the sign-out page, saying so" "${REFUSED##* }" "$BASE/sign-out?error=session"
+REFUSED=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -d "csrf=not-the-cookie" "$BASE/sign-out")
+check "a POST with a mismatched CSRF token is refused" "${REFUSED%% *}" "303"
+check "…and lands on the same page" "${REFUSED##* }" "$BASE/sign-out?error=session"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
 check "…and the session survives both refusals" "$CODE" "200"
+
+# A cross-site request is not an expired form: it gets a 403 and a sentence, because a
+# redirect would tell the parent a story about her own tab that is not true.
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -H "Origin: https://evil.example" \
+  -H "Sec-Fetch-Site: cross-site" -d "csrf=$CSRF" "$BASE/sign-out")
+check "a POST from another site is refused outright" "$CODE" "403"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
+check "…and it too changed nothing" "$CODE" "200"
 
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/sign-out")
 check "sign-out redirects" "$CODE" "303"

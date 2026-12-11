@@ -10,7 +10,10 @@
 // HttpOnly cookie and never holds a service-role key: RLS still decides everything.
 
 import { createClient } from "@supabase/supabase-js";
-import { config } from "./env.js";
+import { config, isLoopbackUrl } from "./env.js";
+import { requestIdHeaders } from "./lib/request-context.js";
+
+export { isLoopbackUrl };
 
 /**
  * A client per call, with no storage: the portal is server-side, and a shared
@@ -18,6 +21,7 @@ import { config } from "./env.js";
  */
 export function authClient() {
   return createClient(config.supabaseUrl, config.anonKey, {
+    global: { headers: requestIdHeaders() },
     auth: {
       persistSession: false,
       autoRefreshToken: false,
@@ -61,10 +65,26 @@ function safeHost(value) {
  * @param {any} req
  * Where auth callbacks should land. Behind a tunnel the request origin is the
  * proxy's, so an explicit public URL wins when it is configured.
+ *
+ * Two rules, in order, and the order is the security property:
+ *
+ *   1. A public URL that names a public host is *the* origin. It is mandatory there
+ *      (env.assertConfigured), so no header can move a magic link, an OAuth redirect or
+ *      an invite link to a hostname the caller chose. This is the case a spoofed `Host`
+ *      or `X-Forwarded-Host` used to be able to change.
+ *   2. A development instance (loopback public URL, or none configured) follows the
+ *      proxy's headers, because that is how a tunnel in front of it produces links a
+ *      browser can follow. It is safe because the process binds loopback: nothing but
+ *      this machine can reach it, and the host allowlist still gates what the tunnel
+ *      may forward (routes/middleware.js `hostGuard`).
  */
 export function publicBaseUrl(req) {
-  const forwardedHost = safeHost(firstForwarded(req.headers.get("x-forwarded-host")));
-  const forwardedProto = firstForwarded(req.headers.get("x-forwarded-proto"));
+  if (config.publicUrl && (config.publiclyServed || !isLoopbackUrl(config.publicUrl))) {
+    return config.publicUrl;
+  }
+
+  const forwardedHost = safeHost(firstForwarded(req.headers?.get("x-forwarded-host")));
+  const forwardedProto = firstForwarded(req.headers?.get("x-forwarded-proto"));
   // Only the two protocols a browser can follow, and only the first one named. A proxy
   // chain that writes `https, http` is describing the same request twice; a value that
   // is neither is not a scheme at all.
@@ -87,11 +107,6 @@ export function publicBaseUrl(req) {
   return `${directProto}://${host}`;
 }
 
-/** True for localhost/127.0.0.1/[::1] URLs, which can never be reached by a parent. */
-export function isLoopbackUrl(value) {
-  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(String(value ?? ""));
-}
-
 /** @param {string} email @param {string} redirectTo */
 export async function startMagicLink(email, redirectTo) {
   const client = authClient();
@@ -109,17 +124,80 @@ export async function startMagicLink(email, redirectTo) {
   return { error: error ? `${error.message ?? ""} ${error.code ?? ""}`.trim() : null };
 }
 
-/** @param {string} redirectTo */
-export async function googleAuthorizeUrl(redirectTo) {
-  const client = authClient();
-  const { data, error } = await client.auth.signInWithOAuth({
-    provider: "google",
-    options: { redirectTo, skipBrowserRedirect: true },
-  });
-  if (error) return { error: error.message, url: null };
-  return { error: null, url: data?.url ?? null };
+/**
+ * The URL a browser is sent to for Google sign-in, with our own PKCE challenge on it.
+ *
+ * Built here rather than by `client.auth.signInWithOAuth` for one reason: the verifier must
+ * stay in this process. The SDK keeps it in the browser's storage, which is the one place a
+ * bearer-shaped secret must not live; `lib/oauth-flow.js` keeps it in a sealed HttpOnly
+ * cookie instead and this function only ever sends the hash.
+ *
+ * @param {{redirectTo: string, codeChallenge: string}} options
+ */
+export function googleAuthorizeUrl({ redirectTo, codeChallenge }) {
+  if (!redirectTo || !codeChallenge) {
+    return { error: "the authorize URL needs a redirect target and a challenge", url: null };
+  }
+  const url = new URL(`${config.supabaseUrl}/auth/v1/authorize`);
+  url.searchParams.set("provider", "google");
+  url.searchParams.set("redirect_to", redirectTo);
+  // S256 only. GoTrue accepts `plain`, and `plain` is no better than sending the verifier.
+  url.searchParams.set("code_challenge", codeChallenge);
+  url.searchParams.set("code_challenge_method", "s256");
+  return { error: null, url: url.toString() };
 }
 
+/**
+ * Exchanges an authorization code for a session, proving we hold the verifier.
+ *
+ * This is the request that makes the code useless to anyone else: GoTrue recomputes
+ * `S256(verifier)` and refuses unless it matches the challenge the code was minted for.
+ *
+ * @param {string} code
+ * @param {string} verifier
+ */
+export async function exchangePkceCode(code, verifier) {
+  /** @type {Response} */
+  let response;
+  try {
+    response = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=pkce`, {
+      method: "POST",
+      headers: { apikey: config.anonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ auth_code: code, code_verifier: verifier }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    // A transport failure is not a verdict on the code; the caller says "try again".
+    return { error: "auth_unreachable", session: null };
+  }
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    // The provider's sentence is for the log. `portal/src/lib/magic-link.js` maps the
+    // failure codes onto sentences the sign-in page owns.
+    return { error: `pkce_exchange_failed ${response.status} ${detail.slice(0, 200)}`, session: null };
+  }
+  const json = await response.json().catch(() => null);
+  if (!json?.access_token) return { error: "pkce_exchange_empty", session: null };
+  return {
+    error: null,
+    session: {
+      access_token: json.access_token,
+      refresh_token: json.refresh_token,
+      expires_at: json.expires_at ?? Math.floor(Date.now() / 1000) + Number(json.expires_in ?? 3600),
+      email: json.user?.email ?? "",
+      user_id: json.user?.id ?? "",
+    },
+  };
+}
+
+/**
+ * Exchanges an authorization code for a session using the SDK's stored verifier.
+ *
+ * No longer used by the portal: `exchangePkceCode` above keeps the verifier in a sealed
+ * cookie instead of the browser's storage, which is the whole point of `R9-PT-02`. Kept
+ * exported for the CLI tooling that signs in non-interactively with a `flowType: 'pkce'`
+ * client of its own.
+ */
 /** @param {string} code */
 export async function exchangeCode(code) {
   const client = authClient();

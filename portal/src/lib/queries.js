@@ -193,18 +193,16 @@ export async function pendingAsksCount(client, familyId) {
  * Reads the transition the watchdog writes, not the device's current setting: the point is
  * "it was switched off two hours ago", which a live flag cannot say.
  *
+ * Through the narrow reader rather than the table: `device_events` has no SELECT grant for
+ * an API role any more, and this one answers with two columns of device state — not diary
+ * content — so it is neither audited nor shaped like a diary read.
+ *
  * @param {any} client @param {string} deviceId
  */
 export async function latestGuardEvent(client, deviceId) {
-  const { data, error } = await client
-    .from("device_events")
-    .select("event_type, observed_at")
-    .eq("device_id", deviceId)
-    .in("event_type", ["GUARD_DISABLED", "GUARD_ENABLED"])
-    .order("observed_at", { ascending: false })
-    .limit(1);
+  const { data, error } = await client.rpc("rpc_latest_guard_event_v1", { p_device: deviceId });
   if (error) return null;
-  return data?.[0] ?? null;
+  return data ?? null;
 }
 
 /** @param {any} client @param {string} deviceId */
@@ -253,14 +251,20 @@ export async function usageTotalsByDate(client, deviceId, dates) {
  * Notifications grouped by conversation: one entry per notification with its
  * latest content and how many times it changed.
  *
+ * The diary is a Class D read and this is the only way to it. `rpc_read_diary_v1` appends
+ * the READ_SENSITIVE_DATA entry and returns the rows in one transaction, so there is no
+ * window in which a caller holds the diary without it being recorded — which is what the
+ * old two-call shape (read here, log there) could not promise. A failure is thrown rather
+ * than swallowed, and the route turns that into a 503 instead of an empty page.
+ *
  * @param {any} client @param {string} deviceId @param {number} limit
  */
-export async function notificationDigest(client, deviceId, limit = 100) {
-  const { data, error } = await client.rpc("rpc_notification_digest_v1", {
+export async function readDiary(client, deviceId, limit = 100) {
+  const { data, error } = await client.rpc("rpc_read_diary_v1", {
     p_device: deviceId,
     p_limit: limit,
   });
-  if (error) throw new Error(error.message);
+  if (error) throw rpcFailure(error);
   return Array.isArray(data) ? data : [];
 }
 
@@ -429,27 +433,22 @@ export async function deviceStats(client, deviceId, days = 7) {
 }
 
 /**
- * Every event for a device, in pages. RLS decides what "every" means; this does
- * not filter by family itself.
+ * Every event for a device, as one file.
+ *
+ * One call, not fifty. The export used to page `device_events` a thousand rows at a time
+ * and log the read afterwards, so a fifty-page export could be taken with no entry at all
+ * if any page failed — and the table has no SELECT grant for an API role now anyway.
+ * `rpc_read_export_v1` appends the entry and returns every row (its own 50,000-row ceiling)
+ * in one transaction, ordered the way the manifest hashes it.
+ *
+ * A failure is thrown: an export that cannot be recorded is not served.
  *
  * @param {any} client @param {string} deviceId
- * @param {{pageSize?: number, maxRows?: number}} [opts]
  */
-export async function allEvents(client, deviceId, { pageSize = 1000, maxRows = 50_000 } = {}) {
-  const rows = [];
-  for (let offset = 0; offset < maxRows; offset += pageSize) {
-    const { data, error } = await client
-      .from("device_events")
-      .select("event_id, event_type, observed_at, recorded_at, status, consent_category, payload")
-      .eq("device_id", deviceId)
-      .order("observed_at", { ascending: true })
-      .range(offset, offset + pageSize - 1);
-    if (error) throw new Error(error.message);
-    if (!data || data.length === 0) break;
-    rows.push(...data);
-    if (data.length < pageSize) break;
-  }
-  return rows;
+export async function readExport(client, deviceId) {
+  const { data, error } = await client.rpc("rpc_read_export_v1", { p_device: deviceId });
+  if (error) throw rpcFailure(error);
+  return Array.isArray(data) ? data : [];
 }
 
 /** Everything a parent can read as a timeline. */
@@ -458,6 +457,28 @@ export async function activityFeed(client, deviceId, limit = 100) {
   const { data, error } = await client.rpc("rpc_activity_v1", { p_device: deviceId, p_limit: limit });
   if (error) return [];
   return Array.isArray(data) ? data : [];
+}
+
+/**
+ * Whether this account belongs to a household that has latched into split custody.
+ *
+ * The portal reads this before offering a passkey enrolment, and the read is deliberately
+ * pessimistic: if the RPC fails, the answer is "latched, and we could not check". A database
+ * error must not be the way a security control quietly turns itself off, and the latch's
+ * whole promise is that a mailbox alone cannot enrol a credential. The page says the check
+ * failed rather than pretending the household is open.
+ *
+ * @param {any} client
+ * @returns {Promise<{latched: boolean, checked: boolean}>}
+ */
+export async function accountCustody(client) {
+  try {
+    const { data, error } = await client.rpc("rpc_account_custody_v1");
+    if (error) return { latched: true, checked: false };
+    return { latched: data?.latched === true, checked: true };
+  } catch {
+    return { latched: true, checked: false };
+  }
 }
 
 /** @param {any} client @param {string} familyId */
@@ -532,7 +553,38 @@ export async function requestFamilyDeletion(client, familyId, confirmName) {
   });
 }
 
-/** The deletion in flight, or the state of a family with none. Owner-only on the server. */
+/**
+ * Taking the notice back.
+ *
+ * A refusal here is about state, not about permission (the role is checked first): either
+ * there is no pending deletion any more, or it has already started and the rows it is
+ * deleting are the rows a cancel would have to restore.
+ *
+ * @param {any} client @param {string} familyId
+ */
+export async function cancelFamilyDeletion(client, familyId) {
+  return client.rpc("rpc_cancel_family_deletion_v1", { p_family: familyId });
+}
+
+/**
+ * A co-parent's agreement to a deletion the owner asked for.
+ *
+ * The signature arguments are optional because this portal does not hold custody keys yet;
+ * what it records is which parent agreed to which hashed intent, which is the part the
+ * database can enforce.
+ *
+ * @param {any} client @param {string} familyId
+ */
+export async function approveFamilyDeletion(client, familyId) {
+  return client.rpc("rpc_approve_family_deletion_v1", {
+    p_family: familyId,
+    p_key_fingerprint: null,
+    p_signature: null,
+    p_intent_sha256: null,
+  });
+}
+
+/** The deletion in flight, or the state of a family with none. Owner or parent on the server. */
 /** @param {any} client @param {string} familyId */
 export async function familyDeletionStatus(client, familyId) {
   const { data, error } = await client.rpc("rpc_family_deletion_status_v1", { p_family: familyId });
@@ -558,28 +610,6 @@ export async function deletionReceipt(client, code) {
     failure.code = error.code;
     throw failure;
   }
-  return data ?? null;
-}
-
-/**
- * Record that a parent opened the diary or downloaded an export.
- *
- * Throws on failure, on purpose: the routes turn this into a 503. A read that cannot be
- * audited is exactly the read that must not happen quietly, so a failure here is not a
- * decoration to skip — it is the reason not to serve the content.
- *
- * @param {any} client
- * @param {{familyId: string, deviceId: string, category: "diary" | "export" | "audit", rows: number, windowDays?: number | null}} read
- */
-export async function logSensitiveRead(client, { familyId, deviceId, category, rows, windowDays = null }) {
-  const { data, error } = await client.rpc("rpc_log_sensitive_read_v1", {
-    p_family: familyId,
-    p_device: deviceId,
-    p_category: category,
-    p_rows: rows,
-    p_window_days: windowDays,
-  });
-  if (error) throw new Error([error.code, error.message, error.details].filter(Boolean).join(" | "));
   return data ?? null;
 }
 
@@ -804,7 +834,7 @@ export async function revisionBody(client, deviceId, revision) {
  */
 function rpcFailure(error) {
   const failure = new Error([error.code, error.message, error.details].filter(Boolean).join(" | "));
-  // @ts-expect-error — see logSensitiveRead(): the SQLSTATE is not on Error.
+  // @ts-expect-error — the SQLSTATE is not on Error, and the routes branch on it.
   failure.code = error.code;
   return failure;
 }

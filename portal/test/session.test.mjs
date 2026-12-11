@@ -58,7 +58,10 @@ test("a session with no user at all still has the fields", () => {
   assert.equal(flat.user_id, "");
 });
 
-test("the round trip keeps identity, including for old cookies", () => {
+// A parent who signs in with Google used to reach the portal with no email and no
+// "Sign out" in the header, because the session was stored in Supabase's nested shape
+// and read in the portal's flat one. It looked correct only after an hourly refresh.
+test("the round trip flattens a nested session, and refuses one from before the seal", () => {
   const cookie = encodeSession({
     access_token: "a", refresh_token: "r", expires_at: 1,
     user: { email: "parent@example.com", id: "u-1" },
@@ -66,6 +69,10 @@ test("the round trip keeps identity, including for old cookies", () => {
   const back = decodeSession(cookie);
   assert.equal(back.email, "parent@example.com");
   assert.equal(back.user_id, "u-1");
+  // The pre-seal format (base64url of the same JSON) is not a cookie this portal issues
+  // any more; `session-aead.test.mjs` owns the enumerable cases.
+  const legacy = Buffer.from(JSON.stringify({ access_token: "a", refresh_token: "r" }), "utf8").toString("base64url");
+  assert.equal(decodeSession(legacy), null);
 });
 
 // ---------------------------------------------------------------------------

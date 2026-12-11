@@ -47,8 +47,12 @@ export function noticeSentence(notice) {
     // about what happened rather than what will happen on a check-in.
     "bundle-imported": { text: "The bundle was imported. Its entries follow the same rules as a normal upload." },
     // Deleting the family is the one action with nothing behind it, so the confirmation
-    // says what happened and where the proof of it is.
-    "deletion-requested": { text: "Deletion is scheduled. Every phone has stopped reporting, and the records are erased within a few minutes. Your receipt is below." },
+    // says what happened and where the proof of it is. It is a notice, not an erasure:
+    // saying so is the difference between a parent who can still change their mind and
+    // one who believes it is already done.
+    "deletion-requested": { text: "Deletion is scheduled. The family keeps working until the notice expires, and you can cancel it before then. Your receipt address is below." },
+    "deletion-cancelled": { text: "The deletion is cancelled. The family and its phones are exactly as they were." },
+    "deletion-approved": { text: "Your agreement is recorded. The deletion runs when the notice expires unless the owner cancels it." },
     // An acknowledgement is a record, not a repair. The sentence says which, so a parent
     // does not read "acknowledged" as "fixed" and stop looking.
     "alert-acknowledged": { text: "Alert acknowledged. Nothing changed on the phone — this records that you have seen it." },
@@ -110,6 +114,18 @@ export function formErrorSentence(code) {
       return "The server has no deletion key configured, so nothing was deleted. Whoever runs this portal has to set it first.";
     case "delete-failed":
       return "The deletion could not be started just now. Nothing was changed; try again.";
+    // The notice can be taken back, but only by the owner and only before it runs. Both
+    // refusals are about the same thing: the state moved, and nothing was changed.
+    case "delete-not-pending":
+      return "That deletion is not waiting any more, so nothing was changed.";
+    case "delete-too-late":
+      return "The notice has already expired and the deletion has started, so it cannot be cancelled.";
+    case "approve-forbidden":
+      return "Only a parent in this family can agree to a deletion.";
+    case "approve-already":
+      return "You have already agreed to this deletion.";
+    case "approve-failed":
+      return "That agreement could not be recorded just now. Nothing was changed; try again.";
     case "already":
       return "That phone is already removed.";
     case "missing":
@@ -130,6 +146,14 @@ export function formErrorSentence(code) {
       return "That sync form expired. Reload the page and try again.";
     case "sync-request-failed":
       return "The sync request could not be queued. The phone was not changed; try again.";
+    // A day override names one of two days; anything else is refused before it is
+    // queued, so the phone never receives a command it would reject on arrival.
+    case "day-override-unknown":
+      return "That is not a snow day or a sick day, so nothing was sent. Use one of the two buttons.";
+    // A day override only means something on a phone whose policy has a school schedule;
+    // queueing one for a phone with no managed block would report success over a no-op.
+    case "day-override-no-policy":
+      return "This phone has no managed-device controls yet, so there is no school day to override. Turn on managed-device controls first.";
     case "lost-needs-managed":
       return "Lost mode needs a fully managed phone, so nothing was sent.";
     case "override-invalid":
@@ -236,7 +260,7 @@ export function familyStateNotice(state) {
   if (!state || state === "active") return "";
   const text =
     state === "pending_deletion"
-      ? "This family is scheduled for deletion, so nothing new is being recorded. Ask the parent who set it up if that was not intended."
+      ? "This family is scheduled for deletion. Nothing new is being recorded into it, and the records are erased when the notice expires — the owner can still cancel it."
       : "This family has been deleted. What is left here is read-only.";
   return `<div class="notice warn" role="status">${escapeHtml(text)}</div>`;
 }

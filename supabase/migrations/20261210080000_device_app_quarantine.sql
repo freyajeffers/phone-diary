@@ -8,6 +8,10 @@
 --
 -- Additive: the column defaults to NULL, every existing row reads as "not quarantined",
 -- and every caller that does not send the flag keeps working unchanged.
+--
+-- `rpc_report_apps_v1` is reproduced from 20261209200000 — its newest definition, which
+-- records a device-signed proof for every row — with one column added. Copying an older
+-- body here would have silently reopened the R7-02 hole that migration closed.
 begin;
 
 alter table public.device_apps
@@ -26,11 +30,14 @@ security definer
 set search_path = public, pg_temp
 as $$
 declare
-  v_device uuid := public.current_device_id();
+  v_device uuid;
+  v_family uuid;
   v_count int;
   v_present int;
   v_removed int;
+  v_proof uuid;
 begin
+  v_device := public.current_device_id();
   if v_device is null then
     raise exception using errcode = 'PT403', message = 'FORBIDDEN';
   end if;
@@ -48,6 +55,13 @@ begin
       detail = 'max 600 apps per report';
   end if;
 
+  -- R7-02: an inventory is device-signed evidence, not a table anyone may edit. The batch
+  -- becomes a `device_sync_proofs` row first, and every row written below carries that
+  -- proof id; the trigger on `device_apps` refuses a label change that does not arrive
+  -- with a new one.
+  v_family := public.pd_require_active_device(v_device, true);
+  v_proof := public.pd_record_device_batch_proof(v_family, v_device, p_apps);
+
   with incoming as (
     select distinct on (package)
       left(package, 200) as package_name,
@@ -64,17 +78,11 @@ begin
   )
   insert into public.device_apps as a
     (device_id, package_name, label, version_name, is_system, quarantined_at,
-     first_seen_at, last_seen_at, removed_at)
+     first_seen_at, last_seen_at, removed_at, sync_proof_id)
   select
-    v_device,
-    package_name,
-    label,
-    version_name,
-    is_system,
+    v_device, package_name, label, version_name, is_system,
     case when quarantined then now() else null end,
-    now(),
-    now(),
-    null
+    now(), now(), null, v_proof
   from incoming
   on conflict (device_id, package_name) do update
     set label = excluded.label,
@@ -88,6 +96,7 @@ begin
           else coalesce(a.quarantined_at, excluded.quarantined_at)
         end,
         last_seen_at = now(),
+        sync_proof_id = excluded.sync_proof_id,
         -- An app that came back keeps its first_seen_at: reinstalling is not a
         -- new app, and losing the original date would let a reinstall erase the
         -- fact that it was removed.
@@ -99,7 +108,8 @@ begin
 
   with gone as (
     update public.device_apps a
-       set removed_at = now()
+       set removed_at = now(),
+           sync_proof_id = v_proof
      where a.device_id = v_device
        and a.removed_at is null
        and not exists (
@@ -109,7 +119,8 @@ begin
   )
   select count(*) into v_removed from gone;
 
-  return jsonb_build_object('installed', v_present, 'removed', v_removed);
+  return jsonb_build_object('installed', v_present, 'removed', v_removed,
+                            'sync_proof_id', v_proof);
 end;
 $$;
 

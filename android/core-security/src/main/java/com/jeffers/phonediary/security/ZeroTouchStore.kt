@@ -40,18 +40,23 @@ class ZeroTouchStore(
     /**
      * Stores the bundle for the worker. False means this phone cannot hold it — the
      * caller must say so instead of finishing setup as if pairing were queued.
+     *
+     * `commit`, not `apply`: this is the step that decides whether a factory-reset handset
+     * has a token at all, and it runs on the setup wizard's main thread in a process the
+     * platform may replace the instant the wizard finishes. A queued write that dies with
+     * the process leaves a phone that reported "staged" and pairs into nothing, which the
+     * child sees as a wizard that completed and an app that never asks for anything.
      */
     fun stage(payload: String): Boolean {
         if (!DeviceKeyVault.isAvailable()) return false
         val wrapped =
             runCatching { DeviceKeyVault.wrap(payload.toByteArray(Charsets.UTF_8)) }
                 .getOrNull() ?: return false
-        prefs
+        return prefs
             .edit()
             .putString(KEY_PAYLOAD, wrapped)
             .putLong(KEY_STAGED_AT, System.currentTimeMillis())
-            .apply()
-        return true
+            .commit()
     }
 
     /** When the token arrived, in wall-clock millis. Zero when there is none. */
@@ -61,12 +66,14 @@ class ZeroTouchStore(
     fun attempts(): Int = prefs.getInt(KEY_ATTEMPTS, 0)
 
     fun recordAttempt() {
-        prefs.edit().putInt(KEY_ATTEMPTS, attempts() + 1).apply()
+        prefs.edit().putInt(KEY_ATTEMPTS, attempts() + 1).commit()
     }
 
     /** The token is spent, dead, or was never there: nothing left to hand on. */
     fun clear() {
-        prefs.edit().clear().apply()
+        // Also synchronous: a cleared token that comes back after a restart is a second
+        // redemption of a one-use secret.
+        prefs.edit().clear().commit()
     }
 
     private companion object {

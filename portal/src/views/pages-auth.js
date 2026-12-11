@@ -71,32 +71,34 @@ ${passwordLogin ? `<h2>Development: password</h2>
 }
 
 /**
- * OAuth lands here with the tokens in the URL *fragment* (Supabase's implicit
- * flow), which the server never sees. The browser posts them to /auth/session,
- * which verifies them with getUser before issuing a cookie — the same rule as
- * passkeys: tokens are not trusted because a page sent them.
+ * The page a magic link opens.
+ *
+ * The link in the email is a GET, and a GET must not end in a session: mail clients and
+ * scanners fetch a link before the parent does, and a link that signs in on first fetch is
+ * spent by whichever machine opened it. Worse, a page that sets a cookie on a GET can be
+ * driven from a hostile page with an `<img src>`, which is login CSRF — the parent ends up
+ * signed into somebody else's account and records her family's day into it.
+ *
+ * So the link renders a button, and the button posts the token. The form is the whole page
+ * and needs no script: it works with JavaScript off, and the bfcache cannot replay it into
+ * a second sign-in because the POST answers with a redirect.
+ *
+ * @param {{csrf: string, tokenHash: string, type: string}} opts
  */
-export function fragmentCallbackPage({ csrf }) {
-  // CSP is script-src 'self', so the handler is an external file and its
-  // configuration is a JSON block (data, never executed).
-  // Escaped for "<" only: HTML-escaping quotes here would make the JSON
-  // unparseable, and JSON.parse failing is a silent dead page.
-  const config = jsonBlock({ action: "fragment", csrf });
+export function magicLinkPage({ csrf, tokenHash, type }) {
   return `
-<h1>Signing you in…</h1>
-<p class="meta">Finishing sign-in with Google.</p>
-<div class="notice bad" id="pd-auth-error" data-enhance-only hidden></div>
-<noscript>
-  <div class="notice warn" role="alert">
-    <p><strong>This last step needs JavaScript.</strong> Google hands the sign-in back to
-    this page, and the page cannot read it with scripts switched off.</p>
-    <p>Turn JavaScript on for this site and reload, or <a href="/sign-in">go back and ask
-    for an email link</a> — the link in that email finishes sign-in on the server, so it
-    works without scripts.</p>
-  </div>
-</noscript>
-<script type="application/json" id="pd-auth-config">${config}</script>
-<script src="/assets/portal-auth.js"></script>`;
+<h1>Finish signing in</h1>
+<p class="lede">Press the button to sign in on this browser.</p>
+<p class="meta">The button is here so that nothing signs you in until you ask it to —
+mail apps sometimes open a link before you do.</p>
+<form class="stack" method="post" action="/auth/callback">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="token_hash" value="${escapeHtml(tokenHash)}">
+  <input type="hidden" name="type" value="${escapeHtml(type)}">
+  <button type="submit">Sign in</button>
+</form>
+<p class="meta">Not you? <a href="/sign-in">Go back to sign in</a> — this link will not be
+spent until the button above is pressed.</p>`;
 }
 
 /** @param {{families: any[], email: string}} opts */

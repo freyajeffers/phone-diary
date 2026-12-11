@@ -106,6 +106,12 @@ object PolicyApplier {
                         com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
                             .refresh(deviceContext)
                     }
+                    // A place added or removed in the portal must arm or disarm its circle
+                    // now, not the next time somebody opens the app.
+                    runCatching {
+                        com.jeffers.phonediary.location.CoarseGeofenceProfileController
+                            .reconcile(deviceContext)
+                    }
                     // The signed policy is where a parent's approval arrives, so this is the
                     // moment an app stops waiting. It runs even when the coordinator above
                     // failed: a schedule problem must not keep a child out of an app the

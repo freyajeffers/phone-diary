@@ -39,6 +39,31 @@ if (( ${#missing[@]} )); then
   exit 1
 fi
 
+# The policy signing keys this build pins (R12-A2-02). Without them the app falls back to
+# trusting the first policy key it ever sees, which is exactly the substitution the pin
+# closes — so a release that carries none is announced in the build log and in the release
+# notes rather than shipped as if the control were in place.
+#   tools/pinned-signing-keys.sh <key-id> <public-key.pem>
+PIN_FLAG=()
+if [[ -n "${PD_PINNED_SIGNING_KEYS:-}" ]]; then
+  PIN_FLAG+=("-PpdPinnedSigningKeys=${PD_PINNED_SIGNING_KEYS}")
+else
+  echo "warning: PD_PINNED_SIGNING_KEYS is unset — this release trusts the first policy" >&2
+  echo "         signing key it sees instead of refusing a key it was not built with." >&2
+  echo "         Set it from tools/pinned-signing-keys.sh to pin the key." >&2
+fi
+
+# The portal address the build embeds. Two things read it: key attestation (§19.3), which a
+# phone skips when it is blank, and the zero-touch square's portal pin (R12-A1-03), which
+# falls back to a shape check when it is blank. Neither is a reason to ship it empty.
+PORTAL_FLAG=()
+if [[ -n "${PD_PORTAL_URL:-}" ]]; then
+  PORTAL_FLAG+=("-PpdPortalUrl=${PD_PORTAL_URL}")
+else
+  echo "warning: PD_PORTAL_URL is unset — this release will attest nothing and its" >&2
+  echo "         provisioning square pins only the backend address." >&2
+fi
+
 # The release must never be signed with the debug key: a debug-signed APK that
 # reaches a user can never be updated, because Android will not accept a different
 # signature later.
@@ -50,6 +75,8 @@ cd android
 ./gradlew :app:assembleRelease \
   -PpdSupabaseUrl="$PD_SUPABASE_URL" \
   -PpdAnonKey="$PD_SUPABASE_ANON_KEY" \
+  "${PIN_FLAG[@]+"${PIN_FLAG[@]}"}" \
+  "${PORTAL_FLAG[@]+"${PORTAL_FLAG[@]}"}" \
   --console=plain "$@"
 assert_release_revision_unchanged
 

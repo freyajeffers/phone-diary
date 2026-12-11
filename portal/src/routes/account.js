@@ -3,8 +3,26 @@
 
 import { config } from "../env.js";
 import { loadPasskeys } from "../lib/passkeys.js";
+import { startPasskeyRegistration, verifyPasskeyRegistration } from "../lib/passkey-ceremony.js";
+import { MAX_JSON_BYTES, readBodyLimited } from "../lib/body.js";
 import { formErrorPath, sessionId } from "../lib/portal-controls.js";
-import { clientFor, endPortalSession, readSessionCookie } from "../session.js";
+import {
+  STEP_UP_COOKIE,
+  STEP_UP_COOKIE_ATTRIBUTES,
+  STEP_UP_TTL_SECONDS,
+  openStepUp,
+  passkeyEnrolmentDecision,
+  sealStepUp,
+} from "../lib/step-up.js";
+import { accountCustody } from "../lib/queries.js";
+import {
+  clientFor,
+  endPortalSession,
+  readSessionCookie,
+  refreshSession,
+} from "../session.js";
+import { publicBaseUrl } from "../auth.js";
+import { passkeyRelyingParty } from "../lib/passkey-ceremony.js";
 import {
   accountPage,
   formErrorSentence,
@@ -13,10 +31,9 @@ import {
   sessionsPage,
   signOutPage,
 } from "../views.js";
-import { formValue } from "./form-values.js";
 import { html } from "./page-frame.js";
 import { ensureCsrf, loadSession, signInRedirect } from "./session-cookie.js";
-import { deleteCookie, getCookie } from "hono/cookie";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 
 export async function getAccountSessions(c) {
   const session = await loadSession(c);
@@ -57,12 +74,8 @@ export async function getAccountSessions(c) {
 export async function postSessionsEndAll(c) {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    // Nothing was ended. The list is the page to say so on, and it is one redirect away.
-    return c.redirect(formErrorPath("/account/sessions"), 303);
-  }
   await clientFor(session).rpc("rpc_portal_session_end_all_v1").catch(() => {});
-  deleteCookie(c, config.cookieName, { path: "/" });
+  deleteCookie(c, config.cookieName, { path: "/", secure: config.secureCookies });
   return c.redirect("/sign-in?notice=signed-out-everywhere", 303);
 }
 
@@ -78,9 +91,6 @@ export async function postSessionsEndAll(c) {
 export async function postSessionsEndOthers(c) {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath("/account/sessions"), 303);
-  }
   // Without a session id there is no "this one" to keep, and passing null would turn the
   // safe action into "sign out everywhere". A cookie that predates portal_sessions is
   // upgraded by loadSession, so this is a damaged-session branch, not the ordinary one.
@@ -115,9 +125,6 @@ export async function postSessionsEndOthers(c) {
 export async function postSessionEnd(c) {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath("/account/sessions"), 303);
-  }
   const id = sessionId(c.req.param("id"));
   if (!id) return c.redirect(formErrorPath("/account/sessions", "session-missing"), 303);
   if (id === session.sid) return c.redirect("/sign-out", 303);
@@ -183,15 +190,172 @@ export async function getAccountPasskeys(c) {
 
   const client = clientFor(session);
   const { passkeys, unavailable } = await loadPasskeys(client, session);
+  // Whether this household has latched into split custody decides whether the page offers a
+  // button or asks for a re-assertion first — see the registration routes below.
+  const custody = await accountCustody(client);
+  const ticket = openStepUp(getCookie(c, STEP_UP_COOKIE) ?? "", { userId: session.user_id });
   return html(
     c,
     layout({
       title: "Your account",
       email: session.email,
       current: "passkeys",
-      body: passkeysPage({ csrf: ensureCsrf(c), email: session.email, passkeys, unavailable }),
+      body: passkeysPage({
+        csrf: ensureCsrf(c),
+        email: session.email,
+        passkeys,
+        unavailable,
+        latched: custody.latched,
+        custodyChecked: custody.checked,
+        // Seconds remaining, not a timestamp: the page does not need to know this server's
+        // clock, and an expired ticket is simply not there.
+        stepUpSecondsLeft: ticket
+          ? Math.max(0, STEP_UP_TTL_SECONDS - (Math.floor(Date.now() / 1000) - ticket.at))
+          : 0,
+      }),
     }),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Passkey registration, as a server-side proxy (R9-PT-05)
+// ---------------------------------------------------------------------------
+// These two routes are what `GET /auth/session/token` used to be for. The page needed a
+// signed-in session to start a WebAuthn ceremony, and the only way it had of getting one was
+// to ask the server for the account's own tokens — which put a bearer credential for the
+// entire account into page memory. The ceremony still has to run in the browser (WebAuthn is
+// a browser API), but the *session* stays here: the page gets a challenge and posts back an
+// attestation, and this server forwards both to GoTrue with the token from the sealed cookie.
+
+/**
+ * The gate every passkey enrolment passes, whichever route reaches it.
+ *
+ * Reads the household's one-way latch and the step-up ticket, and answers with the decision.
+ * Both registration routes call it: the options call because it is the first request a page
+ * makes, and the verify call because a ticket can expire between the browser's prompt
+ * opening and the attestation arriving.
+ *
+ * @param {any} c
+ * @param {any} session
+ * @returns {Promise<{allowed: boolean, reason: string, checked: boolean}>}
+ */
+async function enrolmentGate(c, session) {
+  const custody = await accountCustody(clientFor(session));
+  const ticket = openStepUp(getCookie(c, STEP_UP_COOKIE) ?? "", { userId: session.user_id });
+  const decision = passkeyEnrolmentDecision({ latched: custody.latched, stepUpAt: ticket?.at ?? null });
+  return { ...decision, checked: custody.checked };
+}
+
+/**
+ * Starts a registration ceremony for the signed-in account.
+ *
+ * @param {any} c
+ */
+export async function postPasskeyRegistrationOptions(c) {
+  const session = await loadSession(c);
+  if (!session) return c.json({ error: "unauthenticated" }, 401);
+
+  const gate = await enrolmentGate(c, session);
+  if (!gate.allowed) {
+    return c.json({ error: gate.reason, checked: gate.checked }, 403);
+  }
+
+  const started = await startPasskeyRegistration(session.access_token);
+  if (started.error) {
+    console.warn("portal: passkey options failed:", started.error);
+    return c.json({ error: started.error }, 502);
+  }
+  // The relying party is this deployment's own name and origin, echoed so the page's
+  // ceremony is attempted with the values GoTrue will verify against. A mismatch here is a
+  // broken deployment, not a request the caller can influence.
+  const rp = passkeyRelyingParty(publicBaseUrl(c.req.raw));
+  return c.json({ challenge_id: started.challengeId, options: started.options, rp });
+}
+
+/**
+ * Finishes a registration ceremony with the browser's attestation.
+ *
+ * @param {any} c
+ */
+export async function postPasskeyRegistrationVerify(c) {
+  const session = await loadSession(c);
+  if (!session) return c.json({ error: "unauthenticated" }, 401);
+
+  // The gate again: a ticket that was valid when the browser's prompt opened may have
+  // expired while the parent was finding their key, and the attestation is the request that
+  // actually creates the credential.
+  const gate = await enrolmentGate(c, session);
+  if (!gate.allowed) {
+    return c.json({ error: gate.reason, checked: gate.checked }, 403);
+  }
+
+  let body;
+  try {
+    body = JSON.parse((await readBodyLimited(c.req.raw, MAX_JSON_BYTES)).toString("utf8"));
+  } catch (error) {
+    if (error instanceof Error && error.name === "BodyTooLargeError") throw error;
+    return c.json({ error: "invalid body" }, 400);
+  }
+
+  const verified = await verifyPasskeyRegistration(session.access_token, {
+    challengeId: body?.challenge_id,
+    credential: body?.credential,
+  });
+  if (verified.error) {
+    console.warn("portal: passkey verify failed:", verified.error);
+    const status = verified.error === "passkey_response_invalid" ? 400 : 502;
+    return c.json({ error: verified.error }, status);
+  }
+  return c.json({ ok: true });
+}
+
+/**
+ * Mints a step-up ticket from a fresh passkey assertion.
+ *
+ * The browser runs the assertion — it is the only place WebAuthn exists — and posts back the
+ * refresh token GoTrue just issued. This route spends that at GoTrue and mints a ticket only
+ * if the account it resolves to is the account that is already signed in. Two things that
+ * look alike are distinguished by that comparison: an assertion for *an* account (somebody
+ * else's, made on their own device) is not an assertion for *this* account.
+ *
+ * What this is not: a sign-in. The ticket authorises one narrow action for five minutes and
+ * is worthless on its own; the session cookie is still what the routes require.
+ *
+ * @param {any} c
+ */
+export async function postPasskeyStepUp(c) {
+  const session = await loadSession(c);
+  if (!session) return c.json({ error: "unauthenticated" }, 401);
+
+  let body;
+  try {
+    body = JSON.parse((await readBodyLimited(c.req.raw, MAX_JSON_BYTES)).toString("utf8"));
+  } catch (error) {
+    if (error instanceof Error && error.name === "BodyTooLargeError") throw error;
+    return c.json({ error: "invalid body" }, 400);
+  }
+
+  const refreshToken = String(body?.refresh_token ?? "");
+  if (!refreshToken) return c.json({ error: "passkey assertion required" }, 400);
+
+  const asserted = await refreshSession(refreshToken);
+  if (asserted.status === "refused") return c.json({ error: "passkey_assertion_refused" }, 401);
+  if (asserted.status !== "refreshed") return c.json({ error: "auth unavailable" }, 503);
+
+  /** @type {any} */
+  const fresh = asserted.session;
+  if (!fresh.user_id || fresh.user_id !== session.user_id) {
+    // A valid assertion for a different account. Not an error the parent caused, and not a
+    // detail worth echoing: the answer is simply that this did not step up this account.
+    console.warn("portal: passkey step-up for a different account");
+    return c.json({ error: "passkey_assertion_mismatch" }, 403);
+  }
+
+  setCookie(c, STEP_UP_COOKIE, sealStepUp({ userId: session.user_id, method: "passkey" }), {
+    ...STEP_UP_COOKIE_ATTRIBUTES,
+    secure: config.secureCookies,
+  });
+  return c.json({ ok: true, expires_in: STEP_UP_TTL_SECONDS });
 }
 
 /**
@@ -208,51 +372,48 @@ export async function getAccountPasskeys(c) {
 export function getSignOut(c) {
   const session = readSessionCookie(c.req.raw);
   if (!session) return signInRedirect(c);
+  // `?error=session` is where the central CSRF guard sends a stale sign-out form. The
+  // sentence matters here more than anywhere else: a parent who pressed "sign out" and was
+  // still signed in has to be told that nothing happened, or she closes the laptop believing
+  // the opposite.
+  const expired = c.req.query("error") === "session";
   return html(
     c,
     layout({
       title: "Sign out",
       email: session.email,
-      body: signOutPage({ csrf: ensureCsrf(c), email: session.email ?? "" }),
+      body: signOutPage({
+        csrf: ensureCsrf(c),
+        email: session.email ?? "",
+        ...(expired
+          ? { error: "That form had expired, so nothing was signed out. The button below will work." }
+          : {}),
+      }),
     }),
   );
 }
 
 export async function postSignOut(c) {
   const session = readSessionCookie(c.req.raw);
-  const expected = getCookie(c, config.csrfCookie) ?? "";
-
-  // Checked before anything is revoked: a request that did not come from a page we
-  // rendered must not end a session, and a stale tab must keep the session it has
-  // rather than losing it to an expired token. ensureCsrf() below hands the retry a
-  // token that matches the cookie that is actually here.
-  if (!expected || formValue(c, "csrf") !== expected) {
-    if (!session) return signInRedirect(c);
-    return html(
-      c,
-      layout({
-        title: "Sign out",
-        email: session.email,
-        body: signOutPage({
-          csrf: ensureCsrf(c),
-          email: session.email ?? "",
-          error: "That form had expired, so nothing was signed out. The button below will work.",
-        }),
-      }),
-      400,
-    );
-  }
 
   // The row first, then the tokens, then the cookie: if any later step fails the
   // session is already dead server-side, which is the direction that matters.
   if (session) await endPortalSession(session).catch(() => {});
   // Revoke server-side when we can, then drop the cookie regardless.
+  //
+  // `scope=global` rather than the default `local`: a parent pressing "sign out" on a
+  // borrowed laptop is asking about every device, and the local scope leaves the refresh
+  // tokens minted on her own phone alive. GoTrue revokes the whole token family for the
+  // account, which is also what makes a copied cookie worthless afterwards.
   if (session?.access_token) {
-    await fetch(`${config.supabaseUrl}/auth/v1/logout`, {
+    await fetch(`${config.supabaseUrl}/auth/v1/logout?scope=global`, {
       method: "POST",
       headers: { apikey: config.anonKey, Authorization: `Bearer ${session.access_token}` },
+      // A sign-out that hangs is a browser that sits on a spinner after the parent has
+      // already closed the tab; the cookie goes either way.
+      signal: AbortSignal.timeout(5000),
     }).catch(() => {});
   }
-  deleteCookie(c, config.cookieName, { path: "/" });
+  deleteCookie(c, config.cookieName, { path: "/", secure: config.secureCookies });
   return c.redirect("/sign-in?notice=signed-out", 303);
 }
