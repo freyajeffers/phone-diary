@@ -38,3 +38,31 @@ node supabase/functions/notify-push/dispatch.test.mjs
 echo
 echo "== who may call notify-push (service key or host webhook secret) =="
 node --test supabase/functions/notify-push/auth.test.mjs
+
+echo
+echo "== the vendored PostgREST client (no CDN module at runtime) =="
+node --test supabase/functions/_shared/postgrest_test.mjs
+
+echo
+echo "== sign-policy's request vocabulary =="
+node --test supabase/functions/sign-policy/operations_test.mjs
+
+echo
+echo "== the signed envelope: JCS, domain tags and the v1/v2 decision =="
+node --test supabase/functions/sign-policy/envelope_test.mjs
+
+echo
+echo "== signing boundary =="
+node --test supabase/functions/sign-policy/crypto_test.mjs
+
+echo
+echo "== HTTP error mapping =="
+node --test supabase/functions/sign-policy/contract_test.mjs
+
+echo
+echo "== no remote module imports under supabase/functions (R10-SC-04) =="
+if grep -rnE 'https?://(esm\.sh|deno\.land|cdn\.)' supabase/functions/; then
+  echo "FAIL: a remote module import is still present" >&2
+  exit 1
+fi
+echo "PASS: zero remote module imports"

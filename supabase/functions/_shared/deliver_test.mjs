@@ -22,9 +22,12 @@ const fakeFetch = async (_url, init) => {
   return new Response(null, { status: nextStatus });
 };
 const url = "https://push.example.org/up/device";
+// The endpoint is a name, so delivery resolves it first (R12-CR-06); a fixed
+// public answer keeps this test about headers and bodies, not about DNS.
+const resolveHost = async () => ["93.184.216.34"];
 
 // --- plain delivery (ntfy-style distributor) -------------------------------
-const plain = await deliverWake({ endpoint: url, fetchImpl: fakeFetch });
+const plain = await deliverWake({ endpoint: url, fetchImpl: fakeFetch, resolveHost });
 assert.equal(plain.ok, true, "plain delivery should succeed");
 assert.equal(seen.length, 1);
 
@@ -47,6 +50,7 @@ const withAuth = await deliverWake({
   endpoint: url,
   authSecret: "tk_secret_value",
   fetchImpl: fakeFetch,
+  resolveHost,
 });
 assert.equal(withAuth.ok, true);
 last = seen.at(-1);
@@ -61,6 +65,7 @@ const encrypted = await deliverWake({
   p256dh: UA_PUBLIC,
   auth: AUTH,
   fetchImpl: fakeFetch,
+  resolveHost,
 });
 assert.equal(encrypted.ok, true);
 last = seen.at(-1);
@@ -73,14 +78,14 @@ console.log("encrypted delivery : PASS", last.body.length, "bytes");
 
 // --- distributor rejects --------------------------------------------------
 nextStatus = 500;
-const rejected = await deliverWake({ endpoint: url, fetchImpl: fakeFetch });
+const rejected = await deliverWake({ endpoint: url, fetchImpl: fakeFetch, resolveHost });
 assert.equal(rejected.ok, false);
 assert.equal(rejected.status, 500);
 assert.match(rejected.detail, /HTTP 500/);
 console.log("5xx reported       : PASS", rejected.detail);
 
 nextStatus = 410;
-const gone = await deliverWake({ endpoint: url, fetchImpl: fakeFetch });
+const gone = await deliverWake({ endpoint: url, fetchImpl: fakeFetch, resolveHost });
 assert.equal(gone.status, 410, "410 surfaces so the caller can disable the endpoint");
 console.log("410 reported       : PASS");
 
@@ -91,6 +96,7 @@ const failingFetch = async () => {
 const dead = await deliverWake({
   endpoint: url,
   fetchImpl: failingFetch,
+  resolveHost,
   timeoutMs: 1500,
 });
 assert.equal(dead.ok, false);

@@ -14,6 +14,7 @@ import {
   typedConfirmationMatches,
 } from "../lib/portal-controls.js";
 import { requestManualSync, latestRevision } from "../lib/queries.js";
+import { unenrollAuthorization } from "../lib/policy-envelope.js";
 import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "../lib/ux-helpers.js";
 import { errorPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
@@ -58,17 +59,10 @@ export async function signUnenrollment(session, deviceId, commandId, kind, ttlSe
   if (!response.ok || !body || typeof body !== "object") {
     throw new Error(`signing function returned HTTP ${response.status}`);
   }
-  for (const field of ["key_id", "canonical", "signature", "sha256"]) {
-    if (typeof body[field] !== "string" || body[field].length === 0) {
-      throw new Error("signing function returned an incomplete authorization");
-    }
-  }
-  return {
-    key_id: body.key_id,
-    canonical: body.canonical,
-    signature: body.signature,
-    sha256: body.sha256,
-  };
+  // Both shapes end up here: a v1 canonical object, or a v2 envelope that names
+  // its domain and carries the signed bytes. The database accepts either and
+  // refuses a payload whose bound fields disagree with live state.
+  return unenrollAuthorization(body);
 }
 
 export async function postDeviceSync(c) {

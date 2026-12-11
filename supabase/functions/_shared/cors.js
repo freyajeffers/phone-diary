@@ -1,16 +1,18 @@
 // Shared CORS policy for the two Edge Functions.
 //
-// Browser calls are limited to the portal origins. Server-to-server calls do not
+// Browser calls are limited to the portal origin. Server-to-server calls do not
 // carry an Origin header and continue without a CORS response header. The
 // allow-list can be replaced at deploy time with PORTAL_ALLOWED_ORIGINS, a
 // comma-separated list of HTTP(S) origins.
+//
+// Loopback is deliberately not a default (R12-CR-10). A browser page served from
+// localhost could otherwise call a deployed function with a user's cookie, and
+// the default list ships to production. A developer who wants their local portal
+// to call the hosted function sets PORTAL_ALLOWED_ORIGINS explicitly; the portal
+// itself is server-to-server and sends no Origin at all.
 
 export const DEFAULT_ALLOWED_ORIGINS = Object.freeze([
   "https://portal.freyajeffers.rocks",
-  "http://127.0.0.1:8090",
-  "http://127.0.0.1:8091",
-  "http://localhost:8090",
-  "http://localhost:8091",
 ]);
 
 const ALLOWED_HEADERS = "authorization, content-type, apikey, x-client-info";
