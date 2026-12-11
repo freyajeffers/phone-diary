@@ -518,7 +518,7 @@ Rules:
 | Create enrollment session | yes | yes | no | no | no | no |
 | Revoke device | yes | yes | no | self | no | no |
 | Read device health | yes | yes | yes | self | redacted | internal |
-| Read usage summaries | yes | yes | yes | self | no | internal |
+| Read usage summaries | yes | yes | no | self | no | internal |
 | Read raw events | yes | yes | no | self | no | internal |
 | Read notification metadata | yes | yes | no | self | no | internal |
 | Read media | yes | yes | no | self | no | no |
@@ -671,8 +671,8 @@ a thousand dead tuples a day.
 
 **The context.** A snapshot is at most sixteen fields and 1,024 bytes, each field carrying one
 of three states — `ok` with a typed value, `unavailable`, or `permission_denied` — from a
-closed vocabulary encoded once in `context_field_valid(key, value)`, which the table's `CHECK`,
-the RPC and the tests all read.
+closed vocabulary encoded once in `context_field_valid(key, value)`, which the table's
+`BEFORE INSERT OR UPDATE` trigger, the RPC and the tests all read.
 `rpc_report_context_snapshot_v1` answers `stored`, `throttled` (inside the floor interval,
 default 15 minutes) or `shed`, and none of those is an error: a dropped context line must not
 block the events in the same check-in. Above 80% of `app.storage_budget_bytes` new snapshots
@@ -685,9 +685,9 @@ the family's policy opts in (`rules.collection.required` names `comms`, or
 `rules.comms.enabled`), and the child's own `comms` consent is enabled. The third — the
 operating-system permission — is visible only to the phone, so the RPC refuses any batch whose
 `p_permission` is not `granted` and records that this is an attestation, not a verification.
-A `BEFORE INSERT OR UPDATE` trigger (`comms_metadata_strip_bodies_v1`) recursively removes
-content-bearing keys, arrays and strings longer than 64 characters from `meta`, and refuses
-anything that is not a 64-character hex `peer_hash`. There is no column that could hold a body,
+A `BEFORE INSERT OR UPDATE` trigger (`comms_metadata_strip_bodies_v1`) rewrites `meta`
+through a closed allowlist (below), refuses a crisis helpline wherever it appears in the
+object, and refuses anything that is not a 64-character hex `peer_hash`. There is no column that could hold a body,
 a number or a recording — `pgTAP` `61` asserts that against `information_schema` rather than
 trusting the trigger alone.
 
@@ -701,6 +701,52 @@ when it stops being true (`DEVICE_SILENT`, when the phone speaks again); a *fact
 resolves when the day it names is a week old, so a parent who was away still finds it.
 Acknowledgement is the existing `rpc_ack_alert_v1` and is unchanged.
 
+**Who may read the day.** A viewer is a member, not a reader. `daily_summaries`,
+`context_snapshots` and `enforcement_decisions` carry no API-role `GRANT` at all — every
+reader of them is a `SECURITY DEFINER` RPC that already demands an owner or a parent, so the
+grant was only ever a second door. `alerts` keeps its grant, because the family page reads it
+with the parent's own token, and narrows its policy to owner/parent instead: a viewer's read is
+zero rows rather than an error page.
+
+**A sensor reading is a number with a name.** `sensors` used to be "an object, at most 512
+bytes", which says nothing about the values — 512 bytes of a notification body under a key
+called `preview` fitted. It is now a closed vocabulary in `context_sensor_valid(key, value)`:
+nine named physical quantities, each with the unit in its key and the range it can physically
+take, one to eight of them per snapshot. A table trigger (`context_snapshots_fields_vocabulary`)
+runs the same function, so a writer that skips the RPC cannot store a shape the RPC refuses.
+
+**A timezone is checked, normalised and contained.** `devices.timezone` is a phone's claim, and
+the hourly rollup and alert jobs cast it to a date: `at time zone 'Europe/Berln'` raises
+SQLSTATE 22023, so one typo stopped every household's summaries. `pd_timezone_exists(name)`
+asks the server's own tzdata, `pd_safe_timezone(name)` answers the zone or `UTC` and never
+raises, a `BEFORE INSERT OR UPDATE` trigger normalises the column on write, and both jobs read
+through the normaliser. The rollup additionally runs each device in its own block: a row that
+cannot be read is named in the reply (`failed_devices`) instead of taking the run with it.
+
+**Silence expires.** Reporting `battery_pct: 3` used to suppress `DEVICE_SILENT` indefinitely,
+so the one alert that exists to notice a phone gone dark was the one a phone could switch off
+by lying about its battery — or by being genuinely flat for a week.
+`pd_device_silence_suppressed(silent, battery, low, cap)` is the single definition, the default
+cap is 24 hours (`app.device_silent_low_battery_suppression_seconds`, clamped 1–7 days), and
+both the raise loop and the resolve predicate use it. A burst of guard switch-offs is now
+counted from `all_device_events` — both the live table and the archive — because flooding the
+2,000-row buffer used to move that evidence out of the only table the burst query looked at.
+
+**The meta bag is an allowlist.** `comms_metadata_clean_meta` keeps six named scalar facts
+(`media_type`, `call_state`, `sim`, `duration_source`, `sim_slot`, `is_duplicate`), each with
+the type and range its value must have, and drops everything else; a denylist is a list of the
+words someone thought of, and `sms_body`, `Text` and a base64 body under `preview` all walked
+through the old one. The trigger is `ENABLE ALWAYS` with a pinned `search_path`, and it scans
+the bag the caller sent for a crisis helpline *before* the allowlist narrows it — a number under
+a key the allowlist would drop is refused (`HELPLINE_EXCLUDED`), not quietly emptied.
+
+**The last owner.** `pd_guard_last_owner` watched `UPDATE` only, so the last owner's membership
+could be deleted, and it counted the other owners without a lock, so two owners demoting each
+other in the same instant could leave a household with none. It now covers `BEFORE UPDATE OR
+DELETE` and takes a transaction-scoped advisory lock keyed by the family — not a row lock on
+`families`, which would deadlock against the deletion cascade. A household's own removal is
+still allowed: by the time the cascade reaches the memberships the `families` row is gone.
+
 **Retention.** `job_retention_v1` now also sweeps `context_snapshots` (7 days),
 `comms_metadata` (90 days, matching `usage_buckets`) and resolved alerts past 180 days.
 Summaries are kept — 500 bytes a day is the reason they exist.
@@ -708,9 +754,10 @@ Summaries are kept — 500 bytes a day is the reason they exist.
 **Host keys and settings.** `app.storage_budget_bytes` (default 500 MB),
 `app.context_shed_ratio` (0.80), `app.context_snapshot_min_seconds` (900, clamped 60–3600),
 `app.context_snapshot_ttl_days` (7, clamped 1–7), `app.guard_burst_threshold` (3),
-`app.usage_spike_ratio` (2.0), `app.usage_spike_floor_seconds` (1800) and `app.alert_fact_days`
-(7). Every one is clamped in the function that reads it, so a mistyped setting is a floor, not
-an outage.
+`app.usage_spike_ratio` (2.0), `app.usage_spike_floor_seconds` (1800),
+`app.alert_fact_days` (7) and `app.device_silent_low_battery_suppression_seconds` (86400,
+clamped 1–7 days). Every one is clamped in the function that reads it, so a mistyped setting is
+a floor, not an outage.
 ## Households, roles and shared budgets
 
 Three adults, with different jobs, are now three different rows rather than three names.

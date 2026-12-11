@@ -706,6 +706,16 @@ phone alone decides whether a code is good.
   exists only on the host: the `breakglass_kek` row in `public.host_secrets` (`device_breakglass_keys`). With no KEK
   configured, registration and derivation both refuse with `PT500` —
   unconfigured means unavailable, never unencrypted.
+- **The seed is written once per enrollment, and the row remembers which key sealed it.**
+  `device_breakglass_keys.key_fingerprint` is the device key in force when the seed was
+  registered, and a `BEFORE UPDATE` trigger — `ENABLE ALWAYS`, so a restore cannot rewrite
+  one either — refuses any update unless `rpc_register_breakglass_seed_v1` set the
+  transaction-local marker. Re-registering **under the same key** is a rotation and needs
+  both parents' keys once the household has two; a **different key** is a re-enrolment,
+  which is the only way a Keystore-wrapped seed can legitimately vanish, and may write once.
+  Before this, a phone could silently replace the seed whenever it liked and every code a
+  parent had written on paper stopped working — the exact opposite of what an out-of-band
+  recovery code is for.
 - **One subkey per action.** `HKDF-SHA256(master, salt = device_id, info = "pd:bg:v1:" +
   scope)` yields independent keys for `bonus_30m`, `dns_pause_15m`, `exit_focus` and
   owner-only `unenroll`. The eight digits are RFC 6238 TOTP over that subkey, thirty-second
@@ -717,7 +727,12 @@ phone alone decides whether a code is good.
   arm an `elapsedRealtime` lockout after 3, 5 and 8 attempts. Rebooting clears the lockout;
   the block screen it belongs to does not clear.
 - **Only an owner can ask for `unenroll`,** and the phone never accepts that scope at all:
-  removing management stays the portal's typed confirmation.
+  removing management stays the portal's typed confirmation. The code is only minted for a
+  phone that is still enrolled (`PT409 CONFLICT_STATE` otherwise — a code that opens nothing
+  should not be given a ceremony of its own), and once the household holds two custody keys
+  the scope that removes management entirely also needs the second one
+  (`PT403 SECOND_PARENT_REQUIRED`). A single-parent household is not locked out of its own
+  recovery path: the predicate is the family's, not a count of parents.
 - **Every derivation is audited before the code is returned** (`BREAKGLASS_CODE` in the
   family chain), and the same rows bound the next request: twenty codes in five minutes is
   a rate limit, per person.

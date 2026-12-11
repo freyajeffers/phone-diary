@@ -154,15 +154,10 @@ select extensions.skip('pg_cron is not installed on this server', 2);
 -- ---------------------------------------------------------------------------
 -- the rows are the operator's, not a client's
 -- ---------------------------------------------------------------------------
-select case when to_regclass('cron.job') is null then 'false' else 'true' end as pd_has_cron \gset
-\if :pd_has_cron
 select extensions.is(
   (select count(*)::int from cron.job where jobname in ('pd_retention', 'pd_job_liveness', 'pd_heartbeats', 'pd_storage')),
   4,
   'all four scheduled jobs are registered with pg_cron');
-\else
-select extensions.skip('pg_cron is not installed on this server', 1);
-\endif
 
 grant usage on schema extensions to authenticated;
 grant execute on all functions in schema extensions to authenticated;

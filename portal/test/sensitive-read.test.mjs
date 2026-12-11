@@ -113,7 +113,7 @@ test("the portal does not choose the audit category: the server does", () => {
   assert.ok(!/category:\s*"(diary|export|audit|location)"/.test(source), "no category literal in the portal");
   const migration = readFileSync(
     new URL(
-      "../../supabase/migrations/20261209203000_s0_1a3_allowlists_class_d_reads_roles.sql",
+      "../../supabase/migrations/20261209204000_s0_1a3_allowlists_class_d_reads_roles.sql",
       import.meta.url,
     ),
     "utf8",
@@ -127,7 +127,7 @@ test("every reader is called with exactly the parameter names the server declare
   // RPC at runtime and nothing earlier catches it. The SQL is the source of truth.
   const migration = readFileSync(
     new URL(
-      "../../supabase/migrations/20261209203000_s0_1a3_allowlists_class_d_reads_roles.sql",
+      "../../supabase/migrations/20261209204000_s0_1a3_allowlists_class_d_reads_roles.sql",
       import.meta.url,
     ),
     "utf8",

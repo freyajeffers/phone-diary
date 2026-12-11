@@ -96,6 +96,10 @@ Every function is `security definer`, pins `search_path`, is revoked from `publi
 | `rpc_attestation_challenge_burn_v1(jti, expires_at)` | anonymous device (`anon`) | spend an attestation challenge once; `true` on first use, `false` on a replay |
 | `rpc_enroll_device_v1(code, nickname, public_key_pem, key_fingerprint, install_id, attestation_token)` | anonymous device | bind `auth.uid()` to a device row; records the attested security level and attested key when a portal verdict is supplied, and spends that verdict's `jti` (`PT409` on a replay) |
 | `rpc_heartbeat_v1(state)` | device | last-seen, capabilities, policy state |
+| `rpc_update_device_info_v1(info)` | device | bounded device metadata — identity, Device Owner evidence, the form-factor snapshot; a timezone the tzdata does not know is dropped, and `attestation_posture` is written from the recorded verdict, never from the request |
+| `rpc_report_enforcement_decisions_v1(rows)` | device | ≤50 decisions per batch under a per-device hourly budget; `source` must be `device`, because `server` is the word the server's own rows carry |
+| `rpc_register_breakglass_seed_v1(seed)` | device | one seed per enrollment (a `BEFORE UPDATE` guard, `ENABLE ALWAYS`); re-registering under the same device key is a rotation and needs both custody keys |
+| `rpc_derive_breakglass_code_v1(device, scope)` | owner (any scope), parent (except `unenroll`) | TOTP for one scope; `unenroll` needs a still-enrolled phone (`PT409`) and, once the household holds two custody keys, the second one (`PT403`) |
 | `rpc_sync_v1(envelope, idempotency_key)` | device | batched events, usage, acks, and media manifest in one call; returns policy and commands (§16) |
 | `rpc_ingest_events_v1(batch)` | device | validate + idempotent insert ≤500, refused with `PT429` past 2,000 events in a rolling hour |
 | `rpc_ingest_usage_v1(batch)` | device | upsert ≤200 buckets |

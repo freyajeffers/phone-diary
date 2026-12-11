@@ -292,7 +292,7 @@ select extensions.throws_ok(
   'a published policy revision cannot be deleted ad hoc');
 
 -- Postgres refuses this one itself: `app_capture_blocks.policy_revision_id` (added in
--- 20261209203000) references `policy_revisions`, so the truncate fails on the foreign key
+-- 20261209204000) references `policy_revisions`, so the truncate fails on the foreign key
 -- before a BEFORE TRUNCATE trigger is reached — the same shape as `device_events` above.
 -- The guard is still attached, and asserted next, for the day that reference changes.
 select extensions.throws_ok(
