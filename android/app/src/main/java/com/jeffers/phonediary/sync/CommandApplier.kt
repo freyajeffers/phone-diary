@@ -4,8 +4,12 @@ import android.content.Context
 import android.util.Log
 import com.jeffers.phonediary.admin.DeviceOwnerUnenroller
 import com.jeffers.phonediary.backup.BackupService
+import com.jeffers.phonediary.data.CommandEnvelope
+import com.jeffers.phonediary.data.CustodyLatch
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.PolicyAcceptance
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
@@ -104,7 +108,16 @@ object CommandApplier {
         val kind = command["kind"]?.jsonPrimitive?.contentOrNull
         if (id == null || kind == null) return CommandResult(error = "malformed command")
 
-        return when (kind) {
+        // R8-01. A command is a signed document or it is not applied. The gates run before the
+        // kind is dispatched, so no branch below can be reached by a command that failed them.
+        val gate = gate(command, id, kind, context)
+        if (gate != null) {
+            api.ackCommand(id, "rejected", gate)
+            return CommandResult(error = gate)
+        }
+
+        val outcome =
+            when (kind) {
             "bonus_time" -> applyBonusTime(api, bonuses, usage, context, id, command)
             "pause" -> applyPause(api, pauses, context, id, command)
             "resume" -> applyResume(api, pauses, context, id)
@@ -118,6 +131,10 @@ object CommandApplier {
             "reset_device" -> applyReset(api, context, id)
             else -> rejectUnsupported(api, id, kind)
         }
+        // Only an applied command is remembered: a rejected one may be legitimately reissued
+        // after the reason is fixed, and a replay of it would be refused for the same reason.
+        if (outcome.applied) AppliedCommands.remember(id, context)
+        return outcome
     }
 
     private fun applyBonusTime(
@@ -139,6 +156,13 @@ object CommandApplier {
         if (packageName == null || minutes == null || minutes <= 0) {
             api.ackCommand(id, "rejected", "malformed_payload")
             return CommandResult(error = "bonus_time without package or minutes")
+        }
+        val today = bonuses.bonusToday(packageName, java.time.ZoneId.systemDefault())
+        if (minutes > BONUS_CEILING_MINUTES || today + minutes > BONUS_CEILING_MINUTES) {
+            // The audit's number, applied to the day rather than to one grant: two grants of
+            // 200 minutes are the same bypass as one of 400.
+            api.ackCommand(id, "rejected", "bonus_ceiling")
+            return CommandResult(error = "bonus_time over the daily ceiling")
         }
         bonuses.addGrant(
             packageName = packageName,
@@ -268,6 +292,54 @@ object CommandApplier {
         return CommandResult(error = "unsupported command: $kind")
     }
 
+    /**
+     * The three checks every command passes before it can change anything (R8-01).
+     *
+     * @return a stable rejection code, or null when the command may be applied.
+     *
+     * A replay is refused unconditionally: a command that was already applied is not a new
+     * instruction, whatever it claims. An unsigned command is refused once the family has
+     * latched custody, because the latch is the promise that no single party can spend the
+     * child's day — and until it is latched the daily ceiling below is what bounds the damage.
+     */
+    private fun gate(
+        command: JsonObject,
+        commandId: String,
+        kind: String,
+        context: Context,
+    ): String? {
+        if (AppliedCommands.contains(commandId, context)) return "command_replayed"
+        val stored = PolicyStore(context).load() ?: return null
+        val deviceId =
+            runCatching { DeviceStore(context).load()?.deviceId }.getOrNull()
+                ?: return if (CustodyLatch.latched()) "command_unbound" else null
+        val payload = command["payload"] as? JsonObject
+        val expected =
+            CommandEnvelope.Fields(
+                commandId = commandId,
+                deviceId = deviceId,
+                kind = kind.lowercase(),
+                nonce = command["nonce"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                expiresAt = command["expires_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                issuedAt = command["issued_at"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                payloadSha256 = CommandEnvelope.payloadSha256(payload, PolicyAcceptance::sha256Hex),
+                signingKeyId = stored.keyId,
+            )
+        return when (
+            val verdict =
+                CommandEnvelope.verify(
+                    authorization = payload?.get("authorization") as? JsonObject,
+                    expected = expected,
+                    pinnedKeyPem = stored.signingKeyPem,
+                    sha256 = PolicyAcceptance::sha256Hex,
+                )
+        ) {
+            CommandEnvelope.Verification.Verified -> null
+            is CommandEnvelope.Verification.Refused -> verdict.reason
+            CommandEnvelope.Verification.Unsigned -> if (CustodyLatch.latched()) "command_unsigned" else null
+        }
+    }
+
     internal fun requiresGovernanceReconcile(kind: String?): Boolean =
         kind == "bonus_time" ||
             kind == "pause" ||
@@ -278,6 +350,9 @@ object CommandApplier {
 
     /** One hour, matching the default TTL used when a parent issues a pause. */
     private const val DEFAULT_PAUSE_MILLIS = 60 * 60 * 1000L
+
+    /** R8-01's ceiling: a day of bonus time per app, and per grant. */
+    private const val BONUS_CEILING_MINUTES = 240
 
     private const val TAG = "PD_COMMANDS"
 }
@@ -324,4 +399,43 @@ internal fun resetDevice(
         return false
     }
     return true
+}
+
+/**
+ * The command ids this phone has already applied (R8-01).
+ *
+ * A signed command can still be replayed: the signature is valid forever, so the queue could
+ * deliver the same `command_id` twice — after a re-sync, after a restore, or because somebody
+ * kept the row. The ledger is bounded and oldest-first, because the alternative is a prefs file
+ * that grows for the life of the phone to remember instructions that expired days ago.
+ */
+private object AppliedCommands {
+    private const val PREFS = "command_ledger"
+    private const val KEY = "applied_ids"
+    private const val LIMIT = 200
+
+    fun contains(
+        commandId: String,
+        context: Context,
+    ): Boolean = load(context).contains(commandId)
+
+    fun remember(
+        commandId: String,
+        context: Context,
+    ) {
+        val kept = load(context) + commandId
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY, kept.takeLast(LIMIT).joinToString(","))
+            .apply()
+    }
+
+    private fun load(context: Context): List<String> =
+        context
+            .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY, null)
+            ?.split(',')
+            ?.filter { it.isNotBlank() }
+            .orEmpty()
 }
