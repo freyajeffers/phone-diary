@@ -987,7 +987,9 @@ begin
   end if;
 end $$;
 
--- A job queued before this migration gets the notice it never had.
+-- A job queued before this migration gets the notice it never had. Every existing row is
+-- filled from its own `requested_at`, so the tightening below has nothing left null.
+-- -- pd-backfill: execute_after = requested_at + 72h for every pre-existing deletion job
 update public.deletion_jobs
    set execute_after = requested_at + interval '72 hours'
  where execute_after is null;
