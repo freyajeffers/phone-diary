@@ -219,8 +219,10 @@ class BlockActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        // The service uses this to tell "our screen is up" from "the app is up".
-        BlockState.showing = true
+        // The service uses this to tell "our screen is up for this app" from "the app is up".
+        // The package is part of the answer: a split screen can hold two managed apps, and a
+        // block screen standing in for one of them must not suspend enforcement of the other.
+        BlockState.opened(state.packageName)
 
         // Ask the family whether this is still true, and keep asking while she waits.
         lifecycleScope.launch { checkAndMaybeFinish() }
@@ -325,13 +327,13 @@ class BlockActivity : ComponentActivity() {
 
     override fun onPause() {
         super.onPause()
-        BlockState.showing = false
+        BlockState.closed()
     }
 
     override fun onDestroy() {
         askJob?.cancel()
         super.onDestroy()
-        BlockState.showing = false
+        BlockState.closed()
     }
 
     private fun goHome() {
