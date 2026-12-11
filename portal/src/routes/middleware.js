@@ -9,6 +9,7 @@ import { securityHeaders } from "../lib/http-security.js";
 import { logger, statusClass, uuidv7 } from "../lib/logging.js";
 import { metrics } from "../lib/metrics.js";
 import { getFamily, pendingAsksCount } from "../lib/queries.js";
+import { clientKey, createRateLimiter } from "../lib/rate-limit.js";
 import { runWithRequestId } from "../lib/request-context.js";
 import { clientFor } from "../session.js";
 import { familyUnavailablePage, layout } from "../views.js";
@@ -343,6 +344,73 @@ function refusalPage(c, status, sentence) {
 // ---------------------------------------------------------------------------
 // Authentication
 // ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Rate limits for the endpoints an anonymous caller can reach (R12-PT-05)
+// ---------------------------------------------------------------------------
+// Attestation already had a ceiling; the ways *in* did not. Each of these spends something
+// real per request — a mail, a token verification, a database write, or a guess at a bearer
+// code in a URL — so each has a window an operator can explain. The limits are deliberately
+// loose enough that a person mistyping an address twice never sees one, and tight enough that
+// a script trying a thousand does.
+const AUTH_LIMITS = [
+  // Sending mail. The hosted mailer refuses after a couple an hour anyway, but that refusal
+  // should be the mailer's, not the only thing standing between an address and a flood.
+  { method: "POST", test: /^\/auth\/magic-link$/, limiter: createRateLimiter({ limit: 5, windowMs: 15 * 60_000 }) },
+  // Spending a token. A magic-link token is single-use, so this is a ceiling on guessing.
+  { method: "POST", test: /^\/auth\/callback$/, limiter: createRateLimiter({ limit: 20, windowMs: 5 * 60_000 }) },
+  // Turning a passkey assertion into a session.
+  { method: "POST", test: /^\/auth\/session$/, limiter: createRateLimiter({ limit: 20, windowMs: 5 * 60_000 }) },
+  // The development password route exists only when asked for; it still gets a limit, because
+  // a password endpoint without one is a password endpoint being guessed at.
+  { method: "POST", test: /^\/sign-in$/, limiter: createRateLimiter({ limit: 10, windowMs: 5 * 60_000 }) },
+  // A deletion receipt is a bearer code in a path: guessing one is the whole attack.
+  { method: "GET", test: /^\/deletion-receipt\/[^/]+$/, limiter: createRateLimiter({ limit: 30, windowMs: 5 * 60_000 }) },
+  // An invite token is the same shape of credential.
+  { method: "GET", test: /^\/join\/[^/]+$/, limiter: createRateLimiter({ limit: 30, windowMs: 5 * 60_000 }) },
+];
+
+/**
+ * One rate-limit decision for the auth and bearer-code routes.
+ *
+ * A refused caller gets `429` and a `Retry-After`, plus a page they can act on: a parent who
+ * has asked for three magic links in a minute is told to wait, not shown a stack of nothing.
+ *
+ * @param {import("hono").Context} c
+ * @param {() => Promise<void>} next
+ */
+export async function authRateGuard(c, next) {
+  const method = c.req.method;
+  const path = c.req.path;
+  const match = AUTH_LIMITS.find((entry) => entry.method === method && entry.test.test(path));
+  if (!match) return next();
+
+  const key = clientKey(
+    c.req,
+    c.env?.incoming?.socket?.remoteAddress ?? null,
+    config.trustCfProxy,
+  );
+  const verdict = match.limiter.check(key);
+  if (verdict.allowed) return next();
+
+  logger.log({
+    event: "rate_limited",
+    request_id: String(c.get("requestId") ?? ""),
+    method,
+    route: c.req.routePath,
+  });
+  c.header("Retry-After", String(verdict.retryAfterSeconds));
+  const sentence = `Too many attempts in a short time. Try again in ${Math.ceil(verdict.retryAfterSeconds / 60)} minute(s).`;
+  if ((c.req.header("accept") ?? "").includes("application/json") || c.req.header("x-csrf") !== undefined) {
+    return c.json({ error: "rate_limited", retry_after_seconds: verdict.retryAfterSeconds }, 429);
+  }
+  return c.html(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Please wait</title></head>` +
+      `<body><main><h1>Please wait a moment</h1><p>${sentence}</p><p><a href="/sign-in">Back to sign in</a></p></main></body></html>`,
+    429,
+  );
+}
+
 export async function resolveTheme(c, next) {
   const chosen = getCookie(c, "pd_theme");
   c.set("theme", THEMES.has(chosen) ? chosen : "system");
@@ -379,8 +447,16 @@ export async function familyGuard(c, next) {
   // A family being deleted used to look entirely normal: every page rendered, every button
   // worked, nothing said the records were about to go. Say it once, on the family's own
   // page, and send other routes there rather than letting a parent act on a dying family.
+  //
+  // The exceptions are the ways *out of* a deletion: the family page itself (where the state is
+  // explained) and the cancel route. Without the second one this guard would have made
+  // cancelling impossible the moment the route existed — the guard runs before it, so a parent
+  // who changed their mind would be redirected to the page that says it is too late.
   if (family.deletion_state && family.deletion_state !== "active") {
-    if (c.req.path !== `/f/${family.id}`) return c.redirect(`/f/${family.id}`, 303);
+    const here = c.req.path;
+    const onFamily = here === `/f/${family.id}`;
+    const cancelling = here === `/f/${family.id}/delete/cancel`;
+    if (!onFamily && !cancelling) return c.redirect(`/f/${family.id}`, 303);
   }
 
   c.set("session", session);

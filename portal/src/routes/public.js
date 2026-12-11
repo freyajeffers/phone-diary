@@ -110,7 +110,17 @@ export function getTheme(c) {
   });
 
   if (THEMES.has(wanted)) {
-    setCookie(c, "pd_theme", wanted, { path: "/", maxAge: 60 * 60 * 24 * 365, sameSite: "Lax" });
+    // `HttpOnly` and `Secure` like every other cookie this portal sets. The value is read by
+    // the server on the next request (`resolveTheme`) and echoed by nothing — a cookie that
+    // page JavaScript can read for no reason is a cookie page JavaScript can *write* for no
+    // reason, and a theme is not worth a second input on what a page looks like.
+    setCookie(c, "pd_theme", wanted, {
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: "Lax",
+      httpOnly: true,
+      secure: config.secureCookies,
+    });
   }
   return c.redirect(target, 303);
 }

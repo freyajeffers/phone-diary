@@ -47,6 +47,10 @@ export async function signUnenrollment(session, deviceId, commandId, kind, ttlSe
       kind,
       ttl_seconds: ttlSeconds,
     }),
+    // A signing function that accepts the connection and then says nothing must not hold a
+    // parent's page open: this is one step of a command she is waiting on, and a timeout is
+    // reported as a failed command rather than as a hung request.
+    signal: AbortSignal.timeout(8000),
   });
   let body = null;
   try {

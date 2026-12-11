@@ -197,6 +197,15 @@ export const config = {
   // Password sign-in exists only for local testing, and only when asked for:
   // production must not offer a credential that can be phished or reused.
   devPasswordLogin: process.env.PORTAL_DEV_PASSWORD_LOGIN === "1",
+  /**
+   * Whether a Cloudflare proxy sits in front of this process.
+   *
+   * It decides one thing: whether `cf-connecting-ip` may be believed as the caller's address
+   * for rate limiting. Behind the tunnel the socket is loopback for every request, so the
+   * header is the only source of a real address; without the tunnel a direct caller could
+   * forge it and pick their own bucket. The operator states which world they are in.
+   */
+  trustCfProxy: process.env.PORTAL_TRUST_CF_PROXY === "1",
   // Scoped to the backend, not just the host: cookies ignore ports, so a session minted
   // by a local portal on :8090 was sent to a hosted instance on :8091 and every query
   // failed PGRST301 ("no suitable key was found to decode the JWT"), which the page

@@ -57,6 +57,7 @@ import {
 } from "./routes/household.js";
 import { getFamilyPage, getHome } from "./routes/home.js";
 import {
+  authRateGuard,
   csrfGuard,
   familyGuard,
   hostGuard,
@@ -104,6 +105,9 @@ app.use("*", securityHeadersMiddleware);
 // is not one this deployment answers to is refused with 421, so no later handler can build
 // a magic link, an OAuth redirect or an invite from a hostname an attacker chose.
 app.use("*", hostGuard);
+// Ceilings on the endpoints an anonymous caller can reach, before anything is parsed or
+// signed: sending mail, spending a token, guessing a bearer code in a URL.
+app.use("*", authRateGuard);
 app.use("*", parseFormBody);
 // One CSRF decision for every mutating request, before any handler touches the database.
 // The route modules carry no token comparison of their own (see routes/middleware.js).
