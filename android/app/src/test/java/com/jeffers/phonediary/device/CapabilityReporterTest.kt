@@ -70,6 +70,10 @@ class CapabilityReporterTest {
                 "usage_access",
                 "notification_access",
                 "accessibility",
+                // R10-05: this build can verify a tagged envelope, which is what makes a v2
+                // policy safe to hand it. It travels with the optional set, because a server
+                // that predates the name refuses the whole call it arrives in.
+                "envelope_v2",
             ),
             names,
         )
@@ -77,7 +81,10 @@ class CapabilityReporterTest {
 
     @Test
     fun `each capability carries a state the server accepts`() {
-        assertEquals(setOf("granted"), report(grantedLocation).values.toSet())
+        val granted = report(grantedLocation)
+        // `envelope_v2` is always granted — it is a statement about this build, not a
+        // permission — so it is removed before the all-denied phone is compared.
+        assertEquals(setOf("granted"), (granted - "envelope_v2").values.toSet())
 
         val denied =
             report(
@@ -91,7 +98,8 @@ class CapabilityReporterTest {
                 notificationAccess = false,
                 accessibility = false,
             )
-        assertEquals(setOf("denied"), denied.values.toSet())
+        assertEquals(setOf("denied"), (denied - "envelope_v2").values.toSet())
+        assertEquals("granted", denied["envelope_v2"])
     }
 
     @Test
@@ -142,6 +150,7 @@ class CapabilityReporterTest {
                 "usage_access" to "denied",
                 "notification_access" to "granted",
                 "accessibility" to "granted",
+                "envelope_v2" to "granted",
             ),
             report(
                 LocationAccess(

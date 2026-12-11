@@ -42,7 +42,22 @@ object CapabilityReporter {
      * its own first, and anything here is sent in a second call: an older server refuses
      * only the second, and the states the portal already renders keep arriving.
      */
-    private val OPTIONAL_CAPABILITIES = setOf("location_background")
+    private val OPTIONAL_CAPABILITIES = setOf("location_background", ENVELOPE_V2)
+
+    /**
+     * The capability that lets the server send this phone a v2 envelope (R10-05).
+     *
+     * It is in the optional set on purpose. `rpc_report_capabilities_v1` grew this name with
+     * the v2 envelope itself, so a server older than that refuses the whole call — and a phone
+     * that put it in the base report would lose every other capability it reports, not only
+     * this one. Sent second, an old server refuses only this, and the flux of states the
+     * portal already renders keeps arriving.
+     *
+     * `granted` is not a permission here: it is this build's statement that it can verify a
+     * tagged envelope, which is what makes a v2 policy safe to emit. There is no state in
+     * which the answer is no — the code either has the verifier or the build is not this one.
+     */
+    const val ENVELOPE_V2 = "envelope_v2"
 
     fun snapshot(context: Context): JsonArray =
         describe(
@@ -72,6 +87,7 @@ object CapabilityReporter {
             add(capability("usage_access", state(usageAccess)))
             add(capability("notification_access", state(notificationAccess)))
             add(capability("accessibility", state(accessibility)))
+            add(capability(ENVELOPE_V2, "granted"))
             // Ownership travels in the device's `info`, not here: capabilities are grants the
             // phone reports as they change, and ownership is a fixed attribute of the handset
             // (it can only be set before pairing). Two homes for one fact drift apart.
