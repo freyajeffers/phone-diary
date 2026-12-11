@@ -106,9 +106,7 @@ data class ZeroTouchBundle(
      * release build installed over it would otherwise send the device's identity and this
      * app's backend key to a backend the installed build does not trust.
      */
-    fun namesCompiledBackend(): Boolean =
-        pinnedUrl(portalUrl, DiaryEnvironment.portalUrl) &&
-            pinnedUrl(supabaseUrl, DiaryEnvironment.supabaseUrl)
+    fun namesCompiledBackend(): Boolean = pinnedUrl(supabaseUrl, DiaryEnvironment.supabaseUrl)
 
     companion object {
         /** Fifteen minutes, matching `rpc_create_provisioning_token_v1`'s default TTL. */
@@ -119,6 +117,14 @@ data class ZeroTouchBundle(
         private const val TOKEN_LENGTH = 43
 
         private val tokenPattern = Regex("^[A-Za-z0-9_-]{43}$")
+
+        /**
+         * Loopback, which never leaves the handset: the only cleartext the no-pin fallback
+         * allows. `10.0.2.2` is deliberately not here — it is the emulator's route to the
+         * host, not this phone — and a build that points there compiled it in, so it is
+         * pinned rather than shape-checked.
+         */
+        private val LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "[::1]")
 
         /**
          * Validates the five keys. `fields` is the QR's extras bundle; a null value means
@@ -142,7 +148,7 @@ data class ZeroTouchBundle(
             }
 
             val portalUrl = fields[ZeroTouchKeys.PORTAL_URL].orEmpty().trim()
-            if (!pinnedUrl(portalUrl, DiaryEnvironment.portalUrl)) {
+            if (!portalAcceptable(portalUrl)) {
                 return ZeroTouchParse.Rejected(ZeroTouchRefusal.BAD_URL, ZeroTouchKeys.PORTAL_URL)
             }
             val supabaseUrl = fields[ZeroTouchKeys.SUPABASE_URL].orEmpty().trim()
@@ -194,6 +200,40 @@ data class ZeroTouchBundle(
                         runCatching { value.jsonPrimitive.content }.getOrNull()
                     }
             return (parse(fields) as? ZeroTouchParse.Accepted)?.bundle
+        }
+
+        /**
+         * The QR's portal address.
+         *
+         * Pinned when this build compiled one in; shape-checked when it did not. The
+         * asymmetry is deliberate and stated rather than hidden: the *backend* is where this
+         * app's key and the device's identity go, so it is always exclusive, while a build
+         * with no portal address compiled in cannot honestly compare against one and the
+         * field is carried for display and links rather than for a network call. A release
+         * still compiles one in (`-PpdPortalUrl`); a developer build without it keeps
+         * working instead of refusing every square.
+         */
+        private fun portalAcceptable(value: String): Boolean {
+            val compiled = DiaryEnvironment.portalUrl
+            if (compiled.isNotBlank()) return pinnedUrl(value, compiled)
+            return shapeAcceptable(value)
+        }
+
+        /** HTTPS, or HTTP on this machine: the rule before any pin, kept as the fallback. */
+        private fun shapeAcceptable(value: String): Boolean {
+            if (value.isEmpty() || value.length > MAX_URL_LENGTH || value.any { it.isWhitespace() }) {
+                return false
+            }
+            val normalised = normalise(value)
+            if (normalised.startsWith("https://")) return true
+            if (!normalised.startsWith("http://")) return false
+            val host =
+                normalised
+                    .removePrefix("http://")
+                    .substringBefore('/')
+                    .substringAfter('@')
+                    .substringBefore(':')
+            return host in LOOPBACK_HOSTS
         }
 
         /**

@@ -285,7 +285,8 @@
         "nickname": "Casey's phone"
       },
       "reason": "BAD_URL",
-      "field": "portal_url"
+      "field": "supabase_url",
+      "note": "The portal address falls back to the shape rule on a build that compiled none (see ZeroTouchBundle.portalAcceptable); the backend never falls back, so this is the field that refuses."
     }
   ]
 }

@@ -141,6 +141,41 @@ class ZeroTouchBundleTest {
     }
 
     @Test
+    fun `a build with no compiled portal still pins the backend`() {
+        // A developer build that passed -PpdSupabaseUrl but no -PpdPortalUrl. The portal
+        // address cannot be compared with a value this build does not have, so it keeps the
+        // shape rule — while the backend, which is where the key and the identity go, stays
+        // exclusive. Refusing every square here would make the field unusable in development;
+        // accepting a foreign backend would be the P0 again.
+        DiaryEnvironment.install(
+            url = "https://uwkvafirzncltapkbnjx.supabase.co",
+            anonKey = "test-anon-key",
+            portalUrl = "",
+        )
+        val fields =
+            mapOf(
+                ZeroTouchKeys.PORTAL_URL to "https://portal.freyajeffers.rocks",
+                ZeroTouchKeys.SUPABASE_URL to "https://uwkvafirzncltapkbnjx.supabase.co",
+                ZeroTouchKeys.TOKEN to "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+                ZeroTouchKeys.NICKNAME to "Casey's phone",
+            )
+        assertTrue(
+            "a well-formed portal is accepted when the build compiled none",
+            ZeroTouchBundle.parse(fields) is ZeroTouchParse.Accepted,
+        )
+        assertTrue(
+            "a cleartext portal on a non-loopback host is still refused",
+            ZeroTouchBundle.parse(fields + (ZeroTouchKeys.PORTAL_URL to "http://portal.example.test")) is
+                ZeroTouchParse.Rejected,
+        )
+        assertTrue(
+            "the backend is still this build's backend",
+            ZeroTouchBundle.parse(fields + (ZeroTouchKeys.SUPABASE_URL to "https://other.supabase.co")) is
+                ZeroTouchParse.Rejected,
+        )
+    }
+
+    @Test
     fun `a staged bundle knows whether its backend is still this build's`() {
         compiled(production)
         val bundle = accepted(firstAcceptedFields())

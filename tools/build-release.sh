@@ -53,6 +53,17 @@ else
   echo "         Set it from tools/pinned-signing-keys.sh to pin the key." >&2
 fi
 
+# The portal address the build embeds. Two things read it: key attestation (§19.3), which a
+# phone skips when it is blank, and the zero-touch square's portal pin (R12-A1-03), which
+# falls back to a shape check when it is blank. Neither is a reason to ship it empty.
+PORTAL_FLAG=()
+if [[ -n "${PD_PORTAL_URL:-}" ]]; then
+  PORTAL_FLAG+=("-PpdPortalUrl=${PD_PORTAL_URL}")
+else
+  echo "warning: PD_PORTAL_URL is unset — this release will attest nothing and its" >&2
+  echo "         provisioning square pins only the backend address." >&2
+fi
+
 # The release must never be signed with the debug key: a debug-signed APK that
 # reaches a user can never be updated, because Android will not accept a different
 # signature later.
@@ -65,6 +76,7 @@ cd android
   -PpdSupabaseUrl="$PD_SUPABASE_URL" \
   -PpdAnonKey="$PD_SUPABASE_ANON_KEY" \
   "${PIN_FLAG[@]+"${PIN_FLAG[@]}"}" \
+  "${PORTAL_FLAG[@]+"${PORTAL_FLAG[@]}"}" \
   --console=plain "$@"
 assert_release_revision_unchanged
 

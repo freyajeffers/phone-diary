@@ -698,13 +698,17 @@ after it has been provisioned.
 - **Retries are bounded by the token's own life.** `ZeroTouchPairing.decide` retries only
   transport, rate-limit and unknown failures, at most six times; a spent, expired, revoked
   or malformed token abandons immediately and clears the staged copy.
-- **The square is this build's square or it is refused.** Both URLs are compared with the
-  address the APK itself was compiled with (`DiaryEnvironment`, fed from `BuildConfig`),
+- **The square is this build's square or it is refused.** The backend URL is compared with
+  the address the APK itself was compiled with (`DiaryEnvironment`, fed from `BuildConfig`),
   folding case and a trailing slash; *well-formed HTTPS to somebody else's server* is a
-  refusal, not a shortcut. The check runs when the square is scanned, again when the staged
-  bundle is read back, and once more in `ZeroTouchPairWorker` before the token is spent —
-  an app update between staging and spending can leave a token aimed at a backend the
-  installed build does not trust. A build compiled with no backend refuses every square.
+  refusal, not a shortcut, because the enrolment that follows sends this app's backend key
+  and the device's identity there. The portal URL is pinned the same way when the build
+  compiled one in (`-PpdPortalUrl`) and keeps the older shape rule when it did not — a build
+  with no portal address cannot honestly compare against one, and that field is not used for
+  a network call. The check runs when the square is scanned, again when the staged bundle is
+  read back, and once more in `ZeroTouchPairWorker` before the token is spent: an app update
+  between staging and spending can leave a token aimed at a backend the installed build does
+  not trust. A build compiled with no backend refuses every square.
   On a handset, reach the local stack with `adb reverse tcp:54321 tcp:54321` and build with
   that loopback URL, rather than expecting a LAN address to be honoured.
 - **Withdrawal is immediate.** `rpc_revoke_provisioning_token_v1` stamps `revoked_at`; a
