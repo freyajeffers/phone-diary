@@ -108,7 +108,10 @@ object PolicyEnvelope {
 
     /** The payload after the tag, as text — the part a canonical-form check compares. */
     fun bodyOf(signed: ByteArray): String? =
-        domainOf(signed)?.let { domain -> String(signed, domain.toByteArray().size, signed.size - domain.toByteArray().size) }
+        domainOf(signed)?.let { domain ->
+            val tag = domain.toByteArray()
+            String(signed, tag.size, signed.size - tag.size)
+        }
 
     /**
      * A JSON string literal in RFC 8785 form.
@@ -133,7 +136,9 @@ object PolicyEnvelope {
                     '\t' -> append("\\t")
                     else ->
                         if (character < '\u0020') {
-                            append("\\u00").append(HEX[(character.code shr 4) and 0xF]).append(HEX[character.code and 0xF])
+                            val high = HEX[(character.code shr 4) and 0xF]
+                            val low = HEX[character.code and 0xF]
+                            append("\\u00").append(high).append(low)
                         } else {
                             append(character)
                         }
