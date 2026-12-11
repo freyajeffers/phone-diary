@@ -208,11 +208,15 @@ grant execute on all functions in schema extensions to authenticated;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"a9000000-0000-0000-0000-000000000002","role":"authenticated"}';
 
-select extensions.is(
-  (select count(*)::int from public.daily_summaries
-    where family_id = 'c9000000-0000-0000-0000-000000000001'),
-  0,
-  'another household reads no summaries from this one');
+-- KB-S0-1B2 (R12-PG-05): `daily_summaries` has no API-role grant any more — the trend is
+-- read through `rpc_family_daily_summaries_v1`, which demands an owner or a parent. Another
+-- household now meets a refusal rather than a zero-row count, which is the stronger claim:
+-- a zero-row count would pass just as well if the table had been empty.
+select extensions.throws_ok(
+  $$select count(*) from public.daily_summaries
+     where family_id = 'c9000000-0000-0000-0000-000000000001'$$,
+  '42501', null,
+  'no API role reads a summary through the table, another household included');
 
 select extensions.throws_ok(
   $$select public.rpc_family_daily_summaries_v1('c9000000-0000-0000-0000-000000000001', 7)$$,
