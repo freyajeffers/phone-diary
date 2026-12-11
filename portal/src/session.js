@@ -14,6 +14,7 @@
 import { createClient } from "@supabase/supabase-js";
 import { config } from "./env.js";
 import { requestIdHeaders } from "./lib/request-context.js";
+import { openPayload, sealPayload } from "./lib/session-seal.js";
 
 const enc = new TextEncoder();
 
@@ -50,22 +51,43 @@ export function normaliseSession(session) {
   };
 }
 
+/**
+ * What a session cookie looks like on the wire.
+ *
+ * `encodeSession` seals, `decodeSession` opens, and the associated data names the purpose
+ * and the cookie's own name: a sealed payload lifted out of this cookie and pasted into
+ * another one fails to authenticate, and so does one moved between deployments with
+ * different keys. Nothing about the tokens is readable in the value any more — which is
+ * also why the shape of the cookie cannot be used to argue about what is inside it.
+ *
+ * There is no unsealed path. An unsigned cookie from a previous version does not decode,
+ * which is the intended outcome: the old format let anyone who could write a cookie choose
+ * which `portal_sessions` row it named, and honouring one "just until everyone has signed
+ * in again" would leave exactly that hole open for as long as the code shipped.
+ *
+ * @param {object} session
+ */
 export function encodeSession(session) {
-  return Buffer.from(JSON.stringify(normaliseSession(session)), "utf8").toString("base64url");
+  return sealPayload(normaliseSession(session), config.sessionKey, sessionAad());
 }
 
 /** @param {string} value */
 export function decodeSession(value) {
-  try {
-    const json = Buffer.from(value, "base64url").toString("utf8");
-    const parsed = JSON.parse(json);
-    if (typeof parsed?.access_token !== "string") return null;
-    // Normalised on read as well: cookies already issued in the old shape stay usable,
-    // and the blank identity they carry is repaired rather than propagated.
-    return normaliseSession(parsed);
-  } catch {
-    return null;
-  }
+  const parsed = openPayload(value, config.sessionKey, sessionAad());
+  if (!parsed || typeof parsed.access_token !== "string") return null;
+  return normaliseSession(parsed);
+}
+
+/**
+ * Associated data for the session payload.
+ *
+ * The cookie's name already carries the deployment's backend (see `env.sessionCookieName`),
+ * so binding to it means a session sealed by a portal talking to one Supabase project
+ * cannot be presented to a portal talking to another — even if an operator reused the
+ * secret between them, which they should not.
+ */
+export function sessionAad() {
+  return `session|${config.cookieName}`;
 }
 
 /** @param {Request} req */
@@ -131,6 +153,10 @@ export async function refreshSession(refreshToken) {
       method: "POST",
       headers: { apikey: config.anonKey, "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refreshToken }),
+      // An auth server that accepts the connection and then says nothing is
+      // indistinguishable from one that is down, and both must end as `unreachable`
+      // rather than holding a page render open indefinitely.
+      signal: AbortSignal.timeout(8000),
     });
   } catch {
     return { status: "unreachable" };

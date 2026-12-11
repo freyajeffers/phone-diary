@@ -225,10 +225,18 @@ export async function postSignOut(c) {
   // session is already dead server-side, which is the direction that matters.
   if (session) await endPortalSession(session).catch(() => {});
   // Revoke server-side when we can, then drop the cookie regardless.
+  //
+  // `scope=global` rather than the default `local`: a parent pressing "sign out" on a
+  // borrowed laptop is asking about every device, and the local scope leaves the refresh
+  // tokens minted on her own phone alive. GoTrue revokes the whole token family for the
+  // account, which is also what makes a copied cookie worthless afterwards.
   if (session?.access_token) {
-    await fetch(`${config.supabaseUrl}/auth/v1/logout`, {
+    await fetch(`${config.supabaseUrl}/auth/v1/logout?scope=global`, {
       method: "POST",
       headers: { apikey: config.anonKey, Authorization: `Bearer ${session.access_token}` },
+      // A sign-out that hangs is a browser that sits on a spinner after the parent has
+      // already closed the tab; the cookie goes either way.
+      signal: AbortSignal.timeout(5000),
     }).catch(() => {});
   }
   deleteCookie(c, config.cookieName, { path: "/", secure: config.secureCookies });
