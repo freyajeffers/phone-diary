@@ -17,12 +17,9 @@ import {
   KIND_EVENTS,
   MAX_BYTES,
 } from "../lib/sneakernet.js";
-import { formErrorPath } from "../lib/portal-controls.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
-import { getCookie } from "hono/cookie";
-import { config } from "../env.js";
 
 /** Refusal codes this route can produce, each with a sentence on the device page. */
 export const BUNDLE_ERRORS = Object.freeze({
@@ -46,7 +43,6 @@ export async function postSneakernetPolicy(c) {
   const back = `/f/${family.id}/devices/${deviceId}`;
 
   if (!(await deviceInFamily(client, family, deviceId))) return c.redirect(back, 303);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) return c.redirect(formErrorPath(back), 303);
 
   const passphrase = String(formValue(c, "passphrase") ?? "");
   if (passphrase.length < 12) return c.redirect(flashPath(back, { error: BUNDLE_ERRORS.passphrase }), 303);
@@ -63,7 +59,7 @@ export async function postSneakernetPolicy(c) {
     deviceId,
     createdAt: new Date().toISOString(),
   });
-  const container = sealBundle({ plaintext, passphrase });
+  const container = await sealBundle({ plaintext, passphrase });
 
   return c.body(new Uint8Array(container), 200, {
     "Content-Type": "application/octet-stream",
@@ -91,13 +87,18 @@ export async function postSneakernetEvents(c) {
   if (!contentType.includes("multipart/form-data")) {
     return c.redirect(flashPath(back, { error: BUNDLE_ERRORS.notABundle }), 303);
   }
-  const form = await c.req.parseBody();
-  if (String(form.csrf ?? "") !== getCookie(c, config.csrfCookie)) return c.redirect(formErrorPath(back), 303);
+  // Parsed by `parseFormBody` in the request pipeline, from bytes that were counted
+  // against a hard cap (lib/body.js). `c.req.parseBody()` here would buffer the upload
+  // first and only then let this route look at `file.size`, which is not a cap at all.
+  const form = c.get("multipartBody");
+  if (!form) return c.redirect(flashPath(back, { error: BUNDLE_ERRORS.notABundle }), 303);
 
-  const passphrase = String(form.passphrase ?? "");
+  const passphrase = formValue(c, "passphrase");
   if (passphrase.length < 12) return c.redirect(flashPath(back, { error: BUNDLE_ERRORS.passphrase }), 303);
 
-  const uploaded = form.bundle;
+  // A `FormData` is read by name, not by property: `form.bundle` is `undefined` on one, and
+  // an `undefined` here used to read as "no file attached" rather than as a bug.
+  const uploaded = form.get("bundle");
   if (!uploaded || typeof uploaded === "string" || typeof uploaded.arrayBuffer !== "function") {
     return c.redirect(flashPath(back, { error: BUNDLE_ERRORS.notABundle }), 303);
   }
@@ -108,7 +109,7 @@ export async function postSneakernetEvents(c) {
   const container = Buffer.from(await uploaded.arrayBuffer());
   let body;
   try {
-    body = readBundle(openBundle({ container, passphrase }));
+    body = readBundle(await openBundle({ container, passphrase }));
   } catch {
     // A wrong passphrase and a damaged file are the same refusal to the person holding
     // it; the sentence offers the two things that fix it without naming which happened.

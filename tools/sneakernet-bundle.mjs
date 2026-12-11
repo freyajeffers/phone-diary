@@ -31,7 +31,7 @@ if (!mode || !passphrase) {
 
 if (mode === "open") {
   const container = readFileSync(0);
-  const body = JSON.parse(openBundle({ container, passphrase }).toString("utf8"));
+  const body = JSON.parse((await openBundle({ container, passphrase })).toString("utf8"));
   console.log(JSON.stringify(body, null, 2));
 } else if (mode === "events") {
   const body = {
@@ -52,7 +52,7 @@ if (mode === "open") {
       },
     ],
   };
-  process.stdout.write(sealBundle({ plaintext: JSON.stringify(body), passphrase }));
+  process.stdout.write(await sealBundle({ plaintext: JSON.stringify(body), passphrase }));
 } else {
   console.error(`unknown mode: ${mode}`);
   process.exit(2);

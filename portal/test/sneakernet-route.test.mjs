@@ -11,10 +11,14 @@ process.env.PORTAL_SUPABASE_ANON_KEY = process.env.PORTAL_SUPABASE_ANON_KEY || "
 const { Hono } = await import("hono");
 const { postSneakernetEvents, postSneakernetPolicy } = await import("../src/routes/sneakernet.js");
 const { config } = await import("../src/env.js");
+const { newCsrfToken } = await import("../src/lib/csrf.js");
+const { csrfGuard, parseFormBody } = await import("../src/routes/middleware.js");
 
 const FAMILY = "family-1";
 const DEVICE = "device-1";
-const CSRF = "csrf-value";
+// A token this instance signed: the guard is the same one the server runs, so a made-up
+// string would be refused for the wrong reason and the test would pass on a lie.
+const CSRF = newCsrfToken();
 
 /**
  * A Supabase client with just the shapes these routes use.
@@ -50,18 +54,19 @@ function fakeClient({ policy = null, rpcError = null } = {}) {
   return client;
 }
 
-/** The app the routes are mounted in, with the body the real middleware would have parsed. */
+/** The app the routes are mounted in, with the real body parser and CSRF guard. */
 function appFor(client) {
   const app = new Hono();
   app.use("*", async (c, next) => {
     c.set("client", client);
     c.set("family", { id: FAMILY, name: "Family" });
-    const type = c.req.header("content-type") ?? "";
-    if (type.includes("application/x-www-form-urlencoded")) {
-      c.set("formBody", new URLSearchParams(await c.req.text()));
-    }
     await next();
   });
+  // The two middlewares the portal runs before any route. Mounting them here is the point:
+  // the token check is no longer inside the handlers, so a test that stubbed it out would
+  // be testing a portal that does not exist.
+  app.use("*", parseFormBody);
+  app.use("*", csrfGuard);
   app.post("/f/:familyId/devices/:deviceId/sneakernet/policy", postSneakernetPolicy);
   app.post("/f/:familyId/devices/:deviceId/sneakernet/events", postSneakernetEvents);
   return app;
@@ -86,7 +91,7 @@ function postBundle(app, path, { passphrase, bundle, csrf = CSRF }) {
   return app.request(path, { method: "POST", headers: { Cookie: `${config.csrfCookie}=${csrf}` }, body: form });
 }
 
-function eventsBundle({ deviceId = DEVICE, familyId = FAMILY, passphrase }) {
+async function eventsBundle({ deviceId = DEVICE, familyId = FAMILY, passphrase }) {
   const plaintext = JSON.stringify({
     format: "phone-diary-sneakernet",
     version: 1,
@@ -163,7 +168,7 @@ test("an events bundle is imported through the same RPC a refused one never reac
   const client = fakeClient();
   const response = await postBundle(appFor(client), `/f/${FAMILY}/devices/${DEVICE}/sneakernet/events`, {
     passphrase: PASSPHRASE,
-    bundle: eventsBundle({ passphrase: PASSPHRASE }),
+    bundle: await eventsBundle({ passphrase: PASSPHRASE }),
   });
 
   assert.equal(response.status, 303);
@@ -178,7 +183,7 @@ test("a bundle for another phone is refused by name and never imported", async (
   const client = fakeClient();
   const response = await postBundle(appFor(client), `/f/${FAMILY}/devices/${DEVICE}/sneakernet/events`, {
     passphrase: PASSPHRASE,
-    bundle: eventsBundle({ passphrase: PASSPHRASE, deviceId: "another-device" }),
+    bundle: await eventsBundle({ passphrase: PASSPHRASE, deviceId: "another-device" }),
   });
 
   assert.equal(response.status, 303);
@@ -190,7 +195,7 @@ test("the wrong passphrase is a refusal, not a partial import", async () => {
   const client = fakeClient();
   const response = await postBundle(appFor(client), `/f/${FAMILY}/devices/${DEVICE}/sneakernet/events`, {
     passphrase: "a different sentence",
-    bundle: eventsBundle({ passphrase: PASSPHRASE }),
+    bundle: await eventsBundle({ passphrase: PASSPHRASE }),
   });
 
   assert.equal(response.status, 303);
@@ -214,7 +219,7 @@ test("a refusal from the database is not reported as an import", async () => {
   const client = fakeClient({ rpcError: { message: "PT429 RATE_LIMITED", code: "PT429" } });
   const response = await postBundle(appFor(client), `/f/${FAMILY}/devices/${DEVICE}/sneakernet/events`, {
     passphrase: PASSPHRASE,
-    bundle: eventsBundle({ passphrase: PASSPHRASE }),
+    bundle: await eventsBundle({ passphrase: PASSPHRASE }),
   });
 
   assert.equal(response.status, 303);

@@ -307,6 +307,17 @@ export const RENDERS = [
   { source: "signOutPage", name: "sign-out", html: frame(views.signOutPage({ csrf, email })) },
   { source: "fragmentCallbackPage", name: "signing-you-in", html: frame(views.fragmentCallbackPage({ csrf })) },
   {
+    source: "magicLinkPage",
+    name: "finish-signing-in",
+    html: frame(
+      views.magicLinkPage({
+        csrf,
+        tokenHash: "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        type: "magiclink",
+      }),
+    ),
+  },
+  {
     source: "managedPhonePage",
     name: "managed-phone",
     html: frame(views.managedPhonePage({ device, family, email }), { current: "status" }),
