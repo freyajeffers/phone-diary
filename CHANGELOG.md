@@ -1,3 +1,7 @@
+## Unreleased
+
+- **Database portability:** documented the deletion-job execute-after backfill so schema-discipline CI enforces the intended expand-and-contract transition.
+
 # Changelog
 
 Phone Diary is a self-hosted parental-controls and activity diary: an Android app on
@@ -13,6 +17,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Fixed
+
+- **Migration policy marker added for the deletion deadline contract.** The state-machine migration now explicitly records the expand-and-contract step after backfilling existing deletion jobs.
 
 - **CI installs `age` before the disaster-recovery drill.** The restore-drill tests invoke `age-keygen` and previously failed on the clean GitHub runner because the dependency was absent.
 

@@ -987,6 +987,7 @@ begin
   end if;
 end $$;
 
+-- pd-backfill: existing deletion_jobs rows receive requested_at plus 72 hours before execute_after becomes required
 -- A job queued before this migration gets the notice it never had.
 update public.deletion_jobs
    set execute_after = requested_at + interval '72 hours'
