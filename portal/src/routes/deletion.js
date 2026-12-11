@@ -81,10 +81,6 @@ export async function postFamilyDeleteCancel(c) {
   const family = c.get("family");
   const back = `/f/${family.id}`;
 
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(back), 303);
-  }
-
   if ((await familyRole(client, family.id, session.user_id)) !== "owner") {
     return c.redirect(flashPath(back, { error: "delete-forbidden" }), 303);
   }
@@ -116,10 +112,6 @@ export async function postFamilyDeleteApprove(c) {
   /** @type {any} */
   const family = c.get("family");
   const back = `/f/${family.id}`;
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(back), 303);
-  }
 
   const { error } = await approveFamilyDeletion(client, family.id);
   if (error) {
