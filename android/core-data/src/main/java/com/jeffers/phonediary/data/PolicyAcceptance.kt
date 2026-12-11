@@ -88,6 +88,7 @@ object PolicyAcceptance {
             return Outcome.Refused(delivery.revision, "hardening_failed: $hardeningFailure")
         }
 
+        stored?.let(store::snapshotLastKnownGood)
         store.save(
             StoredPolicy(
                 revision = delivery.revision,

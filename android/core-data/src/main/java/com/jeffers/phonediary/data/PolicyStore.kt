@@ -46,6 +46,34 @@ class PolicyStore private constructor(
         runCatching { requireDatabase().policy().put(policy.toRow()) }
     }
 
+    /** Keep the verified policy that was in force before the next policy is committed. */
+    fun snapshotLastKnownGood(policy: StoredPolicy) {
+        runCatching {
+            requireDatabase().meta().put(
+                com.jeffers.phonediary.db.MetaRow(
+                    LAST_KNOWN_GOOD,
+                    Json.encodeToString(StoredPolicy.serializer(), policy),
+                ),
+            )
+        }
+    }
+
+    fun lastKnownGood(): StoredPolicy? =
+        runCatching {
+            requireDatabase().meta().value(LAST_KNOWN_GOOD)?.let {
+                Json.decodeFromString(StoredPolicy.serializer(), it)
+            }
+        }.getOrNull()
+
+    /** Restore the old body while retaining the server revision that was acknowledged. */
+    fun restoreLastKnownGood(): StoredPolicy? {
+        val current = load() ?: return null
+        val good = lastKnownGood() ?: return null
+        val restored = good.copy(revision = current.revision, appliedAtEpochMillis = System.currentTimeMillis())
+        save(restored)
+        return restored
+    }
+
     fun clear() {
         runCatching { requireDatabase().policy().clear() }
     }
@@ -101,6 +129,8 @@ class PolicyStore private constructor(
         )
 
     companion object {
+        private const val LAST_KNOWN_GOOD = "last_known_good_policy"
+
         fun requiredCategoriesFromBody(body: String?): Set<String> =
             runCatching {
                 if (body == null) return emptySet()

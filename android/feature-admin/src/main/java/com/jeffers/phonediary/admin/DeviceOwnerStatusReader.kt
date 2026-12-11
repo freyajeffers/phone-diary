@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.lifecycle.Lifecycle
 import com.jeffers.phonediary.data.ManagedDevicePolicy
+import com.jeffers.phonediary.data.ManagedDevicePolicyGuardrails
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.UpdateStatusState
 import com.jeffers.phonediary.data.UpdateStatusStore
@@ -35,6 +36,8 @@ data class DeviceOwnerStatus(
     val affiliationIds: Set<String> = emptySet(),
     val expectedAffiliationId: String? = null,
     val updateStatus: UpdateStatusState = UpdateStatusState(),
+    val browserBundle: String = "",
+    val updatePolicy: String = "",
     val readState: DeviceOwnerStatusReadState =
         if (isOwner) DeviceOwnerStatusReadState.CONFIRMED_OWNER else DeviceOwnerStatusReadState.CONFIRMED_UNMANAGED,
     val readErrors: List<String> = emptyList(),
@@ -132,6 +135,8 @@ object DeviceOwnerStatusReader {
         val hardeningProfile: ManagedDevicePolicy.HardeningProfile?,
         val affiliationIds: Set<String>,
         val updateStatus: UpdateStatusState,
+        val browserBundle: String,
+        val updatePolicy: String,
     )
 
     private fun readPackageState(
@@ -238,6 +243,10 @@ object DeviceOwnerStatusReader {
             runCatching { UpdateStatusStore(context).state() }
                 .onFailure { readErrors += "update_status" }
                 .getOrDefault(UpdateStatusState())
+        val managed =
+            runCatching { PolicyStore(context).load()?.let { ManagedDevicePolicy.fromBody(it.body) } }
+                .onFailure { readErrors += "policy" }
+                .getOrNull()
         val restrictions =
             runCatching { manager.getUserRestrictions(admin).keySet().sorted() }
                 .onFailure { readErrors += "restrictions" }
@@ -257,6 +266,22 @@ object DeviceOwnerStatusReader {
             hardeningProfile,
             affiliationIds,
             updateStatus,
+            managed
+                ?.browserPolicy
+                ?.effectivePackages()
+                ?.sorted()
+                ?.joinToString()
+                .orEmpty(),
+            managed
+                ?.osUpdate
+                ?.let { policy ->
+                    when (policy.mode) {
+                        ManagedDevicePolicyGuardrails.OsUpdateMode.AUTOMATIC -> "automatic"
+                        ManagedDevicePolicyGuardrails.OsUpdateMode.WINDOWED ->
+                            "windowed ${policy.effectiveWindow().start}–${policy.effectiveWindow().end}"
+                        ManagedDevicePolicyGuardrails.OsUpdateMode.FREEZE -> "frozen"
+                    }
+                }.orEmpty(),
         )
     }
 
@@ -285,6 +310,8 @@ object DeviceOwnerStatusReader {
             affiliationIds = policyState.affiliationIds,
             expectedAffiliationId = DeviceOwnerDecision.AFFILIATION_ID,
             updateStatus = policyState.updateStatus,
+            browserBundle = policyState.browserBundle,
+            updatePolicy = policyState.updatePolicy,
             readState =
                 if (distinctErrors.isEmpty()) {
                     DeviceOwnerStatusReadState.CONFIRMED_OWNER

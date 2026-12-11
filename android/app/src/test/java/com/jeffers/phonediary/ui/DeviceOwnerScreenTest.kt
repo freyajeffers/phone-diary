@@ -40,7 +40,7 @@ class DeviceOwnerScreenTest {
 
     @Test
     fun `the management card keeps the lifecycle evidence`() {
-        val details = functionBody(screen(), "private fun OwnerStatusDetails(")
+        val details = functionBody(screen(), "internal fun OwnerStatusDetails(")
         listOf(
             "Active restrictions",
             "Phone Diary uninstall blocked",
@@ -52,6 +52,8 @@ class DeviceOwnerScreenTest {
             "Factory reset protection accounts",
             "Hardening profile",
             "Affiliation",
+            "Browser managed bundle",
+            "Android update policy",
             "Last update check",
         ).forEach { fact -> assertTrue("$fact is part of the phone's evidence", details.contains(fact)) }
     }

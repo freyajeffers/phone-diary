@@ -153,6 +153,7 @@ class CaptureLog private constructor(
                 "ADMIN_ACTIVATED" -> "asking before the app is removed"
                 "ADMIN_DEACTIVATE_REQUESTED" -> "times someone asked to remove the app"
                 "ADMIN_DEACTIVATED" -> "times the app was allowed to be removed"
+                "POLICY_AUTO_ROLLBACK" -> "automatic policy recoveries"
                 else -> "other activity"
             }
 
