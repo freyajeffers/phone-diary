@@ -193,6 +193,41 @@ test("managed-device editor preserves hybrid enforcement as an explicit choice",
   assert.equal(updated.device_owner.enforcement_mode, "hybrid");
 });
 
+test("the bedtime camera switch round-trips and is carried forward when the form omits it", () => {
+  // Off by default, and read from the one place the phone reads it.
+  assert.equal(managedDevicePolicyDefaults({ device_owner: {} }).camera_bedtime, false);
+  assert.equal(
+    managedDevicePolicyDefaults({ device_owner: { camera: { disabled_bedtime: true } } }).camera_bedtime,
+    false,
+    "only the field the phone reads counts",
+  );
+  assert.equal(
+    managedDevicePolicyDefaults({ device_owner: { camera: { disabled_bedtime_typo: true } } }).camera_bedtime,
+    false,
+  );
+
+  const form = new URLSearchParams();
+  form.set("managed_device_owner", "on");
+  form.set("device_owner_bedtime_start", "21:00");
+  form.set("device_owner_bedtime_end", "07:00");
+  form.set("device_owner_camera_bedtime", "on");
+  const on = managedDevicePolicyFromEditorFields({}, form).device_owner;
+  assert.deepEqual(on.camera, { disabled_during_bedtime: true });
+
+  // Clearing the box deletes the block: an absent block is "the camera is available", and a
+  // block that said false would be a control the portal claims and the phone ignores.
+  form.delete("device_owner_camera_bedtime");
+  const off = managedDevicePolicyFromEditorFields({}, form).device_owner;
+  assert.equal("camera" in off, false);
+
+  // A page that does not carry the field must not open a camera another page closed.
+  const carried = managedDevicePolicyFromEditorFields(
+    { device_owner: { camera: { disabled_during_bedtime: true } } },
+    new URLSearchParams([["managed_device_owner", "on"], ["device_owner_bedtime_start", "21:00"], ["device_owner_bedtime_end", "07:00"]]),
+  );
+  assert.deepEqual(carried.device_owner.camera, { disabled_during_bedtime: true });
+});
+
 test("unchecked managed-device controls remove only the managed block", () => {
   const body = { rules: { apps: [{ package: "com.example", daily_budget_seconds: 60 }] }, device_owner: { hardening_profile: "strict" } };
   const form = new URLSearchParams();
@@ -217,6 +252,7 @@ test("managed-device controls are visible without exposing the JSON field vocabu
   assert.match(html, /Always-on VPN/);
   assert.match(html, /Factory-reset protection/);
   assert.match(html, /name="device_owner_lock_tethering"/);
+  assert.match(html, /name="device_owner_camera_bedtime"/);
   assert.match(html, /name="managed_device_owner"/);
   assert.doesNotMatch(html, /name="device_owner_hardening_profile" value="device_owner/);
 });
