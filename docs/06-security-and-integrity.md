@@ -687,19 +687,26 @@ after it has been provisioned.
 - **The phone stages before it acts.** `PolicyComplianceActivity` (API 31+) and
   `PhoneDiaryAdmin.onProfileProvisioningComplete` both hand the extras to one idempotent
   `ZeroTouchEnrollmentHandler`, which validates, wraps the bundle with `DeviceKeyVault`
-  (StrongBox/TEE) in `ZeroTouchStore`, and queues `ZeroTouchPairWorker` with
-  `ExistingWorkPolicy.KEEP` — so a wizard that delivers the bundle twice cannot redeem it
-  twice. A phone that is already paired ignores the bundle entirely.
+  (StrongBox/TEE) in `ZeroTouchStore` — with `commit()`, because a queued write that dies
+  with the wizard's process is a phone that reports "staged" and pairs into nothing — and
+  queues `ZeroTouchPairWorker` with `ExistingWorkPolicy.KEEP`, so a wizard that delivers the
+  bundle twice cannot redeem it twice. A phone that is already paired ignores the bundle
+  entirely.
 - **A refusal names the field, never the value.** The handler records
   `PROVISION_QR_REJECTED/<reason>/<field>`; the token is not a log line, an exception
   message, or a query parameter anywhere on either side.
 - **Retries are bounded by the token's own life.** `ZeroTouchPairing.decide` retries only
   transport, rate-limit and unknown failures, at most six times; a spent, expired, revoked
   or malformed token abandons immediately and clears the staged copy.
-- **Cleartext is refused except on this machine.** Both ends apply the same rule — HTTPS,
-  or HTTP on `127.0.0.1`/`localhost`/`[::1]` — so a bench square for the local stack works
-  and a square that would hand a token to the network does not. On a handset, reach the
-  local stack with `adb reverse tcp:54321 tcp:54321` rather than a LAN address.
+- **The square is this build's square or it is refused.** Both URLs are compared with the
+  address the APK itself was compiled with (`DiaryEnvironment`, fed from `BuildConfig`),
+  folding case and a trailing slash; *well-formed HTTPS to somebody else's server* is a
+  refusal, not a shortcut. The check runs when the square is scanned, again when the staged
+  bundle is read back, and once more in `ZeroTouchPairWorker` before the token is spent —
+  an app update between staging and spending can leave a token aimed at a backend the
+  installed build does not trust. A build compiled with no backend refuses every square.
+  On a handset, reach the local stack with `adb reverse tcp:54321 tcp:54321` and build with
+  that loopback URL, rather than expecting a LAN address to be honoured.
 - **Withdrawal is immediate.** `rpc_revoke_provisioning_token_v1` stamps `revoked_at`; a
   phone that scans the withdrawn square finds nothing, and the portal's page says so.
 
@@ -707,3 +714,50 @@ What this does not do: it does not make the square secret from someone looking a
 screen, and it does not stop an operator with SQL access from issuing a token by hand —
 the same operator can already read every event. What it removes is the requirement that a
 parent type a credential on a phone that has just been wiped.
+
+### 18.14 The Round-12 Android P0 patch set
+
+Five holes found by the Round-12 audit, each of them a control that existed on paper and
+did not run on the phone.
+
+- **Force Stop and Clear Storage were only taken away on Android 14.** Every call site of
+  `DevicePolicyManager.setUserControlDisabledPackages()` in `:feature-admin` carried an
+  `UPSIDE_DOWN_CAKE` (API 34) guard for a method that has been public since API 30, so on
+  Android 13 — this build's `minSdk` floor is 31 — the call never ran. Clearing storage is a
+  full local reset of the paired identity, the policy cache and the usage ledger. One
+  wrapper, `UserControlSupport.available()`, now answers the question for all six sites, and
+  a test scans the module so the constant cannot come back.
+- **A split screen was outside the guard in three ways.** A pane was watched only when
+  `usage` was collected as well as a rule existing, so a paused or bedtime-bound phone
+  without usage collection ran a second app with no limit (`PaneScope.watch` separates "must
+  be watched" from "may be recorded"). The service subscribed to `TYPE_WINDOW_STATE_CHANGED`
+  only, and a pane added from the recent-apps button changes the window *list*; the config
+  now declares `typeWindowsChanged` too, and content changes sweep the panes on a bounded
+  beat. And the block screen suppressed enforcement for every package while it was up, so
+  the other half of the split ran free — `BlockState` now names the app it stands in for.
+- **A provisioning square could point a phone at any HTTPS host.** `acceptableUrl()` checked
+  the shape of the URL, so a redrawn square reached `https://attacker.example` and the
+  enrolment that followed sent this app's backend key and the device's identity there. See
+  §18.13: the square is now compared with the address the APK was compiled with, at three
+  points. The staged token is written with `commit()`.
+- **A restore could write outside the sandbox.** A backup payload names preference files and
+  `noBackupFilesDir` paths as text, and `apply()` used them directly — so `../../databases/
+  diary.db`, a symlinked leaf, or a `device.json` that carried someone else's identity was a
+  write the restore would perform. `BackupConfinement` refuses traversal, absolute paths,
+  symlinks (checked on the parent as well as the leaf) and the export's own exclusions; a
+  preference file is writable only if this install already has it, and refused entries are
+  counted and shown to the person restoring.
+- **A policy was verified with the key the delivery carried.** The pin was established at run
+  time and compared by key *id*, so a server that kept the id and swapped the key material was
+  believed — over HTTPS and the sneakernet bundle alike, because both share
+  `PolicyAcceptance`. The pin is now compiled in (`BuildConfig.PINNED_SIGNING_KEYS`, parsed by
+  `PinnedSigningKeys`); when a build carries one it is exclusive, a key id it does not carry is
+  refused as `key_not_pinned`, and the delivery's own PEM is believed only for the first policy
+  on a build with no pin. A release without a pin warns at build time in Gradle and in
+  `tools/build-release.sh`, and `tools/pinned-signing-keys.sh` produces the value.
+
+**Verification:** `./tools/check-android.sh` (ktlint, detekt, lint, unit tests across all six
+modules, the DPC manifest gate) plus `./gradlew :app:testDebugUnitTest`. The new suites are
+`UserControlSupportTest`, `SidePanesTest`, `ZeroTouchBundleTest` (the shared contract gained a
+`pinned_rejected` section and a `compiled` environment per case), `GraduationDisclosureTest`,
+`BackupServiceTest`, `PolicyAcceptanceTest`, and `tools/test-pinned-signing-keys.sh`.
