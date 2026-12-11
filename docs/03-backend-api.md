@@ -46,7 +46,7 @@ challenge, which the server mints and the device's attestation key is created wi
 
 `token` is `pda1.<base64url payload>.<base64url HMAC-SHA256>` signed with
 `PORTAL_ATTESTATION_SECRET`; the same secret is set on the database as
-`app.attestation_secret`, which is what lets `rpc_enroll_device_v1` check it with
+the `attestation_secret` row in `public.host_secrets` (read only inside definer helpers), which is what lets `rpc_enroll_device_v1` check it with
 `extensions.hmac`. With no secret configured the endpoints answer `503
 attestation_not_configured` rather than minting a token nothing could verify.
 

@@ -85,7 +85,8 @@ export async function postSneakernetEvents(c) {
   const deviceId = c.req.param("deviceId");
   const back = `/f/${family.id}/devices/${deviceId}`;
 
-  if (!(await deviceInFamily(client, family, deviceId))) return c.redirect(back, 303);
+  const device = await deviceInFamily(client, family, deviceId);
+  if (!device) return c.redirect(back, 303);
 
   const contentType = c.req.header("content-type") ?? "";
   if (!contentType.includes("multipart/form-data")) {
@@ -119,9 +120,24 @@ export async function postSneakernetEvents(c) {
     return c.redirect(flashPath(back, { error: BUNDLE_ERRORS.wrongDevice }), 303);
   }
 
+  // The proof the import requires (KB-S0-1B1 / R12-PG-01).
+  //
+  // It binds the batch to this phone's registered key fingerprint and to the version of the
+  // envelope the bundle was written in. A signature is carried through when the bundle has
+  // one; the database records it and the Ed25519 check is not SQL's to make, which is why
+  // the proof is required on every import rather than treated as optional evidence.
+  const events = importableEvents(body.events);
+  const proof = {
+    device_key_fingerprint: device.key_fingerprint,
+    event_count: events.length,
+    envelope_version: Number(body.envelope_version ?? 1),
+    signature: typeof body.signature === "string" ? body.signature : null,
+  };
+
   const { error } = await client.rpc("rpc_import_sneakernet_events_v1", {
     p_device: deviceId,
-    p_batch: importableEvents(body.events),
+    p_batch: events,
+    p_proof: proof,
   });
   if (error) return c.redirect(flashPath(back, { error: BUNDLE_ERRORS.importFailed }), 303);
 

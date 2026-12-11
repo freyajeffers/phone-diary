@@ -431,6 +431,21 @@ chat attachment. The carrier is not trusted, so the file is not readable to it.
   (`ingest_events_for_device`), so consent-gated text, capture blocks, location coarsening,
   the retention window and the hourly budget all apply to a file exactly as they do to the
   network.
+- **And the door itself is narrow (`KB-S0-1B1`)** — an `owner` or `parent` (a `viewer` may read
+  the diary and may not write into it), a device that is `active` in a family that is not
+  already closing, the device row locked `FOR SHARE` the way the sync path locks it, and a
+  **proof** on every import: `{device_key_fingerprint, event_count, envelope_version,
+  signature?}`. The fingerprint must be the phone's own, the count must match the batch, and the
+  hash is computed in SQL over the bytes that are actually stored — never taken from the
+  caller. The proof row is written to `device_sync_proofs` with `proof_kind = 'sneakernet'` and
+  is immutable. Two consequences worth knowing: the import does **not** stamp
+  `last_seen_at` (it records `last_sneakernet_import_at` instead, because a file carried in is
+  not the phone checking in and must not silence `DEVICE_SILENT`), and it appends
+  `SNEAKERNET_IMPORT` to the family's audit chain. PostgreSQL cannot verify Ed25519 — the
+  repository has said so since `20261201130000` — so what the database proves is the binding
+  between the batch, the phone's registered key fingerprint and the file the parent carried in;
+  a signature travels in `proof_signature` and is verified by whoever holds the device's public
+  key.
 
 | Check | Expected |
 |---|---|
@@ -485,3 +500,9 @@ every day the imported calendar closes.
 **Boundaries.** `DeviceOwnerScheduleCoordinator.nextBoundary` now also arms the end of a
 running or upcoming study window, so the release happens without the child touching
 anything.
+
+| Import with no proof record | refused `PROOF_REQUIRED`; nothing imported |
+| Proof naming another phone's key fingerprint | refused `DEVICE_PROOF_MISMATCH` |
+| A viewer carrying a bundle in | refused `FORBIDDEN`; the file path is not a write path |
+| Import for a revoked phone | refused `DEVICE_NOT_ACTIVE` |
+| Import for an offline phone | `last_sneakernet_import_at` set, `last_seen_at` untouched |
