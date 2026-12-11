@@ -10,8 +10,10 @@
 // HttpOnly cookie and never holds a service-role key: RLS still decides everything.
 
 import { createClient } from "@supabase/supabase-js";
-import { config } from "./env.js";
+import { config, isLoopbackUrl } from "./env.js";
 import { requestIdHeaders } from "./lib/request-context.js";
+
+export { isLoopbackUrl };
 
 /**
  * A client per call, with no storage: the portal is server-side, and a shared
@@ -63,10 +65,26 @@ function safeHost(value) {
  * @param {any} req
  * Where auth callbacks should land. Behind a tunnel the request origin is the
  * proxy's, so an explicit public URL wins when it is configured.
+ *
+ * Two rules, in order, and the order is the security property:
+ *
+ *   1. A public URL that names a public host is *the* origin. It is mandatory there
+ *      (env.assertConfigured), so no header can move a magic link, an OAuth redirect or
+ *      an invite link to a hostname the caller chose. This is the case a spoofed `Host`
+ *      or `X-Forwarded-Host` used to be able to change.
+ *   2. A development instance (loopback public URL, or none configured) follows the
+ *      proxy's headers, because that is how a tunnel in front of it produces links a
+ *      browser can follow. It is safe because the process binds loopback: nothing but
+ *      this machine can reach it, and the host allowlist still gates what the tunnel
+ *      may forward (routes/middleware.js `hostGuard`).
  */
 export function publicBaseUrl(req) {
-  const forwardedHost = safeHost(firstForwarded(req.headers.get("x-forwarded-host")));
-  const forwardedProto = firstForwarded(req.headers.get("x-forwarded-proto"));
+  if (config.publicUrl && (config.publiclyServed || !isLoopbackUrl(config.publicUrl))) {
+    return config.publicUrl;
+  }
+
+  const forwardedHost = safeHost(firstForwarded(req.headers?.get("x-forwarded-host")));
+  const forwardedProto = firstForwarded(req.headers?.get("x-forwarded-proto"));
   // Only the two protocols a browser can follow, and only the first one named. A proxy
   // chain that writes `https, http` is describing the same request twice; a value that
   // is neither is not a scheme at all.
@@ -87,11 +105,6 @@ export function publicBaseUrl(req) {
   const directProto = /^https?$/i.test(forwardedProto) ? forwardedProto.toLowerCase() : "http";
   const host = req.headers.get("host");
   return `${directProto}://${host}`;
-}
-
-/** True for localhost/127.0.0.1/[::1] URLs, which can never be reached by a parent. */
-export function isLoopbackUrl(value) {
-  return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?(\/|$)/i.test(String(value ?? ""));
 }
 
 /** @param {string} email @param {string} redirectTo */

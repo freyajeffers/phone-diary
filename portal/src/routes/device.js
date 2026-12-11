@@ -1,7 +1,6 @@
 // @ts-check
 // The phone page, its live fragment, and the Device Owner page.
 
-import { config } from "../env.js";
 import { breakGlassErrorKey, breakGlassScope } from "../lib/breakglass.js";
 import { deviceTimezone, todayInLocalZone } from "../lib/format.js";
 import { RESTORE_CODE_COOKIE, decodeRestoreCode, formErrorPath, restoreCodePath } from "../lib/portal-controls.js";
@@ -299,10 +298,6 @@ export async function postDeviceBreakglass(c) {
   /** @type {any} */
   const family = c.get("family");
   const path = `/f/${family.id}/devices/${c.req.param("deviceId")}`;
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(path), 303);
-  }
 
   const device = await deviceInFamily(client, family, c.req.param("deviceId"));
   if (!device) return c.notFound();

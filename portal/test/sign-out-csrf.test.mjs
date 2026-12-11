@@ -49,24 +49,34 @@ test("the header token is filled in once, by the wrapper every page passes throu
 
 test("GET /sign-out asks, and ends nothing", () => {
   const route = routeSource("/sign-out");
-  assert.match(route, /signOutPage\(\{ csrf: ensureCsrf\(c\), email: session\.email \?\? "" \}\)/);
+  assert.match(route, /body: signOutPage\(\{/);
+  assert.match(route, /csrf: ensureCsrf\(c\)/);
   assert.doesNotMatch(route, /endPortalSession/, "a prefetched GET must not revoke the row");
   assert.doesNotMatch(route, /deleteCookie/, "a prefetched GET must not drop the cookie");
 });
 
-test("POST /sign-out checks the token before it ends anything", () => {
+test("POST /sign-out is covered by the one central guard before it ends anything", () => {
   const route = routeSource("/sign-out", "post");
 
-  const check = route.indexOf('formValue(c, "csrf") !== expected');
-  const revoke = route.indexOf("endPortalSession");
-  assert.ok(check >= 0, "the route should compare the submitted token with the cookie");
-  assert.ok(revoke > check, "revocation must come after the token check");
-  assert.match(route, /if \(!expected \|\|/, "a missing cookie must fail closed, not compare equal");
+  // One middleware decides every mutating request (routes/middleware.js, wired in
+  // index.js and pinned by csrf-guard.test.mjs), so this handler no longer carries a copy
+  // of the comparison. The old shape had two faults the copy could not avoid: an absent
+  // cookie and an absent field compared equal, and thirteen routes each had to remember it.
+  assert.doesNotMatch(route, /formValue\(c, "csrf"\)/);
+  assert.doesNotMatch(route, /getCookie\(c, config\.csrfCookie\)/);
+  assert.match(route, /endPortalSession/);
+  assert.match(route, /deleteCookie\(c, config\.cookieName/);
 
-  // The refusal path keeps the session and hands back a token that matches the cookie
-  // that is actually present, so the parent's next click works instead of looping.
-  assert.match(route, /signOutPage\(\{[\s\S]*?error: "That form had expired/);
-  assert.match(route, /\n      400,\n    \);/, "the refusal is a 400, not a silent redirect");
+  // Every branch redirects, so a stale form cannot be re-posted by a reload and cannot
+  // leave the parent on a 400 page that says nothing about what happened.
+  assert.doesNotMatch(route, /html\(/);
+});
+
+test("a stale sign-out form says nothing was ended, on the page it came from", () => {
+  // The refusal path is a 303 to /sign-out?error=session, and the GET reads that key.
+  const get = routeSource("/sign-out");
+  assert.match(get, /c\.req\.query\("error"\) === "session"/);
+  assert.match(get, /nothing was signed out/);
 });
 
 test("a refused sign-out says nothing was ended and offers the button again", () => {

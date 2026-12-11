@@ -29,6 +29,7 @@ import {
   postDeviceRestoreCode,
 } from "./routes/device-data.js";
 import { getDeletionReceipt, postFamilyDelete } from "./routes/deletion.js";
+import { errorHandler, notFoundHandler } from "./routes/errors.js";
 import {
   getDeviceLive,
   getDeviceManaged,
@@ -53,7 +54,9 @@ import {
 } from "./routes/household.js";
 import { getFamilyPage, getHome } from "./routes/home.js";
 import {
+  csrfGuard,
   familyGuard,
+  hostGuard,
   parseFormBody,
   requestLogging,
   resolveTheme,
@@ -69,6 +72,7 @@ import {
   getAuthGoogle,
   getAuthSessionToken,
   getSignIn,
+  postAuthCallback,
   postAuthSession,
   postMagicLink,
   postSignIn,
@@ -94,7 +98,14 @@ const app = new Hono();
 // request id and one log line.
 app.use("*", requestLogging);
 app.use("*", securityHeadersMiddleware);
+// Host pinning before anything reads the request: a request whose Host (or forwarded host)
+// is not one this deployment answers to is refused with 421, so no later handler can build
+// a magic link, an OAuth redirect or an invite from a hostname an attacker chose.
+app.use("*", hostGuard);
 app.use("*", parseFormBody);
+// One CSRF decision for every mutating request, before any handler touches the database.
+// The route modules carry no token comparison of their own (see routes/middleware.js).
+app.use("*", csrfGuard);
 app.use("*", resolveTheme);
 app.use("/f/*", familyGuard);
 // ---------------------------------------------------------------------------
@@ -133,6 +144,9 @@ app.post("/auth/magic-link", postMagicLink);
 app.post("/sign-in", postSignIn);
 app.get("/auth/google", getAuthGoogle);
 app.get("/auth/callback", getAuthCallback);
+// The button on the magic-link page. The token is spent here and nowhere else, so a link
+// that a mail client fetched on its own has done nothing.
+app.post("/auth/callback", postAuthCallback);
 app.post("/auth/session", postAuthSession);
 app.get("/auth/session/token", getAuthSessionToken);
 app.get("/account/sessions", getAccountSessions);
@@ -229,6 +243,16 @@ app.get("/f/:familyId/reports", getReports);
 // The acknowledgement lives beside the queue it answers, and comes back to it: an alert
 // acknowledged from a page that then shows nothing is a control a parent presses twice.
 app.post("/f/:familyId/alerts/:alertId/ack", postAlertAck);
+
+// ---------------------------------------------------------------------------
+// The two handlers that decide what an unmatched URL and an uncaught throw look
+// like. Registered last: Hono looks them up per request, after routing has failed
+// or a handler has thrown, so their position here is about reading order, not
+// precedence. Both are HTML — a parent who mistypes a link gets a page with a way
+// back, not `404 Not Found` in a browser tab.
+// ---------------------------------------------------------------------------
+app.notFound(notFoundHandler);
+app.onError(errorHandler);
 
 serve({ fetch: app.fetch, port: config.port, hostname: "127.0.0.1" }, (info) => {
   console.log(`phone-diary portal listening on http://127.0.0.1:${info.port}`);

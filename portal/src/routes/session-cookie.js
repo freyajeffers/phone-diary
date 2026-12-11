@@ -2,6 +2,7 @@
 // Cookies, sessions, and the page a sign-in returns to.
 
 import { config } from "../env.js";
+import { verifyCsrfToken } from "../lib/csrf.js";
 import { mailLooksBroken } from "../lib/mailHealth.js";
 import {
   RETURN_TO_COOKIE,
@@ -21,17 +22,30 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 
 /**
  * Ensures a CSRF cookie exists and returns its value.
+ *
+ * The cookie is reissued when the value it holds is not one this instance signed, or has
+ * aged out — a token from a previous deployment, or from before this instance last
+ * restarted without a `PORTAL_CSRF_SECRET`. Reading it as "there is a token, use it" is how
+ * an expired tab becomes a form that is refused forever: the page would keep echoing a dead
+ * value and the middleware would keep rejecting it.
+ *
+ * `SameSite=Strict` because this cookie has no reason to travel anywhere else: it is
+ * echoed back by a form on this origin and by nothing else. The session cookie next door is
+ * `Lax` for a different reason (see `cookieAttributes`).
+ *
  * @param {any} c
  * @returns {string}
  */
 export function ensureCsrf(c) {
   /** @type {string} */
-  let token = getCookie(c, config.csrfCookie) ?? "";
-  if (!token) {
-    token = newCsrfToken();
+  const existing = getCookie(c, config.csrfCookie) ?? "";
+  const token = existing && verifyCsrfToken(existing).ok ? existing : newCsrfToken();
+  if (token !== existing) {
     setCookie(c, config.csrfCookie, token, {
-      httpOnly: false, // double-submit: the form must echo it, so the page needs it
-      sameSite: "Lax",
+      // The token is rendered into every form by the server; nothing reads this cookie with
+      // JavaScript. HttpOnly keeps it out of reach if a script ever does get in.
+      httpOnly: true,
+      sameSite: "Strict",
       path: "/",
       secure: config.secureCookies,
       maxAge: 60 * 60 * 12,
@@ -147,7 +161,7 @@ export async function loadSession(c) {
     // blip is the failure this whole module is written to avoid. Leave it alone and let
     // the next request try the refresh again.
     if (refreshed.status === "refused") {
-      deleteCookie(c, config.cookieName, { path: "/" });
+      deleteCookie(c, config.cookieName, { path: "/", secure: config.secureCookies });
       return null;
     }
     if (refreshed.status === "unreachable") return session;
@@ -168,7 +182,7 @@ export async function loadSession(c) {
     const check = await touchPortalSession(session);
     if (!check.ok) {
       await endPortalSession(session);
-      deleteCookie(c, config.cookieName, { path: "/" });
+      deleteCookie(c, config.cookieName, { path: "/", secure: config.secureCookies });
       setCookie(c, "pd_signed_out", check.reason ?? "expired", {
         httpOnly: true, sameSite: "Lax", path: "/", secure: config.secureCookies, maxAge: 120,
       });

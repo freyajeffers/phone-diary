@@ -1,7 +1,10 @@
 // @ts-check
-// The request pipeline: headers, form bodies, theme, family guard.
+// The request pipeline: host pinning, bodies, the CSRF decision, theme, family guard.
 
-import { config } from "../env.js";
+import { publicBaseUrl } from "../auth.js";
+import { config, normaliseHost } from "../env.js";
+import { MAX_FORM_BYTES, MAX_MULTIPART_BYTES, fieldOf, readBodyLimited, readMultipart } from "../lib/body.js";
+import { CSRF_EXEMPT, csrfVerdict, formErrorTarget, formRefusalPath } from "../lib/csrf.js";
 import { securityHeaders } from "../lib/http-security.js";
 import { logger, statusClass, uuidv7 } from "../lib/logging.js";
 import { metrics } from "../lib/metrics.js";
@@ -11,7 +14,10 @@ import { clientFor } from "../session.js";
 import { familyUnavailablePage, layout } from "../views.js";
 import { THEMES, html } from "./page-frame.js";
 import { loadSession, signInRedirect } from "./session-cookie.js";
-import { getCookie } from "hono/cookie";
+import { deleteCookie, getCookie } from "hono/cookie";
+
+/** The methods that change something, and therefore need a CSRF decision. */
+const MUTATING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
 // ---------------------------------------------------------------------------
 // One NDJSON line per request (§13.17)
@@ -84,16 +90,254 @@ export async function securityHeadersMiddleware(c, next) {
   if (!c.req.path.startsWith("/assets/")) c.header("Cache-Control", "no-store");
 }
 
-// Parse urlencoded bodies for POSTs, without pulling in a body parser dependency.
-export async function parseFormBody(c, next) {
-  if (c.req.method === "POST") {
-    const type = c.req.header("content-type") ?? "";
-    if (type.includes("application/x-www-form-urlencoded")) {
-      const text = await c.req.text();
-      c.set("formBody", new URLSearchParams(text));
+// ---------------------------------------------------------------------------
+// Host pinning
+// ---------------------------------------------------------------------------
+// Every URL this portal emails or redirects to — a magic link, an OAuth callback, an invite
+// — used to be derivable from request headers when the deployment had no public URL, and a
+// cacheable redirect or a poisoned `Host` is enough to send a parent to somebody else's
+// copy of the sign-in page. A deployment now *must* state its public URL (env
+// `assertConfigured`), so links no longer come from headers at all; this guard is the other
+// half, refusing a request that is addressed to a hostname this portal does not serve.
+//
+// `421 Misdirected Request` is the status that means exactly this: the request reached a
+// server that cannot answer for that hostname.
+/**
+ * @param {import("hono").Context} c
+ * @param {() => Promise<void>} next
+ */
+export async function hostGuard(c, next) {
+  const verdict = hostVerdict(c.req.raw);
+  if (verdict.ok) return next();
+  return refusalPage(c, verdict.status, verdict.sentence);
+}
+
+/**
+ * @param {Request} req
+ * @returns {{ok: true} | {ok: false, status: 400|421, sentence: string}}
+ */
+export function hostVerdict(req) {
+  const host = normaliseHost(req.headers.get("host") ?? "");
+  if (!host) {
+    return { ok: false, status: 400, sentence: "That request did not say which site it was for." };
+  }
+  if (!hostAllowed(host)) {
+    return { ok: false, status: 421, sentence: "This portal does not answer for that address." };
+  }
+
+  // Every name a proxy says the request came for must also be one this portal serves. A
+  // chain can name several; a single entry an operator did not configure is a request that
+  // arrived through something unexpected, and refusing is cheaper than reasoning about it.
+  const forwarded = String(req.headers.get("x-forwarded-host") ?? "")
+    .split(",")
+    .map(normaliseHost)
+    .filter(Boolean);
+  for (const value of forwarded) {
+    if (!hostAllowed(value)) {
+      return { ok: false, status: 421, sentence: "This portal does not answer for that address." };
     }
   }
-  await next();
+
+  const proto = String(req.headers.get("x-forwarded-proto") ?? "")
+    .split(",")
+    .map((value) => value.trim().toLowerCase())
+    .filter(Boolean);
+  if (proto.some((value) => value !== "http" && value !== "https")) {
+    return { ok: false, status: 400, sentence: "That request named a scheme this portal cannot be reached by." };
+  }
+  return { ok: true };
+}
+
+/**
+ * Whether a host (already folded by `normaliseHost`) is one this portal serves.
+ *
+ * A deployment that states a public URL but no allowlist is a startup error, so the list
+ * here is always something an operator chose or something derived from the port the
+ * process is listening on. The loopback entries come from that port: a development
+ * instance is reached as `127.0.0.1:<port>` and nothing else.
+ *
+ * @param {string} host
+ */
+export function hostAllowed(host) {
+  const folded = normaliseHost(host);
+  if (!folded) return false;
+  if (config.allowedHosts.includes(folded)) return true;
+  // `Host: 127.0.0.1` and `Host: 127.0.0.1:8091` are the same server; a client that omits
+  // the port is not misdirected, it is just terse.
+  return config.allowedHosts.includes(`${folded}:${config.port}`);
+}
+
+// ---------------------------------------------------------------------------
+// Form bodies, with a hard ceiling
+// ---------------------------------------------------------------------------
+// Parsing used to be `await c.req.text()` (urlencoded) and `await c.req.parseBody()`
+// (multipart), both of which buffer whatever they are given, so one POST could hold the
+// process's heap until it died. Both are now read through `lib/body.js`, which counts bytes
+// as they arrive — `Content-Length` is a claim, chunked framing declares nothing — and
+// cancels the stream the moment the cap is passed.
+//
+// The parsed body is what the CSRF guard reads the token from and what every route reads
+// its fields from, so this runs before both.
+/**
+ * @param {import("hono").Context} c
+ * @param {() => Promise<void>} next
+ */
+export async function parseFormBody(c, next) {
+  if (!MUTATING.has(c.req.method)) return next();
+  const type = c.req.header("content-type") ?? "";
+  try {
+    if (type.includes("application/x-www-form-urlencoded")) {
+      const text = (await readBodyLimited(c.req.raw, MAX_FORM_BYTES)).toString("utf8");
+      c.set("formBody", new URLSearchParams(text));
+    } else if (type.includes("multipart/form-data")) {
+      // A bundle upload. The container is capped at 4 MiB; the envelope adds the fields.
+      c.set("multipartBody", await readMultipart(c.req.raw, MAX_MULTIPART_BYTES));
+    }
+  } catch (error) {
+    if (error instanceof Error && error.name === "BodyTooLargeError") {
+      return refusalPage(c, 413, "That form was too large to send.");
+    }
+    throw error;
+  }
+  return next();
+}
+
+/**
+ * One field of the request's form, whichever encoding it arrived in.
+ * @param {import("hono").Context} c
+ * @param {string} name
+ */
+export function bodyField(c, name) {
+  return fieldOf(c.get("formBody") ?? c.get("multipartBody") ?? null, name);
+}
+
+// ---------------------------------------------------------------------------
+// The one CSRF decision (§13.11)
+// ---------------------------------------------------------------------------
+// Every route module used to compare the posted token to the cookie itself. That is
+// twenty-five copies of one idiom, and each copy had the same holes: no token at all
+// compared `undefined === undefined` and passed, nothing looked at `Origin` or
+// `Sec-Fetch-Site`, and nothing was constant-time. There is one check now, it runs before
+// any handler touches the database, and a route cannot forget it.
+//
+// A refusal answers in the shape the caller can act on: a JSON endpoint gets a 403, and a
+// form gets a 303 back to the page it was drawn on with `?error=session` — the sentence
+// that says nothing was changed and the token has been reissued. A cross-site `Origin` is
+// not an expired form, though, so that one gets a 403 page instead of a redirect that would
+// tell the parent a lie.
+/**
+ * @param {import("hono").Context} c
+ * @param {() => Promise<void>} next
+ */
+export async function csrfGuard(c, next) {
+  if (!MUTATING.has(c.req.method)) return next();
+  const path = c.req.path;
+  if (CSRF_EXEMPT.some((shape) => shape.test(path))) return next();
+
+  const verdict = csrfVerdict({
+    method: c.req.method,
+    path,
+    headers: c.req.raw.headers,
+    canonicalOrigin: canonicalOrigin(c),
+    suppliedToken: String(c.req.header("x-csrf") ?? bodyField(c, "csrf")),
+    cookieToken: getCookie(c, config.csrfCookie) ?? "",
+  });
+  if (verdict.ok) return next();
+
+  if (verdict.reason === "origin") {
+    logger.log({
+      event: "csrf_refused",
+      request_id: String(c.get("requestId") ?? ""),
+      method: c.req.method,
+      route: c.req.routePath,
+      reason: verdict.reason,
+    });
+    return refusalPage(c, 403, "That form was sent from another site, so nothing was changed.");
+  }
+
+  // A cookie this instance cannot verify is dead on arrival: clear it so the page the
+  // parent lands on issues a fresh one instead of echoing the same unusable value forever.
+  // A *mismatch* is left alone — the cookie is still good, it is the submitted copy that
+  // was stale, and deleting it would break every other form the parent has open.
+  if (verdict.reason === "expired") {
+    deleteCookie(c, config.csrfCookie, { path: "/", secure: config.secureCookies });
+  }
+
+  if (wantsJson(c)) {
+    logger.log({
+      event: "csrf_refused",
+      request_id: String(c.get("requestId") ?? ""),
+      method: c.req.method,
+      route: c.req.routePath,
+      reason: verdict.reason,
+    });
+    return c.json({ error: "csrf", reason: verdict.reason }, 403);
+  }
+
+  const target = formErrorTarget({
+    path,
+    field: (name) => bodyField(c, name),
+    referer: c.req.header("referer") ?? "",
+    baseUrl: publicBaseUrl(c.req.raw),
+  });
+  if (!target) {
+    // No page to return to. Refusing outright is right: inventing a redirect would guess
+    // at a page the caller never opened.
+    logger.log({
+      event: "csrf_refused",
+      request_id: String(c.get("requestId") ?? ""),
+      method: c.req.method,
+      route: c.req.routePath,
+      reason: verdict.reason,
+    });
+    return refusalPage(c, 403, "That form could not be checked, so nothing was changed.");
+  }
+  return c.redirect(formRefusalPath(target.path, target.code), 303);
+}
+
+/**
+ * The origin a request from this portal's own pages carries.
+ *
+ * `publicBaseUrl` is the one place that decides it, so a deployment (fixed public URL) and
+ * a development instance behind a tunnel (forwarded headers) agree with the links the
+ * portal emails.
+ * @param {import("hono").Context} c
+ */
+function canonicalOrigin(c) {
+  try {
+    return new URL(publicBaseUrl(c.req.raw)).origin;
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Whether the caller expects JSON back. The portal's own client script sets `x-csrf` and
+ * reads a body; a form post expects to land somewhere.
+ * @param {import("hono").Context} c
+ */
+function wantsJson(c) {
+  if (c.req.header("x-csrf") !== undefined) return true;
+  return (c.req.header("accept") ?? "").includes("application/json");
+}
+
+/**
+ * A minimal refusal page.
+ *
+ * Deliberately not `layout()`: these answers happen before a theme, a session or a family
+ * is known, and a refusal whose renderer throws is not a refusal. The security headers
+ * middleware still applies the CSP and friends to it.
+ *
+ * @param {import("hono").Context} c
+ * @param {400|403|413|421} status
+ * @param {string} sentence
+ */
+function refusalPage(c, status, sentence) {
+  return c.html(
+    `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Request refused</title></head>` +
+      `<body><main><h1>Request refused</h1><p>${sentence}</p><p><a href="/">Go to the start</a></p></main></body></html>`,
+    status,
+  );
 }
 
 // ---------------------------------------------------------------------------

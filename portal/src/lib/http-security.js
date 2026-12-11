@@ -55,13 +55,29 @@ export function securityHeaders(config) {
  * proxied, whatever the proxy chose to call itself, so a request carrying one
  * never counts as local even from 127.0.0.1.
  *
+ * `X-Forwarded-Host` and `X-Forwarded-Proto` are on the list for the same
+ * reason and matter even when the others have been stripped: they are the two
+ * headers a deployment's own links are built from, so a request that carries
+ * one came through something that rewrites this portal's idea of its own
+ * address — the last request that should be given a commit hash.
+ *
  * @param {{remoteIp?: string|null, cfConnectingIp?: string|null, xForwardedFor?: string|null,
- *   xRealIp?: string|null, forwarded?: string|null, authorization?: string|null,
- *   token?: string}} req
+ *   xRealIp?: string|null, forwarded?: string|null, xForwardedHost?: string|null,
+ *   xForwardedProto?: string|null, authorization?: string|null, token?: string}} req
  * @returns {boolean}
  */
 export function healthDetailAllowed(req) {
-  if (req.cfConnectingIp || req.xForwardedFor || req.xRealIp || req.forwarded) return false;
+  const forwarding = [
+    req.cfConnectingIp,
+    req.xForwardedFor,
+    req.xRealIp,
+    req.forwarded,
+    req.xForwardedHost,
+    req.xForwardedProto,
+  ];
+  if (forwarding.some((value) => value !== null && value !== undefined && String(value) !== "")) {
+    return false;
+  }
   const ip = (req.remoteIp ?? "").trim();
   if (ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1") return true;
 

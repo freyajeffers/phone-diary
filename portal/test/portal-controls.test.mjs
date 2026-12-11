@@ -170,8 +170,11 @@ test("the invite form redirects, and the overview reads the token once", () => {
   assert.doesNotMatch(post, /usage: \{\}/, "the empty-usage overview is what PRG removes");
   // T37: a stale token comes back as ?error=session on the page it was sent from, and
   // that page announces it with role="alert" (asserted below). It used to be a notice key
-  // of its own, which put the same fact in two vocabularies.
-  assert.match(post, /formErrorPath\(back\)/, "a stale token still has to say something");
+  // of its own, which put the same fact in two vocabularies. The redirect itself is the
+  // central guard's job now, so what is asserted here is that the route no longer owns a
+  // second copy of the check or of the destination.
+  assert.doesNotMatch(post, /formValue\(c, "csrf"\)/, "one middleware decides, not thirteen routes");
+  assert.doesNotMatch(post, /formErrorPath\(/, "the refusal destination lives in lib/csrf.js");
   assert.match(post, /\?notice=invite-failed/);
 
   const get = route('app.get("/f/:familyId"');
@@ -230,7 +233,9 @@ test("a session id from the URL is checked before the RPC sees it", () => {
 
 test("ending one browser is a CSRF-checked POST for one id, and this browser goes to sign-out", () => {
   const end = route('app.post("/account/sessions/:id/end"');
-  assert.match(end, /formValue\(c, "csrf"\) !== getCookie\(c, config\.csrfCookie\)/);
+  // The check is the central guard's, not this route's: it refuses the request before the
+  // handler runs, so the handler cannot revoke a row first and ask afterwards.
+  assert.doesNotMatch(end, /formValue\(c, "csrf"\)/);
   assert.match(end, /const id = sessionId\(c\.req\.param\("id"\)\)/);
   assert.match(end, /formErrorPath\("\/account\/sessions", "session-missing"\)/);
   // The row that is this browser has no form of its own; a hand-made POST for it must not

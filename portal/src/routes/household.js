@@ -5,7 +5,6 @@
 // is a page a reload repeats, and a role change repeated is a second audit entry that
 // says somebody did something twice.
 
-import { config } from "../env.js";
 import {
   assignDeviceProfile,
   createChildProfile,
@@ -15,12 +14,10 @@ import {
   setMemberRole,
   updateChildProfile,
 } from "../lib/queries.js";
-import { formErrorPath } from "../lib/portal-controls.js";
 import { householdPage } from "../views.js";
 import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
-import { getCookie } from "hono/cookie";
 
 /**
  * @param {any} c
@@ -28,17 +25,6 @@ import { getCookie } from "hono/cookie";
  */
 function householdPath(c) {
   return `/f/${c.get("family").id}/household`;
-}
-
-/**
- * The CSRF token, then the sentence on the page the form came from. One helper so every
- * POST here refuses the same way.
- *
- * @param {any} c
- * @returns {boolean}
- */
-function csrfOk(c) {
-  return formValue(c, "csrf") === getCookie(c, config.csrfCookie);
 }
 
 /**
@@ -94,7 +80,6 @@ export async function postMemberRole(c) {
   const client = c.get("client");
   const family = c.get("family");
   const back = householdPath(c);
-  if (!csrfOk(c)) return c.redirect(formErrorPath(back), 303);
 
   const role = String(formValue(c, "role") ?? "").trim();
   const expires = String(formValue(c, "expires_at") ?? "").trim();
@@ -120,7 +105,6 @@ export async function postMemberRemove(c) {
   const client = c.get("client");
   const family = c.get("family");
   const back = householdPath(c);
-  if (!csrfOk(c)) return c.redirect(formErrorPath(back), 303);
 
   try {
     await removeMember(client, { familyId: family.id, userId: c.req.param("userId") });
@@ -134,7 +118,6 @@ export async function postChildCreate(c) {
   const client = c.get("client");
   const family = c.get("family");
   const back = householdPath(c);
-  if (!csrfOk(c)) return c.redirect(formErrorPath(back), 303);
 
   try {
     await createChildProfile(client, {
@@ -152,7 +135,6 @@ export async function postChildUpdate(c) {
   const client = c.get("client");
   const family = c.get("family");
   const back = householdPath(c);
-  if (!csrfOk(c)) return c.redirect(formErrorPath(back), 303);
 
   const grace = String(formValue(c, "offline_grace_seconds") ?? "").trim();
   try {
@@ -172,7 +154,6 @@ export async function postChildDevice(c) {
   const client = c.get("client");
   const family = c.get("family");
   const back = householdPath(c);
-  if (!csrfOk(c)) return c.redirect(formErrorPath(back), 303);
 
   try {
     await assignDeviceProfile(client, {

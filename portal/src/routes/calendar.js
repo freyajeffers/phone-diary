@@ -9,14 +9,12 @@
 import { config } from "../env.js";
 import { parseIcs, storedCalendar } from "../lib/icsParser.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
-import { formErrorPath } from "../lib/portal-controls.js";
 import { getDevice, getPolicy, latestRevision } from "../lib/queries.js";
 import { errorPage, formErrorSentence, schoolCalendarPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
 import { formValue, stableStringify } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
-import { getCookie } from "hono/cookie";
 
 const SECTION = "calendar";
 
@@ -95,9 +93,6 @@ export async function postSchoolCalendar(c) {
   }
 
   const form = c.get("formBody");
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(pagePath(c)), 303);
-  }
 
   /** @param {{error?: string, problems?: string[], draftIcs?: string, draftEarlyEnd?: string}} opts */
   const render = async (opts) => {

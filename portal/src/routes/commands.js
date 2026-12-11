@@ -19,7 +19,6 @@ import { errorPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
-import { getCookie } from "hono/cookie";
 import { randomUUID } from "node:crypto";
 
 /**
@@ -79,9 +78,6 @@ export async function postDeviceSync(c) {
   const deviceId = c.req.param("deviceId");
   const back = `/f/${family.id}/devices/${deviceId}`;
   if (!(await deviceInFamily(client, family, deviceId))) return c.redirect(back, 303);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(back, "sync-request-expired"), 303);
-  }
 
   try {
     await requestManualSync(client, deviceId);
@@ -112,10 +108,6 @@ export async function postDeviceCommands(c) {
       }),
       404,
     );
-  }
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(`/f/${family.id}/devices/${deviceId}`), 303);
   }
 
   const kind = String(formValue(c, "kind"));
@@ -271,11 +263,6 @@ export async function postTimeRequest(c) {
     baseUrl: publicBaseUrl(c.req.raw),
   });
 
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    // Back to the page she answered from, with the expired-form sentence, rather than to
-    // Requests: the request is still listed there and she can answer it again.
-    return c.redirect(formErrorPath(target), 303);
-  }
   // Three shapes reach this route and all three mean the same thing. The queue's quick
   // answers name the minutes they grant (`grant=15|30`, or `asked` for the child's own
   // number); the phone's own page posts a number in `minutes` beside `decision=approve`;

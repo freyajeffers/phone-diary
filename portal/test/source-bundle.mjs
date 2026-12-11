@@ -58,7 +58,7 @@ export function indexSource() {
   return readSource("src/index.js");
 }
 
-const REGISTRATION = /^app\.(get|post|use)\("([^"]+)",\s*(.*)$/;
+const REGISTRATION = /^app\.(get|post|put|patch|delete|use)\("([^"]+)",\s*(.*)$/;
 
 /**
  * Every route the app registers, with its handler's text.

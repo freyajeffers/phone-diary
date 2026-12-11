@@ -1,11 +1,9 @@
 // @ts-check
 // Asking for a family to be deleted, and reading the receipt afterwards.
 
-import { config } from "../env.js";
 import {
   DANGER_FALLBACK_WORDS,
   dangerConfirmationName,
-  formErrorPath,
   typedConfirmationMatches,
 } from "../lib/portal-controls.js";
 import { deletionReceipt, familyRole, requestFamilyDeletion } from "../lib/queries.js";
@@ -14,7 +12,6 @@ import { anonClient } from "../session.js";
 import { deletionReceiptPage, errorPage, layout, notFoundPage } from "../views.js";
 import { formValue } from "./form-values.js";
 import { html } from "./page-frame.js";
-import { getCookie } from "hono/cookie";
 
 /** A receipt address: 32 random bytes, lower-case hex, and nothing else. */
 const RECEIPT_CODE = /^[0-9a-f]{64}$/;
@@ -39,10 +36,6 @@ export async function postFamilyDelete(c) {
   /** @type {any} */
   const family = c.get("family");
   const back = `/f/${family.id}`;
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(back), 303);
-  }
 
   // A parent may run the household; only the owner may end it. The membership read is
   // the same one the page uses to decide whether to draw the form at all.
