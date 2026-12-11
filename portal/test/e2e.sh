@@ -831,7 +831,13 @@ BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=type%3Anotific
 grep -q "1 match" <<<"$BODY" && pass "type: narrows to notifications" || bad "type filter failed"
 
 # in: resolves against the device's inventory, so the test needs the app to be in it.
-"${PSQL[@]}" "insert into public.device_apps (device_id, package_name, label, version_name, is_system) values ('$DEVICE','com.example.chat','Chat','1.0',false) on conflict (device_id, package_name) do update set removed_at = null, label = excluded.label;" >/dev/null
+"${PSQL[@]}" "insert into public.device_sync_proofs (family_id, device_id, batch_sha256, event_count)
+  values ('$FAMILY','$DEVICE',repeat('a',64),0) on conflict (device_id,batch_sha256) do nothing;
+  insert into public.device_apps (device_id, package_name, label, version_name, is_system, sync_proof_id)
+  values ('$DEVICE','com.example.chat','Chat','1.0',false,
+          (select id from public.device_sync_proofs where device_id='$DEVICE' and batch_sha256=repeat('a',64)))
+  on conflict (device_id, package_name) do update
+    set removed_at = null, label = excluded.label, sync_proof_id = excluded.sync_proof_id;" >/dev/null
 BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=in%3Achat")
 # A filter on its own carries no search terms, so there is nothing to highlight;
 # what matters is that it resolved the label and narrowed the result set.
@@ -1047,9 +1053,13 @@ check "the alert is acknowledged in the database" \
 echo "== limits and advanced are separate pages, and neither clobbers the other =="
 # The search box only exists once the phone has reported apps; give the harness one,
 # rather than asserting a control that cannot appear on an empty inventory.
-"${PSQL[@]}" "insert into public.device_apps (device_id, package_name, label, version_name, is_system)
-  select '$DEVICE','com.instagram.android','Instagram','1.0',false
-  where not exists (select 1 from public.device_apps where device_id='$DEVICE' and package_name='com.instagram.android');" >/dev/null
+"${PSQL[@]}" "insert into public.device_sync_proofs (family_id, device_id, batch_sha256, event_count)
+  values ('$FAMILY','$DEVICE',repeat('b',64),0) on conflict (device_id,batch_sha256) do nothing;
+  insert into public.device_apps (device_id, package_name, label, version_name, is_system, sync_proof_id)
+  select '$DEVICE','com.instagram.android','Instagram','1.0',false,id
+  from public.device_sync_proofs where device_id='$DEVICE' and batch_sha256=repeat('b',64)
+  on conflict (device_id, package_name) do update
+    set removed_at = null, sync_proof_id = excluded.sync_proof_id;" >/dev/null
 LIMITS=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy")
 grep -q "Find an app" <<<"$LIMITS" && pass "the limits page offers an app search" || bad "no app search"
 grep -q "How often the phone reports" <<<"$LIMITS" && bad "interval tuning is still on the limits page" || pass "interval tuning is off the limits page"
