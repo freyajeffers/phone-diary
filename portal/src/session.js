@@ -78,7 +78,21 @@ export function readSessionCookie(req) {
   return null;
 }
 
-/** @param {object} session */
+/**
+ * The session cookie's attributes.
+ *
+ * `SameSite=Lax`, not `Strict`: a magic link or an OAuth redirect arrives as a top-level
+ * navigation *from another site*, and a Strict cookie is not sent with it — so a parent
+ * clicking the link in her inbox would land signed out, which is the bug this matrix
+ * exists to avoid. Lax sends the cookie on exactly those top-level GET navigations and
+ * withholds it from cross-site subrequests and cross-site POSTs, and the mutations that
+ * matter are already refused by the central CSRF guard.
+ *
+ * `__Host-` (applied to the name by `env.authCookieName` on an https deployment) requires
+ * `Secure`, `Path=/` and no `Domain`, which is what the rest of this object states.
+ *
+ * @param {object} session
+ */
 export function cookieAttributes(session) {
   return {
     httpOnly: true,
@@ -224,11 +238,13 @@ export function clientFor(session) {
   });
 }
 
-/** CSRF tokens: double-submit cookie, no server state. */
-export function newCsrfToken() {
-  const bytes = crypto.getRandomValues(new Uint8Array(24));
-  return Buffer.from(bytes).toString("base64url");
-}
+/**
+ * CSRF tokens live in `lib/csrf.js`: they are signed with this instance's key, they carry
+ * their own issue time, and the decision is in one middleware rather than one branch per
+ * route. Re-exported here because this module is the portal's session vocabulary and a
+ * caller that mints a token should not have to know which file it moved to.
+ */
+export { newCsrfToken } from "./lib/csrf.js";
 
 /** @param {Request} req @param {string} name */
 export function readCookie(req, name) {

@@ -1,10 +1,22 @@
 // @ts-check
 // Reading a posted form, and comparing two policies.
 
-/** @param {any} c @param {string} name */
+import { fieldOf } from "../lib/body.js";
+
+/**
+ * One field of the request's body, whichever encoding it arrived in.
+ *
+ * A urlencoded form is parsed into `formBody`; a multipart upload into `multipartBody`
+ * (both by `parseFormBody` in the request pipeline, both under a byte cap). A route should
+ * not have to know which one it got — the sneakernet import is the only multipart form and
+ * it reads its passphrase with the same call every other route uses.
+ *
+ * @param {any} c @param {string} name
+ */
 export function formValue(c, name) {
   const body = c.get("formBody");
-  return body?.get(name) ?? "";
+  if (body) return body.get(name) ?? "";
+  return fieldOf(c.get("multipartBody"), name);
 }
 
 /**

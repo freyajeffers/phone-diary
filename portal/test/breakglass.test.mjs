@@ -106,16 +106,17 @@ test("the route derives, renders, and never redirects with a code", () => {
   assert.doesNotMatch(route, /redirect\([^)]*code/, "a one-use code must not travel in a query string");
 });
 
-test("the route refuses a forged form before it derives anything", () => {
+test("the route derives only after the one central CSRF guard has passed", () => {
   const route = source("routes/device.js");
   const handler = route.slice(route.indexOf("export async function postDeviceBreakglass"));
 
-  assert.match(handler, /formValue\(c, "csrf"\) !== getCookie\(c, config\.csrfCookie\)/);
-  assert.ok(
-    handler.indexOf("csrf") < handler.indexOf("deriveBreakglassCode"),
-    "the CSRF check must precede the derivation",
-  );
+  // The token comparison is not in this handler: `csrfGuard` in routes/middleware.js
+  // decides every mutating request before routing, which is what makes a route unable to
+  // forget it. A second, weaker copy is what this forbids coming back.
+  assert.doesNotMatch(handler, /formValue\(c, "csrf"\)/);
+  assert.doesNotMatch(handler, /getCookie\(c, config\.csrfCookie\)/);
   assert.match(handler, /deviceInFamily\(client, family/);
+  assert.match(handler, /deriveBreakglassCode\(client, device\.id, scope\)/);
 });
 
 test("the device page draws the section only when it knows whether a seed exists", () => {

@@ -35,6 +35,7 @@ import {
   sameSitePath,
   themeBackTarget,
 } from "../src/lib/portal-controls.js";
+import { formErrorTarget } from "../src/lib/csrf.js";
 import {
   advancedPolicyPage,
   devicePage,
@@ -397,29 +398,46 @@ test("formErrorPath keeps the page and appends the reason", () => {
   assert.equal(formErrorPath("/f/f1", "not a reason"), "/f/f1?error=session");
 });
 
-test("no CSRF failure drops the parent on another page", () => {
+test("no route answers a stale token itself any more", () => {
+  // T37's other half. The refusal used to be written twenty-five times, and each copy had
+  // to be read with its own redirect target. There is one guard now
+  // (routes/middleware.js `csrfGuard`), so the count of copies in the routes is zero — and
+  // this is the assertion that keeps it zero, because a new route that reintroduces the
+  // idiom is a route whose refusal nobody reviewed.
   const branches = csrfBranches();
-  assert.ok(branches.length >= 15, `every mutating form checks the token (saw ${branches.length})`);
-  for (const branch of branches) {
-    assert.match(branch.body, /formErrorPath\(/, `line ${branch.line} answers a stale token`);
-    assert.doesNotMatch(branch.body, /\bc\.html\(/, `line ${branch.line} renders a page from a POST`);
-    assert.doesNotMatch(branch.body, /,\s*400\)/, `line ${branch.line} answers a stale tab with a 400`);
-  }
+  assert.equal(branches.length, 0, `the comparison belongs to one guard; ${branches.length} copies remain`);
+  // The source scan only knows the exact idiom, so the weaker shapes are named too.
+  assert.doesNotMatch(source, /config\.csrfCookie\)\)\s*\{/, "a route still compares the cookie itself");
 });
 
 test("the redirect targets are the pages the forms live on", () => {
-  // Spot-check the ones that used to lose the page entirely.
-  assert.match(route('app.post("/f/:familyId/pairing-code"'), /formErrorPath\(`\/f\/\$\{family\.id\}`\)/);
-  assert.match(route('app.post("/f/:familyId/devices/:deviceId/restore-code"'), /devices\/\$\{c\.req\.param\("deviceId"\)\}/);
-  assert.match(route('app.post("/f/:familyId/devices/:deviceId/commands"'), /formErrorPath\(`\/f\/\$\{family\.id\}\/devices\/\$\{deviceId\}`\)/);
+  // The destination is a value now, not a line in each route, so this is the table's
+  // behaviour — including the advance/limits split, which is decided by which half of the
+  // editor the form came from.
+  /** @param {string} path @param {(name: string) => string} [field] */
+  const target = (path, field = () => "") => formErrorTarget({ path, field }).path;
+
+  assert.equal(target("/f/f1/pairing-code"), "/f/f1");
+  assert.equal(target("/f/f1/devices/d1/restore-code"), "/f/f1/devices/d1");
+  assert.equal(target("/f/f1/devices/d1/commands"), "/f/f1/devices/d1");
   // The answer goes back to the page it was given on, which `timeRequestReturnTarget` has
   // already narrowed to Requests or the asking phone's own page.
-  assert.match(route('app.post("/f/:familyId/time-requests/:requestId"'), /formErrorPath\(target\)/);
+  assert.equal(target("/f/f1/time-requests/r1"), "/f/f1/requests");
+  assert.equal(
+    target("/f/f1/time-requests/r1", (name) => (name === "return_to" ? "/f/f1/devices/d1" : "")),
+    "/f/f1/devices/d1",
+  );
   // Either half of the policy editor: a stale token on the advanced form used to reload
   // the limits page, which is a page the parent was not looking at.
-  assert.match(route('app.post("/f/:familyId/devices/:deviceId/policy"'), /formErrorPath\(pagePath\)/);
-  assert.match(route('app.post("/f/:familyId/devices/:deviceId/policy"'), /policy\/advanced/);
-  assert.match(route('app.post("/account/sessions/end-all"'), /formErrorPath\("\/account\/sessions"\)/);
+  assert.equal(target("/f/f1/devices/d1/policy"), "/f/f1/devices/d1/policy");
+  assert.equal(
+    target("/f/f1/devices/d1/policy", (name) => (name === "section" ? "advanced" : "")),
+    "/f/f1/devices/d1/policy/advanced",
+  );
+  assert.equal(target("/account/sessions/end-all"), "/account/sessions");
+  // The one path registered by this card: the magic-link button has no page of its own to
+  // re-render, because its token is spent once, so it goes back to asking for a link.
+  assert.equal(target("/auth/callback"), "/sign-in");
 });
 
 // ---------------------------------------------------------------------------

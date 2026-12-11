@@ -1,4 +1,44 @@
 /**
+ * The sign-in types this portal will spend a token for.
+ *
+ * The `type` travels in the email link's query string, which means it is caller-supplied
+ * text handed to the provider. GoTrue would answer an unknown type with its own error,
+ * but "ask the provider first" is one outbound request per junk link, so the set is
+ * stated here and anything outside it is refused before a connection is opened. The
+ * portal only ever mints `magiclink`; the rest are the other links GoTrue can send for an
+ * address it already knows.
+ */
+const MAGIC_LINK_TYPES = new Set(["magiclink", "email", "recovery", "invite"]);
+
+/**
+ * The `type` a link claims, folded, or `""` when it names something this portal does not
+ * accept. An absent type is the magic link, because that is what an older template's
+ * link looks like and what the provider defaults to.
+ *
+ * @param {unknown} value
+ * @returns {string}
+ */
+export function magicLinkType(value) {
+  const type = String(value ?? "").trim().toLowerCase();
+  if (!type) return "magiclink";
+  return MAGIC_LINK_TYPES.has(type) ? type : "";
+}
+
+/**
+ * The shape of a token hash, before it is sent anywhere.
+ *
+ * A GoTrue token hash is a hex digest. Checking the shape first is what keeps a junk
+ * `?token_hash=` out of an outbound request, and it means the refusal is this portal's
+ * sentence rather than whatever the provider decided to say about it.
+ *
+ * @param {unknown} value
+ * @returns {boolean}
+ */
+export function magicLinkTokenShape(value) {
+  return /^[A-Za-z0-9_-]{16,256}$/.test(String(value ?? ""));
+}
+
+/**
  * What to tell a parent when the provider refuses to send a sign-in link.
  *
  * Three outcomes, and they are not interchangeable: a rate limit is temporary and has an

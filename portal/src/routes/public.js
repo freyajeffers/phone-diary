@@ -23,6 +23,8 @@ function loopbackAllowed(c) {
     xForwardedFor: c.req.header("x-forwarded-for") ?? null,
     xRealIp: c.req.header("x-real-ip") ?? null,
     forwarded: c.req.header("forwarded") ?? null,
+    xForwardedHost: c.req.header("x-forwarded-host") ?? null,
+    xForwardedProto: c.req.header("x-forwarded-proto") ?? null,
     authorization: c.req.header("authorization") ?? null,
     token: process.env.PORTAL_HEALTH_TOKEN ?? "",
   });

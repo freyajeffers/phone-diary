@@ -21,7 +21,6 @@ import {
 import { resolvePolicyMerge, threeWayPolicyMerge } from "../lib/policy-merge.js";
 import { envelopeVersionOf, publishRequest } from "../lib/policy-envelope.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
-import { formErrorPath } from "../lib/portal-controls.js";
 import {
   deviceApps,
   getDevice,
@@ -42,7 +41,6 @@ import { deviceInFamily } from "./device.js";
 import { formValue, stableStringify } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
-import { getCookie } from "hono/cookie";
 
 // ---------------------------------------------------------------------------
 // Policy
@@ -186,11 +184,6 @@ export async function postPolicy(c) {
       opts.status ?? 400,
     );
   };
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    // The same page she posted from, with a fresh token and the expired-form sentence.
-    return c.redirect(formErrorPath(pagePath), 303);
-  }
 
   /**
    * Sign-then-publish, with the two answers a caller has to tell apart: published, or

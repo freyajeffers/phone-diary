@@ -8,7 +8,6 @@ import {
   INVITE_CREATED_COOKIE,
   dangerConfirmationName,
   encodeInviteCreated,
-  formErrorPath,
   inviteCreatedPath,
   typedConfirmationMatches,
 } from "../lib/portal-controls.js";
@@ -18,7 +17,7 @@ import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
-import { getCookie, setCookie } from "hono/cookie";
+import { setCookie } from "hono/cookie";
 
 // Registered after the family route on purpose: the /f/:familyId middleware loads
 // the family into context, and Hono runs handlers in registration order, so a route
@@ -69,9 +68,6 @@ export async function homePicture(client, familyId) {
 export async function postHome(c) {
   const client = c.get("client");
   const family = c.get("family");
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(`/f/${family.id}`), 303);
-  }
 
   let latitude = Number(formValue(c, "latitude"));
   let longitude = Number(formValue(c, "longitude"));
@@ -97,9 +93,6 @@ export async function postHome(c) {
 export async function postHomeClear(c) {
   const client = c.get("client");
   const family = c.get("family");
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(`/f/${family.id}`), 303);
-  }
   const { error } = await clearHome(client, family.id);
   return c.redirect(`/f/${family.id}?notice=${error ? "home-failed" : "home-cleared"}`, 303);
 }
@@ -117,10 +110,6 @@ export async function postInvite(c) {
   /** @type {any} */
   const family = c.get("family");
   const back = `/f/${family.id}`;
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(back), 303);
-  }
 
   const { data, error } = await client.rpc("rpc_create_invite_v1", {
     p_family: family.id,
@@ -154,10 +143,6 @@ export async function postDeviceRemove(c) {
   const family = c.get("family");
   const deviceId = c.req.param("deviceId");
 
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(`/f/${family.id}/devices/${deviceId}`), 303);
-  }
-
   const device = await deviceInFamily(client, family, deviceId);
   if (!device) return c.redirect(`/f/${family.id}/devices/${deviceId}?error=missing`, 303);
 
@@ -180,11 +165,6 @@ export async function postPairingCode(c) {
   const client = c.get("client");
   const session = c.get("session");
   const family = c.get("family");
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    // This used to render the overview from the POST with an empty device list — a 400
-    // page that dropped every phone the family has, and that a reload would re-post.
-    return c.redirect(formErrorPath(`/f/${family.id}`), 303);
-  }
 
   const { data, error } = await client.rpc("rpc_create_pairing_code_v1", { p_family: family.id });
 

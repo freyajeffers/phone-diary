@@ -10,12 +10,17 @@ import {
   verifyTokenHash,
 } from "../auth.js";
 import { config } from "../env.js";
-import { callbackErrorKey, magicLinkFailure } from "../lib/magic-link.js";
+import { MAX_JSON_BYTES, readBodyLimited } from "../lib/body.js";
+import {
+  callbackErrorKey,
+  magicLinkFailure,
+  magicLinkTokenShape,
+  magicLinkType,
+} from "../lib/magic-link.js";
 import { recordMailFailure, recordMailSuccess } from "../lib/mailHealth.js";
-import { formErrorPath } from "../lib/portal-controls.js";
 import { signInFlash } from "../lib/sign-in-flash.js";
 import { readSessionCookie, signInWithPasswordDev } from "../session.js";
-import { fragmentCallbackPage, layout, signInPage } from "../views.js";
+import { fragmentCallbackPage, layout, magicLinkPage, signInPage } from "../views.js";
 import { formValue } from "./form-values.js";
 import { html } from "./page-frame.js";
 import {
@@ -66,11 +71,6 @@ export function getSignIn(c) {
  */
 export async function postMagicLink(c) {
   const csrf = ensureCsrf(c);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    // Back to the form, not a 400 page: the token the next GET issues is the one the
-    // retry needs, and a POST response that a reload repeats is a page to avoid.
-    return c.redirect(formErrorPath("/sign-in"), 303);
-  }
 
   if (!emailSignInOffered()) {
     // The route stays reachable so an old tab gets a sentence rather than a dead form.
@@ -134,9 +134,6 @@ export async function postSignIn(c) {
   if (!config.devPasswordLogin) return c.notFound();
 
   const csrf = ensureCsrf(c);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath("/sign-in"), 303);
-  }
 
   const email = String(formValue(c, "email")).trim();
   const password = String(formValue(c, "password"));
@@ -165,11 +162,18 @@ export async function getAuthGoogle(c) {
 /**
  * Both magic links and OAuth land here. A magic link carries a token hash (it is
  * opened in whatever browser read the mail); OAuth carries a PKCE code.
+ *
+ * The two are not the same request and are not handled the same way. A `code` was minted
+ * for this browser and is bound to a verifier this portal holds (that binding is Wave
+ * S0-3A2's work), so it is exchanged here. A `token_hash` came through a mailbox: it is a
+ * bearer value that any mail client, link scanner or chat preview could fetch before the
+ * parent does, and a GET that spends it signs in whoever fetched first. So a token link
+ * gets a page and a button — `postAuthCallback` below is the request that spends it.
  */
 export async function getAuthCallback(c) {
   const code = String(c.req.query("code") ?? "");
   const tokenHash = String(c.req.query("token_hash") ?? "");
-  const type = String(c.req.query("type") ?? "magiclink");
+  const type = magicLinkType(c.req.query("type"));
   const errorDescription = String(c.req.query("error_description") ?? c.req.query("error") ?? "");
 
   // The provider's sentence is logged, not forwarded: it is written for developers and it
@@ -189,7 +193,17 @@ export async function getAuthCallback(c) {
     );
   }
 
-  const result = code ? await exchangeCode(code) : await verifyTokenHash(tokenHash, type);
+  if (!code) {
+    return html(
+      c,
+      layout({
+        title: "Finish signing in",
+        body: magicLinkPage({ csrf: ensureCsrf(c), tokenHash, type: type || "magiclink" }),
+      }),
+    );
+  }
+
+  const result = await exchangeCode(code);
 
   if (!result.session) {
     console.warn("portal: sign-in callback failed:", result.error ?? "");
@@ -202,18 +216,51 @@ export async function getAuthCallback(c) {
 }
 
 /**
+ * The button on the magic-link page.
+ *
+ * This is the request that spends a token, and it is the reason the link in the email is
+ * harmless on its own: the token is not read from the URL, so it cannot be replayed by
+ * opening an address, only by posting a form this portal rendered to this browser. The
+ * central CSRF guard covers the POST, so a hostile page cannot submit the form either —
+ * which is what stops login CSRF (signing a parent into an account somebody else owns).
+ *
+ * Nothing about the outcome is rendered: every branch redirects, so a reload re-posts
+ * nothing and a spent token is spent once.
+ *
+ * @param {any} c
+ */
+export async function postAuthCallback(c) {
+  const tokenHash = String(formValue(c, "token_hash") ?? "").trim();
+  const type = magicLinkType(formValue(c, "type"));
+
+  if (!type || !magicLinkTokenShape(tokenHash)) {
+    return c.redirect("/sign-in?error=link-invalid", 303);
+  }
+
+  const result = await verifyTokenHash(tokenHash, type);
+
+  if (!result.session) {
+    console.warn("portal: sign-in callback failed:", result.error ?? "");
+    return c.redirect(`/sign-in?error=${callbackErrorKey(result.error) || "sign-in-failed"}`, 303);
+  }
+
+  await issueSessionCookie(c, result.session);
+  return c.redirect(consumeReturnTo(c), 303);
+}
+
+/**
  * Turns browser-held tokens into our cookie. Used by passkey sign-in and by the
  * implicit-flow callback; both verify with getUser before anything is trusted.
  */
 export async function postAuthSession(c) {
-  if (String(c.req.header("x-csrf") ?? "") !== getCookie(c, config.csrfCookie)) {
-    return c.json({ error: "csrf" }, 400);
-  }
-
+  // Two tokens and nothing else: 64 KiB is generous, and it is a ceiling rather than a
+  // hope. `c.req.json()` buffers whatever it is handed, so a caller could otherwise make
+  // this route allocate as much as it liked before the first field was read.
   let body;
   try {
-    body = await c.req.json();
-  } catch {
+    body = JSON.parse((await readBodyLimited(c.req.raw, MAX_JSON_BYTES)).toString("utf8"));
+  } catch (error) {
+    if (error instanceof Error && error.name === "BodyTooLargeError") throw error;
     return c.json({ error: "invalid body" }, 400);
   }
 
@@ -245,8 +292,5 @@ export async function postAuthSession(c) {
 export function getAuthSessionToken(c) {
   const session = readSessionCookie(c.req.raw);
   if (!session?.access_token) return c.json({ error: "unauthenticated" }, 401);
-  if (String(c.req.header("x-csrf") ?? "") !== getCookie(c, config.csrfCookie)) {
-    return c.json({ error: "csrf" }, 400);
-  }
   return c.json({ access_token: session.access_token, refresh_token: session.refresh_token });
 }

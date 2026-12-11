@@ -13,10 +13,9 @@ import {
   sessionsPage,
   signOutPage,
 } from "../views.js";
-import { formValue } from "./form-values.js";
 import { html } from "./page-frame.js";
 import { ensureCsrf, loadSession, signInRedirect } from "./session-cookie.js";
-import { deleteCookie, getCookie } from "hono/cookie";
+import { deleteCookie } from "hono/cookie";
 
 export async function getAccountSessions(c) {
   const session = await loadSession(c);
@@ -57,12 +56,8 @@ export async function getAccountSessions(c) {
 export async function postSessionsEndAll(c) {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    // Nothing was ended. The list is the page to say so on, and it is one redirect away.
-    return c.redirect(formErrorPath("/account/sessions"), 303);
-  }
   await clientFor(session).rpc("rpc_portal_session_end_all_v1").catch(() => {});
-  deleteCookie(c, config.cookieName, { path: "/" });
+  deleteCookie(c, config.cookieName, { path: "/", secure: config.secureCookies });
   return c.redirect("/sign-in?notice=signed-out-everywhere", 303);
 }
 
@@ -78,9 +73,6 @@ export async function postSessionsEndAll(c) {
 export async function postSessionsEndOthers(c) {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath("/account/sessions"), 303);
-  }
   // Without a session id there is no "this one" to keep, and passing null would turn the
   // safe action into "sign out everywhere". A cookie that predates portal_sessions is
   // upgraded by loadSession, so this is a damaged-session branch, not the ordinary one.
@@ -115,9 +107,6 @@ export async function postSessionsEndOthers(c) {
 export async function postSessionEnd(c) {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath("/account/sessions"), 303);
-  }
   const id = sessionId(c.req.param("id"));
   if (!id) return c.redirect(formErrorPath("/account/sessions", "session-missing"), 303);
   if (id === session.sid) return c.redirect("/sign-out", 303);
@@ -208,40 +197,29 @@ export async function getAccountPasskeys(c) {
 export function getSignOut(c) {
   const session = readSessionCookie(c.req.raw);
   if (!session) return signInRedirect(c);
+  // `?error=session` is where the central CSRF guard sends a stale sign-out form. The
+  // sentence matters here more than anywhere else: a parent who pressed "sign out" and was
+  // still signed in has to be told that nothing happened, or she closes the laptop believing
+  // the opposite.
+  const expired = c.req.query("error") === "session";
   return html(
     c,
     layout({
       title: "Sign out",
       email: session.email,
-      body: signOutPage({ csrf: ensureCsrf(c), email: session.email ?? "" }),
+      body: signOutPage({
+        csrf: ensureCsrf(c),
+        email: session.email ?? "",
+        ...(expired
+          ? { error: "That form had expired, so nothing was signed out. The button below will work." }
+          : {}),
+      }),
     }),
   );
 }
 
 export async function postSignOut(c) {
   const session = readSessionCookie(c.req.raw);
-  const expected = getCookie(c, config.csrfCookie) ?? "";
-
-  // Checked before anything is revoked: a request that did not come from a page we
-  // rendered must not end a session, and a stale tab must keep the session it has
-  // rather than losing it to an expired token. ensureCsrf() below hands the retry a
-  // token that matches the cookie that is actually here.
-  if (!expected || formValue(c, "csrf") !== expected) {
-    if (!session) return signInRedirect(c);
-    return html(
-      c,
-      layout({
-        title: "Sign out",
-        email: session.email,
-        body: signOutPage({
-          csrf: ensureCsrf(c),
-          email: session.email ?? "",
-          error: "That form had expired, so nothing was signed out. The button below will work.",
-        }),
-      }),
-      400,
-    );
-  }
 
   // The row first, then the tokens, then the cookie: if any later step fails the
   // session is already dead server-side, which is the direction that matters.
@@ -253,6 +231,6 @@ export async function postSignOut(c) {
       headers: { apikey: config.anonKey, Authorization: `Bearer ${session.access_token}` },
     }).catch(() => {});
   }
-  deleteCookie(c, config.cookieName, { path: "/" });
+  deleteCookie(c, config.cookieName, { path: "/", secure: config.secureCookies });
   return c.redirect("/sign-in?notice=signed-out", 303);
 }

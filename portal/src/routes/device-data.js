@@ -9,7 +9,6 @@ import {
   CONTROL_COOKIE_TTL_SECONDS,
   RESTORE_CODE_COOKIE,
   encodeRestoreCode,
-  formErrorPath,
   restoreCodePath,
 } from "../lib/portal-controls.js";
 import {
@@ -30,7 +29,7 @@ import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
 import { ensureCsrf } from "./session-cookie.js";
-import { getCookie, setCookie } from "hono/cookie";
+import { setCookie } from "hono/cookie";
 
 /** How many diary entries one page holds. */
 export const DIARY_PAGE_SIZE = 25;
@@ -241,9 +240,6 @@ export async function postDeviceCapture(c) {
   if (!(await deviceInFamily(client, family, deviceId))) {
     return c.redirect(back, 303);
   }
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath(back), 303);
-  }
 
   const action = String(formValue(c, "action") ?? "");
   let result;
@@ -409,12 +405,6 @@ export async function postDeviceRestoreCode(c) {
   const client = c.get("client");
   /** @type {any} */
   const family = c.get("family");
-
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    // The restore form lives on the device page; the overview is where this used to go,
-    // which said nothing at all.
-    return c.redirect(formErrorPath(`/f/${family.id}/devices/${c.req.param("deviceId")}`), 303);
-  }
 
   const device = await deviceInFamily(client, family, c.req.param("deviceId"));
   if (!device) return c.notFound();

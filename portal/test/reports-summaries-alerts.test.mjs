@@ -8,6 +8,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { formErrorTarget } from "../src/lib/csrf.js";
 import {
   alertDetail,
   alertsSection,
@@ -351,13 +352,17 @@ test("totals derived from summaries leave a degraded day out rather than zeroing
   assert.deepEqual(totals, { "2026-12-05": 900 });
 });
 
-test("the acknowledgement route checks the form token before it writes", () => {
+test("the acknowledgement route writes only after the central guard has passed", () => {
   const handler = route("/f/:familyId/alerts/:alertId/ack", "post");
-  const csrfAt = handler.indexOf("csrf");
-  const rpcAt = handler.indexOf("acknowledgeAlert(");
-  assert.ok(csrfAt > -1 && rpcAt > -1);
-  assert.ok(csrfAt < rpcAt, "the token is checked before the RPC is called");
-  assert.match(handler, /alert-expired/);
+  // The token comparison is one middleware (routes/middleware.js), which runs before any
+  // handler — so "the check precedes the write" is structural rather than something this
+  // route arranges. What the route owns is the sentence for the two ways the write fails.
+  assert.doesNotMatch(handler, /formValue\(c, "csrf"\)/);
+  assert.match(handler, /acknowledgeAlert\(/);
+  // An expired form on this route is answered with `?error=alert-expired`, which is the
+  // central destination table's decision (lib/csrf.js) — the route owns only the failure
+  // sentence for a write that was attempted and failed.
+  assert.equal(formErrorTarget({ path: "/f/f1/alerts/a1/ack" }).code, "alert-expired");
   assert.match(handler, /alert-failed/);
   assert.match(handler, /FLASH_KEYS\.alertAcknowledged/);
   assert.match(handler, /303/);

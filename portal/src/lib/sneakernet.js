@@ -17,12 +17,30 @@
  * produce for the same inputs, and both test suites read it.
  */
 
-import { createCipheriv, createDecipheriv, pbkdf2Sync, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, pbkdf2, randomBytes } from "node:crypto";
+import { promisify } from "node:util";
 
 export const SNEAKERNET_MAGIC = Buffer.from("PDSN", "ascii");
 export const SNEAKERNET_VERSION = 1;
 export const SNEAKERNET_MODE_PASSPHRASE = 1;
-export const SNEAKERNET_ITERATIONS = 200_000;
+/**
+ * How much work a passphrase costs.
+ *
+ * The iteration count is *in the file*, and the header it sits in is the AEAD's associated
+ * data, so a bundle states its own cost and cannot be opened by a reader that disagrees.
+ * That is what makes the count both a knob and an attack surface: a file declaring four
+ * billion iterations would keep a worker inside PBKDF2 for hours, and a file declaring one
+ * would be guessed in milliseconds. So the value a file *claims* is checked against this
+ * range before any key is derived, and the value this side *writes* is clamped into it.
+ *
+ * The floor is the point below which the cost stops being a cost; the ceiling is the most
+ * work this portal will do on behalf of a file somebody else wrote. 600,000 is roughly
+ * double the old default at a cost of about a third of a second on the reference phone,
+ * which is invisible beside the manual copy the bundle exists for.
+ */
+export const SNEAKERNET_ITERATIONS = 600_000;
+export const MIN_ITERATIONS = 200_000;
+export const MAX_ITERATIONS = 2_000_000;
 export const SALT_BYTES = 16;
 export const IV_BYTES = 12;
 export const HEADER_BYTES = 4 + 2 + 4 + SALT_BYTES + IV_BYTES;
@@ -46,9 +64,9 @@ export class WrongPassphraseError extends Error {}
  * production caller leaves them random.
  *
  * @param {{ plaintext: Buffer|string, passphrase: string, salt?: Buffer, iv?: Buffer, iterations?: number }} options
- * @returns {Buffer}
+ * @returns {Promise<Buffer>}
  */
-export function sealBundle({ plaintext, passphrase, salt, iv, iterations = SNEAKERNET_ITERATIONS }) {
+export async function sealBundle({ plaintext, passphrase, salt, iv, iterations = SNEAKERNET_ITERATIONS }) {
   if (typeof passphrase !== "string" || passphrase.length < MIN_PASSPHRASE_LENGTH) {
     throw new Error(`a bundle passphrase must be at least ${MIN_PASSPHRASE_LENGTH} characters`);
   }
@@ -57,8 +75,11 @@ export function sealBundle({ plaintext, passphrase, salt, iv, iterations = SNEAK
   if (saltBytes.length !== SALT_BYTES) throw new Error(`salt must be ${SALT_BYTES} bytes`);
   if (ivBytes.length !== IV_BYTES) throw new Error(`iv must be ${IV_BYTES} bytes`);
 
-  const header = headerBytes(iterations, saltBytes, ivBytes);
-  const cipher = createCipheriv("aes-256-gcm", deriveKey(passphrase, saltBytes, iterations), ivBytes, {
+  // Clamped, not refused: a caller asking for 1,000 iterations wants a bundle, and the
+  // header records what was actually used, so the file stays self-describing.
+  const cost = clampWrittenIterations(iterations);
+  const header = headerBytes(cost, saltBytes, ivBytes);
+  const cipher = createCipheriv("aes-256-gcm", await deriveKey(passphrase, saltBytes, cost), ivBytes, {
     authTagLength: 16,
   });
   cipher.setAAD(header);
@@ -70,13 +91,13 @@ export function sealBundle({ plaintext, passphrase, salt, iv, iterations = SNEAK
  * Opens a container.
  *
  * @param {{ container: Buffer, passphrase: string }} options
- * @returns {Buffer}
+ * @returns {Promise<Buffer>}
  */
-export function openBundle({ container, passphrase }) {
+export async function openBundle({ container, passphrase }) {
   const header = inspectBundle(container);
   const cipher = createDecipheriv(
     "aes-256-gcm",
-    deriveKey(passphrase, header.salt, header.iterations),
+    await deriveKey(passphrase, header.salt, header.iterations),
     header.iv,
     { authTagLength: 16 },
   );
@@ -112,6 +133,13 @@ export function inspectBundle(container) {
   }
   const iterations = container.readUInt32BE(6);
   if (iterations < 1) throw new NotBundleError("That bundle declares no key derivation.");
+  if (iterations < MIN_ITERATIONS || iterations > MAX_ITERATIONS) {
+    // Refused, not clamped: clamping would derive a different key and report "wrong
+    // passphrase" for a file whose real problem is the work it is asking for.
+    throw new NotBundleError(
+      "That bundle declares a key-derivation cost this portal will not pay.",
+    );
+  }
   return {
     version,
     mode,
@@ -133,9 +161,21 @@ export function headerBytes(iterations, salt, iv) {
   return header;
 }
 
-/** @param {string} passphrase @param {Buffer} salt @param {number} iterations */
-function deriveKey(passphrase, salt, iterations) {
-  return pbkdf2Sync(Buffer.from(passphrase, "utf8"), salt, iterations, 32, "sha256");
+const pbkdf2Async = promisify(pbkdf2);
+
+/**
+ * The key a passphrase and a salt derive, computed off the event loop.
+ *
+ * `pbkdf2Sync` blocked the loop for the whole derivation: with 600,000 iterations that is
+ * a third of a second during which this process answers no request at all — every other
+ * parent's page wait, and the health check the watchdog reads times out. The async form
+ * runs in the thread pool, so one upload costs one thread and not the whole portal.
+ *
+ * @param {string} passphrase @param {Buffer} salt @param {number} iterations
+ * @returns {Promise<Buffer>}
+ */
+async function deriveKey(passphrase, salt, iterations) {
+  return pbkdf2Async(Buffer.from(passphrase, "utf8"), salt, iterations, 32, "sha256");
 }
 
 /**
@@ -222,4 +262,15 @@ export function importableEvents(events) {
     policy_revision: event.policy_revision ?? null,
     payload: event.payload ?? {},
   }));
+}
+
+/**
+ * The iteration count this side writes, held inside the range it will accept back.
+ * @param {number} value
+ * @returns {number}
+ */
+function clampWrittenIterations(value) {
+  const n = Math.trunc(Number(value));
+  if (!Number.isFinite(n)) return SNEAKERNET_ITERATIONS;
+  return Math.min(Math.max(n, MIN_ITERATIONS), MAX_ITERATIONS);
 }

@@ -2,7 +2,7 @@
 // First run: create a family, join one, or accept an invite.
 
 import { config } from "../env.js";
-import { formErrorPath, inviteToken } from "../lib/portal-controls.js";
+import { inviteToken } from "../lib/portal-controls.js";
 import { listFamilies } from "../lib/queries.js";
 import { clientFor } from "../session.js";
 import { errorPage, formErrorSentence, joinPage, layout, startPage } from "../views.js";
@@ -69,11 +69,6 @@ export async function getStart(c) {
 export async function postStartFamily(c) {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    // A stale tab, not an attack: send it back to the form it was working in, with a
-    // sentence, instead of a 400 page the browser will re-post on reload.
-    return c.redirect(formErrorPath("/start"), 303);
-  }
 
   const name = formValue(c, "name").trim();
   const { data, error } = await clientFor(session).rpc("rpc_create_family_v1", { p_name: name });
@@ -100,9 +95,6 @@ export async function postStartFamily(c) {
 export async function postStartJoin(c) {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
-  if (formValue(c, "csrf") !== getCookie(c, config.csrfCookie)) {
-    return c.redirect(formErrorPath("/start"), 303);
-  }
 
   // A pasted link is the common case; take the token off the end of it. An invite link
   // itself is also the only thing a parent can be handed, so a value that is not a token

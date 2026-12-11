@@ -173,7 +173,10 @@ test("the delete route reads the role, the typed name and the RPC's own answer",
   assert.match(handler, /"owner"/);
   assert.match(handler, /typedConfirmationMatches\(/);
   assert.match(handler, /requestFamilyDeletion\(/);
-  assert.match(handler, /formErrorPath\(/, "a stale token goes back to the page it came from");
+  // A stale token is answered by the central guard, which sends the parent back to the
+  // overview with `?error=session` (routes/middleware.js). What this route must not do is
+  // keep a second copy of the comparison, which is how one of them drifts from the other.
+  assert.doesNotMatch(handler, /formValue\(c, "csrf"\)/);
   assert.match(handler, /flashPath\(/, "a refusal is a sentence on the overview, not a 400 page");
 
   // The RPC name lives with the other queries, so the handler names a function rather

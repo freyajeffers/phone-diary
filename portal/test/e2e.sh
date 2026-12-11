@@ -8,6 +8,8 @@ set -uo pipefail
 # environment details. Hardcoding them meant these tests only ran on one machine — CI
 # failed on the very first run with "No such file or directory" from a `cd`.
 ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}
+# shellcheck source=lib/magic-link.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib/magic-link.sh"
 DB_CONTAINER=${DB_CONTAINER:-$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -1)}
 if [ -z "${DB_CONTAINER:-}" ]; then
   echo "error: no supabase_db_* container is running; start the stack with: supabase start" >&2
@@ -140,8 +142,7 @@ HASH=$(python3 -c 'import json,sys;d=json.loads(sys.argv[1]);print(d.get("hashed
 # The portal's callback is exercised first, because it consumes this token. Minting a
 # second link before that invalidates the first — GoTrue keeps one magic-link token per
 # address — and the callback then reports "email link is invalid or has expired".
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
-  "$BASE/auth/callback?token_hash=$HASH&type=magiclink")
+CODE=$(pay_magic_link "$BASE" "$JAR" "$HASH" | cut -d' ' -f1)
 check "the callback accepts the link" "$CODE" "303"
 grep -q "pd_session" "$JAR" && pass "a session cookie was set" || bad "no session cookie"
 
@@ -1328,7 +1329,7 @@ HASH_SESSION=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
   -d "{\"type\":\"magiclink\",\"email\":\"$EMAIL\"}" \
   | python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token") or "")')
 [ -n "$HASH_SESSION" ] && pass "a second sign-in link was minted" || bad "no second token"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR2" -c "$JAR2" "$BASE/auth/callback?token_hash=$HASH_SESSION&type=magiclink")
+CODE=$(pay_magic_link "$BASE" "$JAR2" "$HASH_SESSION" | cut -d' ' -f1)
 check "the second browser signs in" "$CODE" "303"
 SID2=$(python3 - "$JAR2" <<'PY_SID'
 import base64, json, sys
@@ -1369,7 +1370,7 @@ HASH_OTHER=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
   -d "{\"type\":\"magiclink\",\"email\":\"$EMAIL\"}" \
   | python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token") or "")')
 [ -n "$HASH_OTHER" ] && pass "a third sign-in link was minted" || bad "no third token"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR3" -c "$JAR3" "$BASE/auth/callback?token_hash=$HASH_OTHER&type=magiclink")
+CODE=$(pay_magic_link "$BASE" "$JAR3" "$HASH_OTHER" | cut -d' ' -f1)
 check "the third browser signs in" "$CODE" "303"
 WITH_OTHER=$(curl -s -b "$JAR" "$BASE/account/sessions")
 grep -q 'action="/account/sessions/end-others"' <<<"$WITH_OTHER" \
@@ -1498,7 +1499,7 @@ sign_in_as() {
     -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
     -d "{\"type\":\"magiclink\",\"email\":\"$email\"}" |
     python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token",""))')
-  curl -s -o /dev/null -c "$jar" "$BASE/auth/callback?token_hash=$hash&type=magiclink"
+  pay_magic_link "$BASE" "$jar" "$hash" >/dev/null
   # A page render mints the double-submit cookie; posting without it is a 303 to
   # ?error=session, which reads like a broken form rather than a missing token.
   curl -s -o /dev/null -b "$jar" -c "$jar" "$BASE/f/$FAMILY"
@@ -1607,14 +1608,26 @@ CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
 check "…and the session survives the GET" "$CODE" "200"
 
 # A POST without the double-submit token is refused, and refused without touching the
-# session: the failure mode of a forged request has to be "nothing happened".
+# session: the failure mode of a forged request has to be "nothing happened". The refusal
+# is the central guard's, and it answers a form post with a 303 back to the page the form
+# lives on — the sign-out page, which reads ?error=session and says nothing was ended.
 CSRF=$(awk '$6=="pd_csrf" {print $7}' "$JAR" | tail -1)
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" -X POST "$BASE/sign-out")
-check "a POST with no CSRF token is refused" "$CODE" "400"
-CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -d "csrf=not-the-cookie" "$BASE/sign-out")
-check "a POST with a mismatched CSRF token is refused" "$CODE" "400"
+REFUSED=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" -X POST "$BASE/sign-out")
+check "a POST with no CSRF token is refused" "${REFUSED%% *}" "303"
+check "…back to the sign-out page, saying so" "${REFUSED##* }" "$BASE/sign-out?error=session"
+REFUSED=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -d "csrf=not-the-cookie" "$BASE/sign-out")
+check "a POST with a mismatched CSRF token is refused" "${REFUSED%% *}" "303"
+check "…and lands on the same page" "${REFUSED##* }" "$BASE/sign-out?error=session"
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
 check "…and the session survives both refusals" "$CODE" "200"
+
+# A cross-site request is not an expired form: it gets a 403 and a sentence, because a
+# redirect would tell the parent a story about her own tab that is not true.
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -H "Origin: https://evil.example" \
+  -H "Sec-Fetch-Site: cross-site" -d "csrf=$CSRF" "$BASE/sign-out")
+check "a POST from another site is refused outright" "$CODE" "403"
+CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" "$BASE/f/$FAMILY")
+check "…and it too changed nothing" "$CODE" "200"
 
 CODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" -d "csrf=$CSRF" "$BASE/sign-out")
 check "sign-out redirects" "$CODE" "303"

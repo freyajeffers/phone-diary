@@ -22,6 +22,7 @@ export {
   familyUnavailablePage,
   fragmentCallbackPage,
   joinPage,
+  magicLinkPage,
   managedPhonePage,
   noFamilyPage,
   signInPage,
