@@ -245,7 +245,16 @@ test("every mutating route has a page to refuse a stale token on", () => {
   // answers a 403 page instead. That is right for a JSON endpoint and wrong for every form,
   // so the routes are walked rather than trusted: a new POST that nobody gave a destination
   // fails here.
-  const jsonEndpoints = new Set(["/auth/session"]);
+  // Endpoints that answer JSON to the portal's own script rather than rendering a page: a
+  // stale token is a 403 the script reports, because there is no page to send the parent
+  // back to. The registration proxy is here for the same reason as `/auth/session` — the
+  // caller is `portal-auth.js`, which reads a status code.
+  const jsonEndpoints = new Set([
+    "/auth/session",
+    "/account/passkeys/registration",
+    "/account/passkeys/registration/verify",
+    "/account/passkeys/step-up",
+  ]);
   /** @type {Record<string, string>} */
   const sample = {
     familyId: "f1",

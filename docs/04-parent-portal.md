@@ -330,7 +330,7 @@ A bookmark to a device page used to sign a parent in and drop her on `/`. Every 
 redirect now goes through `signInRedirect()`, which parks the relative path in a
 `pd_return_to` cookie (`HttpOnly`, `SameSite=Lax`, ten minutes) before sending the browser
 to `/sign-in`; the callback, the development password route, and the browser-driven
-fragment/passkey flow (through `next` in the `/auth/session` JSON) all consume it.
+passkey flow (through `next` in the `/auth/session` JSON) all consume it.
 
 Only `safeReturnPath()` in `portal/src/session.js` decides what may be stored: a path that
 starts with exactly one `/`, no backslashes, no control characters, at most 512 characters,
@@ -568,14 +568,21 @@ Notes worth keeping:
   come back to the wrong host.
 - **A public deployment now refuses to start unless its configuration is complete.** With
   `PORTAL_PUBLIC_URL` naming a real host (or `NODE_ENV=production` / `PORTAL_ENV=production`)
-  the portal requires `PORTAL_ALLOWED_HOSTS` (`portal.freyajeffers.rocks`) and
-  `PORTAL_CSRF_SECRET` (`openssl rand -base64 32`), refuses a `http://` or loopback public
-  URL, and lists every problem in one startup error rather than one per restart. Signing
-  keys and host lists live in `~/.config/phone-diary/hosted.env` (0600) — never in the unit
-  file, which is world-readable. `PORTAL_CSRF_SECRET` has to survive restarts: without it
-  the process mints a fresh random key, which signs every parent out of any form she has
-  open. A request addressed to a hostname that is not on the allowlist is answered `421`
-  before any handler reads it.
+  the portal requires `PORTAL_ALLOWED_HOSTS` (`portal.freyajeffers.rocks`),
+  `PORTAL_CSRF_SECRET` **and `PORTAL_SESSION_SECRET`** (`openssl rand -base64 32` each),
+  refuses a `http://` or loopback public URL, and lists every problem in one startup error
+  rather than one per restart. Signing keys, host lists and secrets live in
+  `~/.config/phone-diary/hosted.env` (0600) — never in the unit file, which is
+  world-readable. Both secrets have to survive restarts: without `PORTAL_CSRF_SECRET` the
+  process mints a fresh key and every open form is dead, and without
+  `PORTAL_SESSION_SECRET` every session, OAuth flow and step-up ticket is sealed with a key
+  that dies with the process, so every restart signs every parent out. A request addressed
+  to a hostname that is not on the allowlist is answered `421` before any handler reads it.
+- Behind the Cloudflare tunnel, also set `PORTAL_TRUST_CF_PROXY=1`. The socket behind the
+  tunnel is loopback for every request, so without it the rate limiter would put every parent
+  in one bucket; with it, `cf-connecting-ip` — and only a single plausible address in it — is
+  the caller's key. A development instance reached directly must leave it unset, or a caller
+  could choose their own bucket by forging the header.
 - Supabase Auth's Site URL and redirect allowlist must include
   `https://portal.freyajeffers.rocks/auth/callback` for magic links to return.
 - `PORTAL_DEV_PASSWORD_LOGIN=1` mounts a password form for local testing. Without it
@@ -602,10 +609,17 @@ Notes worth keeping:
 
 **Two things that will look like bugs and are not:**
 
-1. Supabase returns OAuth tokens in the URL **fragment** (`#access_token=…`), which the
-   server never sees. `/auth/callback` therefore renders a page that posts them to
-   `/auth/session`, which verifies with `getUser` before issuing a cookie — the same
-   rule as passkeys. A server-only callback sees "nothing to verify".
+1. Google sign-in is an authorization-code flow with **PKCE, held on the server**
+   (`portal/src/lib/oauth-flow.js`). `/auth/google` mints a verifier, seals it into
+   `__Host-pd_oauth_state` (`HttpOnly`, `SameSite=Lax`, ten minutes) and sends only
+   `SHA-256(verifier)` to the provider. `/auth/callback` opens that cookie, deletes it
+   before spending anything, exchanges the code with `grant_type=pkce`, and answers **403**
+   when there is no pending flow — a callback that was not started in this browser, or a
+   second visit to the same URL, has nothing to spend. There is no fragment flow: a page
+   that reads `#access_token=…` puts a bearer token in reach of every script on it.
+   `GET /auth/session/token` is gone for the same reason; passkey registration is proxied
+   through `/account/passkeys/registration` (options) and `…/registration/verify`, so the
+   page gets a challenge and never a token.
 2. The portal sends `Content-Security-Policy: script-src 'self'`, so **inline scripts
    never run**. Browser-side auth logic lives in `/assets/portal-auth.js` and takes its
    configuration from a `<script type="application/json">` block. Any new page that

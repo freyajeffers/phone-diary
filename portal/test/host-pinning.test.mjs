@@ -58,11 +58,12 @@ function configure(env) {
   return { ok: out.includes("CONFIGURED"), message: out };
 }
 
-test("a public deployment states its URL, its host list and its CSRF key", () => {
+test("a public deployment states its URL, its host list, its CSRF key and its session key", () => {
   const configured = configure({
     PORTAL_PUBLIC_URL: "https://portal.example.org",
     PORTAL_ALLOWED_HOSTS: "portal.example.org",
     PORTAL_CSRF_SECRET: "s".repeat(44),
+    PORTAL_SESSION_SECRET: "k".repeat(44),
   });
   assert.equal(configured.ok, true, configured.message);
 });
@@ -90,9 +91,23 @@ test("a public URL with no CSRF key is refused: forms would die on every restart
   const refused = configure({
     PORTAL_PUBLIC_URL: "https://portal.example.org",
     PORTAL_ALLOWED_HOSTS: "portal.example.org",
+    PORTAL_SESSION_SECRET: "k".repeat(44),
   });
   assert.equal(refused.ok, false);
   assert.match(refused.message, /PORTAL_CSRF_SECRET is required/);
+});
+
+test("a public URL with no session key is refused: every restart would sign everyone out", () => {
+  // The session cookie is sealed with a key derived from this secret. A per-process random
+  // key is right for a laptop and wrong for a service — and a service is restarted by its
+  // manager without anybody deciding to sign the whole household out.
+  const refused = configure({
+    PORTAL_PUBLIC_URL: "https://portal.example.org",
+    PORTAL_ALLOWED_HOSTS: "portal.example.org",
+    PORTAL_CSRF_SECRET: "s".repeat(44),
+  });
+  assert.equal(refused.ok, false);
+  assert.match(refused.message, /PORTAL_SESSION_SECRET is required/);
 });
 
 test("every problem is reported at once, not one per restart", () => {
@@ -100,6 +115,7 @@ test("every problem is reported at once, not one per restart", () => {
   assert.equal(refused.ok, false);
   assert.match(refused.message, /PORTAL_ALLOWED_HOSTS is required/);
   assert.match(refused.message, /PORTAL_CSRF_SECRET is required/);
+  assert.match(refused.message, /PORTAL_SESSION_SECRET is required/);
 });
 
 test("a development instance still starts with nothing configured", () => {

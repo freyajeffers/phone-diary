@@ -25,6 +25,11 @@ function walk(sub = "src") {
   return out.sort();
 }
 
+/** Every `.js` under `src/`, in a stable order. @param {string} [sub] */
+export function walkSourceFiles(sub = "src") {
+  return walk(sub);
+}
+
 /** One file's text. @param {string} path relative to portal/ */
 export function readSource(path) {
   return readFileSync(join(ROOT, path), "utf8");

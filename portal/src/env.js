@@ -132,6 +132,44 @@ function csrfKey() {
   return randomBytes(32);
 }
 
+/**
+ * The secret the portal's own cookies are sealed with.
+ *
+ * Separate from `PORTAL_CSRF_SECRET` for the same reason that one is separate from the
+ * attestation secret: one secret per purpose, so rotating one cannot silently invalidate
+ * another. A deployment must state it — a per-process random key would sign every parent
+ * out on every restart, and a service manager restarts things.
+ */
+function sessionSecret() {
+  return String(process.env.PORTAL_SESSION_SECRET ?? "").trim();
+}
+
+/** @type {Map<string, Buffer>} */
+const cookieKeys = new Map();
+
+/**
+ * The key for one sealed cookie purpose.
+ *
+ * Purpose-separated by construction: the label goes into the derivation, so a cookie
+ * sealed for the session cannot be opened as a step-up ticket even though both come from
+ * the same secret. A development instance without `PORTAL_SESSION_SECRET` gets a
+ * per-process random key per purpose — every cookie it issues verifies for the life of the
+ * process, and a restart signs its parents out, which is exactly what a laptop should do.
+ *
+ * @param {string} purpose
+ * @returns {Buffer}
+ */
+export function cookieKey(purpose) {
+  const cached = cookieKeys.get(purpose);
+  if (cached) return cached;
+  const secret = sessionSecret();
+  const key = secret
+    ? createHash("sha256").update(`pd-${purpose}-v1|${secret}`).digest()
+    : randomBytes(32);
+  cookieKeys.set(purpose, key);
+  return key;
+}
+
 const startedAt = new Date();
 
 export const config = {
@@ -159,6 +197,15 @@ export const config = {
   // Password sign-in exists only for local testing, and only when asked for:
   // production must not offer a credential that can be phished or reused.
   devPasswordLogin: process.env.PORTAL_DEV_PASSWORD_LOGIN === "1",
+  /**
+   * Whether a Cloudflare proxy sits in front of this process.
+   *
+   * It decides one thing: whether `cf-connecting-ip` may be believed as the caller's address
+   * for rate limiting. Behind the tunnel the socket is loopback for every request, so the
+   * header is the only source of a real address; without the tunnel a direct caller could
+   * forge it and pick their own bucket. The operator states which world they are in.
+   */
+  trustCfProxy: process.env.PORTAL_TRUST_CF_PROXY === "1",
   // Scoped to the backend, not just the host: cookies ignore ports, so a session minted
   // by a local portal on :8090 was sent to a hosted instance on :8091 and every query
   // failed PGRST301 ("no suitable key was found to decode the JWT"), which the page
@@ -169,6 +216,14 @@ export const config = {
   // Signing key for CSRF tokens. Never logged, never echoed into a page.
   csrfSecret: String(process.env.PORTAL_CSRF_SECRET ?? "").trim(),
   csrfKey: csrfKey(),
+  /**
+   * The secret the session, OAuth-flow and step-up cookies are sealed with. Kept as the
+   * raw string (per-purpose keys come from `cookieKey()`), and reported to `assertConfigured`
+   * so a public deployment cannot run with a key that dies on restart.
+   */
+  sessionSecret: sessionSecret(),
+  /** The key `session.js` seals `__Host-pd_session` with. */
+  sessionKey: cookieKey("session"),
   // Email sign-in needs a working mailer. Until SMTP is configured, Supabase's built-in
   // service either refuses outright or rate-limits within a couple of messages an hour,
   // and a parent reads "check your email" and waits forever. PORTAL_EMAIL_SIGNIN=off says
@@ -300,6 +355,14 @@ export function assertConfigured() {
         "PORTAL_CSRF_SECRET is required when PORTAL_PUBLIC_URL names a public host " +
           "(32+ random bytes, base64: openssl rand -base64 32). Without it every restart " +
           "invalidates the forms parents have open.",
+      );
+    }
+    if (!config.sessionSecret) {
+      problems.push(
+        "PORTAL_SESSION_SECRET is required when PORTAL_PUBLIC_URL names a public host " +
+          "(32+ random bytes, base64: openssl rand -base64 32). Without it the session, " +
+          "OAuth and step-up cookies are sealed with a key that dies with the process, " +
+          "so every restart signs every parent out.",
       );
     }
   }

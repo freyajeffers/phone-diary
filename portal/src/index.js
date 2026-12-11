@@ -13,6 +13,9 @@ import {
   getAccountPasskeys,
   getAccountSessions,
   getSignOut,
+  postPasskeyRegistrationOptions,
+  postPasskeyRegistrationVerify,
+  postPasskeyStepUp,
   postSessionEnd,
   postSessionsEndAll,
   postSessionsEndOthers,
@@ -59,6 +62,7 @@ import {
 } from "./routes/household.js";
 import { getFamilyPage, getHome } from "./routes/home.js";
 import {
+  authRateGuard,
   csrfGuard,
   familyGuard,
   hostGuard,
@@ -75,7 +79,6 @@ import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.
 import {
   getAuthCallback,
   getAuthGoogle,
-  getAuthSessionToken,
   getSignIn,
   postAuthCallback,
   postAuthSession,
@@ -107,6 +110,9 @@ app.use("*", securityHeadersMiddleware);
 // is not one this deployment answers to is refused with 421, so no later handler can build
 // a magic link, an OAuth redirect or an invite from a hostname an attacker chose.
 app.use("*", hostGuard);
+// Ceilings on the endpoints an anonymous caller can reach, before anything is parsed or
+// signed: sending mail, spending a token, guessing a bearer code in a URL.
+app.use("*", authRateGuard);
 app.use("*", parseFormBody);
 // One CSRF decision for every mutating request, before any handler touches the database.
 // The route modules carry no token comparison of their own (see routes/middleware.js).
@@ -153,7 +159,6 @@ app.get("/auth/callback", getAuthCallback);
 // that a mail client fetched on its own has done nothing.
 app.post("/auth/callback", postAuthCallback);
 app.post("/auth/session", postAuthSession);
-app.get("/auth/session/token", getAuthSessionToken);
 app.get("/account/sessions", getAccountSessions);
 app.post("/account/sessions/end-all", postSessionsEndAll);
 app.post("/account/sessions/end-others", postSessionsEndOthers);
@@ -163,6 +168,14 @@ app.post("/account/sessions/:id/end", postSessionEnd);
 // ---------------------------------------------------------------------------
 app.get("/account", getAccount);
 app.get("/account/passkeys", getAccountPasskeys);
+// The registration ceremony, proxied: the page gets a challenge, posts an attestation, and
+// never sees a token. These replace `GET /auth/session/token`, which handed the account's
+// bearer credential to page JavaScript just so the SDK could start the same ceremony.
+app.post("/account/passkeys/registration", postPasskeyRegistrationOptions);
+app.post("/account/passkeys/registration/verify", postPasskeyRegistrationVerify);
+// Split custody: an existing passkey re-asserted here mints the five-minute ticket that lets
+// the two routes above proceed in a latched household (`lib/step-up.js`).
+app.post("/account/passkeys/step-up", postPasskeyStepUp);
 app.get("/assets/portal-auth.js", getPortalAuthJs);
 app.get("/assets/device-refresh.js", getDeviceRefreshJs);
 app.get("/assets/supabase.js", getSupabaseJs);

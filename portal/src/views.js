@@ -20,7 +20,6 @@ export { LIVE_REFRESH_SCRIPT_URL, liveRefreshScript, liveRefreshUrl } from "./vi
 export { accountPage, browserLabel, passkeysPage, sessionsPage } from "./views/pages-account.js";
 export {
   familyUnavailablePage,
-  fragmentCallbackPage,
   joinPage,
   magicLinkPage,
   managedPhonePage,

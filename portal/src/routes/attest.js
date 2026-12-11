@@ -104,7 +104,7 @@ function challengeStore(c) {
  * @param {ReturnType<typeof createRateLimiter>} limiter
  */
 function limited(c, limiter) {
-  const key = clientKey(c.req, c.env?.incoming?.socket?.remoteAddress ?? null);
+  const key = clientKey(c.req, c.env?.incoming?.socket?.remoteAddress ?? null, config.trustCfProxy);
   const result = limiter.check(key);
   if (result.allowed) return false;
   c.header("Retry-After", String(result.retryAfterSeconds));

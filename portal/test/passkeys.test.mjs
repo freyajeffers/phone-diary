@@ -80,9 +80,9 @@ test("the ceremony is marked busy while the browser waits, and put back when it 
   // The v0.5.3 waiting state is unchanged: the button still says what it is waiting for.
   assert.match(PORTAL_AUTH_JS, /button\.textContent = "Waiting for passkey confirmation…"/);
   // An aria-busy region holds its changes back, so the sentence about the failure is
-  // written after the region stops being busy — in both ceremonies.
+  // written after the region stops being busy — in every ceremony (sign in, step up, add).
   const catches = [...PORTAL_AUTH_JS.matchAll(/catch \(err\) \{\n\s+button\.disabled = false;[\s\S]*?showError\(/g)];
-  assert.equal(catches.length, 2, "both passkey ceremonies report their own failure");
+  assert.equal(catches.length, 3, "every passkey ceremony reports its own failure");
   for (const [block] of catches) {
     assert.ok(block.indexOf("setBusy(false)") < block.indexOf("showError"), "busy ends before the alert");
   }
