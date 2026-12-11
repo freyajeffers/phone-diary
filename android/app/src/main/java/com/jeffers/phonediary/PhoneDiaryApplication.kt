@@ -34,7 +34,11 @@ import kotlinx.coroutines.launch
 class PhoneDiaryApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        DiaryEnvironment.install(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+        DiaryEnvironment.install(
+            url = BuildConfig.SUPABASE_URL,
+            anonKey = BuildConfig.SUPABASE_ANON_KEY,
+            portalUrl = BuildConfig.PORTAL_URL,
+        )
         DeviceOwner.install(AdminDeviceOwnerActions)
         Syncs.install(SyncWake { context -> SyncWorker.runNow(context) })
         Updates.install(UpdateSchedule { context -> SelfUpdateScheduler.ensurePeriodic(context) })

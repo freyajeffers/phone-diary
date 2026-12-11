@@ -50,6 +50,14 @@ class ZeroTouchPairWorker(
             return Result.failure()
         }
 
+        // The address is checked again at the point of use: an app update can leave a token
+        // staged for a backend this build no longer trusts (see namesCompiledBackend).
+        if (!bundle.namesCompiledBackend()) {
+            store.clear()
+            record("PROVISION_QR_REJECTED", "BAD_URL")
+            return Result.failure()
+        }
+
         // A phone that paired between staging and this attempt (the parent typed the code
         // from the same square) must not be enrolled twice.
         if (DeviceStore(applicationContext).isEnrolled()) {

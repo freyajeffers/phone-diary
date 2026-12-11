@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Copy for the provisioning disclosure, owned by the module that draws it (the same rule
+  the rest of the repository follows: the kit's sentences belong to :core-ui, a screen's
+  own belong to the module that renders it).
+
+  Every sentence here is a claim about what this product actually does. "Password fields
+  are skipped" is literal — `AppGuardService` returns before reading a password node's
+  text — and "the rules the app shows you" is the limits section on the child's home
+  screen. Copy is not allowed to promise more than the code keeps.
+-->
+<resources>
+    <string name="policy_compliance_title">This phone now belongs to your family\'s Phone Diary account</string>
+    <string name="policy_compliance_lead">Setup is finished. Before you carry on, this is what that means.</string>
+
+    <string name="policy_compliance_see_heading">What your family can see</string>
+    <string name="policy_compliance_see_body">Which apps you open and for how long, how much you use the phone each day, your location, and the words on screen — each one only if your family turns it on for this phone. Every one of them is shown to you in the app, and you can export your own copy of all of it.</string>
+
+    <string name="policy_compliance_not_heading">What they cannot do</string>
+    <string name="policy_compliance_not_body">They cannot see anything you type into a password field: those are skipped before a single character is read. They cannot change a rule without it appearing in the rules the app shows you. And when a daily limit runs out, you can ask for more time yourself.</string>
+
+    <string name="policy_compliance_graduation_heading">Until when</string>
+    <string name="policy_compliance_graduation_set">This phone stops being managed on %1$s.</string>
+    <string name="policy_compliance_graduation_unknown">No graduation date is set yet. Your family can set one, and it will be shown here and in the app.</string>
+
+    <string name="policy_compliance_pairing_now">Your phone is being paired now. It can take a minute.</string>
+    <string name="policy_compliance_already_paired">This phone is already paired with your family.</string>
+    <string name="policy_compliance_pairing_failed">The pairing square could not be used. You can still pair from the app with a code from your family.</string>
+
+    <string name="policy_compliance_continue">Continue</string>
+</resources>

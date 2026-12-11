@@ -69,6 +69,8 @@ class UserControlSupportTest {
 
     private fun featureAdminDir(): File = File("../feature-admin/src/main/java")
 
-    private fun featureAdminSources(): List<File> =
-        allMainSources().filter { file -> file.path.contains("/feature-admin/") }
+    private fun featureAdminSources(): List<File> {
+        val files = allMainSources().filter { file -> file.path.contains("/feature-admin/") }
+        return files
+    }
 }

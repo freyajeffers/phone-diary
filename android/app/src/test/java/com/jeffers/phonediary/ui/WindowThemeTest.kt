@@ -83,18 +83,26 @@ class WindowThemeTest {
     }
 
     @Test
-    fun `the manifest draws the app with this theme and keeps the no-display activities`() {
+    fun `the manifest draws the app with this theme and keeps the no-display activity`() {
         val manifest = File("src/main/AndroidManifest.xml").readText()
         assertTrue(
             "the application must keep @style/PhoneDiaryTheme",
             manifest.contains("android:theme=\"@style/$THEME\""),
         )
-        // Provisioning and policy compliance answer the system and show nothing; giving
-        // them a window would put a painted surface behind a dialog they do not draw.
-        for (name in listOf(".admin.GetProvisioningModeActivity", ".admin.PolicyComplianceActivity")) {
-            val tag = activityTag(manifest, name)
-            assertTrue("$name must stay @android:style/Theme.NoDisplay", tag.contains("Theme.NoDisplay"))
-        }
+        // GetProvisioningModeActivity answers the system's mode question and shows nothing;
+        // giving it a window would put a painted surface behind a dialog it does not draw.
+        val provisioning = activityTag(manifest, ".admin.GetProvisioningModeActivity")
+        assertTrue("the mode question must stay @android:style/Theme.NoDisplay", provisioning.contains("Theme.NoDisplay"))
+
+        // PolicyComplianceActivity is the opposite case, and R12-A1-03 is why: it used to
+        // share this theme, which made the child's disclosure — the screen that says what
+        // the family can see — invisible. It now inherits the app theme and stays up until it
+        // is continued, so a no-display theme there is the bug and not the battery saving.
+        val compliance = activityTag(manifest, ".admin.PolicyComplianceActivity")
+        assertTrue(
+            "the child's disclosure must be visible",
+            !compliance.contains("Theme.NoDisplay"),
+        )
     }
 
     private fun activityTag(
