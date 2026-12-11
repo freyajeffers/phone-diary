@@ -8,6 +8,9 @@ set -uo pipefail
 # environment details. Hardcoding them meant these tests only ran on one machine — CI
 # failed on the very first run with "No such file or directory" from a `cd`.
 ROOT=${ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+# The emailed sign-in link renders a page whose button spends the token; this drives both
+# halves, because a GET alone signs nobody in.
+. "$ROOT/portal/test/lib/magic-link.sh"
 DB_CONTAINER=${DB_CONTAINER:-$(docker ps --filter "name=supabase_db_" --format '{{.Names}}' | head -1)}
 if [ -z "${DB_CONTAINER:-}" ]; then
   echo "error: no supabase_db_* container is running; start the stack with: supabase start" >&2
@@ -32,7 +35,7 @@ HASH=$(curl -s -X POST "$API/auth/v1/admin/generate_link" \
   -H "apikey: $SRK" -H "Authorization: Bearer $SRK" -H 'content-type: application/json' \
   -d "{\"type\":\"magiclink\",\"email\":\"$EMAIL\"}" |
   python3 -c 'import json,sys;print(json.load(sys.stdin).get("hashed_token",""))')
-curl -s -b "$JAR" -c "$JAR" -o /dev/null "$BASE/auth/callback?token_hash=$HASH&type=magiclink"
+pay_magic_link "$BASE" "$JAR" "$HASH" >/dev/null
 
 PAGE=$(curl -s -b "$JAR" -c "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/policy/advanced")
 CSRF=$(sed -n 's/.*name="csrf" value="\([^"]*\)".*/\1/p' <<<"$PAGE" | head -1)
