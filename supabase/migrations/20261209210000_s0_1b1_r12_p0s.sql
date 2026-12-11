@@ -993,6 +993,7 @@ update public.deletion_jobs
    set execute_after = requested_at + interval '72 hours'
  where execute_after is null;
 
+-- pd-backfill: every existing row was filled from requested_at before execute_after became required.
 alter table public.deletion_jobs
   alter column execute_after set not null,
   alter column execute_after set default (now() + interval '72 hours');
