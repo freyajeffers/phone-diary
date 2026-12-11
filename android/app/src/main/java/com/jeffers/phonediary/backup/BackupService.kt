@@ -4,15 +4,14 @@ import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import android.util.Log
+import com.jeffers.phonediary.data.CustodyLatch
 import com.jeffers.phonediary.data.DeviceStore
-import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.PersonFacing
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.db.LegacyMigration
 import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.security.DatabaseKeyVault
-import com.jeffers.phonediary.security.DeviceKeyVault
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -91,7 +90,18 @@ class BackupService(
     fun export(
         uri: Uri,
         api: PhoneDiaryApi,
+        /** True only when a 2-of-2 co-signature for this export has been verified (W12-02C). */
+        authorized: Boolean = false,
     ): Result {
+        // R9-SM-05. A latched family's guarantee is that no single party can move the child's
+        // diary or its identity. An export both copies everything and then erases the phone, so
+        // it is the one operation that has to be gated on the family's own authority rather
+        // than on the phone's owner. No path passes `authorized` today: the co-signing flow
+        // arrives with `W12-02C`, so a latched family is refused rather than half-gated.
+        ExportGate.refusal(CustodyLatch.latched(), authorized)?.let { reason ->
+            throw CustodyRefused(reason)
+        }
+
         val enrollment = DeviceStore(context).load() ?: error("this phone is not paired yet")
         api.restoreSession(enrollment.toSession())
 
@@ -319,6 +329,7 @@ class BackupService(
         val prefDir = File(context.applicationInfo.dataDir, "shared_prefs")
         var entries = 0
         var refusedPrefs = 0
+        var refusedValues = 0
         payload.prefs.forEach { (name, values) ->
             val safe = BackupConfinement.prefsName(prefDir, name)
             if (safe == null) {
@@ -328,6 +339,14 @@ class BackupService(
             val prefs = context.getSharedPreferences(safe, Context.MODE_PRIVATE)
             val editor = prefs.edit().clear()
             values.forEach { (key, pref) ->
+                // R9-SM-05. Four names are the phone's own custody state, not settings: a
+                // restored `split_custody_latched` would un-latch (or latch) a family from a
+                // file, and a restored `boot_counter` or `last_sync_seq` would make a replayed
+                // command look fresh. They are refused and counted like any other entry.
+                if (key.lowercase() in neverRestoredKeys) {
+                    refusedValues += 1
+                    return@forEach
+                }
                 val value = BackupPref.decode(pref) ?: return@forEach
                 when (value) {
                     is Boolean -> editor.putBoolean(key, value)
@@ -358,7 +377,7 @@ class BackupService(
         }
 
         val deviceRestored = payload.device?.let { restoreDevice(it) } ?: false
-        val refused = refusedPrefs + refusedExtras
+        val refused = refusedPrefs + refusedExtras + refusedValues
 
         Log.i(
             TAG,
@@ -439,35 +458,29 @@ class BackupService(
         return names.size
     }
 
+    /**
+     * The payload, with no key material in it (R3-01).
+     *
+     * The container is sealed with a key Supabase holds, so the private half of this phone's
+     * identity would be a thing the server could read — and that key is what proves an upload
+     * came from this child. It stays in the hardware binding; the phone re-establishes its
+     * identity by pairing, which is the step an export was already the preparation for.
+     */
     private fun buildPayload(): BackupPayload {
         val enrollment = DeviceStore(context).load()
 
         val device =
             enrollment?.let { stored ->
-                // Unwrap so the key can be re-wrapped under the *next* install's Keystore
-                // key; the wrapped blob itself is useless on the other side.
-                val privateKey =
-                    runCatching {
-                        if (stored.wrappedPrivateKey.isNotBlank()) {
-                            Base64.encodeToString(DeviceKeyVault.unwrap(stored.wrappedPrivateKey), Base64.NO_WRAP)
-                        } else {
-                            stored.privateKeyPkcs8Base64
-                        }
-                    }.getOrNull()
-
-                privateKey?.let {
-                    BackupDevice(
-                        deviceId = stored.deviceId,
-                        familyId = stored.familyId,
-                        keyFingerprint = stored.keyFingerprint,
-                        publicKeyPem = stored.publicKeyPem,
-                        privateKeyPkcs8Base64 = it,
-                        accessToken = stored.accessToken,
-                        refreshToken = stored.refreshToken,
-                        expiresAtEpochSeconds = stored.expiresAtEpochSeconds,
-                        lastSyncAtEpochMillis = stored.lastSyncAtEpochMillis,
-                    )
-                }
+                BackupDevice(
+                    deviceId = stored.deviceId,
+                    familyId = stored.familyId,
+                    keyFingerprint = stored.keyFingerprint,
+                    publicKeyPem = stored.publicKeyPem,
+                    accessToken = stored.accessToken,
+                    refreshToken = stored.refreshToken,
+                    expiresAtEpochSeconds = stored.expiresAtEpochSeconds,
+                    lastSyncAtEpochMillis = stored.lastSyncAtEpochMillis,
+                )
             }
 
         return BackupPayload(
@@ -525,32 +538,22 @@ class BackupService(
      */
     private fun isExcludedFromBackup(name: String): Boolean = name in excludedFromBackup
 
-    private fun restoreDevice(device: BackupDevice): Boolean =
-        runCatching {
-            val privateKey = Base64.decode(device.privateKeyPkcs8Base64, Base64.NO_WRAP)
-            val wrapped = DeviceKeyVault.wrap(privateKey)
-
-            DeviceStore(context).save(
-                Enrollment(
-                    deviceId = device.deviceId,
-                    familyId = device.familyId,
-                    keyFingerprint = device.keyFingerprint,
-                    publicKeyPem = device.publicKeyPem,
-                    wrappedPrivateKey = wrapped,
-                    privateKeyPkcs8Base64 = null, // the wrapped form replaces the legacy field
-                    accessToken = device.accessToken,
-                    refreshToken = device.refreshToken,
-                    expiresAtEpochSeconds = device.expiresAtEpochSeconds,
-                    lastSyncAtEpochMillis = device.lastSyncAtEpochMillis,
-                ),
-            )
-
-            // Prove the round trip now rather than discovering it on the next sync.
-            DeviceKeyVault.unwrap(wrapped).contentEquals(privateKey)
-        }.getOrElse {
-            Log.e(TAG, "device identity could not be restored", it)
-            false
-        }
+    /**
+     * Never true any more: a backup carries the identity's public half only (R3-01).
+     *
+     * Writing the pairing without its key would be worse than not writing it — the phone would
+     * claim an identity it cannot sign with, and every upload would be refused as a device
+     * proof mismatch. So the settings are restored and the pairing is left to onboarding, which
+     * is where a fresh key is generated and attested.
+     */
+    private fun restoreDevice(device: BackupDevice): Boolean {
+        Log.i(
+            TAG,
+            "settings restored for ${device.deviceId}; the identity key stays on the exporting " +
+                "phone, so this one pairs again",
+        )
+        return false
+    }
 
     private fun appVersion(): String =
         runCatching {
@@ -566,6 +569,24 @@ class BackupService(
         private const val MAX_EXTRA_BYTES = 1_000_000L
 
         /**
+         * The names a restore never writes, in either shape (R9-SM-05).
+         *
+         * These are the phone's custody state, not the family's settings. `split_custody_latched`
+         * is the one-way flag that decides whether v1 policies and unsupervised exports are
+         * acceptable at all, `pinned_parent_keys` is the set of keys that may co-sign, and
+         * `boot_counter` plus `last_sync_seq` are the replay floors. A file that could set any
+         * of them would be a file that could un-latch a family, install a key of its own, or
+         * rewind a replay window — so they are refused as a value *and* as a file name.
+         */
+        val neverRestoredKeys: Set<String> =
+            setOf(
+                "split_custody_latched",
+                "pinned_parent_keys",
+                "boot_counter",
+                "last_sync_seq",
+            )
+
+        /**
          * What must not travel inside the app's own backup, applied on the way in as well
          * as out (see [BackupConfinement]): a payload that names one of these is a payload
          * this build did not write.
@@ -577,7 +598,8 @@ class BackupService(
                 LegacyMigration.EVENTS_FILE,
                 LegacyMigration.POLICY_FILE,
                 LegacyMigration.CAPTURES_FILE,
-            )
+            ) + neverRestoredKeys
+
 
         /** The same hash the server stores, so both sides name the file identically. */
         fun sha256Hex(bytes: ByteArray): String =
