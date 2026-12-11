@@ -37,6 +37,17 @@ data class ManagedDevicePolicy(
     val browserPolicy: ManagedDevicePolicyGuardrails.BrowserPolicy? = null,
     val networkGuardrails: ManagedDevicePolicyGuardrails.NetworkGuardrails? = null,
     val osUpdate: ManagedDevicePolicyGuardrails.OsUpdatePolicy? = null,
+    val quarantine: QuarantinePolicy = QuarantinePolicy(),
+    /**
+     * Whether the camera is switched off for the whole of [bedtime].
+     *
+     * Its own switch rather than a second window, because two schedules that can disagree
+     * about when night starts is how a child ends up with a working camera at 2am on a
+     * phone whose rules said otherwise. Absent means on-with-no-bedtime, i.e. nothing.
+     */
+    val cameraDuringBedtime: Boolean = false,
+    /** Who to call if the phone is found; shown on the lock screen by the Device Owner. */
+    val iceContact: String? = null,
 ) {
     enum class HardeningProfile { DEV, STANDARD, STRICT }
 
@@ -51,8 +62,30 @@ data class ManagedDevicePolicy(
         val end: LocalTime,
     )
 
+    /**
+     * New-app quarantine: apps that arrive after provisioning wait for a parent.
+     *
+     * `enabled` defaults to true, because the whole point is a phone that does not let a
+     * friend's sideloaded game run unsupervised the moment it is installed. A family that
+     * would rather approve nothing turns it off explicitly; an older policy that has never
+     * heard of the block keeps the behaviour, which is the safe direction for a new
+     * restriction to fail.
+     *
+     * `approved` is the parent's list of packages she has said yes to. It exists separately
+     * from the budget rules because approval and a limit are different decisions: a parent
+     * may approve an app she does not want to limit, and a limit she wrote for an app that
+     * was on the phone at provisioning day must not read as "never quarantined".
+     */
+    data class QuarantinePolicy(
+        val enabled: Boolean = true,
+        val approved: Set<String> = emptySet(),
+    )
+
     companion object {
         private val packagePattern = Regex("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z0-9_]+)+")
+
+        /** Long enough for a name and a number, short enough for a lock screen. */
+        const val MAX_ICE_CONTACT_LENGTH = 80
 
         fun fromBody(body: String): ManagedDevicePolicy =
             runCatching {
@@ -129,6 +162,39 @@ data class ManagedDevicePolicy(
                 browserPolicy = guardrails.browser,
                 networkGuardrails = guardrails.network,
                 osUpdate = guardrails.update,
+                quarantine = quarantineFrom(owner["quarantine"]),
+                // The camera switch is one boolean inside an object. A block that is present
+                // but unreadable reads as off rather than as on: unlike quarantine (where
+                // the safe direction is to keep holding unknown apps), switching a camera
+                // off on the strength of a typo would be a restriction nobody asked for.
+                // The SQL validator refuses the same document at publish time, so this can
+                // only be reached by an older publisher.
+                cameraDuringBedtime =
+                    (owner["camera"] as? JsonObject)?.boolean("disabled_during_bedtime") ?: false,
+                iceContact =
+                    owner
+                        .string("ice_contact")
+                        ?.trim()
+                        ?.takeIf(String::isNotEmpty)
+                        ?.take(MAX_ICE_CONTACT_LENGTH),
+            )
+        }
+
+        /**
+         * The quarantine block, read leniently in the only direction that is safe.
+         *
+         * A present, malformed block is not a silent "off": an object with an unreadable
+         * `enabled` keeps the default (on), because the failure mode of treating a typo as
+         * "off" is a phone that stops quarantining without anyone noticing. `approved` is a
+         * package list like every other in this document — an unreadable name is dropped
+         * rather than handed to Android.
+         */
+        internal fun quarantineFrom(element: kotlinx.serialization.json.JsonElement?): QuarantinePolicy {
+            val block = element as? JsonObject ?: return QuarantinePolicy()
+            val approved = block.packageSet("approved", "allow").filter(String::isNotBlank).toSet()
+            return QuarantinePolicy(
+                enabled = block.boolean("enabled") ?: true,
+                approved = approved,
             )
         }
 
