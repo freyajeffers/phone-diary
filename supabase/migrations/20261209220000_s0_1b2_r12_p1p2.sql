@@ -71,6 +71,13 @@
 --
 -- Verified by pgTAP `63e` (every assertion above) plus the whole existing suite; the timezone
 -- and retention cases are also exercised by `66_client_compatibility`-style replay below.
+--
+-- §§8–10 repair three rules a sibling card silently dropped. This file is applied after
+-- KB-S0-1A3 and KB-S0-1B1, and both of them rebuilt functions by copying an older body: the
+-- `location_coarse` category and the capability that gates it, the school-calendar and place
+-- validation, and the semantic search total all went missing that way. They are fixed here
+-- rather than in the migrations that lost them, because those are already merged, and each
+-- one is pinned by the suite that caught it (`63`, `65`, `66`).
 
 -- ---------------------------------------------------------------------------
 -- 1. R12-PG-05 — who may read the day, the context line, the alerts and the decisions
@@ -2004,3 +2011,451 @@ $$;
 
 revoke all on function public.job_retention_v1() from public, anon, authenticated;
 grant execute on function public.job_retention_v1() to service_role;
+
+-- ---------------------------------------------------------------------------
+-- 8. The category W09-03 added, restored through the predicate KB-S0-1A3 consolidated
+-- ---------------------------------------------------------------------------
+-- `20261209135000` added `location_coarse`: a place profile is watched with one coarse read
+-- when precise location was never granted. KB-S0-1A3 replaced the second list inside
+-- `rpc_record_consent_v1` with `policy_category_allowed()`, and that predicate did not carry
+-- the new category — so the child could no longer consent to the one thing the feature needs
+-- and the whole place-profile path was gated on an error. The list below is the union, in one
+-- place, which is the point of having consolidated it.
+create or replace function public.policy_category_allowed(p_category text)
+returns boolean
+language sql
+immutable
+set search_path = public, pg_temp
+as $$
+  select p_category in (
+    'usage', 'screen', 'notifications', 'notification_text',
+    'location', 'location_precise', 'location_coarse', 'screen_text',
+    'sms_metadata', 'sms_text', 'call_log',
+    'comms'
+  );
+$$;
+
+comment on function public.policy_category_allowed(text) is
+  'The closed set of collection categories: what a policy may require and what a child may consent to. One list, so the two can never disagree.';
+
+-- 8b. The capability that category needs, which the same consolidation dropped
+--
+-- The predicate is half of what `20261209135000` added. The other half is the mapping from a
+-- consent category to the Android capability that must already be granted, and KB-S0-1B1's
+-- rebuild of `rpc_record_consent_v1` copied that `case` from a version that predated
+-- `location_coarse`. The category was therefore accepted and gated by nothing: a child could
+-- grant a coarse place profile with location switched off, and the phone would record
+-- nothing while the portal showed a place that was never watched. Rebuilt from the newest
+-- body — the comms withdrawal branch and the predicate call are B1's, not the older list's —
+-- with that one branch restored.
+create or replace function public.rpc_record_consent_v1(
+  p_category text,
+  p_enabled boolean,
+  p_disclosure_version integer default 1,
+  p_source text default 'settings',
+  p_native_state text default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_device uuid := public.current_device_id();
+  v_family uuid;
+  v_id uuid;
+  v_category text := btrim(p_category);
+  v_capability text;
+begin
+  if v_device is null then
+    raise exception using errcode = 'PT403', message = 'FORBIDDEN';
+  end if;
+
+  if p_category is null or length(v_category) between 1 and 64 is not true then
+    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+      detail = 'category required';
+  end if;
+
+  if not public.policy_category_allowed(v_category) then
+    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+      detail = 'unsupported consent category';
+  end if;
+
+  if p_source not in ('onboarding', 'settings', 'server_policy') then
+    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+      detail = 'source must be onboarding, settings, or server_policy';
+  end if;
+
+  if p_enabled is distinct from true and v_category <> 'comms' then
+    raise exception using errcode = 'PT409', message = 'CONSENT_REVOCATION_NOT_ALLOWED',
+      detail = 'consent is enable-only; report lost Android access as a capability gap';
+  end if;
+
+  v_capability := case v_category
+    when 'usage' then 'usage_access'
+    when 'screen' then 'accessibility'
+    when 'screen_text' then 'accessibility'
+    when 'notifications' then 'notification_access'
+    when 'notification_text' then 'notification_access'
+    when 'location' then 'location'
+    -- A place profile is one coarse read: the master location switch is the only
+    -- capability it needs, and requiring `location_precise` would contradict the
+    -- category existing at all.
+    when 'location_coarse' then 'location'
+    when 'location_precise' then 'location_precise'
+    else null
+  end;
+
+  if p_enabled is distinct from true then
+    -- Withdrawal: append an explicit "off" row and stop. The new row is the newest one, so
+    -- every reader of `permission_consents` — the comms gate included — sees the decision
+    -- without any of them needing to know about this branch.
+    select family_id into v_family from public.devices where id = v_device;
+
+    insert into public.permission_consents (
+      family_id, device_id, category, disclosure_version, enabled, source, native_state,
+      granted_at, revoked_at, created_at
+    ) values (
+      v_family, v_device, v_category, p_disclosure_version, false, p_source,
+      p_native_state, null, clock_timestamp(), clock_timestamp()
+    )
+    returning id into v_id;
+
+    perform public.append_audit(
+      v_family, 'device', v_device, 'CONSENT_REVOKED', 'device', v_device,
+      jsonb_build_object('category', v_category, 'disclosure_version', p_disclosure_version));
+
+    return jsonb_build_object(
+      'consent_id', v_id, 'category', v_category, 'enabled', false, 'revoked', true);
+  end if;
+
+  if v_capability is not null and not exists (
+    select 1
+    from public.device_capabilities c
+    where c.device_id = v_device
+      and c.capability = v_capability
+      and c.state = 'granted'
+      and c.checked_at >= now() - interval '24 hours'
+  ) then
+    raise exception using errcode = 'PT409', message = 'PERMISSION_REQUIRED',
+      detail = format('consent cannot be enabled before %s is granted', v_capability);
+  end if;
+
+  select family_id into v_family from public.devices where id = v_device;
+
+  insert into public.permission_consents (
+    family_id, device_id, category, disclosure_version, enabled, source, native_state,
+    granted_at, created_at
+  ) values (
+    v_family, v_device, v_category, p_disclosure_version, true, p_source,
+    p_native_state, clock_timestamp(), clock_timestamp()
+  )
+  returning id into v_id;
+
+  perform public.append_audit(
+    v_family, 'device', v_device,
+    'CONSENT_GRANTED',
+    'device', v_device,
+    jsonb_build_object('category', v_category, 'disclosure_version', p_disclosure_version));
+
+  return jsonb_build_object('consent_id', v_id, 'category', v_category, 'enabled', true);
+end;
+$function$;
+
+revoke all on function public.rpc_record_consent_v1(text, boolean, integer, text, text)
+  from public, anon;
+grant execute on function public.rpc_record_consent_v1(text, boolean, integer, text, text)
+  to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 9. The school calendar and place profiles are validated again
+-- ---------------------------------------------------------------------------
+-- `20261209135000`'s validator called `policy_device_owner_schedule_issues(normalized)`,
+-- which is where a calendar exception kind, a dismissal time, a school year's length, a
+-- place's radius and a preset's weekday are checked. KB-S0-1A3 rebuilt the validator to add
+-- the raw-window span check and, in replacing that one call, dropped the other: nothing calls
+-- `policy_device_owner_schedule_issues` any more, so every one of those rules silently
+-- stopped being enforced. Both checks belong here — the span check on the raw body, because
+-- normalisation fills defaults in, and the shape checks on the normalised document, because
+-- that is what the phone will receive.
+create or replace function public.rpc_validate_policy_v1(p_device uuid, p_body jsonb)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $$
+declare
+  v_family uuid;
+  v_issues jsonb := '[]'::jsonb;
+  v_bad_budget int;
+  v_bad_category int;
+  v_required jsonb;
+  v_pause_scope text;
+  v_normalized jsonb;
+begin
+  select family_id into v_family from public.devices where id = p_device;
+  if v_family is null then
+    raise exception using errcode = 'PT404', message = 'NOT_FOUND';
+  end if;
+  perform public.require_family_role(v_family, array['owner', 'parent']);
+
+  if jsonb_typeof(p_body -> 'rules') is distinct from 'object' then
+    v_issues := v_issues || jsonb_build_object(
+      'path', 'rules', 'code', 'MISSING', 'severity', 'error');
+  end if;
+
+  if jsonb_typeof(p_body #> '{rules,apps}') is distinct from 'array' then
+    v_issues := v_issues || jsonb_build_object(
+      'path', 'rules.apps', 'code', 'MISSING', 'severity', 'error');
+  end if;
+
+  select count(*) into v_bad_budget
+  from jsonb_array_elements(coalesce(p_body #> '{rules,apps}', '[]'::jsonb)) a
+  where coalesce((a ->> 'daily_budget_seconds')::int, -1) not between 0 and 86400;
+
+  if v_bad_budget > 0 then
+    v_issues := v_issues || jsonb_build_object(
+      'path', 'rules.apps[].daily_budget_seconds', 'code', 'BUDGET_RANGE',
+      'severity', 'error', 'count', v_bad_budget);
+  end if;
+
+  if not exists (
+    select 1 from jsonb_array_elements(coalesce(p_body #> '{rules,exceptions}', '[]'::jsonb)) e
+    where e ->> 'kind' = 'emergency_calling'
+  ) then
+    v_issues := v_issues || jsonb_build_object(
+      'path', 'rules.exceptions', 'code', 'EMERGENCY_REQUIRED', 'severity', 'error');
+  end if;
+
+  v_required := p_body #> '{rules,collection,required}';
+  if v_required is not null then
+    if jsonb_typeof(v_required) is distinct from 'array' then
+      v_issues := v_issues || jsonb_build_object(
+        'path', 'rules.collection.required', 'code', 'NOT_ARRAY', 'severity', 'error');
+    else
+      select count(*) into v_bad_category
+      from jsonb_array_elements_text(v_required) c
+      where not public.policy_category_allowed(c);
+      if v_bad_category > 0 then
+        v_issues := v_issues || jsonb_build_object(
+          'path', 'rules.collection.required', 'code', 'UNKNOWN_CATEGORY',
+          'severity', 'error', 'count', v_bad_category);
+      end if;
+    end if;
+  end if;
+
+  v_pause_scope := p_body #>> '{rules,pause,scope}';
+  if v_pause_scope is not null and not public.policy_pause_scope_allowed(v_pause_scope) then
+    v_issues := v_issues || jsonb_build_object(
+      'path', 'rules.pause.scope', 'code', 'UNKNOWN_PAUSE_SCOPE', 'severity', 'error');
+  end if;
+
+  v_normalized := public.policy_device_owner_body(p_body);
+  v_issues := v_issues || public.policy_capture_issues(p_body);
+  v_issues := v_issues || public.policy_device_owner_issues(v_normalized);
+  v_issues := v_issues || public.policy_device_owner_package_issues(p_device, v_normalized);
+  -- The calendar, the place circles and the study presets: computed on the normalised
+  -- document, because that is what the phone will be given.
+  v_issues := v_issues || public.policy_device_owner_schedule_issues(v_normalized);
+  -- The clock spans are read from the body rather than the normalised document because
+  -- normalisation fills defaults in; a window nobody wrote must not be invented here.
+  v_issues := v_issues || public.policy_schedule_span_issues(p_body);
+
+  return jsonb_build_object(
+    'valid', not exists (
+      select 1 from jsonb_array_elements(v_issues) i where i ->> 'severity' = 'error'),
+    'issues', v_issues
+  );
+end;
+$$;
+
+revoke all on function public.rpc_validate_policy_v1(uuid, jsonb) from public, anon;
+grant execute on function public.rpc_validate_policy_v1(uuid, jsonb) to authenticated;
+
+-- ---------------------------------------------------------------------------
+-- 10. The search total counts what the page contains, again
+-- ---------------------------------------------------------------------------
+-- `20261209141000` found that `rpc_search_events_v2` listed rows on one predicate and
+-- counted them on another: in semantic mode with query words the list returned every
+-- embedded row while `total` counted only the ones whose words matched, so a pager showed
+-- ten matches and claimed one. KB-S0-1A3 rebuilt the function from `20261123200000` — the
+-- halfvec body, three migrations *before* that fix — and carried the older `total` back in
+-- with it, so the bug the search benchmark and pgTAP `65` exist to catch was live again.
+--
+-- The body below is A3's own, with its audit call and its `volatile` marking, and the one
+-- predicate restored to `v_hybrid` so the count and the page ask the same question.
+
+create or replace function public.rpc_search_events_v2(
+  p_device uuid,
+  p_query text default null,
+  p_package text default null,
+  p_type text default null,
+  p_from timestamptz default null,
+  p_to timestamptz default null,
+  p_limit integer default 50,
+  p_offset integer default 0,
+  p_negate text[] default '{}',
+  p_channel text default null,
+  p_has_text boolean default null,
+  p_mode text default 'all',
+  p_embedding vector default null
+)
+returns jsonb
+language plpgsql
+volatile
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_family uuid;
+  v_tsq tsquery;
+  v_neg_tsq tsquery;
+  v_terms text[] := '{}';
+  v_neg_terms text[] := '{}';
+  v_term text;
+  v_joiner text;
+  v_mode text := coalesce(p_mode, 'all');
+  v_fuzzy text;
+  v_semantic boolean := false;
+  v_hybrid boolean := false;
+  v_result jsonb;
+  v_total integer;
+begin
+  select family_id into v_family from public.devices where id = p_device;
+  if v_family is null then
+    raise exception using errcode = 'PT404', message = 'NOT_FOUND';
+  end if;
+  perform public.require_family_role(v_family, array['owner', 'parent']);
+
+  -- Punctuation is stripped before it reaches to_tsquery: a search box is not a place to be
+  -- careful, and a stray bracket must not be a 500.
+  if p_query is not null and btrim(p_query) <> '' then
+    foreach v_term in array regexp_split_to_array(btrim(p_query), '\s+') loop
+      v_term := regexp_replace(v_term, '[^A-Za-z0-9]', '', 'g');
+      if v_term <> '' then
+        v_terms := v_terms || (v_term || ':*');
+      end if;
+    end loop;
+  end if;
+
+  foreach v_term in array coalesce(p_negate, '{}') loop
+    v_term := regexp_replace(v_term, '[^A-Za-z0-9]', '', 'g');
+    if v_term <> '' then
+      v_neg_terms := v_neg_terms || (v_term || ':*');
+    end if;
+  end loop;
+
+  -- A semantic query without a query vector is a caller error, not an empty result:
+  -- silently returning everything would look like a working search.
+  if v_mode in ('semantic', 'hybrid') then
+    if p_embedding is null then
+      raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+        detail = 'semantic search needs p_embedding';
+    end if;
+    v_semantic := true;
+    v_hybrid := v_mode = 'hybrid';
+  end if;
+
+  if v_mode = 'fuzzy' then
+    v_fuzzy := array_to_string(v_terms, ' ');
+    v_fuzzy := replace(replace(v_fuzzy, ':*', ''), '&', ' ');
+  elsif array_length(v_terms, 1) is not null then
+    v_joiner := case when v_mode = 'any' then ' | ' else ' & ' end;
+    v_tsq := to_tsquery('english', array_to_string(v_terms, v_joiner));
+  end if;
+
+  if array_length(v_neg_terms, 1) is not null then
+    v_neg_tsq := to_tsquery('english', array_to_string(v_neg_terms, ' | '));
+  end if;
+
+  v_result := jsonb_build_object(
+    'mode', v_mode,
+    'results', coalesce((
+      select jsonb_agg(row_to_json(t)::jsonb order by t.score desc, t.observed_at desc)
+      from (
+        select e.event_id,
+               e.event_type,
+               e.observed_at,
+               coalesce(e.payload ->> 'package_name', e.payload ->> 'package') as package,
+               e.payload ->> 'label' as label,
+               e.payload ->> 'title' as title,
+               e.payload ->> 'channel_id' as channel,
+               case
+                 when v_tsq is null then null
+                 else ts_headline('english', e.search_text, v_tsq,
+                                  'StartSel=<mark>, StopSel=</mark>, MaxWords=24, MinWords=8')
+               end as snippet,
+               case
+                 when v_hybrid and v_tsq is not null then
+                   0.6 * (1 - (e.embedding <=> (p_embedding::halfvec)))
+                   + 0.4 * (ts_rank_cd(e.search_vector, v_tsq) / (1 + ts_rank_cd(e.search_vector, v_tsq)))
+                 when v_semantic then 1 - (e.embedding <=> (p_embedding::halfvec))
+                 when v_tsq is not null then ts_rank_cd(e.search_vector, v_tsq)
+                 when v_fuzzy is not null and v_fuzzy <> ''
+                   then word_similarity(v_fuzzy, e.search_text)
+                 else 0
+               end as score
+        from public.all_device_events e
+        where e.device_id = p_device
+          and (p_channel is null or e.payload ->> 'channel_id' = p_channel)
+          and (p_has_text is null or (e.payload ? 'text') = p_has_text)
+          and (p_package is null
+               or coalesce(e.payload ->> 'package_name', e.payload ->> 'package') = p_package)
+          and (p_type is null or e.event_type = p_type)
+          and (p_from is null or e.observed_at >= p_from)
+          and (p_to is null or e.observed_at < p_to)
+          and (v_neg_tsq is null or not (e.search_vector @@ v_neg_tsq))
+          and (
+            case
+              when v_hybrid and v_tsq is not null
+                then e.embedding is not null and e.search_vector @@ v_tsq
+              when v_semantic
+                then e.embedding is not null
+              when v_tsq is not null then e.search_vector @@ v_tsq
+              when v_fuzzy is not null and v_fuzzy <> ''
+                then word_similarity(v_fuzzy, e.search_text) > 0.35
+              else true
+            end)
+        order by score desc, observed_at desc
+        limit greatest(1, least(p_limit, 200))
+        offset greatest(0, p_offset)
+      ) t
+    ), '[]'::jsonb)
+  );
+
+  select count(*) into v_total
+  from public.all_device_events e
+  where e.device_id = p_device
+    and (p_channel is null or e.payload ->> 'channel_id' = p_channel)
+    and (p_has_text is null or (e.payload ? 'text') = p_has_text)
+    and (p_package is null
+         or coalesce(e.payload ->> 'package_name', e.payload ->> 'package') = p_package)
+    and (p_type is null or e.event_type = p_type)
+    and (p_from is null or e.observed_at >= p_from)
+    and (p_to is null or e.observed_at < p_to)
+    and (v_neg_tsq is null or not (e.search_vector @@ v_neg_tsq))
+    and (
+      case
+        when v_hybrid and v_tsq is not null
+          then e.embedding is not null and e.search_vector @@ v_tsq
+        when v_semantic
+          then e.embedding is not null
+        when v_tsq is not null then e.search_vector @@ v_tsq
+        when v_fuzzy is not null and v_fuzzy <> ''
+          then word_similarity(v_fuzzy, e.search_text) > 0.35
+        else true
+      end);
+
+  perform public.pd_audit_sensitive_read(v_family, p_device, 'diary', v_total, null);
+
+  return v_result || jsonb_build_object('total', v_total);
+end;
+$function$;
+
+revoke all on function public.rpc_search_events_v2(
+  uuid, text, text, text, timestamptz, timestamptz, integer, integer, text[], text, boolean, text, vector)
+  from public, anon;
+grant execute on function public.rpc_search_events_v2(
+  uuid, text, text, text, timestamptz, timestamptz, integer, integer, text[], text, boolean, text, vector)
+  to authenticated;
