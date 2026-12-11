@@ -106,6 +106,27 @@ object PolicyApplier {
                         com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
                             .refresh(deviceContext)
                     }
+                    // The signed policy is where a parent's approval arrives, so this is the
+                    // moment an app stops waiting. It runs even when the coordinator above
+                    // failed: a schedule problem must not keep a child out of an app the
+                    // parent has just allowed.
+                    runCatching {
+                        com.jeffers.phonediary.apps.QuarantineController
+                            .reconcile(deviceContext)
+                    }
+                    // The child is told what changed, once, in sentences that name a time
+                    // or an app rather than a field. A notice is a courtesy: a phone that
+                    // cannot post must still have applied and acknowledged the policy.
+                    runCatching {
+                        com.jeffers.phonediary.notifications.ParentUpdateNotifier.rulesChanged(
+                            deviceContext,
+                            com.jeffers.phonediary.notifications.PolicyChangeSummary.describe(
+                                previousBody = stored?.body,
+                                nextBody = canonical,
+                                labelOf = { packageName -> appLabel(deviceContext, packageName) },
+                            ),
+                        )
+                    }
                 }
                 api.ackPolicy(revision, "applied", null)
                 Outcome.Applied(outcome.revision)
@@ -119,6 +140,16 @@ object PolicyApplier {
             PolicyAcceptance.Outcome.Current -> Outcome.UpToDate
         }
     }
+
+    /** The app name a child would use, falling back to the package when it is gone. */
+    private fun appLabel(
+        context: android.content.Context,
+        packageName: String,
+    ): String =
+        runCatching {
+            val manager = context.packageManager
+            manager.getApplicationLabel(manager.getApplicationInfo(packageName, 0)).toString()
+        }.getOrDefault(packageName)
 
     /** The stable code a hardening failure carries, or null when hardening let it through. */
     private fun DeviceOwnerPolicyController.Outcome.failureReason(): String? {

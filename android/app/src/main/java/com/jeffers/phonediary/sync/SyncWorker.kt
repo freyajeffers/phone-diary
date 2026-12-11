@@ -15,6 +15,7 @@ import androidx.work.WorkerParameters
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.apps.AppInventory
 import com.jeffers.phonediary.apps.AppLabelCache
+import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.data.ApiException
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
@@ -240,7 +241,13 @@ private suspend fun uploadInventory(
     context: Context,
 ) {
     runCatching {
-        val apps = AppInventory.collect(context)
+        // The waiting set is this phone's own state, so it is joined here rather than inside
+        // the collector: an app that arrives in quarantine changes the inventory the parent
+        // sees, and that change has to move the fingerprint or the portal would go on
+        // showing the previous answer until the daily refresh.
+        val waiting = QuarantineController.pending(context)
+        val collected = AppInventory.collect(context)
+        val apps = collected.map { app -> app.copy(quarantined = app.packageName in waiting) }
         val fingerprint = AppInventory.fingerprint(apps)
         // Remembered whether or not this pass uploads. The cache is what makes a later
         // uninstall readable, and that has nothing to do with the fingerprint being
@@ -275,6 +282,7 @@ private suspend fun uploadInventory(
                                         put("label", app.label)
                                         put("version_name", app.versionName)
                                         put("is_system", app.isSystem)
+                                        put("quarantined", app.quarantined)
                                     }
                                 },
                             ),
