@@ -54,7 +54,7 @@
 -- Rebuilt rather than retyped: `job_storage_circuit_breaker_v1`, `process_family_deletion_v1`,
 -- `job_process_deletions_v1`, `rpc_record_consent_v1` and `pd_attestation_level` are copied
 -- from their newest live definitions in this chain (20261209190000, 20261208091000,
--- 20261209203000 [KB-S0-1A3], 20261207090000) plus the change this file is for. Hand-copying
+-- 20261209204000 [KB-S0-1A3], 20261207090000) plus the change this file is for. Hand-copying
 -- an older body once silently reverted a guard; every body below is the latest one.
 begin;
 
@@ -1916,7 +1916,7 @@ revoke select on public.comms_metadata from authenticated, anon;
 
 -- Consent: `comms` is the one category a child can withdraw.
 --
--- Rebuilt from the live definition in 20261209203000 (KB-S0-1A3) with the withdrawal path
+-- Rebuilt from the live definition in 20261209204000 (KB-S0-1A3) with the withdrawal path
 -- added. Every other category stays enable-only, and for a reason worth keeping in view: a
 -- lost Android permission arrives here as "disabled", and turning that into a consent
 -- withdrawal would let the platform silently make a decision that belongs to the child.
