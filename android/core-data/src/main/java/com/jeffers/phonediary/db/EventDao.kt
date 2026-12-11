@@ -46,6 +46,37 @@ interface EventDao {
     fun deleteOldest(count: Int)
 
     /**
+     * The same drain, skipping the reserved lane (R6-01).
+     *
+     * Room has no way to express "oldest that is not one of these" as a predicate on the
+     * outer DELETE, so the subquery carries it. @return how many rows actually went, which
+     * is the number the overflow receipt reports — never the number the caller asked for.
+     */
+    @Query(
+        "DELETE FROM events WHERE seq IN (" +
+            "SELECT seq FROM events WHERE event_type NOT IN (:protectedTypes) " +
+            "ORDER BY seq ASC LIMIT :count)",
+    )
+    fun deleteOldestExcept(
+        count: Int,
+        protectedTypes: List<String>,
+    ): Int
+
+    /** Drops the oldest protected rows, used only when the reserved lane is over its own cap. */
+    @Query(
+        "DELETE FROM events WHERE seq IN (" +
+            "SELECT seq FROM events WHERE event_type IN (:protectedTypes) " +
+            "ORDER BY seq ASC LIMIT :count)",
+    )
+    fun deleteOldestOf(
+        count: Int,
+        protectedTypes: List<String>,
+    ): Int
+
+    @Query("SELECT COUNT(*) FROM events WHERE event_type IN (:protectedTypes)")
+    fun countOf(protectedTypes: List<String>): Int
+
+    /**
      * Drops named events from the middle of the queue.
      *
      * `deleteOldest` can only drain a prefix, which is enough for a settled batch and not
