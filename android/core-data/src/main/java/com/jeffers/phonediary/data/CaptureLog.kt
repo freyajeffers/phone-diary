@@ -153,6 +153,16 @@ class CaptureLog private constructor(
                 "ADMIN_ACTIVATED" -> "asking before the app is removed"
                 "ADMIN_DEACTIVATE_REQUESTED" -> "times someone asked to remove the app"
                 "ADMIN_DEACTIVATED" -> "times the app was allowed to be removed"
+                "NEW_APP_QUARANTINED" -> "new apps waiting for a parent"
+                "NEW_APP_APPROVED" -> "new apps a parent approved"
+                "NEW_APP_QUARANTINE_FAILED" -> "new apps the phone could not hold"
+                "OVERRIDE_ALLOWED" -> "apps allowed for a while"
+                "POLICY_DRIFT_HEALED" -> "times the phone put its own settings back"
+                "POLICY_DRIFT_HEAL_FAILED" -> "times the phone could not put its settings back"
+                "LOST_MODE_ENGAGED" -> "times this phone was marked lost"
+                "LOST_MODE_CLEARED" -> "times this phone stopped being marked lost"
+                "CAMERA_BEDTIME_OFF" -> "bedtimes the camera was off"
+                "CAMERA_BEDTIME_ON" -> "mornings the camera came back"
                 else -> "other activity"
             }
 
@@ -181,6 +191,17 @@ class CaptureLog private constructor(
                 // A count of one must not read "1 times someone asked to remove the app".
                 "times someone asked to remove the app" to "time someone asked to remove the app",
                 "times the app was allowed to be removed" to "time the app was allowed to be removed",
+                "new apps waiting for a parent" to "new app waiting for a parent",
+                "new apps a parent approved" to "new app a parent approved",
+                "new apps the phone could not hold" to "new app the phone could not hold",
+                "apps allowed for a while" to "app allowed for a while",
+                "times the phone put its own settings back" to "time the phone put its own settings back",
+                "times the phone could not put its settings back" to "time the phone could not put its settings back",
+                "times this phone was marked lost" to "time this phone was marked lost",
+                "times this phone stopped being marked lost" to "time this phone stopped being marked lost",
+                // These two are counted once a night, so the plural is the normal shape.
+                "bedtimes the camera was off" to "bedtime the camera was off",
+                "mornings the camera came back" to "morning the camera came back",
             )
 
         /**

@@ -55,6 +55,64 @@ class DeviceOwnerPolicyTest {
     }
 
     @Test
+    fun `quarantine is on unless the policy turns it off, and lists approvals as packages`() {
+        // Absent block: a managed phone from an older policy still holds new apps.
+        val defaults = ManagedDevicePolicy.fromBody("""{"device_owner":{}}""")
+        assertTrue(defaults.quarantine.enabled)
+        assertEquals(emptySet<String>(), defaults.quarantine.approved)
+
+        val off =
+            ManagedDevicePolicy.fromBody(
+                """{"device_owner":{"quarantine":{"enabled":false}}}""",
+            )
+        assertFalse(off.quarantine.enabled)
+
+        val listed =
+            ManagedDevicePolicy.fromBody(
+                """
+                {"rules":{"device_owner":{"quarantine":{
+                  "approved":["com.example.reader","not a package",42]
+                }}}}
+                """.trimIndent(),
+            )
+        assertTrue(listed.quarantine.enabled)
+        assertEquals(setOf("com.example.reader"), listed.quarantine.approved)
+
+        // A malformed switch is not read as "off": a typo must not quietly stop the guard.
+        val typo =
+            ManagedDevicePolicy.fromBody(
+                """{"device_owner":{"quarantine":{"enabled":"yes-please"}}}""",
+            )
+        assertTrue(typo.quarantine.enabled)
+    }
+
+    @Test
+    fun `the bedtime camera switch is read as one boolean and defaults to off`() {
+        val defaults = ManagedDevicePolicy.fromBody("""{"device_owner":{}}""")
+        assertFalse(defaults.cameraDuringBedtime)
+
+        val on =
+            ManagedDevicePolicy.fromBody(
+                """{"device_owner":{"camera":{"disabled_during_bedtime":true}}}""",
+            )
+        assertTrue(on.cameraDuringBedtime)
+
+        // The nested location is accepted like every other block in this document.
+        val nested =
+            ManagedDevicePolicy.fromBody(
+                """{"rules":{"device_owner":{"camera":{"disabled_during_bedtime":true}}}}""",
+            )
+        assertTrue(nested.cameraDuringBedtime)
+
+        // A typo reads as off, not as a restriction nobody asked for.
+        val typo =
+            ManagedDevicePolicy.fromBody(
+                """{"device_owner":{"camera":{"disabled_during_bedtime":"yes-please"}}}""",
+            )
+        assertFalse(typo.cameraDuringBedtime)
+    }
+
+    @Test
     fun `accepts roadmap aliases for updater, system apps, focus, VPN, and hybrid enforcement`() {
         val policy =
             ManagedDevicePolicy.fromBody(
