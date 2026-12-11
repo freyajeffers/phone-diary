@@ -160,20 +160,46 @@ const OID = {
 };
 
 /**
- * `AttestationApplicationId ::= SEQUENCE { SET OF PackageInfo, SET OF OCTET STRING }`.
+ * `AttestationApplicationId ::= SEQUENCE { SET OF PackageInfo, SET OF OCTET STRING }`,
+ * where `PackageInfo ::= SEQUENCE { packageName OCTET STRING, version INTEGER }`.
+ *
+ * `packageName` comes first (R12-CR-01). The builder writes the same order the parser
+ * reads, so a test that swaps them would be testing this file against itself — the AOSP
+ * vectors under `tools/attest/vectors/` are what keep both halves honest.
  *
  * @param {string} packageName
  * @param {number} versionCode
+ * @param {Buffer} signatureDigest SHA-256 of the APK signing certificate
  */
-export function attestationApplicationId(packageName, versionCode) {
+export function attestationApplicationId(packageName, versionCode, signatureDigest) {
   return derSequence(
-    derSet(derSequence(derInteger(versionCode), derOctetString(packageName))),
-    derSet(derOctetString(createHash("sha256").update(packageName).digest())),
+    derSet(derSequence(derOctetString(packageName), derInteger(versionCode))),
+    derSet(derOctetString(signatureDigest)),
+  );
+}
+
+/** A fixed digest for synthetic chains; tests pin this value as the release signer. */
+export const TEST_SIGNATURE_DIGEST = createHash("sha256")
+  .update("phone-diary test signer")
+  .digest();
+
+/**
+ * `RootOfTrust ::= SEQUENCE { verifiedBootKey OCTET STRING, deviceLocked BOOLEAN,
+ * verifiedBootState ENUMERATED, verifiedBootHash OCTET STRING }`.
+ *
+ * @param {{deviceLocked?: boolean, bootState?: number}} [options]
+ */
+export function rootOfTrust({ deviceLocked = true, bootState = 0 } = {}) {
+  return derSequence(
+    derOctetString(Buffer.alloc(32, 0x11)), // verifiedBootKey
+    derBoolean(deviceLocked),
+    derEnumerated(bootState),
+    derOctetString(Buffer.alloc(32, 0x22)), // verifiedBootHash
   );
 }
 
 /**
- * Builds a `KeyDescription` the way keymaster would.
+ * Builds a `KeyDescription` the way keymaster would, with the tags the AOSP schema names.
  *
  * @param {{
  *   challenge?: Buffer,
@@ -183,7 +209,12 @@ export function attestationApplicationId(packageName, versionCode) {
  *   packageName?: string,
  *   versionCode?: number,
  *   osVersion?: number,
+ *   osPatchLevel?: number,
  *   withApplicationId?: boolean,
+ *   withRootOfTrust?: boolean,
+ *   rootOfTrustInSoftware?: boolean,
+ *   signatureDigest?: Buffer,
+ *   attestationVersion?: number,
  *   keymasterVersion?: number,
  * }} options
  */
@@ -195,11 +226,25 @@ export function keyDescription({
   packageName = "com.jeffers.phonediary",
   versionCode = 27,
   osVersion = 1_700_000_000,
+  osPatchLevel = 202_401,
   withApplicationId = true,
-  keymasterVersion = 4,
+  withRootOfTrust = true,
+  rootOfTrustInSoftware = false,
+  signatureDigest = TEST_SIGNATURE_DIGEST,
+  attestationVersion = 300,
+  keymasterVersion = 300,
 } = {}) {
+  const applicationId = derExplicit(
+    709,
+    derOctetString(attestationApplicationId(packageName, versionCode, signatureDigest)),
+  );
+
   const softwareEnforced = derSequence(
-    ...(withApplicationId ? [derExplicit(600, derOctetString(attestationApplicationId(packageName, versionCode)))] : []),
+    derExplicit(701, derInteger(1_700_000_000_000)), // creationDateTime
+    ...(withApplicationId ? [applicationId] : []),
+    ...(withRootOfTrust && rootOfTrustInSoftware
+      ? [derExplicit(704, rootOfTrust({ deviceLocked, bootState }))]
+      : []),
   );
 
   const teeEnforced = derSequence(
@@ -208,25 +253,23 @@ export function keyDescription({
     derExplicit(3, derInteger(256)), // keySize
     derExplicit(5, derSet(derInteger(4))), // digest: SHA-256
     derExplicit(10, derInteger(1)), // ecCurve: P-256
-    derExplicit(
-      502,
-      derSequence(
-        derOctetString(Buffer.alloc(32, 0x11)), // verifiedBootKey
-        derBoolean(deviceLocked),
-        derEnumerated(bootState),
-        derOctetString(Buffer.alloc(32, 0x22)), // verifiedBootHash
-      ),
-    ),
-    derExplicit(503, derInteger(osVersion)),
-    derExplicit(504, derInteger(202_401)), // osPatchLevel
-    derExplicit(705, derOctetString("Pixel")), // rollbackResistance-adjacent, kept unknown on purpose
+    derExplicit(503, tlv(5, Buffer.alloc(0))), // noAuthRequired (NULL)
+    derExplicit(702, derInteger(0)), // origin: GENERATED
+    ...(withRootOfTrust && !rootOfTrustInSoftware
+      ? [derExplicit(704, rootOfTrust({ deviceLocked, bootState }))]
+      : []),
+    derExplicit(705, derInteger(osVersion)),
+    derExplicit(706, derInteger(osPatchLevel)),
+    derExplicit(710, derOctetString("TestBrand")), // attestationIdBrand
+    derExplicit(718, derInteger(osPatchLevel)), // vendorPatchLevel
+    derExplicit(719, derInteger(osPatchLevel)), // bootPatchLevel
   );
 
   return derSequence(
-    derInteger(3), // attestationVersion
-    derEnumerated(securityLevel), // attestationSecurityLevel
+    derInteger(attestationVersion),
+    derEnumerated(securityLevel),
     derInteger(keymasterVersion),
-    derEnumerated(securityLevel), // keymasterSecurityLevel
+    derEnumerated(securityLevel),
     derOctetString(challenge),
     derOctetString(Buffer.alloc(0)), // uniqueId
     softwareEnforced,
@@ -262,6 +305,8 @@ function extension({ critical, oid, value }) {
  *   notBefore?: Date,
  *   notAfter?: Date,
  *   isCa?: boolean,
+ *   basicConstraints?: boolean,
+ *   keyUsage?: boolean,
  *   extensions?: Buffer[],
  * }} options
  */
@@ -274,19 +319,30 @@ function certificate({
   notBefore = new Date(Date.now() - 86_400_000),
   notAfter = new Date(Date.now() + 365 * 86_400_000),
   isCa = false,
+  basicConstraints = true,
+  keyUsage = true,
   extensions = [],
 }) {
   const allExtensions = [
-    extension({
-      critical: true,
-      oid: OID.basicConstraints,
-      value: isCa ? derSequence(derBoolean(true)) : derSequence(),
-    }),
-    extension({
-      critical: true,
-      oid: OID.keyUsage,
-      value: derBitString(isCa ? Buffer.from([0x06]) : Buffer.from([0x80])),
-    }),
+    ...(basicConstraints
+      ? [
+          extension({
+            critical: true,
+            oid: OID.basicConstraints,
+            value: isCa ? derSequence(derBoolean(true)) : derSequence(),
+          }),
+        ]
+      : []),
+    ...(keyUsage
+      ? [
+          extension({
+            critical: true,
+            oid: OID.keyUsage,
+            // digitalSignature for a leaf, keyCertSign for a CA.
+            value: derBitString(isCa ? Buffer.from([0x06]) : Buffer.from([0x80])),
+          }),
+        ]
+      : []),
     ...extensions,
   ];
 
@@ -346,10 +402,19 @@ export function createCa({ commonName = "Test Attestation Root", notBefore, notA
  *   withExtension?: boolean,
  *   extensionValue?: Buffer,
  *   withApplicationId?: boolean,
+ *   withRootOfTrust?: boolean,
+ *   rootOfTrustInSoftware?: boolean,
+ *   signatureDigest?: Buffer,
+ *   attestationVersion?: number,
  *   ca?: ReturnType<typeof createCa>,
  *   includeRoot?: boolean,
  *   leafNotAfter?: Date,
+ *   intermediateNotBefore?: Date,
  *   intermediateCommonName?: string,
+ *   intermediateBasicConstraints?: boolean,
+ *   intermediateKeyUsage?: boolean,
+ *   intermediateDepth?: number,
+ *   leafSerial?: number,
  * }} options
  */
 export function buildAttestationChain({
@@ -363,20 +428,46 @@ export function buildAttestationChain({
   withExtension = true,
   extensionValue,
   withApplicationId = true,
+  withRootOfTrust = true,
+  rootOfTrustInSoftware = false,
+  signatureDigest = TEST_SIGNATURE_DIGEST,
+  attestationVersion = 300,
   ca = createCa(),
   includeRoot = true,
   leafNotAfter,
+  intermediateNotBefore,
   intermediateCommonName = "Test Attestation Intermediate",
+  intermediateBasicConstraints = true,
+  intermediateKeyUsage = true,
+  intermediateDepth = 1,
+  leafSerial = 3,
 } = {}) {
-  const intermediateKeys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
-  const intermediate = certificate({
-    subject: intermediateCommonName,
-    issuer: ca.commonName,
-    serial: 2,
-    publicKey: intermediateKeys.publicKey,
-    signingKey: ca.privateKey,
-    isCa: true,
-  });
+  // A real chain is five certificates: leaf, the per-device attestation key, two batch
+  // CAs, root. `intermediateDepth` lets a test build that shape.
+  /** @type {string[]} */
+  const intermediates = [];
+  /** @type {import("node:crypto").KeyObject} */
+  let issuerKey = ca.privateKey;
+  let issuerName = ca.commonName;
+  for (let depth = 1; depth <= Math.max(1, intermediateDepth); depth++) {
+    const keys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+    const name =
+      depth === 1 ? intermediateCommonName : `${intermediateCommonName} ${depth}`;
+    const built = certificate({
+      subject: name,
+      issuer: issuerName,
+      serial: 100 + depth,
+      publicKey: keys.publicKey,
+      signingKey: issuerKey,
+      isCa: true,
+      notBefore: intermediateNotBefore,
+      basicConstraints: depth === 1 ? intermediateBasicConstraints : true,
+      keyUsage: depth === 1 ? intermediateKeyUsage : true,
+    });
+    intermediates.unshift(built.pem);
+    issuerKey = keys.privateKey;
+    issuerName = name;
+  }
 
   const leafKeys = generateKeyPairSync("ec", { namedCurve: "prime256v1" });
   const value =
@@ -390,20 +481,24 @@ export function buildAttestationChain({
       versionCode,
       osVersion,
       withApplicationId,
+      withRootOfTrust,
+      rootOfTrustInSoftware,
+      signatureDigest,
+      attestationVersion,
     });
 
   const leaf = certificate({
     subject: "Test Device Key",
-    issuer: intermediateCommonName,
-    serial: 3,
+    issuer: issuerName,
+    serial: leafSerial,
     publicKey: leafKeys.publicKey,
-    signingKey: intermediateKeys.privateKey,
+    signingKey: issuerKey,
     notAfter: leafNotAfter,
     extensions: withExtension
       ? [extension({ critical: false, oid: OID.attestation, value })]
       : [],
   });
 
-  const chain = [leaf.pem, intermediate.pem, ...(includeRoot ? [ca.pem] : [])];
-  return { chain, leaf, intermediate, root: ca, ca, extensionValue: value, leafPublicKey: leafKeys.publicKey };
+  const chain = [leaf.pem, ...intermediates, ...(includeRoot ? [ca.pem] : [])];
+  return { chain, leaf, intermediate: { pem: intermediates[intermediates.length - 1] }, root: ca, ca, extensionValue: value, leafPublicKey: leafKeys.publicKey };
 }

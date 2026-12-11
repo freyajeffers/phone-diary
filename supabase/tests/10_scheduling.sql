@@ -123,7 +123,6 @@ select extensions.is(
 \else
 select extensions.skip('pg_cron is not installed on this server', 1);
 \endif
-
 select extensions.is(
   (select count(*)::int from public.job_runs where job = 'flush_push'),
   0,

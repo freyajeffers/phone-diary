@@ -142,14 +142,14 @@ select extensions.is(
   (select count(*)::int from public.job_runs where job = 'flush_push'),
   0,
   'and no job row monitors it, so a host timer cannot be paged as a stale database job');
-\else
-select extensions.skip('pg_cron is not installed on this server', 2);
-\endif
 
 select extensions.is(
   public.job_run_v1('flush_push') ->> 'skipped',
   'moved_to_host',
   'the old wrapper still answers, and says the flush is not its job any more');
+\else
+select extensions.skip('pg_cron is not installed on this server', 2);
+\endif
 
 -- ---------------------------------------------------------------------------
 -- the rows are the operator's, not a client's

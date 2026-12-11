@@ -111,7 +111,7 @@ select extensions.is(
   'importing the same bundle twice stores nothing twice');
 
 -- Consent is not something a carrier can vouch for: without it the text is dropped.
--- KB-S0-1A3 / KB-S0-1B1: read as the owner, because the API role has no direct SELECT on the diary.
+-- KB-S0-1A3 / KB-S0-1B1 / KB-S0-2A2: read as the owner, because the API role has no direct SELECT on the diary.
 reset role;
 
 select extensions.is(

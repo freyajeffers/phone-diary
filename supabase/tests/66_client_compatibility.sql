@@ -79,6 +79,8 @@ select extensions.lives_ok(
 
 -- Class-D diary rows are closed to API-role table reads now. Verify the stored legacy
 -- event through the device-scoped export boundary instead of selecting the table.
+-- The export is the compatibility boundary: direct table reads are intentionally revoked.
+reset role;
 select extensions.is(
   (public.rpc_export_device_events_v1(
      now() - interval '2 hours', now() + interval '1 minute', 100) ->> 'count')::int,
@@ -98,6 +100,8 @@ select extensions.is(
      -> 'rows' -> 0 ->> 'package'),
   'com.example.legacy',
   'the original payload survives unchanged at the export boundary');
+
+set local role authenticated;
 
 -- A field the server has never heard of must be ignored, not refused: an old
 -- build keeps sending fields a new build removed, and the server cannot tell

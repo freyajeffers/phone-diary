@@ -35,24 +35,43 @@ Clients hold **no** INSERT/UPDATE/DELETE grant on tenant tables. Reads go throug
 
 #### Attestation endpoints (portal host)
 
-Two unauthenticated, rate-limited, stateless endpoints on the portal. A phone has no
-account before it enrolls, so neither can require one; what replaces authentication is the
-challenge, which the server mints and the device's attestation key is created with.
+Two unauthenticated, rate-limited endpoints on the portal. A phone has no account before it
+enrolls, so neither can require one; what replaces authentication is the challenge, which
+the server mints and the device's attestation key is created with.
 
 | Endpoint | Body | Answer |
 |---|---|---|
-| `POST /attest/challenge` | `{}` | `{challenge, challenge_token, expires_at}` — 32 random bytes, token valid 10 minutes |
+| `POST /attest/challenge` | `{}` | `{challenge, challenge_token, expires_at}` — 32 random bytes, token valid 10 minutes and single use |
 | `POST /attest` | `{challenge_token, chain[], app_version}` | `{token, security_level, verified_boot_state, device_locked, expires_at}` on success; `422 {error, reasons[]}` on a refused chain |
+
+`POST /attest` also answers `409 {error: "challenge_replayed"}` when the challenge token has
+already been spent, `413 {error: "payload_too_large", max_bytes}` when the body exceeds 16 KiB
+(the cap is enforced while streaming, so a request without `Content-Length` is caught too),
+`503 {error: "attestation_store_unavailable"}` when the single-use ledger cannot be reached,
+and `503 {error: "attestation_not_configured"}` when the secret or the signer pin is missing.
 
 `token` is `pda1.<base64url payload>.<base64url HMAC-SHA256>` signed with
 `PORTAL_ATTESTATION_SECRET`; the same secret is set on the database as
 the `attestation_secret` row in `public.host_secrets` (read only inside definer helpers), which is what lets `rpc_enroll_device_v1` check it with
-`extensions.hmac`. With no secret configured the endpoints answer `503
-attestation_not_configured` rather than minting a token nothing could verify.
+`extensions.hmac`. The payload carries `lvl`, `boot`, `app`, `ver`, `ch`, `exp`, plus `kfp`
+(SHA-256 of the attested key's SubjectPublicKeyInfo) and `jti` (single use). With no secret
+configured the endpoints answer `503 attestation_not_configured` rather than minting a token
+nothing could verify; with no `PORTAL_ATTESTATION_SIGNER_SHA256` pinned they answer the same,
+because an attestation that does not name our signing certificate attests some other app.
+
+Configuration for the verifier:
+
+| Variable | Meaning |
+|---|---|
+| `PORTAL_ATTESTATION_SECRET` | HMAC key for `pdc1`/`pda1`; same value as `host_secrets.attestation_secret` |
+| `PORTAL_ATTESTATION_SIGNER_SHA256` | Comma-separated SHA-256 digests of the release signing certificate(s): hex, `AA:BB:..` or base64url. Unset means "cannot verify" |
+| `PORTAL_ATTESTATION_EXTRA_ROOTS` | Extra PEM anchors for a private fleet; Google's two roots are always trusted and cannot be removed |
+| `PORTAL_ATTESTATION_CRL_URL` | Override for Google's revocation list (default `https://android.googleapis.com/attestation/status`) |
+| `PORTAL_ATTESTATION_STORE_URL` | PostgREST base for the single-use ledger (default `SUPABASE_URL`) |
 
 #### RPC catalog
 
-Every function is `security definer`, pins `search_path`, is revoked from `public`/`anon`, and is granted only to the intended role.
+Every function is `security definer`, pins `search_path`, is revoked from `public`/`anon`, and is granted only to the intended role — with one deliberate exception, the challenge burn, which an unenrolled phone has to reach with the anon key.
 
 | Function | Caller | Purpose |
 |---|---|---|
@@ -74,7 +93,8 @@ Every function is `security definer`, pins `search_path`, is revoked from `publi
 | `rpc_request_export_v1(scope, format)` | owner/parent | queue export job |
 | `rpc_request_deletion_v1(scope, target_id)` | owner | queue deletion job |
 | `rpc_ack_alert_v1(alert_id)` | owner/parent | acknowledge a silence alert (idempotent, audited) |
-| `rpc_enroll_device_v1(code, nickname, public_key_pem, key_fingerprint, install_id, attestation_token)` | anonymous device | bind `auth.uid()` to a device row; records the attested security level when a portal verdict is supplied |
+| `rpc_attestation_challenge_burn_v1(jti, expires_at)` | anonymous device (`anon`) | spend an attestation challenge once; `true` on first use, `false` on a replay |
+| `rpc_enroll_device_v1(code, nickname, public_key_pem, key_fingerprint, install_id, attestation_token)` | anonymous device | bind `auth.uid()` to a device row; records the attested security level and attested key when a portal verdict is supplied, and spends that verdict's `jti` (`PT409` on a replay) |
 | `rpc_heartbeat_v1(state)` | device | last-seen, capabilities, policy state |
 | `rpc_sync_v1(envelope, idempotency_key)` | device | batched events, usage, acks, and media manifest in one call; returns policy and commands (§16) |
 | `rpc_ingest_events_v1(batch)` | device | validate + idempotent insert ≤500, refused with `PT429` past 2,000 events in a rolling hour |

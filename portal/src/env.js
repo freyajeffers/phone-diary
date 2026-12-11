@@ -87,6 +87,22 @@ export const config = {
   // CA (an MDM fleet, a test harness). Google's two published anchors are always trusted;
   // this only adds, and nothing here can remove them.
   attestationExtraRoots: process.env.PORTAL_ATTESTATION_EXTRA_ROOTS ?? "",
+  // SHA-256 digests of the release signing certificate(s) an attested chain must name.
+  // This is the same value `tools/generate_device_owner_qr.py` prints and the zero-touch
+  // QR carries, in either the `AA:BB:..` hex form or base64url. Unset is a real state:
+  // /attest answers 503 instead of accepting an attestation for an APK nobody pinned,
+  // because "signed by someone" is the whole question.
+  attestationSignerDigests: (process.env.PORTAL_ATTESTATION_SIGNER_SHA256 ?? "")
+    .split(/[\s,]+/)
+    .map((value) => value.trim())
+    .filter((value) => value.length > 0),
+  // Google's Key Attestation revocation list. Overridable so a deployment can point at a
+  // mirror; the freshness comes from the response's `cache-control`.
+  attestationCrlUrl:
+    process.env.PORTAL_ATTESTATION_CRL_URL ?? "https://android.googleapis.com/attestation/status",
+  attestationCrlTimeoutMs: Number(process.env.PORTAL_ATTESTATION_CRL_TIMEOUT_MS ?? 8000),
+  // The single-use challenge store, reached over PostgREST with the anon key.
+  attestationStoreUrl: (process.env.PORTAL_ATTESTATION_STORE_URL ?? "").replace(/\/$/, ""),
   // Where the backup unit leaves its completion sentinel. Read by /metrics and by the
   // SLO watchdog; absent is a normal state on a host that has not run a backup yet.
   backupStatusPath: process.env.PD_BACKUP_STATUS ?? "/var/lib/phone-diary/backup-status.json",

@@ -110,4 +110,3 @@ service key, so a scheduled invocation from inside Supabase keeps working.
 If the timer's secret is unset, the script exits non-zero with a sentence rather than calling
 the endpoint unauthenticated — a push that silently stops is a household that stops getting
 its commands promptly, which nobody notices.
-

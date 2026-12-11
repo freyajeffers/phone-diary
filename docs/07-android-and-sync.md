@@ -454,6 +454,11 @@ chat attachment. The carrier is not trusted, so the file is not readable to it.
 | Bundle naming another device or family | refused by name; nothing imported |
 | Imported bundle replay | accepted 0; no duplicate rows |
 | Imported event from a capture-blocked app | counted `blocked`, never written |
+| Import with no proof record | refused `PROOF_REQUIRED`; nothing imported |
+| Proof naming another phone's key fingerprint | refused `DEVICE_PROOF_MISMATCH` |
+| A viewer carrying a bundle in | refused `FORBIDDEN`; the file path is not a write path |
+| Import for a revoked phone | refused `DEVICE_NOT_ACTIVE` |
+| Import for an offline phone | `last_sneakernet_import_at` set, `last_seen_at` untouched |
 
 ### 16.9 School days, place profiles and study windows
 
@@ -500,9 +505,3 @@ every day the imported calendar closes.
 **Boundaries.** `DeviceOwnerScheduleCoordinator.nextBoundary` now also arms the end of a
 running or upcoming study window, so the release happens without the child touching
 anything.
-
-| Import with no proof record | refused `PROOF_REQUIRED`; nothing imported |
-| Proof naming another phone's key fingerprint | refused `DEVICE_PROOF_MISMATCH` |
-| A viewer carrying a bundle in | refused `FORBIDDEN`; the file path is not a write path |
-| Import for a revoked phone | refused `DEVICE_NOT_ACTIVE` |
-| Import for an offline phone | `last_sneakernet_import_at` set, `last_seen_at` untouched |
