@@ -12,6 +12,10 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- **CI installs `age` before the disaster-recovery drill.** The restore-drill tests invoke `age-keygen` and previously failed on the clean GitHub runner because the dependency was absent.
+
 ### Added
 
 - **A school district's calendar now turns itself into school days, and the phone stops interrupting a holiday.** A parent pastes the `.ics` file the school sends; the portal reads it server-side — holidays, early dismissals and the summer break, with bounded `DAILY`/`WEEKLY` recurrences expanded, `EXDATE` honoured and a UTC timestamp read as the district's own date — and writes the result into the *signed* policy, so the phone decides offline and nobody connects a Google or Microsoft account. An event that does not name a school closure is ignored rather than imported: *Picture day* is a school day, and treating every entry as a holiday would switch Focus Mode off for a year. A calendar that cannot be read exactly is refused with a sentence per problem and the pasted text kept, because an import that silently drops one holiday is a child sitting in Focus Mode at home on Thanksgiving. The page shows the date ranges it is about to sign before it signs them, and has its own control to remove them. **Technical:** `portal/src/lib/icsParser.js` (closed document `{v, source, imported_at, early_release_end, exceptions[]}`, 128 KB / 500 events / 400 exceptions / 400 expansion days bounded), `portal/src/routes/calendar.js` + `portal/src/views/pages-calendar.js` at `GET|POST /f/:familyId/devices/:deviceId/calendar` (signs through `sign-policy` and publishes with `expected_revision`, so a concurrent edit is a `PT412` rather than a lost update), `portal/test/ics-parser.test.mjs` (30) and `portal/test/school-calendar-page.test.mjs` (7); `android/core-data/.../data/SchoolCalendar.kt` reads the block back with the same precedence the portal writes (`early_release > summer_break > no_school`).

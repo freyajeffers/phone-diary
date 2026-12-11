@@ -325,5 +325,8 @@ jobs:
       # refuses before starting a container, and that a dry run does not call docker.
       # The drill itself needs a backup this runner does not have; its restore path is
       # exercised against a real dump on the deployment host, quarterly.
+      - name: Install age
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age
+
       - name: Restore-drill tests
         run: python3 tools/backup/test_dr_drill.py
