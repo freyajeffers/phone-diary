@@ -3,13 +3,21 @@ package com.jeffers.phonediary.sync
 import android.content.Context
 import android.util.Log
 import com.jeffers.phonediary.admin.DeviceOwnerUnenroller
+import com.jeffers.phonediary.admin.LostMode
+import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.backup.BackupService
+import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.ManagedDevicePolicy
+import com.jeffers.phonediary.data.OverrideStore
+import com.jeffers.phonediary.data.OverrideWindow
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
 import com.jeffers.phonediary.notifications.ParentUpdateNotifier
+import com.jeffers.phonediary.update.SilentUpdaterWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -106,10 +114,20 @@ object CommandApplier {
 
         return when (kind) {
             "bonus_time" -> applyBonusTime(api, bonuses, usage, context, id, command)
+            "override_allow", "OVERRIDE_ALLOW_PACKAGE" -> applyOverride(api, context, id, command)
+            "lost_mode", "LOST_MODE" -> applyLostMode(api, context, id, command)
             "pause" -> applyPause(api, pauses, context, id, command)
             "resume" -> applyResume(api, pauses, context, id)
-            "policy_refresh" -> applyPolicyRefresh(api, id)
-            "check_update", "CHECK_UPDATE" -> applyUpdateCheck(api, context, id)
+            "policy_refresh" -> {
+                // The device already fetches the policy every cycle; this asks for it now.
+                api.ackCommand(id, "applied", null)
+                CommandResult(applied = true, refreshPolicy = true)
+            }
+            "check_update", "CHECK_UPDATE" -> {
+                SilentUpdaterWorker.enqueueNow(context)
+                api.ackCommand(id, "applied", null)
+                CommandResult(applied = true)
+            }
             "unenroll_device_owner", "UNENROLL_DEVICE_OWNER" -> applyUnenroll(api, context, id, command)
             "reset_device" -> applyReset(api, context, id)
             else -> rejectUnsupported(api, id, kind)
@@ -151,6 +169,77 @@ object CommandApplier {
         return CommandResult(applied = true)
     }
 
+    /**
+     * Lost Mode: lock the phone and leave a return instruction on its lock screen.
+     *
+     * Two commands in one kind — `enabled` true engages, false puts the everyday line back —
+     * because a parent looking for a phone does not want to hunt for a second button to
+     * undo it. The contact comes from the signed policy, never from the command payload: a
+     * command is a live message, and the number a finder is told to call should be the one
+     * the family published.
+     */
+    private fun applyLostMode(
+        api: PhoneDiaryApi,
+        context: Context,
+        id: String,
+        command: JsonObject,
+    ): CommandResult {
+        val payload = command["payload"] as? JsonObject
+        val rawEnabled = payload?.get("enabled")?.jsonPrimitive?.contentOrNull
+        val enabled = rawEnabled?.toBooleanStrictOrNull() ?: true
+        val stored = PolicyStore(context).load()
+        val policy = stored?.let { record -> ManagedDevicePolicy.fromBody(record.body) }
+        val contact = policy?.iceContact
+        if (enabled && !LostMode.engage(context, contact)) {
+            api.ackCommand(id, "rejected", "not_device_owner")
+            return CommandResult(error = "lost_mode needs a Device Owner")
+        }
+        if (!enabled) LostMode.clear(context, contact)
+        CaptureLog.forContext(context).record(
+            if (enabled) "LOST_MODE_ENGAGED" else "LOST_MODE_CLEARED",
+            if (enabled) "the lock screen says this phone is lost" else "the lock screen is back to normal",
+        )
+        api.ackCommand(id, "applied", null)
+        return CommandResult(applied = true)
+    }
+
+    /**
+     * A parent's time-boxed yes for one app.
+     *
+     * The window is stored on the phone, so it survives a reboot and closes without a
+     * network round trip; nothing is added to today's usage, which is what makes this
+     * different from a bonus. The app is released from quarantine if it was being held,
+     * because "you may use this for an hour" and "this is waiting for approval" cannot
+     * both be true.
+     */
+    private fun applyOverride(
+        api: PhoneDiaryApi,
+        context: Context,
+        id: String,
+        command: JsonObject,
+    ): CommandResult {
+        val payload = command["payload"] as? JsonObject
+        val packageName = payload?.get("package")?.jsonPrimitive?.contentOrNull
+        val minutes =
+            payload
+                ?.get("minutes")
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.toIntOrNull()
+        if (packageName == null || !PACKAGE_PATTERN.matches(packageName)) {
+            api.ackCommand(id, "rejected", "malformed_payload")
+            return CommandResult(error = "override without a package")
+        }
+        val until = OverrideWindow.until(minutes)
+        OverrideStore(context).allow(packageName, until)
+        runCatching { QuarantineController.override(context, packageName) }
+        CaptureLog
+            .forContext(context)
+            .record("OVERRIDE_ALLOWED", "$packageName ${OverrideWindow.describe(until)}")
+        api.ackCommand(id, "applied", null)
+        return CommandResult(applied = true)
+    }
+
     private fun applyPause(
         api: PhoneDiaryApi,
         pauses: PauseStore,
@@ -180,27 +269,6 @@ object CommandApplier {
     ): CommandResult {
         pauses.resume()
         notifyParentUpdate("resume") { ParentUpdateNotifier.resume(context) }
-        api.ackCommand(id, "applied", null)
-        return CommandResult(applied = true)
-    }
-
-    private fun applyPolicyRefresh(
-        api: PhoneDiaryApi,
-        id: String,
-    ): CommandResult {
-        // The device already fetches the policy every cycle; this asks for it now, so an
-        // impatient parent does not wait for the next window.
-        api.ackCommand(id, "applied", null)
-        return CommandResult(applied = true, refreshPolicy = true)
-    }
-
-    private fun applyUpdateCheck(
-        api: PhoneDiaryApi,
-        context: Context,
-        id: String,
-    ): CommandResult {
-        com.jeffers.phonediary.update.SilentUpdaterWorker
-            .enqueueNow(context)
         api.ackCommand(id, "applied", null)
         return CommandResult(applied = true)
     }
@@ -267,7 +335,12 @@ object CommandApplier {
     internal fun requiresGovernanceReconcile(kind: String?): Boolean =
         kind == "bonus_time" ||
             kind == "pause" ||
-            kind == "resume"
+            kind == "resume" ||
+            kind == "override_allow" ||
+            kind == "OVERRIDE_ALLOW_PACKAGE"
+
+    /** The package shape the server and the policy parser share. */
+    private val PACKAGE_PATTERN = Regex("[a-zA-Z][a-zA-Z0-9_]*(?:\\.[a-zA-Z0-9_]+)+")
 
     /** One hour, matching the default TTL used when a parent issues a pause. */
     private const val DEFAULT_PAUSE_MILLIS = 60 * 60 * 1000L

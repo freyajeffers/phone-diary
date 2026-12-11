@@ -356,6 +356,81 @@ export function pauseTtlSeconds(value) {
 }
 
 // ---------------------------------------------------------------------------
+// The two numbers a command carries
+// ---------------------------------------------------------------------------
+//
+// A command is a kind plus a body plus a lifetime, and every kind uses all three
+// differently. Written as nested ternaries in the route they were unreadable and
+// untestable; written here they are a table with a test.
+
+/** A per-app override may open for a minute or for a day, and no longer. */
+export const MIN_OVERRIDE_MINUTES = 1;
+export const MAX_OVERRIDE_MINUTES = 24 * 60;
+/** What a parent who typed nothing asked for: the "one hour of research" case. */
+export const DEFAULT_OVERRIDE_MINUTES = 60;
+
+/**
+ * The body a command carries.
+ *
+ * Only three kinds have one. A pause deliberately does not: the phone ends a pause at the
+ * command's own `expires_at` (`CommandApplier.applyPause`) and reads no minutes field, so a
+ * `{minutes}` here would look authoritative and be ignored.
+ *
+ * @param {string} kind
+ * @param {{ minutes?: number, overridePackage?: string, overrideMinutes?: number, lost?: boolean }} input
+ * @returns {Record<string, any>}
+ */
+export function commandPayload(kind, input = {}) {
+  switch (kind) {
+    case "bonus_time":
+      return { minutes: input.minutes };
+    case "override_allow":
+      return { package: input.overridePackage, minutes: overrideMinutes(input.overrideMinutes) };
+    case "lost_mode":
+      return { enabled: input.lost === true };
+    default:
+      return {};
+  }
+}
+
+/**
+ * The `p_ttl_seconds` a command carries.
+ *
+ * For a pause and an override the TTL *is* the duration — the phone ends both at the
+ * command's `expires_at` — so the lifetime and the payload can never disagree. Everything
+ * else uses the backend's default hour, and an offboarding authorization keeps the TTL it
+ * was signed with.
+ *
+ * @param {string} kind
+ * @param {{ unenrollSeconds?: number, pauseSeconds?: number, overrideMinutes?: number }} input
+ * @returns {number}
+ */
+export function commandTtlSeconds(kind, input = {}) {
+  switch (kind) {
+    case "unenroll_device_owner":
+      return Number(input.unenrollSeconds) || 600;
+    case "pause":
+      return Number(input.pauseSeconds) || DEFAULT_PAUSE_MINUTES * 60;
+    case "override_allow":
+      return Math.min(overrideMinutes(input.overrideMinutes) * 60, MAX_PAUSE_SECONDS);
+    default:
+      return 3600;
+  }
+}
+
+/**
+ * An override length clamped to what the page offers and the backend accepts.
+ *
+ * @param {string | number | undefined | null} value
+ * @returns {number}
+ */
+export function overrideMinutes(value) {
+  const minutes = Math.round(Number(String(value ?? "").trim()));
+  if (!Number.isFinite(minutes) || minutes <= 0) return DEFAULT_OVERRIDE_MINUTES;
+  return Math.max(MIN_OVERRIDE_MINUTES, Math.min(MAX_OVERRIDE_MINUTES, minutes));
+}
+
+// ---------------------------------------------------------------------------
 // What a danger action asks a parent to type
 // ---------------------------------------------------------------------------
 //

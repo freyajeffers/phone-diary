@@ -130,6 +130,10 @@ export function formErrorSentence(code) {
       return "That sync form expired. Reload the page and try again.";
     case "sync-request-failed":
       return "The sync request could not be queued. The phone was not changed; try again.";
+    case "lost-needs-managed":
+      return "Lost mode needs a fully managed phone, so nothing was sent.";
+    case "override-invalid":
+      return "That app or length could not be read, so nothing was sent. Pick an app from the list and 5 to 1,440 minutes.";
     // A capture toggle is its own POST, so its refusal has to be a sentence on the page
     // it came back to: the old 400 page left the parent on a dead end with no way back
     // to the control she was using.
