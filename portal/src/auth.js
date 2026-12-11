@@ -124,17 +124,80 @@ export async function startMagicLink(email, redirectTo) {
   return { error: error ? `${error.message ?? ""} ${error.code ?? ""}`.trim() : null };
 }
 
-/** @param {string} redirectTo */
-export async function googleAuthorizeUrl(redirectTo) {
-  const client = authClient();
-  const { data, error } = await client.auth.signInWithOAuth({
-    provider: "google",
-    options: { redirectTo, skipBrowserRedirect: true },
-  });
-  if (error) return { error: error.message, url: null };
-  return { error: null, url: data?.url ?? null };
+/**
+ * The URL a browser is sent to for Google sign-in, with our own PKCE challenge on it.
+ *
+ * Built here rather than by `client.auth.signInWithOAuth` for one reason: the verifier must
+ * stay in this process. The SDK keeps it in the browser's storage, which is the one place a
+ * bearer-shaped secret must not live; `lib/oauth-flow.js` keeps it in a sealed HttpOnly
+ * cookie instead and this function only ever sends the hash.
+ *
+ * @param {{redirectTo: string, codeChallenge: string}} options
+ */
+export function googleAuthorizeUrl({ redirectTo, codeChallenge }) {
+  if (!redirectTo || !codeChallenge) {
+    return { error: "the authorize URL needs a redirect target and a challenge", url: null };
+  }
+  const url = new URL(`${config.supabaseUrl}/auth/v1/authorize`);
+  url.searchParams.set("provider", "google");
+  url.searchParams.set("redirect_to", redirectTo);
+  // S256 only. GoTrue accepts `plain`, and `plain` is no better than sending the verifier.
+  url.searchParams.set("code_challenge", codeChallenge);
+  url.searchParams.set("code_challenge_method", "s256");
+  return { error: null, url: url.toString() };
 }
 
+/**
+ * Exchanges an authorization code for a session, proving we hold the verifier.
+ *
+ * This is the request that makes the code useless to anyone else: GoTrue recomputes
+ * `S256(verifier)` and refuses unless it matches the challenge the code was minted for.
+ *
+ * @param {string} code
+ * @param {string} verifier
+ */
+export async function exchangePkceCode(code, verifier) {
+  /** @type {Response} */
+  let response;
+  try {
+    response = await fetch(`${config.supabaseUrl}/auth/v1/token?grant_type=pkce`, {
+      method: "POST",
+      headers: { apikey: config.anonKey, "Content-Type": "application/json" },
+      body: JSON.stringify({ auth_code: code, code_verifier: verifier }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    // A transport failure is not a verdict on the code; the caller says "try again".
+    return { error: "auth_unreachable", session: null };
+  }
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    // The provider's sentence is for the log. `portal/src/lib/magic-link.js` maps the
+    // failure codes onto sentences the sign-in page owns.
+    return { error: `pkce_exchange_failed ${response.status} ${detail.slice(0, 200)}`, session: null };
+  }
+  const json = await response.json().catch(() => null);
+  if (!json?.access_token) return { error: "pkce_exchange_empty", session: null };
+  return {
+    error: null,
+    session: {
+      access_token: json.access_token,
+      refresh_token: json.refresh_token,
+      expires_at: json.expires_at ?? Math.floor(Date.now() / 1000) + Number(json.expires_in ?? 3600),
+      email: json.user?.email ?? "",
+      user_id: json.user?.id ?? "",
+    },
+  };
+}
+
+/**
+ * Exchanges an authorization code for a session using the SDK's stored verifier.
+ *
+ * No longer used by the portal: `exchangePkceCode` above keeps the verifier in a sealed
+ * cookie instead of the browser's storage, which is the whole point of `R9-PT-02`. Kept
+ * exported for the CLI tooling that signs in non-interactively with a `flowType: 'pkce'`
+ * client of its own.
+ */
 /** @param {string} code */
 export async function exchangeCode(code) {
   const client = authClient();

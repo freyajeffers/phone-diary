@@ -13,6 +13,8 @@ import {
   getAccountPasskeys,
   getAccountSessions,
   getSignOut,
+  postPasskeyRegistrationOptions,
+  postPasskeyRegistrationVerify,
   postSessionEnd,
   postSessionsEndAll,
   postSessionsEndOthers,
@@ -70,7 +72,6 @@ import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.
 import {
   getAuthCallback,
   getAuthGoogle,
-  getAuthSessionToken,
   getSignIn,
   postAuthCallback,
   postAuthSession,
@@ -148,7 +149,6 @@ app.get("/auth/callback", getAuthCallback);
 // that a mail client fetched on its own has done nothing.
 app.post("/auth/callback", postAuthCallback);
 app.post("/auth/session", postAuthSession);
-app.get("/auth/session/token", getAuthSessionToken);
 app.get("/account/sessions", getAccountSessions);
 app.post("/account/sessions/end-all", postSessionsEndAll);
 app.post("/account/sessions/end-others", postSessionsEndOthers);
@@ -158,6 +158,11 @@ app.post("/account/sessions/:id/end", postSessionEnd);
 // ---------------------------------------------------------------------------
 app.get("/account", getAccount);
 app.get("/account/passkeys", getAccountPasskeys);
+// The registration ceremony, proxied: the page gets a challenge, posts an attestation, and
+// never sees a token. These replace `GET /auth/session/token`, which handed the account's
+// bearer credential to page JavaScript just so the SDK could start the same ceremony.
+app.post("/account/passkeys/registration", postPasskeyRegistrationOptions);
+app.post("/account/passkeys/registration/verify", postPasskeyRegistrationVerify);
 app.get("/assets/portal-auth.js", getPortalAuthJs);
 app.get("/assets/device-refresh.js", getDeviceRefreshJs);
 app.get("/assets/supabase.js", getSupabaseJs);

@@ -305,7 +305,6 @@ export const RENDERS = [
     html: frame(views.signInPage({ csrf, passwordLogin: true, error: "That link has expired." })),
   },
   { source: "signOutPage", name: "sign-out", html: frame(views.signOutPage({ csrf, email })) },
-  { source: "fragmentCallbackPage", name: "signing-you-in", html: frame(views.fragmentCallbackPage({ csrf })) },
   {
     source: "magicLinkPage",
     name: "finish-signing-in",

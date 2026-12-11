@@ -3,8 +3,12 @@
 
 import { config } from "../env.js";
 import { loadPasskeys } from "../lib/passkeys.js";
+import { startPasskeyRegistration, verifyPasskeyRegistration } from "../lib/passkey-ceremony.js";
+import { MAX_JSON_BYTES, readBodyLimited } from "../lib/body.js";
 import { formErrorPath, sessionId } from "../lib/portal-controls.js";
 import { clientFor, endPortalSession, readSessionCookie } from "../session.js";
+import { publicBaseUrl } from "../auth.js";
+import { passkeyRelyingParty } from "../lib/passkey-ceremony.js";
 import {
   accountPage,
   formErrorSentence,
@@ -181,6 +185,66 @@ export async function getAccountPasskeys(c) {
       body: passkeysPage({ csrf: ensureCsrf(c), email: session.email, passkeys, unavailable }),
     }),
   );
+}
+
+// ---------------------------------------------------------------------------
+// Passkey registration, as a server-side proxy (R9-PT-05)
+// ---------------------------------------------------------------------------
+// These two routes are what `GET /auth/session/token` used to be for. The page needed a
+// signed-in session to start a WebAuthn ceremony, and the only way it had of getting one was
+// to ask the server for the account's own tokens — which put a bearer credential for the
+// entire account into page memory. The ceremony still has to run in the browser (WebAuthn is
+// a browser API), but the *session* stays here: the page gets a challenge and posts back an
+// attestation, and this server forwards both to GoTrue with the token from the sealed cookie.
+
+/**
+ * Starts a registration ceremony for the signed-in account.
+ *
+ * @param {any} c
+ */
+export async function postPasskeyRegistrationOptions(c) {
+  const session = await loadSession(c);
+  if (!session) return c.json({ error: "unauthenticated" }, 401);
+
+  const started = await startPasskeyRegistration(session.access_token);
+  if (started.error) {
+    console.warn("portal: passkey options failed:", started.error);
+    return c.json({ error: started.error }, 502);
+  }
+  // The relying party is this deployment's own name and origin, echoed so the page's
+  // ceremony is attempted with the values GoTrue will verify against. A mismatch here is a
+  // broken deployment, not a request the caller can influence.
+  const rp = passkeyRelyingParty(publicBaseUrl(c.req.raw));
+  return c.json({ challenge_id: started.challengeId, options: started.options, rp });
+}
+
+/**
+ * Finishes a registration ceremony with the browser's attestation.
+ *
+ * @param {any} c
+ */
+export async function postPasskeyRegistrationVerify(c) {
+  const session = await loadSession(c);
+  if (!session) return c.json({ error: "unauthenticated" }, 401);
+
+  let body;
+  try {
+    body = JSON.parse((await readBodyLimited(c.req.raw, MAX_JSON_BYTES)).toString("utf8"));
+  } catch (error) {
+    if (error instanceof Error && error.name === "BodyTooLargeError") throw error;
+    return c.json({ error: "invalid body" }, 400);
+  }
+
+  const verified = await verifyPasskeyRegistration(session.access_token, {
+    challengeId: body?.challenge_id,
+    credential: body?.credential,
+  });
+  if (verified.error) {
+    console.warn("portal: passkey verify failed:", verified.error);
+    const status = verified.error === "passkey_response_invalid" ? 400 : 502;
+    return c.json({ error: verified.error }, status);
+  }
+  return c.json({ ok: true });
 }
 
 /**

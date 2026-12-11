@@ -330,7 +330,7 @@ A bookmark to a device page used to sign a parent in and drop her on `/`. Every 
 redirect now goes through `signInRedirect()`, which parks the relative path in a
 `pd_return_to` cookie (`HttpOnly`, `SameSite=Lax`, ten minutes) before sending the browser
 to `/sign-in`; the callback, the development password route, and the browser-driven
-fragment/passkey flow (through `next` in the `/auth/session` JSON) all consume it.
+passkey flow (through `next` in the `/auth/session` JSON) all consume it.
 
 Only `safeReturnPath()` in `portal/src/session.js` decides what may be stored: a path that
 starts with exactly one `/`, no backslashes, no control characters, at most 512 characters,
@@ -602,10 +602,17 @@ Notes worth keeping:
 
 **Two things that will look like bugs and are not:**
 
-1. Supabase returns OAuth tokens in the URL **fragment** (`#access_token=…`), which the
-   server never sees. `/auth/callback` therefore renders a page that posts them to
-   `/auth/session`, which verifies with `getUser` before issuing a cookie — the same
-   rule as passkeys. A server-only callback sees "nothing to verify".
+1. Google sign-in is an authorization-code flow with **PKCE, held on the server**
+   (`portal/src/lib/oauth-flow.js`). `/auth/google` mints a verifier, seals it into
+   `__Host-pd_oauth_state` (`HttpOnly`, `SameSite=Lax`, ten minutes) and sends only
+   `SHA-256(verifier)` to the provider. `/auth/callback` opens that cookie, deletes it
+   before spending anything, exchanges the code with `grant_type=pkce`, and answers **403**
+   when there is no pending flow — a callback that was not started in this browser, or a
+   second visit to the same URL, has nothing to spend. There is no fragment flow: a page
+   that reads `#access_token=…` puts a bearer token in reach of every script on it.
+   `GET /auth/session/token` is gone for the same reason; passkey registration is proxied
+   through `/account/passkeys/registration` (options) and `…/registration/verify`, so the
+   page gets a challenge and never a token.
 2. The portal sends `Content-Security-Policy: script-src 'self'`, so **inline scripts
    never run**. Browser-side auth logic lives in `/assets/portal-auth.js` and takes its
    configuration from a `<script type="application/json">` block. Any new page that

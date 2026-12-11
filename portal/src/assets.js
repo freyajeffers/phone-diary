@@ -8,12 +8,18 @@
  * block (`type="application/json"`), which is data — never executed — so no secret
  * or client value ever has to be interpolated into code.
  *
- * Three jobs:
- *   fragment  — OAuth implicit flow puts tokens in the URL fragment, which the
- *               server never receives; post them back for verification.
- *   passkey-signin — WebAuthn is a browser API; the SDK runs here and the resulting
- *               tokens go through the same verification endpoint.
- *   passkey-register — add a passkey to the signed-in account.
+ * Two jobs, and neither of them is "hold a token":
+ *
+ *   passkey-signin — WebAuthn is a browser API, so the assertion happens here. The result is
+ *                    a session the provider minted; only its refresh token is posted back,
+ *                    and the server spends that at GoTrue rather than believing it.
+ *   passkey-register — the same, reversed: this page asks the server for a challenge, runs
+ *                    the ceremony the browser insists on running, and posts the attestation
+ *                    back for the server to forward. No access token is ever fetched here.
+ *
+ * The OAuth implicit flow that used to be a third job is gone (`R9-PT-02`): tokens in a URL
+ * fragment are readable by every script on the page, and a handler that posted them back made
+ * page JavaScript the thing that decided who was signed in.
  */
 export const PORTAL_AUTH_JS = `
 (() => {
@@ -69,24 +75,69 @@ export const PORTAL_AUTH_JS = `
   };
 
   const client = () => window.supabase.createClient(cfg.supabaseUrl, cfg.anonKey, {
-    auth: { persistSession: false, detectSessionInUrl: false },
+    auth: { persistSession: false, detectSessionInUrl: false, flowType: "pkce" },
   });
 
-  const actions = {
-    // Tokens in the fragment: clear them from the URL first, then exchange.
-    fragment: async () => {
-      const params = new URLSearchParams(location.hash.slice(1));
-      const access = params.get("access_token");
-      const refresh = params.get("refresh_token");
-      if (!access || !refresh) {
-        showError("That sign-in link did not include a session.");
-        return;
-      }
-      history.replaceState(null, "", "/auth/callback");
-      const done = await post("/auth/session", { access_token: access, refresh_token: refresh }, cfg.csrf);
-      location.replace(await nextPath(done));
-    },
+  // ---------------------------------------------------------------------------
+  // WebAuthn plumbing. The server hands out the challenge as base64url, which is what
+  // JSON can carry; the browser wants buffers. Both directions are here rather than in a
+  // library because they are four lines each and each one is a place a bug becomes a
+  // credential in the wrong place.
+  // ---------------------------------------------------------------------------
+  const toBuffer = (value) => {
+    const normal = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normal + "=".repeat((4 - (normal.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return bytes.buffer;
+  };
+  const toBase64Url = (buffer) => {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+  };
 
+  /**
+   * The server's JSON options, as the dictionary navigator.credentials.create() takes.
+   *
+   * Native parseCreationOptionsFromJSON does this when the browser has it (Chrome 132+,
+   * Safari 18+); the fallback is the same conversion the SDK used to perform.
+   */
+  const creationOptions = (options) => {
+    if (typeof PublicKeyCredential !== "undefined" &&
+        typeof PublicKeyCredential.parseCreationOptionsFromJSON === "function") {
+      return PublicKeyCredential.parseCreationOptionsFromJSON(options);
+    }
+    const publicKey = Object.assign({}, options);
+    publicKey.challenge = toBuffer(options.challenge);
+    publicKey.user = Object.assign({}, options.user, { id: toBuffer(options.user.id) });
+    if (Array.isArray(options.excludeCredentials)) {
+      publicKey.excludeCredentials = options.excludeCredentials.map((entry) =>
+        Object.assign({}, entry, { id: toBuffer(entry.id) }));
+    }
+    return publicKey;
+  };
+
+  /** The attestation, in the JSON shape GoTrue verifies. */
+  const attestation = (credential) => {
+    if (typeof credential.toJSON === "function") return credential.toJSON();
+    return {
+      id: credential.id,
+      rawId: toBase64Url(credential.rawId),
+      type: credential.type,
+      response: {
+        attestationObject: toBase64Url(credential.response.attestationObject),
+        clientDataJSON: toBase64Url(credential.response.clientDataJSON),
+        transports: credential.response.getTransports ? credential.response.getTransports() : undefined,
+      },
+      clientExtensionResults: credential.getClientExtensionResults(),
+      authenticatorAttachment: credential.authenticatorAttachment || undefined,
+    };
+  };
+
+  const actions = {
     "passkey-signin": () => {
       const button = document.getElementById("passkey-signin");
       if (!button) return;
@@ -100,10 +151,9 @@ export const PORTAL_AUTH_JS = `
         try {
           const { data, error } = await client().auth.signInWithPasskey();
           if (error || !data?.session) throw new Error(error?.message || "No passkey was used.");
-          const done = await post("/auth/session", {
-            access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token,
-          }, cfg.csrf);
+          // Only the refresh token: the server spends it at GoTrue and mints its own
+          // access token, so nothing here decides who is signed in.
+          const done = await post("/auth/session", { refresh_token: data.session.refresh_token }, cfg.csrf);
           location.replace(await nextPath(done));
         } catch (err) {
           button.disabled = false;
@@ -123,16 +173,16 @@ export const PORTAL_AUTH_JS = `
         button.textContent = "Waiting for passkey confirmation…";
         setBusy(true, WAITING);
         try {
-          const bootstrap = await fetch("/auth/session/token", { headers: { "x-csrf": cfg.csrf } });
-          if (!bootstrap.ok) throw new Error("Sign in again before adding a passkey.");
-          const { access_token, refresh_token } = await bootstrap.json();
-
-          const supabase = client();
-          await supabase.auth.setSession({ access_token, refresh_token });
-          const { error } = await supabase.auth.registerPasskey({
-            friendlyName: navigator.platform || "This device",
+          const response = await post("/account/passkeys/registration", {}, cfg.csrf);
+          const started = await response.json();
+          const credential = await navigator.credentials.create({
+            publicKey: creationOptions(started.options),
           });
-          if (error) throw new Error(error.message);
+          if (!credential) throw new Error("No passkey was created.");
+          await post("/account/passkeys/registration/verify", {
+            challenge_id: started.challenge_id,
+            credential: attestation(credential),
+          }, cfg.csrf);
           // Deliberately still busy: the page is about to be replaced by the list this
           // passkey now appears in, and a panel that says "not busy" as it reloads would
           // announce the opposite of what is happening.

@@ -2,11 +2,10 @@
 // Every way in: magic link, Google, passkey, development password.
 
 import {
-  exchangeCode,
+  exchangePkceCode,
   googleAuthorizeUrl,
   publicBaseUrl,
   startMagicLink,
-  userFromAccessToken,
   verifyTokenHash,
 } from "../auth.js";
 import { config } from "../env.js";
@@ -18,9 +17,16 @@ import {
   magicLinkType,
 } from "../lib/magic-link.js";
 import { recordMailFailure, recordMailSuccess } from "../lib/mailHealth.js";
+import {
+  OAUTH_FLOW_COOKIE,
+  OAUTH_FLOW_COOKIE_ATTRIBUTES,
+  newOauthFlow,
+  openFlow,
+  sealFlow,
+} from "../lib/oauth-flow.js";
 import { signInFlash } from "../lib/sign-in-flash.js";
-import { readSessionCookie, signInWithPasswordDev } from "../session.js";
-import { fragmentCallbackPage, layout, magicLinkPage, signInPage } from "../views.js";
+import { refreshSession, signInWithPasswordDev } from "../session.js";
+import { layout, magicLinkPage, signInPage } from "../views.js";
 import { formValue } from "./form-values.js";
 import { html } from "./page-frame.js";
 import {
@@ -29,7 +35,7 @@ import {
   ensureCsrf,
   issueSessionCookie,
 } from "./session-cookie.js";
-import { deleteCookie, getCookie } from "hono/cookie";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 
 export function getSignIn(c) {
   const csrf = ensureCsrf(c);
@@ -146,9 +152,18 @@ export async function postSignIn(c) {
   return c.redirect(consumeReturnTo(c), 303);
 }
 
+/**
+ * Starts a Google sign-in with a PKCE challenge of our own.
+ *
+ * The verifier is sealed into `__Host-pd_oauth_state` and the hash travels to the provider.
+ * Nothing about the flow is visible to page JavaScript, and the code Google hands back can
+ * only be exchanged by the browser that also has this cookie — which is what stops a link
+ * somebody else wrote from signing a parent into an account they do not control.
+ */
 export async function getAuthGoogle(c) {
   const redirectTo = `${publicBaseUrl(c.req.raw)}/auth/callback`;
-  const result = await googleAuthorizeUrl(redirectTo);
+  const flow = newOauthFlow();
+  const result = googleAuthorizeUrl({ redirectTo, codeChallenge: flow.challenge });
   if (!result.url) {
     return html(
       c,
@@ -156,19 +171,29 @@ export async function getAuthGoogle(c) {
       502,
     );
   }
+  setCookie(c, OAUTH_FLOW_COOKIE, sealFlow(flow), {
+    ...OAUTH_FLOW_COOKIE_ATTRIBUTES,
+    secure: config.secureCookies,
+  });
   return c.redirect(result.url, 303);
 }
 
 /**
- * Both magic links and OAuth land here. A magic link carries a token hash (it is
- * opened in whatever browser read the mail); OAuth carries a PKCE code.
+ * Both magic links and OAuth land here. A magic link carries a token hash (it is opened in
+ * whatever browser read the mail); OAuth carries a PKCE code.
  *
- * The two are not the same request and are not handled the same way. A `code` was minted
- * for this browser and is bound to a verifier this portal holds (that binding is Wave
- * S0-3A2's work), so it is exchanged here. A `token_hash` came through a mailbox: it is a
- * bearer value that any mail client, link scanner or chat preview could fetch before the
- * parent does, and a GET that spends it signs in whoever fetched first. So a token link
- * gets a page and a button — `postAuthCallback` below is the request that spends it.
+ * The two are not the same request and are not handled the same way. A `code` is spent here,
+ * but only for the browser that holds the matching verifier — and the cookie is deleted
+ * before the exchange, so a callback URL replayed into a second tab has nothing to spend.
+ * A `token_hash` came through a mailbox: it is a bearer value that any mail client, link
+ * scanner or chat preview could fetch before the parent does, and a GET that spends it
+ * signs in whoever fetched first. So a token link gets a page and a button —
+ * `postAuthCallback` below is the request that spends it.
+ *
+ * There is no third case. This handler used to render a fragment page for an implicit-flow
+ * callback, and the whole implicit flow is gone: tokens in a URL fragment are readable by
+ * every script on the page, and asking the page to post them back made page JavaScript the
+ * thing that decides who is signed in.
  */
 export async function getAuthCallback(c) {
   const code = String(c.req.query("code") ?? "");
@@ -184,16 +209,15 @@ export async function getAuthCallback(c) {
     return c.redirect(`/sign-in?error=${callbackErrorKey(errorDescription)}`, 303);
   }
 
-  if (!code && !tokenHash) {
-    // Implicit flow: the tokens are in the fragment, so hand the page to the
-    // browser to post them back for verification.
-    return html(
-      c,
-      layout({ title: "Signing in", body: fragmentCallbackPage({ csrf: ensureCsrf(c) }) }),
-    );
-  }
-
+  // The magic-link half. The link only ever renders; the button spends the token.
   if (!code) {
+    if (!tokenHash) {
+      // Nothing to spend: not a magic link, not an OAuth callback. A parent who opened
+      // /auth/callback from a bookmark gets the sign-in page rather than an empty page
+      // claiming to be finishing something.
+      console.warn("portal: sign-in callback with no code and no token");
+      return c.redirect("/sign-in?error=sign-in-failed", 303);
+    }
     return html(
       c,
       layout({
@@ -203,7 +227,23 @@ export async function getAuthCallback(c) {
     );
   }
 
-  const result = await exchangeCode(code);
+  // The OAuth half. Single use, and refused outright when this browser has no flow: a
+  // callback with no cookie was not started here, and a second visit to the same URL finds
+  // the cookie already spent.
+  const flow = openFlow(getCookie(c, OAUTH_FLOW_COOKIE) ?? "");
+  deleteCookie(c, OAUTH_FLOW_COOKIE, { path: "/", secure: config.secureCookies });
+  if (!flow) {
+    console.warn("portal: OAuth callback with no pending flow");
+    return c.html(
+      `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Sign-in link not valid</title></head>` +
+        `<body><main><h1>That sign-in did not start here</h1>` +
+        `<p>Sign-in links work once, in the browser that asked for them. ` +
+        `<a href="/sign-in">Start again</a>.</p></main></body></html>`,
+      403,
+    );
+  }
+
+  const result = await exchangePkceCode(code, flow.verifier);
 
   if (!result.session) {
     console.warn("portal: sign-in callback failed:", result.error ?? "");
@@ -249,13 +289,18 @@ export async function postAuthCallback(c) {
 }
 
 /**
- * Turns browser-held tokens into our cookie. Used by passkey sign-in and by the
- * implicit-flow callback; both verify with getUser before anything is trusted.
+ * Turns a passkey sign-in into our cookie.
+ *
+ * One field, `refresh_token`, and it is *verified* rather than trusted: this route spends it
+ * at GoTrue and builds the session from what GoTrue answers. The browser's own access token
+ * is ignored — it is a copy of something this server is about to mint for itself, and a
+ * route that stored whatever token a page handed it would let any script set a session
+ * cookie with a token it chose. (`R12-PT-07`.)
  */
 export async function postAuthSession(c) {
-  // Two tokens and nothing else: 64 KiB is generous, and it is a ceiling rather than a
-  // hope. `c.req.json()` buffers whatever it is handed, so a caller could otherwise make
-  // this route allocate as much as it liked before the first field was read.
+  // One token and nothing else: 64 KiB is generous, and it is a ceiling rather than a hope.
+  // `c.req.json()` buffers whatever it is handed, so a caller could otherwise make this
+  // route allocate as much as it liked before the first field was read.
   let body;
   try {
     body = JSON.parse((await readBodyLimited(c.req.raw, MAX_JSON_BYTES)).toString("utf8"));
@@ -264,21 +309,19 @@ export async function postAuthSession(c) {
     return c.json({ error: "invalid body" }, 400);
   }
 
-  const accessToken = String(body?.access_token ?? "");
   const refreshToken = String(body?.refresh_token ?? "");
-  if (!accessToken || !refreshToken) return c.json({ error: "tokens required" }, 400);
+  if (!refreshToken) return c.json({ error: "tokens required" }, 400);
 
-  const verified = await userFromAccessToken(accessToken);
-  if (!verified.user) return c.json({ error: verified.error }, 401);
+  const verified = await refreshSession(refreshToken);
+  if (verified.status === "refused") return c.json({ error: "invalid session" }, 401);
+  if (verified.status !== "refreshed") return c.json({ error: "auth unavailable" }, 503);
 
-  const session = {
-    access_token: accessToken,
-    refresh_token: refreshToken,
-    expires_at: Math.floor(Date.now() / 1000) + 3600,
-    user: { id: verified.user.id, email: verified.user.email },
-  };
+  // GoTrue just issued this pair; the refresh token in the cookie is the one it returned,
+  // falling back to the posted value only if the provider chose not to rotate.
+  /** @type {any} */
+  const fresh = verified.session;
   try {
-    await issueSessionCookie(c, session);
+    await issueSessionCookie(c, { ...fresh, refresh_token: fresh.refresh_token ?? refreshToken });
   } catch (error) {
     return c.json({ error: String(error?.message ?? error) }, 503);
   }
@@ -286,11 +329,4 @@ export async function postAuthSession(c) {
   // callback would have used. `consumeReturnTo` is the only source, and it only ever
   // returns a same-origin path.
   return c.json({ ok: true, next: consumeReturnTo(c) });
-}
-
-/** The signed-in session, handed to the browser only to register a new passkey. */
-export function getAuthSessionToken(c) {
-  const session = readSessionCookie(c.req.raw);
-  if (!session?.access_token) return c.json({ error: "unauthenticated" }, 401);
-  return c.json({ access_token: session.access_token, refresh_token: session.refresh_token });
 }

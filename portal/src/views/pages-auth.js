@@ -101,35 +101,6 @@ mail apps sometimes open a link before you do.</p>
 spent until the button above is pressed.</p>`;
 }
 
-/**
- * OAuth lands here with the tokens in the URL *fragment* (Supabase's implicit
- * flow), which the server never sees. The browser posts them to /auth/session,
- * which verifies them with getUser before issuing a cookie — the same rule as
- * passkeys: tokens are not trusted because a page sent them.
- */
-export function fragmentCallbackPage({ csrf }) {
-  // CSP is script-src 'self', so the handler is an external file and its
-  // configuration is a JSON block (data, never executed).
-  // Escaped for "<" only: HTML-escaping quotes here would make the JSON
-  // unparseable, and JSON.parse failing is a silent dead page.
-  const config = jsonBlock({ action: "fragment", csrf });
-  return `
-<h1>Signing you in…</h1>
-<p class="meta">Finishing sign-in with Google.</p>
-<div class="notice bad" id="pd-auth-error" data-enhance-only hidden></div>
-<noscript>
-  <div class="notice warn" role="alert">
-    <p><strong>This last step needs JavaScript.</strong> Google hands the sign-in back to
-    this page, and the page cannot read it with scripts switched off.</p>
-    <p>Turn JavaScript on for this site and reload, or <a href="/sign-in">go back and ask
-    for an email link</a> — the link in that email opens a page with one button, and that
-    works without scripts.</p>
-  </div>
-</noscript>
-<script type="application/json" id="pd-auth-config">${config}</script>
-<script src="/assets/portal-auth.js"></script>`;
-}
-
 /** @param {{families: any[], email: string}} opts */
 export function noFamilyPage({ families, email }) {
   if (families.length > 0) {

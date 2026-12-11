@@ -1,7 +1,6 @@
 // @ts-check
 // Account, passkeys, sessions, and the browser label they print.
 
-import { passkeyConfig } from "../auth.js";
 import { escapeHtml, relativeTime } from "../lib/format.js";
 import { statusBadge } from "./badges.js";
 import { badNotice, noticeSentence } from "./copy.js";
@@ -123,8 +122,7 @@ ${content}
     already have keeps working.</p>
   </div>
 </noscript>
-<script src="/assets/supabase.js"></script>
-<script type="application/json" id="pd-auth-config">${jsonBlock({ action: "passkey-register", csrf, supabaseUrl: passkeyConfig.supabaseUrl, anonKey: passkeyConfig.anonKey })}</script>
+<script type="application/json" id="pd-auth-config">${jsonBlock({ action: "passkey-register", csrf })}</script>
 <script src="/assets/portal-auth.js"></script>`;
 }
 
