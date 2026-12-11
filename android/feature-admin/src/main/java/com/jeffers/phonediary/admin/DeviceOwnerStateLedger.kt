@@ -3,7 +3,6 @@ package com.jeffers.phonediary.admin
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
-import android.os.Build
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -171,7 +170,7 @@ object DeviceOwnerStateLedger {
                     ?.intersect(managedRestrictions)
             }
         val observedUserControl =
-            if (state.userControlCaptured || Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (state.userControlCaptured || !UserControlSupport.available()) {
                 state.baselineUserControlDisabledPackages
             } else {
                 runCatching { manager.getUserControlDisabledPackages(admin).toSet() }.getOrNull()
@@ -335,7 +334,7 @@ object DeviceOwnerStateLedger {
         val previous = if (state.packageBaselinesCaptured) state.packageBaselines else emptyList()
         val existingNames = previous.map { it.packageName }.toSet()
         val userControlDisabled =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (UserControlSupport.available()) {
                 runCatching { manager.getUserControlDisabledPackages(admin).toSet() }.getOrNull() ?: return false
             } else {
                 emptySet()
