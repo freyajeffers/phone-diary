@@ -263,7 +263,20 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
-        </receiver>        <!-- Device Owner only. A new app is suspended until a parent approves it; the
+        </receiver>
+        <!-- One more sync when the battery is about to give out, so a phone that dies at
+             3% does not look like one that was switched off on purpose. Not
+             ACTION_BATTERY_CHANGED: that broadcast is sticky and cannot reach a
+             manifest-registered receiver. -->
+        <receiver
+            android:name=".guard.BatteryLowReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BATTERY_LOW" />
+            </intent-filter>
+        </receiver>
+        <!-- Device Owner only. A new app is suspended until a parent approves it; the
              broadcast is protected and comes from the system, which is why the receiver is
              exported, and nothing is done on an ordinary install. -->
         <receiver

@@ -2,6 +2,7 @@ package com.jeffers.phonediary
 
 import android.app.Application
 import com.jeffers.phonediary.admin.AdminDeviceOwnerActions
+import com.jeffers.phonediary.admin.PolicyDriftScheduler
 import com.jeffers.phonediary.admin.ZeroTouchHandoff
 import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.data.DiaryEnvironment
@@ -42,6 +43,9 @@ class PhoneDiaryApplication : Application() {
         // A scanned provisioning QR is staged by :feature-admin and spent by the worker; the
         // bridge is installed here because pairing needs this module's enrollment path.
         ZeroTouchHandoff.install(ZeroTouchPairWorker.handoff)
+        // A phone that is already managed when this build arrives has never run the
+        // scheduler; enqueueing is idempotent, so every start may ask.
+        runCatching { PolicyDriftScheduler.ensurePeriodic(this) }
 
         // Open the encrypted store, and import the legacy JSON files it replaces, before a
         // collector needs it. The first open also unwraps the key and runs the cutover, and

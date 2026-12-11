@@ -10,6 +10,7 @@ import android.view.accessibility.AccessibilityEvent
 import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
+import com.jeffers.phonediary.data.OverrideStore
 import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.UsageCollector
@@ -717,6 +718,11 @@ class AppGuardService : AccessibilityService() {
                 floorSeconds = bonuses.floorToday(pkg),
             )
         if (used < budget) return
+
+        // A parent's time-boxed yes: the app is allowed while the window is open, and the
+        // same rule that blocked it takes over the moment it closes. It never outranks
+        // bedtime (returned above) or a pause, which is why this sits after both.
+        if (OverrideStore(applicationContext).active(pkg)) return
 
         val now = SystemClock.elapsedRealtime()
         if (BlockState.showing && !allowWhileShowing) return
