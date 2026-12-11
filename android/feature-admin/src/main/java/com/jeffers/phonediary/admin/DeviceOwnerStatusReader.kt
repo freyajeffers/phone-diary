@@ -168,7 +168,7 @@ object DeviceOwnerStatusReader {
                 }
             }
         val userControlDisabled =
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            if (UserControlSupport.available()) {
                 runCatching {
                     manager
                         .getUserControlDisabledPackages(admin)

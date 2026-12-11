@@ -2,7 +2,6 @@ package com.jeffers.phonediary.admin
 
 import android.app.admin.DevicePolicyManager
 import android.content.Context
-import android.os.Build
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PolicyStore
@@ -203,7 +202,7 @@ object DeviceOwnerUnenroller {
         if (
             !DeviceOwnerStateLedger.baselinesReady(
                 state,
-                requireUserControl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                requireUserControl = UserControlSupport.available(),
             )
         ) {
             return UnenrollReport(true, false, 0, listOf("device_owner_baseline_unavailable"))

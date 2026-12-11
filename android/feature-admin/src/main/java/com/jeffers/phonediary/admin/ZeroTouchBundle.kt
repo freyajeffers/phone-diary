@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.admin
 
+import com.jeffers.phonediary.data.DiaryEnvironment
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -95,6 +96,18 @@ data class ZeroTouchBundle(
         stagedAtMillis: Long,
     ): Boolean = nowMillis - stagedAtMillis > TOKEN_TTL_MILLIS
 
+    /**
+     * Whether this bundle still names the backend *this* build was compiled for.
+     *
+     * [parse] answers this for a bundle as it arrives, and a staged one is parsed again on
+     * the way in. Asking once more at the point of use is not ceremony: staging and spending
+     * are separated by a wizard, a WorkManager queue and — the case that matters — an app
+     * update. A token staged by a debug build pointed at a local stack and spent by the
+     * release build installed over it would otherwise send the device's identity and this
+     * app's backend key to a backend the installed build does not trust.
+     */
+    fun namesCompiledBackend(): Boolean = pinnedUrl(supabaseUrl, DiaryEnvironment.supabaseUrl)
+
     companion object {
         /** Fifteen minutes, matching `rpc_create_provisioning_token_v1`'s default TTL. */
         const val TOKEN_TTL_MILLIS = 15 * 60_000L
@@ -104,11 +117,27 @@ data class ZeroTouchBundle(
         private const val TOKEN_LENGTH = 43
 
         private val tokenPattern = Regex("^[A-Za-z0-9_-]{43}$")
-        private val loopbackHosts = setOf("127.0.0.1", "localhost", "[::1]")
+
+        /**
+         * Loopback, which never leaves the handset: the only cleartext the no-pin fallback
+         * allows. `10.0.2.2` is deliberately not here — it is the emulator's route to the
+         * host, not this phone — and a build that points there compiled it in, so it is
+         * pinned rather than shape-checked.
+         */
+        private val LOOPBACK_HOSTS = setOf("127.0.0.1", "localhost", "[::1]")
 
         /**
          * Validates the five keys. `fields` is the QR's extras bundle; a null value means
          * the key was present and not a string, which is a refusal rather than a default.
+         *
+         * Both URLs are checked against what this build was *compiled* for
+         * ([DiaryEnvironment]), not merely for looking like a URL. A QR is a document a child
+         * photographs off a parent's screen, and the one thing it must not be able to do is
+         * point the phone at somebody else's server: the enrolment that follows sends this
+         * app's backend key and the device's identity there, and a QR that said
+         * `https://attacker.example` would have been honoured, because any HTTPS host used to
+         * be acceptable. Cleartext is refused unless this build itself was compiled for a
+         * cleartext backend, which is only ever a local stack on a developer's machine.
          */
         fun parse(fields: Map<String, String?>): ZeroTouchParse {
             if (fields.isEmpty()) return ZeroTouchParse.Rejected(ZeroTouchRefusal.NO_EXTRAS)
@@ -119,11 +148,11 @@ data class ZeroTouchBundle(
             }
 
             val portalUrl = fields[ZeroTouchKeys.PORTAL_URL].orEmpty().trim()
-            if (!acceptableUrl(portalUrl)) {
+            if (!portalAcceptable(portalUrl)) {
                 return ZeroTouchParse.Rejected(ZeroTouchRefusal.BAD_URL, ZeroTouchKeys.PORTAL_URL)
             }
             val supabaseUrl = fields[ZeroTouchKeys.SUPABASE_URL].orEmpty().trim()
-            if (!acceptableUrl(supabaseUrl)) {
+            if (!pinnedUrl(supabaseUrl, DiaryEnvironment.supabaseUrl)) {
                 return ZeroTouchParse.Rejected(ZeroTouchRefusal.BAD_URL, ZeroTouchKeys.SUPABASE_URL)
             }
 
@@ -174,27 +203,66 @@ data class ZeroTouchBundle(
         }
 
         /**
-         * HTTPS, or HTTP on this machine.
+         * The QR's portal address.
          *
-         * A provisioning token over cleartext is a token given to the network, so plain
-         * HTTP is refused — except for loopback, which is how the local stack and the
-         * portal's own test harness serve a QR, and which never leaves the handset.
+         * Pinned when this build compiled one in; shape-checked when it did not. The
+         * asymmetry is deliberate and stated rather than hidden: the *backend* is where this
+         * app's key and the device's identity go, so it is always exclusive, while a build
+         * with no portal address compiled in cannot honestly compare against one and the
+         * field is carried for display and links rather than for a network call. A release
+         * still compiles one in (`-PpdPortalUrl`); a developer build without it keeps
+         * working instead of refusing every square.
          */
-        private fun acceptableUrl(value: String): Boolean {
+        private fun portalAcceptable(value: String): Boolean {
+            val compiled = DiaryEnvironment.portalUrl
+            if (compiled.isNotBlank()) return pinnedUrl(value, compiled)
+            return shapeAcceptable(value)
+        }
+
+        /** HTTPS, or HTTP on this machine: the rule before any pin, kept as the fallback. */
+        private fun shapeAcceptable(value: String): Boolean {
             if (value.isEmpty() || value.length > MAX_URL_LENGTH || value.any { it.isWhitespace() }) {
                 return false
             }
+            val normalised = normalise(value)
+            if (normalised.startsWith("https://")) return true
+            if (!normalised.startsWith("http://")) return false
             val host =
-                value
-                    .removePrefix("https://")
+                normalised
                     .removePrefix("http://")
                     .substringBefore('/')
-                    .substringBefore('?')
                     .substringAfter('@')
                     .substringBefore(':')
-            if (host.isEmpty()) return false
-            return if (value.startsWith("https://")) true else value.startsWith("http://") && host in loopbackHosts
+            return host in LOOPBACK_HOSTS
         }
+
+        /**
+         * The QR's address, against the one this build was compiled with.
+         *
+         * Equality, not resemblance: a build points at exactly one backend, and a QR that
+         * names another is refused however plausible it looks. Trailing slashes and case are
+         * folded because a host is case-insensitive and both spellings reach the same
+         * server. A build with no compiled-in address refuses every QR: it could not enrol
+         * against anything, and accepting one would only hide that.
+         */
+        private fun pinnedUrl(
+            value: String,
+            compiled: String,
+        ): Boolean {
+            if (value.isEmpty() || value.length > MAX_URL_LENGTH || value.any { it.isWhitespace() }) {
+                return false
+            }
+            if (compiled.isBlank()) return false
+            // Folded before the scheme is read: `HTTPS://Host/` is the same address as
+            // `https://host`, and a case-sensitive prefix test would refuse it for a
+            // difference the network does not have.
+            val normalised = normalise(value)
+            if (!normalised.startsWith("https://") && !normalised.startsWith("http://")) return false
+            return normalised == normalise(compiled)
+        }
+
+        /** Scheme, host and path with the case a URL's authority does not care about. */
+        private fun normalise(value: String): String = value.trim().trimEnd('/').lowercase()
 
         private fun hasControl(value: String): Boolean = value.any { it.isISOControl() }
     }

@@ -28,13 +28,17 @@ data class PolicyDelivery(
  *  1. a revision at or below the stored one is not an update, it is a replay;
  *  2. a policy signed by a *different* key than the one this device pinned is refused
  *     however valid its signature looks, because otherwise the first attacker to reach
- *     the phone could re-key it;
+ *     the phone could re-key it — and the key the signature is checked against is the pin,
+ *     never the PEM that travelled with the delivery (see [PinnedSigningKeys]);
  *  3. a signature or a hash that does not verify is refused.
  *
  * Device-owner hardening is the caller's business (it needs a `Context`, and the caller
  * already owns it), so it is a callback that returns a stable failure reason, or null.
  */
 object PolicyAcceptance {
+    /** The build pins keys, and this delivery's key id is not one of them. */
+    const val KEY_NOT_PINNED: String = "key_not_pinned"
+
     sealed interface Outcome {
         data class Applied(
             val revision: Int,
@@ -62,15 +66,30 @@ object PolicyAcceptance {
         val stored = store.load()
         if (stored != null && delivery.revision <= stored.revision) return Outcome.Current
 
-        // Pinning: the first policy this device sees establishes the key. A later policy
+        // Pinning, and the same rule the id comparison always claimed to be: a later policy
         // claiming a different key is refused rather than trusted.
         if (stored != null && stored.keyId != delivery.keyId) {
             return Outcome.Refused(delivery.revision, "key_changed")
         }
 
+        // Where the verification key comes from, in order, and never from the delivery's own
+        // PEM for a key id this phone already holds:
+        //
+        //  1. the compile-time pin — exclusive when this build carries one, so a key the
+        //     server minted after the APK was signed is refused even under a familiar id;
+        //  2. the key this phone already accepted under this id — the shipped model;
+        //  3. the delivery's own PEM, only for the *first* policy on a build with no pin.
+        //     That is trust-on-first-use, it is what a developer build has, and it is the
+        //     only case where the PEM in a delivery is believed.
+        val pinned = PinnedSigningKeys.publicKeyPem(delivery.keyId)
+        if (pinned == null && PinnedSigningKeys.pinned()) {
+            return Outcome.Refused(delivery.revision, KEY_NOT_PINNED)
+        }
+        val verifierPem = pinned ?: stored?.signingKeyPem ?: delivery.signingKeyPem
+
         val check =
             PolicyEnvelopeCheck.verify(
-                publicKeyPem = delivery.signingKeyPem,
+                publicKeyPem = verifierPem,
                 canonical = delivery.canonical.toByteArray(),
                 signatureBase64 = delivery.signature,
                 expectedSha256Hex = delivery.sha256,
@@ -92,7 +111,9 @@ object PolicyAcceptance {
             StoredPolicy(
                 revision = delivery.revision,
                 keyId = delivery.keyId,
-                signingKeyPem = delivery.signingKeyPem,
+                // The key that actually verified, so a later policy is held to the same one
+                // even when the build carries no pin of its own.
+                signingKeyPem = verifierPem,
                 canonical = delivery.canonical,
                 body = delivery.canonical,
                 appliedAtEpochMillis = System.currentTimeMillis(),

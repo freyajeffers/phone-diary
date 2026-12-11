@@ -11,6 +11,11 @@ package com.jeffers.phonediary.data
  *
  * A blank value is a real configuration: a build without `-PpdSupabaseUrl` is a build that
  * cannot sync, which is what the setup screen reports rather than pretending otherwise.
+ *
+ * [portalUrl] is here for the same reason and one more: a zero-touch QR carries a portal
+ * address and a backend address, and both have to be checked against what this build was
+ * compiled for before a phone acts on them. Reading the compiled value through this object
+ * is what lets `:feature-admin` — which has no `BuildConfig` of its own — make that check.
  */
 object DiaryEnvironment {
     @Volatile
@@ -19,16 +24,24 @@ object DiaryEnvironment {
     @Volatile
     private var anonKey: String = ""
 
+    @Volatile
+    private var portal: String = ""
+
     val supabaseUrl: String get() = url
 
     val supabaseAnonKey: String get() = anonKey
 
+    /** The portal this build points at, blank when it was not configured with one. */
+    val portalUrl: String get() = portal
+
     fun install(
         url: String,
         anonKey: String,
+        portalUrl: String = "",
     ) {
         this.url = url
         this.anonKey = anonKey
+        this.portal = portalUrl
     }
 
     /** True when this build was given a backend to talk to. */

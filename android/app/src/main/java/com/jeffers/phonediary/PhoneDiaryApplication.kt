@@ -4,6 +4,7 @@ import android.app.Application
 import com.jeffers.phonediary.admin.AdminDeviceOwnerActions
 import com.jeffers.phonediary.admin.ZeroTouchHandoff
 import com.jeffers.phonediary.data.DiaryEnvironment
+import com.jeffers.phonediary.data.PinnedSigningKeys
 import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.guard.DeviceOwner
 import com.jeffers.phonediary.guard.SyncWake
@@ -34,7 +35,15 @@ import kotlinx.coroutines.launch
 class PhoneDiaryApplication : Application() {
     override fun onCreate() {
         super.onCreate()
-        DiaryEnvironment.install(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+        DiaryEnvironment.install(
+            url = BuildConfig.SUPABASE_URL,
+            anonKey = BuildConfig.SUPABASE_ANON_KEY,
+            portalUrl = BuildConfig.PORTAL_URL,
+        )
+        // Installed before anything can accept a policy: the pin is what makes a key id a
+        // key, and a policy verified through the trust-on-first-use fallback because this
+        // ran late would have taught the phone the wrong key for good (R12-A2-02).
+        PinnedSigningKeys.install(PinnedSigningKeys.parse(BuildConfig.PINNED_SIGNING_KEYS))
         DeviceOwner.install(AdminDeviceOwnerActions)
         Syncs.install(SyncWake { context -> SyncWorker.runNow(context) })
         Updates.install(UpdateSchedule { context -> SelfUpdateScheduler.ensurePeriodic(context) })

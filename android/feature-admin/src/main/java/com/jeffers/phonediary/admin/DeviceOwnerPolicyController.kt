@@ -92,7 +92,9 @@ object DeviceOwnerPolicyController {
         ownerMutationChecks += manager.getAffiliationIds(admin).contains(DeviceOwnerDecision.AFFILIATION_ID)
         manager.setUninstallBlocked(admin, context.packageName, true)
         ownerMutationChecks += manager.isUninstallBlocked(admin, context.packageName)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        // API 30, not API 34: on Android 13 the old guard skipped this entirely and a child
+        // could clear this app's storage — the whole local identity — from Settings.
+        if (UserControlSupport.available()) {
             val expectedUserControl =
                 DeviceOwnerDecision.userControlDisabledPackages(context.packageName).toSet()
             manager.setUserControlDisabledPackages(admin, expectedUserControl.toList())
@@ -154,7 +156,7 @@ object DeviceOwnerPolicyController {
                 ) &&
                 DeviceOwnerStateLedger.baselinesReady(
                     DeviceOwnerStateLedger.read(context),
-                    requireUserControl = Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+                    requireUserControl = UserControlSupport.available(),
                 ),
         ) { "device_owner_baseline_unavailable" }
     }

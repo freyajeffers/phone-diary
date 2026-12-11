@@ -261,10 +261,19 @@ fun BackupSection() {
                                 // that fails as "not valid", which reads like a bug.
                                 restoreCode = ""
                                 BackupNotice.calm(
-                                    if (result.deviceRestored) {
-                                        "Restored. This phone keeps its identity — sync will resume."
-                                    } else {
-                                        "Settings restored, but no device identity was in that backup. Pair again."
+                                    buildString {
+                                        if (result.deviceRestored) {
+                                            append("Restored. This phone keeps its identity — sync will resume.")
+                                        } else {
+                                            append("Settings restored, but no device identity was in that ")
+                                            append("backup. Pair again.")
+                                        }
+                                        // Refused entries are named as a count: a restore that
+                                        // quietly dropped half a payload is the failure this
+                                        // count exists to make visible.
+                                        if (result.refused > 0) {
+                                            append(" ${result.refused} entries were refused.")
+                                        }
                                     },
                                 )
                             },

@@ -2,7 +2,6 @@ package com.jeffers.phonediary.admin
 
 import android.app.admin.DevicePolicyManager
 import android.content.Context
-import android.os.Build
 
 /** Clears managed package and user-restriction state before Device Owner removal. */
 object DeviceOwnerStateCleaner {
@@ -47,7 +46,7 @@ object DeviceOwnerStateCleaner {
         val targets =
             DeviceOwnerStateLedger.packageControlTargets(installed, baseline, context.packageName)
         val errors = mutableListOf<String>()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        if (UserControlSupport.available()) {
             runCatching {
                 manager.setUserControlDisabledPackages(admin, emptyList())
                 check(manager.getUserControlDisabledPackages(admin).isEmpty())

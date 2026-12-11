@@ -37,9 +37,10 @@ class SidePanes(
     /**
      * Starts, flushes and closes panes so the tracked set matches the screen.
      *
-     * [eligible] decides whether a pane is worth tracking at all — the service's answer is
-     * "usage is collected and this package has a rule" — and is asked per pane rather than
-     * once, because a policy can change between two window events.
+     * [eligible] decides whether a pane is worth watching at all — the service's answer is
+     * [PaneScope.watch], which is "a rule names it, or a pause covers every app", and never
+     * "usage is being collected" — and is asked per pane rather than once, because a policy
+     * can change between two window events.
      *
      * Ending a pane writes its row when [emitEndedEvents] is set. It is false on the budget
      * tick, where a pane that is still on screen must not produce a row every minute. The
