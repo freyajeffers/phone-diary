@@ -45,6 +45,7 @@ const ROUTE_TEMPLATES = new Map([
   ["/account/passkeys", "account"],
   ["/account/passkeys/registration", "account"],
   ["/account/passkeys/registration/verify", "account"],
+  ["/account/passkeys/step-up", "account"],
   ["/account/sessions", "account"],
   ["/account/sessions/end-all", "account"],
   ["/account/sessions/end-others", "account"],

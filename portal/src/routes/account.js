@@ -6,7 +6,21 @@ import { loadPasskeys } from "../lib/passkeys.js";
 import { startPasskeyRegistration, verifyPasskeyRegistration } from "../lib/passkey-ceremony.js";
 import { MAX_JSON_BYTES, readBodyLimited } from "../lib/body.js";
 import { formErrorPath, sessionId } from "../lib/portal-controls.js";
-import { clientFor, endPortalSession, readSessionCookie } from "../session.js";
+import {
+  STEP_UP_COOKIE,
+  STEP_UP_COOKIE_ATTRIBUTES,
+  STEP_UP_TTL_SECONDS,
+  openStepUp,
+  passkeyEnrolmentDecision,
+  sealStepUp,
+} from "../lib/step-up.js";
+import { accountCustody } from "../lib/queries.js";
+import {
+  clientFor,
+  endPortalSession,
+  readSessionCookie,
+  refreshSession,
+} from "../session.js";
 import { publicBaseUrl } from "../auth.js";
 import { passkeyRelyingParty } from "../lib/passkey-ceremony.js";
 import {
@@ -19,7 +33,7 @@ import {
 } from "../views.js";
 import { html } from "./page-frame.js";
 import { ensureCsrf, loadSession, signInRedirect } from "./session-cookie.js";
-import { deleteCookie } from "hono/cookie";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 
 export async function getAccountSessions(c) {
   const session = await loadSession(c);
@@ -176,13 +190,29 @@ export async function getAccountPasskeys(c) {
 
   const client = clientFor(session);
   const { passkeys, unavailable } = await loadPasskeys(client, session);
+  // Whether this household has latched into split custody decides whether the page offers a
+  // button or asks for a re-assertion first — see the registration routes below.
+  const custody = await accountCustody(client);
+  const ticket = openStepUp(getCookie(c, STEP_UP_COOKIE) ?? "", { userId: session.user_id });
   return html(
     c,
     layout({
       title: "Your account",
       email: session.email,
       current: "passkeys",
-      body: passkeysPage({ csrf: ensureCsrf(c), email: session.email, passkeys, unavailable }),
+      body: passkeysPage({
+        csrf: ensureCsrf(c),
+        email: session.email,
+        passkeys,
+        unavailable,
+        latched: custody.latched,
+        custodyChecked: custody.checked,
+        // Seconds remaining, not a timestamp: the page does not need to know this server's
+        // clock, and an expired ticket is simply not there.
+        stepUpSecondsLeft: ticket
+          ? Math.max(0, STEP_UP_TTL_SECONDS - (Math.floor(Date.now() / 1000) - ticket.at))
+          : 0,
+      }),
     }),
   );
 }
@@ -198,6 +228,25 @@ export async function getAccountPasskeys(c) {
 // attestation, and this server forwards both to GoTrue with the token from the sealed cookie.
 
 /**
+ * The gate every passkey enrolment passes, whichever route reaches it.
+ *
+ * Reads the household's one-way latch and the step-up ticket, and answers with the decision.
+ * Both registration routes call it: the options call because it is the first request a page
+ * makes, and the verify call because a ticket can expire between the browser's prompt
+ * opening and the attestation arriving.
+ *
+ * @param {any} c
+ * @param {any} session
+ * @returns {Promise<{allowed: boolean, reason: string, checked: boolean}>}
+ */
+async function enrolmentGate(c, session) {
+  const custody = await accountCustody(clientFor(session));
+  const ticket = openStepUp(getCookie(c, STEP_UP_COOKIE) ?? "", { userId: session.user_id });
+  const decision = passkeyEnrolmentDecision({ latched: custody.latched, stepUpAt: ticket?.at ?? null });
+  return { ...decision, checked: custody.checked };
+}
+
+/**
  * Starts a registration ceremony for the signed-in account.
  *
  * @param {any} c
@@ -205,6 +254,11 @@ export async function getAccountPasskeys(c) {
 export async function postPasskeyRegistrationOptions(c) {
   const session = await loadSession(c);
   if (!session) return c.json({ error: "unauthenticated" }, 401);
+
+  const gate = await enrolmentGate(c, session);
+  if (!gate.allowed) {
+    return c.json({ error: gate.reason, checked: gate.checked }, 403);
+  }
 
   const started = await startPasskeyRegistration(session.access_token);
   if (started.error) {
@@ -227,6 +281,14 @@ export async function postPasskeyRegistrationVerify(c) {
   const session = await loadSession(c);
   if (!session) return c.json({ error: "unauthenticated" }, 401);
 
+  // The gate again: a ticket that was valid when the browser's prompt opened may have
+  // expired while the parent was finding their key, and the attestation is the request that
+  // actually creates the credential.
+  const gate = await enrolmentGate(c, session);
+  if (!gate.allowed) {
+    return c.json({ error: gate.reason, checked: gate.checked }, 403);
+  }
+
   let body;
   try {
     body = JSON.parse((await readBodyLimited(c.req.raw, MAX_JSON_BYTES)).toString("utf8"));
@@ -245,6 +307,55 @@ export async function postPasskeyRegistrationVerify(c) {
     return c.json({ error: verified.error }, status);
   }
   return c.json({ ok: true });
+}
+
+/**
+ * Mints a step-up ticket from a fresh passkey assertion.
+ *
+ * The browser runs the assertion — it is the only place WebAuthn exists — and posts back the
+ * refresh token GoTrue just issued. This route spends that at GoTrue and mints a ticket only
+ * if the account it resolves to is the account that is already signed in. Two things that
+ * look alike are distinguished by that comparison: an assertion for *an* account (somebody
+ * else's, made on their own device) is not an assertion for *this* account.
+ *
+ * What this is not: a sign-in. The ticket authorises one narrow action for five minutes and
+ * is worthless on its own; the session cookie is still what the routes require.
+ *
+ * @param {any} c
+ */
+export async function postPasskeyStepUp(c) {
+  const session = await loadSession(c);
+  if (!session) return c.json({ error: "unauthenticated" }, 401);
+
+  let body;
+  try {
+    body = JSON.parse((await readBodyLimited(c.req.raw, MAX_JSON_BYTES)).toString("utf8"));
+  } catch (error) {
+    if (error instanceof Error && error.name === "BodyTooLargeError") throw error;
+    return c.json({ error: "invalid body" }, 400);
+  }
+
+  const refreshToken = String(body?.refresh_token ?? "");
+  if (!refreshToken) return c.json({ error: "passkey assertion required" }, 400);
+
+  const asserted = await refreshSession(refreshToken);
+  if (asserted.status === "refused") return c.json({ error: "passkey_assertion_refused" }, 401);
+  if (asserted.status !== "refreshed") return c.json({ error: "auth unavailable" }, 503);
+
+  /** @type {any} */
+  const fresh = asserted.session;
+  if (!fresh.user_id || fresh.user_id !== session.user_id) {
+    // A valid assertion for a different account. Not an error the parent caused, and not a
+    // detail worth echoing: the answer is simply that this did not step up this account.
+    console.warn("portal: passkey step-up for a different account");
+    return c.json({ error: "passkey_assertion_mismatch" }, 403);
+  }
+
+  setCookie(c, STEP_UP_COOKIE, sealStepUp({ userId: session.user_id, method: "passkey" }), {
+    ...STEP_UP_COOKIE_ATTRIBUTES,
+    secure: config.secureCookies,
+  });
+  return c.json({ ok: true, expires_in: STEP_UP_TTL_SECONDS });
 }
 
 /**

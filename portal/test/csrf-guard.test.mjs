@@ -253,6 +253,7 @@ test("every mutating route has a page to refuse a stale token on", () => {
     "/auth/session",
     "/account/passkeys/registration",
     "/account/passkeys/registration/verify",
+    "/account/passkeys/step-up",
   ]);
   /** @type {Record<string, string>} */
   const sample = {

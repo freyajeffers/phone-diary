@@ -164,6 +164,32 @@ export const PORTAL_AUTH_JS = `
       });
     },
 
+    // Split custody: assert a passkey the account already has, so the server can mint the
+    // five-minute ticket that unlocks adding another one. The assertion is a sign-in for a
+    // moment, and the server only mints a ticket if the account it resolves to is the one
+    // already signed in — so this cannot be used to switch accounts.
+    "passkey-stepup": () => {
+      const button = document.getElementById("passkey-stepup");
+      if (!button) return;
+      button.addEventListener("click", async () => {
+        const originalLabel = button.textContent || "Confirm it's you with a passkey";
+        button.disabled = true;
+        button.textContent = "Waiting for passkey confirmation…";
+        setBusy(true, WAITING);
+        try {
+          const { data, error } = await client().auth.signInWithPasskey();
+          if (error || !data?.session) throw new Error(error?.message || "No passkey was used.");
+          await post("/account/passkeys/step-up", { refresh_token: data.session.refresh_token }, cfg.csrf);
+          location.reload();
+        } catch (err) {
+          button.disabled = false;
+          button.textContent = originalLabel;
+          setBusy(false);
+          showError(String(err && err.message ? err.message : err));
+        }
+      });
+    },
+
     "passkey-register": () => {
       const button = document.getElementById("passkey-register");
       if (!button) return;

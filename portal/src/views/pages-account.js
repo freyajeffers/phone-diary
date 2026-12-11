@@ -1,6 +1,7 @@
 // @ts-check
 // Account, passkeys, sessions, and the browser label they print.
 
+import { passkeyConfig } from "../auth.js";
 import { escapeHtml, relativeTime } from "../lib/format.js";
 import { statusBadge } from "./badges.js";
 import { badNotice, noticeSentence } from "./copy.js";
@@ -81,9 +82,27 @@ one you do not recognise.</p>`;
  * `aria-busy`, with a status line saying what is being waited for — a disabled button is
  * not re-announced, so a changed label reaches only the people who can see it.
  *
- * @param {{csrf: string, email: string, passkeys?: any[], unavailable?: boolean}} opts
+ * Split custody (`R6-04`) changes what this page offers. In a latched household a passkey
+ * cannot be added on the strength of the session alone: the parent re-asserts an existing
+ * hardware credential first, and the button appears only once that has happened. Three states
+ * are rendered, and the difference between them is a real difference —
+ *
+ *   - open: "Add a passkey", as before;
+ *   - latched, no fresh ticket: an explanation and a *Confirm it's you* button;
+ *   - latched, ticket still valid: the register button plus how long the confirmation holds.
+ *
+ * @param {{csrf: string, email: string, passkeys?: any[], unavailable?: boolean,
+ *          latched?: boolean, custodyChecked?: boolean, stepUpSecondsLeft?: number}} opts
  */
-export function passkeysPage({ csrf, email, passkeys = [], unavailable = false }) {
+export function passkeysPage({
+  csrf,
+  email,
+  passkeys = [],
+  unavailable = false,
+  latched = false,
+  custodyChecked = true,
+  stepUpSecondsLeft = 0,
+}) {
   const rows = passkeys
     .map((k) => {
       // `created_at` arrives in whatever shape the provider prints — a `<time datetime>`
@@ -99,20 +118,38 @@ export function passkeysPage({ csrf, email, passkeys = [], unavailable = false }
       ? `<table><thead><tr><th>Name</th><th>Added</th></tr></thead><tbody>${rows}</tbody></table>`
       : `<p class="meta">No passkeys yet.</p>`;
 
+  // The enrolment control, in whichever of the three states applies. The step-up button is a
+  // separate action (`passkey-stepup`) because it is a different ceremony: it asserts an
+  // existing credential rather than creating one.
+  const enrolment = latched && stepUpSecondsLeft <= 0
+    ? `<div id="passkey-panel" aria-busy="false">
+  <p class="meta">This household has confirmed that a new passkey must be added from a
+  device that already holds one. Confirm it is you with a passkey you already have, and the
+  button below will appear.</p>
+  ${custodyChecked ? "" : `<p class="meta">We could not check your household's custody settings just now. Reload this page to try again.</p>`}
+  <button type="button" id="passkey-stepup">Confirm it's you with a passkey</button>
+  <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
+  <div class="notice bad" id="passkey-error" data-enhance-only hidden></div>
+</div>`
+    : `<div id="passkey-panel" aria-busy="false">
+  <p class="meta">A passkey lets you sign in without email, and cannot be reused on another site.</p>
+  ${stepUpSecondsLeft > 0 ? `<p class="meta">Confirmed with a passkey. You can add one for the next ${Math.max(1, Math.round(stepUpSecondsLeft / 60))} minutes.</p>` : ""}
+  <button type="button" id="passkey-register">Add a passkey</button>
+  <p class="meta">Your browser asks for your fingerprint, face, or screen lock. That check
+  happens on this device; the portal only receives the public half.</p>
+  <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
+  <div class="notice bad" id="passkey-error" data-enhance-only hidden></div>
+</div>`;
+
+  const action = latched && stepUpSecondsLeft <= 0 ? "passkey-stepup" : "passkey-register";
+
   return `
 <h1>Your account</h1>
 ${accountSubNav("passkeys")}
 <p class="lede">${escapeHtml(email)}</p>
 <h2>Passkeys</h2>
 ${content}
-<div id="passkey-panel" aria-busy="false">
-  <p class="meta">A passkey lets you sign in without email, and cannot be reused on another site.</p>
-  <button type="button" id="passkey-register">Add a passkey</button>
-  <p class="meta">Your browser asks for your fingerprint, face, or screen lock. That check
-  happens on this device; the portal only receives the public half.</p>
-  <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
-  <div class="notice bad" id="passkey-error" data-enhance-only hidden></div>
-</div>
+${enrolment}
 <noscript>
   <div class="notice warn" role="status">
     <p><strong>Adding a passkey needs JavaScript.</strong> Your browser runs the ceremony,
@@ -122,7 +159,8 @@ ${content}
     already have keeps working.</p>
   </div>
 </noscript>
-<script type="application/json" id="pd-auth-config">${jsonBlock({ action: "passkey-register", csrf })}</script>
+<script src="/assets/supabase.js"></script>
+<script type="application/json" id="pd-auth-config">${jsonBlock({ action, csrf, supabaseUrl: passkeyConfig.supabaseUrl, anonKey: passkeyConfig.anonKey })}</script>
 <script src="/assets/portal-auth.js"></script>`;
 }
 

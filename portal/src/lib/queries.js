@@ -460,6 +460,28 @@ export async function activityFeed(client, deviceId, limit = 100) {
   return Array.isArray(data) ? data : [];
 }
 
+/**
+ * Whether this account belongs to a household that has latched into split custody.
+ *
+ * The portal reads this before offering a passkey enrolment, and the read is deliberately
+ * pessimistic: if the RPC fails, the answer is "latched, and we could not check". A database
+ * error must not be the way a security control quietly turns itself off, and the latch's
+ * whole promise is that a mailbox alone cannot enrol a credential. The page says the check
+ * failed rather than pretending the household is open.
+ *
+ * @param {any} client
+ * @returns {Promise<{latched: boolean, checked: boolean}>}
+ */
+export async function accountCustody(client) {
+  try {
+    const { data, error } = await client.rpc("rpc_account_custody_v1");
+    if (error) return { latched: true, checked: false };
+    return { latched: data?.latched === true, checked: true };
+  } catch {
+    return { latched: true, checked: false };
+  }
+}
+
 /** @param {any} client @param {string} familyId */
 export async function memberCount(client, familyId) {
   const { count, error } = await client

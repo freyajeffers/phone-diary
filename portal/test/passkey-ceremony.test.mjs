@@ -184,13 +184,15 @@ test("with a valid token but no session, the proxy answers 401 and mints nothing
   assert.deepEqual(await res.json(), { error: "unauthenticated" });
 });
 
-test("the page's own config no longer carries a Supabase key for the account page", async () => {
-  // The ceremony is proxied, so the script needs neither the client library nor a session on
-  // this page. Asserting it here keeps a future edit from quietly putting one back.
+test("the page is not handed a session to run the ceremony with", async () => {
+  // The page still loads the client library — the re-assertion step needs it, and the anon
+  // key is a public value — but it is never given a token: the challenge comes from the
+  // server and the attestation goes back to it. Asserting that here keeps a future edit from
+  // quietly putting the token endpoint back.
   const { passkeysPage } = await import("../src/views.js");
   const html = passkeysPage({ csrf: "t", email: "parent@example.com" });
-  assert.doesNotMatch(html, /assets\/supabase\.js/);
-  assert.doesNotMatch(html, /anonKey/);
+  assert.doesNotMatch(html, /access_token/);
+  assert.doesNotMatch(html, /session\/token/);
   assert.match(html, /"action":"passkey-register"/);
 });
 
