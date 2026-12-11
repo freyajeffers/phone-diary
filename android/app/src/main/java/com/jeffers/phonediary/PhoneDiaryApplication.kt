@@ -3,6 +3,7 @@ package com.jeffers.phonediary
 import android.app.Application
 import com.jeffers.phonediary.admin.AdminDeviceOwnerActions
 import com.jeffers.phonediary.admin.ZeroTouchHandoff
+import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.data.DiaryEnvironment
 import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.guard.DeviceOwner
@@ -49,6 +50,11 @@ class PhoneDiaryApplication : Application() {
         // swallowed here: the store reports its own state and every caller fails closed.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching { DiaryDatabase.get(this@PhoneDiaryApplication) }
+            // A suspension outlives the process that set it, and the policy that approved it
+            // may have arrived while the phone was off. Re-check once, after the store the
+            // policy lives in is open, so a child is not held out of an approved app until
+            // the next sync.
+            runCatching { QuarantineController.reconcile(this@PhoneDiaryApplication) }
         }
     }
 }

@@ -263,6 +263,17 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
+        </receiver>        <!-- Device Owner only. A new app is suspended until a parent approves it; the
+             broadcast is protected and comes from the system, which is why the receiver is
+             exported, and nothing is done on an ordinary install. -->
+        <receiver
+            android:name=".apps.NewAppReceiver"
+            android:enabled="true"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.PACKAGE_ADDED" />
+                <data android:scheme="package" />
+            </intent-filter>
         </receiver>
         <service
             android:name=".push.UnifiedPushService"

@@ -3,7 +3,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(10);
+select extensions.plan(16);
 
 -- ---------------------------------------------------------------------------
 -- fixtures
@@ -104,6 +104,90 @@ select extensions.is(
   (public.rpc_device_apps_v1('dddddddd-0000-0000-0000-000000000091') -> 0 ->> 'label'),
   'Chat',
   'the label comes from the device, so a parent can recognise the app');
+
+-- ---------------------------------------------------------------------------
+-- quarantine: a new app waits for a parent's approval
+-- ---------------------------------------------------------------------------
+set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
+
+select extensions.is(
+  (public.rpc_report_apps_v1('[
+     {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false},
+     {"package":"com.example.game","label":"Game","version_name":"3.1","is_system":false},
+     {"package":"com.example.new","label":"New","version_name":"0.1","is_system":false,"quarantined":true}
+   ]'::jsonb)) ->> 'installed',
+  '3',
+  'a quarantined app is still part of the inventory');
+
+set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
+
+select extensions.is(
+  (select app ->> 'quarantined'
+     from jsonb_array_elements(public.rpc_device_apps_v1('dddddddd-0000-0000-0000-000000000091')) app
+    where app ->> 'package' = 'com.example.new'),
+  'true',
+  'the parent is told which app is waiting for approval');
+
+select extensions.is(
+  (select app ->> 'quarantined'
+     from jsonb_array_elements(public.rpc_device_apps_v1('dddddddd-0000-0000-0000-000000000091')) app
+    where app ->> 'package' = 'com.example.chat'),
+  'false',
+  'an app that was never quarantined reads as not quarantined');
+
+reset role;
+
+create temp table quarantine_seen as
+  select quarantined_at from public.device_apps
+   where device_id = 'dddddddd-0000-0000-0000-000000000091'
+     and package_name = 'com.example.new';
+
+select extensions.isnt(
+  (select quarantined_at from quarantine_seen),
+  null,
+  'the suspension time is recorded on the inventory row');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
+
+select public.rpc_report_apps_v1('[
+   {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false},
+   {"package":"com.example.game","label":"Game","version_name":"3.1","is_system":false},
+   {"package":"com.example.new","label":"New","version_name":"0.1","is_system":false,"quarantined":true}
+ ]'::jsonb);
+
+reset role;
+
+select extensions.is(
+  (select quarantined_at from public.device_apps
+    where device_id = 'dddddddd-0000-0000-0000-000000000091'
+      and package_name = 'com.example.new')
+    = (select quarantined_at from quarantine_seen),
+  true,
+  'a repeated report does not restart the waiting clock');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';
+
+-- Approval is the phone's next report saying so; it is also what an older client that
+-- never heard of the column sends, which is why an absent flag clears the state.
+select public.rpc_report_apps_v1('[
+   {"package":"com.example.chat","label":"Chat","version_name":"1.3","is_system":false},
+   {"package":"com.example.game","label":"Game","version_name":"3.1","is_system":false},
+   {"package":"com.example.new","label":"New","version_name":"0.1","is_system":false}
+ ]'::jsonb);
+
+reset role;
+
+select extensions.is(
+  (select quarantined_at from public.device_apps
+    where device_id = 'dddddddd-0000-0000-0000-000000000091'
+      and package_name = 'com.example.new'),
+  null::timestamptz,
+  'an approved app is no longer waiting');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';
 
 -- ---------------------------------------------------------------------------
 -- activity

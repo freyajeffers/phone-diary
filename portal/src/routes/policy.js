@@ -623,6 +623,32 @@ export async function postPolicy(c) {
     }
   }
 
+  // A parent who pressed "Approve" on a waiting app is publishing an approval, not a
+  // limit: the package joins device_owner.quarantine.approved, and the phone releases the
+  // app when this revision is applied. The value comes from the button, so it is checked
+  // against the inventory the page drew rather than trusted as a package name.
+  const approval = String(formValue(c, "approve") ?? "").trim();
+  if (approval !== "") {
+    const known = (await deviceApps(client, deviceId)).some((app) => app?.package === approval && app?.quarantined);
+    if (!known) {
+      return render({
+        error: "That app is no longer waiting for approval, so nothing was published. Reload the page and try again.",
+        draftBody: parsed,
+        draft: form,
+      });
+    }
+    const owner = parsed?.device_owner && typeof parsed.device_owner === "object" && !Array.isArray(parsed.device_owner)
+      ? { ...parsed.device_owner }
+      : null;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !owner) {
+      return render({ error: "This phone has no managed-device block, so there is no app to approve.", draft: form });
+    }
+    const quarantineBlock = owner.quarantine && typeof owner.quarantine === "object" ? { ...owner.quarantine } : {};
+    const approved = Array.isArray(quarantineBlock.approved) ? [...quarantineBlock.approved] : [];
+    if (!approved.includes(approval)) approved.push(approval);
+    parsed = { ...parsed, device_owner: { ...owner, quarantine: { ...quarantineBlock, approved } } };
+  }
+
   // The pre-publish safety linter. A well-formed document can still be a phone nobody can
   // reset, a home screen with nothing on it, or a dialer the child cannot reach — so the
   // combinations are checked before anything is signed. Only a *new* block stops the

@@ -23,6 +23,8 @@ object AppInventory {
         val label: String,
         val versionName: String,
         val isSystem: Boolean,
+        /** Suspended pending a parent's approval; set by the uploader, not by [collect]. */
+        val quarantined: Boolean = false,
     )
 
     /**
@@ -90,7 +92,7 @@ object AppInventory {
     fun fingerprint(entries: List<Entry>): String {
         val material =
             entries.joinToString("\n") {
-                "${it.packageName}|${it.label}|${it.versionName}|${it.isSystem}"
+                "${it.packageName}|${it.label}|${it.versionName}|${it.isSystem}|${it.quarantined}"
             }
         val digest = MessageDigest.getInstance("SHA-256").digest(material.toByteArray())
         return digest.joinToString("") { "%02x".format(it) }
