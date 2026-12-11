@@ -165,7 +165,8 @@ select extensions.is(
        'occurred_at', now() - interval '2 minutes',
        'duration_seconds', 42,
        'peer_hash', repeat('a', 64),
-       'peer_hash_key', 'family-v1',
+       -- No `peer_hash_key`: KB-S0-1B1 made the family-wide `family-v1` label a refusal, so
+       -- the row omits it and the RPC files it under this device's own label.
        'meta', jsonb_build_object('sim', 'primary'))),
      'granted')) ->> 'accepted',
   '1',
