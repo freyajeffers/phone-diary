@@ -77,6 +77,13 @@ select extensions.lives_ok(
   $q$,
   'an event with only the original four keys is still accepted');
 
+-- The next three read the stored row. That is the operator's check, not a client
+-- capability: KB-S0-1A3 revoked SELECT on `device_events` from every API role, so the
+-- diary can only be read through the audited readers. Reading as `authenticated` here
+-- would now fail with "permission denied", which the file would report as a compatibility
+-- break when nothing about the wire contract has changed.
+reset role;
+
 select extensions.is(
   (select schema_version from public.device_events
     where event_id = '6b000000-0000-4000-8000-0000000000e1'),
@@ -94,6 +101,8 @@ select extensions.is(
     where event_id = '6b000000-0000-4000-8000-0000000000e1'),
   'com.example.legacy',
   'the original payload survives unchanged');
+
+set local role authenticated;
 
 -- A field the server has never heard of must be ignored, not refused: an old
 -- build keeps sending fields a new build removed, and the server cannot tell
