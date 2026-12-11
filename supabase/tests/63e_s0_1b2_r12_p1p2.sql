@@ -22,7 +22,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(81);
+select extensions.plan(84);
 
 -- ---------------------------------------------------------------------------
 -- fixtures: one household with an owner, a co-parent, a viewer and a phone; a second
@@ -709,6 +709,56 @@ select extensions.is(
   has_function_privilege('anon', 'public.context_sensor_valid(text, jsonb)', 'execute'),
   false,
   'and the sensor vocabulary is not a function an API role may call around the resolver');
+
+-- ---------------------------------------------------------------------------
+-- §8 the three rules a sibling card's rebuild had silently dropped
+-- ---------------------------------------------------------------------------
+-- This file is applied after KB-S0-1A3 and KB-S0-1B1, and both rebuilt functions by
+-- copying an older body: `location_coarse` lost the capability that gates it, the policy
+-- validator lost the school-calendar and place checks, and the semantic search total
+-- reverted to counting word matches beside a list of vector matches. `63`, `65` and `66`
+-- are the suites that found them; these four assertions are the ones that make the same
+-- replay fail immediately rather than in whichever suite happens to exercise it.
+--
+-- Coarse location is a place profile: one coarse read, gated on the master location
+-- switch and not on precise location, which a family may never have granted.
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000003","role":"authenticated"}';
+
+select extensions.throws_ok(
+  $$ select public.rpc_record_consent_v1('location_coarse', true) $$,
+  'PT409',
+  null,
+  'a coarse place profile cannot be consented to while location is switched off');
+
+reset role;
+insert into public.device_capabilities (device_id, capability, state, checked_at)
+values ('c3000000-0000-0000-0000-000000000001', 'location', 'granted', now())
+on conflict (device_id, capability) do update set state = excluded.state, checked_at = excluded.checked_at;
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000003","role":"authenticated"}';
+
+select extensions.is(
+  (public.rpc_record_consent_v1('location_coarse', true) ->> 'enabled')::boolean,
+  true,
+  'and it is accepted once the switch is on, without precise location being granted');
+
+reset role;
+
+-- The two the behaviour tests live in other files for, because exercising them needs an
+-- embedding and a calendar fixture. What is asserted here is only that the repair is still
+-- in the function the phone and the portal actually call.
+select extensions.ok(
+  position('policy_device_owner_schedule_issues'
+           in (select prosrc from pg_proc where proname = 'rpc_validate_policy_v1')) > 0,
+  'the policy validator still asks the schedule checker about calendars, places and presets');
+
+select extensions.is(
+  position('when v_semantic and v_tsq is not null'
+           in (select prosrc from pg_proc where proname = 'rpc_search_events_v2')),
+  0,
+  'and the search total no longer counts a different set of rows than the page returns');
 
 select * from extensions.finish();
 

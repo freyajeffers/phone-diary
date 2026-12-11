@@ -77,6 +77,11 @@ select extensions.lives_ok(
   $q$,
   'an event with only the original four keys is still accepted');
 
+-- KB-S0-1A3 closed `device_events` to every API role, so the value assertions that
+-- follow read the row as the owner. The calls above and below still run as the phone,
+-- which is the half of this contract that matters.
+reset role;
+
 select extensions.is(
   (select schema_version from public.device_events
     where event_id = '6b000000-0000-4000-8000-0000000000e1'),
@@ -94,6 +99,8 @@ select extensions.is(
     where event_id = '6b000000-0000-4000-8000-0000000000e1'),
   'com.example.legacy',
   'the original payload survives unchanged');
+
+set local role authenticated;
 
 -- A field the server has never heard of must be ignored, not refused: an old
 -- build keeps sending fields a new build removed, and the server cannot tell
