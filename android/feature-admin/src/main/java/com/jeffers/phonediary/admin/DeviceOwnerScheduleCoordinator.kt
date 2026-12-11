@@ -72,6 +72,9 @@ object DeviceOwnerScheduleCoordinator {
             }
         schedule(context, policy)
         DeviceOwnerPackageController.reconcile(context)
+        // Bedtime boundaries wake us here, which is what opens the camera when the night
+        // ends — no network, no second alarm, no chance of the two disagreeing.
+        CameraPause.sync(context, policy)
         requestFocusActivityIfNeeded(context, policy)
     }
 

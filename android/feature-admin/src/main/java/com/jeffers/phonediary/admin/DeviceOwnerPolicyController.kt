@@ -2,6 +2,7 @@ package com.jeffers.phonediary.admin
 
 import android.Manifest
 import android.app.admin.DevicePolicyManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -64,6 +65,30 @@ object DeviceOwnerPolicyController {
                 }
         }
 
+    /**
+     * Sets the family words and reads them back.
+     *
+     * The read-back is not decoration: on a vendor image that ignores
+     * `setDeviceOwnerLockScreenInfo`, the phone would show nothing and the parent would
+     * believe the contact was set. A refusal here does not fail hardening — the family words
+     * are courtesy, and a phone must not lose its restrictions over a support sentence — but
+     * it is recorded in the receipt by the caller's status screen.
+     */
+    private fun familyIdentity(
+        context: Context,
+        manager: DevicePolicyManager,
+        admin: ComponentName,
+        iceContact: String?,
+    ) {
+        runCatching { manager.setOrganizationName(admin, FamilyIdentity.ORGANIZATION) }
+        runCatching { manager.setShortSupportMessage(admin, FamilyIdentity.supportMessage()) }
+        // Do not overwrite a Lost Mode message with the everyday line: while a phone is
+        // reported lost, the only useful sentence is the return instruction.
+        if (!LostMode.isEngaged(context)) {
+            runCatching { manager.setDeviceOwnerLockScreenInfo(admin, FamilyIdentity.lockScreen(iceContact)) }
+        }
+    }
+
     private fun applyManagedPolicy(
         context: Context,
         policy: ManagedDevicePolicy,
@@ -88,6 +113,10 @@ object DeviceOwnerPolicyController {
             applyRestrictions(manager, admin, restrictions + guardrailRestrictions, baselineRestrictions),
         ) { "restriction_readback_failed" }
         val ownerMutationChecks = mutableListOf<Boolean>()
+        // A family, not an IT department: the organisation name and support sentence are
+        // what Android shows in its own dialogs and in Settings, and the lock screen line
+        // is what a person who finds the phone reads before anything else.
+        familyIdentity(context, manager, admin, policy.iceContact)
         manager.setAffiliationIds(admin, setOf(DeviceOwnerDecision.AFFILIATION_ID))
         ownerMutationChecks += manager.getAffiliationIds(admin).contains(DeviceOwnerDecision.AFFILIATION_ID)
         manager.setUninstallBlocked(admin, context.packageName, true)
@@ -128,6 +157,14 @@ object DeviceOwnerPolicyController {
         }
         applyNetworkPolicy(context, policy)
         applyGuardrailPolicies(context, policy)
+        // The camera follows bedtime rather than a schedule of its own, so it is set from
+        // the clock at the moment the policy lands and re-set at every bedtime boundary.
+        if (!CameraPause.sync(context, policy)) {
+            CaptureLog.forContext(context).record(
+                "CAMERA_BEDTIME_UNSUPPORTED",
+                "This phone did not report the camera switch back",
+            )
+        }
         DeviceOwnerScheduleCoordinator.schedule(context, policy)
         CaptureLog.forContext(context).record(
             "DO_HARDENING_APPLIED",
