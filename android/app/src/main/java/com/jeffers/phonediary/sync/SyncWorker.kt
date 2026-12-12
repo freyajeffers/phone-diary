@@ -206,6 +206,7 @@ private suspend fun performSyncOnce(
     val queued = events.peek()
     val pending = queued.toMutableList()
     appendLocationSample(context, pending, events)
+    appendCellularUsage(context, pending)
 
     val envelope =
         SyncEnvelope(
@@ -412,6 +413,35 @@ private fun appendLocationSample(
     )
 }
 
+private fun appendCellularUsage(
+    context: Context,
+    pending: MutableList<DeviceEvent>,
+) {
+    val store = PolicyStore(context)
+    val now = System.currentTimeMillis()
+    val reports =
+        com.jeffers.phonediary.data.CellularUsageCollector(context).reports(
+            store.managedPackages(),
+            now - 24L * 60 * 60 * 1000,
+            now,
+        )
+    reports.forEach { report ->
+        pending +=
+            DeviceEvent(
+                eventId = UUID.randomUUID().toString(),
+                eventType = "CELLULAR_USAGE",
+                observedAt = report.observedAt,
+                source = "network_stats",
+                payload =
+                    buildJsonObject {
+                        put("package", report.packageName)
+                        put("status", report.status)
+                        put("bytes", report.bytes)
+                    },
+            )
+    }
+}
+
 /**
  * Uploads the pass, then applies whatever came back.
  *
@@ -437,6 +467,7 @@ private suspend fun uploadAndApply(
 ): ListenableWorker.Result =
     try {
         val result = api.sync(envelope)
+        PolicyRollbackCoordinator.recordSuccess(context)
         // 0 means the server has no policy for this device yet; it is not an error, it
         // is the state a newly paired phone is in until the parent saves settings.
         val policyRevision =
@@ -522,6 +553,7 @@ private suspend fun uploadAndApply(
         if (!isolated && PoisonPill.isBatchRejection(e.error) && stored.isNotEmpty()) {
             return isolateAndRecover(api, events, stored) { performSyncOnce(context, isolated = true) }
         }
+        PolicyRollbackCoordinator.recordFailure(context)
         classifyFailure(store, e)
     } catch (e: Exception) {
         SyncWorker.recordResult("unexpected: ${e.message}")
@@ -529,6 +561,7 @@ private suspend fun uploadAndApply(
         // full, nothing is uploaded, and the only symptom is a diary with gaps. Log the
         // reason so "it stopped working" has an answer.
         Log.w("PD_SYNC", "sync failed: ${e.message}", e)
+        PolicyRollbackCoordinator.recordFailure(context)
         ListenableWorker.Result.retry()
     }
 

@@ -163,6 +163,7 @@ class CaptureLog private constructor(
                 "LOST_MODE_CLEARED" -> "times this phone stopped being marked lost"
                 "CAMERA_BEDTIME_OFF" -> "bedtimes the camera was off"
                 "CAMERA_BEDTIME_ON" -> "mornings the camera came back"
+                "POLICY_AUTO_ROLLBACK" -> "automatic policy recoveries"
                 else -> "other activity"
             }
 
