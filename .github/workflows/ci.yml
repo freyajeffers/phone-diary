@@ -46,6 +46,19 @@ jobs:
       - name: pgTAP
         run: npx supabase test db
 
+      # The threat model as a gate: nine attacks, each run against this checkout and each
+      # proved able to fail by the suite's own tests. Exit 3 — an attack that could not be
+      # executed — fails the job, because "we did not look" is not a pass.
+      - name: Red team (nine attacks, every one able to fail)
+        run: |
+          python3 tools/test_redteam.py
+          python3 tools/redteam/redteam.py --markdown redteam.md
+
+      # A finding is worth reading even when the run failed, so the report is kept.
+      - name: Red-team report
+        if: always()
+        run: cat redteam.md 2>/dev/null || true
+
       # Retrieval quality and the search envelope, against the stack pgTAP just used. The
       # vectors are recorded in the fixture from the pinned local model, so this needs no
       # Ollama and gives the same answer twice; `--scale` seeds 2,000 filler events so the
