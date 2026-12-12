@@ -38,7 +38,8 @@ class EncryptedStorageTest {
         // hold — everything kept is a suffix of what was appended — and the loss has to be
         // accounted for rather than swallowed.
         val appended =
-            kept.map { it.eventId }
+            kept
+                .map { it.eventId }
                 .filter { it.startsWith("e") }
                 .map { it.removePrefix("e").toInt() }
         assertEquals((505 - appended.size until 505).toList(), appended)
