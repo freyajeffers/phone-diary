@@ -11,6 +11,7 @@ import {
   managedDevicePolicyFromEditorFields,
   readAppBudget,
   readDailyWindow,
+  withApprovedPackage,
 } from "../lib/policy-editor.js";
 import {
   policyProblemsSentence,
@@ -653,16 +654,11 @@ export async function postPolicy(c) {
         draft: form,
       });
     }
-    const owner = parsed?.device_owner && typeof parsed.device_owner === "object" && !Array.isArray(parsed.device_owner)
-      ? { ...parsed.device_owner }
-      : null;
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) || !owner) {
+    const decision = withApprovedPackage(parsed, approval);
+    if (!decision.ok) {
       return render({ error: "This phone has no managed-device block, so there is no app to approve.", draft: form });
     }
-    const quarantineBlock = owner.quarantine && typeof owner.quarantine === "object" ? { ...owner.quarantine } : {};
-    const approved = Array.isArray(quarantineBlock.approved) ? [...quarantineBlock.approved] : [];
-    if (!approved.includes(approval)) approved.push(approval);
-    parsed = { ...parsed, device_owner: { ...owner, quarantine: { ...quarantineBlock, approved } } };
+    parsed = decision.body;
   }
 
   // The pre-publish safety linter. A well-formed document can still be a phone nobody can

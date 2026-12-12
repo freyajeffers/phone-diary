@@ -688,3 +688,41 @@ export function readAppBudget(form, key) {
   }
   return { limit: "minutes", minutes: Math.round(value) };
 }
+
+/**
+ * The body a parent's "Approve" press publishes.
+ *
+ * Answering a quarantined app is not a limit: the package joins
+ * `device_owner.quarantine.approved`, and the phone releases the app when this revision is
+ * applied. The rule is additive and idempotent — approving an app that is already on the
+ * list republishes the same list rather than appending a second copy — and a phone whose
+ * policy carries no managed-device block has nothing to approve at all, which is a refusal
+ * rather than a document to invent.
+ *
+ * The caller still has to check the package against the inventory it drew the button from;
+ * this decides only what the new body is.
+ *
+ * @param {any} body the current (drafted) policy body
+ * @param {string} packageName the package the button carried
+ * @returns {{ok: true, body: any} | {ok: false, reason: "missing_package" | "no_managed_block"}}
+ */
+export function withApprovedPackage(body, packageName) {
+  const approvedPackage = String(packageName ?? "").trim();
+  if (approvedPackage === "") return { ok: false, reason: "missing_package" };
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, reason: "no_managed_block" };
+  }
+  const owner =
+    body.device_owner && typeof body.device_owner === "object" && !Array.isArray(body.device_owner)
+      ? { ...body.device_owner }
+      : null;
+  if (!owner) return { ok: false, reason: "no_managed_block" };
+
+  const quarantineBlock = owner.quarantine && typeof owner.quarantine === "object" ? { ...owner.quarantine } : {};
+  const approved = Array.isArray(quarantineBlock.approved) ? [...quarantineBlock.approved] : [];
+  if (!approved.includes(approvedPackage)) approved.push(approvedPackage);
+  return {
+    ok: true,
+    body: { ...body, device_owner: { ...owner, quarantine: { ...quarantineBlock, approved } } },
+  };
+}
