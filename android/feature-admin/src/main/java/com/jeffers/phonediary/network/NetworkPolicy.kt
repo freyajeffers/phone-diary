@@ -5,7 +5,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -29,6 +28,9 @@ import java.util.concurrent.TimeUnit
 private const val PREFS = "private_dns_manager"
 private const val HOST = "locked_host"
 private const val FALLBACK_ACTIVE = "fallback_active"
+
+/** `SystemClock.elapsedRealtime()` at the moment the downgrade started. */
+private const val FALLBACK_STARTED = "fallback_started_elapsed"
 private const val RESTORE_WORK = "pd_private_dns_restore"
 
 private val privateDnsCallbackLock = Any()
@@ -73,9 +75,58 @@ object NetworkTeardownPolicy {
 }
 
 object PrivateDnsManager {
-    const val FALLBACK_DELAY_MS = 15L * 60L * 1000L
+    /**
+     * The first attempt at putting the locked host back. Ten minutes is inside the 5–15 minute
+     * ceiling the audit asks for: a captive portal is a sign-in page, not a lifestyle.
+     */
+    const val FALLBACK_DELAY_MS = 10L * 60L * 1000L
+
+    /**
+     * The ceiling. Past this, the phone restores its locked host whether or not the network
+     * ever validated (R10-NET-02).
+     *
+     * The old code retried the restore work forever while `NET_CAPABILITY_VALIDATED` stayed
+     * false — which is exactly the state a hostile or broken access point can hold a phone in.
+     * A downgrade that can be extended by the network that caused it is not a bounded window.
+     */
+    const val CEILING_MS = 15L * 60L * 1000L
 
     private val label = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
+
+    /**
+     * What the phone should do about an active captive-portal downgrade.
+     *
+     * [nowElapsedMs] is `SystemClock.elapsedRealtime()`, a monotonic clock: a wall clock the
+     * captive portal could influence must not decide how long the portal lasts.
+     */
+    enum class FallbackAction {
+        /** Nothing is downgraded. */
+        NONE,
+
+        /** The network validated, so the locked host can go back now. */
+        RESTORE,
+
+        /** The ceiling has passed: restore even without a validation. */
+        RESTORE_AT_CEILING,
+
+        /** Still inside the window and not validated yet. */
+        WAIT,
+    }
+
+    fun fallbackAction(
+        fallbackActive: Boolean,
+        startedElapsedMs: Long,
+        nowElapsedMs: Long,
+        validated: Boolean,
+    ): FallbackAction {
+        if (!fallbackActive) return FallbackAction.NONE
+        if (validated) return FallbackAction.RESTORE
+        val elapsed = nowElapsedMs - startedElapsedMs
+        // A negative elapsed means the clock source restarted (a reboot); the stored start is
+        // then meaningless and the ceiling is treated as passed rather than as infinite.
+        if (elapsed < 0 || elapsed >= CEILING_MS) return FallbackAction.RESTORE_AT_CEILING
+        return FallbackAction.WAIT
+    }
 
     /** Strict RFC 1123 hostname validation; IP literals and URL syntax are not accepted. */
     fun isValidHostname(host: String): Boolean {
@@ -138,6 +189,26 @@ object PrivateDnsManager {
         clearFallbackState(context)
         stopPrivateDnsMonitoring(context)
     }
+
+    /**
+     * Picks up a downgrade that outlived the process or the boot.
+     *
+     * The fallback start is stored against the monotonic clock, so it does not survive a
+     * restart. Rather than leaving a phone downgraded forever, a start that cannot be compared
+     * is treated as "ceiling passed": the locked host goes back, and a second captive portal
+     * starts a fresh window (R10-NET-02).
+     */
+    fun resumePendingFallback(context: Context) {
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (!preferences.getBoolean(FALLBACK_ACTIVE, false)) return
+        if (preferences.getString(HOST, null).isNullOrBlank()) return
+        if (!preferences.contains(FALLBACK_STARTED)) {
+            // Written by an older build: no start time, so the window has no evidence behind it.
+            restoreConfiguredHost(context)
+            return
+        }
+        enqueuePrivateDnsRestore(context)
+    }
 }
 
 private fun applyPrivateDnsOnIo(
@@ -191,12 +262,20 @@ private fun fallbackToOpportunistic(context: Context) {
     val host = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(HOST, null) ?: return
     if (!DeviceOwnerGuard.isOwner(context)) return
     val applied = runBlocking(Dispatchers.IO) { applyPrivateDnsOnIo(context, null, preserveFallbackHost = true) }
-    if (!applied) return
+    if (!applied) {
+        CaptureLog.forContext(context).record(
+            "DO_PRIVATE_DNS_FALLBACK_FAILED",
+            "Private DNS could not be returned to automatic mode for a captive portal",
+        )
+        return
+    }
     context
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .edit()
         .putString(HOST, host)
         .putBoolean(FALLBACK_ACTIVE, true)
+        // The ceiling is measured from here, on a clock the network cannot move.
+        .putLong(FALLBACK_STARTED, android.os.SystemClock.elapsedRealtime())
         .apply()
     CaptureLog.forContext(context).record(
         "DO_PRIVATE_DNS_FALLBACK",
@@ -242,13 +321,10 @@ private fun startPrivateDnsMonitoring(context: Context) {
                 }
             }
         runCatching {
-            connectivity.registerNetworkCallback(
-                NetworkRequest
-                    .Builder()
-                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                    .build(),
-                requested,
-            )
+            // `registerDefaultNetworkCallback`, not `registerNetworkCallback` against a
+            // hand-built request: a captive portal is a property of the *default* network, and
+            // a request that matches some other transport never fires for it (R10-NET-02).
+            connectivity.registerDefaultNetworkCallback(requested)
             privateDnsCallback = requested
         }.onFailure {
             CaptureLog.forContext(context).record(
@@ -298,9 +374,36 @@ class PrivateDnsRestoreWorker(
     override suspend fun doWork(): Result =
         withContext(Dispatchers.IO) {
             if (!DeviceOwnerGuard.isOwner(applicationContext)) return@withContext Result.success()
-            if (!hasValidatedNetworkForWorker(applicationContext)) return@withContext Result.retry()
-            if (restorePrivateDnsForWorker(applicationContext)) Result.success() else Result.retry()
+            // The ceiling decides, not the network. A captive portal that never validates can
+            // hold a phone downgraded forever if the only exit is `Result.retry()` behind a
+            // validated-network check (R10-NET-02).
+            val action = privateDnsFallbackAction(applicationContext)
+            when (action) {
+                PrivateDnsManager.FallbackAction.NONE ->
+                    Result.success()
+                PrivateDnsManager.FallbackAction.RESTORE,
+                PrivateDnsManager.FallbackAction.RESTORE_AT_CEILING,
+                ->
+                    if (restorePrivateDnsForWorker(applicationContext)) Result.success() else Result.retry()
+                PrivateDnsManager.FallbackAction.WAIT -> Result.retry()
+            }
         }
+}
+
+/** What the stored downgrade says to do now, with the monotonic clock read through. */
+private fun privateDnsFallbackAction(context: Context): PrivateDnsManager.FallbackAction {
+    val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val active = preferences.getBoolean(FALLBACK_ACTIVE, false)
+    if (!active) return PrivateDnsManager.FallbackAction.NONE
+    // A missing start means an older build wrote the flag; there is no window to honour, so the
+    // ceiling is treated as reached rather than reset.
+    val started = preferences.getLong(FALLBACK_STARTED, Long.MIN_VALUE / 2)
+    return PrivateDnsManager.fallbackAction(
+        fallbackActive = true,
+        startedElapsedMs = started,
+        nowElapsedMs = android.os.SystemClock.elapsedRealtime(),
+        validated = hasValidatedNetworkForWorker(context),
+    )
 }
 
 private fun hasValidatedNetworkForWorker(context: Context): Boolean =
