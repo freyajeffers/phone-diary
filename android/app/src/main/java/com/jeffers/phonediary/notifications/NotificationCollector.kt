@@ -6,6 +6,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.jeffers.phonediary.data.CaptureBlocklist
+import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
@@ -63,7 +64,8 @@ class NotificationCollector : NotificationListenerService() {
         val required = requiredCategoriesNow
 
         val includeText =
-            ConsentStore(applicationContext).notificationTextEnabled() &&
+            CollectionGate.allows("notification_text") &&
+                ConsentStore(applicationContext).notificationTextEnabled() &&
                 ("notification_text" in required)
 
         val extras = notification.extras
@@ -145,26 +147,50 @@ class NotificationCollector : NotificationListenerService() {
  * Local because the collector must decide in microseconds whether to copy text,
  * and because the choice has to survive a network outage. The server keeps the
  * authoritative record and enforces it regardless of what this says.
+ *
+ * Both per-category switches resolve through
+ * [com.jeffers.phonediary.consent.ConsentPreferences] as well: this used to be a second store
+ * with its own keys, which is how a category could read as "opted in" on one screen and "off"
+ * to the collector that mattered. The old key is still honoured on read, so a phone that
+ * opted in before this change does not silently stop collecting.
  */
 class ConsentStore(
     context: Context,
 ) {
     private val prefs = context.getSharedPreferences("consent", Context.MODE_PRIVATE)
+    private val categories = com.jeffers.phonediary.consent.ConsentPreferences(context)
 
-    fun notificationTextEnabled(): Boolean = prefs.getBoolean(KEY_TEXT, false)
+    fun notificationTextEnabled(): Boolean =
+        prefs.getBoolean(KEY_TEXT, false) || categories.categoryOptedIn("notification_text")
 
     fun enableNotificationText() {
         prefs.edit().putBoolean(KEY_TEXT, true).apply()
+        categories.setCategoryOptedIn("notification_text", source = "settings")
     }
 
     /**
      * Exact coordinates are a separate yes from "location" — a family may want to
      * know the neighbourhood and not the house.
      */
-    fun locationPreciseEnabled(): Boolean = prefs.getBoolean(KEY_LOCATION, false)
+    fun locationPreciseEnabled(): Boolean =
+        prefs.getBoolean(KEY_LOCATION, false) || categories.categoryOptedIn("location_precise")
 
     fun enableLocationPrecise() {
         prefs.edit().putBoolean(KEY_LOCATION, true).apply()
+        categories.setCategoryOptedIn("location_precise", source = "settings")
+    }
+
+    /** Withdraws a category on this phone, immediately, whatever the server row says. */
+    fun revoke(category: String) {
+        prefs
+            .edit()
+            .apply {
+                when (category) {
+                    "notification_text" -> putBoolean(KEY_TEXT, false)
+                    "location_precise" -> putBoolean(KEY_LOCATION, false)
+                }
+            }.apply()
+        categories.setCategoryOptedIn(category, optedIn = false, source = "revoked on the phone")
     }
 
     private companion object {

@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.security
 
 import android.app.Activity
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -23,6 +24,11 @@ import android.view.WindowManager
  * provisioning QR must not sit in the recents thumbnail or a screenshot folder, but the
  * child's home screen is theirs to screenshot, and a blanket flag would quietly break
  * every support flow that asks a parent to send a picture of what they see.
+ *
+ * **The recents thumbnail.** Even without `FLAG_SECURE`, a screen that carries a code can be
+ * asked not to appear in the task switcher's snapshot (`setRecentsScreenshotEnabled(false)`,
+ * API 33+). It is tied to the same `secure` switch for the same reason: the child's own home
+ * screen should still show up in recents (R10-A4-02).
  */
 object SecureWindow {
     /**
@@ -35,6 +41,9 @@ object SecureWindow {
     ) {
         if (secure) {
             activity.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                activity.setRecentsScreenshotEnabled(false)
+            }
         }
         activity.window.setHideOverlayWindows(true)
         blockObscuredTouches(activity.window.decorView)

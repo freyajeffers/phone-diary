@@ -35,13 +35,37 @@ class ConsentPreferences(
 
     fun setCategoryOptedIn(
         category: String,
+        optedIn: Boolean = true,
         source: String = "settings",
     ) {
         prefs
             .edit()
-            .putBoolean(categoryKey(category), true)
+            .putBoolean(categoryKey(category), optedIn)
             .putString(sourceKey(category), source)
             .apply()
+    }
+
+    /**
+     * Withdraws a category on this phone.
+     *
+     * The server's row may still say enabled — a one-way consent record cannot be un-set from
+     * here — but the collection stops on the next event, because every Class D collector asks
+     * [com.jeffers.phonediary.data.CollectionGate] and this is what that gate reads. The
+     * withdrawal is also written into the child's own receipt: a change to what is collected
+     * about her is hers to see (R10-ADV8-02).
+     */
+    fun revoke(
+        category: String,
+        reason: String = "turned off on this phone",
+    ) {
+        setCategoryOptedIn(category, optedIn = false, source = "revoked on the phone")
+        com.jeffers.phonediary.notifications.ConsentStore(contextForRevocation).revoke(category)
+        runCatching {
+            com.jeffers.phonediary.data.CaptureLog
+                .forContext(contextForRevocation)
+                .record("CONSENT_REVOKED", "$category: $reason")
+        }
+        com.jeffers.phonediary.data.CollectionGate.revoke(category, reason)
     }
 
     fun sourceFor(category: String): String = prefs.getString(sourceKey(category), "onboarding") ?: "onboarding"
@@ -49,6 +73,8 @@ class ConsentPreferences(
     private fun categoryKey(category: String) = "category_consent:$category"
 
     private fun sourceKey(category: String) = "category_source:$category"
+
+    private val contextForRevocation = context.applicationContext
 
     private companion object {
         const val FILE = "consent"
@@ -134,6 +160,11 @@ object ConsentCoordinator {
                     capability !in granted
                 }.sorted()
         val skipped = required.filter { it !in optedIn }.sorted()
+
+        // R10-ADV8-02: the phone says out loud what it is collecting. Raised (or cleared) on
+        // every sync so the shade matches the collectors, rather than describing a state that
+        // changed three revisions ago.
+        ConsentEscalation.refresh(context, required, optedIn)
 
         val recorded =
             ready.mapNotNull { category ->

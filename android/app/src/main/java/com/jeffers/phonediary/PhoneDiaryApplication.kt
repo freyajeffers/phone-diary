@@ -5,6 +5,9 @@ import com.jeffers.phonediary.admin.AdminDeviceOwnerActions
 import com.jeffers.phonediary.admin.PolicyDriftScheduler
 import com.jeffers.phonediary.admin.ZeroTouchHandoff
 import com.jeffers.phonediary.apps.QuarantineController
+import com.jeffers.phonediary.consent.ConsentPreferences
+import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.DiaryEnvironment
 import com.jeffers.phonediary.data.PinnedSigningKeys
 import com.jeffers.phonediary.db.DiaryDatabase
@@ -41,11 +44,21 @@ class PhoneDiaryApplication : Application() {
             url = BuildConfig.SUPABASE_URL,
             anonKey = BuildConfig.SUPABASE_ANON_KEY,
             portalUrl = BuildConfig.PORTAL_URL,
+            // A debug build may talk to the local stack over plain HTTP; a release build may
+            // not, and refuses every request to an http:// backend (R10-NET-01).
+            allowCleartext = BuildConfig.DEBUG,
         )
         // Installed before anything can accept a policy: the pin is what makes a key id a
         // key, and a policy verified through the trust-on-first-use fallback because this
         // ran late would have taught the phone the wrong key for good (R12-A2-02).
         PinnedSigningKeys.install(PinnedSigningKeys.parse(BuildConfig.PINNED_SIGNING_KEYS))
+        // And before any collector can run: Class D collection is allowed only where the
+        // person holding this phone has opted in, whatever the signed policy asks for
+        // (R10-ADV8-02). Until this line runs, `CollectionGate` answers no.
+        CollectionGate.install(
+            resolver = { category -> ConsentPreferences(this).categoryOptedIn(category) },
+            revoker = { category, reason -> CaptureLog.forContext(this).record("CONSENT_REVOKED", "$category: $reason") },
+        )
         DeviceOwner.install(AdminDeviceOwnerActions)
         Syncs.install(SyncWake { context -> SyncWorker.runNow(context) })
         Updates.install(UpdateSchedule { context -> SelfUpdateScheduler.ensurePeriodic(context) })

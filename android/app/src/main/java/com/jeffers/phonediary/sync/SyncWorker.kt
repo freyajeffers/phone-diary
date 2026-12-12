@@ -18,6 +18,7 @@ import com.jeffers.phonediary.apps.AppLabelCache
 import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.data.ApiException
 import com.jeffers.phonediary.data.DeviceEvent
+import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.Heartbeat
@@ -370,8 +371,11 @@ private fun appendLocationSample(
     if ("location" !in required && "location_precise" !in required) return
 
     val capture = policyStore.capture()
+    // Precise coordinates are Class D: the policy may ask, but only a local yes unlocks them
+    // (R10-ADV8-02). Coarse location is a separate, narrower category and is not gated here.
     val precise =
         "location_precise" in required &&
+            CollectionGate.allows("location_precise") &&
             ConsentStore(context).locationPreciseEnabled()
 
     // The interval is the policy's, not the sync cadence: a parent who wants a fix every

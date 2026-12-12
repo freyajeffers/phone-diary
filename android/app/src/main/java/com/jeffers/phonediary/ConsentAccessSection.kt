@@ -36,7 +36,9 @@ import com.jeffers.phonediary.device.CapabilityReporter
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdConsentCard
+import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.SectionHeading
+import com.jeffers.phonediary.ui.TextAction
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -254,6 +256,22 @@ fun ConsentAccessSection(enrollment: Enrollment) {
         }
     }
 
+    /**
+     * Stops a category on this phone, with no one's permission (R10-ADV8-02).
+     *
+     * No network call: a stop that had to reach the server first would keep recording for as
+     * long as the connection was down, which is the version of revocation a parent benefits
+     * from and a child does not. [ConsentPreferences.revoke] writes the local opt-in off and
+     * the receipt, and every collector reads it through `CollectionGate` before it reads
+     * anything.
+     */
+    fun stopLocally(category: String) {
+        actionNotice = null
+        ConsentPreferences(context).revoke(category)
+        actionNotice = ConsentNotice(LOCAL_STOP_NOTICE, PdBadgeTone.Ok)
+        refresh()
+    }
+
     LaunchedEffect(enrollment.deviceId) { refresh() }
     DisposableEffect(lifecycleOwner, enrollment.deviceId) {
         val observer =
@@ -291,7 +309,8 @@ fun ConsentAccessSection(enrollment: Enrollment) {
         Text(
             "A family policy can ask for a category, but this phone records it only after " +
                 "the child opts in and Android reports the matching access as granted. " +
-                "Notification text and precise location are off by default.",
+                "Notification text and precise location are off by default, and opting in can " +
+                "be taken back on this phone at any time.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -319,29 +338,37 @@ fun ConsentAccessSection(enrollment: Enrollment) {
             )
         }
         state.rows.forEach { row ->
-            PdConsentCard(
-                title = row.label,
-                body = row.description,
-                status = statusText(row),
-                // "Enabled" is the whole sentence's meaning: the server recorded it *and*
-                // Android reports the access, which is what statusText() already says in
-                // words. The tick is the same fact, drawn.
-                checked = row.serverEnabled && row.capabilityState == CAPABILITY_GRANTED,
-                // Forward-only: `consentActionLabels` can name the action that enables a
-                // category, never one that takes consent back. The server refuses the
-                // revocation outright, so a switch here would be a control it cannot honour.
-                actionLabel =
-                    consentActionLabels(
-                        serverEnabled = row.serverEnabled,
-                        optedIn = row.optedIn,
-                        capabilityState = row.capabilityState,
-                    ).firstOrNull(),
-                busy = busyCategory == row.category,
-                // One sync at a time: while a category is being enabled the other rows wait
-                // rather than racing a second grant into the same RPC.
-                enabled = busyCategory == null,
-                onAction = { enable(row.category) },
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
+                PdConsentCard(
+                    title = row.label,
+                    body = row.description,
+                    status = statusText(row),
+                    // "Enabled" is the whole sentence's meaning: the server recorded it *and*
+                    // Android reports the access, which is what statusText() already says in
+                    // words. The tick is the same fact, drawn.
+                    checked = row.serverEnabled && row.capabilityState == CAPABILITY_GRANTED,
+                    // One forward action — the step that turns a category on. Turning it off is
+                    // the quiet action below, because it is a different decision with a
+                    // different scope: this phone, now, without the family (R10-ADV8-02).
+                    actionLabel =
+                        consentActionLabels(
+                            serverEnabled = row.serverEnabled,
+                            optedIn = row.optedIn,
+                            capabilityState = row.capabilityState,
+                        ).firstOrNull(),
+                    busy = busyCategory == row.category,
+                    // One sync at a time: while a category is being enabled the other rows wait
+                    // rather than racing a second grant into the same RPC.
+                    enabled = busyCategory == null,
+                    onAction = { enable(row.category) },
+                )
+                if (localStopOffered(row.optedIn)) {
+                    TextAction(
+                        label = LOCAL_STOP_LABEL,
+                        onClick = { stopLocally(row.category) },
+                    )
+                }
+            }
         }
     }
 }
@@ -367,8 +394,8 @@ private fun GlobalConsentCard(
         title = "Review collection disclosure",
         body =
             "This phone will record only the categories shown above and share them with the " +
-                "family. Collection consent is one-way in this app: accepting is a decision " +
-                "this screen can make, and taking it back is not.",
+                "family. The disclosure itself is accepted once; the categories below are the " +
+                "decisions that can be stopped again from this phone.",
         status = "Not accepted yet. Nothing is collected until you accept.",
         actionLabel = if (busy) "Saving disclosure…" else "Accept disclosure",
         busy = busy,

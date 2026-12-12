@@ -9,28 +9,16 @@ package com.jeffers.phonediary.data
  *
  * The emergency allowlist is hard-coded and not policy-controlled. A pause that
  * can block a call to emergency services is not a feature, and no configuration
- * should be able to reach that state. The one thing this list cannot know is what
- * an OEM calls its dialer, so the guard resolves that for the device it is running
- * on ([DialerPackages]) and passes the answer in; the list below is the fallback
- * for a resolution that comes back empty.
+ * should be able to reach that state. The list itself lives in
+ * [EmergencySafetyFloor] so hiding, suspending and pausing an app all consult one
+ * answer rather than three copies of it (R10-ADV8-01). The one thing this list
+ * cannot know is what an OEM calls its dialer, so the guard resolves that for the
+ * device it is running on ([DialerPackages]) and passes the answer in; the list
+ * below is the fallback for a resolution that comes back empty.
  */
 object PauseScope {
     /** Never blocked, whatever the policy says. */
-    val EMERGENCY_PACKAGES: Set<String> =
-        setOf(
-            "com.android.dialer",
-            "com.google.android.dialer",
-            "com.android.phone",
-            "com.android.server.telecom",
-            "com.android.emergency",
-            "com.android.incallui",
-            // OEM spellings of the same two things. The resolved set normally covers these,
-            // but resolution needs package visibility (ACTION_DIAL `<queries>`, or
-            // QUERY_ALL_PACKAGES) and a TelecomManager that answers — and a fallback that is
-            // missing leaves a Samsung image blocking its own Phone app during a pause.
-            "com.samsung.android.dialer",
-            "com.samsung.android.incallui",
-        )
+    val EMERGENCY_PACKAGES: Set<String> = EmergencySafetyFloor.EMERGENCY_PACKAGES
 
     const val MANAGED = "managed"
     const val ALL = "all"
