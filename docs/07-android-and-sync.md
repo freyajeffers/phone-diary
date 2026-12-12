@@ -505,3 +505,39 @@ every day the imported calendar closes.
 **Boundaries.** `DeviceOwnerScheduleCoordinator.nextBoundary` now also arms the end of a
 running or upcoming study window, so the release happens without the child touching
 anything.
+
+## Language, plurals and the per-app language list
+
+The phone is written in English and shipped in Spanish, and Android 13+ lets a family pick
+the app's language in *Settings → System → Languages → Phone Diary* — but only if the app
+declares the languages it has. `android:localeConfig="@xml/locales_config"` on
+`<application>` names the tags (`en`, `es`), and each tag named there has a catalog in its
+module: `values-es/strings.xml` beside `values/strings.xml` in `:app`, `:core-ui` and
+`:feature-admin`. A tag declared without a catalog would be a choice that changes nothing,
+so `I18nContractTest` compares the two lists.
+
+**A count is selected, not substituted.** `notification_minutes` is a `<plurals>` entry and
+`ParentUpdateCopy.minutes` is the one member of that copy that is a function: Android
+resolves the CLDR form through `Resources.getQuantityString`, which is the only place the
+plural data exists. English needs two forms; a language with six needs six `<item>` entries
+and no Kotlin change at all.
+
+**A clock time is not a format mask.** `ui/LocaleTime.kt` is the one renderer for the pause
+deadline on the block screen *and* in the notification tray, and it formats through
+`DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)` with the reader's locale — `3:15 PM`
+in `en-US`, `15:15` in `es-ES`. A `SimpleDateFormat("HH:mm")` is a decision about who reads
+the app, so `I18nContractTest` fails on one anywhere in the main sources, and on any layout
+call that names a physical side (`paddingLeft`, `Gravity.RIGHT`, `TextAlign.Left`) instead
+of `start`/`end`.
+
+**The build fails on a translation hole.** `android/lint.xml` raises `HardcodedText`,
+`ContentDescription`, `RtlHardcoded`, `RtlSymmetry`, `TouchTargetSizeCheck`,
+`MissingTranslation` and `ExtraTranslation` to errors, and every module points at it with
+`lint { lintConfig = rootProject.file("lint.xml") }`, so the unqualified `lintDebug` the
+gates run fails rather than printing a count. `android:supportsRtl="true"` is what makes the
+platform mirror a layout at all.
+
+**Not localised, and why:** `setPackagesSuspended` exposes no public overload that takes a
+`SuspendDialogInfo`, so the reason sentence a natively suspended app shows is the
+platform's own text in the platform's own language — the app cannot supply it through the
+public API. That is a limitation of the API, not a missing string.

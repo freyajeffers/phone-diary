@@ -129,6 +129,12 @@ object ParentUpdateNotifier {
             resumeTitle = context.getString(R.string.notification_resume_title),
             resumeText = context.getString(R.string.notification_resume_text),
             resumeDetail = context.getString(R.string.notification_resume_detail),
+            // The deadline words and the plural are the kit's copy too, resolved from the
+            // same R: a string and the count form beside it must come from one catalog.
+            deadlineTomorrow = context.getString(R.string.notification_deadline_tomorrow),
+            deadlineDated = context.getString(R.string.notification_deadline_dated),
+            // A plural is selected, not substituted: see ParentUpdateCopy.minutes.
+            minutes = { count -> context.resources.getQuantityString(R.plurals.notification_minutes, count, count) },
         )
 
     private fun post(

@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.notifications
 
+import com.jeffers.phonediary.ui.LocaleTime
 import com.jeffers.phonediary.ui.R
 import java.time.Instant
 import java.time.ZoneId
@@ -31,7 +32,7 @@ object ParentUpdateMessages {
         minutes: Int,
         copy: ParentUpdateCopy,
     ): ParentUpdateMessage {
-        val granted = minutesLabel(minutes)
+        val granted = copy.minutes(minutes)
         return ParentUpdateMessage(
             notificationId = ParentUpdateNotifier.NOTIFICATION_ID_BONUS,
             title = copy.bonusTitle,
@@ -54,7 +55,7 @@ object ParentUpdateMessages {
         copy: ParentUpdateCopy,
     ): ParentUpdateMessage? {
         if (untilMillis <= nowMillis) return null
-        val until = deadline(untilMillis, nowMillis, zone, locale)
+        val until = deadline(untilMillis, nowMillis, zone, locale, copy)
         return ParentUpdateMessage(
             notificationId = ParentUpdateNotifier.NOTIFICATION_ID_PAUSE,
             title = copy.pauseTitle,
@@ -73,35 +74,37 @@ object ParentUpdateMessages {
             iconRes = R.drawable.ic_stat_limit,
         )
 
-    internal fun minutesLabel(minutes: Int): String = if (minutes == 1) "1 minute" else "$minutes minutes"
-
     /**
      * "3:15 PM", "tomorrow at 3:15 PM", or a dated form for anything further out —
      * a bare clock time on a deadline past midnight would name the wrong day.
+     *
+     * The clock time comes from the reader's locale (a 12- or 24-hour preference is part of
+     * the language, not of the app), and the words around it come from `strings.xml` through
+     * [copy] — a translation that says "mañana a las 3:15" has to be able to put the time
+     * where its own grammar wants it.
      */
     internal fun deadline(
         untilMillis: Long,
         nowMillis: Long,
         zone: ZoneId,
         locale: Locale,
+        copy: ParentUpdateCopy,
     ): String {
         val until = Instant.ofEpochMilli(untilMillis).atZone(zone)
         val today = Instant.ofEpochMilli(nowMillis).atZone(zone).toLocalDate()
-        val time =
-            DateTimeFormatter
-                .ofLocalizedTime(FormatStyle.SHORT)
-                .withLocale(locale)
-                .format(until)
+        // One renderer for the clock time, shared with the block screen's deadline: the two
+        // screens name the same instant, so they cannot be allowed to disagree about it.
+        val time = LocaleTime.short(untilMillis, zone, locale)
         return when {
             until.toLocalDate() == today -> time
-            until.toLocalDate() == today.plusDays(1) -> "tomorrow at $time"
+            until.toLocalDate() == today.plusDays(1) -> copy.deadlineTomorrow.format(Locale.ROOT, time)
             else -> {
                 val date =
                     DateTimeFormatter
                         .ofLocalizedDate(FormatStyle.MEDIUM)
                         .withLocale(locale)
                         .format(until)
-                "$date at $time"
+                copy.deadlineDated.format(Locale.ROOT, date, time)
             }
         }
     }

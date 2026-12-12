@@ -1,10 +1,8 @@
 package com.jeffers.phonediary.guard
 
 import com.jeffers.phonediary.security.TrustedClock
-import java.time.Instant
+import com.jeffers.phonediary.ui.LocaleTime
 import java.time.ZoneId
-import java.time.format.DateTimeFormatter
-import java.time.format.FormatStyle
 import java.util.Locale
 
 /**
@@ -45,21 +43,14 @@ data class PauseDeadline(
          * The zone is the phone's, not the server's: a parent in another timezone reads
          * the portal, but the child reads the phone, and the two must not disagree about
          * when the app comes back.
+         *
+         * The rule lives in [LocaleTime] because the parent-update notice formats the same
+         * instant, and two renderers that disagreed would be two answers to one question.
          */
         fun endTimeText(
             untilWallMillis: Long,
             zone: ZoneId,
             locale: Locale,
-        ): String =
-            DateTimeFormatter
-                .ofLocalizedTime(FormatStyle.SHORT)
-                .withLocale(locale)
-                .format(Instant.ofEpochMilli(untilWallMillis).atZone(zone))
-                // ICU 72+ separates the time from "AM"/"PM" with a narrow no-break space,
-                // and Android 14+ formats through it. The same instant must read the same on
-                // the phone and in this repository's JVM tests, so the two exotic spaces
-                // become the plain one a child can also search for.
-                .replace('\u202F', ' ')
-                .replace('\u00A0', ' ')
+        ): String = LocaleTime.short(untilWallMillis, zone, locale)
     }
 }
