@@ -187,6 +187,28 @@ else
 fi
 
 echo
+echo "########## hardware-in-the-loop bench (offline) ##########"
+# The bench exists because a handset cannot be assumed, so its gate cannot assume one either.
+# Two steps: the shipped OEM catalogue has to be something the matrix can diff, and every
+# verdict rule is replayed over the fixtures in tools/fixtures/hil/ — eight captures across
+# API 31-36, four vendors and both tiers — with a negative control per rule and a stub adb
+# for the script's device path. A real phone is not attached on purpose: that is the run
+# `tools/test-device-owner-hil.sh` does, and its output goes in the release ledger.
+if python3 tools/hil/oem_matrix.py --check; then
+  echo "OEM QUIRK MATRIX (shipped catalogue usable): PASS"
+else
+  echo "OEM QUIRK MATRIX: FAIL" >&2
+  fail=1
+fi
+if python3 tools/test_hil_bench.py >"${TMPDIR:-/tmp}/pd-hil-tests.log" 2>&1; then
+  echo "HIL BENCH (parsers, fixtures, negative controls): PASS — $(grep -c ' \.\.\. ok' "${TMPDIR:-/tmp}/pd-hil-tests.log" 2>/dev/null || echo 0) cases"
+else
+  echo "HIL BENCH: FAIL" >&2
+  python3 tools/test_hil_bench.py
+  fail=1
+fi
+
+echo
 echo "########## android ##########"
 if ./tools/check-android.sh; then
   :

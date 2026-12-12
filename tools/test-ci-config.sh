@@ -106,5 +106,12 @@ for command in (
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")
 
+# The HIL bench's offline half: the catalogue gate and the fixture sweep. Both are cheap and
+# neither needs a phone, so a workflow edit that drops them would leave the bench's rules
+# unexercised until someone happened to run them by hand.
+for command in ("tools/hil/oem_matrix.py --check", "tools/test_hil_bench.py"):
+    if command not in deploy_runs:
+        raise SystemExit(f"deploy job must run {command}")
+
 print("CI config: PASS")
 PY
