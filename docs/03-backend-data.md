@@ -862,3 +862,22 @@ a silent no-op. Nothing else is needed — the existing role check (`owner`/`par
 active-device guard, the audit `ISSUE_COMMAND` entry and the fetch/ack ledger all apply
 unchanged, and the override itself never leaves the phone: the command carries the word
 only, and the device stamps its own date.
+
+**Release 0.3 keeps its own doors.** `20261212090000_release03_consented_media.sql` adds the
+sign-off table (`release_signoffs`, no API-role grants: the definer gate is the only reader), the
+capture request and artifact tables, the family-pause row, and the trust-level ledger. Three
+rules are enforced by the schema rather than by the routes:
+
+* `media_requests` refuses a request window longer than five minutes, a duplicate
+  `(device_id, nonce)`, a transition out of the state machine, and an `accepted` that happens
+  after `expires_at`; an expired request is answered `expired`, which is a returned verdict
+  rather than an exception (an exception would roll the state change back and leave it pending).
+* `media_artifacts` caps `duration_seconds` at 30, makes the 72-hour retention a check
+  constraint, and builds the storage path from ids in the RPC so a phone cannot name an object
+  outside its family. Updates may only touch `deleted_at`, and a delete is refused until
+  retention has run out (or the family is being purged).
+* `trust_level_transitions` is append-only (`deny_update`), and `pd_trust_level_of()` is the one
+  definition of "where this phone is". `graduated` blocks new asks and new pauses.
+
+`pd_sensitive_read_categories()` gains `media`, so `rpc_media_playback_v1` audits through the
+same `pd_audit_sensitive_read` path as the diary, the archive and location.
