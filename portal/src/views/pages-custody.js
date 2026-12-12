@@ -13,6 +13,7 @@
 //     the card is the fallback, and a household whose recoveries depend on JavaScript would
 //     not have a recovery.
 
+import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
 import { keyDescription } from "../lib/custody.js";
 import { badNotice } from "./copy.js";
@@ -84,17 +85,15 @@ export function custodyPage({
 
   const latchNote = standing.latched
     ? `<div class="notice warn" role="status">
-    <p><strong>This household is in split custody.</strong> It cannot be switched off, and
-    the last two keys cannot be retired: they are how the household acts.</p>
+    <p><strong>${t("body.w11b.pages-custody.1")}</strong>${t("body.w11b.pages-custody.2")}</p>
   </div>`
-    : `<p class="meta">Split custody starts the moment two parents have registered a key.</p>`;
+    : `<p class="meta">${t("body.w11b.pages-custody.3")}</p>`;
 
   const stepUp = stepUpSecondsLeft > 0
     ? `<p class="meta">Confirmed with a passkey. You can add or retire a key for the next
        ${Math.max(1, Math.round(stepUpSecondsLeft / 60))} minutes.</p>`
-    : `<p class="meta">If this household is in split custody, confirm it is you with a passkey
-       before adding a key.</p>
-       <p><a href="/account/passkeys">Confirm it's you with a passkey</a></p>`;
+    : `<p class="meta">${t("body.w11b.pages-custody.4")}</p>
+       <p><a href="/account/passkeys">${t("body.w11b.pages-custody.5")}</a></p>`;
 
   return `
 <h1>Custody keys</h1>
@@ -144,7 +143,7 @@ ${
   household is protected by, and what they are for.</p>`
   }
 
-<h2>Add an offline key card</h2>
+<h2>${t("body.w11b.pages-custody.6")}</h2>
 ${
     canManage
       ? `<form method="post" action="/f/${family.id}/custody/keys" class="stack">
@@ -242,13 +241,13 @@ export function coSignPage({
 <p class="lede">${escapeHtml(family.name)}</p>
 ${error ? badNotice(error) : ""}
 <div class="notice" role="status">
-  <p><strong>This household is in split custody, so a second parent has to sign too.</strong>
+  <p><strong>${t("body.w11b.pages-custody.7")}</strong>
   ${escapeHtml(summary)}</p>
-  <p class="meta">Nothing has changed yet. Nothing changes until both signatures exist.</p>
+  <p class="meta">${t("body.w11b.pages-custody.8")}</p>
 </div>
 
 <div id="pd-cosign-panel" aria-busy="false">
-  <h2>Sign with a hardware key</h2>
+  <h2>${t("body.w11b.pages-custody.9")}</h2>
   <label for="pd-cosign-key">Which of your keys</label>
   <select id="pd-cosign-key" name="cosign_key_id">
     ${keyOptions}
@@ -258,16 +257,13 @@ ${error ? badNotice(error) : ""}
   <div class="notice bad" id="pd-cosign-error" data-enhance-only hidden></div>
 </div>
 
-<h2>Or sign with an offline key card</h2>
+<h2>${t("body.w11b.pages-custody.10")}</h2>
 <details>
-  <summary>Sign this on a machine that is not online</summary>
+  <summary>${t("body.w11b.pages-custody.11")}</summary>
   ${challengeQr ? `<div class="cosign-qr">${challengeQr}</div>` : ""}
-  <p class="meta">The exact text the card signs. Its sha256 is
-    <code class="break">${escapeHtml(sha256)}</code>.</p>
+  <p class="meta">${t("body.w11b.pages-custody.12")}<code class="break">${escapeHtml(sha256)}</code>.</p>
   <pre id="pd-cosign-canonical">${escapeHtml(offline)}</pre>
-  <p class="meta">On an offline machine, run
-    <code>tools/signing/cosign-offline.mjs sign --key card.key --file action.txt</code>
-    and paste the signature it prints.</p>
+  <p class="meta">${t("body.w11b.pages-custody.13")}<code>${t("body.w11b.pages-custody.14")}</code>${t("body.w11b.pages-custody.15")}</p>
 </details>
 
 <form method="post" action="${escapeHtml(postPath)}" class="stack">
@@ -279,7 +275,7 @@ ${error ? badNotice(error) : ""}
   ${intentFields}
   <label for="cosign_key_id">Your key</label>
   <select id="cosign_key_id" name="cosign_key_id" required>
-    <option value="">Choose the key you are signing with</option>
+    <option value="">${t("body.w11b.pages-custody.16")}</option>
     ${keyOptions}
   </select>
   <input type="hidden" name="cosign_scheme" id="cosign_scheme" value="ed25519">
@@ -288,15 +284,13 @@ ${error ? badNotice(error) : ""}
   <label for="cosign_signature">Signature</label>
   <textarea id="cosign_signature" name="cosign_signature" rows="3" required spellcheck="false"
     aria-describedby="cosign-signature-help"></textarea>
-  <p class="meta" id="cosign-signature-help">With a hardware key, the button above fills
-  this in. With an offline card, paste what the tool printed.</p>
-  <button type="submit">Finish with both signatures</button>
+  <p class="meta" id="cosign-signature-help">${t("body.w11b.pages-custody.17")}</p>
+  <button type="submit">${t("body.w11b.pages-custody.18")}</button>
 </form>
 
 <noscript>
   <div class="notice warn" role="status">
-    <p><strong>Signing with a hardware key needs JavaScript.</strong> The offline key card
-    above works without it — sign the text on an offline machine and paste the signature.</p>
+    <p><strong>${t("body.w11b.pages-custody.19")}</strong>${t("body.w11b.pages-custody.20")}</p>
   </div>
 </noscript>
 

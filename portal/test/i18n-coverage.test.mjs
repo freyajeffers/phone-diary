@@ -29,7 +29,23 @@ import test from "node:test";
 const VIEWS = new URL("../src/views", import.meta.url).pathname;
 
 /** Files where no prose may appear: the shell, the notices and the errors. */
-const CONVERTED = Object.freeze(["copy.js", "errors.js", "frame.js"]);
+const CONVERTED = Object.freeze([
+  "badges.js",
+  "breakglass.js",
+  "copy.js",
+  "demo.js",
+  "device-sections.js",
+  "errors.js",
+  "frame.js",
+  "live-refresh.js",
+  "pages-merge.js",
+  "pages-owner.js",
+  "policy-fields.js",
+  "policy-lint.js",
+  "primitives.js",
+  "sneakernet.js",
+  "time-requests.js",
+]);
 
 /**
  * The prose each unconverted renderer still carries, as counted when this ratchet was set.
@@ -37,37 +53,25 @@ const CONVERTED = Object.freeze(["copy.js", "errors.js", "frame.js"]);
  * @type {Record<string, number>}
  */
 const BUDGETS = Object.freeze({
-  "badges.js": 0,
-  "breakglass.js": 0,
-  "capabilities.js": 17,
-  "demo.js": 0,
-  "device-danger.js": 12,
-  "device-sections.js": 1,
-  "device-summary.js": 11,
-  "live-refresh.js": 0,
-  "pages-account.js": 23,
-  "pages-auth.js": 48,
-  "pages-calendar.js": 12,
-  "pages-custody.js": 28,
-  "pages-deletion.js": 25,
-  "pages-device.js": 24,
-  "pages-household.js": 27,
-  "pages-merge.js": 0,
+  "capabilities.js": 12,
+  "device-danger.js": 1,
+  "device-summary.js": 5,
+  "pages-account.js": 8,
+  "pages-auth.js": 10,
+  "pages-calendar.js": 6,
+  "pages-custody.js": 8,
+  "pages-deletion.js": 2,
+  "pages-device.js": 12,
+  "pages-household.js": 10,
   "pages-overview.js": 3,
-  "pages-owner.js": 24,
-  "pages-policy.js": 17,
-  "pages-release03.js": 7,
+  "pages-policy.js": 3,
+  "pages-release03.js": 3,
   "pages-reports.js": 1,
-  "pages-stats.js": 20,
-  "pairing.js": 22,
-  "policy-fields.js": 1,
-  "policy-forms.js": 64,
-  "policy-lint.js": 0,
-  "primitives.js": 0,
-  "provisioning.js": 16,
-  "reports-detail.js": 13,
-  "sneakernet.js": 10,
-  "time-requests.js": 0,
+  "pages-stats.js": 7,
+  "pairing.js": 1,
+  "policy-forms.js": 5,
+  "provisioning.js": 1,
+  "reports-detail.js": 3,
   "trust-presets.js": 1,
 });
 

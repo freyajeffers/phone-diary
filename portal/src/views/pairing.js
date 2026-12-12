@@ -1,6 +1,7 @@
 // @ts-check
 // Pairing, invites, and the home-address card.
 
+import { t } from "../i18n/index.js";
 import { escapeHtml, timeUntil } from "../lib/format.js";
 import { pairingQrSvg, spokenCode } from "../lib/qr-svg.js";
 import { badNotice } from "./copy.js";
@@ -45,7 +46,7 @@ export function pairingPanel({
   // The other way to set up a phone: a Device Owner phone is provisioned from a factory
   // reset, where a typed code is the hardest thing to do, so the link is offered before
   // the code rather than buried on a settings page.
-  const zeroTouch = `<p class="meta">Setting up a phone as fully managed? <a href="/f/${escapeHtml(familyId)}/devices/provision-qr">Show a zero-touch QR code</a> instead of typing.</p>`;
+  const zeroTouch = `<p class="meta">${t("body.w11b.pairing.1")}<a href="/f/${escapeHtml(familyId)}/devices/provision-qr">${t("body.w11b.pairing.2")}</a> instead of typing.</p>`;
 
   if (!code) {
     return `${failure}<p>${firstPhone
@@ -82,7 +83,7 @@ ${zeroTouch}`;
         ${csrfField}
         <button type="submit" class="secondary">Get a new code</button>
       </form>
-      <p class="meta">Asking again replaces this one; the phone can only use the newest.</p>
+      <p class="meta">${t("body.w11b.pairing.3")}</p>
       ${zeroTouch}
     </div>
   </div>
@@ -106,22 +107,20 @@ export function invitePanel({ csrf, familyId, link = "", expiresAt = "", error =
   const expires = timeElement(expiresAt, timeUntil(expiresAt));
   if (link) {
     return `<section class="panel" id="invite">
-  <h2>Add the other parent</h2>
+  <h2>${t("body.w11b.pairing.4")}</h2>
   ${failure}
-  <p>Send this to the other parent. They sign in — or create an account — and the link fills
-  in the form for them.</p>
+  <p>${t("body.w11b.pairing.5")}</p>
   <p><code class="invite">${escapeHtml(link)}</code></p>
   <p class="meta">It works once and expires ${expires}.</p>
 </section>`;
   }
   return `<details class="panel" id="invite">
-  <summary>Add the other parent</summary>
+  <summary>${t("body.w11b.pairing.6")}</summary>
   ${failure}
-  <p>If another adult helps look after your child — the other parent, a grandparent —
-  send them a link. They will see the same screens you do.</p>
+  <p>${t("body.w11b.pairing.7")}</p>
   <form method="post" action="/f/${escapeHtml(familyId)}/invite">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <button type="submit">Create an invite link</button>
+    <button type="submit">${t("body.w11b.pairing.8")}</button>
   </form>
 </details>`;
 }
@@ -146,14 +145,11 @@ export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
   <p class="lede">A phone counts as home when it is within ${escapeHtml(String(home.radius_m))} m
   of the place you set, ${timeElement(home.set_at)}.</p>
   <details class="confirm">
-  <summary>Forget where home is</summary>
-  <p class="meta">This deletes the place you set, so this page stops answering whether your
-  child is home. Nothing else goes with it: the places already in the diary stay, and nothing
-  is guessed to take its place. You can set home again from the last place the phone
-  reports.</p>
+  <summary>${t("body.w11b.pairing.9")}</summary>
+  <p class="meta">${t("body.w11b.pairing.10")}</p>
   <form method="post" action="/f/${escapeHtml(familyId)}/home/clear">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <button type="submit" class="secondary">Forget where home is</button>
+    <button type="submit" class="secondary">${t("body.w11b.pairing.11")}</button>
   </form>
   </details>
 </section>`;
@@ -163,7 +159,7 @@ export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
   <h2>Home</h2>
   <p>To answer "is your child home", the portal needs two things: a place you call home, and
   a location from the phone. Neither is here yet${notice ? ` — ${escapeHtml(notice)}` : ""}.</p>
-  <p class="meta">Location is only recorded when it is switched on for this phone.</p>
+  <p class="meta">${t("body.w11b.pairing.12")}</p>
 </section>`;
   }
   return `<section class="panel" id="home">
@@ -175,14 +171,14 @@ export function homePanel({ csrf, familyId, home, newestFix, notice = "" }) {
   <form method="post" action="/f/${escapeHtml(familyId)}/home">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="source" value="last_seen">
-    <label for="home-radius">How close counts as home?</label>
+    <label for="home-radius">${t("body.w11b.pairing.13")}</label>
     <select id="home-radius" name="radius_m">
       <option value="100">Within 100 m — a house</option>
-      <option value="150" selected>Within 150 m — a house and its garden</option>
+      <option value="150" selected>${t("body.w11b.pairing.14")}</option>
       <option value="300">Within 300 m — a small block</option>
-      <option value="1000">Within 1 km — a village or campus</option>
+      <option value="1000">${t("body.w11b.pairing.15")}</option>
     </select>
-    <button type="submit">Use the last place as home</button>
+    <button type="submit">${t("body.w11b.pairing.16")}</button>
   </form>
 </section>`;
 }
@@ -233,11 +229,11 @@ export function homeLine(status, home) {
   // about where the child is — the one question this product exists to answer — and the
   // control that fixes it sat unmentioned at the bottom of the same page.
   if (!home) {
-    return `<p class="meta"><strong>No home set.</strong> <a href="#home">Choose the place that counts as home</a> and this card will answer whether your child is there.</p>`;
+    return `<p class="meta"><strong>No home set.</strong> <a href="#home">${t("body.w11b.pairing.17")}</a>${t("body.w11b.pairing.18")}</p>`;
   }
-  if (!status) return `<p class="meta">No location reported yet.</p>`;
+  if (!status) return `<p class="meta">${t("body.w11b.pairing.19")}</p>`;
   if (status.observed_at === null || status.observed_at === undefined) {
-    return `<p class="meta">No location reported yet.</p>`;
+    return `<p class="meta">${t("body.w11b.pairing.20")}</p>`;
   }
   // `<time datetime>` rather than a phrase: every "last seen" on the page is the same kind
   // of fact, and a reader that can use a timestamp should get one.
@@ -248,7 +244,7 @@ export function homeLine(status, home) {
   // difference between a diary and a claim of live tracking.
   const ageSeconds = Number(status.sample_age_seconds ?? 0);
   const stale = ageSeconds > 2 * 60 * 60
-    ? `<p class="meta">That is the last position the phone got, not where it is now.</p>`
+    ? `<p class="meta">${t("body.w11b.pairing.21")}</p>`
     : "";
 
   if (answer.kind === "unknown") return `<p class="meta">Last seen ${seen}.</p>`;

@@ -1,6 +1,7 @@
 // @ts-check
 // The phone page.
 
+import { t } from "../i18n/index.js";
 import { duration, escapeHtml, relativeTime } from "../lib/format.js";
 import { PAUSE_PRESETS } from "../lib/portal-controls.js";
 import { namedByPill, pillBadge } from "./badges.js";
@@ -30,7 +31,7 @@ import { timeRequestSection } from "./time-requests.js";
  */
 function liveRefreshNotice() {
   return `<noscript>
-  <p class="meta">This page does not update itself. Reload it to see the latest check-in.</p>
+  <p class="meta">${t("body.w11b.pages-device.1")}</p>
 </noscript>
 <p id="device-refresh-status" data-refresh-status data-enhance-only class="meta" role="status" aria-live="polite" hidden></p>`;
 }
@@ -87,13 +88,11 @@ export function devicePage({
     limitedApps > 0 &&
     capabilities.some((/** @type {any} */ c) => c.capability === "accessibility" && c.state !== "granted")
       ? `<div class="notice bad" role="alert">
-  <p><strong>These limits are not being enforced.</strong></p>
+  <p><strong>${t("body.w11b.pages-device.2")}</strong></p>
   <p>The accessibility service is switched off on this phone, so nothing stops a limited
   app from opening. Turn it on in Settings → Accessibility → Phone Diary time limits.
   ${limitedApps === 1 ? "One app is" : `${limitedApps} apps are`} waiting on it.</p>
-  <p class="meta">If this keeps happening, <a href="/f/${family.id}/devices/${device.id}/managed">make
-  this phone fully managed</a> so the app can switch the service back on itself. It needs a
-  factory reset, so read that page before deciding.</p>
+  <p class="meta">${t("body.w11b.pages-device.3")}<a href="/f/${family.id}/devices/${device.id}/managed">${t("body.w11b.pages-device.4")}</a>${t("body.w11b.pages-device.5")}</p>
 </div>`
       : "";
   // The apps a parent can hand out a window for: those with a limit, because an app with
@@ -134,7 +133,7 @@ export function devicePage({
     .join("")}</tbody>
 </table>
 <p class="meta">Total ${escapeHtml(duration(total))} ${usageIsToday ? "today" : `on ${escapeHtml(dayLabel(usageDate))}`}.</p>`
-    : `<p class="meta">No usage reported for today yet.</p>`;
+    : `<p class="meta">${t("body.w11b.pages-device.6")}</p>`;
 
   // A table of yesterday's numbers under a "Today" heading is the same lie the family
   // card used to tell, one level down. Name the day whenever it is not today.
@@ -161,7 +160,7 @@ export function devicePage({
     })
     .join("")}</tbody>
 </table>`
-    : `<p class="meta">No commands issued yet.</p>`;
+    : `<p class="meta">${t("body.w11b.pages-device.7")}</p>`;
 
   // Ordered the way a parent asks: what happened, what is limited, then the knobs.
   // The hardware table used to be first — SDK, ABI, density — before anything they
@@ -220,7 +219,7 @@ diary, or make this phone managed. The last seven days are below.</p>`
 <a href="/f/${family.id}/devices/${device.id}/owner">${managementLinkLabel}</a> ·
 <a href="/f/${family.id}/devices/${device.id}/stats">Last 7 days</a></p>`}
 
-<h2>Pause and bonus time</h2>
+<h2>${t("body.w11b.pages-device.8")}</h2>
 ${viewReadOnly
       ? `<p class="meta">In a real family this is where you would pause the phone, resume it, or grant bonus time.</p>`
       : `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
@@ -261,7 +260,7 @@ ${overridableApps.length > 0
         ? `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="override_allow">
-  <label for="override_package">Allow one app for a while</label>
+  <label for="override_package">${t("body.w11b.pages-device.9")}</label>
   <select id="override_package" name="override_package">${overridableApps
     .map((app) => `<option value="${escapeHtml(app.package)}">${escapeHtml(humanPackage(app.package))}</option>`)
     .join("")}</select>
@@ -274,12 +273,10 @@ ${managed
         ? `<form class="row" method="post" action="/f/${family.id}/devices/${device.id}/commands">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="kind" value="check_update">
-  <button type="submit" class="secondary">Check for app update</button>
+  <button type="submit" class="secondary">${t("body.w11b.pages-device.10")}</button>
 </form>`
         : ""}`}
-<p class="meta">The device applies this on its next check-in. It is never assumed applied: the phone reports back.
-A pause ends when the phone's own clock reaches the end of the time you chose, and a lost
-network cannot leave it paused past that.</p>
+<p class="meta">${t("body.w11b.pages-device.11")}</p>
 ${managed ? `<p class="meta">The update check uses the signed F-Droid repository; the phone verifies the index, APK hash, size, and signer before installation.</p>` : ""}
 
 ${locationSection(location, { locationRequired })}
@@ -292,7 +289,7 @@ ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
 </details>
 
 <details class="panel">
-  <summary>Moving to a new phone</summary>
+  <summary>${t("body.w11b.pages-device.12")}</summary>
   ${viewReadOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
 </details>
 ${breakglass ? breakGlassSection({ device, family, csrf, status: breakglass, error: breakglassError, readOnly: viewReadOnly }) : ""}

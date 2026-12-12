@@ -46,7 +46,7 @@ export function deviceIdentitySection(device) {
   return `<h2>This phone</h2><table><tbody>${rows}</tbody></table>`;
 }
 
-/** ${t("body.device-sections.2")}, and which apps are never read. */
+/** Which data is retained, and which apps are never read. */
 export function captureSection(device, family, csrf, capture, installedApps, readOnly = false) {
   const days = capture?.retention_days ?? 7;
   const blocked = capture?.blocked ?? [];
@@ -81,7 +81,7 @@ export function captureSection(device, family, csrf, capture, installedApps, rea
     )
     .join("");
 
-  return `<h2>How long things are kept</h2>
+  return `<h2>${t("body.w11b.device-sections.1")}</h2>
 ${readOnly ? "" : `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="action" value="retention">

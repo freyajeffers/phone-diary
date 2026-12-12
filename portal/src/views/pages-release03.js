@@ -275,11 +275,7 @@ export function release03Page({
 
   const mediaSection = `<section class="card" aria-labelledby="media-heading">
   <h2 id="media-heading">${t("body.pages-release03.15")}</h2>
-  <p class="meta">A capture happens only when the child agrees on the phone, with a visible
-  notification and the operating system's own recording indicator. It is at most thirty seconds,
-  it is stored privately for seventy-two hours and then deleted, and the phone deletes its own copy
-  as soon as the upload finishes. A request with no answer in five minutes expires; silence never
-  counts as a yes.</p>
+  <p class="meta">${t("body.w11b.pages-release03.1")}</p>
 </section>`;
 
   return `<h1>Pause and autonomy</h1>
@@ -295,16 +291,12 @@ ${mediaSection}
     .join("\n  ")}</div>
 <section class="card" aria-labelledby="trust-heading">
   <h2 id="trust-heading">${t("body.pages-release03.16")}</h2>
-  <p class="meta">The ladder is a promise about growing up: guided → balanced → autonomous →
-  graduated. A level is recorded here and shown to the child, so "when did this change" has an
-  answer.</p>
+  <p class="meta">${t("body.w11b.pages-release03.2")}</p>
 </section>
 <div class="cards">${list.map((device) => trustCard({ family, device, csrf, canControl, now })).join("\n  ")}</div>
 <section class="card" aria-labelledby="graduation-heading">
   <h2 id="graduation-heading">${t("body.pages-release03.17")}</h2>
-  <p class="meta">The policy history, the consent receipts and the unenrollment report, with a
-  manifest that hashes each one. It is built from what this portal already holds; downloading it
-  deletes nothing.</p>
+  <p class="meta">${t("body.w11b.pages-release03.3")}</p>
   <ul class="list-plain">${list
     .map(
       (device) => `<li><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}/graduation">${
@@ -312,8 +304,7 @@ ${mediaSection}
       } — graduation manifest (JSON)</a></li>`,
     )
     .join("\n    ")}</ul>
-  <p class="meta">Removing Device Owner is a separate step on the phone. This page never gives a
-  phone back on the family's behalf.</p>
+  <p class="meta">${t("body.w11b.pages-release03.4")}</p>
   <p class="sr-only">Signed in as ${escapeHtml(email)}.</p>
 </section>`;
 }

@@ -1,6 +1,7 @@
 // @ts-check
 // Collection requirements, permission gaps, and the remedy for each.
 
+import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
 
 /** @type {Readonly<Record<string, string>>} */
@@ -100,9 +101,8 @@ export function collectionPermissionRemedy(categories, capabilities) {
 export function collectionSection(gaps, unavailable = false, capabilities = []) {
   if (unavailable) {
     return `<div class="notice bad" role="alert">
-  <p><strong>Could not load collection status.</strong></p>
-  <p>Reload this page to try again. The portal could not verify which collection categories
-  the phone has agreed to or delivered.</p>
+  <p><strong>${t("body.w11b.capabilities.1")}</strong></p>
+  <p>${t("body.w11b.capabilities.2")}</p>
 </div>`;
   }
   if (!gaps) return "";
@@ -133,7 +133,7 @@ export function collectionSection(gaps, unavailable = false, capabilities = []) 
     states.get("location_background") === "denied";
 
   return `
-<h2>Collection the policy requires</h2>
+<h2>${t("body.w11b.capabilities.3")}</h2>
 <p class="meta">${collectionLabelList(required)}</p>
 ${consentGaps.length > 0
     ? `<div class="notice warn">Not yet available because this phone has not agreed to it in these areas:
@@ -256,9 +256,8 @@ export function capabilityWarnings(required = [], capabilities = [], collectionG
 
   if (lines.length === 0) return "";
   return `<div class="notice warn" role="status">
-  <p><strong>This phone cannot collect everything your policy asks for.</strong></p>
+  <p><strong>${t("body.w11b.capabilities.4")}</strong></p>
   <ul>${lines.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ul>
-  <p class="meta">Turn it on in the phone's settings, then reload this page — the phone
-  reports this on its next check-in.</p>
+  <p class="meta">${t("body.w11b.capabilities.5")}</p>
 </div>`;
 }

@@ -1,6 +1,7 @@
 // @ts-check
 // Field names, drafts, problems and the bedroom bar shared by both policy editors.
 
+import { t } from "../i18n/index.js";
 import { accessibleDuration, escapeHtml, relativeTime } from "../lib/format.js";
 import {
   clockMinutes,
@@ -48,7 +49,7 @@ export function appBudgets(revision) {
 /** What is in force versus what was published — the gap is invisible without words. */
 export function inForceSentence(policy, revision, ack) {
   const current = Number(policy?.current_revision ?? revision?.revision ?? 0);
-  if (current === 0) return `<p class="meta">No limits have been set for this phone yet.</p>`;
+  if (current === 0) return `<p class="meta">${t("body.w11b.policy-fields.1")}</p>`;
   if (ack && Number(ack.revision) >= current && ack.result === "applied") {
     // The human sentence leads; the revision stays in the line because a parent may be
     // asked "which one?" by support, and because the device page's own test reads it.
