@@ -1,12 +1,13 @@
-## Unreleased
+## [0.28.1] — 2026-12-12
+
+### Fixed
 
 - **Split custody:** made the parent-key listing RPC volatile because its first authenticated call may create the local user row.
-
 - **CI fixtures:** reset the local database before pgTAP so envelope-v2 tests do not inherit a seeded active signing key.
-
 - **Android gate:** extracted post-apply policy coordination so the merged policy path remains below the Detekt method-length ceiling.
-
 - **Database portability:** documented the deletion-job execute-after backfill so schema-discipline CI enforces the intended expand-and-contract transition.
+
+## Unreleased
 
 # Changelog
 
