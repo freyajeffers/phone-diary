@@ -59,4 +59,15 @@ class MediaRequestCoordinator(
             sha256 = receipt.sha256,
         )
     }
+
+    /** Answers the ask, then starts capture only after an explicit child acceptance. */
+    suspend fun answerAndCapture(
+        request: MediaRequestRow,
+        answer: MediaConsentAnswer,
+        capture: suspend (MediaRequestRow) -> Result<MediaCaptureReceipt>,
+    ): Result<MediaCaptureReceipt>? {
+        answer(request, answer)
+        if (answer != MediaConsentAnswer.ACCEPTED) return null
+        return capture(request)
+    }
 }

@@ -2,6 +2,11 @@ package com.jeffers.phonediary.media
 
 import android.content.Intent
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import java.io.File
@@ -18,6 +23,9 @@ interface MediaCaptureBackend {
         projectionConsent: Intent?,
         deadlineMillis: Long,
     )
+
+    /** Interrupts the active sensor operation; implementations must be idempotent. */
+    fun abort() = Unit
 }
 
 /** Platform boundary for the authenticated private `media` bucket upload. */
@@ -26,6 +34,14 @@ interface MediaArtifactUploader {
         encryptedFile: File,
         contentType: String,
     ): String
+}
+
+/** The authenticated device RPC written only after the bucket upload succeeds. */
+fun interface MediaArtifactRecorder {
+    suspend fun record(
+        requestId: String,
+        receipt: MediaCaptureGuard.Receipt,
+    )
 }
 
 data class MediaCaptureReceipt(
@@ -45,6 +61,7 @@ class MediaCaptureController(
     private val backend: MediaCaptureBackend,
     private val uploader: MediaArtifactUploader,
     private val encryptionKey: SecretKey,
+    private val recorder: MediaArtifactRecorder? = null,
     private val nowMillis: () -> Long = { System.currentTimeMillis() },
 ) {
     suspend fun capture(
@@ -72,16 +89,25 @@ class MediaCaptureController(
             val plain = File.createTempFile("capture-", ".raw", workDir)
             val encrypted = File.createTempFile("capture-", ".enc", workDir)
             try {
-                withTimeout(MediaCaptureGuard.MAX_CAPTURE_MILLIS + 1_000) {
-                    backend.capture(
+                val stop =
+                    captureWithWatchdog(
+                        backend = backend,
                         kind = request.kind,
                         output = plain,
                         projectionConsent = projectionConsent,
-                        deadlineMillis = MediaCaptureGuard.deadlineMillis(startedAt),
+                        startedAt = startedAt,
+                        killSwitchOn = killSwitchOn,
                     )
-                }
-                if (killSwitchOn()) {
-                    return@withContext Result.failure(IllegalStateException("kill_switch_on"))
+                if (stop != null) {
+                    if (stop.reason == "kill_switch_on") {
+                        check(
+                            stop.switchAt != null &&
+                                MediaCaptureGuard.abortedWithinBudget(stop.switchAt, stop.stoppedAt),
+                        ) {
+                            "kill_switch_abort_outside_budget"
+                        }
+                    }
+                    return@withContext Result.failure(IllegalStateException(stop.reason))
                 }
                 encrypt(plain, encrypted)
                 val stoppedAt = nowMillis()
@@ -95,6 +121,7 @@ class MediaCaptureController(
                         sha256 = digest,
                     ) ?: return@withContext Result.failure(IllegalStateException("invalid_capture"))
                 val path = uploader.upload(encrypted, contentType(request.kind))
+                recorder?.record(request.id, receipt)
                 Result.success(MediaCaptureReceipt(path, receipt))
             } finally {
                 // The clear recording and its encrypted staging copy must not survive an upload
@@ -103,6 +130,62 @@ class MediaCaptureController(
                 plain.delete()
                 encrypted.delete()
             }
+        }
+
+    private data class CaptureStop(
+        val reason: String,
+        val switchAt: Long?,
+        val stoppedAt: Long,
+    )
+
+    private suspend fun captureWithWatchdog(
+        backend: MediaCaptureBackend,
+        kind: MediaCaptureGuard.Kind,
+        output: File,
+        projectionConsent: Intent?,
+        startedAt: Long,
+        killSwitchOn: () -> Boolean,
+    ): CaptureStop? =
+        coroutineScope {
+            var stop: CaptureStop? = null
+            val watchdog: Job =
+                launch {
+                    while (true) {
+                        delay(WATCHDOG_INTERVAL_MILLIS)
+                        val now = nowMillis()
+                        when {
+                            killSwitchOn() -> {
+                                stop = CaptureStop("kill_switch_on", now, now)
+                                backend.abort()
+                                return@launch
+                            }
+                            MediaCaptureGuard.shouldStop(now - startedAt) -> {
+                                stop = CaptureStop("capture_deadline", null, now)
+                                backend.abort()
+                                return@launch
+                            }
+                        }
+                    }
+                }
+            try {
+                withTimeout(
+                    MediaCaptureGuard.MAX_CAPTURE_MILLIS +
+                        MediaCaptureGuard.KILL_SWITCH_BUDGET_MILLIS,
+                ) {
+                    backend.capture(
+                        kind = kind,
+                        output = output,
+                        projectionConsent = projectionConsent,
+                        deadlineMillis = MediaCaptureGuard.deadlineMillis(startedAt),
+                    )
+                }
+            } catch (_: TimeoutCancellationException) {
+                backend.abort()
+                stop = stop ?: CaptureStop("capture_deadline", null, nowMillis())
+            } finally {
+                watchdog.cancel()
+            }
+            stop
         }
 
     private fun encrypt(
@@ -130,4 +213,8 @@ class MediaCaptureController(
             MediaCaptureGuard.Kind.AUDIO -> "audio/mp4"
             MediaCaptureGuard.Kind.VIDEO -> "video/mp4"
         }
+
+    private companion object {
+        const val WATCHDOG_INTERVAL_MILLIS: Long = 25
+    }
 }

@@ -9,6 +9,9 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
 import com.jeffers.phonediary.MainActivity
 import com.jeffers.phonediary.R
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +27,7 @@ object MediaCaptureRuntime {
     var backend: MediaCaptureBackend? = null
     var uploader: MediaArtifactUploader? = null
     var encryptionKey: SecretKey? = null
+    var recorder: MediaArtifactRecorder? = null
     var killSwitchOn: () -> Boolean = { false }
 }
 
@@ -35,11 +39,16 @@ object MediaCaptureRuntime {
  * backend and uploader, so a partially configured build cannot record locally or upload to an
  * arbitrary path.
  */
-class MediaCaptureForegroundService : Service() {
+class MediaCaptureForegroundService :
+    Service(),
+    LifecycleOwner {
+    private val lifecycleRegistry = LifecycleRegistry(this)
+    override val lifecycle: Lifecycle get() = lifecycleRegistry
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     override fun onCreate() {
         super.onCreate()
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_CREATE)
         createChannel()
     }
 
@@ -60,19 +69,23 @@ class MediaCaptureForegroundService : Service() {
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE or
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION,
         )
-        val backend = MediaCaptureRuntime.backend
         val uploader = MediaCaptureRuntime.uploader
         val key = MediaCaptureRuntime.encryptionKey
-        if (backend == null || uploader == null || key == null) {
+        if (uploader == null || key == null) {
             stopSelfResult(startId)
             return START_NOT_STICKY
         }
+        val backend =
+            MediaCaptureRuntime.backend ?: AndroidMediaCaptureBackend(this, this).also {
+                MediaCaptureRuntime.backend = it
+            }
         scope.launch {
             val controller =
                 MediaCaptureController(
                     backend = backend,
                     uploader = uploader,
                     encryptionKey = key,
+                    recorder = MediaCaptureRuntime.recorder,
                 )
             controller.capture(
                 request = request,
@@ -87,6 +100,7 @@ class MediaCaptureForegroundService : Service() {
     }
 
     override fun onDestroy() {
+        lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         scope.cancel()
         super.onDestroy()
     }

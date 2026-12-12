@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Release 0.3 Android capture/export runtime:** wired CameraX photo/video, MediaRecorder audio, and MediaProjection screenshot backends behind the child-tap foreground service; added watchdog-enforced 30-second cutoff, kill-switch abort, encrypted staging cleanup, upload-then-record ordering, and focused controller tests. Graduation export continues to require SAF read-back before Device Owner hand-back; physical handset proof remains W11-03.
+
 - **Release 0.3 Android capture/export plumbing:** added the child-tap-gated foreground capture service boundary with all three media FGS types, AES-GCM staging cleanup, server-named upload boundary, pending media-request RPCs, and SAF graduation export read-back before signed Device Owner hand-back. Camera/hardware bench behavior remains W11-03.
 
 - **Split custody:** made the parent-key listing RPC volatile because its first authenticated call may create the local user row.
