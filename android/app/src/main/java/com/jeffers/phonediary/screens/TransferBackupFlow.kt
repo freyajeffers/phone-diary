@@ -219,7 +219,10 @@ fun BackupSection() {
                                     buildString {
                                         append("Backup written: ")
                                         append("${result.prefFiles} settings files, ${result.prefEntries} values")
-                                        if (result.deviceRestored) append(", device identity included")
+                                        // Not "identity included": the key never leaves the
+                                        // phone (R3-01), so the sentence must not promise a
+                                        // move this build deliberately does not perform.
+                                        append(". This phone pairs again to use it.")
                                     },
                                 )
                             },

@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.guard
 
+import com.jeffers.phonediary.allMainSources
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -81,16 +82,23 @@ class GovernancePolicyTest {
         )
     }
 
+    /**
+     * R9-AN-02: no intent extra may decide whether the phone is in Lock Task.
+     *
+     * The bypass was a string, so the guard is a scan for the string: an Activity handed
+     * `FOCUS_ACTION=exit` left Lock Task even mid-bedtime, and any app able to start this
+     * Activity could send it. The action is now computed from the stored policy alone, and a
+     * re-introduction of the extra — under any name that reads an intent for it — fails here
+     * rather than in a field report.
+     */
     @Test
-    fun `explicit parent unlock overrides a stale policy action`() {
-        assertEquals(
-            DeviceOwnerRuntimePolicy.FocusAction.EXIT,
-            DeviceOwnerRuntimePolicy.applyFocusCommand("exit", DeviceOwnerRuntimePolicy.FocusAction.NONE),
-        )
-        assertEquals(
-            DeviceOwnerRuntimePolicy.FocusAction.ENTER,
-            DeviceOwnerRuntimePolicy.applyFocusCommand(null, DeviceOwnerRuntimePolicy.FocusAction.ENTER),
-        )
+    fun `no main source reads a focus action from an intent`() {
+        val offenders =
+            allMainSources()
+                .filter { file -> file.readText().contains("FOCUS_ACTION") }
+                .map { it.path }
+
+        assertTrue("a focus-action intent extra came back in $offenders", offenders.isEmpty())
     }
 
     @Test

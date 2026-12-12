@@ -29,6 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.jeffers.phonediary.admin.DeviceOwnerGuard
+import com.jeffers.phonediary.admin.DeviceOwnerPairing
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.BonusStore
@@ -87,24 +89,34 @@ fun MainScreen(prefillCode: String?) {
             LaunchedEffect(paired.deviceId) { SyncScheduler.syncNow(appContext) }
             PairedScreen(
                 enrollment = paired,
-                onPairAgain = {
-                    val previousEnrollment = paired
-                    // Bind cleanup to the old enrollment before clearing it. A delayed worker
-                    // must never read a future pairing. Everything keyed to this device
-                    // belongs to a family that may no longer exist; pairing already clears
-                    // the same state, and leaving it would make a new family inherit a
-                    // stranger's policy and ledger.
-                    scope.launch(Dispatchers.IO) {
-                        if (!PushEndpointCleanup.prepareForIdentityClear(appContext, previousEnrollment)) {
-                            return@launch
+                // A managed phone may not re-pair from its own screen: the wipe this performs
+                // leaves Device Owner in place, so the handset would keep a policy it could no
+                // longer fetch and a family it could no longer reach (R9-AN-01). The gate is
+                // here as well as in the screen, because a null callback is what the screen
+                // draws from and this is the only place that clears anything.
+                onPairAgain =
+                    if (DeviceOwnerPairing.rePairAllowed(DeviceOwnerGuard.isOwner(appContext))) {
+                        {
+                            val previousEnrollment = paired
+                            // Bind cleanup to the old enrollment before clearing it. A delayed
+                            // worker must never read a future pairing. Everything keyed to this
+                            // device belongs to a family that may no longer exist; pairing
+                            // already clears the same state, and leaving it would make a new
+                            // family inherit a stranger's policy and ledger.
+                            scope.launch(Dispatchers.IO) {
+                                if (!PushEndpointCleanup.prepareForIdentityClear(appContext, previousEnrollment)) {
+                                    return@launch
+                                }
+                                DeviceStore(appContext).clear()
+                                PolicyStore(appContext).clear()
+                                BonusStore(appContext).clear()
+                                UsageLedger(appContext).clear()
+                                withContext(Dispatchers.Main) { enrollment = null }
+                            }
                         }
-                        DeviceStore(appContext).clear()
-                        PolicyStore(appContext).clear()
-                        BonusStore(appContext).clear()
-                        UsageLedger(appContext).clear()
-                        withContext(Dispatchers.Main) { enrollment = null }
-                    }
-                },
+                    } else {
+                        null
+                    },
                 // The header, the limits section and the receipt all read this same state, so
                 // a check-in has to land here to be visible at once.
                 onCheckedIn = { enrollment = it },

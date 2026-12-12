@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.ConsentAccessSection
 import com.jeffers.phonediary.GuardSection
+import com.jeffers.phonediary.admin.DeviceOwnerPairing
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceExport
 import com.jeffers.phonediary.data.DeviceStore
@@ -94,7 +95,13 @@ import java.util.Locale
 @Composable
 fun PairedScreen(
     enrollment: Enrollment,
-    onPairAgain: () -> Unit = {},
+    /**
+     * Null on a phone the family manages: Device Owner survives the wipe this action
+     * performs, so re-pairing there leaves a handset governed by a policy it cannot fetch
+     * (R9-AN-01). The caller decides, and a null callback draws no action at all rather
+     * than a disabled one — a control that cannot work is worse than a sentence saying why.
+     */
+    onPairAgain: (() -> Unit)? = null,
     /** The pass wrote a new enrollment; the caller owns the state the header reads. */
     onCheckedIn: (Enrollment) -> Unit = {},
 ) {
@@ -175,15 +182,16 @@ fun PairedScreen(
         UserSpaceAdminSection()
         ConsentAccessSection(enrollment)
 
-        if (blocking) {
-            PrimaryAction(label = "Pair this phone again", onClick = onPairAgain)
+        val rePair = onPairAgain
+        if (blocking && rePair != null) {
+            PrimaryAction(label = "Pair this phone again", onClick = rePair)
         }
 
         // Without this, a phone whose family was removed or reset keeps a session that
         // fails every call, and the only way out the app offered was uninstalling it —
         // which erases a diary that may not have been exported.
         var confirming by remember { mutableStateOf(false) }
-        if (confirming) {
+        if (confirming && rePair != null) {
             AlertDialog(
                 onDismissRequest = { confirming = false },
                 title = { Text("Pair this phone again?") },
@@ -196,7 +204,7 @@ fun PairedScreen(
                 confirmButton = {
                     TextAction(label = "Pair again") {
                         confirming = false
-                        onPairAgain()
+                        rePair()
                     }
                 },
                 dismissButton = {
@@ -204,7 +212,11 @@ fun PairedScreen(
                 },
             )
         }
-        TextAction(label = "Pair this phone again") { confirming = true }
+        if (rePair == null) {
+            Text(DeviceOwnerPairing.MANAGED_SENTENCE, style = MaterialTheme.typography.bodyMedium)
+        } else {
+            TextAction(label = "Pair this phone again") { confirming = true }
+        }
 
         Spacer(Modifier.height(4.dp))
         BackupSection()

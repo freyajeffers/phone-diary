@@ -162,12 +162,15 @@ class BackupAccessibilityTest {
         assertTrue("the child's export is the one action that writes a file", copy.contains("PrimaryAction("))
 
         // The two recovery controls on the screen: pairing again, which is the way out of a
-        // phone whose setup lapsed, as a primary action and behind its own confirmation.
+        // phone whose setup lapsed, as a primary action and behind its own confirmation. Both
+        // are drawn only when the caller offered a callback, because a managed phone may not
+        // re-pair itself (R9-AN-01).
         val screen = functionBody(pairedScreen(), "fun PairedScreen(")
         assertTrue(
-            screen.contains("PrimaryAction(label = \"Pair this phone again\", onClick = onPairAgain)"),
+            screen.contains("PrimaryAction(label = \"Pair this phone again\", onClick = rePair)"),
         )
         assertTrue(screen.contains("TextAction(label = \"Pair this phone again\") { confirming = true }"))
+        assertTrue("a managed phone is told why, rather than shown a dead control", screen.contains("MANAGED_SENTENCE"))
     }
 
     @Test

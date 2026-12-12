@@ -2,6 +2,7 @@ package com.jeffers.phonediary.backup
 
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.mainSource
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -166,5 +167,72 @@ class BackupServiceTest {
         // The default keeps an existing constructor call honest: nothing refused reads as 0
         // rather than as "unknown".
         assertEquals(0, BackupService.Result(true, 0, 0, 0).refused)
+    }
+
+    // --- R3-01: no key material in a server-openable container ---------------------------
+
+    @Test
+    fun `an exported device block carries the public half of the identity and nothing else`() {
+        // The container is sealed with a key Supabase holds, so anything inside it is readable
+        // by the server that can release that key plus the file. The device's Ed25519 private
+        // key is what proves an upload came from this child, so it must not be in there.
+        val device =
+            BackupDevice(
+                deviceId = "device-1",
+                familyId = "family-1",
+                keyFingerprint = "aa:bb",
+                publicKeyPem = "-----BEGIN PUBLIC KEY-----\nAAA\n-----END PUBLIC KEY-----",
+                accessToken = "token",
+            )
+        val payload =
+            BackupPayload(
+                packageName = "com.jeffers.phonediary",
+                versionName = "1.0",
+                createdAt = "2026-12-11T00:00:00Z",
+                device = device,
+            )
+        val encoded = Json.encodeToString(BackupPayload.serializer(), payload)
+
+        assertFalse("a private key field came back", encoded.contains("privateKey", ignoreCase = true))
+        assertFalse("a PKCS#8 blob came back", encoded.contains("pkcs8", ignoreCase = true))
+        assertTrue("the public fingerprint is what the portal shows", encoded.contains("keyFingerprint"))
+    }
+
+    @Test
+    fun `the backup layout version is bumped so an old build refuses a newer file`() {
+        assertEquals(2, BackupPayload.SCHEMA)
+    }
+
+    @Test
+    fun `the export never names the identity key`() {
+        // A guard rather than a proof: `buildPayload` needs a Context, so the contract it must
+        // keep — no unwrapping, no key field — is stated against the source that would break it.
+        val source = codeOnly(mainSource("java/com/jeffers/phonediary/backup/BackupService.kt"))
+
+        assertFalse(source.contains("wrappedPrivateKey"))
+        assertFalse(source.contains("DeviceKeyVault"))
+        assertFalse(source.contains("privateKeyPkcs8Base64"))
+    }
+
+    // --- R9-SM-05: a restore never writes the phone's custody state ----------------------
+
+    @Test
+    fun `custody state is refused as a file and as a value`() {
+        setOf("split_custody_latched", "pinned_parent_keys", "boot_counter", "last_sync_seq").forEach { name ->
+            assertTrue("$name must not travel as an extra", excluded(name))
+        }
+    }
+
+    @Test
+    fun `an export is refused while a family has latched custody`() {
+        assertEquals(ExportGate.CUSTODY_LATCHED, ExportGate.refusal(latched = true, authorized = false))
+        assertNull("an unlatched family may still migrate its own phone", ExportGate.refusal(latched = false, authorized = false))
+        assertNull(ExportGate.refusal(latched = true, authorized = true))
+    }
+
+    @Test
+    fun `the refusal says what to do rather than only that it failed`() {
+        assertTrue(ExportGate.SENTENCE.contains("parent"))
+        assertTrue(ExportGate.SENTENCE.contains("portal"))
     }
 }

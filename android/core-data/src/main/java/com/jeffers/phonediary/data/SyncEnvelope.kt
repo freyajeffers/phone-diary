@@ -27,6 +27,22 @@ data class DeviceEvent(
     @SerialName("consent_version") val consentVersion: Int? = null,
     @SerialName("policy_revision") val policyRevision: Int? = null,
     val payload: JsonObject = JsonObject(emptyMap()),
+    /**
+     * This phone's own monotonic sequence number (R6-01).
+     *
+     * Allocated from one counter that only ever goes up, so a gap is evidence rather than an
+     * inference: the server stores it beside `entry_hash`, and the offline verifier can prove
+     * that a batch covered `local_seq` 41,004–41,506 without asking the phone. The queue's own
+     * row id cannot serve — it is reused once the table is emptied, so the same number would
+     * describe two different events.
+     *
+     * Null only for an event a build older than this one queued; a current build stamps every
+     * event it stores, and every event it sends without storing.
+     *
+     * Last in the class on purpose: it was added to a type with positional call sites, and a
+     * field in the middle would silently re-bind the arguments after it.
+     */
+    @SerialName("local_seq") val localSeq: Long? = null,
 )
 
 @Serializable
@@ -102,6 +118,16 @@ fun SyncEnvelope.validate(): List<EnvelopeProblem> {
     }
     if (usage.size > SyncLimits.MAX_USAGE_BUCKETS) {
         problems += EnvelopeProblem("usage", "${usage.size} buckets exceeds ${SyncLimits.MAX_USAGE_BUCKETS}")
+    }
+    // R6-01. Nulls are what a build older than this one queued, so they are not a fault; a
+    // batch whose numbers go backwards is, because the phone allocated them one at a time in
+    // the order it recorded things and a reordering can only come from a bug or a rewrite.
+    events.forEachIndexed { index, event ->
+        val seq = event.localSeq ?: return@forEachIndexed
+        val previous = events.take(index).lastOrNull { it.localSeq != null }?.localSeq ?: return@forEachIndexed
+        if (seq <= previous) {
+            problems += EnvelopeProblem("events[$index].local_seq", "$seq follows $previous")
+        }
     }
     if (commandAcks.size > SyncLimits.MAX_COMMAND_ACKS) {
         problems += EnvelopeProblem("command_acks", "${commandAcks.size} acks exceeds ${SyncLimits.MAX_COMMAND_ACKS}")

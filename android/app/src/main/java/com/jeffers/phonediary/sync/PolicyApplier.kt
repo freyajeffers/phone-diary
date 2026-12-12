@@ -2,9 +2,11 @@ package com.jeffers.phonediary.sync
 
 import android.content.Context
 import com.jeffers.phonediary.admin.DeviceOwnerPolicyController
+import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyAcceptance
 import com.jeffers.phonediary.data.PolicyApi
+import com.jeffers.phonediary.data.PolicyBinding
 import com.jeffers.phonediary.data.PolicyDelivery
 import com.jeffers.phonediary.data.PolicyStore
 import kotlinx.serialization.json.contentOrNull
@@ -68,10 +70,30 @@ object PolicyApplier {
                 ?.jsonPrimitive
                 ?.contentOrNull
 
+        // R10-05. The server dual-emits: a v1 row carries neither field, and an older build
+        // reads the same three values it always did. A v2 row names the bytes the signature
+        // actually covers, which is the tag and the envelope rather than the body.
+        val envelopeVersion =
+            fetched["envelope_version"]
+                ?.jsonPrimitive
+                ?.contentOrNull
+                ?.toIntOrNull()
+                ?: PolicyAcceptance.ENVELOPE_V1
+        val signedPayload = fetched["signed_payload"]?.jsonPrimitive?.contentOrNull
+
         if (canonical == null || expectedSha == null || keyId == null || signingKey == null || signature == null) {
             api.ackPolicy(revision, "rejected", INCOMPLETE_ENVELOPE)
             return Outcome.Rejected(revision, INCOMPLETE_ENVELOPE)
         }
+
+        // The v2 envelope names the device and the family it is for. Without this the phone
+        // could only check that *a* device's policy was signed, which is what v1 already did.
+        val binding =
+            context?.let { deviceContext ->
+                DeviceStore(deviceContext).load()?.let { enrollment ->
+                    PolicyBinding(deviceId = enrollment.deviceId, familyId = enrollment.familyId)
+                }
+            }
 
         val harden: ((ManagedDevicePolicy, Set<String>) -> String?)? =
             when {
@@ -95,9 +117,12 @@ object PolicyApplier {
                             keyId = keyId,
                             signingKeyPem = signingKey,
                             signature = signature,
+                            envelopeVersion = envelopeVersion,
+                            signedPayloadBase64 = signedPayload,
                         ),
                     store = store,
                     harden = harden,
+                    binding = binding,
                 )
         ) {
             is PolicyAcceptance.Outcome.Applied -> {

@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.data
 
 import com.jeffers.phonediary.security.Ed25519
+import com.jeffers.phonediary.security.PolicyEnvelope
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -35,6 +36,7 @@ class PolicyAcceptanceTest {
     @After
     fun clearPins() {
         PinnedSigningKeys.install(emptyMap())
+        CustodyLatch.reset()
     }
 
     @Test
@@ -124,6 +126,216 @@ class PolicyAcceptanceTest {
         assertEquals(setOf("pinned-1"), parsed.keys)
         assertTrue(parsed.containsKey("pinned-1"))
         assertEquals(emptyMap<String, String>(), PinnedSigningKeys.parse(""))
+    }
+
+    // ---------------------------------------------------------------------------------
+    // R10-05: the client half of dual-accept.
+    //
+    // A v1 signature covers the policy body and nothing else, so it proves "some key signed
+    // these rules" and not "these rules are for this phone, at this revision, in this family".
+    // v2 covers a tag and an envelope that names all five, and the device checks each one
+    // against what it already holds. The tests below are one binding each, because the failure
+    // the audit described is exactly the one where four of them hold and the fifth does not.
+    // ---------------------------------------------------------------------------------
+
+    @Test
+    fun `a v2 envelope bound to this phone, family and revision is applied`() {
+        val ours = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+
+        val outcome = PolicyAcceptance.apply(v2Delivery(2, "pinned-1", ours), store(), binding = BINDING)
+
+        assertEquals(PolicyAcceptance.Outcome.Applied(2), outcome)
+        assertEquals(2, store().load()?.revision)
+    }
+
+    @Test
+    fun `a v2 envelope for another device is refused`() {
+        val ours = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+
+        val outcome = PolicyAcceptance.apply(v2Delivery(2, "pinned-1", ours, deviceId = "dev-other"), store(), binding = BINDING)
+
+        assertEquals(PolicyAcceptance.Outcome.Refused(2, "envelope_device_mismatch"), outcome)
+        assertEquals(null, store().load())
+    }
+
+    @Test
+    fun `a v2 envelope for another family is refused`() {
+        val ours = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+
+        val outcome = PolicyAcceptance.apply(v2Delivery(2, "pinned-1", ours, familyId = "fam-other"), store(), binding = BINDING)
+
+        assertEquals(PolicyAcceptance.Outcome.Refused(2, "envelope_family_mismatch"), outcome)
+    }
+
+    @Test
+    fun `a v2 envelope replayed at another revision is refused`() {
+        // The v1 hole: the revision lived outside the signed bytes, so a policy for revision 5
+        // could be delivered as revision 6 and applied as an update it never was.
+        val ours = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+        val delivery = v2Delivery(6, "pinned-1", ours, envelopeRevision = 5)
+
+        val outcome = PolicyAcceptance.apply(delivery, store(), binding = BINDING)
+
+        assertEquals(PolicyAcceptance.Outcome.Refused(6, "envelope_revision_mismatch"), outcome)
+    }
+
+    @Test
+    fun `a v2 envelope whose body hash is not the body's is refused`() {
+        val ours = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+        val delivery = v2Delivery(2, "pinned-1", ours)
+        val swapped = delivery.copy(canonical = """{"rules":{"apps":[]},"revision":2,"extra":true}""")
+
+        val outcome = PolicyAcceptance.apply(swapped, store(), binding = BINDING)
+
+        assertEquals(PolicyAcceptance.Outcome.Refused(2, "hash_mismatch"), outcome)
+        assertEquals(null, store().load())
+    }
+
+    @Test
+    fun `a v2 envelope carrying a field this build does not know is refused`() {
+        val ours = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+        val envelope =
+            PolicyEnvelope.Policy(
+                deviceId = BINDING.deviceId,
+                familyId = BINDING.familyId,
+                policyVersion = 2,
+                bodySha256 = sha256Hex(BODY.toByteArray()),
+                issuedAt = "2026-12-11T00:00:00.000Z",
+                signingKeyId = "pinned-1",
+            )
+        val canonical = envelope.canonical()
+        val tampered = canonical.replaceFirst("{", """{"backdoor":true,""")
+        val delivery = v2Delivery(2, "pinned-1", ours, canonicalEnvelope = tampered)
+
+        val outcome = PolicyAcceptance.apply(delivery, store(), binding = BINDING)
+
+        assertEquals(PolicyAcceptance.Outcome.Refused(2, "envelope_unknown_or_missing_fields"), outcome)
+    }
+
+    @Test
+    fun `a v2 envelope signed by a key that is not the pin is refused`() {
+        val ours = freshKeyPair()
+        val theirs = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+
+        val outcome = PolicyAcceptance.apply(v2Delivery(2, "pinned-1", theirs), store(), binding = BINDING)
+
+        assertEquals(PolicyAcceptance.Outcome.Refused(2, "signature_invalid"), outcome)
+    }
+
+    @Test
+    fun `a v2 envelope under a key id this build did not pin is refused`() {
+        // R9-CR-02, in the v2 path: a tagged envelope is not a licence to trust a key. The
+        // pin is checked before any envelope field is read, so the refusal names the pin.
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(freshKeyPair().public)))
+
+        val outcome = PolicyAcceptance.apply(v2Delivery(2, "server-injected", freshKeyPair()), store(), binding = BINDING)
+
+        assertEquals(PolicyAcceptance.Outcome.Refused(2, PolicyAcceptance.KEY_NOT_PINNED), outcome)
+    }
+
+    @Test
+    fun `a v2 envelope with no local identity to bind to is refused`() {
+        val ours = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+
+        val outcome = PolicyAcceptance.apply(v2Delivery(2, "pinned-1", ours), store(), binding = null)
+
+        assertEquals(PolicyAcceptance.Outcome.Refused(2, "envelope_unbound"), outcome)
+    }
+
+    @Test
+    fun `a v1 policy is still accepted while custody is not latched`() {
+        val ours = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+
+        assertEquals(PolicyAcceptance.Outcome.Applied(2), PolicyAcceptance.apply(delivery(2, "pinned-1", ours), store()))
+    }
+
+    @Test
+    fun `a v1 policy is refused once custody has latched`() {
+        // After the latch the family's guarantee is that a server compromise cannot change the
+        // rules. A v1 signature cannot say who issued it, so accepting one would undo the latch
+        // from the one direction it exists to protect.
+        val ours = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+        CustodyLatch.install { true }
+
+        val outcome = PolicyAcceptance.apply(delivery(2, "pinned-1", ours), store())
+
+        assertEquals(PolicyAcceptance.Outcome.Refused(2, PolicyAcceptance.ENVELOPE_V1_RETIRED), outcome)
+        assertEquals(null, store().load())
+    }
+
+    @Test
+    fun `a latched phone still accepts a v2 envelope`() {
+        val ours = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+        CustodyLatch.install { true }
+
+        assertEquals(
+            PolicyAcceptance.Outcome.Applied(2),
+            PolicyAcceptance.apply(v2Delivery(2, "pinned-1", ours), store(), binding = BINDING),
+        )
+    }
+
+    @Test
+    fun `an envelope version this build does not know is refused`() {
+        val ours = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+        val delivery = delivery(2, "pinned-1", ours).copy(envelopeVersion = 3)
+
+        assertEquals(
+            PolicyAcceptance.Outcome.Refused(2, "envelope_version_unknown"),
+            PolicyAcceptance.apply(delivery, store()),
+        )
+    }
+
+    private fun v2Delivery(
+        revision: Int,
+        keyId: String,
+        keyPair: KeyPair,
+        deviceId: String = BINDING.deviceId,
+        familyId: String = BINDING.familyId,
+        envelopeRevision: Int = revision,
+        canonicalEnvelope: String? = null,
+    ): PolicyDelivery {
+        val body = BODY.replace("REVISION", revision.toString())
+        val built =
+            PolicyEnvelope.Policy(
+                deviceId = deviceId,
+                familyId = familyId,
+                policyVersion = envelopeRevision,
+                bodySha256 = sha256Hex(body.toByteArray()),
+                issuedAt = "2026-12-11T00:00:00.000Z",
+                signingKeyId = keyId,
+            )
+        val envelope = canonicalEnvelope ?: built.canonical()
+        val signed = (PolicyEnvelope.POLICY_DOMAIN + envelope).toByteArray()
+        val encoder = Base64.getEncoder()
+        return PolicyDelivery(
+            revision = revision,
+            canonical = body,
+            // The fetch reports the *body* hash in both versions; the signature covers the
+            // tagged envelope, which is why the two are checked separately.
+            sha256 = sha256Hex(body.toByteArray()),
+            keyId = keyId,
+            signingKeyPem = pem(keyPair.public),
+            signature = encoder.encodeToString(sign(keyPair, signed)),
+            envelopeVersion = PolicyAcceptance.ENVELOPE_V2,
+            signedPayloadBase64 = encoder.encodeToString(signed),
+        )
+    }
+
+    private companion object {
+        val BINDING = PolicyBinding(deviceId = "7f3d0a3c-0000-4000-8000-00000000aa01", familyId = "19a4e2b8-0000-4000-8000-00000000bb02")
+        const val BODY = """{"rules":{"apps":[]},"revision":REVISION}"""
     }
 
     private fun store(): PolicyStore = PolicyStore(storage.database)
