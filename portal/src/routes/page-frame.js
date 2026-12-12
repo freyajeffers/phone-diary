@@ -11,7 +11,12 @@ export function html(c, body, status = 200) {
   // Painted here rather than passed to every layout() call: there are two dozen of
   // them, and one that forgot would be a page that ignores the setting.
   const painted =
-    theme === "system" ? body : body.replace('<html lang="en">', `<html lang="en" class="theme-${theme}">`);
+    theme === "system"
+      ? body
+      : body.replace(
+          /<html\b([^>]*)>/,
+          (/** @type {string} */ _whole, /** @type {string} */ attrs) => `<html${attrs} class="theme-${theme}">`,
+        );
   // Same reason, for the sign-out form: layout() cannot mint a token, and every one of
   // those layout() calls would have to pass one. A replacement function, not a string,
   // so a token containing "$" can never be read as a substitution pattern.

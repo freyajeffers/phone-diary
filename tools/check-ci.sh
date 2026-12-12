@@ -129,6 +129,43 @@ else
 fi
 
 echo
+echo "########## internationalization ##########"
+# Phase 20's translation gate. Three portal layers, because each fails differently:
+#
+#   1. the catalogs   — parity with the English source (same keys, same placeholders, same
+#                       plural categories), a sentence for every notice and form-error
+#                       code, no key that nothing renders, and CLDR selecting the count.
+#   2. the ratchet    — how much English is still compiled into the renderers, per file,
+#                       allowed only to fall. A page that is not translated is counted
+#                       rather than described as finished.
+#   3. the browser    — a translated page at 320px in Spanish and mirrored, held to the
+#                       same WCAG 2.2 AA tags as the accessibility gate with the portal's
+#                       own script blocked. Its control pages run first.
+#
+# The Android half is the contract by name: the per-app locale declaration against the
+# catalogs, every format specifier and plural form across both languages, and no time mask
+# or physical side in the main sources. Both run here so a green local gate means the
+# workflow's steps have run too.
+if ( cd portal && node --test test/i18n.test.mjs test/i18n-coverage.test.mjs test/i18n/browser.test.mjs ); then
+  echo "I18N PORTAL (catalogs, coverage ratchet, RTL in a browser): PASS"
+else
+  echo "I18N PORTAL: FAIL" >&2
+  fail=1
+fi
+if (
+  # shellcheck source=android-env.sh
+  . "$here/android-env.sh" &&
+    cd "$here/../android" &&
+    ./gradlew --no-daemon --console=plain \
+      :app:testDebugUnitTest --tests 'com.jeffers.phonediary.i18n.I18nContractTest'
+); then
+  echo "I18N ANDROID (localeConfig, catalogs, plurals): PASS"
+else
+  echo "I18N ANDROID: FAIL" >&2
+  fail=1
+fi
+
+echo
 echo "########## schema discipline ##########"
 # Two static gates that cost seconds and cover the failures a green pgTAP run
 # cannot see: a migration that removes something an older APK still sends, and a

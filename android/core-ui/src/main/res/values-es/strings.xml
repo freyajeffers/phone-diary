@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Spanish (es). The same keys as `values/strings.xml`, in the same order, because a catalog
+  a person can diff against the source is a catalog that gets maintained.
+
+  Two things are deliberate. The tone is preserved rather than translated word for word: a
+  child reading "Queda poco" is told the same thing as a child reading "Running low", and
+  neither sentence blames them. And every format specifier is copied verbatim, including
+  its positional index (`%1$s`, `%2$s`), because a translation that reorders the sentence
+  reorders the arguments with it.
+-->
+<resources>
+    <string name="notification_listener_label">Notificaciones de Phone Diary</string>
+    <string name="notification_listener_description">Registra qué apps enviaron una notificación, y el texto solo si lo activas.</string>
+    <string name="limits_title">Tus límites</string>
+    <string name="limits_none_today">Hoy ninguna app tiene un límite diario.</string>
+    <string name="limits_set_by_parent">Lo puso tu familia.</string>
+    <string name="limits_app_removed">Una app que ya no está en este teléfono</string>
+    <string name="limits_row">%1$s — %2$s</string>
+    <string name="limits_bonus_added">Tu familia añadió %1$d min hoy.</string>
+    <string name="limits_urgency_ok">Te queda bastante</string>
+    <string name="limits_urgency_low">Queda poco</string>
+    <string name="limits_urgency_spent">Ya se usó hoy</string>
+    <string name="limits_urgency_removed">App eliminada</string>
+    <string name="notification_limits_channel">Límites de tiempo</string>
+    <string name="notification_limits_channel_description">Avisa cuando los límites de tiempo están apagados, así nada se bloquea.</string>
+    <string name="notification_limits_paused_title">Los límites de tiempo están en pausa</string>
+    <string name="notification_limits_paused_text">Nada se está bloqueando. Activa Phone Diary en Accesibilidad.</string>
+    <string name="notification_limits_paused_detail">Nada se está bloqueando. Activa Phone Diary en Accesibilidad y vuelve: este aviso desaparece cuando está activo.</string>
+    <string name="notification_parent_channel">Avisos de tu familia</string>
+    <string name="notification_parent_channel_description">Cuando tu familia añade tiempo, pausa los límites o los vuelve a activar.</string>
+    <string name="notification_bonus_title">Tiempo extra añadido</string>
+    <string name="notification_bonus_text">%1$s más en %2$s hoy.</string>
+    <string name="notification_bonus_detail">Tu familia añadió %1$s a %2$s para hoy. Ya está aplicado.</string>
+    <string name="notification_pause_title">El tiempo de pantalla está en pausa</string>
+    <string name="notification_pause_text">Los límites están en pausa hasta %1$s. Las llamadas de emergencia siguen funcionando.</string>
+    <string name="notification_pause_detail">Tu familia pausó los límites hasta %1$s. Vuelven solos.</string>
+    <string name="notification_resume_title">El tiempo de pantalla volvió</string>
+    <string name="notification_resume_text">Los límites vuelven a aplicarse desde ahora.</string>
+    <string name="notification_resume_detail">Tu familia terminó la pausa. Los límites vuelven a aplicarse.</string>
+    <string name="notification_rules_title">Reglas de la familia actualizadas</string>
+    <string name="notification_deadline_tomorrow">mañana a las %1$s</string>
+    <string name="notification_deadline_dated">%1$s a las %2$s</string>
+    <string name="block_reason_label">¿Para qué necesitas más tiempo? (opcional)</string>
+    <string name="block_reason_homework">Tarea</string>
+    <string name="block_reason_message">Terminar un mensaje</string>
+    <string name="block_reason_music">Escuchar música</string>
+    <string name="block_reason_reading">Leer</string>
+    <string name="block_reason_almost_done">Ya casi termino</string>
+    <string name="break_glass_open">Tengo un código de mi familia</string>
+    <string name="break_glass_hint">Código de 8 dígitos</string>
+    <string name="break_glass_apply">Usar código</string>
+    <string name="break_glass_wrong">Ese código no coincide. Pide a tu familia que te lea los dígitos otra vez.</string>
+    <string name="break_glass_replayed">Ese código ya se usó una vez.</string>
+    <string name="break_glass_locked">Demasiados intentos. Espera %1$d minutos.</string>
+    <string name="break_glass_locked_short">Demasiados intentos. Espera un momento y vuelve a intentar.</string>
+    <string name="break_glass_not_set_up">Este teléfono aún no tiene un código de familia. Tu familia puede crear uno en el portal, en este teléfono.</string>
+    <string name="break_glass_bonus">Se añadieron 30 minutos extra. Esta pantalla se cerrará.</string>
+    <string name="break_glass_pause">Este teléfono está en pausa 15 minutos. Las llamadas de emergencia siguen funcionando.</string>
+    <string name="break_glass_release">Esta app vuelve a estar abierta.</string>
+    <string name="break_glass_unenroll">Ese código es del portal, no de esta pantalla.</string>
+
+    <plurals name="notification_minutes">
+        <item quantity="one">%d minuto</item>
+        <item quantity="other">%d minutos</item>
+    </plurals>
+</resources>

@@ -68,6 +68,7 @@ import {
   hostGuard,
   parseFormBody,
   requestLogging,
+  resolveLocale,
   resolveTheme,
   securityHeadersMiddleware,
 } from "./routes/middleware.js";
@@ -82,7 +83,7 @@ import {
   postTrustLevel,
 } from "./routes/release03.js";
 import { getProvisionQr, postProvisionQr, postProvisionQrRevoke } from "./routes/provisioning.js";
-import { getDemo, getHealth, getHealthDetail, getMetrics, getTheme } from "./routes/public.js";
+import { getDemo, getHealth, getHealthDetail, getLanguage, getMetrics, getTheme } from "./routes/public.js";
 import { getReports, getRequests, postAlertAck } from "./routes/reports.js";
 import { postSneakernetEvents, postSneakernetPolicy } from "./routes/sneakernet.js";
 import {
@@ -132,6 +133,10 @@ app.use("*", hostGuard);
 // signed: sending mail, spending a token, guessing a bearer code in a URL.
 app.use("*", authRateGuard);
 app.use("*", parseFormBody);
+// The reader's language, chosen once and carried for every sentence below. It runs after
+// the request id exists (so a locale never disturbs correlation) and before any handler
+// can render.
+app.use("*", resolveLocale);
 // One CSRF decision for every mutating request, before any handler touches the database.
 // The route modules carry no token comparison of their own (see routes/middleware.js).
 app.use("*", csrfGuard);
@@ -160,6 +165,7 @@ app.get("/metrics", getMetrics);
 app.post("/attest/challenge", postAttestChallenge);
 app.post("/attest", postAttest);
 app.get("/theme", getTheme);
+app.get("/language", getLanguage);
 app.get("/demo", getDemo);
 // A finished deletion's receipt. No session: the family it describes is gone, and the
 // code in the path is the credential.
