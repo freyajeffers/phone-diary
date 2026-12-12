@@ -63,6 +63,12 @@ export function noticeSentence(notice) {
     "child-created": { text: "Child added. File screens under this child to share one budget." },
     "child-updated": { text: "Saved. The next check-in uses the new settings." },
     "device-assigned": { text: "That screen now reports into this child's budget." },
+    // Release 0.3's four writes. Each says what the phone will do next, because a pause, a
+    // capture request and a rung are all promises that are kept on the phone's own clock.
+    "pause-started": { text: "Every managed phone is paused. Each one ends the pause on its own clock, so a phone without a network is still free when the time runs out." },
+    "pause-ended": { text: "The pause is over. The phones resume on their next check-in." },
+    "media-requested": { text: "The ask is queued. The phone shows it to the child, and it lapses in five minutes if nobody answers." },
+    "trust-recorded": { text: "That level is recorded. The child can see it, and so can every later reader of the history." },
   };
   // `Object.hasOwn`, not a plain lookup: the key arrives in a URL, and `?notice=constructor`
   // would otherwise find Object.prototype.constructor and render "undefined" in a green

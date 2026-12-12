@@ -72,6 +72,15 @@ import {
   securityHeadersMiddleware,
 } from "./routes/middleware.js";
 import { getPolicyAdvanced, getPolicyPage, postPolicy, postPolicyPreset } from "./routes/policy.js";
+import {
+  getGraduationManifest,
+  getMediaPlayback,
+  getReleasePage,
+  postEndFamilyPause,
+  postFamilyPause,
+  postMediaRequest,
+  postTrustLevel,
+} from "./routes/release03.js";
 import { getProvisionQr, postProvisionQr, postProvisionQrRevoke } from "./routes/provisioning.js";
 import { getDemo, getHealth, getHealthDetail, getMetrics, getTheme } from "./routes/public.js";
 import { getReports, getRequests, postAlertAck } from "./routes/reports.js";
@@ -199,6 +208,16 @@ app.get("/", getHome);
 // Overview
 // ---------------------------------------------------------------------------
 app.get("/f/:familyId", getFamilyPage);
+// Release 0.3: the family pause, consented capture and the trust ladder. One page, because
+// they answer one question — how much of this phone is still managed — and four POSTs that
+// each redirect back to it.
+app.get("/f/:familyId/autonomy", getReleasePage);
+app.post("/f/:familyId/pause", postFamilyPause);
+app.post("/f/:familyId/pause/end", postEndFamilyPause);
+app.post("/f/:familyId/devices/:deviceId/media", postMediaRequest);
+app.get("/f/:familyId/devices/:deviceId/media/:artifactId/playback", getMediaPlayback);
+app.post("/f/:familyId/devices/:deviceId/trust-level", postTrustLevel);
+app.get("/f/:familyId/devices/:deviceId/graduation", getGraduationManifest);
 // The adults, the children and which screen belongs to whom. Registered after the
 // family guard, like every other /f/ route: the handlers read the loaded family.
 app.get("/f/:familyId/household", getHousehold);

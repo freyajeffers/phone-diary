@@ -40,7 +40,10 @@ class EncryptedStorageTest {
         val appended =
             kept
                 .map { it.eventId }
-                .filter { it.startsWith("e") }
+                // Receipt rows are real UUIDs and some of them begin with "e"; only the
+                // synthetic event ids this test appends are "e<index>". Matching the shape
+                // rather than the first character is what keeps this test honest.
+                .filter { it.matches(Regex("e[0-9]+")) }
                 .map { it.removePrefix("e").toInt() }
         assertEquals((505 - appended.size until 505).toList(), appended)
         val receipts = kept.filter { it.eventType == QueueOverflow.EVENT_TYPE }
