@@ -81,11 +81,6 @@ object DeviceOwnerRuntimePolicy {
         return DayPlan.resolve(now, policy, place, override).focusPackages
     }
 
-    fun applyFocusCommand(
-        command: String?,
-        policyAction: FocusAction,
-    ): FocusAction = if (command == "exit") FocusAction.EXIT else policyAction
-
     enum class FocusAction {
         NONE,
         ENTER,

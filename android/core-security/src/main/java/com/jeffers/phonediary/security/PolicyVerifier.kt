@@ -84,4 +84,32 @@ object PolicyEnvelopeCheck {
         }
         return Result.Valid
     }
+
+    /**
+     * The v2 shape: a signature over the exact tagged bytes, with no hash comparison.
+     *
+     * v1 can compare `sha256(signed bytes)` to a value the server reported because the signed
+     * bytes *are* the policy body. A v2 signature covers a tag and an envelope, and the hash
+     * the fetch reports is the body's — so the two are no longer the same value, and folding
+     * that comparison in here would make every v2 delivery fail the v1 rule. The caller checks
+     * the body hash separately ([PolicyAcceptance] does), which is why this stays a bare
+     * signature check with a reason.
+     */
+    fun verifySignature(
+        publicKeyPem: String,
+        signedBytes: ByteArray,
+        signature: ByteArray,
+    ): Boolean = PolicyVerifier.verify(publicKeyPem, signedBytes, signature)
+
+    /** @return a stable refusal reason, or null when the signature verifies. */
+    fun checkSignature(
+        publicKeyPem: String,
+        signedBytes: ByteArray,
+        signatureBase64: String,
+    ): String? {
+        val signature =
+            runCatching { Base64.getDecoder().decode(signatureBase64) }
+                .getOrElse { return "signature_not_base64" }
+        return if (verifySignature(publicKeyPem, signedBytes, signature)) null else "signature_invalid"
+    }
 }

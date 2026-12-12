@@ -204,7 +204,7 @@ private suspend fun performSyncOnce(
     // on the strength of an event the store never had.
     val queued = events.peek()
     val pending = queued.toMutableList()
-    appendLocationSample(context, pending)
+    appendLocationSample(context, pending, events)
 
     val envelope =
         SyncEnvelope(
@@ -352,6 +352,7 @@ private suspend fun uploadDeviceInfo(
 private fun appendLocationSample(
     context: Context,
     pending: MutableList<DeviceEvent>,
+    events: EventStore,
 ) {
     // A sample rather than a track: enough to answer "did they get there", without
     // building a movement history nobody asked for.
@@ -395,6 +396,10 @@ private fun appendLocationSample(
             source = "location_manager",
             consentCategory = if (precise) "location_precise" else "location",
             payload = LocationCollector.payloadOf(sample),
+            // This event is sent without being queued, so it takes its number from the same
+            // counter the queue does — otherwise the one event a parent is most likely to
+            // ask about would be the one with no position in the sequence (R6-01).
+            localSeq = events.reserveLocalSeq(),
         ),
     )
 }

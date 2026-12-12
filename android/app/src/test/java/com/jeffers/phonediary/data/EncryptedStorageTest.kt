@@ -3,6 +3,8 @@ package com.jeffers.phonediary.data
 import com.jeffers.phonediary.db.EventRow
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -29,8 +31,22 @@ class EncryptedStorageTest {
 
         val kept = store.peek(1_000)
         assertEquals(500, kept.size)
-        assertEquals("e5", kept.first().eventId)
-        assertEquals("e504", kept.last().eventId)
+
+        // R6-01: the receipt for what went takes a slot of its own and is written after the
+        // newest event, so the queue holds one receipt per trim and the front of the queue sits
+        // further along than one-in-one-out arithmetic would put it. The shape is what has to
+        // hold — everything kept is a suffix of what was appended — and the loss has to be
+        // accounted for rather than swallowed.
+        val appended =
+            kept
+                .map { it.eventId }
+                .filter { it.startsWith("e") }
+                .map { it.removePrefix("e").toInt() }
+        assertEquals((505 - appended.size until 505).toList(), appended)
+        val receipts = kept.filter { it.eventType == QueueOverflow.EVENT_TYPE }
+        assertTrue("a trimmed queue says so", receipts.isNotEmpty())
+        val evicted = receipts.sumOf { receipt -> receipt.payload["evicted"]?.jsonPrimitive?.int ?: 0 }
+        assertEquals("every row the trim cost is in the receipts", 505 - appended.size, evicted)
     }
 
     @Test

@@ -33,10 +33,6 @@ object DeviceOwnerScheduleCoordinator {
     private const val ACTION_BOUNDARY = "com.jeffers.phonediary.action.DEVICE_OWNER_SCHEDULE_BOUNDARY"
     private const val REQUEST_CODE = 7812
 
-    const val EXTRA_FOCUS_ACTION = "com.jeffers.phonediary.extra.FOCUS_ACTION"
-    const val FOCUS_ENTER = "enter"
-    const val FOCUS_EXIT = "exit"
-
     fun schedule(
         context: Context,
         policy: ManagedDevicePolicy? = loadPolicy(context),
@@ -91,21 +87,25 @@ object DeviceOwnerScheduleCoordinator {
             .apply()
     }
 
-    /** Called from MainActivity only; Lock Task is an Activity lifecycle operation. */
+    /**
+     * Called from MainActivity only; Lock Task is an Activity lifecycle operation.
+     *
+     * The action is derived from the stored policy and nothing else. It used to be overridable
+     * by an intent extra naming a focus command, which meant any app, notification or web page
+     * able to start this Activity could take the phone out of Lock Task during bedtime — the
+     * lock was only as strong as the hardest intent to forge, and forging an intent is not hard
+     * (R9-AN-02). A boundary that needs the phone to leave focus says so by changing what
+     * [focusNow] answers, never by handing the Activity a word.
+     */
     fun applyToActivity(activity: Activity) {
         if (!DeviceOwnerGuard.isOwner(activity)) return
         val policy = loadPolicy(activity) ?: return
         val enabled = focusNow(activity, policy, now(activity))
-        val policyAction =
+        val action =
             DeviceOwnerRuntimePolicy.focusAction(
                 isOwner = DeviceOwnerGuard.isOwner(activity),
                 enabled = enabled,
                 inLockTask = activity.isInLockTaskModeCompat(),
-            )
-        val action =
-            DeviceOwnerRuntimePolicy.applyFocusCommand(
-                activity.intent.getStringExtra(EXTRA_FOCUS_ACTION),
-                policyAction,
             )
         when (action) {
             DeviceOwnerRuntimePolicy.FocusAction.ENTER -> {
@@ -118,7 +118,6 @@ object DeviceOwnerScheduleCoordinator {
             }
             DeviceOwnerRuntimePolicy.FocusAction.NONE -> Unit
         }
-        activity.intent.removeExtra(EXTRA_FOCUS_ACTION)
     }
 
     fun nextBoundary(
@@ -145,15 +144,16 @@ object DeviceOwnerScheduleCoordinator {
         val shouldBeActive = focusNow(context, policy, now(context))
         val wasRequested = prefs.getBoolean(FOCUS_REQUESTED, false)
         if (!shouldBeActive && !wasRequested) return
-        val action = if (shouldBeActive) FOCUS_ENTER else FOCUS_EXIT
         // The launcher intent, resolved rather than named: this module sits below the
         // screen it would otherwise have to import, and the app has exactly one LAUNCHER
         // activity. A build that somehow has none has no screen to hand the command to.
+        //
+        // No extra travels with it: the Activity recomputes the answer from the same policy
+        // this method just read, so the intent carries nothing a caller could forge.
         val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
         val intent =
             launch
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                .putExtra(EXTRA_FOCUS_ACTION, action)
         val started = attemptFocusActivityStart { context.startActivity(intent) }
         if (started) {
             markFocusRequested(context, shouldBeActive)

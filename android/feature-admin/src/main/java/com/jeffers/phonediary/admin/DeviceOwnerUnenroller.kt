@@ -4,9 +4,13 @@ import android.app.admin.DevicePolicyManager
 import android.content.Context
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.PolicyEnvelopeV2
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.StoredPolicy
 import com.jeffers.phonediary.security.PolicyEnvelopeCheck
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -20,7 +24,22 @@ data class RemoteAuthorizationBinding(
     val deviceKeyFingerprint: String,
     val policyRevision: Int,
     val policyKeyId: String,
+    /** v2 only: the envelope names a family, and it has to be this phone's (R10-05). */
+    val familyId: String = "",
 )
+
+/**
+ * The envelope versions this build can verify.
+ *
+ * v1 signs a canonical object with no tag; v2 signs `PD_UNENROLL_V1\0` plus that object with
+ * the family and the version inside it. Both are accepted here because a family only becomes
+ * v2-only at the fleet cutover (`KB-S0-2B`), and a phone that refused v1 early would be a phone
+ * whose parent could not offboard it.
+ */
+object PolicyEnvelopeVersion {
+    const val V1: Int = 1
+    const val V2: Int = 2
+}
 
 /** Result of an attempted clean Device Owner teardown. */
 data class UnenrollReport(
@@ -64,58 +83,18 @@ object DeviceOwnerUnenroller {
     /**
      * Validates the non-cryptographic shape and freshness of a remote offboarding command.
      * The caller must still verify the authorization signature against the pinned policy key.
+     *
+     * Two questions rather than one nested `when`: the header is what must be right before a
+     * signature is worth checking, and the signed part is what the signature has to bind.
      */
     fun remoteAuthorizationError(
         command: JsonObject,
         binding: RemoteAuthorizationBinding,
         nowEpochSeconds: Long = Instant.now().epochSecond,
     ): String? {
-        val commandId = command["command_id"]?.jsonPrimitive?.contentOrNull
-        val commandDeviceId = command["device_id"]?.jsonPrimitive?.contentOrNull
-        val kind = command["kind"]?.jsonPrimitive?.contentOrNull
-        val expiresAt = command["expires_at"]?.jsonPrimitive?.contentOrNull
-        val expiry = expiresAt?.let { value -> runCatching { Instant.parse(value) }.getOrNull() }
-        val authorization =
-            (command["payload"] as? JsonObject)?.get("authorization") as? JsonObject
-        return when {
-            commandId.isNullOrBlank() -> "missing_command_id"
-            commandDeviceId.isNullOrBlank() -> "missing_device_id"
-            commandDeviceId != binding.deviceId -> "command_not_for_device"
-            kind.isNullOrBlank() -> "missing_command_kind"
-            kind !in REMOTE_UNENROLL_KINDS -> "unsupported_unenroll_kind"
-            expiresAt.isNullOrBlank() -> "missing_expires_at"
-            expiry == null -> "invalid_expires_at"
-            !expiry.isAfter(Instant.ofEpochSecond(nowEpochSeconds)) -> "authorization_expired"
-            authorization == null -> "missing_signed_authorization"
-            else -> {
-                val canonical = authorization["canonical"]?.jsonPrimitive?.contentOrNull
-                val signature = authorization["signature"]?.jsonPrimitive?.contentOrNull
-                val expectedSha = authorization["sha256"]?.jsonPrimitive?.contentOrNull
-                if (canonical.isNullOrBlank() || signature.isNullOrBlank() || expectedSha.isNullOrBlank()) {
-                    "missing_signed_authorization"
-                } else {
-                    val bound =
-                        runCatching {
-                            val objectValue =
-                                kotlinx.serialization.json.Json
-                                    .parseToJsonElement(canonical)
-                                    .jsonObject
-                            objectValue["command_id"]?.jsonPrimitive?.contentOrNull == commandId &&
-                                objectValue["kind"]?.jsonPrimitive?.contentOrNull == kind &&
-                                objectValue["expires_at"]?.jsonPrimitive?.contentOrNull == expiresAt &&
-                                objectValue["device_id"]?.jsonPrimitive?.contentOrNull == binding.deviceId &&
-                                objectValue["device_key_fingerprint"]?.jsonPrimitive?.contentOrNull ==
-                                binding.deviceKeyFingerprint &&
-                                objectValue["policy_revision"]?.jsonPrimitive?.intOrNull == binding.policyRevision &&
-                                objectValue["policy_key_id"]?.jsonPrimitive?.contentOrNull == binding.policyKeyId
-                        }.getOrDefault(false)
-                    if (bound) null else "authorization_not_bound"
-                }
-            }
-        }
+        val header = headerRefusal(command, binding.deviceId, nowEpochSeconds)
+        return header ?: authorizationRefusal(command, binding)
     }
-
-    private val REMOTE_UNENROLL_KINDS = setOf("unenroll_device_owner", "UNENROLL_DEVICE_OWNER")
 
     /** True only when the parent portal can issue a bound, signed offboarding command. */
     fun hasRemoteOffboardingBinding(context: Context): Boolean {
@@ -140,59 +119,37 @@ object DeviceOwnerUnenroller {
         command: JsonObject,
     ): UnenrollReport {
         context.deleteSharedPreferences(LEGACY_LOCAL_OFFBOARDING_PREFS)
-        if (!DeviceOwnerGuard.isOwner(context)) {
-            return UnenrollReport(false, false, 0, listOf("not_device_owner"))
+        val enrollment = DeviceStore(context).load()
+        val stored = PolicyStore(context).load()
+        val missing =
+            when {
+                !DeviceOwnerGuard.isOwner(context) -> "not_device_owner"
+                enrollment == null -> "no_device_identity"
+                stored == null -> "no_pinned_policy_key"
+                else -> null
+            }
+        if (enrollment == null || stored == null || missing != null) {
+            return UnenrollReport(false, false, 0, listOf(missing ?: "no_device_identity"))
         }
-        val enrollment =
-            DeviceStore(context)
-                .load()
-                ?: return UnenrollReport(false, false, 0, listOf("no_device_identity"))
-        val stored =
-            PolicyStore(context)
-                .load()
-                ?: return UnenrollReport(false, false, 0, listOf("no_pinned_policy_key"))
         val binding =
             RemoteAuthorizationBinding(
                 deviceId = enrollment.deviceId,
                 deviceKeyFingerprint = enrollment.keyFingerprint,
                 policyRevision = stored.revision,
                 policyKeyId = stored.keyId,
+                familyId = enrollment.familyId,
             )
         val authorizationError = remoteAuthorizationError(command, binding)
         if (authorizationError != null) {
             return UnenrollReport(false, false, 0, listOf(authorizationError))
         }
-        val payload = command["payload"] as? JsonObject
-        val authorization = payload?.get("authorization") as? JsonObject
-        val canonical = authorization?.get("canonical")?.jsonPrimitive?.contentOrNull
-        val signature = authorization?.get("signature")?.jsonPrimitive?.contentOrNull
-        val expectedSha = authorization?.get("sha256")?.jsonPrimitive?.contentOrNull
-        val authorizationKeyId = authorization?.get("key_id")?.jsonPrimitive?.contentOrNull
-        if (canonical == null ||
-            signature == null ||
-            expectedSha == null ||
-            authorizationKeyId == null ||
-            authorizationKeyId != stored.keyId
-        ) {
-            return UnenrollReport(false, false, 0, listOf("invalid_signed_authorization"))
-        }
-        if (
-            !PolicyEnvelopeCheck
-                .verify(
-                    stored.signingKeyPem,
-                    canonical.toByteArray(),
-                    signature,
-                    expectedSha,
-                    ::sha256Hex,
-                ).let { it is PolicyEnvelopeCheck.Result.Valid }
-        ) {
-            return UnenrollReport(false, false, 0, listOf("invalid_signed_authorization"))
-        }
+        val document = command.authorizationDocument()
+        if (document == null || !authorizationVerifies(document, stored, binding)) return refusal()
         return DeviceOwnerLifecycleCoordinator.withLock { teardown(context) }
     }
 
-    private fun sha256Hex(bytes: ByteArray): String =
-        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+    /** One refusal for every cryptographic failure: which check failed is not the parent's business. */
+    private fun refusal(): UnenrollReport = UnenrollReport(false, false, 0, listOf("invalid_signed_authorization"))
 
     private fun teardown(context: Context): UnenrollReport {
         val manager =
@@ -276,4 +233,166 @@ object DeviceOwnerUnenroller {
     ) {
         runCatching(block).onFailure { errors += "$name:${it.message ?: "failed"}" }
     }
+}
+
+/** The types a remote offboarding command may claim; anything else is not an unenroll. */
+private val REMOTE_UNENROLL_KINDS = setOf("unenroll_device_owner", "UNENROLL_DEVICE_OWNER")
+
+/** The text of a JSON field, or null when it is absent or is not a primitive. */
+private fun JsonObject.text(name: String): String? = (this[name] as? JsonPrimitive)?.contentOrNull
+
+/** The signed authorization inside a command's payload, or null when the command has none. */
+private fun JsonObject.authorizationDocument(): JsonObject? {
+    val payload = this["payload"] as? JsonObject
+    return payload?.get("authorization") as? JsonObject
+}
+
+/**
+ * The authorization's envelope version, or null when it names one this build does not know.
+ *
+ * Absent means v1, because that is what every authorization written before v2 looked like.
+ */
+private fun envelopeVersionOf(document: JsonObject): Int? =
+    when (document.text("envelope_version")?.toIntOrNull() ?: PolicyEnvelopeVersion.V1) {
+        PolicyEnvelopeVersion.V1 -> PolicyEnvelopeVersion.V1
+        PolicyEnvelopeVersion.V2 -> PolicyEnvelopeVersion.V2
+        else -> null
+    }
+
+/** Everything in the command header that has to be right before a signature is worth checking. */
+private fun headerRefusal(
+    command: JsonObject,
+    deviceId: String,
+    nowEpochSeconds: Long,
+): String? {
+    val commandDeviceId = command.text("device_id").orEmpty()
+    val kind = command.text("kind").orEmpty()
+    val expiresAt = command.text("expires_at").orEmpty()
+    val expiry = runCatching { Instant.parse(expiresAt) }.getOrNull()
+    return when {
+        command.text("command_id").isNullOrBlank() -> "missing_command_id"
+        commandDeviceId.isBlank() -> "missing_device_id"
+        commandDeviceId != deviceId -> "command_not_for_device"
+        kind.isBlank() -> "missing_command_kind"
+        kind !in REMOTE_UNENROLL_KINDS -> "unsupported_unenroll_kind"
+        expiresAt.isBlank() -> "missing_expires_at"
+        expiry == null -> "invalid_expires_at"
+        !expiry.isAfter(Instant.ofEpochSecond(nowEpochSeconds)) -> "authorization_expired"
+        else -> null
+    }
+}
+
+/**
+ * The signed part of a command: the version it claims, the fields it has, and what it names.
+ *
+ * A v2 authorization without its signed bytes is not a v2 authorization — the tag and the
+ * envelope are the whole difference, so verifying the canonical object instead would check
+ * nothing that says "offboarding".
+ */
+private fun authorizationRefusal(
+    command: JsonObject,
+    binding: RemoteAuthorizationBinding,
+): String? {
+    val document = command.authorizationDocument() ?: return "missing_signed_authorization"
+    val version = envelopeVersionOf(document) ?: return "unknown_envelope_version"
+    if (version == PolicyEnvelopeVersion.V2 && document.text("signed_payload").isNullOrBlank()) {
+        return "missing_signed_payload"
+    }
+    val canonical = document.text("canonical")
+    val signature = document.text("signature")
+    val expectedSha = document.text("sha256")
+    if (canonical.isNullOrBlank() || signature.isNullOrBlank() || expectedSha.isNullOrBlank()) {
+        return "missing_signed_authorization"
+    }
+    return if (canonicalBinds(canonical, version, command, binding)) null else "authorization_not_bound"
+}
+
+/**
+ * Whether the canonical object names this command, this phone, this policy and this family.
+ *
+ * A list rather than a chain of `&&`, so each binding is a line a reader can check and a
+ * missing field answers the same way a wrong one does.
+ */
+private fun canonicalBinds(
+    canonical: String,
+    version: Int,
+    command: JsonObject,
+    binding: RemoteAuthorizationBinding,
+): Boolean {
+    val signed = runCatching { Json.parseToJsonElement(canonical).jsonObject }.getOrNull() ?: return false
+    val matches =
+        listOf(
+            signed.text("command_id") to command.text("command_id"),
+            signed.text("kind") to command.text("kind"),
+            signed.text("expires_at") to command.text("expires_at"),
+            signed.text("device_id") to binding.deviceId,
+            signed.text("device_key_fingerprint") to binding.deviceKeyFingerprint,
+            signed.text("policy_key_id") to binding.policyKeyId,
+        ).all { (signedValue, row) -> signedValue == row }
+    val revision = signed["policy_revision"]?.jsonPrimitive?.intOrNull == binding.policyRevision
+    // v2 names the family as well. The server checks it too; the phone is the enforcement
+    // point, so it checks it here.
+    val family = version == PolicyEnvelopeVersion.V1 || signed.text("family_id") == binding.familyId
+    return matches && revision && family
+}
+
+/** Whether the signed bytes verify against the pinned policy key for the version they claim. */
+private fun authorizationVerifies(
+    document: JsonObject,
+    stored: StoredPolicy,
+    binding: RemoteAuthorizationBinding,
+): Boolean {
+    val canonical = document.text("canonical") ?: return false
+    val signature = document.text("signature") ?: return false
+    val expectedSha = document.text("sha256") ?: return false
+    if (document.text("key_id") != stored.keyId) return false
+    return when (envelopeVersionOf(document)) {
+        PolicyEnvelopeVersion.V1 -> verifiesCanonical(canonical, signature, expectedSha, stored)
+        PolicyEnvelopeVersion.V2 -> verifiesEnvelope(document, signature, expectedSha, stored, binding)
+        else -> false
+    }
+}
+
+/** A v1 signature covers the canonical object itself. */
+private fun verifiesCanonical(
+    canonical: String,
+    signature: String,
+    expectedSha: String,
+    stored: StoredPolicy,
+): Boolean {
+    val check =
+        PolicyEnvelopeCheck.verify(
+            stored.signingKeyPem,
+            canonical.toByteArray(),
+            signature,
+            expectedSha,
+            ::sha256Hex,
+        )
+    return check is PolicyEnvelopeCheck.Result.Valid
+}
+
+/** A v2 signature covers the tag plus the envelope, and the queued hash is of those bytes. */
+private fun verifiesEnvelope(
+    document: JsonObject,
+    signature: String,
+    expectedSha: String,
+    stored: StoredPolicy,
+    binding: RemoteAuthorizationBinding,
+): Boolean {
+    val signedPayload = document.text("signed_payload") ?: return false
+    val parsed =
+        PolicyEnvelopeV2.parseUnenroll(signedPayload) as? PolicyEnvelopeV2.ParsedUnenroll.Authorization
+            ?: return false
+    // The hash the server queued is the hash of the bytes it signed, so a payload swapped
+    // after the queue RPC checked it fails here.
+    if (!sha256Hex(parsed.signedBytes).equals(expectedSha, ignoreCase = true)) return false
+    val envelope = parsed.envelope
+    if (envelope.familyId != binding.familyId || envelope.policyKeyId != stored.keyId) return false
+    return PolicyEnvelopeCheck.checkSignature(stored.signingKeyPem, parsed.signedBytes, signature) == null
+}
+
+/** One SHA-256, lowercase hex — the form the server stores and the envelope compares. */
+private fun sha256Hex(bytes: ByteArray): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+    return digest.joinToString("") { "%02x".format(it) }
 }
