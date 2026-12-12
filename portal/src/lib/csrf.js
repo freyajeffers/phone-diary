@@ -235,6 +235,12 @@ function deviceTarget([, familyId, deviceId, rest = ""], field, referer, baseUrl
   if (rest === "sync") return { path: devicePath, code: "sync-request-expired" };
   if (rest === "policy") return { path: policyPageTarget(devicePath, field), code: SESSION_EXPIRED };
   if (rest === "calendar") return { path: `${devicePath}/calendar`, code: SESSION_EXPIRED };
+  // A capture ask and a rung are drawn on the family's Release 0.3 page, not on the phone's
+  // own page: sending a stale form to the device page would land the parent somewhere the
+  // control they just pressed does not exist.
+  if (rest === "media" || rest === "trust-level") {
+    return { path: `/f/${familyId}/autonomy`, code: SESSION_EXPIRED };
+  }
   if (rest.startsWith("time-requests/")) {
     return { path: answerTarget(familyId, field, referer, baseUrl), code: SESSION_EXPIRED };
   }
@@ -281,6 +287,10 @@ function answerTarget(familyId, field, referer, baseUrl) {
 function familyTarget([, familyId, rest = ""]) {
   const household = /^household(?:\/|$)/.test(rest);
   if (household) return { path: `/f/${familyId}/household`, code: SESSION_EXPIRED };
+  // The family pause's two forms live on the Release 0.3 page. The overview draws a copy of
+  // the start form too, but the page that explains why a refusal happened is the one with
+  // both the start and the end control on it.
+  if (/^pause(?:\/end)?$/.test(rest)) return { path: `/f/${familyId}/autonomy`, code: SESSION_EXPIRED };
   // The custody pages draw their own forms, and every one of them is about the keys, so a
   // stale token belongs back on the key registry rather than on the overview.
   if (/^custody(?:\/|$)/.test(rest)) return { path: `/f/${familyId}/custody/keys`, code: SESSION_EXPIRED };

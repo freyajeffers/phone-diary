@@ -33,6 +33,7 @@ export { householdPage } from "./views/pages-household.js";
 export { coSignPage, custodyPage } from "./views/pages-custody.js";
 export { deletionReceiptPage, familyDeletionPanel } from "./views/pages-deletion.js";
 export { overviewPage } from "./views/pages-overview.js";
+export { familyPauseBar, release03Page } from "./views/pages-release03.js";
 export { deviceOwnerPage } from "./views/pages-owner.js";
 export { policyMergePage } from "./views/pages-merge.js";
 export { advancedPolicyPage, policyPage } from "./views/pages-policy.js";
