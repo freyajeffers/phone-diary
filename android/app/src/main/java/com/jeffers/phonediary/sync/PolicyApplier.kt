@@ -2,6 +2,8 @@ package com.jeffers.phonediary.sync
 
 import android.content.Context
 import com.jeffers.phonediary.admin.DeviceOwnerPolicyController
+import com.jeffers.phonediary.admin.GraduationDisclosure
+import com.jeffers.phonediary.admin.GraduationGate
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyAcceptance
@@ -126,6 +128,11 @@ object PolicyApplier {
                 )
         ) {
             is PolicyAcceptance.Outcome.Applied -> {
+                // R10-ADV8-05. The graduation date is bound here, from the first policy this
+                // phone verifies, and every later attempt to move it is recorded rather than
+                // obeyed. It is a lifecycle act, not a policy field, so it runs before anything
+                // reads the new body.
+                context?.let { GraduationGate.reconcile(it, GraduationDisclosure.fromPolicyBody(canonical)) }
                 runPostApplyActions(context, stored?.body, canonical)
                 api.ackPolicy(revision, "applied", null)
                 Outcome.Applied(outcome.revision)
