@@ -44,6 +44,13 @@ object CommandEnvelope {
             "check_update",
             "unenroll_device_owner",
             "day_override",
+            // The safety kinds (R9-SM-01, R9-CR-03, R10-ADV8-04). Listed here so a signature over
+            // `PD_CMD_V1|emergency_stop_collection` verifies as its own document: the tag carries
+            // the kind, so a stop cannot be replayed as a pause or as a wipe.
+            "emergency_stop_collection",
+            "resume_collection",
+            "remote_lock",
+            "remote_wipe",
         )
 
     private val KEYS =

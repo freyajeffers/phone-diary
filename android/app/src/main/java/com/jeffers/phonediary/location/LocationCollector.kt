@@ -8,6 +8,7 @@ import android.location.LocationManager
 import android.os.Bundle
 import android.os.Looper
 import android.util.Log
+import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.device.LocationAccess
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -135,6 +136,8 @@ class LocationCollector(
         precise: Boolean,
         providers: List<String> = listOf("gps", "network"),
     ): LocationSample? {
+        // An emergency stop halts location before any provider is asked (R9-SM-01).
+        if (!CollectionGateStore.isOpen(context)) return null
         val access = access()
         if (!access.permitted) {
             Log.i(TAG, "location required but not permitted; skipping")

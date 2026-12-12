@@ -6,6 +6,7 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.jeffers.phonediary.data.CaptureBlocklist
+import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
@@ -42,9 +43,11 @@ class NotificationCollector : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return
         val pkg = sbn.packageName ?: return
+        // The one switch every Class D collector reads first: a parent's emergency stop halts
+        // collection here, before the policy or the notification text are looked at (R9-SM-01).
+        if (!CollectionGateStore.isOpen(applicationContext)) return
 
-        if (pkg == applicationContext.packageName) return
-        if (pkg == SYSTEM_UI) return
+        if (pkg == applicationContext.packageName || pkg == SYSTEM_UI) return
         if (sbn.isOngoing) return
         if (notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) return
 
