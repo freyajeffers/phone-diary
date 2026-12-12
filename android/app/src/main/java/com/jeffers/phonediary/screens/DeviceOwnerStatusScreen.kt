@@ -100,7 +100,7 @@ private fun verifiedList(
 ): String = verifiedText(status, keys, value.joinToString(), emptyValue)
 
 @Composable
-private fun OwnerStatusDetails(status: DeviceOwnerStatus) {
+internal fun OwnerStatusDetails(status: DeviceOwnerStatus) {
     // A wide window holds two of these to a row: they are one-line facts (a restriction
     // list, a boolean, a profile name) and twelve of them in a single 720dp column is a
     // column of white space to the right of each sentence. The flow keeps the declaration
@@ -175,6 +175,16 @@ private fun OwnerStatusDetails(status: DeviceOwnerStatus) {
                 } else {
                     "not verified"
                 }
+            }",
+        )
+        StatusLine(
+            "Browser managed bundle: ${
+                verifiedText(status, setOf("policy"), status.browserBundle, "none")
+            }",
+        )
+        StatusLine(
+            "Android update policy: ${
+                verifiedText(status, setOf("policy"), status.updatePolicy, "automatic")
             }",
         )
         StatusLine("Last update check: ${formatUpdateStatus(status.updateStatus)}")

@@ -12,8 +12,8 @@ import { OPERATIONS, parseSignRequest } from "./operations.js";
 const DEVICE = "11111111-1111-4111-8111-111111111111";
 const COMMAND = "33333333-3333-4333-8333-333333333333";
 
-test("the vocabulary is exactly two operations", () => {
-  assert.deepEqual([...OPERATIONS], ["publish_policy", "unenroll_device_owner"]);
+test("the vocabulary is exactly three operations", () => {
+  assert.deepEqual([...OPERATIONS], ["publish_policy", "unenroll_device_owner", "cosign_action"]);
 });
 
 test("a request that names no operation is a policy publish", () => {
@@ -23,7 +23,7 @@ test("a request that names no operation is a policy publish", () => {
 });
 
 test("an unknown operation is refused, not signed as a policy", () => {
-  for (const operation of ["publish", "unenroll", "delete_family", "", 7, {}]) {
+  for (const operation of ["publish", "unenroll", "sign_anything", "", 7, {}]) {
     const parsed = parseSignRequest({ operation, device_id: DEVICE, body: { a: 1 } });
     assert.equal(parsed.ok, false, `${JSON.stringify(operation)} must refuse`);
     assert.equal(parsed.ok === false && parsed.error, "unknown_operation");
@@ -81,4 +81,59 @@ test("a requested envelope version is carried through as a number", () => {
   assert.equal(parsed.ok && parsed.value.envelope_version, 2);
   const absent = parseSignRequest({ operation: "publish_policy", device_id: DEVICE, body: {} });
   assert.equal(absent.ok && absent.value.envelope_version, null);
+});
+
+test("a co-signature rides along with the two operations that authorise something", () => {
+  const cosignature = { parent_key_id: "pk-1", scheme: "ed25519", signature_b64: "AAAA" };
+  const publish = parseSignRequest({
+    operation: "publish_policy", device_id: DEVICE, body: {}, parent_cosignature: cosignature,
+  });
+  assert.equal(publish.ok, true);
+  assert.deepEqual(publish.ok && publish.value.parent_cosignature, cosignature);
+
+  const unenroll = parseSignRequest({
+    operation: "unenroll_device_owner", device_id: DEVICE, command_id: COMMAND,
+    kind: "unenroll_device_owner", ttl_seconds: 600, parent_cosignature: cosignature,
+  });
+  assert.equal(unenroll.ok, true);
+  assert.deepEqual(unenroll.ok && unenroll.value.parent_cosignature, cosignature);
+});
+
+test("no co-signature is absent, not invalid — an unlatched household sends none", () => {
+  for (const value of [undefined, null]) {
+    const parsed = parseSignRequest({
+      operation: "publish_policy", device_id: DEVICE, body: {}, parent_cosignature: value,
+    });
+    assert.equal(parsed.ok, true);
+    assert.equal(parsed.ok && parsed.value.parent_cosignature, null);
+  }
+  for (const value of ["sig", 7, [], true]) {
+    assert.deepEqual(
+      parseSignRequest({
+        operation: "publish_policy", device_id: DEVICE, body: {}, parent_cosignature: value,
+      }),
+      { ok: false, status: 400, error: "parent_cosignature_malformed" },
+    );
+  }
+});
+
+test("cosign_action verifies a prepared action and names the challenge", () => {
+  const parsed = parseSignRequest({
+    operation: "cosign_action",
+    challenge_id: COMMAND,
+    parent_cosignature: { parent_key_id: "pk-1", scheme: "ed25519", signature_b64: "AAAA" },
+  });
+  assert.equal(parsed.ok, true);
+  assert.equal(parsed.ok && parsed.value.challenge_id, COMMAND);
+
+  assert.deepEqual(
+    parseSignRequest({ operation: "cosign_action", parent_cosignature: {} }),
+    { ok: false, status: 400, error: "challenge_id_required" },
+  );
+  // Signing nothing is not a verification: the whole point of the operation is the
+  // co-signature, so its absence is a refusal rather than an empty success.
+  assert.deepEqual(
+    parseSignRequest({ operation: "cosign_action", challenge_id: COMMAND }),
+    { ok: false, status: 400, error: "parent_cosignature_required" },
+  );
 });

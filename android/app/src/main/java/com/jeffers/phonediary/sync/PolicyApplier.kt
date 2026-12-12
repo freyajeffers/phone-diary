@@ -126,18 +126,7 @@ object PolicyApplier {
                 )
         ) {
             is PolicyAcceptance.Outcome.Applied -> {
-                context?.let { deviceContext ->
-                    runCatching {
-                        com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
-                            .refresh(deviceContext)
-                    }
-                    // A place added or removed in the portal must arm or disarm its circle
-                    // now, not the next time somebody opens the app.
-                    runCatching {
-                        com.jeffers.phonediary.location.CoarseGeofenceProfileController
-                            .reconcile(deviceContext)
-                    }
-                }
+                runPostApplyActions(context, stored?.body, canonical)
                 api.ackPolicy(revision, "applied", null)
                 Outcome.Applied(outcome.revision)
             }
@@ -150,6 +139,50 @@ object PolicyApplier {
             PolicyAcceptance.Outcome.Current -> Outcome.UpToDate
         }
     }
+
+    private fun runPostApplyActions(
+        context: Context?,
+        previousBody: String?,
+        nextBody: String,
+    ) {
+        context?.let { deviceContext ->
+            runCatching {
+                com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
+                    .refresh(deviceContext)
+            }
+            // A place added or removed in the portal must arm or disarm its circle immediately.
+            runCatching {
+                com.jeffers.phonediary.location.CoarseGeofenceProfileController
+                    .reconcile(deviceContext)
+            }
+            // A schedule failure must not keep a newly allowed app quarantined.
+            runCatching {
+                com.jeffers.phonediary.apps.QuarantineController
+                    .reconcile(deviceContext)
+            }
+            // Notifications are a courtesy; policy application remains authoritative.
+            runCatching {
+                com.jeffers.phonediary.notifications.ParentUpdateNotifier.rulesChanged(
+                    deviceContext,
+                    com.jeffers.phonediary.notifications.PolicyChangeSummary.describe(
+                        previousBody = previousBody,
+                        nextBody = nextBody,
+                        labelOf = { packageName -> appLabel(deviceContext, packageName) },
+                    ),
+                )
+            }
+        }
+    }
+
+    /** The app name a child would use, falling back to the package when it is gone. */
+    private fun appLabel(
+        context: android.content.Context,
+        packageName: String,
+    ): String =
+        runCatching {
+            val manager = context.packageManager
+            manager.getApplicationLabel(manager.getApplicationInfo(packageName, 0)).toString()
+        }.getOrDefault(packageName)
 
     /** The stable code a hardening failure carries, or null when hardening let it through. */
     private fun DeviceOwnerPolicyController.Outcome.failureReason(): String? {

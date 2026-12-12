@@ -38,6 +38,7 @@ object ParentUpdateNotifier {
     internal const val NOTIFICATION_ID_BONUS = 4201
     internal const val NOTIFICATION_ID_PAUSE = 4202
     internal const val NOTIFICATION_ID_RESUME = 4203
+    internal const val NOTIFICATION_ID_RULES = 4204
 
     fun ensureChannel(context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -82,6 +83,32 @@ object ParentUpdateNotifier {
     fun resume(context: Context): Boolean {
         cancel(context, NOTIFICATION_ID_PAUSE)
         return post(context, ParentUpdateMessages.resume(copy(context)))
+    }
+
+    /**
+     * One calm notice when the signed policy changed.
+     *
+     * The first sentence is the notification's text and the whole list is its expanded
+     * body, so a child tapping it reads every change rather than the one that happened to
+     * fit. An unchanged policy — or a first policy, whose summary is a single "the family's
+     * rules are now on this phone" — is posted too: on a fresh pairing the child has just
+     * been handed a managed phone, and the sentence is the explanation.
+     */
+    fun rulesChanged(
+        context: Context,
+        sentences: List<String>,
+    ): Boolean {
+        if (sentences.isEmpty()) return false
+        return post(
+            context,
+            ParentUpdateMessage(
+                notificationId = NOTIFICATION_ID_RULES,
+                title = context.getString(R.string.notification_rules_title),
+                text = sentences.first(),
+                detail = sentences.joinToString(" "),
+                iconRes = com.jeffers.phonediary.ui.R.drawable.ic_stat_limit,
+            ),
+        )
     }
 
     /**

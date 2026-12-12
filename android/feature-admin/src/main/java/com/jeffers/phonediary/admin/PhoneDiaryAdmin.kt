@@ -52,6 +52,7 @@ class PhoneDiaryAdmin : DeviceAdminReceiver() {
         DeviceOwnerPackageController.reconcile(context)
         DeviceOwnerScheduleCoordinator.refresh(context)
         Updates.ensurePeriodic(context)
+        PolicyDriftScheduler.ensurePeriodic(context)
     }
 
     /** Capture the post-provisioning inventory before any policy mutation, then restore it. */

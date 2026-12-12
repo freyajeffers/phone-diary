@@ -19,9 +19,14 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.unit.Density
 import com.github.takahirom.roborazzi.captureRoboImage
+import com.jeffers.phonediary.admin.DeviceOwnerStatus
+import com.jeffers.phonediary.admin.DeviceOwnerStatusReadState
+import com.jeffers.phonediary.data.ManagedDevicePolicy
+import com.jeffers.phonediary.data.UpdateStatusState
 import com.jeffers.phonediary.guard.BlockCause
 import com.jeffers.phonediary.guard.BlockScreen
 import com.jeffers.phonediary.guard.BlockScreenState
+import com.jeffers.phonediary.screens.OwnerStatusDetails
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -102,7 +107,7 @@ class PhoneDiaryVisualMatrixTest {
      * left it at, and a golden that depends on it would differ between hosts.
      */
     private fun renderMatrix(width: String) {
-        val surfaces = listOf(MatrixSurface.Kit, MatrixSurface.Guard)
+        val surfaces = listOf(MatrixSurface.Kit, MatrixSurface.Guard, MatrixSurface.Status)
         compose.setContent {
             val base = LocalDensity.current
             CompositionLocalProvider(
@@ -120,6 +125,7 @@ class PhoneDiaryVisualMatrixTest {
                             when (surface.value) {
                                 MatrixSurface.Kit -> KitPlate()
                                 MatrixSurface.Guard -> GuardPlate()
+                                MatrixSurface.Status -> StatusPlate()
                             }
                         }
                     }
@@ -182,6 +188,7 @@ class PhoneDiaryVisualMatrixTest {
     ) {
         Kit("kit"),
         Guard("guard"),
+        Status("status"),
     }
 
     private companion object {
@@ -271,4 +278,32 @@ private fun GuardPlate() {
         onAsk = {},
         onClose = {},
     )
+}
+
+/** The child-facing management facts, including the browser and update controls. */
+@Composable
+private fun StatusPlate() {
+    PdCard(title = "Device management") {
+        OwnerStatusDetails(
+            DeviceOwnerStatus(
+                isOwner = true,
+                restrictions = listOf("no_factory_reset", "no_config_wifi"),
+                uninstallBlocked = true,
+                userControlDisabled = true,
+                suspendedPackages = listOf("com.example.game"),
+                hiddenPackages = emptyList(),
+                lockTaskPackages = listOf("com.jeffers.phonediary"),
+                privateDns = "locked to dns.example",
+                vpn = "com.example.vpn (lockdown=true)",
+                frpAccounts = 1,
+                hardeningProfile = ManagedDevicePolicy.HardeningProfile.STRICT,
+                affiliationIds = emptySet(),
+                expectedAffiliationId = "family",
+                updateStatus = UpdateStatusState(),
+                browserBundle = "com.android.chrome, com.brave.browser",
+                updatePolicy = "windowed 22:00–06:00",
+                readState = DeviceOwnerStatusReadState.CONFIRMED_OWNER,
+            ),
+        )
+    }
 }

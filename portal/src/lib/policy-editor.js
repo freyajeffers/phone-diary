@@ -61,6 +61,7 @@ const DEFAULT_MANAGED_DEVICE = Object.freeze({
   focus_packages: [],
   bedtime_start: "",
   bedtime_end: "",
+  camera_bedtime: false,
   focus_start: "",
   focus_end: "",
   private_dns_host: "",
@@ -83,6 +84,9 @@ const DEFAULT_MANAGED_DEVICE = Object.freeze({
   os_update_start: "",
   os_update_end: "",
   os_update_stale_days: 14,
+  quarantine_enabled: true,
+  quarantine_approved: [],
+  ice_contact: "",
 });
 
 function lines(value) {
@@ -107,6 +111,7 @@ export function managedDevicePolicyDefaults(body = {}) {
   const network =
     owner?.network_guardrails && typeof owner.network_guardrails === "object" ? owner.network_guardrails : {};
   const update = owner?.os_update && typeof owner.os_update === "object" ? owner.os_update : {};
+  const quarantine = owner?.quarantine && typeof owner.quarantine === "object" ? owner.quarantine : {};
   const autoUpdate = owner?.auto_update;
   const updateRepositoryUrl = typeof owner?.update_repository_url === "string"
     ? owner.update_repository_url
@@ -142,6 +147,9 @@ export function managedDevicePolicyDefaults(body = {}) {
       : Array.isArray(focus.allow_packages) ? [...focus.allow_packages] : [],
     bedtime_start: typeof owner?.bedtime?.start === "string" ? owner.bedtime.start : "",
     bedtime_end: typeof owner?.bedtime?.end === "string" ? owner.bedtime.end : "",
+    // The camera has one switch and no window of its own: it follows bedtime, so a policy
+    // with no bedtime shows this off however the document is spelled.
+    camera_bedtime: owner?.camera?.disabled_during_bedtime === true,
     focus_start: typeof focus.schedule?.start === "string" ? focus.schedule.start : "",
     focus_end: typeof focus.schedule?.end === "string" ? focus.schedule.end : "",
     private_dns_host: typeof owner?.private_dns_host === "string" ? owner.private_dns_host : "",
@@ -175,6 +183,11 @@ export function managedDevicePolicyDefaults(body = {}) {
       Number.isInteger(update.stale_after_days) && update.stale_after_days >= 1
         ? update.stale_after_days
         : DEFAULT_MANAGED_DEVICE.os_update_stale_days,
+    // Quarantine is on unless the document says otherwise: the block is absent on every
+    // policy written before it existed, and a managed phone should hold new apps then too.
+    quarantine_enabled: quarantine.enabled !== false,
+    quarantine_approved: Array.isArray(quarantine.approved) ? [...quarantine.approved] : [],
+    ice_contact: typeof owner?.ice_contact === "string" ? owner.ice_contact : "",
   };
 }
 
@@ -223,6 +236,20 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
         hidden: lines(form.get("device_owner_hidden_system_apps")),
       }
     : existingOwner?.system_apps;
+  // Quarantine is carried forward when the form does not show it: an approval made on the
+  // limits page must survive a later publish from a page that does not repeat the field.
+  const hasQuarantineFields = ["device_owner_quarantine_enabled", "device_owner_quarantine_approved"].some((name) => form.has(name));
+  const quarantine = hasQuarantineFields
+    ? {
+        enabled: form.has("device_owner_quarantine_enabled"),
+        approved: lines(form.get("device_owner_quarantine_approved")),
+      }
+    : existingOwner?.quarantine;
+  // The camera switch is carried forward when the form does not show it, for the same
+  // reason as quarantine: another page's publish must not silently open the camera.
+  const camera = form.has("device_owner_camera_bedtime")
+    ? { disabled_during_bedtime: form.has("device_owner_camera_bedtime") }
+    : existingOwner?.camera;
   const managed = {
     auto_update: autoUpdate,
     hardening_profile: ["dev", "standard", "strict"].includes(get("device_owner_hardening_profile"))
@@ -254,6 +281,14 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
       allowlist: lines(form.get("device_owner_vpn_allowlist")),
     },
     frp_account_ids: lines(form.get("device_owner_frp_accounts")),
+    ...(quarantine !== undefined && quarantine !== null ? { quarantine } : {}),
+    // A parent's emergency contact, carried forward when the form does not show the field:
+    // an older bookmarked form must not erase the one line a finder would read.
+    ...(form.has("device_owner_ice_contact")
+      ? { ice_contact: get("device_owner_ice_contact").slice(0, 80) }
+      : existingOwner?.ice_contact
+        ? { ice_contact: existingOwner.ice_contact }
+        : {}),
   };
   const guardrails = managedGuardrailBlocks(form, existingOwner);
   for (const key of ["browser_policy", "network_guardrails", "os_update"]) {
@@ -267,6 +302,13 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
     delete managed.focus_lock_task.schedule;
   }
   if (!managed.bedtime.start || !managed.bedtime.end) delete managed.bedtime;
+  // An absent camera block is "camera stays available", so a cleared switch deletes the key
+  // instead of writing a block that claims a control it does not have.
+  if (camera?.disabled_during_bedtime === true) {
+    managed.camera = { disabled_during_bedtime: true };
+  } else {
+    delete managed.camera;
+  }
   if (!managed.always_on_vpn.package) delete managed.always_on_vpn;
 
   // Blocks this editor does not render are carried forward verbatim. The managed block is
@@ -645,4 +687,42 @@ export function readAppBudget(form, key) {
     return { limit: "invalid", minutes: 0 };
   }
   return { limit: "minutes", minutes: Math.round(value) };
+}
+
+/**
+ * The body a parent's "Approve" press publishes.
+ *
+ * Answering a quarantined app is not a limit: the package joins
+ * `device_owner.quarantine.approved`, and the phone releases the app when this revision is
+ * applied. The rule is additive and idempotent — approving an app that is already on the
+ * list republishes the same list rather than appending a second copy — and a phone whose
+ * policy carries no managed-device block has nothing to approve at all, which is a refusal
+ * rather than a document to invent.
+ *
+ * The caller still has to check the package against the inventory it drew the button from;
+ * this decides only what the new body is.
+ *
+ * @param {any} body the current (drafted) policy body
+ * @param {string} packageName the package the button carried
+ * @returns {{ok: true, body: any} | {ok: false, reason: "missing_package" | "no_managed_block"}}
+ */
+export function withApprovedPackage(body, packageName) {
+  const approvedPackage = String(packageName ?? "").trim();
+  if (approvedPackage === "") return { ok: false, reason: "missing_package" };
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return { ok: false, reason: "no_managed_block" };
+  }
+  const owner =
+    body.device_owner && typeof body.device_owner === "object" && !Array.isArray(body.device_owner)
+      ? { ...body.device_owner }
+      : null;
+  if (!owner) return { ok: false, reason: "no_managed_block" };
+
+  const quarantineBlock = owner.quarantine && typeof owner.quarantine === "object" ? { ...owner.quarantine } : {};
+  const approved = Array.isArray(quarantineBlock.approved) ? [...quarantineBlock.approved] : [];
+  if (!approved.includes(approvedPackage)) approved.push(approvedPackage);
+  return {
+    ok: true,
+    body: { ...body, device_owner: { ...owner, quarantine: { ...quarantineBlock, approved } } },
+  };
 }

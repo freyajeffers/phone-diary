@@ -188,6 +188,19 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
       </select>
     </label>
 
+    <label class="block" for="device_owner_ice_contact"><span class="meta">Who to call if this phone is found (shown on its lock screen)</span>
+      <input id="device_owner_ice_contact" name="device_owner_ice_contact" type="text" maxlength="80" value="${escapeHtml(managed.ice_contact)}" placeholder="Mum, 555-0100">
+    </label>
+
+    <h3>New apps</h3>
+    <p class="meta">An app installed after this policy is applied waits for approval instead of running
+    straight away. Apps that came with the phone, the home screen, the keyboard and the dialer
+    are never held, and naming an app in the limits counts as approval.</p>
+    <label class="check"><input type="checkbox" name="device_owner_quarantine_enabled" value="on" ${checked(managed.quarantine_enabled)}><span>Hold newly installed apps until a parent approves them</span></label>
+    <label class="block" for="device_owner_quarantine_approved"><span class="meta">Apps already approved, one package per line</span>
+      <textarea id="device_owner_quarantine_approved" name="device_owner_quarantine_approved" rows="3" placeholder="com.example.reader">${text(managed.quarantine_approved)}</textarea>
+    </label>
+
     <h3>System apps and Focus Mode</h3>
     <label class="check"><input type="checkbox" name="device_owner_restore_system_apps" value="on" ${checked(managed.restore_system_apps)}><span>Restore system apps during managed-policy application and offboarding</span></label>
     <label class="block" for="device_owner_allowed_system_apps"><span class="meta">Allowed system-app packages to enable, one per line</span>
@@ -224,6 +237,9 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
       </div>
       ${bedtimeBar({ start: bedtimeStart, end: bedtimeEnd })}
       ${dayWindowSentence({ start: bedtimeStart, end: bedtimeEnd }, "Bedtime", "bedtime-window")}
+      <label class="check"><input type="checkbox" name="device_owner_camera_bedtime" value="on" ${checked(managed.camera_bedtime)}><span>Turn the camera off during bedtime</span></label>
+      <p class="meta">The camera needs a bedtime to follow: with both times blank this switch does nothing. It
+      reopens on its own when bedtime ends, and offboarding the phone turns it back on.</p>
     </fieldset>
 
     <h3>Network and recovery</h3>

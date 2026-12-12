@@ -8,6 +8,7 @@ import android.os.Build
 import android.view.inputmethod.InputMethodManager
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.ManagedDevicePolicy
+import com.jeffers.phonediary.data.OverrideStore
 import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.Allowance
@@ -226,13 +227,17 @@ object DeviceOwnerPackageController {
                             exemptions.dialers,
                         )
                 val limit = store.rules()[packageName]
+                // A time-boxed override releases the *limit*, not bedtime or a pause: a
+                // window that undercut either would be a way around a phone the family has
+                // put down.
                 val overBudget =
                     limit != null &&
                         Allowance.effectiveBudgetSeconds(
                             limitSeconds = limit,
                             bonusMinutes = bonuses.bonusToday(packageName),
                             floorSeconds = bonuses.floorToday(packageName),
-                        ) <= usage.secondsToday(packageName)
+                        ) <= usage.secondsToday(packageName) &&
+                        !OverrideStore(context).active(packageName)
                 paused || bedtimeActive || overBudget
             }
         return suspend(
@@ -279,7 +284,10 @@ object DeviceOwnerPackageController {
                     floorSeconds = bonuses.floorToday(packageName),
                 )
             }
-        val overBudget = budget != null && UsageLedger(context).secondsToday(packageName) >= budget
+        val overBudget =
+            budget != null &&
+                UsageLedger(context).secondsToday(packageName) >= budget &&
+                !OverrideStore(context).active(packageName)
         if (DeviceOwnerRuntimePolicy.shouldClearNativeSuspension(paused, bedtimeActive, overBudget)) {
             unsuspend(context, setOf(packageName))
             return emptySet()

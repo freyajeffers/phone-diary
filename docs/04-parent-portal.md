@@ -886,3 +886,41 @@ the phone applies it to *its own* date and forgets it at midnight. The portal ne
 which day the child is having: a parent travelling, or a tab left open since yesterday,
 would otherwise switch off the wrong day. The override outranks the imported calendar and
 the place profile for that day and leaves both untouched.
+
+## Split custody: two keys for the three actions one parent must not take alone
+
+A household can require **two parents' keys** for the three actions that cannot be undone
+by clicking again: publishing a policy, taking Device Owner off a phone, and deleting the
+household. The registry is `/f/:familyId/custody/keys`; the co-sign step is
+`/f/:familyId/custody/cosign`, reached automatically when an action needs one.
+
+Each parent registers **two** keys, because one key is a single point of failure for the
+recovery path itself:
+
+- **a hardware key** — a WebAuthn credential the browser creates on the parent's own
+  device (phone, YubiKey, laptop with a fingerprint reader). Only the public half reaches
+  the server, the private half never leaves the authenticator, and every assertion has to
+  verify the *person* (a fingerprint, a face, a PIN), not merely a touch.
+- **a printable card** — an Ed25519 key made on an offline machine with
+  `node tools/signing/cosign-offline.mjs keygen`. The custody page asks for the block
+  between the `-----BEGIN PUBLIC KEY-----` markers; the private half stays on the card. It
+  is the key that still works when the hardware key is in a drawer, lost, or in a house
+  that is not reachable.
+
+The page states the household's standing in one sentence — how many parents hold a key and
+what that does and does not enable — and, for a household that is not yet in split custody,
+what is still missing. Both registration paths are gated on a five-minute passkey step-up
+once the household *is* in split custody: a mailbox that can sign a parent in must not be
+enough to change which keys can authorise a deletion.
+
+A co-sign step shows the exact bytes to be signed and their sha256, a QR of the WebAuthn
+challenge, and a form. With a hardware key the button fills the form in; with a card the
+parent signs the displayed text offline and pastes the signature. **The page works with
+JavaScript off** — the offline path is a plain form — because a household whose recovery
+depends on a script does not have a recovery.
+
+Nothing is decided on the co-sign page. It hands the signature to `sign-policy`, which
+verifies it against the key the *database* says is active for this household and then signs
+with the server's own key; the database refuses to publish, queue or approve without the
+result. The phone re-verifies both signatures against the key it pinned (KB-W12-02C), so a
+compromised server cannot sign a permissive policy on its own.

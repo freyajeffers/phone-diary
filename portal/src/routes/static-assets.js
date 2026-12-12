@@ -1,7 +1,7 @@
 // @ts-check
 // The stylesheet, icons, manifest and the two vendored scripts.
 
-import { PORTAL_AUTH_JS, PORTAL_REFRESH_JS } from "../assets.js";
+import { PORTAL_AUTH_JS, PORTAL_COSIGN_JS, PORTAL_REFRESH_JS } from "../assets.js";
 import { CSS } from "../views.js";
 import { readFileSync } from "node:fs";
 
@@ -59,6 +59,12 @@ export function getPortalAuthJs(c) {
   c.header("content-type", "text/javascript; charset=utf-8");
   c.header("cache-control", "no-store");
   return c.body(PORTAL_AUTH_JS);
+}
+
+export function getPortalCosignJs(c) {
+  c.header("content-type", "text/javascript; charset=utf-8");
+  c.header("cache-control", "no-store");
+  return c.body(PORTAL_COSIGN_JS);
 }
 
 export function getDeviceRefreshJs(c) {

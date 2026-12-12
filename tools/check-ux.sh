@@ -177,7 +177,25 @@ else
 fi
 
 echo "== pgTAP =="
-if ! npx supabase test db 2>&1 | tail -3; then fail=1; fi
+# pgTAP fixtures assume a pristine local database. In particular, the envelope-v2
+# suite creates the sole active signing key; a prior dev-seed would violate that
+# invariant before the suite even starts. Restore the stable fixtures below after
+# the suite has finished.
+RESET_LOG=$(mktemp)
+if ! npx supabase db reset --yes >"$RESET_LOG" 2>&1; then
+  cat "$RESET_LOG" >&2
+  rm -f "$RESET_LOG"
+  fail=1
+else
+  rm -f "$RESET_LOG"
+  # db reset replaces functions while PostgREST keeps its schema cache; reload it
+  # before the seeded portal process asks for the new custody RPCs.
+  docker exec supabase_db_phone-diary psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';" >/dev/null
+  if ! npx supabase test db; then fail=1; fi
+  # The test runner can reload extensions/functions while exercising the schema; refresh
+  # PostgREST again before dev-seed and the live portal checks.
+  docker exec supabase_db_phone-diary psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';" >/dev/null
+fi
 
 # Same trap as the unit step, and it was still here: piping a suite into `grep -q`
 # makes grep exit on the first match, the upstream writer takes SIGPIPE, and `pipefail`

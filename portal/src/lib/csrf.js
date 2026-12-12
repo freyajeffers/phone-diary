@@ -281,6 +281,9 @@ function answerTarget(familyId, field, referer, baseUrl) {
 function familyTarget([, familyId, rest = ""]) {
   const household = /^household(?:\/|$)/.test(rest);
   if (household) return { path: `/f/${familyId}/household`, code: SESSION_EXPIRED };
+  // The custody pages draw their own forms, and every one of them is about the keys, so a
+  // stale token belongs back on the key registry rather than on the overview.
+  if (/^custody(?:\/|$)/.test(rest)) return { path: `/f/${familyId}/custody/keys`, code: SESSION_EXPIRED };
   if (/^alerts\/[^/]+\/ack$/.test(rest)) return { path: `/f/${familyId}/reports`, code: "alert-expired" };
   // invite, home, home/clear, delete, pairing-code, and anything else at family level: the
   // overview is the page that draws those forms.

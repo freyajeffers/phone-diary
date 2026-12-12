@@ -87,6 +87,15 @@ Every function is `security definer`, pins `search_path`, is revoked from `publi
 | `rpc_policy_canonical_v1(device_id, body)` | owner/parent | canonical JSON + SHA-256 for signing |
 | `rpc_publish_policy_v1(device_id, expected_revision, body, signature, key_id)` | owner/parent | atomic publish of a v1 envelope (signature over the body text) |
 | `rpc_publish_policy_v2(device_id, expected_revision, body, signature, key_id, envelope_version, signed_payload)` | owner/parent | atomic publish of a v2 envelope; refuses a payload whose bound fields disagree with the row (§13.7) |
+| `rpc_publish_policy_v3(device_id, expected_revision, body, signature, key_id, envelope_version, signed_payload, parent_cosignature)` | owner/parent | v1 or v2 plus the other parent's co-signature, which is stored on the revision and returned by `rpc_fetch_policy_v1` (§13.7.1) |
+| `rpc_register_parent_key_v1(family_id, public_key_pem, scheme, rp_id, credential_id_b64url, label)` | owner/parent | register a custody key; the fingerprint is computed from the PEM, never accepted from the caller |
+| `rpc_list_parent_keys_v1(family_id)` | family member | the household's keys, the holder count, and `split_custody_latched` (the enforced predicate) |
+| `rpc_set_parent_key_status_v1(family_id, parent_key_id, status)` | owner/parent | retire or revoke one key; one-way, and refused for the last two holders of a latched household |
+| `rpc_parent_key_v1(family_id, parent_key_id)` | owner/parent | the *active* key a co-signature names — the only key material `sign-policy` will verify against |
+| `rpc_prepare_unenroll_v1(device_id, command_id, kind, ttl_seconds, expires_at?)` | owner/parent | the unenrollment canonical, its sha256 and `challenge_b64url`; a caller-named `expires_at` is clamped to the requested lifetime so a hardware key can sign the same bytes twice |
+| `rpc_prepare_destructive_action_v1(family_id, action, target_device?, ttl_seconds?)` | owner/parent | prepare a `delete_family` or `reset_device` action and return the canonical a parent signs |
+| `rpc_action_challenge_v1(challenge_id)` | owner/parent | the prepared action, its canonical and whether it is expired, consumed or already co-signed |
+| `rpc_record_action_cosignature_v1(challenge_id, parent_key_id, scheme, signature_b64, authenticator_data?, client_data_json?)` | owner/parent | record a verified co-signature against one prepared action |
 | `rpc_signing_context_v1(device_id)` | owner/parent | what sign-policy may know before it signs: family, active key, current revision, `envelope_v2` capability, custody latch |
 | `rpc_issue_command_v1(device_id, kind, payload, ttl_seconds)` | owner/parent | pause, bonus, data request |
 | `rpc_cancel_command_v1(command_id)` | issuer | cancel while queued |
@@ -315,6 +324,53 @@ Unenrollments carry the same choice: `authorization.envelope_version = 2` adds
 `ENFORCE_ENVELOPE_V2_ONLY=true` (Wave S0-2B) retires v1: `sign-policy` then
 refuses a request that names v1 and signs v2 unconditionally. It must not be
 set until every active phone reports `envelope_v2`.
+
+#### 13.7.1 The second signature (`W12-02B`)
+
+A household that has registered two parents' keys cannot publish a policy, take Device
+Owner off a phone, delete the household or reset a phone on one parent's authority. The
+three published actions go through `sign-policy`, whose request body carries one additive
+field:
+
+```json
+{
+  "operation": "publish_policy | unenroll_device_owner | cosign_action",
+  "device_id": "…",
+  "body": { "…": "for publish_policy" },
+  "command_id": "… for unenroll_device_owner",
+  "expires_at": "2026-12-11T18:30:00.123456+00:00",
+  "parent_cosignature": {
+    "parent_key_id": "<hex sha256 of the registered SubjectPublicKeyInfo PEM>",
+    "scheme": "webauthn_es256 | ed25519",
+    "signature_b64": "…",
+    "authenticator_data_b64url": "required when scheme = webauthn_es256",
+    "client_data_json_b64url": "required when scheme = webauthn_es256"
+  }
+}
+```
+
+The rules, in order:
+
+1. `canonical` is always re-derived by the function (from `rpc_policy_canonical_v1`,
+   `rpc_prepare_unenroll_v1` or `rpc_action_challenge_v1`) — never taken from the caller.
+2. The key is read from `family_parent_keys` by `rpc_parent_key_v1`; a retired key, another
+   household's key or a key material mismatch is refused. The request names a key, it does
+   not supply one. Only an *active* key verifies.
+3. `webauthn_es256` requires `clientDataJSON.type = "webauthn.get"`, a challenge equal to
+   `base64url(sha256(canonical))`, an origin in `PARENT_COSIGN_ORIGINS` (plus
+   `PORTAL_PUBLIC_URL`'s origin), `rpIdHash = sha256(rp_id)`, both the UP and UV flags, and a
+   P-256 signature over `authenticatorData || sha256(clientDataJSON)`. The DER signature a
+   browser produces is converted to the `r || s` form WebCrypto verifies.
+4. `ed25519` requires a 64-byte signature over `UTF-8(canonical)` — what
+   `tools/signing/cosign-offline.mjs sign` prints.
+5. Only then does the function sign with `POLICY_SIGNING_KEY_PKCS8`, and it returns
+   `parent_cosignature` beside its own signature. `rpc_publish_policy_v3` stores it on the
+   revision, `commands.payload` carries it for an unenrollment, and
+   `family_action_challenges` holds it for a deletion or a reset.
+
+A latched household with no `parent_cosignature` is refused with
+`403 parent_cosignature_required`. An unlatched household is unchanged: the field is
+absent, the v1/v2 publish paths are used, and nothing about a single-parent family moves.
 
 #### Rollback
 

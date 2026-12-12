@@ -116,6 +116,15 @@ export async function postFamilyDeleteApprove(c) {
   const { error } = await approveFamilyDeletion(client, family.id);
   if (error) {
     const message = String(error.message ?? "");
+    // Split custody is a different answer from "you are not allowed": the approval is not
+    // refused for good, it is waiting for the hardware half. The parent is sent to the
+    // co-sign step and comes back to approve, which is the only order the trigger accepts.
+    if (message === "PARENT_COSIGNATURE_REQUIRED") {
+      return c.redirect(
+        `/f/${family.id}/custody/cosign?action=delete_family&return=${encodeURIComponent(back)}`,
+        303,
+      );
+    }
     const key =
       message === "ALREADY_APPROVED" ? "approve-already"
         : message === "FORBIDDEN" || String(error.code ?? "") === "PT403" ? "approve-forbidden"
