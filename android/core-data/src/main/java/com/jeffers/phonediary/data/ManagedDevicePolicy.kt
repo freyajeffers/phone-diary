@@ -17,6 +17,7 @@ data class ManagedDevicePolicy(
     val autoUpdate: Boolean = true,
     val updateRepositoryUrl: String? = null,
     val curatedUpdatePackages: Set<String> = emptySet(),
+    val packageReleaseGates: Map<String, ReleaseGate> = emptyMap(),
     val hardeningProfile: HardeningProfile = HardeningProfile.STANDARD,
     val lockDebugging: Boolean = false,
     val lockFactoryReset: Boolean = false,
@@ -52,6 +53,22 @@ data class ManagedDevicePolicy(
     data class DailyWindow(
         val start: LocalTime,
         val end: LocalTime,
+    )
+
+    /**
+     * One parent-approved binary: this package, this version code, these bytes (R9-UP-03).
+     *
+     * A curated package is installed by the phone on a parent's behalf, so "the repository
+     * signed it" is not the same statement as "the parent approved it": whoever maintains the
+     * release key can publish a new build without the family ever agreeing to it. A gate is
+     * the approval — a hash the parent pinned, carried inside the signed policy.
+     */
+    data class ReleaseGate(
+        val packageName: String,
+        val versionCode: Int,
+        /** Every hash the parent approved for this package at this version. */
+        val apkSha256s: Set<String>,
+        val expiresAt: String? = null,
     )
 
     companion object {
@@ -92,6 +109,7 @@ data class ManagedDevicePolicy(
                         ?.filter(::validPackage)
                         ?.toSet()
                         .orEmpty(),
+                packageReleaseGates = PackageReleaseGates.parse(update),
                 hardeningProfile =
                     owner
                         .string("hardening_profile")

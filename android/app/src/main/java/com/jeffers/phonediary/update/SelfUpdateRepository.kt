@@ -34,8 +34,37 @@ private const val MAX_REDIRECTS = 2
 internal object SelfUpdateRepository {
     const val INDEX_URL = SelfUpdatePolicy.DEFAULT_REPOSITORY_BASE_URL + "index-v2.json"
 
-    fun fetchIndex(repositoryBaseUrl: String = SelfUpdatePolicy.DEFAULT_REPOSITORY_BASE_URL): String =
-        fetchText(indexUrl(repositoryBaseUrl))
+    /**
+     * Fetches the index the way F-Droid publishes it: the signed `entry.jar` first, then the
+     * index it names, then a check that the bytes are that index (R9-UP-01).
+     *
+     * A raw `index-v2.json` is never trusted — the document itself carries no signature, so
+     * fetching it alone means trusting whoever answered the request. Everything the phone acts
+     * on (versions, hashes, sizes) arrives through the JAR's claim.
+     */
+    fun fetchVerifiedIndex(
+        context: Context,
+        repositoryBaseUrl: String = SelfUpdatePolicy.DEFAULT_REPOSITORY_BASE_URL,
+    ): String {
+        val base = trustedRepositoryBaseUrl(repositoryBaseUrl)
+        val entryJarBytes = fetchBytes(base + FdroidEntryJar.ENTRY_JAR_NAME, FdroidEntryJar.MAX_ENTRY_JAR_BYTES)
+        val entryJar = spoolEntryJar(context, entryJarBytes)
+        return try {
+            val signed = FdroidEntryJar.verifySignature(entryJar, FdroidIndexVerifier.PINNED_ENTRY_SIGNER_SHA256)
+            val indexBytes = fetchBytes(base + "index-v2.json", INDEX_MAX_BYTES)
+            val freshness = IndexFreshness(context)
+            when (val verdict = FdroidEntryJar.accept(signed, indexBytes, freshness.highestTimestamp())) {
+                is FdroidEntryJar.Outcome.Signed -> {
+                    freshness.record(verdict.claim.timestamp)
+                    String(indexBytes, StandardCharsets.UTF_8)
+                }
+                is FdroidEntryJar.Outcome.Refused ->
+                    throw SecurityException("repository index is not trustworthy: ${verdict.reason}")
+            }
+        } finally {
+            entryJar.delete()
+        }
+    }
 
     fun downloadAndVerify(
         context: Context,
@@ -135,13 +164,39 @@ private fun trustedRepositoryBaseUrl(repositoryBaseUrl: String): String {
 /**
  * Fetches a bounded HTTPS response with redirects restricted to the pinned repository origin.
  */
-private fun fetchText(url: String): String {
-    val connection = openHttps(url, "application/json")
+private fun fetchBytes(
+    url: String,
+    maxBytes: Long,
+): ByteArray {
+    val connection = openHttps(url, "application/octet-stream")
     return try {
-        readLimited(connection.inputStream, INDEX_MAX_BYTES).toString(StandardCharsets.UTF_8)
+        readLimited(connection.inputStream, maxBytes)
     } finally {
         connection.disconnect()
     }
+}
+
+/**
+ * Writes the entry JAR somewhere `JarFile` can verify it.
+ *
+ * Unique name, owner-only permissions, deleted by the caller: the file exists to be read by the
+ * verifier once, and a predictable name would be one more path another process could race.
+ */
+private fun spoolEntryJar(
+    context: Context,
+    bytes: ByteArray,
+): File {
+    val directory = File(context.cacheDir, "fdroid_index")
+    if (!directory.exists() && !directory.mkdirs() && !directory.isDirectory) {
+        throw IOException("could not create index cache")
+    }
+    val file = File.createTempFile("entry-", ".jar", directory)
+    SelfUpdateRepository.restrictToOwner(file)
+    FileOutputStream(file).use { output ->
+        output.write(bytes)
+        output.fd.sync()
+    }
+    return file
 }
 
 /**

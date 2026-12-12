@@ -156,7 +156,7 @@ internal object SelfUpdateInstaller {
                 ?: return null
         val currentVersionName = installed.versionName ?: return null
         return FdroidUpdateIndex.newestAvailable(
-            raw = SelfUpdateRepository.fetchIndex(repositoryBaseUrl),
+            raw = SelfUpdateRepository.fetchVerifiedIndex(context, repositoryBaseUrl),
             packageName = BuildConfig.APPLICATION_ID,
             currentVersionCode = currentVersionCode,
             currentVersionName = currentVersionName,
@@ -180,6 +180,27 @@ internal object SelfUpdateInstaller {
         if (release.versionCode <= installed.longVersionCode) {
             Log.i(TAG, "version name is newer but Android versionCode is not installable")
             return UpdateAttempt.NO_UPDATE
+        }
+        if (DeviceOwnerGuard.isOwner(context)) {
+            val decision =
+                UpdateInstallPolicy.decision(
+                    UpdateInstallPolicy.currentPolicy(context),
+                    BuildConfig.APPLICATION_ID,
+                    release,
+                    installed.longVersionCode,
+                )
+            if (decision is UpdateInstallPolicy.Decision.Refused) {
+                // "Not yet" rather than "broken": nothing is downloaded and no failure is
+                // recorded against the candidate, so approving it later can still install it.
+                Log.w(TAG, "candidate ${release.versionCode} is not parent-approved: ${decision.reason}")
+                runCatching {
+                    CaptureLog.forContext(context).record(
+                        "DO_SILENT_UPDATE_AWAITING_PARENT",
+                        "version=${release.versionCode} reason=${decision.reason}",
+                    )
+                }
+                return UpdateAttempt.SKIPPED
+            }
         }
 
         val apk = SelfUpdateRepository.downloadAndVerify(context, release, repositoryBaseUrl)
@@ -222,16 +243,17 @@ private object CuratedUpdateInstaller {
                 .packages(managedPolicy)
                 .filterNot { it == BuildConfig.APPLICATION_ID }
         if (curatedPackages.isEmpty()) return
-        val rawIndex = SelfUpdateRepository.fetchIndex(repositoryBaseUrl)
+        val rawIndex = SelfUpdateRepository.fetchVerifiedIndex(context, repositoryBaseUrl)
         curatedPackages.forEach { packageName ->
             val installed = installedPackage(context, packageName)
-            val currentVersionCode =
-                installed
-                    ?.longVersionCode
-                    ?.takeIf { it <= Int.MAX_VALUE }
-                    ?.toInt()
-                    ?: 0
-            val currentVersionName = installed?.versionName ?: "0"
+            if (installed == null) {
+                // Installing a package the phone does not have is a decision, not an update.
+                // Only the family's own app arrives that way, through pairing.
+                recordRefused(context, packageName, null, PackageReleaseGate.REASON_NOT_INSTALLED)
+                return@forEach
+            }
+            val currentVersionCode = installed.longVersionCode.takeIf { it <= Int.MAX_VALUE }?.toInt() ?: 0
+            val currentVersionName = installed.versionName ?: "0"
             val release =
                 FdroidUpdateIndex.newestAvailable(
                     raw = rawIndex,
@@ -239,6 +261,16 @@ private object CuratedUpdateInstaller {
                     currentVersionCode = currentVersionCode,
                     currentVersionName = currentVersionName,
                 ) ?: return@forEach
+            val verdict =
+                PackageReleaseGate.decide(
+                    gate = SelfUpdatePolicy.gateFor(managedPolicy, packageName),
+                    candidate = UpdateInstallPolicy.candidateOf(release, installed.longVersionCode, packageName),
+                    nowEpochMillis = System.currentTimeMillis(),
+                )
+            if (verdict is PackageReleaseGate.Verdict.Refused) {
+                recordRefused(context, packageName, release, verdict.reason)
+                return@forEach
+            }
             val attemptStore = UpdateAttemptStore(context, scope = "curated:$packageName")
             if (!attemptStore.canAttempt(release.versionCode)) {
                 Log.w(TAG, "curated candidate halted: $packageName ${release.versionCode}")
@@ -280,6 +312,21 @@ private object CuratedUpdateInstaller {
             } finally {
                 if (!submitted) apk?.delete()
             }
+        }
+    }
+
+    private fun recordRefused(
+        context: Context,
+        packageName: String,
+        release: FdroidRelease?,
+        reason: String,
+    ) {
+        Log.w(TAG, "curated package update refused: $packageName ($reason)")
+        runCatching {
+            CaptureLog.forContext(context).record(
+                "DO_CURATED_UPDATE_BLOCKED",
+                "package=$packageName version=${release?.versionCode ?: "none"} reason=$reason",
+            )
         }
     }
 
