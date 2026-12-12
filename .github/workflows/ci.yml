@@ -132,6 +132,19 @@ jobs:
         working-directory: portal
         run: node --test test/nojs/zero-js-parity.test.mjs
 
+      # The internationalization gate. Three questions, one step, because a passing
+      # translation gate is only believable as a whole: is every catalog complete against
+      # the English source (same keys, same placeholders, same plural categories, and no
+      # key nothing renders); is the count selected by CLDR rather than by an `s`; and does
+      # a translated page still pass WCAG 2.2 AA, at 320px, with the portal's own script
+      # blocked, in Spanish and in the right-to-left probe. The browser layer's control
+      # pages run first, so a green step means the rules actually bit.
+      - name: Internationalization (catalog, plurals, RTL frame)
+        working-directory: portal
+        run: >-
+          node --test test/i18n.test.mjs test/i18n-coverage.test.mjs
+          test/i18n/browser.test.mjs
+
       # The path a parent who has never used the product walks: sign in, choose, create
       # or join, get a pairing code. Needs no signing key.
       - name: First run
@@ -233,6 +246,29 @@ jobs:
             exit 1
           fi
           echo "Compose semantics contract: $(grep -c '<testcase' "$report") checks, 0 failed"
+
+      # The internationalization contract, by name and in its own filtered task for the same
+      # reason as the step above: the report has to be regenerated here or a renamed class
+      # would pass as "not run". It holds the per-app locale declaration against the
+      # catalogs, every format specifier and plural form across both languages, and the
+      # absence of a time mask or a physical direction in the main sources.
+      - name: Internationalization contract
+        working-directory: android
+        run: |
+          report=app/build/test-results/testDebugUnitTest/TEST-com.jeffers.phonediary.i18n.I18nContractTest.xml
+          rm -f "$report"
+          ./gradlew --no-daemon --console=plain \
+            :app:testDebugUnitTest --tests 'com.jeffers.phonediary.i18n.I18nContractTest'
+          if [ ! -s "$report" ]; then
+            echo "::error::I18nContractTest did not run" >&2
+            exit 1
+          fi
+          if grep -q '<failure' "$report"; then
+            echo "::error::I18nContractTest failed" >&2
+            grep -o 'message="[^"]*"' "$report" | head -20 >&2
+            exit 1
+          fi
+          echo "Internationalization contract: $(grep -c '<testcase' "$report") checks, 0 failed"
 
       - name: Test report
         if: failure()
