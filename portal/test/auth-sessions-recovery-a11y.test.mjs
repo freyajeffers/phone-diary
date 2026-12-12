@@ -340,6 +340,9 @@ test("the v0.5.3 browser label still travels with a portal session", () => {
 
 test("the v0.5.6 live status script is still served as its own file", () => {
   assert.match(assets, /export const PORTAL_REFRESH_JS/);
-  assert.match(source, /import \{ PORTAL_AUTH_JS, PORTAL_REFRESH_JS \} from "\.\.\/assets\.js"/);
+  // The import line names whichever scripts the file serves; what this pins is that the
+  // refresh script is imported from `assets.js` and returned by its own handler, not that
+  // the destructuring list never grows (custody added one to it).
+  assert.match(source, /import \{[^}]*\bPORTAL_REFRESH_JS\b[^}]*\} from "\.\.\/assets\.js"/);
   assert.match(source, /c\.header\("content-type", "text\/javascript; charset=utf-8"\);\n\s+c\.header\("cache-control", "no-store"\);\n\s+return c\.body\(PORTAL_REFRESH_JS\)/);
 });

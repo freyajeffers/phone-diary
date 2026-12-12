@@ -34,9 +34,13 @@ export function envelopeVersionOf(signed) {
  * @param {number} input.expectedRevision   what the caller believes the current revision is
  * @param {Record<string, unknown>} input.body
  * @param {any} input.signed
+ * @param {Record<string, unknown> | null} [input.cosignature] the other parent's verified
+ *   signature (W12-02B). Its presence is what selects the co-signed publish entry point:
+ *   the database refuses a latched household's publication without one, and a call that
+ *   carries one must go to the RPC that stores it.
  * @returns {{rpc: string, args: Record<string, unknown>, boundRevision: number | null}}
  */
-export function publishRequest({ deviceId, expectedRevision, body, signed }) {
+export function publishRequest({ deviceId, expectedRevision, body, signed, cosignature = null }) {
   if (!signed || typeof signed.signature !== "string" || signed.signature.length === 0) {
     throw new Error("publish needs a signed envelope");
   }
@@ -53,7 +57,9 @@ export function publishRequest({ deviceId, expectedRevision, body, signed }) {
       throw new Error("a v2 envelope must carry the bytes it signed");
     }
     return {
-      rpc: "rpc_publish_policy_v2",
+      // v3 is "v2 plus the other parent's signature": the same binding checks, and the
+      // co-signature stored on the revision the phone fetches.
+      rpc: cosignature ? "rpc_publish_policy_v3" : "rpc_publish_policy_v2",
       boundRevision: bound,
       args: {
         p_device: deviceId,
@@ -64,12 +70,13 @@ export function publishRequest({ deviceId, expectedRevision, body, signed }) {
         p_signing_key_id: signed.key_id,
         p_envelope_version: 2,
         p_signed_payload: signed.signed_payload,
+        ...(cosignature ? { p_parent_cosignature: cosignature } : {}),
       },
     };
   }
 
   return {
-    rpc: "rpc_publish_policy_v1",
+    rpc: cosignature ? "rpc_publish_policy_v3" : "rpc_publish_policy_v1",
     boundRevision: null,
     args: {
       p_device: deviceId,
@@ -77,6 +84,9 @@ export function publishRequest({ deviceId, expectedRevision, body, signed }) {
       p_body: body,
       p_signature: signed.signature,
       p_signing_key_id: signed.key_id,
+      ...(cosignature
+        ? { p_envelope_version: 1, p_signed_payload: null, p_parent_cosignature: cosignature }
+        : {}),
     },
   };
 }

@@ -51,6 +51,14 @@ and its phones; a <strong>parent</strong> sets limits and reads the diary; a
 <strong>viewer</strong> sees the time-limit summary only. You are signed in as
 <strong>${escapeHtml(role)}</strong>.</p>
 
+${
+    role === "owner" || role === "parent"
+      ? `<p class="meta"><a href="/f/${family.id}/custody/keys">Custody keys</a> — the two
+         parents' keys that a policy, an offboarding, a reset or a deletion has to carry once
+         this household is in split custody.</p>`
+      : ""
+  }
+
 ${membersSection({ family, members, csrf, canManageAdults, activeOwners })}
 ${childrenSection({ family, children, devices, csrf, canManageChildren })}
 `;

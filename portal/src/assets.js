@@ -382,3 +382,179 @@ export const PORTAL_REFRESH_JS = `
   schedule(intervalMs);
 })();
 `;
+
+/**
+ * The co-signing glue: creating a parent's hardware key, and asserting one over a
+ * challenge.
+ *
+ * The same discipline as `PORTAL_AUTH_JS` and for the same reason (the portal ships
+ * `script-src 'self'`): nothing inline, configuration arrives as `application/json`, and
+ * the script never receives a token. It is also strictly an enhancement:
+ *
+ *   * a household's recovery path is an offline Ed25519 key card, and the pages it appears
+ *     on render the exact bytes to sign plus a textarea for the signature, so a browser with
+ *     scripts off can still complete a co-sign;
+ *   * every region this script writes is marked `data-enhance-only` and ships hidden or
+ *     empty, which is what `portal/test/zero-js-contract.test.mjs` and the zero-JS parity
+ *     gate check.
+ *
+ * Two jobs, chosen by the config block's `action`:
+ *
+ *   custody-register — ask the server for a challenge, run `navigator.credentials.create()`,
+ *                      and post the attestation back for the server to decode;
+ *   cosign           — run `navigator.credentials.get()` over the challenge the page shows,
+ *                      and fill in the hidden fields the form posts.
+ */
+export const PORTAL_COSIGN_JS = `
+(() => {
+  const configEl = document.getElementById("pd-custody-config") || document.getElementById("pd-cosign-config");
+  if (!configEl) return;
+  const cfg = JSON.parse(configEl.textContent || "{}");
+
+  const showError = (message) => {
+    const box = document.getElementById("pd-custody-error") || document.getElementById("pd-cosign-error");
+    if (!box) { console.error(message); return; }
+    box.textContent = message;
+    box.hidden = false;
+  };
+  const setBusy = (busy, message) => {
+    const panel = document.getElementById("pd-cosign-panel");
+    const status = document.getElementById("pd-custody-status") || document.getElementById("pd-cosign-status");
+    if (panel) panel.setAttribute("aria-busy", busy ? "true" : "false");
+    if (status) status.textContent = busy ? message : "";
+  };
+  const WAITING = "Waiting for your key. Choose it in your browser's prompt.";
+
+  const toBuffer = (value) => {
+    const normal = String(value || "").replace(/-/g, "+").replace(/_/g, "/");
+    const padded = normal + "=".repeat((4 - (normal.length % 4)) % 4);
+    const binary = atob(padded);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    return bytes.buffer;
+  };
+  const toBase64Url = (buffer) => {
+    const bytes = new Uint8Array(buffer);
+    let binary = "";
+    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+    return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/, "");
+  };
+
+  const postJson = async (path, body) => {
+    const response = await fetch(path, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-csrf": cfg.csrf },
+      body: JSON.stringify(body),
+    });
+    const payload = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(payload.error || "request failed");
+    return payload;
+  };
+
+  const actions = {
+    "custody-register": () => {
+      const button = document.getElementById("pd-custody-register");
+      if (!button) return;
+      button.addEventListener("click", async () => {
+        const original = button.textContent || "Create a hardware key";
+        button.disabled = true;
+        button.textContent = "Waiting for your key…";
+        setBusy(true, WAITING);
+        try {
+          const started = await postJson(cfg.challengeUrl, {});
+          const credential = await navigator.credentials.create({
+            publicKey: {
+              challenge: toBuffer(started.challenge),
+              rp: { id: started.rpId, name: "Phone Diary" },
+              user: {
+                id: toBuffer(cfg.csrf).slice(0, 32),
+                name: "parent",
+                displayName: "Parent",
+              },
+              pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+              authenticatorSelection: {
+                userVerification: "required",
+                residentKey: "preferred",
+                requireResidentKey: false,
+              },
+              timeout: 120000,
+              attestation: "none",
+            },
+          });
+          if (!credential) throw new Error("No key was created.");
+          await postJson(cfg.keysUrl, {
+            label: "",
+            credential: {
+              rawId: toBase64Url(credential.rawId),
+              response: {
+                attestationObject: toBase64Url(credential.response.attestationObject),
+                clientDataJSON: toBase64Url(credential.response.clientDataJSON),
+              },
+            },
+          });
+          location.href = cfg.keysUrl + "?notice=key-added";
+        } catch (err) {
+          button.disabled = false;
+          button.textContent = original;
+          setBusy(false, "");
+          showError(String(err && err.message ? err.message : err));
+        }
+      });
+    },
+
+    cosign: () => {
+      const button = document.getElementById("pd-cosign-button");
+      if (!button) return;
+      button.addEventListener("click", async () => {
+        const keyField = document.getElementById("pd-cosign-key");
+        const keyId = keyField ? keyField.value : "";
+        if (!keyId) { showError("Choose which of your keys to sign with."); return; }
+        const original = button.textContent || "Sign with this key";
+        button.disabled = true;
+        button.textContent = "Waiting for your key…";
+        setBusy(true, WAITING);
+        try {
+          const assertion = await navigator.credentials.get({
+            publicKey: {
+              challenge: toBuffer(cfg.challenge),
+              rpId: cfg.rpId || undefined,
+              userVerification: "required",
+              timeout: 120000,
+            },
+          });
+          if (!assertion) throw new Error("No key was used.");
+          const fields = {
+            cosign_key_id: keyId,
+            cosign_scheme: "webauthn_es256",
+            cosign_signature: toBase64Url(assertion.response.signature),
+            cosign_authenticator_data: toBase64Url(assertion.response.authenticatorData),
+            cosign_client_data: toBase64Url(assertion.response.clientDataJSON),
+          };
+          for (const [name, value] of Object.entries(fields)) {
+            const input = document.querySelector('[name="' + name + '"]');
+            if (input) input.value = value;
+          }
+          const select = document.querySelector('select[name="cosign_key_id"]');
+          if (select) select.value = keyId;
+          // Deliberately left busy: the form is about to submit, and a panel that said
+          // "not busy" as it did would announce the opposite of what is happening.
+          document.querySelector('form.stack')?.requestSubmit();
+        } catch (err) {
+          button.disabled = false;
+          button.textContent = original;
+          setBusy(false, "");
+          showError(String(err && err.message ? err.message : err));
+        }
+      });
+    },
+  };
+
+  const run = actions[cfg.action];
+  if (!run) return;
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", run);
+  } else {
+    run();
+  }
+})();
+`;

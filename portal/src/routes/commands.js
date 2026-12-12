@@ -13,27 +13,75 @@ import {
   pauseTtlSeconds,
   typedConfirmationMatches,
 } from "../lib/portal-controls.js";
-import { requestManualSync, latestRevision } from "../lib/queries.js";
+import { requestManualSync, latestRevision, parentKeys } from "../lib/queries.js";
+import { coSignRequired, readCosignature } from "../lib/custody.js";
 import { unenrollAuthorization } from "../lib/policy-envelope.js";
 import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "../lib/ux-helpers.js";
-import { errorPage } from "../views.js";
+import { coSignPage, errorPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
+import { ensureCsrf } from "./session-cookie.js";
 import { randomUUID } from "node:crypto";
+
+/**
+ * The one page a refused command shows: the phone did not change, and the way back is the
+ * device it belongs to. Extracted because the offboarding path now has three refusals (no
+ * preparation, a failed signature, a refused queue) and three copies of the same paragraph
+ * is how one of them drifts into saying something else.
+ *
+ * @param {any} c
+ * @param {any} family
+ * @param {any} session
+ * @param {string} deviceId
+ * @param {string} heading
+ * @param {string} message
+ */
+function renderCommandError(c, family, session, deviceId, heading, message) {
+  return html(
+    c,
+    familyLayout(c, {
+      title: "Command failed",
+      email: session.email,
+      familyId: family.id,
+      body: errorPage({
+        heading,
+        message,
+        actionHref: `/f/${family.id}/devices/${deviceId}`,
+        actionLabel: "Try again",
+      }),
+    }),
+    400,
+  );
+}
 
 /**
  * Gets a device-bound offboarding authorization from the signing function. The
  * command UUID is created here and then reused for the queue RPC; neither side can
  * silently retarget an authorization to another command.
  *
+ * In split custody the other parent's signature travels with the request (the function
+ * verifies it before its own key touches anything) and `expiresAt` is the value the
+ * prepared canonical named, so the server rebuilds the exact bytes that were co-signed
+ * rather than stamping a fresh expiry.
+ *
  * @param {any} session
  * @param {string} deviceId
  * @param {string} commandId
  * @param {string} kind
  * @param {number} ttlSeconds
+ * @param {Record<string, unknown> | null} [parentCosignature]
+ * @param {string | null} [expiresAt]
  */
-export async function signUnenrollment(session, deviceId, commandId, kind, ttlSeconds) {
+export async function signUnenrollment(
+  session,
+  deviceId,
+  commandId,
+  kind,
+  ttlSeconds,
+  parentCosignature = null,
+  expiresAt = null,
+) {
   const response = await fetch(`${config.functionsUrl}/sign-policy`, {
     method: "POST",
     headers: {
@@ -47,6 +95,8 @@ export async function signUnenrollment(session, deviceId, commandId, kind, ttlSe
       command_id: commandId,
       kind,
       ttl_seconds: ttlSeconds,
+      ...(parentCosignature ? { parent_cosignature: parentCosignature } : {}),
+      ...(expiresAt ? { expires_at: expiresAt } : {}),
     }),
     // A signing function that accepts the connection and then says nothing must not hold a
     // parent's page open: this is one step of a command she is waiting on, and a timeout is
@@ -65,7 +115,14 @@ export async function signUnenrollment(session, deviceId, commandId, kind, ttlSe
   // Both shapes end up here: a v1 canonical object, or a v2 envelope that names
   // its domain and carries the signed bytes. The database accepts either and
   // refuses a payload whose bound fields disagree with live state.
-  return unenrollAuthorization(body);
+  //
+  // The co-signature that comes back is the one the *function verified*, with its
+  // `challenge_b64url` filled in — not the one the form posted, which is the same
+  // signature but without the binding the queue's trigger checks.
+  return {
+    authorization: unenrollAuthorization(body),
+    parentCosignature: body.parent_cosignature ?? null,
+  };
 }
 
 export async function postDeviceSync(c) {
@@ -161,6 +218,80 @@ export async function postDeviceCommands(c) {
     }
   }
 
+  // -------------------------------------------------------------------------
+  // Split custody: a latched household unenrolls with both parents' keys
+  // -------------------------------------------------------------------------
+  // The command is prepared first, then signed, because a co-signature has to be made over
+  // bytes the parent can see *before* the server signs anything (W12-02B). `pd_expires_at`
+  // is the expiry the prepared canonical named; it comes back on the co-signed POST so the
+  // second call rebuilds the identical canonical instead of stamping a new one a few
+  // milliseconds later.
+  const commandId = isUnenrollment
+    ? (String(formValue(c, "pd_command_id") ?? "").trim() || randomUUID())
+    : "";
+  const back = `/f/${family.id}/devices/${deviceId}`;
+  const preparedExpiresAt = String(formValue(c, "pd_expires_at") ?? "").trim();
+  /** @type {Record<string, unknown> | null} */
+  let parentCosignature = null;
+  let authorizationSha256 = "";
+
+  if (isUnenrollment) {
+    const custody = await parentKeys(client, family.id);
+    if (coSignRequired(custody)) {
+      parentCosignature = readCosignature((name) => String(formValue(c, name) ?? ""));
+      if (!parentCosignature) {
+        const prepared = await client.rpc("rpc_prepare_unenroll_v1", {
+          p_device: deviceId,
+          p_command_id: commandId,
+          p_kind: kind,
+          p_ttl_seconds: ttlSeconds,
+        });
+        if (prepared.error || !prepared.data?.canonical) {
+          return renderCommandError(
+            c,
+            family,
+            session,
+            deviceId,
+            "Could not prepare offboarding",
+            "The phone was not changed. Try again after checking that the phone is still managed.",
+          );
+        }
+        const mine = (custody.keys ?? []).filter(
+          (/** @type {any} */ key) => key.mine === true && key.status === "active",
+        );
+        return html(
+          c,
+          familyLayout(c, {
+            title: "Co-sign the offboarding",
+            email: session.email,
+            familyId: family.id,
+            body: coSignPage({
+              family,
+              csrf: ensureCsrf(c),
+              action: kind,
+              title: "Co-sign the offboarding",
+              summary: "Taking Device Owner off this phone needs the other parent's key as well as the request.",
+              challenge: String(prepared.data.challenge_b64url ?? ""),
+              sha256: String(prepared.data.sha256 ?? ""),
+              offline: String(prepared.data.canonical ?? ""),
+              keys: mine,
+              returnPath: back,
+              // The same route that drew this page finishes the command: it re-verifies the
+              // UNENROLL confirmation from the carried field and signs with both keys.
+              postPath: `${back}/commands`,
+              intent: {
+                kind,
+                confirmation: UNENROLL_CONFIRMATION,
+                pd_command_id: commandId,
+                pd_expires_at: String(prepared.data.expires_at ?? ""),
+              },
+            }),
+          }),
+        );
+      }
+    }
+  }
+
   /** @type {Record<string, any>} */
   let rpcArgs = {
     p_device: deviceId,
@@ -177,42 +308,60 @@ export async function postDeviceCommands(c) {
 
   try {
     if (isUnenrollment) {
-      const commandId = randomUUID();
-      const authorization = await signUnenrollment(
+      const signedUnenroll = await signUnenrollment(
         session,
         deviceId,
         commandId,
         kind,
         ttlSeconds,
+        parentCosignature,
+        preparedExpiresAt || null,
       );
+      const authorization = signedUnenroll.authorization;
+      authorizationSha256 = String(authorization.sha256 ?? "");
       rpcArgs = {
         ...rpcArgs,
-        p_payload: { authorization },
+        // Three fields, and the database's own trigger checks all three exist and agree:
+        // `authorization` is the server's signature over the canonical, `sha256` is that
+        // canonical's digest, and `parent_cosignature.challenge_b64url` has to be the very
+        // same digest in base64url — which is what binds the parent's signature to *this*
+        // command rather than to "an offboarding, somewhere".
+        p_payload: {
+          authorization,
+          sha256: authorizationSha256,
+          ...(signedUnenroll.parentCosignature
+            ? { parent_cosignature: signedUnenroll.parentCosignature }
+            : {}),
+        },
         p_command_id: commandId,
       };
     }
   } catch (err) {
     console.error("portal: unenrollment signing failed:", err.message);
-    return html(
+    return renderCommandError(
       c,
-      familyLayout(c, {
-        title: "Command failed",
-        email: session.email,
-        familyId: family.id,
-        body: errorPage({
-          heading: "Could not prepare offboarding",
-          message: "The phone was not changed. Try again after checking that the phone is still managed.",
-          actionHref: `/f/${family.id}/devices/${deviceId}`,
-          actionLabel: "Try again",
-        }),
-      }),
-      400,
+      family,
+      session,
+      deviceId,
+      "Could not prepare offboarding",
+      "The phone was not changed. Try again after checking that the phone is still managed.",
     );
   }
 
   const { error } = await client.rpc("rpc_issue_command_v1", rpcArgs);
 
   if (error) {
+    // A latched household's destructive command is refused by the database until a prepared
+    // action has been co-signed. Saying "try again" there would be a lie; the parent is sent
+    // to the step that is actually missing, and comes back to press the button again.
+    if (String(error.message ?? "") === "PARENT_COSIGNATURE_REQUIRED") {
+      return c.redirect(
+        `/f/${family.id}/custody/cosign?action=${encodeURIComponent(kind)}`
+          + `&device=${encodeURIComponent(deviceId)}`
+          + `&return=${encodeURIComponent(back)}`,
+        303,
+      );
+    }
     console.error("portal: command RPC failed:", error.message);
     return html(
       c,

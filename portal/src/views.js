@@ -30,6 +30,7 @@ export {
 export { schoolCalendarPage } from "./views/pages-calendar.js";
 export { devicePage } from "./views/pages-device.js";
 export { householdPage } from "./views/pages-household.js";
+export { coSignPage, custodyPage } from "./views/pages-custody.js";
 export { deletionReceiptPage, familyDeletionPanel } from "./views/pages-deletion.js";
 export { overviewPage } from "./views/pages-overview.js";
 export { deviceOwnerPage } from "./views/pages-owner.js";
