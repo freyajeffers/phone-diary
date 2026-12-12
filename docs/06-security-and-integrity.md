@@ -856,3 +856,75 @@ modules, the DPC manifest gate) plus `./gradlew :app:testDebugUnitTest`. The new
 `UserControlSupportTest`, `SidePanesTest`, `ZeroTouchBundleTest` (the shared contract gained a
 `pinned_rejected` section and a `compiled` environment per case), `GraduationDisclosureTest`,
 `BackupServiceTest`, `PolicyAcceptanceTest`, and `tools/test-pinned-signing-keys.sh`.
+
+### 17.13 Split custody: two parents' keys for the irreversible actions (W12-02B)
+
+A single parent session is enough to publish a policy, remove Device Owner, delete a
+household or reset a phone. That is correct for a household with one adult and wrong for a
+household with two, where one adult must not be able to erase the other's evidence. Split
+custody makes those four actions cost **two independent keys**.
+
+**The registry.** `family_parent_keys` holds one row per key: `scheme`
+(`webauthn_es256 | ed25519`), the SubjectPublicKeyInfo PEM, and — for a hardware credential
+— its `rp_id` and `credential_id_b64url`. The row's `key_fingerprint` is the hex SHA-256 of
+that PEM and is what the plan calls `parent_key_id`; it is computed by the registering RPC
+from the PEM it is about to store, never accepted from the caller, so a client cannot
+register one key and later claim a signature came from another. The key material is
+immutable and the status transitions are one-way under `guard_signing_key_transition`
+(`active → retired | revoked`), extended to drop attempts to rewrite `public_key_pem`,
+`scheme`, `rp_id`, `credential_id_b64url`, `key_fingerprint`, `family_id` or `user_id`.
+
+**The latch.** `families.split_custody_latched` is one-way (KB-S0-3A2). The predicate the
+gates ask is `pd_custody_enforced(family)` — the latch column **or** two distinct parents
+holding active keys — so a household is protected from the moment its second parent
+registers, not from the moment somebody remembers to flip a flag.
+
+**What the database can check, and what it cannot.** PostgreSQL has no Ed25519 and no
+ECDSA-P256 verifier (said in this repository since 20261201130000), so the *mathematics* is
+verified in `sign-policy` with WebCrypto and re-verified on the phone against its pinned
+key (KB-W12-02C). The database does the part it can do exactly:
+
+- `pd_custody_enforced` decides whether a co-signature is required at all;
+- `pd_policy_cosignature_gate` recomputes `base64url(sha256(body text))` and compares it to
+  the co-signature's `challenge_b64url`, so a signature made for a different revision cannot
+  be replayed onto this one, and requires the named key to be an active key of *this*
+  household;
+- `deletion_approvals_require_cosign` and `commands_require_cosign` refuse the row without
+  a co-signed, unexpired, unconsumed challenge for exactly this family, action and subject,
+  and burn it on use — one prepared action, one signature, one execution;
+- `rpc_set_parent_key_status_v1` refuses to retire the last two holders of a latched
+  household, because a latch that cannot satisfy its own gate is a household that cannot
+  act.
+
+**Binding a signature to an action, not to a verb.** A co-signature over "the deletion,
+please" can be moved to any deletion. So the action is prepared first and its canonical
+names the prepared row (or, for an unenrollment, the authorization's `command_id`,
+`device_id`, `expires_at`, `policy_revision` and `policy_key_id`); the parent signs those
+exact bytes; and the consumer compares digests rather than trusting a shape. For an
+unenrollment the portal names `expires_at` once (`rpc_prepare_unenroll_v1`'s clamped
+`p_expires_at`), because a value stamped at preparation and again at signing is two
+different messages and the challenge would never match. The canonical renders that
+timestamp in UTC with a fixed format for the same reason: a canonical that depends on the
+connection's `TimeZone` is not a canonical.
+
+**One person is not one key.** The floor is two active keys **from two different people**
+(`pd_family_latched`), because two keys in one pocket and 2-of-2 are not the same control.
+Each parent is encouraged to hold two of their own (a hardware credential plus a printed
+Ed25519 card) so the loss of one device does not strand the household — but those two count
+as one holder.
+
+**Fail-closed on the browser side too.** Reading the custody listing is treated as
+"latched" when it fails: a database blip must not be the reason a required signature is
+skipped. A page with a stale CSRF token returns to the page its form lives on; a foreign
+`Origin` gets 403. The co-sign page posts to the page that owns the action, never to a
+caller-supplied URL, and the one same-site path it does accept is validated by
+`cosignReturnPath`.
+
+**Verification:** pgTAP `68_parent_cosigning.sql` (60 assertions: registration, the
+per-scheme uniqueness, the retirement ceiling, the challenge binding, the publish gate,
+both command triggers, the deletion approval, and the one-way latch),
+`supabase/functions/sign-policy/cosign_test.mjs` (22: forged, replayed, wrong-challenge,
+wrong-origin, wrong-rpId, missing-UV, DER-vs-raw, key mismatch, a v1 assertion replayed as
+a signature), and `portal/test/parent-cosign.test.mjs` (15: the gates, the pages, the
+entry-point selection, and a signature made by the offline card verifying against the key
+the portal registered).
