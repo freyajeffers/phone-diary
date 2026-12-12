@@ -105,3 +105,46 @@ Verified release artifact and public read-back from commit `05fc427`:
 No release credential values are stored in this repository or this record.
 
 No consent write, factory reset, Device Owner removal, or VPN lockdown was performed as part of this verification. The five forward-only schema migrations were applied to the linked hosted Supabase project and verified by remote migration history.
+
+## The 10-second HIL bench (v7 W11-03)
+
+The physical checks above are the ones a person ran once, by hand, on one handset. From v7
+W11-03 they are a command:
+
+```bash
+tools/test-device-owner-hil.sh --capture "docs/release/hil/$(date -u +%Y%m%dT%H%M%SZ)-$(adb shell getprop ro.product.model | tr -d '\r')"
+```
+
+It makes one `adb shell` call, reads seven probes (identity, `device_policy`, connectivity,
+packages, appops, listeners, jobscheduler), measures the read against a 10-second budget, and
+prints fifteen verdicts plus the vendor's quirk matrix. Nothing is written to the phone. The
+report, the raw capture and the parsed facts are kept together in the directory given to
+`--capture`, which is what makes a release's physical evidence reproducible: anyone can
+re-run `--from-capture` on the saved file and get the same table.
+
+Exit codes: `0` every check passed (warnings allowed), `1` a check failed, `2` the bench could
+not run, `3` nothing failed but something could not be read. **Exit 3 is not a pass.** It means
+this build of the bench has not been taught that image's `dumpsys` output; the phone is
+untested, not verified. `tools/hil/README.md` holds the check table and the rules.
+
+### Status of this ledger's physical rows
+
+The bench was built and gated on fixtures, not on a handset: no phone was attached (the shared
+Moto was off the network and the Waydroid image's `system_server` did not come up). What is
+verified today is the harness itself — 15 checks over eight capture fixtures across API 31-36
+and four vendors, the catalogue gate, and one negative control per fixture proving each rule
+can fail (`python3 tools/test_hil_bench.py`). The physical rows above stay unchecked until the
+bench is run with a phone attached and its output is committed beside this file.
+
+Which of the unchecked rows the bench now covers, when a phone is attached:
+
+| Row above | Bench check |
+| :--- | :--- |
+| `dumpsys device_policy` proves Device Owner and affiliation | HIL-04, HIL-05 |
+| Managed policy applies and reads back restrictions | HIL-06 (and the policy dump's read-back) |
+| Removing a policy restores only Phone Diary-owned state | HIL-07 for the uninstall block; the restore itself is the on-device `DeviceOwnerOnDeviceTest` |
+| Ordinary-install behavior retains Android's visible UI | HIL-04 (ordinary tier: no owner, no admin), HIL-10 |
+| Native suspension behavior on this OEM/API | HIL-09 for the baseline packages; the suspension dialog itself is not readable over adb |
+| Private DNS | HIL-08 (configuration, not captive-portal behaviour) |
+| Silent updater | not covered — it needs a published update, so it stays a separate run |
+| FRP recovery, VPN lockdown, reboot reconciliation, remote offboarding | not covered — each needs an action this bench refuses to take on a shared phone |

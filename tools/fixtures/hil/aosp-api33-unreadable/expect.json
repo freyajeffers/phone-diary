@@ -1,0 +1,22 @@
+{
+  "note": "Nothing answered. The bench must come back NOT MEASURED (exit 3), never green.",
+  "runs": [
+    {
+      "args": [],
+      "exit": 3,
+      "verdicts": {
+        "HIL-01": "UNKNOWN",
+        "HIL-03": "UNKNOWN",
+        "HIL-04": "UNKNOWN",
+        "HIL-06": "UNKNOWN",
+        "HIL-09": "UNKNOWN",
+        "HIL-10": "UNKNOWN",
+        "HIL-12": "UNKNOWN",
+        "HIL-14": "PASS"
+      },
+      "contains": [
+        "NOT MEASURED"
+      ]
+    }
+  ]
+}
