@@ -188,7 +188,13 @@ if ! npx supabase db reset --yes >"$RESET_LOG" 2>&1; then
   fail=1
 else
   rm -f "$RESET_LOG"
+  # db reset replaces functions while PostgREST keeps its schema cache; reload it
+  # before the seeded portal process asks for the new custody RPCs.
+  docker exec supabase_db_phone-diary psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';" >/dev/null
   if ! npx supabase test db; then fail=1; fi
+  # The test runner can reload extensions/functions while exercising the schema; refresh
+  # PostgREST again before dev-seed and the live portal checks.
+  docker exec supabase_db_phone-diary psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "notify pgrst, 'reload schema';" >/dev/null
 fi
 
 # Same trap as the unit step, and it was still here: piping a suite into `grep -q`

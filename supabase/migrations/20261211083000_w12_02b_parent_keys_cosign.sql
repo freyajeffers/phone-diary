@@ -338,7 +338,7 @@ grant execute on function public.rpc_register_parent_key_v1(uuid, text, text, te
 create or replace function public.rpc_list_parent_keys_v1(p_family uuid)
 returns jsonb
 language plpgsql
-stable
+volatile
 security definer
 set search_path = public, pg_temp
 as $$

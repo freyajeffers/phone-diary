@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Split custody:** made the parent-key listing RPC volatile because its first authenticated call may create the local user row.
+
 - **CI fixtures:** reset the local database before pgTAP so envelope-v2 tests do not inherit a seeded active signing key.
 
 - **Android gate:** extracted post-apply policy coordination so the merged policy path remains below the Detekt method-length ceiling.
