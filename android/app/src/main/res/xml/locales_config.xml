@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  The languages this app offers in Android's own per-app language setting (Settings > System >
+  Languages > Phone Diary), available from Android 13.
+
+  This file is not the catalog: `values-es/` is. It is the *declaration* that makes the
+  catalogs reachable, because without it Android 13+ hides the app from the per-app language
+  list even when translations are present — the platform will not offer a language it cannot
+  see declared. A tag listed here with no `values-<tag>/` directory would show as a choice
+  that changes nothing, so the two are kept in step by `I18nContractTest`.
+
+  `en` stays listed even though it is the source: a parent who switched to Spanish must be
+  able to switch back through the same list, and Android has no "reset" entry of its own.
+-->
+<locale-config xmlns:android="http://schemas.android.com/apk/res/android">
+    <locale android:name="en" />
+    <locale android:name="es" />
+</locale-config>

@@ -2,6 +2,7 @@
 // Error, not-found and server-error pages.
 
 import { escapeHtml } from "../lib/format.js";
+import { t } from "../i18n/index.js";
 
 /**
  * The heading is a parameter because a 500 that says "Not found" sends whoever
@@ -23,12 +24,12 @@ import { escapeHtml } from "../lib/format.js";
  * }} opts
  */
 export function errorPage({
-  message = "Something went wrong.",
-  heading = "Not found",
+  message = t("pageError.generic"),
+  heading = t("pageError.notFoundHeading"),
   actionHref = "/",
-  actionLabel = "Return to home",
+  actionLabel = t("pageError.returnHome"),
   retryHref = "",
-  retryLabel = "Try again",
+  retryLabel = t("pageError.tryAgain"),
   links = [],
 }) {
   const retry = retryHref
@@ -65,14 +66,13 @@ export function errorPage({
  */
 export function notFoundPage({ signedIn = false } = {}) {
   return errorPage({
-    heading: "Page not found",
-    message:
-      "That page is not here. It may be a link to a phone or family that was removed, or the address may have been mistyped.",
+    heading: t("pageError.notFoundTitle"),
+    message: t("pageError.notFoundMessage"),
     actionHref: signedIn ? "/" : "/sign-in",
-    actionLabel: signedIn ? "Go to your families" : "Sign in",
+    actionLabel: signedIn ? t("pageError.goToFamilies") : t("pageError.signIn"),
     links: signedIn
-      ? [{ href: "/account", label: "Your account" }]
-      : [{ href: "/", label: "Portal home" }],
+      ? [{ href: "/account", label: t("pageError.account") }]
+      : [{ href: "/", label: t("pageError.portalHome") }],
   });
 }
 
@@ -84,19 +84,19 @@ export function notFoundPage({ signedIn = false } = {}) {
  */
 export function serverErrorPage({ requestId = "", retryHref = "", signedIn = false } = {}) {
   return errorPage({
-    heading: "Something went wrong",
+    heading: t("pageError.serverHeading"),
     message: requestId
-      ? `The portal hit an unexpected error. Reference ${requestId}.`
-      : "The portal hit an unexpected error.",
+      ? t("pageError.serverMessageRef", { requestId })
+      : t("pageError.serverMessage"),
     retryHref,
-    retryLabel: "Reload this page",
+    retryLabel: t("pageError.reload"),
     actionHref: signedIn ? "/" : "/sign-in",
-    actionLabel: signedIn ? "Go to your families" : "Sign in again",
+    actionLabel: signedIn ? t("pageError.goToFamilies") : t("pageError.signInAgain"),
     links: signedIn
       ? [
-          { href: "/account", label: "Your account" },
-          { href: "/sign-in", label: "Sign in again" },
+          { href: "/account", label: t("pageError.account") },
+          { href: "/sign-in", label: t("pageError.signInAgain") },
         ]
-      : [{ href: "/", label: "Portal home" }],
+      : [{ href: "/", label: t("pageError.portalHome") }],
   });
 }

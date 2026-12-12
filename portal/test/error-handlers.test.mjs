@@ -55,7 +55,7 @@ test("an unmatched URL is a page with a way back, not a bare 404 line", async ()
   const body = await res.text();
   assert.match(body, /<h1>Page not found<\/h1>/);
   assert.match(body, /href="\/sign-in"/, "a signed-out visitor is offered sign-in");
-  assert.match(body, /<html lang="en">/, "it is the same frame every other page uses");
+  assert.match(body, /<html lang="en" dir="ltr">/, "it is the same frame every other page uses");
   assert.match(body, /role="alert"/, "and it says so to a screen reader");
 });
 

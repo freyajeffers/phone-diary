@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Lint's part in the internationalization contract.
+
+  Every issue here is an error rather than a warning, because a warning in a build nobody
+  reads is a sentence that ships in one language. They are wired into each module's
+  `android { lint { lintConfig = rootProject.file("lint.xml") } }`, so `lintDebug` — which
+  `tools/check-android.sh`, `tools/check-ci.sh` and CI all run unqualified across the six
+  modules — fails on a violation instead of printing a count.
+
+  What each one holds:
+
+  * HardcodedText / ContentDescription — the two ways a sentence escapes the catalog in a
+    layout. The app is Compose, so these are mostly a guard against the next XML screen;
+    they cost nothing and close the gap they name.
+  * RtlHardcoded / RtlSymmetry — a physical direction (`left`, `right`, `marginLeft`) in a
+    layout or a platform call. Compose's `start`/`end` and CSS's logical properties are
+    already direction-aware; these catch the code that went around them.
+  * TouchTargetSizeCheck — a platform control smaller than 48dp. The kit's own floor is
+    `MinimumTouchTarget`, and a fixed-size View beside it would be the one target that does
+    not meet it.
+  * MissingTranslation / ExtraTranslation — a shipped catalog that has drifted from the
+    source. The parity test in `I18nContractTest` walks the same ground from the JVM side;
+    lint sees it at build time, in any module, without a test run.
+-->
+<lint>
+    <issue id="HardcodedText" severity="error" />
+    <issue id="ContentDescription" severity="error" />
+    <issue id="RtlHardcoded" severity="error" />
+    <issue id="RtlSymmetry" severity="error" />
+    <issue id="TouchTargetSizeCheck" severity="error" />
+    <issue id="MissingTranslation" severity="error" />
+    <issue id="ExtraTranslation" severity="error" />
+</lint>
