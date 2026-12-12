@@ -13,6 +13,33 @@
       "steps": [
         "Open Settings, then Apps, then Phone Diary.",
         "Open App battery usage and choose Unrestricted."
+      ],
+      "battery_settings": {
+        "label": "Settings → Apps → Phone Diary → App battery usage",
+        "component": "com.android.settings/com.android.settings.fuelgauge.PowerUsageSummary"
+      },
+      "protected_packages": [
+        "com.google.android.dialer",
+        "com.google.android.ims",
+        "com.google.android.inputmethod.latin"
+      ],
+      "quirks": [
+        {
+          "id": "google.private_profile",
+          "kind": "note",
+          "note": "Android 15 (API 35) added a private profile a child can create from Settings; DISALLOW_ADD_PRIVATE_PROFILE is the only lever and it is not part of the v0.5 restriction set. Re-check on an API 35+ image before claiming it."
+        },
+        {
+          "id": "google.restricted_settings",
+          "kind": "note",
+          "note": "Android 13 gated Accessibility for sideloaded apps behind the restricted-settings toggle; the bench reads ACCESS_RESTRICTED_SETTINGS (HIL-10) rather than trusting the onboarding card."
+        },
+        {
+          "id": "google.ims",
+          "kind": "package_state",
+          "package": "com.google.android.ims",
+          "note": "The Pixel IMS package answers calls; a pause or a clone restriction that touches it ends the call screen."
+        }
       ]
     },
     "samsung": {
@@ -21,6 +48,39 @@
         "Open Settings, then Battery and device care, then Battery.",
         "Open Background usage limits, then Never sleeping apps, and add Phone Diary.",
         "Also open Apps, then Phone Diary, then Battery, and choose Unrestricted."
+      ],
+      "battery_settings": {
+        "label": "Battery and device care → Battery → Background usage limits",
+        "component": "com.samsung.android.lool/com.samsung.android.sm.ui.battery.BatteryActivity"
+      },
+      "protected_packages": [
+        "com.samsung.android.dialer",
+        "com.samsung.android.incallui",
+        "com.samsung.android.honeyboard"
+      ],
+      "quirks": [
+        {
+          "id": "samsung.incall_package",
+          "kind": "package_state",
+          "package": "com.samsung.android.incallui",
+          "note": "One UI draws the in-call screen in its own package, which is why PauseScope.EMERGENCY_PACKAGES alone was not enough (T41). Suspending it drops a live call."
+        },
+        {
+          "id": "samsung.keyboard",
+          "kind": "package_state",
+          "package": "com.samsung.android.honeyboard",
+          "note": "Samsung Keyboard is a system package with no launcher icon; suspending it leaves the child unable to type a break-glass code."
+        },
+        {
+          "id": "samsung.dual_messenger",
+          "kind": "note",
+          "note": "Dual Messenger clones a messaging app into a second user-visible copy through mechanisms DPM cannot enumerate; the receipt and the portal inventory are the detection surface, not a restriction."
+        },
+        {
+          "id": "samsung.secure_folder",
+          "kind": "note",
+          "note": "Secure Folder is created as a separate profile. A Device Owner cannot see into it, and DISALLOW_ADD_USER is the only prevention; verify on a One UI build before writing copy that promises it."
+        }
       ]
     },
     "xiaomi": {
@@ -29,6 +89,33 @@
         "Open Settings, then Apps, then Manage apps, then Phone Diary.",
         "Open Battery saver and choose No restrictions.",
         "Open Autostart and allow Phone Diary."
+      ],
+      "battery_settings": {
+        "label": "Settings → Apps → Manage apps → Phone Diary → Battery saver",
+        "component": "com.miui.securitycenter/com.miui.powercenter.PowerMainActivity"
+      },
+      "protected_packages": [
+        "com.miui.securitycenter",
+        "com.miui.powerkeeper"
+      ],
+      "quirks": [
+        {
+          "id": "xiaomi.securitycenter",
+          "kind": "package_state",
+          "package": "com.miui.securitycenter",
+          "note": "MIUI routes package installs and some permission dialogs through Security Center; hiding or suspending it breaks installing anything else on the phone."
+        },
+        {
+          "id": "xiaomi.powerkeeper",
+          "kind": "package_state",
+          "package": "com.miui.powerkeeper",
+          "note": "PowerKeeper kills background work on its own schedule. Only the Autostart toggle plus 'No restrictions' survives a reboot; the per-app exemption dialog the app offers is not enough on MIUI."
+        },
+        {
+          "id": "xiaomi.dual_apps",
+          "kind": "note",
+          "note": "Second Space and Dual Apps are separate users and app clones that a Device Owner does not manage with the v0.5 control set; report them from the inventory rather than claiming they are blocked."
+        }
       ]
     },
     "redmi": {
@@ -86,6 +173,28 @@
       "steps": [
         "Open Settings, then Battery, then Battery optimisation.",
         "Find Phone Diary, open it, and choose Don't optimise."
+      ],
+      "battery_settings": {
+        "label": "Settings → Battery → Battery optimisation → Phone Diary",
+        "component": "com.android.settings/com.android.settings.fuelgauge.PowerUsageSummary"
+      },
+      "protected_packages": [
+        "com.google.android.dialer",
+        "com.google.android.ims",
+        "com.google.android.inputmethod.latin"
+      ],
+      "quirks": [
+        {
+          "id": "motorola.direct_boot",
+          "kind": "note",
+          "note": "Budget Moto G/E images deliver boot broadcasts late and kill low-RAM processes aggressively (LMKD). Direct Boot awareness (BootReceiver plus device-protected storage) is what keeps a reboot from leaving the guard unarmed; the bench cannot see a reboot, so re-check by hand after one."
+        },
+        {
+          "id": "motorola.dialer_ims",
+          "kind": "package_state",
+          "package": "com.google.android.ims",
+          "note": "Motorola ships the Google dialer and IMS stack; both must stay installed for a call to reach the in-call screen during a pause."
+        }
       ]
     },
     "nothing": {
