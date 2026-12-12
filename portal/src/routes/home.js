@@ -19,6 +19,7 @@ import {
   listDevices,
   listFamilies,
   pendingTimeRequests,
+  releaseOverview,
   usageForDate,
 } from "../lib/queries.js";
 import { topApps } from "../lib/usage.js";
@@ -141,6 +142,11 @@ export async function getFamilyPage(c) {
         isOwner,
         isParent,
         deletion,
+        // The pause bar is drawn from the same RPC the autonomy page reads, so the two
+        // surfaces can never disagree about whether the family is paused or whether
+        // Release 0.3 is switched on. A failure here is not fatal: the overview keeps
+        // working without the bar rather than losing the page to one optional card.
+        release: await releaseOverview(client, family.id).catch(() => null),
         guardByDevice,
         // "Alert the parent" means the overview, not one page deeper: a limit that is not
         // being enforced is the one thing a parent must not have to go looking for.

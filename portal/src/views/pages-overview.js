@@ -6,10 +6,11 @@ import { namedByPill, pillBadge, policyLabel, statusBadge } from "./badges.js";
 import { badNotice, familyStateNotice, noticeSentence } from "./copy.js";
 import { SILENT_AFTER_SECONDS, fieldKey } from "./device-summary.js";
 import { familyDeletionPanel } from "./pages-deletion.js";
+import { familyPauseBar } from "./pages-release03.js";
 import { homeLine, homePanel, invitePanel, pairingPanel } from "./pairing.js";
 import { timeRequestTriage } from "./time-requests.js";
 
-/** @param {{devices: any[], usage: Record<string, any>, family: any, email: string, csrf: string, topByDevice?: Record<string, any[]>, pairingCode?: string, pairingExpiresAt?: string, pairingError?: string, notice?: string, error?: string, familyState?: string, inviteLink?: string, inviteExpiresAt?: string, inviteError?: string, home?: any, homeStatus?: any, newestFix?: any, homeNotice?: string, guardOff?: any[], guardByDevice?: Record<string, any>, asks?: any[], appLabels?: Map<string, string>}} opts */
+/** @param {{devices: any[], usage: Record<string, any>, family: any, email: string, csrf: string, topByDevice?: Record<string, any[]>, pairingCode?: string, pairingExpiresAt?: string, pairingError?: string, notice?: string, error?: string, familyState?: string, inviteLink?: string, inviteExpiresAt?: string, inviteError?: string, home?: any, homeStatus?: any, newestFix?: any, homeNotice?: string, guardOff?: any[], guardByDevice?: Record<string, any>, asks?: any[], appLabels?: Map<string, string>, isOwner?: boolean, isParent?: boolean, deletion?: any, release?: any}} opts */
 export function overviewPage({
   devices, usage, family, email, csrf, topByDevice = {},
   pairingCode = "", pairingExpiresAt = "", pairingError = "", notice = "", error = "",
@@ -23,6 +24,7 @@ export function overviewPage({
   isOwner = false,
   isParent = false,
   deletion = null,
+  release = null,
 }) {
   const guardBanner = guardOff.length
     ? `<div class="notice bad" role="alert">
@@ -148,6 +150,16 @@ ${familyStateNotice(familyState)}
 ${error ? badNotice(error) : ""}
 ${noticeSentence(notice)}
 ${timeRequestTriage({ asks, devices, appLabels, family, csrf, returnTo: `/f/${family.id}` })}
+${release
+    ? familyPauseBar({
+        family,
+        csrf,
+        pause: release.pause ?? null,
+        canControl: release.role === "owner" || release.role === "parent",
+        enabled: release.gate?.enabled === true,
+        moreHref: `/f/${family.id}/autonomy`,
+      })
+    : ""}
 <p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>
 ${devices.length === 0
     ? `<section class="panel" id="pairing">
