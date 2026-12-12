@@ -2,6 +2,8 @@
 // The page frame: layout, navigation, sign-out.
 
 import { escapeHtml } from "../lib/format.js";
+import { USER_LOCALES } from "../i18n/locale.js";
+import { currentDirection, currentLocale, t, tp } from "../i18n/index.js";
 import { requestsBadge } from "./badges.js";
 
 /**
@@ -20,7 +22,7 @@ export const SIGN_OUT_SLOT = "<!--pd-sign-out-->";
 export function signOutForm(csrf) {
   return `<form class="sign-out" method="post" action="/sign-out">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-      <button type="submit" class="plain">Sign out</button>
+      <button type="submit" class="plain">${t("shell.signOut")}</button>
     </form>`;
 }
 
@@ -34,16 +36,15 @@ export function signOutForm(csrf) {
  * @param {{csrf: string, email?: string, error?: string}} opts
  */
 export function signOutPage({ csrf, email = "", error = "" }) {
-  return `<h1>Sign out of Phone Diary?</h1>
-<p class="lede">${email ? `This ends the sign-in for ${escapeHtml(email)} in this browser only.` : "This ends the sign-in for this browser only."}</p>
+  return `<h1>${t("shell.signOutHeading")}</h1>
+<p class="lede">${email ? escapeHtml(t("shell.signOutEmail", { email })) : t("shell.signOutThisBrowser")}</p>
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
 <form class="stack" method="post" action="/sign-out">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <button type="submit">Sign out</button>
+  <button type="submit">${t("shell.signOut")}</button>
 </form>
-<p class="meta">The phone keeps recording, and any other browser stays signed in. To end
-all of them, open <a href="/account/sessions">Sessions</a>.</p>
-<p class="meta"><a href="/">Stay signed in</a></p>`;
+<p class="meta">${t("shell.signOutMeta", { sessions: `<a href="/account/sessions">${t("shell.sessionsLink")}</a>` })}</p>
+<p class="meta"><a href="/">${t("shell.staySignedIn")}</a></p>`;
 }
 
 /**
@@ -60,6 +61,8 @@ export function layout({
   noindex = false,
   pendingAsksCount = 0,
 }) {
+  const locale = currentLocale();
+  const dir = currentDirection(locale);
   // A single-link Account nav is still a nav: the page it points at says so while it is
   // open, which is the same state the family nav and every subnav carry.
   const onAccount = current === "account" || current === "passkeys" || current === "sessions";
@@ -71,25 +74,40 @@ export function layout({
   // missing.
   const familyLinks = familyId
     ? `
-         <a href="/f/${familyId}" ${current === "overview" ? 'aria-current="page"' : ""}>Home</a>
-         <a href="/f/${familyId}/requests" ${current === "requests" ? 'aria-current="page"' : ""}>Requests${requestsBadge(pendingAsksCount)}</a>
-         <a href="/f/${familyId}/household" ${current === "household" ? 'aria-current="page"' : ""}>Household</a>
-         <a href="/f/${familyId}/reports" ${current === "reports" ? 'aria-current="page"' : ""}>Reports</a>
-         <a href="/account">Account</a>
+         <a href="/f/${familyId}" ${current === "overview" ? 'aria-current="page"' : ""}>${t("shell.nav.home")}</a>
+         <a href="/f/${familyId}/requests" ${current === "requests" ? 'aria-current="page"' : ""}>${t("shell.nav.requests")}${requestsBadge(pendingAsksCount)}</a>
+         <a href="/f/${familyId}/household" ${current === "household" ? 'aria-current="page"' : ""}>${t("shell.nav.household")}</a>
+         <a href="/f/${familyId}/reports" ${current === "reports" ? 'aria-current="page"' : ""}>${t("shell.nav.reports")}</a>
+         <a href="/account">${t("shell.nav.accountPage")}</a>
        `
     : "";
   const nav = familyId
     ? `<details class="nav-drawer">
-  <summary>Menu${requestsBadge(pendingAsksCount)}</summary>
-  <nav aria-label="Family navigation">${familyLinks}</nav>
+  <summary>${t("shell.menu")}${requestsBadge(pendingAsksCount)}</summary>
+  <nav aria-label="${t("shell.nav.family")}">${familyLinks}</nav>
 </details>
-     <nav class="bar-nav" aria-label="Family navigation">${familyLinks}</nav>`
+     <nav class="bar-nav" aria-label="${t("shell.nav.family")}">${familyLinks}</nav>`
     : email
-      ? `<nav aria-label="Account navigation"><a href="/account" ${onAccount ? 'aria-current="page"' : ""}>Account</a></nav>`
+      ? `<nav aria-label="${t("shell.nav.account")}"><a href="/account" ${onAccount ? 'aria-current="page"' : ""}>${t("shell.nav.accountPage")}</a></nav>`
       : "";
 
+  // The language switch is a GET form on purpose: it stores a preference, not a fact.
+  // The theme links beside it are GETs for the same reason, and a prefetcher that flips
+  // the reader's language and back is harmless where one that ended a session was not.
+  // Only real locales are offered; en-XA and ar-XB are verification probes, not choices.
+  const languagePicker = `<form class="language" method="get" action="/language">
+      <label class="sr-only" for="pd-language">${t("shell.languageLabel")}</label>
+      <select id="pd-language" name="set">
+        ${USER_LOCALES.map(
+          (code) =>
+            `<option value="${escapeHtml(code)}" ${code === locale ? "selected" : ""}>${t(`shell.language.${code}`)}</option>`,
+        ).join("")}
+      </select>
+      <button type="submit" class="plain">${t("shell.languageChange")}</button>
+    </form>`;
+
   return `<!doctype html>
-<html lang="en">
+<html lang="${escapeHtml(locale)}" dir="${dir}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -111,37 +129,38 @@ ${noindex
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="Phone Diary">
-<meta name="description" content="Phone Diary: see what is recorded on the child’s phone, and set limits.">
+<meta name="description" content="${escapeHtml(t("shell.description"))}">
 <link rel="stylesheet" href="/assets/portal.css">
 </head>
 <body>
-<a class="skip-link" href="#main-content">Skip to main content</a>
+<a class="skip-link" href="#main-content">${t("shell.skip")}</a>
 <header class="bar">
-  <strong>Phone Diary</strong>
+  <strong>${t("shell.brand")}</strong>
   ${nav}
   <span class="who">
+    ${languagePicker}
     <!-- Words, not glyphs. The labels used to be ☀ ☾ ● A with title tooltips, which
          are invisible on a touch screen and unreadable at 12 px for the parent this is
          built for; the glyphs survive as decoration only. axe cannot measure the contrast
          of a symbol character — it reports these two as needing review rather than as
          violations — which is why Pa11y's "needs review" results are warnings in this
          repository's gate and not errors. -->
-    <span class="theme-group" role="group" aria-label="Colour theme">
-      <a href="/theme?set=light" class="theme"><span aria-hidden="true">☀</span> Light</a>
-      <a href="/theme?set=dark" class="theme"><span aria-hidden="true">☾</span> Dark</a>
-      <a href="/theme?set=oled" class="theme"><span aria-hidden="true">●</span> Black</a>
-      <a href="/theme?set=system" class="theme"><span aria-hidden="true">A</span> Auto</a>
+    <span class="theme-group" role="group" aria-label="${t("shell.themeGroup")}">
+      <a href="/theme?set=light" class="theme"><span aria-hidden="true">☀</span> ${t("shell.theme.light")}</a>
+      <a href="/theme?set=dark" class="theme"><span aria-hidden="true">☾</span> ${t("shell.theme.dark")}</a>
+      <a href="/theme?set=oled" class="theme"><span aria-hidden="true">●</span> ${t("shell.theme.oled")}</a>
+      <a href="/theme?set=system" class="theme"><span aria-hidden="true">A</span> ${t("shell.theme.auto")}</a>
       <!-- The two high-contrast modes are written out rather than hidden behind a menu:
            the parent who needs them is the one least able to go looking, and a theme
            nobody can find is a theme that does not exist. -->
-      <a href="/theme?set=hc-light" class="theme">Contrast light</a>
-      <a href="/theme?set=hc-dark" class="theme">Contrast dark</a>
+      <a href="/theme?set=hc-light" class="theme">${t("shell.theme.hcLight")}</a>
+      <a href="/theme?set=hc-dark" class="theme">${t("shell.theme.hcDark")}</a>
     </span>
     ${email ? `<span class="who-text">${escapeHtml(email)}</span> ${SIGN_OUT_SLOT}` : ""}
   </span>
 </header>
 <main id="main-content">${body}</main>
-<footer>Transparent, permission-scoped monitoring. The child can see what is recorded.</footer>
+<footer>${t("shell.footer")}</footer>
 ${scripts}
 </body>
 </html>`;
@@ -151,15 +170,15 @@ ${scripts}
 export function deviceNavigation(family, device, current) {
   const base = `/f/${family.id}/devices/${device.id}`;
   const links = [
-    ["Home", `/f/${family.id}`, ""],
-    ["Device status", base, "status"],
-    ["Limits", `${base}/policy`, "limits"],
-    ["Stats", `${base}/stats`, "stats"],
-    ["Advanced collection", `${base}/policy/advanced`, "advanced"],
-    ["School calendar", `${base}/calendar`, "calendar"],
-    ["Diary", `${base}/diary`, "diary"],
+    [t("shell.nav.home"), `/f/${family.id}`, ""],
+    [t("shell.nav.deviceStatus"), base, "status"],
+    [t("shell.nav.limits"), `${base}/policy`, "limits"],
+    [t("shell.nav.stats"), `${base}/stats`, "stats"],
+    [t("shell.nav.advanced"), `${base}/policy/advanced`, "advanced"],
+    [t("shell.nav.calendar"), `${base}/calendar`, "calendar"],
+    [t("shell.nav.diary"), `${base}/diary`, "diary"],
   ];
-  return `<nav class="subnav" aria-label="Phone navigation">${links
+  return `<nav class="subnav" aria-label="${t("shell.nav.phone")}">${links
     .map(([label, href, key]) => `<a href="${href}" ${current === key ? 'aria-current="page"' : ""}>${label}</a>`)
     .join(" · ")}</nav>`;
 }
@@ -176,12 +195,12 @@ export function deviceNavigation(family, device, current) {
  */
 export function demoNavigation() {
   const links = [
-    ["This phone", "#device-live-summary"],
-    ["Limits", "#limits"],
-    ["Last 7 days", "#stats"],
-    ["Recent commands", "#device-live-commands"],
+    [t("shell.nav.thisPhone"), "#device-live-summary"],
+    [t("shell.nav.limits"), "#limits"],
+    [t("shell.nav.lastSeven"), "#stats"],
+    [t("shell.nav.commands"), "#device-live-commands"],
   ];
-  return `<nav class="subnav" aria-label="Demo sections">${links
+  return `<nav class="subnav" aria-label="${t("shell.nav.demo")}">${links
     .map(([label, href]) => `<a href="${href}">${label}</a>`)
     .join(" · ")}</nav>`;
 }
@@ -204,11 +223,11 @@ export function demoNavigation() {
  */
 export function accountSubNav(current = "") {
   const links = [
-    ["Account", "/account", "account"],
-    ["Passkeys", "/account/passkeys", "passkeys"],
-    ["Sessions", "/account/sessions", "sessions"],
+    [t("shell.nav.accountPage"), "/account", "account"],
+    [t("shell.nav.passkeys"), "/account/passkeys", "passkeys"],
+    [t("shell.nav.sessions"), "/account/sessions", "sessions"],
   ];
-  return `<nav class="subnav" aria-label="Account navigation">${links
+  return `<nav class="subnav" aria-label="${t("shell.nav.accountSections")}">${links
     .map(([label, href, key]) => `<a href="${href}" ${current === key ? 'aria-current="page"' : ""}>${label}</a>`)
     .join(" · ")}</nav>`;
 }
