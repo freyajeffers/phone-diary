@@ -181,6 +181,16 @@
             android:exported="false"
             android:launchMode="singleInstance"
             android:theme="@style/PhoneDiaryTheme" />
+
+        <!-- The child's side of a parent-ordered wipe: confirm with the phone's own lockscreen
+             credential and cancel the countdown (R10-ADV8-04). Not exported: the only way in is
+             the countdown notification, which this app posts. -->
+        <activity
+            android:name=".admin.WipeCancelActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:theme="@style/PhoneDiaryTheme" />
         <!-- Installs, removals, and updates. These are protected system
              broadcasts, so a non-exported receiver still receives them and no
              other app can forge one. -->
