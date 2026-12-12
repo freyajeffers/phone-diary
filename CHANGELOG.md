@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Hardware-in-the-loop bench:** `tools/test-device-owner-hil.sh` reads the Device Owner, its affiliation, the user restrictions, the uninstall block, Private DNS, both AppOps, the notification listener, the doze whitelist and the OEM's own packages in one `adb shell` call, measures the read against a 10-second budget, and prints fifteen verdicts plus the vendor's quirk matrix; `android/app/src/main/assets/oem-quirks.json` grew the baselines, battery pages and quirks the matrix diffs, and `tools/hil/oem_matrix.py --check` refuses a catalogue the bench could not use.
+
 - **Split custody:** made the parent-key listing RPC volatile because its first authenticated call may create the local user row.
 
 - **CI fixtures:** reset the local database before pgTAP so envelope-v2 tests do not inherit a seeded active signing key.
