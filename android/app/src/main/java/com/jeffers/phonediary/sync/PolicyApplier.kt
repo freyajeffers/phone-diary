@@ -147,7 +147,8 @@ object PolicyApplier {
     ) {
         context?.let { deviceContext ->
             runCatching {
-                com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator.refresh(deviceContext)
+                com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
+                    .refresh(deviceContext)
             }
             // A place added or removed in the portal must arm or disarm its circle immediately.
             runCatching {
@@ -156,7 +157,8 @@ object PolicyApplier {
             }
             // A schedule failure must not keep a newly allowed app quarantined.
             runCatching {
-                com.jeffers.phonediary.apps.QuarantineController.reconcile(deviceContext)
+                com.jeffers.phonediary.apps.QuarantineController
+                    .reconcile(deviceContext)
             }
             // Notifications are a courtesy; policy application remains authoritative.
             runCatching {
