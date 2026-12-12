@@ -192,11 +192,10 @@ class DeviceOwnerPolicyTest {
     }
 
     @Test
-    fun `hardening tiers are symmetric and sideload lock depends on updater readiness`() {
-        val dev = DeviceOwnerDecision.restrictions(HardeningProfile.DEV, false, false, updaterReady = true)
-        val standard = DeviceOwnerDecision.restrictions(HardeningProfile.STANDARD, false, false, updaterReady = true)
-        val strict = DeviceOwnerDecision.restrictions(HardeningProfile.STRICT, false, false, updaterReady = true)
-        val strictOptOut = DeviceOwnerDecision.restrictions(HardeningProfile.STRICT, false, false, updaterReady = false)
+    fun `hardening tiers are symmetric and sideload locks apply to every managed profile`() {
+        val dev = DeviceOwnerDecision.restrictions(HardeningProfile.DEV, false, false)
+        val standard = DeviceOwnerDecision.restrictions(HardeningProfile.STANDARD, false, false)
+        val strict = DeviceOwnerDecision.restrictions(HardeningProfile.STRICT, false, false)
 
         assertTrue(dev.contains(DeviceOwnerRestrictions.CONFIG_DATE_TIME))
         assertFalse(dev.contains(DeviceOwnerRestrictions.ADD_USER))
@@ -205,17 +204,71 @@ class DeviceOwnerPolicyTest {
         assertTrue(standard.contains(DeviceOwnerRestrictions.INSTALL_UNKNOWN_SOURCES_GLOBALLY))
         assertTrue(strict.contains(DeviceOwnerRestrictions.DEBUGGING_FEATURES))
         assertTrue(strict.contains(DeviceOwnerRestrictions.FACTORY_RESET))
-        assertFalse(strictOptOut.contains(DeviceOwnerRestrictions.INSTALL_UNKNOWN_SOURCES_GLOBALLY))
         assertTrue(
             DeviceOwnerDecision
                 .restrictions(
                     profile = HardeningProfile.DEV,
                     lockDebugging = false,
                     lockFactoryReset = false,
-                    updaterReady = false,
                     tetheringLocked = true,
                 ).contains(DeviceOwnerRestrictions.CONFIG_TETHERING),
         )
+    }
+
+    @Test
+    fun `a managed profile locks wireless ADB and sideloading whatever else it allows`() {
+        // R10-ADV1-04. These used to hang off `lockDebugging` and `autoUpdate`, so a family that
+        // turned automatic updates off silently re-opened wireless ADB and sideloading.
+        listOf(HardeningProfile.STANDARD, HardeningProfile.STRICT).forEach { profile ->
+            val restrictions = DeviceOwnerDecision.restrictions(profile, lockDebugging = false, lockFactoryReset = false)
+            assertTrue(restrictions.contains(DeviceOwnerRestrictions.DEBUGGING_FEATURES))
+            assertTrue(restrictions.contains(DeviceOwnerRestrictions.INSTALL_UNKNOWN_SOURCES_GLOBALLY))
+            assertTrue(restrictions.contains(DeviceOwnerRestrictions.CONFIG_CREDENTIALS))
+        }
+        // And a DEV build is not a managed phone: nothing is taken away.
+        val dev = DeviceOwnerDecision.restrictions(HardeningProfile.DEV, lockDebugging = false, lockFactoryReset = false)
+        assertFalse(dev.contains(DeviceOwnerRestrictions.DEBUGGING_FEATURES))
+        assertFalse(dev.contains(DeviceOwnerRestrictions.INSTALL_UNKNOWN_SOURCES_GLOBALLY))
+    }
+
+    @Test
+    fun `secondary profiles are refused at every level and only where the platform knows them`() {
+        // R10-ADV1-01. User switching and managed profiles are always refused; the clone and
+        // Private Space names are added only on the API level that enforces them, because a
+        // restriction a device does not know cannot be read back and would fail the whole policy.
+        val android13 = DeviceOwnerDecision.restrictions(HardeningProfile.STANDARD, false, false, sdkInt = 33)
+        assertTrue(android13.contains(DeviceOwnerRestrictions.USER_SWITCH))
+        assertTrue(android13.contains(DeviceOwnerRestrictions.ADD_MANAGED_PROFILE))
+        assertFalse(android13.contains(DeviceOwnerRestrictions.ADD_CLONE_PROFILE))
+        assertFalse(android13.contains(DeviceOwnerRestrictions.ADD_PRIVATE_PROFILE))
+
+        val android14 = DeviceOwnerDecision.restrictions(HardeningProfile.STANDARD, false, false, sdkInt = 34)
+        assertTrue(android14.contains(DeviceOwnerRestrictions.ADD_CLONE_PROFILE))
+        assertFalse(android14.contains(DeviceOwnerRestrictions.ADD_PRIVATE_PROFILE))
+
+        val android15 = DeviceOwnerDecision.restrictions(HardeningProfile.STANDARD, false, false, sdkInt = 35)
+        assertTrue(android15.contains(DeviceOwnerRestrictions.ADD_CLONE_PROFILE))
+        assertTrue(android15.contains(DeviceOwnerRestrictions.ADD_PRIVATE_PROFILE))
+    }
+
+    @Test
+    fun `the managed restriction inventory covers everything a profile can ask for`() {
+        // `managedRestrictions` is what offboarding clears and restores. A name missing from it
+        // is a name a phone keeps for ever after a parent stops managing it.
+        assertTrue(DeviceOwnerDecision.allRestrictions().containsAll(DeviceOwnerDecision.secondaryProfileRestrictions(35)))
+        listOf(HardeningProfile.STANDARD, HardeningProfile.STRICT).forEach { profile ->
+            val requested =
+                DeviceOwnerDecision.restrictions(
+                    profile = profile,
+                    lockDebugging = true,
+                    lockFactoryReset = true,
+                    privateDnsEnabled = true,
+                    vpnEnabled = true,
+                    tetheringLocked = true,
+                    sdkInt = 35,
+                )
+            assertTrue(requested.all { it in DeviceOwnerDecision.allRestrictions() })
+        }
     }
 
     @Test

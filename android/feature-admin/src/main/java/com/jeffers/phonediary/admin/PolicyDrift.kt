@@ -45,7 +45,6 @@ object PolicyDrift {
                     profile = policy.hardeningProfile,
                     lockDebugging = policy.lockDebugging,
                     lockFactoryReset = policy.lockFactoryReset,
-                    updaterReady = policy.autoUpdate,
                     privateDnsEnabled = policy.privateDnsHost != null,
                     vpnEnabled = policy.vpnPackage != null,
                     tetheringLocked = policy.lockTethering,

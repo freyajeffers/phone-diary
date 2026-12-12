@@ -21,7 +21,15 @@ data class ManagedDevicePolicy(
     val lockDebugging: Boolean = false,
     val lockFactoryReset: Boolean = false,
     val lockTethering: Boolean = false,
-    val enforcementMode: EnforcementMode = EnforcementMode.OVERLAY,
+    /**
+     * How a managed phone enforces a block: by drawing over the app, or by suspending it.
+     *
+     * The default is [EnforcementMode.SUSPEND] because an overlay is a window the child can
+     * dismiss from the recents screen, a second display or a picture-in-picture window, while
+     * a suspended package cannot be started at all. `OVERLAY` stays available for a family on
+     * a phone that is not the owner, where suspension is not possible (R10-ADV1-02).
+     */
+    val enforcementMode: EnforcementMode = EnforcementMode.SUSPEND,
     val restoreSystemApps: Boolean = true,
     val allowedSystemApps: Set<String> = emptySet(),
     val hiddenSystemApps: Set<String> = emptySet(),

@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.admin
 
+import android.app.admin.DevicePolicyManager
 import android.content.Context
 import com.jeffers.phonediary.data.CaptureLog
 
@@ -29,6 +30,19 @@ object DeviceOwnerGuardrailRestorer {
         runCatching {
             if (!OsUpdateControl.clear(context)) errors += "release_os_update_policy"
         }.onFailure { errors += "release_os_update_policy" }
+        // The permitted accessibility services, keyboards and pinned launcher only exist
+        // while this app is the owner. After clearDeviceOwnerApp() there is no call that can
+        // lift them, so a phone that said "stop managing me" would keep a permitted list and
+        // a home screen nobody chose (R10-ADV1-03, R10-A4-01).
+        runCatching {
+            val manager = context.getSystemService(DevicePolicyManager::class.java)
+            val admin = PhoneDiaryAdmin.component(context)
+            if (manager != null) {
+                if (!SystemAccessLocks.clearAccessibility(manager, admin)) errors += "release_accessibility_lock"
+                if (!SystemAccessLocks.clearInputMethods(manager, admin)) errors += "release_input_methods"
+                if (!SystemAccessLocks.clearLauncher(context, manager, admin)) errors += "release_launcher_pin"
+            }
+        }.onFailure { errors += "release_system_access_locks" }
         if (errors.isEmpty()) {
             CaptureLog.forContext(context).record(
                 "DO_GUARDRAILS_RELEASED",

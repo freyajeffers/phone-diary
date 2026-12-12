@@ -52,46 +52,67 @@ object DeviceOwnerGuard {
     ): DeviceOwnerPolicyController.Outcome = DeviceOwnerPolicyController.apply(context, policy, requiredCategories)
 
     /**
-     * Re-adds this app's service to the enabled list and turns the master switch on.
+     * Re-asserts the owner's accessibility lock, and reports honestly that the switch itself
+     * cannot be turned back on.
      *
-     * @return true only when the write completed and both secure settings read back as enabled.
+     * Android 13 (API 33) started ignoring `setSecureSetting(ENABLED_ACCESSIBILITY_SERVICES)`
+     * for a Device Owner — the write returns normally and changes nothing (R10-ADV1-03). The
+     * old code did that write and then read the setting back, so it failed politely and often;
+     * what it never did was tell the truth, which is that this phone needs a person to switch
+     * the service back on. That is what the watchdog's notice is for.
+     *
+     * What the owner *can* still do is re-assert `setPermittedAccessibilityServices`, so a
+     * revoked service is the only one missing rather than a phone that also permits a
+     * replacement. It is attempted here and its result is recorded, not inferred.
+     *
+     * @return true only when the switch reads back as on, which this call cannot cause.
      */
     fun rearm(context: Context): Boolean {
         if (!isOwner(context)) return false
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
         val admin = PhoneDiaryAdmin.component(context)
-        val cr = context.contentResolver
+        val lockRestored =
+            safeRearmAttempt { SystemAccessLocks.applyAccessibility(context, manager, admin) }
+        if (guardOnNow(context)) return true
+        recordUnsupportedReArm(context, lockRestored)
+        return false
+    }
 
-        val rearmed =
-            safeRearmAttempt {
-                val current =
-                    Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
-                val entries = current.split(':').filter { it.isNotBlank() }
-                if (AccessibilityState.COMPONENT !in entries) {
-                    val joined = (entries + AccessibilityState.COMPONENT).joinToString(":")
-                    manager.setSecureSetting(admin, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, joined)
-                }
-                manager.setSecureSetting(admin, Settings.Secure.ACCESSIBILITY_ENABLED, "1")
+    private fun guardOnNow(context: Context): Boolean {
+        val resolver = context.contentResolver
+        return AccessibilityState.isOn(
+            Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+            Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0),
+        )
+    }
 
-                val readBackServices =
-                    Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES)
-                val readBackMaster = Settings.Secure.getInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
-                AccessibilityState.isOn(readBackServices, readBackMaster)
-            }
-        if (!rearmed) return false
-
-        // Leave a receipt. "Not silent" was the intent, but nothing recorded the event, so the
-        // only evidence was a switch in Settings the child would have to go and look at. Her
-        // own list names what happened — the same promise as every other row in it.
+    /**
+     * One receipt per boot, not one per refresh.
+     *
+     * The watchdog runs every fifteen minutes; a family that was told once has been told.
+     */
+    private fun recordUnsupportedReArm(
+        context: Context,
+        lockRestored: Boolean,
+    ) {
+        val prefs = context.getSharedPreferences("device_owner_guard", Context.MODE_PRIVATE)
+        val stamp = "${android.os.Process.myPid()}:${System.currentTimeMillis() / 3_600_000L}"
+        if (prefs.getString(KEY_REARM_REPORTED, null) == stamp) return
+        prefs.edit().putString(KEY_REARM_REPORTED, stamp).apply()
         runCatching {
             CaptureLog.forContext(context).record(
-                "GUARD_REARMED",
-                "Time limits switched back on by the phone's owner",
+                "GUARD_REARM_UNSUPPORTED",
+                if (lockRestored) {
+                    "This Android version does not let the phone's owner switch the service back on"
+                } else {
+                    "The owner could not restore the permitted accessibility services"
+                },
             )
         }
-        return true
     }
 
     /** Converts platform rejection of a re-arm attempt into a safe, retryable false result. */
     fun safeRearmAttempt(attempt: () -> Boolean): Boolean = runCatching(block = attempt).getOrDefault(false)
+
+    private const val KEY_REARM_REPORTED = "rearm_reported"
 }

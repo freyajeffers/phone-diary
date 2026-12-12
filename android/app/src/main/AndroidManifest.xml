@@ -105,6 +105,7 @@
             android:exported="true"
             android:label="Phone Diary"
             android:launchMode="singleTop"
+            android:resizeableActivity="false"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -181,6 +182,7 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleInstance"
+            android:resizeableActivity="false"
             android:theme="@style/PhoneDiaryTheme" />
         <!-- Installs, removals, and updates. These are protected system
              broadcasts, so a non-exported receiver still receives them and no
