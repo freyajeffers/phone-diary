@@ -585,5 +585,138 @@ class ScriptTest(unittest.TestCase):
         self.assertIn("unknown argument", err)
 
 
+class ProbeScriptTest(unittest.TestCase):
+    """The device-side script is the shell's only untested surface; stub Android and run it.
+
+    A typo in one `sed` expression or a marker spelled differently would leave the parser
+    reading an empty section, and nothing on this host would notice until a handset was
+    attached. These stubs answer the way a Samsung phone does for one clean capture, so the
+    whole path — heredoc, quoting, `getprop`, `dumpsys`, `appops`, `settings`, `am` — is
+    exercised here.
+    """
+
+    STUBS = {
+        "getprop": """\
+            #!/bin/sh
+            case "$1" in
+              ro.product.manufacturer) echo samsung ;;
+              ro.product.brand) echo samsung ;;
+              ro.product.model) echo SM-F741U ;;
+              ro.product.device) echo b6q ;;
+              ro.build.version.sdk) echo 34 ;;
+              ro.build.version.release) echo 14 ;;
+              ro.build.fingerprint) echo samsung/b6q/b6q:14/UP1A:user/release-keys ;;
+              ro.build.type) echo user ;;
+              ro.build.tags) echo release-keys ;;
+              *) echo "" ;;
+            esac
+            """,
+        "dumpsys": """\
+            #!/bin/sh
+            case "$1" in
+              package)
+                if [ -n "$2" ]; then
+                  cat <<'PKG'
+            Packages:
+              Package [com.jeffers.phonediary] (f3a1c0bd):
+                versionCode=2026120802 minSdk=31 targetSdk=36
+                versionName=0.27.0
+                flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
+                User 0: ceDataInode=1 installed=true hidden=false suspended=false stopped=false enabled=0
+            PKG
+                else
+                  cat <<'ALL'
+            Package [com.samsung.android.dialer] (2050ca):
+              User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false enabled=0
+            Package [com.samsung.android.incallui] (cb97b5):
+              User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false enabled=0
+            Package [com.samsung.android.honeyboard] (b988ae):
+              User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false enabled=0
+            ALL
+                fi
+                ;;
+              device_policy)
+                cat <<'POLICY'
+              Device Owner:
+                admin=ComponentInfo{com.jeffers.phonediary/com.jeffers.phonediary.admin.PhoneDiaryAdmin}
+                package=com.jeffers.phonediary
+              mUserControlDisabledPackages=[com.jeffers.phonediary]
+              Uninstall blocked: [com.jeffers.phonediary]
+                no_config_date_time
+                no_safe_boot
+            POLICY
+                ;;
+              deviceadmin) echo "  AdminInfo{f3a1c0bd com.jeffers.phonediary/.admin.PhoneDiaryAdmin userId=0}" ;;
+              deviceidle) echo "user,com.jeffers.phonediary,10023" ;;
+              *) ;;
+            esac
+            """,
+        "dpm": """\
+            #!/bin/sh
+            echo "User 0: admin=ComponentInfo{com.jeffers.phonediary/com.jeffers.phonediary.admin.PhoneDiaryAdmin},DeviceOwner,Affiliated"
+            """,
+        "settings": """\
+            #!/bin/sh
+            case "$3" in
+              private_dns_mode) echo hostname ;;
+              private_dns_specifier) echo family-filter.dns.example ;;
+              enabled_notification_listeners) echo "com.jeffers.phonediary/com.jeffers.phonediary.guard.NotificationLoggerService:2.0" ;;
+              *) echo null ;;
+            esac
+            """,
+        "appops": """\
+            #!/bin/sh
+            case "$3" in
+              GET_USAGE_STATS) echo "GET_USAGE_STATS: allow; time=+1d2h3m ago" ;;
+              ACCESS_RESTRICTED_SETTINGS) echo "ACCESS_RESTRICTED_SETTINGS: allow;" ;;
+              *) echo "No operations." ;;
+            esac
+            """,
+        "am": """\
+            #!/bin/sh
+            echo 10
+            """,
+    }
+
+    def test_the_device_script_produces_a_capture_the_parser_can_read(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            stubs = Path(directory)
+            for name, body in self.STUBS.items():
+                path = stubs / name
+                path.write_text(textwrap.dedent(body), encoding="utf-8")
+                path.chmod(path.stat().st_mode | stat.S_IEXEC)
+            code, script, err = run_script("--print-probe-script")
+            self.assertEqual(code, 0, err)
+            self.assertIn("@@ PD-HIL identity @@", script)
+            completed = subprocess.run(
+                ["sh", "-c", script],
+                capture_output=True,
+                text=True,
+                env={**os.environ, "PATH": f"{stubs}:{os.environ['PATH']}"},
+                timeout=60,
+            )
+            self.assertEqual(completed.returncode, 0, completed.stderr)
+            sections = hil.split_capture(completed.stdout)
+            # `meta` is the shell's own bookkeeping and is prepended after the read, so the
+            # device script is expected to print the seven probes and nothing else.
+            self.assertNotIn("@@ PD-HIL meta @@", completed.stdout)
+            for probe in (name for name in hil.PROBES if name != "meta"):
+                self.assertIn(f"@@ PD-HIL {probe} @@", completed.stdout, probe)
+            identity = hil.parse_identity(sections["identity"])
+            self.assertEqual(identity.manufacturer, "samsung")
+            self.assertEqual(identity.version_name, "0.27.0")
+            self.assertEqual(identity.enabled_state, 0)
+            facts = hil.parse_device_policy(sections["device_policy"])
+            self.assertEqual(facts.owner_package, "com.jeffers.phonediary")
+            self.assertIn("Affiliated", facts.owner_flags)
+            self.assertIn("no_config_date_time", facts.restrictions)
+            self.assertTrue(hil.parse_packages(sections["packages"]))
+            self.assertEqual(hil.parse_appops(sections["appops"])["usage_stats"], "allow")
+            self.assertEqual(hil.parse_connectivity(sections["connectivity"])["private_dns_mode"], "hostname")
+            self.assertEqual(hil.parse_jobscheduler(sections["jobscheduler"])["whitelist_hits"], "1")
+            checks, _ = analyse(completed.stdout, read_ms=120)
+            self.assertEqual(hil.exit_code(checks), 0, [f"{c.id}={c.verdict}:{c.detail}" for c in checks])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

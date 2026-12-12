@@ -125,3 +125,7 @@ python3 tools/test_hil_bench.py             # parsers, fixtures, negative contro
 `tools/check-ci.sh` and `.github/workflows/ci.yml` run both. `PD_HIL_ADB` replaces adb with a
 stub so the shell script's device path — serial resolution, the multiplexed read, the elapsed
 time — is exercised without a phone; `--budget-ms` is how the 10-second claim is seen to fail.
+`--print-probe-script` prints the script the device runs, and the suite executes it against
+stub `getprop`/`dumpsys`/`appops`/`settings`/`am` binaries, so a typo in one `sed` expression
+or a marker spelled differently fails here instead of leaving a section silently empty on a
+handset.

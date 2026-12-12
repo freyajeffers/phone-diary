@@ -48,6 +48,7 @@ CAPTURE_DIR=
 JSON_OUT=
 MARKDOWN_OUT=
 VERBOSE=0
+PRINT_PROBE_SCRIPT=0
 EXPECT_RESTRICTION=()
 EXPECT_PRIVATE_DNS=
 EXPECT_AFFILIATION=
@@ -78,6 +79,7 @@ usage: tools/test-device-owner-hil.sh [options]
   --markdown PATH          also write the Markdown report
   --budget-ms N            override the 10-second read budget (default: $PD_HIL_BUDGET_MS)
   --verbose                show the adb command and its stderr
+  --print-probe-script     print the script the device runs and exit (for the tests)
   -h, --help               this text
 
 Exit codes: 0 pass, 1 fail, 2 cannot run, 3 nothing failed but something could not be read.
@@ -109,6 +111,7 @@ while (( $# )); do
     --budget-ms) BUDGET_MS=${2:-}; shift 2 || { echo "error: --budget-ms needs a number" >&2; exit 2; } ;;
     --budget-ms=*) BUDGET_MS=${1#--budget-ms=}; shift ;;
     --verbose) VERBOSE=1; shift ;;
+    --print-probe-script) PRINT_PROBE_SCRIPT=1; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "error: unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
@@ -169,6 +172,15 @@ echo '@@ PD-HIL jobscheduler @@'
 echo "whitelist_hits=$(dumpsys deviceidle whitelist 2>/dev/null | grep -c com.jeffers.phonediary)"
 echo "standby_bucket=$(am get-standby-bucket com.jeffers.phonediary 2>/dev/null | head -1)"
 PD_HIL
+
+# The script above is the shell's only untested surface, so it is printable: the offline
+# suite runs it against stub `getprop`/`dumpsys`/`appops`/`settings`/`am` and checks that
+# what comes out is what the parser reads. Without that, a typo in one `sed` expression is
+# invisible until a phone is attached.
+if [[ "$PRINT_PROBE_SCRIPT" -eq 1 ]]; then
+  printf '%s\n' "$PROBE_SCRIPT"
+  exit 0
+fi
 
 # ---- read the phone ---------------------------------------------------------------
 
