@@ -281,6 +281,25 @@ test("every mutating route has a page to refuse a stale token on", () => {
   assert.ok(checked >= 20, `the walk covered the routes at all (saw ${checked})`);
 });
 
+test("a refused Release 0.3 form returns to the page that draws it", () => {
+  // The release controls are one page reached from two shapes of URL: the pause is at family
+  // level, the ask and the rung hang off a device. Both belong on /autonomy, which is where
+  // the control the parent pressed actually is; the family overview and the device page do
+  // not draw an ask form at all.
+  const pause = formErrorTarget({ path: "/f/f1/pause" });
+  const pauseEnd = formErrorTarget({ path: "/f/f1/pause/end" });
+  const media = formErrorTarget({ path: "/f/f1/devices/d1/media" });
+  const trust = formErrorTarget({ path: "/f/f1/devices/d1/trust-level" });
+  for (const [name, target] of [["pause", pause], ["end", pauseEnd], ["media", media], ["trust", trust]]) {
+    assert.ok(target, `${name} must have a refusal page at all`);
+    assert.equal(target.path, "/f/f1/autonomy", `${name} must return to the release page`);
+  }
+  // The device page is still right for everything else drawn on it.
+  const restore = formErrorTarget({ path: "/f/f1/devices/d1/restore-code" });
+  assert.ok(restore);
+  assert.equal(restore.path, "/f/f1/devices/d1");
+});
+
 test("the refusal destination keeps the page and appends the reason", () => {
   assert.equal(formRefusalPath("/f/f1"), "/f/f1?error=session");
   assert.equal(formRefusalPath("/f/f1", "alert-expired"), "/f/f1?error=alert-expired");

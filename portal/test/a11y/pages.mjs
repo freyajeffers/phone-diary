@@ -452,6 +452,85 @@ export const RENDERS = [
         homeStatus,
         newestFix: { observed_at: EARLIER, accuracy_m: 25 },
         notice: "home-set",
+        // The overview draws the pause bar from the same RPC the release page reads, so the
+        // render carries a release: without it the bar is absent from every audit and every
+        // golden, and the one card this page gained would be the one card nothing looks at.
+        release: {
+          gate: { legal: true, storage: true, enabled: true },
+          role: "owner",
+          pause: null,
+          devices: [],
+        },
+      }),
+    ),
+  },
+  {
+    source: "release03Page",
+    name: "autonomy before the sign-offs",
+    html: frame(
+      views.release03Page({
+        family,
+        email,
+        csrf,
+        role: "owner",
+        gate: { legal: false, storage: false, enabled: false },
+        pause: null,
+        // A gated family still has a phone, and the parts of the page that are not gated —
+        // the trust ladder and the graduation manifest — are still here. Rendering the
+        // empty household instead would make this the one page in the suite with nothing
+        // to click, and the zero-JS audit is right to call that a dead end.
+        devices: [
+          {
+            ...device,
+            trust_level: null,
+            graduated: false,
+            requests: [],
+            artifacts: [],
+            history: [],
+          },
+        ],
+      }),
+    ),
+  },
+  {
+    source: "release03Page",
+    name: "autonomy with a live pause and a graduated phone",
+    html: frame(
+      views.release03Page({
+        family,
+        email,
+        csrf,
+        role: "owner",
+        gate: { legal: true, storage: true, enabled: true },
+        pause: { id: "p1", reason: "dinner", paused_at: EARLIER, expires_at: NOW, device_count: 1 },
+        devices: [
+          {
+            ...device,
+            trust_level: "balanced",
+            graduated: false,
+            requests: [
+              { id: "r1", kind: "photo", state: "pending", requested_at: EARLIER, expires_at: NOW },
+            ],
+            artifacts: [
+              { id: "a1", kind: "photo", duration_seconds: 12.5, created_at: NOW, expires_at: NOW },
+            ],
+            history: [
+              { from_level: "guided", to_level: "balanced", recorded_at: EARLIER, note: "" },
+            ],
+          },
+          {
+            ...secondDevice,
+            id: "dev2",
+            nickname: "Spare phone",
+            trust_level: "graduated",
+            graduated: true,
+            requests: [],
+            artifacts: [],
+            history: [
+              { from_level: "autonomous", to_level: "graduated", recorded_at: EARLIER, note: "handed back" },
+            ],
+          },
+        ],
       }),
     ),
   },
