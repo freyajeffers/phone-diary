@@ -6,6 +6,16 @@
     <!-- The watchdog says on the phone itself when time limits are switched off. Without
          this grant it simply does not post; nothing else depends on it. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Release 0.3 child-approved capture. Runtime consent is still required for each
+         sensor; these declarations only make the foreground service eligible to start. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <!-- Metadata-only communication collection. Bodies, audio and raw peer values are never read. -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
@@ -147,6 +157,15 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+
+        <activity
+            android:name=".admin.GraduationExportActivity"
+            android:exported="false" />
+
+        <service
+            android:name=".media.MediaCaptureForegroundService"
+            android:exported="false"
+            android:foregroundServiceType="camera|microphone|mediaProjection" />
 
         <!-- The guard sees foreground package changes only; window content is
              disabled in res/xml/accessibility_service_config.xml. -->

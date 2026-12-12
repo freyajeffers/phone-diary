@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Release 0.3 Android capture/export plumbing:** added the child-tap-gated foreground capture service boundary with all three media FGS types, AES-GCM staging cleanup, server-named upload boundary, pending media-request RPCs, and SAF graduation export read-back before signed Device Owner hand-back. Camera/hardware bench behavior remains W11-03.
+
 - **Split custody:** made the parent-key listing RPC volatile because its first authenticated call may create the local user row.
 
 - **CI fixtures:** reset the local database before pgTAP so envelope-v2 tests do not inherit a seeded active signing key.
