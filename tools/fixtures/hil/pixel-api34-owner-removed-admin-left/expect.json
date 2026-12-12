@@ -1,0 +1,29 @@
+{
+  "note": "Somebody else's device admin on an ordinary install: the §24.6 claim is 'no admin until the child accepts', so this fails.",
+  "runs": [
+    {
+      "args": [],
+      "exit": 1,
+      "verdicts": {
+        "HIL-01": "PASS",
+        "HIL-02": "PASS",
+        "HIL-03": "PASS",
+        "HIL-04": "FAIL",
+        "HIL-05": "SKIP",
+        "HIL-06": "SKIP",
+        "HIL-07": "SKIP",
+        "HIL-08": "PASS",
+        "HIL-09": "PASS",
+        "HIL-10": "PASS",
+        "HIL-11": "PASS",
+        "HIL-12": "PASS",
+        "HIL-13": "PASS",
+        "HIL-14": "PASS",
+        "HIL-15": "PASS"
+      },
+      "contains": [
+        "com.example.mdm holds an active admin"
+      ]
+    }
+  ]
+}

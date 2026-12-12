@@ -1,0 +1,50 @@
+@@ PD-HIL meta @@
+serial=37281FDH2000XY
+read_ms=731
+captured_at=2026-12-05T09:00:00Z
+@@ PD-HIL identity @@
+manufacturer=Google
+brand=google
+model=Pixel 8a
+device=akita
+sdk=36
+release=16
+fingerprint=google/akita/akita:16/BP2A.250605.031/13000000:user/release-keys
+build_type=user
+build_tags=release-keys
+version_name=0.27.0
+version_code=2026120802
+target_sdk=36
+package_flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
+package_user_state=ceDataInode=4587521 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
+@@ PD-HIL device_policy @@
+owners:
+User 0: no owner
+admins:
+Active admins (0):
+policy:
+Current Device Policy Manager state:
+  mHasFeature=true
+  Device Owner:
+    admin=null
+  User restrictions:
+@@ PD-HIL connectivity @@
+private_dns_mode=opportunistic
+private_dns_specifier=null
+@@ PD-HIL packages @@
+Package [com.jeffers.phonediary] (39677d):
+  User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
+Package [com.google.android.dialer] (198d0d):
+  User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
+Package [com.google.android.ims] (7f3036):
+  User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
+Package [com.google.android.inputmethod.latin] (fd35d1):
+  User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
+@@ PD-HIL appops @@
+usage_stats=allow
+restricted_settings=default
+@@ PD-HIL listeners @@
+enabled=com.jeffers.phonediary/com.jeffers.phonediary.guard.NotificationLoggerService:2.0
+@@ PD-HIL jobscheduler @@
+whitelist_hits=0
+standby_bucket=40
