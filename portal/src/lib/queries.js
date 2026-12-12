@@ -481,6 +481,26 @@ export async function accountCustody(client) {
   }
 }
 
+/**
+ * The household's parent keys, as the custody page and every co-sign step need them.
+ *
+ * A failed read answers `{keys: [], split_custody_latched: true}` — the same fail-closed
+ * choice `accountCustody` makes: a database blip must not make a household look like it is
+ * not in split custody, because that is the direction that removes a required signature.
+ *
+ * @param {any} client
+ * @param {string} familyId
+ */
+export async function parentKeys(client, familyId) {
+  try {
+    const { data, error } = await client.rpc("rpc_list_parent_keys_v1", { p_family: familyId });
+    if (error) return { keys: [], split_custody_latched: true, checked: false };
+    return { ...data, keys: data?.keys ?? [], checked: true };
+  } catch {
+    return { keys: [], split_custody_latched: true, checked: false };
+  }
+}
+
 /** @param {any} client @param {string} familyId */
 export async function memberCount(client, familyId) {
   const { count, error } = await client

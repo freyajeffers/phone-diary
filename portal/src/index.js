@@ -87,8 +87,17 @@ import {
 } from "./routes/sign-in.js";
 import { getJoin, getStart, postStartFamily, postStartJoin } from "./routes/start.js";
 import {
+  getCoSignAction,
+  getCustodyKeys,
+  postCoSignAction,
+  postCustodyKey,
+  postCustodyKeyChallenge,
+  postCustodyKeyRetire,
+} from "./routes/custody.js";
+import {
   STATIC_ICONS,
   getDeviceRefreshJs,
+  getPortalCosignJs,
   getFavicon,
   getManifest,
   getPortalAuthJs,
@@ -177,6 +186,7 @@ app.post("/account/passkeys/registration/verify", postPasskeyRegistrationVerify)
 // the two routes above proceed in a latched household (`lib/step-up.js`).
 app.post("/account/passkeys/step-up", postPasskeyStepUp);
 app.get("/assets/portal-auth.js", getPortalAuthJs);
+app.get("/assets/portal-cosign.js", getPortalCosignJs);
 app.get("/assets/device-refresh.js", getDeviceRefreshJs);
 app.get("/assets/supabase.js", getSupabaseJs);
 app.get("/sign-out", getSignOut);
@@ -192,6 +202,15 @@ app.get("/f/:familyId", getFamilyPage);
 // The adults, the children and which screen belongs to whom. Registered after the
 // family guard, like every other /f/ route: the handlers read the loaded family.
 app.get("/f/:familyId/household", getHousehold);
+// ---------------------------------------------------------------------------
+// Custody: the parent key registry and the 2-of-2 co-signing step
+// ---------------------------------------------------------------------------
+app.get("/f/:familyId/custody/keys", getCustodyKeys);
+app.post("/f/:familyId/custody/keys/challenge", postCustodyKeyChallenge);
+app.post("/f/:familyId/custody/keys", postCustodyKey);
+app.post("/f/:familyId/custody/keys/:keyId/retire", postCustodyKeyRetire);
+app.get("/f/:familyId/custody/cosign", getCoSignAction);
+app.post("/f/:familyId/custody/cosign", postCoSignAction);
 app.post("/f/:familyId/household/members/:userId/role", postMemberRole);
 app.post("/f/:familyId/household/members/:userId/remove", postMemberRemove);
 app.post("/f/:familyId/household/children", postChildCreate);

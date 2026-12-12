@@ -24,17 +24,20 @@ import { blockingFindings, lintPolicyChange } from "../lib/policy-linter.js";
 import { applyTrustPreset } from "../lib/trust-presets.js";
 import { envelopeVersionOf, publishRequest } from "../lib/policy-envelope.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
+import { coSignRequired, readCarriedBody, readCosignature } from "../lib/custody.js";
 import {
   deviceApps,
   getDevice,
   getPolicy,
   latestAcknowledgement,
   latestRevision,
+  parentKeys,
   revisionBody,
   usagePackages,
 } from "../lib/queries.js";
 import {
   advancedPolicyPage,
+  coSignPage,
   errorPage,
   formErrorSentence,
   policyMergePage,
@@ -248,7 +251,7 @@ export async function postPolicy(c) {
     // A v2 signature names the revision it was made for, so that is the revision
     // to publish; a v1 signature covers the body text and can be reused on a
     // revision that landed in between.
-    const request = publishRequest({ deviceId: target, expectedRevision: expected, body, signed });
+    const request = publishRequest({ deviceId: target, expectedRevision: expected, body, signed, cosignature });
     const { error } = await db.rpc(request.rpc, request.args);
 
     if (!error) return { ok: true };
@@ -323,6 +326,25 @@ export async function postPolicy(c) {
   const expectedRevision = revisionNumber(formValue(c, "expected_revision"));
 
   // -------------------------------------------------------------------------
+  // Split custody (W12-02B): is a second parent's key required, and is one here?
+  // -------------------------------------------------------------------------
+  // Read once, before any branch, because three of them need the answer: the merge submit,
+  // every signing call, and the co-sign step itself. A `const` declared where it is used
+  // rather than where it is needed is a `ReferenceError` waiting for the first co-parent —
+  // and it was, until this moved.
+  //
+  // The listing also fails closed: a database error arrives as "latched", which costs an
+  // unlatchable household one reload rather than silently dropping a required signature.
+  const custody = await parentKeys(client, family.id);
+  const needsCosign = coSignRequired(custody);
+  // A signature on a form for a household that does not need one is ignored rather than
+  // published against: the co-signed entry point exists for latched households, and using
+  // it here would write a `parent_cosignature` a phone would then have to un-expect.
+  const cosignature = needsCosign
+    ? readCosignature((name) => String(formValue(c, name) ?? ""))
+    : null;
+
+  // -------------------------------------------------------------------------
   // A merge submit: the three documents and the choices made between them
   // -------------------------------------------------------------------------
   // The form posts the body it was showing (not the editor's fields), the two revisions it
@@ -371,7 +393,7 @@ export async function postPolicy(c) {
         apikey: config.anonKey,
         Authorization: `Bearer ${session.access_token}`,
       },
-      request: { device_id: deviceId, body: merged },
+      request: { device_id: deviceId, body: merged, ...(cosignature ? { parent_cosignature: cosignature } : {}) },
     });
     if (!mergeSign.ok) {
       return render({
@@ -430,7 +452,14 @@ export async function postPolicy(c) {
   /** @type {any} */
   let parsed;
 
-  if (rawBody.length > 0) {
+  // A co-sign step echoes the body the parent already wrote. It wins over the editor
+  // fields because it is that same body, unchanged, coming back from the page that showed
+  // it — and re-deriving it from a form that is not the editor would publish a different
+  // policy than the one the parent co-signed.
+  const carried = readCarriedBody(formValue(c, "pd_body"));
+  if (carried.ok) {
+    parsed = carried.value;
+  } else if (rawBody.length > 0) {
     try {
       parsed = JSON.parse(rawBody);
     } catch (err) {
@@ -630,15 +659,20 @@ export async function postPolicy(c) {
    * Sign one body. Called again after a stale publish when the envelope is v2:
    * that signature names the revision it was made for, and the revision it named
    * lost the race — so it cannot be reused on the one that landed.
+   *
+   * One function for every signing call in this handler, so the co-signature cannot be
+   * attached on the retry and forgotten on the first attempt.
+   *
+   * @param {any} body
    */
-    const signBody = async (body) =>
+  const signBody = async (body) =>
     requestPolicySignature({
       url: `${config.functionsUrl}/sign-policy`,
       headers: {
         apikey: config.anonKey,
         Authorization: `Bearer ${session.access_token}`,
       },
-      request: { device_id: deviceId, body },
+      request: { device_id: deviceId, body, ...(cosignature ? { parent_cosignature: cosignature } : {}) },
     });
   // A parent who pressed "Approve" on a waiting app is publishing an approval, not a
   // limit: the package joins device_owner.quarantine.approved, and the phone releases the
@@ -680,14 +714,10 @@ export async function postPolicy(c) {
     });
   }
 
-  const signResult = await requestPolicySignature({
-    url: `${config.functionsUrl}/sign-policy`,
-    headers: {
-      apikey: config.anonKey,
-      Authorization: `Bearer ${session.access_token}`,
-    },
-    request: { device_id: deviceId, body: parsed },
-  });
+  // The first signature, made *with* the other parent's when the household is in split
+  // custody: `sign-policy` verifies the co-signature and refuses to sign without it, so a
+  // publish that omitted it here would come back as a refusal the parent could not act on.
+  const signResult = await signBody(parsed);
   if (!signResult.ok) {
     // One sentence per reason, from policy-errors.js: the same failure described two ways
     // in two places is how "nothing was published" starts reading like "try again and it
@@ -706,7 +736,57 @@ export async function postPolicy(c) {
     return c.redirect(`${pagePath}?ok=unchanged`, 303);
   }
 
-  // 3. Publish the signed revision. The RPC revalidates and refuses a stale
+  // 3. Split custody: the other parent's key has to sign the same body (W12-02B).
+  //
+  //    Two shapes, one rule. A form that carries a signature publishes; a form that
+  //    carries none is answered with the co-sign step, which shows the exact bytes and
+  //    offers both a hardware key and an offline key card. The body travels in a hidden
+  //    field, because the parent has already written it and retyping a policy to co-sign it
+  //    would be the defect, not the safeguard.
+  //
+  //    `custody` and `cosignature` are read at the top of this handler, so the same answer
+  //    reaches the merge submit and every signing call.
+  if (needsCosign && !cosignature) {
+    const canonical = await client.rpc("rpc_policy_canonical_v1", {
+      p_device: deviceId,
+      p_body: parsed,
+    });
+    if (canonical.error) {
+      return render({ error: "The server could not prepare that policy for co-signing. Reload the page and try again.", draftBody: parsed, draft: form });
+    }
+    const listing = custody;
+    const mine = (listing.keys ?? []).filter((key) => key.mine === true && key.status === "active");
+    return html(
+      c,
+      familyLayout(c, {
+        title: "Co-sign · policy",
+        email: session.email,
+        familyId: family.id,
+        body: coSignPage({
+          family,
+          csrf: ensureCsrf(c),
+          action: "publish_policy",
+          title: "Co-sign this policy",
+          summary: "Publishing it needs the other parent's key as well as yours.",
+          challenge: String(canonical.data?.challenge_b64url ?? ""),
+          sha256: String(canonical.data?.sha256 ?? ""),
+          offline: String(canonical.data?.canonical ?? ""),
+          keys: mine,
+          returnPath: pagePath,
+          // The second signature authorises *this publish*, so the finished form goes back
+          // to the policy page and the publish happens there, carrying the same body.
+          postPath: pagePath,
+          intent: {
+            pd_body: JSON.stringify(parsed),
+            expected_revision: String(expectedRevision ?? ""),
+            section,
+          },
+        }),
+      }),
+    );
+  }
+
+  // 4. Publish the signed revision. The RPC revalidates and refuses a stale
   //    expected_revision, so a concurrent edit cannot be silently overwritten.
   const policy = await getPolicy(client, deviceId);
   const current = policy?.current_revision ?? 0;
