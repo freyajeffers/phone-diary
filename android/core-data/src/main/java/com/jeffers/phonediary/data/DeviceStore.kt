@@ -11,11 +11,14 @@ import java.io.File
  * What this device knows about itself after pairing: which family it belongs
  * to, its Ed25519 identity, and the session it signs requests with.
  *
- * The file lives in the app's private no-backup directory, and the private key
- * inside it is wrapped by a non-exportable Android Keystore key (see
- * [com.jeffers.phonediary.security.DeviceKeyVault]) — so copying this file off
- * the device yields ciphertext, not a usable signing identity. An older
- * enrollment written before that change is migrated in place on first read.
+ * The file lives in the app's private no-backup directory, and *everything secret inside it*
+ * is wrapped by a non-exportable Android Keystore key (see
+ * [com.jeffers.phonediary.security.DeviceKeyVault]). The Ed25519 key was the first half of
+ * that; the session tokens are the second (R10-ADV2-01). Each ciphertext is bound to its own
+ * slot by a domain label, so the access token's ciphertext cannot be pasted into the field
+ * that holds the device key. Copying this file off the device therefore yields ciphertext, not
+ * a usable signing identity or a live session. An older enrollment — one written when the
+ * tokens were plaintext — is migrated in place on first read.
  */
 @Serializable
 data class Enrollment(
@@ -31,16 +34,27 @@ data class Enrollment(
     val wrappedPrivateKey: String = "",
     /** Legacy field from before wrapping existed; migrated on first load. */
     val privateKeyPkcs8Base64: String? = null,
-    val accessToken: String,
+    /**
+     * The session, in memory.
+     *
+     * Blank on disk: [DeviceStore] writes [wrappedAccessToken] and never this. It stays a
+     * field because every caller — the API client, the pairing screen, the backup — reads the
+     * token, and because an enrollment written before wrapping existed still has it in
+     * plaintext, which is exactly what the migration path consumes.
+     */
+    val accessToken: String = "",
     val refreshToken: String? = null,
+    /** AEAD-wrapped session tokens, bound to their own slots. Written, never read by callers. */
+    val wrappedAccessToken: String = "",
+    val wrappedRefreshToken: String = "",
     val expiresAtEpochSeconds: Long = 0,
     val lastSyncAtEpochMillis: Long = 0,
     /**
      * The policy revision this phone has actually received, 0 when none. A freshly
      * paired phone has none: the parent's policy is per device, so a new phone starts
      * unconfigured even when the family has published for another one. Without this the
-     * setup screen said "Recording to …" — true of the sync, false of the recording —
-     * and the parent's page showed nothing arriving.
+     * setup screen said "Recording to …" — true of the sync, false of the recording — and
+     * the parent's page showed nothing arriving.
      */
     val policyRevision: Int = 0,
     /**
@@ -50,6 +64,14 @@ data class Enrollment(
      */
     val syncProblem: String = "",
     val syncProblemAtEpochMillis: Long = 0,
+    /**
+     * The day this phone stops being managed, as the signed policy stated it when the phone
+     * was enrolled (R10-ADV8-05).
+     *
+     * Written once, at pairing, and never by a later policy: a date a parent can move is not a
+     * promise to an eighteen-year-old. Blank means the family never set one.
+     */
+    val graduationAt: String = "",
 ) {
     fun toSession(): Session =
         Session(
@@ -62,8 +84,16 @@ data class Enrollment(
 
 private const val DEVICE_STORE_TAG = "PD_DEVICE_STORE"
 
+/** Domain labels: one per slot, so a ciphertext only opens where it was written. */
+internal object DeviceStoreDomains {
+    const val ACCESS_TOKEN = "phone-diary://device.json/access_token"
+    const val REFRESH_TOKEN = "phone-diary://device.json/refresh_token"
+}
+
 class DeviceStore(
     context: Context,
+    private val wrapSecret: (ByteArray, String) -> String = DeviceKeyVault::wrapWithAad,
+    private val unwrapSecret: (String, String) -> ByteArray = DeviceKeyVault::unwrapWithAad,
 ) {
     private val file = File(context.noBackupFilesDir, "device.json")
     private val json =
@@ -76,22 +106,10 @@ class DeviceStore(
         if (!file.exists()) return null
         return runCatching {
             val stored = json.decodeFromString(Enrollment.serializer(), file.readText())
-            val canWrap =
-                stored.wrappedPrivateKey.isBlank() &&
-                    stored.privateKeyPkcs8Base64 != null &&
-                    DeviceKeyVault.isAvailable()
-            val migrated =
-                migrateLegacyEnrollment(
-                    stored = stored,
-                    canWrap = canWrap,
-                    wrap = DeviceKeyVault::wrap,
-                )
-            if (canWrap && migrated === stored) {
-                Log.w(DEVICE_STORE_TAG, "Keystore migration deferred; preserving enrollment")
-            }
+            val migrated = migrate(stored)
             if (migrated !== stored) {
                 runCatching { save(migrated) }.onFailure {
-                    Log.e(DEVICE_STORE_TAG, "Could not persist Keystore enrollment migration", it)
+                    Log.e(DEVICE_STORE_TAG, "Could not persist the wrapped enrollment", it)
                 }
             }
             migrated
@@ -100,14 +118,63 @@ class DeviceStore(
         }.getOrNull()
     }
 
+    /**
+     * Brings a stored enrollment up to the current shape, in one pass.
+     *
+     * Two migrations live here and both are idempotent: the Ed25519 key goes from plaintext to
+     * Keystore-wrapped, and the session tokens do the same. A failure returns the input
+     * untouched — a phone whose Keystore is briefly unavailable must still be able to sign, and
+     * the next launch retries.
+     */
+    private fun migrate(stored: Enrollment): Enrollment {
+        val afterKey = migrateLegacyEnrollment(stored = stored, canWrap = canWrapKey(stored), wrap = DeviceKeyVault::wrap)
+        return migrateLegacySession(afterKey)
+    }
+
+    private fun canWrapKey(stored: Enrollment): Boolean =
+        stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null && DeviceKeyVault.isAvailable()
+
     fun save(enrollment: Enrollment) {
         file.parentFile?.mkdirs()
-        file.writeText(json.encodeToString(Enrollment.serializer(), enrollment))
+        val stored = sealed(enrollment)
+        file.writeText(json.encodeToString(Enrollment.serializer(), stored))
         runCatching {
             file.setReadable(false, false)
             file.setReadable(true, true)
             file.setWritable(true, true)
         }
+    }
+
+    /**
+     * The form that goes to disk: secrets replaced by their ciphertext.
+     *
+     * When a secret cannot be wrapped (a Keystore that is temporarily refusing) the plaintext
+     * is kept rather than the field being emptied — losing the session would unpair a working
+     * phone, and the file is already inside the app's private directory. The next successful
+     * save wraps it.
+     */
+    private fun sealed(enrollment: Enrollment): Enrollment {
+        val access =
+            if (enrollment.accessToken.isBlank()) {
+                enrollment
+            } else {
+                runCatching {
+                    enrollment.copy(
+                        wrappedAccessToken =
+                            wrapSecret(enrollment.accessToken.toByteArray(Charsets.UTF_8), DeviceStoreDomains.ACCESS_TOKEN),
+                        accessToken = "",
+                    )
+                }.getOrDefault(enrollment)
+            }
+        val refresh = access.refreshToken
+        if (refresh.isNullOrBlank()) return access.copy(refreshToken = null)
+        return runCatching {
+            access.copy(
+                wrappedRefreshToken =
+                    wrapSecret(refresh.toByteArray(Charsets.UTF_8), DeviceStoreDomains.REFRESH_TOKEN),
+                refreshToken = null,
+            )
+        }.getOrDefault(access)
     }
 
     fun markSynced(
@@ -150,6 +217,21 @@ class DeviceStore(
         save(current.copy(accessToken = accessToken, refreshToken = refreshToken, expiresAtEpochSeconds = expiresAt))
     }
 
+    /**
+     * Writes the graduation date the first time, and refuses every later attempt.
+     *
+     * @return true when the value was stored now, false when one already existed or the
+     *   enrollment is missing. A caller that gets false learns that the promise is older than
+     *   this policy and does not get to replace it.
+     */
+    fun bindGraduationAtOnce(graduationAt: String): Boolean {
+        if (graduationAt.isBlank()) return false
+        val current = load() ?: return false
+        if (current.graduationAt.isNotBlank()) return false
+        save(current.copy(graduationAt = graduationAt))
+        return true
+    }
+
     fun clear() {
         file.delete()
     }
@@ -180,4 +262,43 @@ fun migrateLegacyEnrollment(
             privateKeyPkcs8Base64 = null,
         )
     }.getOrDefault(stored)
+}
+
+/**
+ * Reads an enrollment whose session tokens were stored in plaintext, and returns the in-memory
+ * form with them unwrapped.
+ *
+ * A token that is already wrapped is unwrapped; a token that is not wrapped yet is kept as it
+ * is, and the caller's next [DeviceStore.save] seals it. A wrapped token that refuses to open
+ * is dropped rather than kept as ciphertext in a field the API would send as a bearer token: a
+ * phone whose Keystore lost the key needs a new sign-in, not a request made with gibberish.
+ */
+fun migrateLegacySession(
+    stored: Enrollment,
+    unwrap: (String, String) -> ByteArray = DeviceKeyVault::unwrapWithAad,
+): Enrollment {
+    val access =
+        if (stored.wrappedAccessToken.isBlank()) {
+            stored
+        } else {
+            runCatching {
+                stored.copy(
+                    accessToken = String(unwrap(stored.wrappedAccessToken, DeviceStoreDomains.ACCESS_TOKEN), Charsets.UTF_8),
+                    wrappedAccessToken = "",
+                )
+            }.getOrElse {
+                Log.w(DEVICE_STORE_TAG, "the wrapped access token could not be opened; asking for a new session", it)
+                stored.copy(accessToken = "", wrappedAccessToken = "")
+            }
+        }
+    if (access.wrappedRefreshToken.isBlank()) return access
+    return runCatching {
+        access.copy(
+            refreshToken = String(unwrap(access.wrappedRefreshToken, DeviceStoreDomains.REFRESH_TOKEN), Charsets.UTF_8),
+            wrappedRefreshToken = "",
+        )
+    }.getOrElse {
+        Log.w(DEVICE_STORE_TAG, "the wrapped refresh token could not be opened", it)
+        access.copy(refreshToken = null, wrappedRefreshToken = "")
+    }
 }

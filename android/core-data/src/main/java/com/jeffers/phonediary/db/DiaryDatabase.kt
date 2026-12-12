@@ -166,13 +166,18 @@ object DiaryDatabase {
 
     /**
      * `cipher_memory_security = ON` zeroes SQLCipher's own heap copies of pages and keys.
-     * It runs in `postKey`, before the first page is read, and only on the SQLCipher path.
+     * `secure_delete = ON` overwrites deleted rows and freed pages instead of leaving them in
+     * the file, so a `DELETE` is a wipe rather than a pointer move (R10-ADV2-03).
+     *
+     * Both run in `postKey`, before the first page is read, and only on the SQLCipher path.
+     * The raw key itself is zeroed by the factory's `clearPassphrase` flag.
      */
     private object CipherMemorySecurity : SQLiteDatabaseHook {
         override fun preKey(connection: SQLiteConnection) = Unit
 
         override fun postKey(connection: SQLiteConnection) {
             connection.execute("PRAGMA cipher_memory_security = ON", emptyArray(), null)
+            connection.execute("PRAGMA secure_delete = ON", emptyArray(), null)
         }
     }
 }

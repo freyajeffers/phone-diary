@@ -12,6 +12,7 @@ import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.db.LegacyMigration
 import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.security.DatabaseKeyVault
+import com.jeffers.phonediary.security.DeviceKeyVault
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -454,6 +455,24 @@ class BackupService(
                 }
             }
         }
+
+        // Everything else this install owns, not just the two directories a diary lives in.
+        //
+        // `noBackupFilesDir` holds the wrapped database key, the wrapped device key and the
+        // pairing itself; `cacheDir` and `codeCacheDir` hold copies of whatever was last
+        // rendered. The wipe used to stop at `files/`, so a "reset this phone" left the device
+        // identity, the Keystore-wrapped keys and a cache of screen text on the disk — on the
+        // one path whose whole job is leaving nothing behind (R10-ADV2-02).
+        listOf(context.noBackupFilesDir, context.cacheDir, context.codeCacheDir).forEach { dir ->
+            dir.listFiles()?.forEach { file ->
+                check(file.deleteRecursively() || !file.exists()) {
+                    "could not delete local ${dir.name} entry ${file.name}"
+                }
+            }
+        }
+        // And the Keystore key itself. Any ciphertext that survived the sweep is unreadable
+        // without it, which is the difference between deleting files and destroying access.
+        DeviceKeyVault.destroy()
 
         return names.size
     }
