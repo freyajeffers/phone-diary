@@ -126,39 +126,7 @@ object PolicyApplier {
                 )
         ) {
             is PolicyAcceptance.Outcome.Applied -> {
-                context?.let { deviceContext ->
-                    runCatching {
-                        com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator
-                            .refresh(deviceContext)
-                    }
-                    // A place added or removed in the portal must arm or disarm its circle
-                    // now, not the next time somebody opens the app.
-                    runCatching {
-                        com.jeffers.phonediary.location.CoarseGeofenceProfileController
-                            .reconcile(deviceContext)
-                    }
-                    // The signed policy is where a parent's approval arrives, so this is the
-                    // moment an app stops waiting. It runs even when the coordinator above
-                    // failed: a schedule problem must not keep a child out of an app the
-                    // parent has just allowed.
-                    runCatching {
-                        com.jeffers.phonediary.apps.QuarantineController
-                            .reconcile(deviceContext)
-                    }
-                    // The child is told what changed, once, in sentences that name a time
-                    // or an app rather than a field. A notice is a courtesy: a phone that
-                    // cannot post must still have applied and acknowledged the policy.
-                    runCatching {
-                        com.jeffers.phonediary.notifications.ParentUpdateNotifier.rulesChanged(
-                            deviceContext,
-                            com.jeffers.phonediary.notifications.PolicyChangeSummary.describe(
-                                previousBody = stored?.body,
-                                nextBody = canonical,
-                                labelOf = { packageName -> appLabel(deviceContext, packageName) },
-                            ),
-                        )
-                    }
-                }
+                runPostApplyActions(context, stored?.body, canonical)
                 api.ackPolicy(revision, "applied", null)
                 Outcome.Applied(outcome.revision)
             }
@@ -169,6 +137,38 @@ object PolicyApplier {
             }
 
             PolicyAcceptance.Outcome.Current -> Outcome.UpToDate
+        }
+    }
+
+    private fun runPostApplyActions(
+        context: Context?,
+        previousBody: String?,
+        nextBody: String,
+    ) {
+        context?.let { deviceContext ->
+            runCatching {
+                com.jeffers.phonediary.admin.DeviceOwnerScheduleCoordinator.refresh(deviceContext)
+            }
+            // A place added or removed in the portal must arm or disarm its circle immediately.
+            runCatching {
+                com.jeffers.phonediary.location.CoarseGeofenceProfileController
+                    .reconcile(deviceContext)
+            }
+            // A schedule failure must not keep a newly allowed app quarantined.
+            runCatching {
+                com.jeffers.phonediary.apps.QuarantineController.reconcile(deviceContext)
+            }
+            // Notifications are a courtesy; policy application remains authoritative.
+            runCatching {
+                com.jeffers.phonediary.notifications.ParentUpdateNotifier.rulesChanged(
+                    deviceContext,
+                    com.jeffers.phonediary.notifications.PolicyChangeSummary.describe(
+                        previousBody = previousBody,
+                        nextBody = nextBody,
+                        labelOf = { packageName -> appLabel(deviceContext, packageName) },
+                    ),
+                )
+            }
         }
     }
 

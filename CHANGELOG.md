@@ -1,5 +1,7 @@
 ## Unreleased
 
+- **Android gate:** extracted post-apply policy coordination so the merged policy path remains below the Detekt method-length ceiling.
+
 - **Database portability:** documented the deletion-job execute-after backfill so schema-discipline CI enforces the intended expand-and-contract transition.
 
 # Changelog
