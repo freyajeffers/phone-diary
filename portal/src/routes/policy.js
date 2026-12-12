@@ -11,6 +11,7 @@ import {
   managedDevicePolicyFromEditorFields,
   readAppBudget,
   readDailyWindow,
+  withApprovedPackage,
 } from "../lib/policy-editor.js";
 import {
   policyProblemsSentence,
@@ -19,6 +20,8 @@ import {
   readLocationInterval,
 } from "../lib/policy-errors.js";
 import { resolvePolicyMerge, threeWayPolicyMerge } from "../lib/policy-merge.js";
+import { blockingFindings, lintPolicyChange } from "../lib/policy-linter.js";
+import { applyTrustPreset } from "../lib/trust-presets.js";
 import { envelopeVersionOf, publishRequest } from "../lib/policy-envelope.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
 import {
@@ -90,10 +93,59 @@ export async function getPolicyPage(c) {
   );
 }
 
-// The page a parent uses to set a limit now holds only limits. Everything that tunes
-// collection — intervals, categories, location sources, raw JSON — lives here, so a
-// time limit and `usage_reseed_seconds` are not one scroll apart.
+// A trust level is a preview, never a publish. The rung pre-fills the advanced editor and
+// lists what it would change; the parent reads it and presses the ordinary Publish button,
+// so the signature, the revision lock and the safety linter all still run.
+export async function postPolicyPreset(c) {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+  const back = `/f/${family.id}/devices/${deviceId}/policy/advanced`;
+
+  const device = await getDevice(client, deviceId);
+  if (!device || device.family_id !== family.id) {
+    return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({}) }), 404);
+  }
+  // The token is checked once, by the global csrfGuard in routes/middleware.js; a second
+  // comparison here is the copy that drifts from it.
+
+  const [policy, revision, ack] = await Promise.all([
+    getPolicy(client, deviceId),
+    latestRevision(client, deviceId),
+    latestAcknowledgement(client, deviceId),
+  ]);
+  const preview = applyTrustPreset(revision?.body ?? {}, String(formValue(c, "level") ?? ""));
+  if (!preview) {
+    return c.redirect(`${back}?error=${encodeURIComponent("That is not a trust level this portal knows.")}`, 303);
+  }
+
+  return html(
+    c,
+    familyLayout(c, {
+      title: "Policy",
+      email: session.email,
+      familyId: family.id,
+      body: advancedPolicyPage({
+        device,
+        policy,
+        revision,
+        family,
+        email: session.email,
+        csrf: ensureCsrf(c),
+        ack,
+        draftBody: preview.body,
+        preset: preview,
+      }),
+    }),
+    200,
+  );
+}
+
 export async function getPolicyAdvanced(c) {
+  // The page a parent uses to set a limit now holds only limits. Everything that tunes
+  // collection — intervals, categories, location sources, raw JSON — lives here, so a
+  // time limit and `usage_reseed_seconds` are not one scroll apart.
   const client = c.get("client");
   const session = c.get("session");
   const family = c.get("family");
@@ -588,6 +640,45 @@ export async function postPolicy(c) {
       },
       request: { device_id: deviceId, body },
     });
+  // A parent who pressed "Approve" on a waiting app is publishing an approval, not a
+  // limit: the package joins device_owner.quarantine.approved, and the phone releases the
+  // app when this revision is applied. The value comes from the button, so it is checked
+  // against the inventory the page drew rather than trusted as a package name.
+  const approval = String(formValue(c, "approve") ?? "").trim();
+  if (approval !== "") {
+    const known = (await deviceApps(client, deviceId)).some((app) => app?.package === approval && app?.quarantined);
+    if (!known) {
+      return render({
+        error: "That app is no longer waiting for approval, so nothing was published. Reload the page and try again.",
+        draftBody: parsed,
+        draft: form,
+      });
+    }
+    const decision = withApprovedPackage(parsed, approval);
+    if (!decision.ok) {
+      return render({ error: "This phone has no managed-device block, so there is no app to approve.", draft: form });
+    }
+    parsed = decision.body;
+  }
+
+  // The pre-publish safety linter. A well-formed document can still be a phone nobody can
+  // reset, a home screen with nothing on it, or a dialer the child cannot reach — so the
+  // combinations are checked before anything is signed. Only a *new* block stops the
+  // publish: a phone already carrying one must stay editable, or the only way out would
+  // be the editor that refuses to save.
+  const inForce = await latestRevision(client, deviceId);
+  const safety = lintPolicyChange(parsed, inForce?.body ?? null);
+  const introduced = blockingFindings(safety);
+  if (introduced.length > 0) {
+    return render({
+      error:
+        introduced.length === 1
+          ? `Nothing was published: ${introduced[0].sentence}`
+          : `Nothing was published. ${introduced.length} settings would leave the phone unable to recover.`,
+      draftBody: parsed,
+      draft: form,
+    });
+  }
 
   const signResult = await requestPolicySignature({
     url: `${config.functionsUrl}/sign-policy`,

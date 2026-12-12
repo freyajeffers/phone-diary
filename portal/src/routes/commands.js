@@ -5,8 +5,13 @@ import { publicBaseUrl } from "../auth.js";
 import { config } from "../env.js";
 import {
   DANGER_FALLBACK_WORDS,
+  DEFAULT_OVERRIDE_MINUTES,
+  MAX_OVERRIDE_MINUTES,
+  MIN_OVERRIDE_MINUTES,
   DAY_OVERRIDE_TTL_SECONDS,
   UNENROLL_CONFIRMATION,
+  commandPayload,
+  commandTtlSeconds,
   dangerConfirmationName,
   dayOverridePayload,
   formErrorPath,
@@ -127,6 +132,10 @@ export async function postDeviceCommands(c) {
     return c.redirect(`/f/${family.id}/devices/${deviceId}?error=confirm-reset`, 303);
   }
 
+  if (kind === "lost_mode" && String(device.info?.device_owner ?? "") !== "true") {
+    return c.redirect(`/f/${family.id}/devices/${deviceId}?error=lost-needs-managed`, 303);
+  }
+
   const isUnenrollment = kind === "unenroll_device_owner";
   if (isUnenrollment) {
     if (String(device.info?.device_owner ?? "") !== "true") {
@@ -134,6 +143,19 @@ export async function postDeviceCommands(c) {
     }
     if (String(formValue(c, "confirmation")).trim().toUpperCase() !== UNENROLL_CONFIRMATION) {
       return c.redirect(`/f/${family.id}/devices/${deviceId}?error=Type+UNENROLL+to+confirm`, 303);
+    }
+  }
+
+  // A time-boxed yes for one app. The window is the command's own length on the phone
+  // (OverrideWindow), so the TTL and the payload say the same number rather than one of
+  // them being decorative. The shape is checked here because the package name is a field a
+  // person can edit, not one the page drew.
+  const overridePackage = String(formValue(c, "override_package") ?? "").trim();
+  const overrideLength = Math.round(Number(formValue(c, "override_minutes") || DEFAULT_OVERRIDE_MINUTES));
+  if (kind === "override_allow") {
+    const valid = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_]+)+$/.test(overridePackage);
+    if (!valid || !Number.isFinite(overrideLength) || overrideLength < MIN_OVERRIDE_MINUTES || overrideLength > MAX_OVERRIDE_MINUTES) {
+      return c.redirect(`/f/${family.id}/devices/${deviceId}?error=override-invalid`, 303);
     }
   }
 
@@ -165,14 +187,19 @@ export async function postDeviceCommands(c) {
   let rpcArgs = {
     p_device: deviceId,
     p_kind: kind,
-    p_payload: kind === "bonus_time" ? { minutes } : dayOverride ?? {},
-    p_ttl_seconds: isUnenrollment
-      ? ttlSeconds
-      : dayOverride
-        ? DAY_OVERRIDE_TTL_SECONDS
-        : kind === "pause"
-          ? pauseSeconds
-          : 3600,
+    p_payload: dayOverride ?? commandPayload(kind, {
+      minutes,
+      overridePackage,
+      overrideMinutes: overrideLength,
+      lost: String(formValue(c, "lost") ?? "") === "on",
+    }),
+    p_ttl_seconds: dayOverride
+      ? DAY_OVERRIDE_TTL_SECONDS
+      : commandTtlSeconds(kind, {
+          unenrollSeconds: ttlSeconds,
+          pauseSeconds,
+          overrideMinutes: overrideLength,
+        }),
   };
 
   try {

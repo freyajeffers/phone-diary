@@ -55,6 +55,7 @@
     <string name="notification_resume_title">Screen time is back on</string>
     <string name="notification_resume_text">Limits apply again, starting now.</string>
     <string name="notification_resume_detail">A parent ended the pause. Time limits apply again.</string>
+    <string name="notification_rules_title">Family rules updated</string>
     <!-- The block screen's ask flow. The chips are the child's whole answer: a tap, not a
          keyboard, because the screen appears at the moment they want the app back. The
          tapped label is the note the family page shows in its "They said" column, so the

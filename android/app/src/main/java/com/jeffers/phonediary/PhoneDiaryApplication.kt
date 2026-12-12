@@ -2,7 +2,9 @@ package com.jeffers.phonediary
 
 import android.app.Application
 import com.jeffers.phonediary.admin.AdminDeviceOwnerActions
+import com.jeffers.phonediary.admin.PolicyDriftScheduler
 import com.jeffers.phonediary.admin.ZeroTouchHandoff
+import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.data.DiaryEnvironment
 import com.jeffers.phonediary.data.PinnedSigningKeys
 import com.jeffers.phonediary.db.DiaryDatabase
@@ -50,6 +52,9 @@ class PhoneDiaryApplication : Application() {
         // A scanned provisioning QR is staged by :feature-admin and spent by the worker; the
         // bridge is installed here because pairing needs this module's enrollment path.
         ZeroTouchHandoff.install(ZeroTouchPairWorker.handoff)
+        // A phone that is already managed when this build arrives has never run the
+        // scheduler; enqueueing is idempotent, so every start may ask.
+        runCatching { PolicyDriftScheduler.ensurePeriodic(this) }
 
         // Open the encrypted store, and import the legacy JSON files it replaces, before a
         // collector needs it. The first open also unwraps the key and runs the cutover, and
@@ -58,6 +63,11 @@ class PhoneDiaryApplication : Application() {
         // swallowed here: the store reports its own state and every caller fails closed.
         CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
             runCatching { DiaryDatabase.get(this@PhoneDiaryApplication) }
+            // A suspension outlives the process that set it, and the policy that approved it
+            // may have arrived while the phone was off. Re-check once, after the store the
+            // policy lives in is open, so a child is not held out of an approved app until
+            // the next sync.
+            runCatching { QuarantineController.reconcile(this@PhoneDiaryApplication) }
         }
     }
 }

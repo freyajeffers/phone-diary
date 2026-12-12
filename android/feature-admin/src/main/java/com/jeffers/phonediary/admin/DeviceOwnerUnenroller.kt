@@ -199,6 +199,9 @@ object DeviceOwnerUnenroller {
         // away, because after `clearDeviceOwnerApp()` there is no call that can take them off.
         runStep(errors, "release_guardrails") {
             errors += DeviceOwnerGuardrailRestorer.release(context)
+            // The bedtime camera switch is released here for the same reason: it is owned
+            // state, and after clearDeviceOwnerApp() nothing can turn it back on.
+            if (!CameraPause.release(context)) errors += "release_camera_failed"
         }
 
         if (errors.isNotEmpty()) {

@@ -52,7 +52,7 @@ object CommandApplier {
         data object Nothing : Outcome
     }
 
-    private data class CommandResult(
+    internal data class CommandResult(
         val applied: Boolean = false,
         val refreshPolicy: Boolean = false,
         val error: String? = null,
@@ -119,6 +119,8 @@ object CommandApplier {
         val outcome =
             when (kind) {
                 "bonus_time" -> applyBonusTime(api, bonuses, usage, context, id, command)
+                "override_allow", "OVERRIDE_ALLOW_PACKAGE" -> CommandExtras.applyOverride(api, context, id, command)
+                "lost_mode", "LOST_MODE" -> CommandExtras.applyLostMode(api, context, id, command)
                 "pause" -> applyPause(api, pauses, context, id, command)
                 "resume" -> applyResume(api, pauses, context, id)
                 "policy_refresh" -> applyPolicyRefresh(api, id)
@@ -306,6 +308,8 @@ object CommandApplier {
         kind == "bonus_time" ||
             kind == "pause" ||
             kind == "resume" ||
+            kind == "override_allow" ||
+            kind == "OVERRIDE_ALLOW_PACKAGE" ||
             // A snow day switches school Focus Mode off for today, which is a governance
             // decision made outside the policy the last reconcile read.
             kind == "day_override"

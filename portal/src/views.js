@@ -35,6 +35,8 @@ export { overviewPage } from "./views/pages-overview.js";
 export { deviceOwnerPage } from "./views/pages-owner.js";
 export { policyMergePage } from "./views/pages-merge.js";
 export { advancedPolicyPage, policyPage } from "./views/pages-policy.js";
+export { policyLintSection } from "./views/policy-lint.js";
+export { trustLevelSection } from "./views/trust-presets.js";
 export { reportsPage, requestsPage } from "./views/pages-reports.js";
 export { diaryPage, statsPage } from "./views/pages-stats.js";
 export { homeAnswer, homePanel, invitePanel, pairingPanel } from "./views/pairing.js";

@@ -24,11 +24,16 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import {
+  DEFAULT_OVERRIDE_MINUTES,
   DEFAULT_PAUSE_MINUTES,
+  MAX_OVERRIDE_MINUTES,
   PAUSE_PRESETS,
   RESTORE_CODE_COOKIE,
   SESSION_EXPIRED,
+  commandPayload,
+  commandTtlSeconds,
   formErrorPath,
+  overrideMinutes,
   pauseMinutes,
   pauseTtlSeconds,
   sameOriginRefererPath,
@@ -183,6 +188,47 @@ test("a pause the backend would refuse is clamped, not sent to fail", () => {
   assert.equal(pauseMinutes(1440), 1440);
 });
 
+test("a command's body carries only the fields its kind reads", () => {
+  // A pause has no body: the phone ends it at the command's own `expires_at`, so a
+  // `minutes` field here would be a promise nothing on the phone reads.
+  assert.deepEqual(commandPayload("pause", { minutes: 60 }), {});
+  assert.deepEqual(commandPayload("resume"), {});
+  assert.deepEqual(commandPayload("bonus_time", { minutes: 15 }), { minutes: 15 });
+  assert.deepEqual(
+    commandPayload("override_allow", { overridePackage: "com.example.reader", overrideMinutes: 90 }),
+    { package: "com.example.reader", minutes: 90 },
+  );
+  // Lost mode is two directions of one switch, and the parent's contact is never in the
+  // body: the phone reads it from the signed policy.
+  assert.deepEqual(commandPayload("lost_mode", { lost: true }), { enabled: true });
+  assert.deepEqual(commandPayload("lost_mode", { lost: false }), { enabled: false });
+  assert.deepEqual(commandPayload("lost_mode", {}), { enabled: false });
+});
+
+test("a command lives exactly as long as it means to", () => {
+  assert.equal(commandTtlSeconds("pause", { pauseSeconds: 1800 }), 1800, "the TTL is the pause");
+  assert.equal(commandTtlSeconds("unenroll_device_owner", { unenrollSeconds: 900 }), 900);
+  // An override's lifetime and its payload minutes are the same number.
+  assert.equal(commandTtlSeconds("override_allow", { overrideMinutes: 90 }), 90 * 60);
+  assert.equal(commandTtlSeconds("override_allow", { overrideMinutes: 99999 }), 86400);
+  // Everything else uses the backend's default hour.
+  assert.equal(commandTtlSeconds("lost_mode"), 3600);
+  assert.equal(commandTtlSeconds("bonus_time"), 3600);
+  assert.equal(commandTtlSeconds("check_update"), 3600);
+});
+
+test("an override length is clamped to the window the family can offer", () => {
+  assert.equal(DEFAULT_OVERRIDE_MINUTES, 60);
+  assert.equal(MAX_OVERRIDE_MINUTES, 1440);
+  assert.equal(overrideMinutes("90"), 90);
+  assert.equal(overrideMinutes(15), 15);
+  assert.equal(overrideMinutes(""), DEFAULT_OVERRIDE_MINUTES);
+  assert.equal(overrideMinutes(undefined), DEFAULT_OVERRIDE_MINUTES);
+  assert.equal(overrideMinutes("nonsense"), DEFAULT_OVERRIDE_MINUTES);
+  assert.equal(overrideMinutes("0"), DEFAULT_OVERRIDE_MINUTES, "no window is not a window");
+  assert.equal(overrideMinutes("999999"), MAX_OVERRIDE_MINUTES, "a day is the ceiling");
+});
+
 test("the device page offers the presets with no JavaScript", () => {
   const html = devicePageOf();
   // A row of chips over a radio group rather than a select: on a phone the native picker
@@ -206,9 +252,13 @@ test("the device page offers the presets with no JavaScript", () => {
 test("a pause is sent as a TTL, because a payload field the phone ignores would lie", () => {
   const commands = route('app.post("/f/:familyId/devices/:deviceId/commands"');
   assert.match(commands, /pauseTtlSeconds\(formValue\(c, "pause_minutes"\) \|\| formValue\(c, "minutes"\)\)/);
-  // The pause branch of the TTL choice still wins over the default, however many branches
-  // sit beside it (a day override brought its own length).
-  assert.match(commands, /p_ttl_seconds:[\s\S]{0,240}kind === "pause"[\s\S]{0,80}pauseSeconds/);
+  // The lifetime and the body are built together from one input, so the TTL a pause
+  // carries cannot drift from what the phone ends the pause by.
+  assert.match(commands, /p_ttl_seconds:[\s\S]{0,160}commandTtlSeconds\(kind,/);
+  assert.match(commands, /pauseSeconds,/);
+  // A day override is the one command whose length it decides for itself: it is a
+  // calendar day on the phone, not a number the page typed.
+  assert.match(commands, /p_ttl_seconds: dayOverride[\s\S]{0,80}DAY_OVERRIDE_TTL_SECONDS/);
   assert.doesNotMatch(
     commands,
     /kind === "pause" \? \{ minutes/,
