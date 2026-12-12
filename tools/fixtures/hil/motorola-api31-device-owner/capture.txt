@@ -1,0 +1,70 @@
+@@ PD-HIL meta @@
+serial=ZY22J8KLMN
+read_ms=1187
+captured_at=2026-12-05T09:00:00Z
+@@ PD-HIL identity @@
+manufacturer=motorola
+brand=motorola
+model=moto g stylus - 2025
+device=devon
+sdk=31
+release=12
+fingerprint=motorola/devon/devon:12/S3RQS32.20-42-10-8/8dbc7:user/release-keys
+build_type=user
+build_tags=release-keys
+version_name=0.27.0
+version_code=2026120802
+target_sdk=36
+package_flags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ALLOW_BACKUP ]
+package_user_state=ceDataInode=4587521 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
+@@ PD-HIL device_policy @@
+owners:
+User 0: admin=ComponentInfo{com.jeffers.phonediary/com.jeffers.phonediary.admin.PhoneDiaryAdmin},DeviceOwner,Affiliated
+admins:
+Active admins (1):
+  AdminInfo{f3a1c0bd com.jeffers.phonediary/.admin.PhoneDiaryAdmin userId=0}
+policy:
+Current Device Policy Manager state:
+  mHasFeature=true
+  mIsManageProfileSupported=true
+  Device Owner:
+    admin=ComponentInfo{com.jeffers.phonediary/com.jeffers.phonediary.admin.PhoneDiaryAdmin}
+    name=Jeffers family
+    package=com.jeffers.phonediary
+    User ID: 0
+    isParent=true
+    affiliationIds=[phonediary-primary]
+  mUserControlDisabledPackages=[com.jeffers.phonediary]
+  Uninstall blocked: [com.jeffers.phonediary]
+  User restrictions:
+    no_config_date_time
+    no_safe_boot
+    no_add_user
+    disallow_install_unknown_sources_globally
+    no_debugging_features
+    no_factory_reset
+    no_config_private_dns
+    no_config_vpn
+    no_config_tethering
+    no_airplane_mode
+    no_config_location
+@@ PD-HIL connectivity @@
+private_dns_mode=hostname
+private_dns_specifier=family-filter.dns.example
+@@ PD-HIL packages @@
+Package [com.jeffers.phonediary] (39677d):
+  User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
+Package [com.google.android.dialer] (198d0d):
+  User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
+Package [com.google.android.ims] (7f3036):
+  User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
+Package [com.google.android.inputmethod.latin] (fd35d1):
+  User 0: ceDataInode=0 installed=true hidden=false suspended=false stopped=false notLaunched=false enabled=0
+@@ PD-HIL appops @@
+usage_stats=allow
+restricted_settings=
+@@ PD-HIL listeners @@
+enabled=com.jeffers.phonediary/com.jeffers.phonediary.guard.NotificationLoggerService:2.0
+@@ PD-HIL jobscheduler @@
+whitelist_hits=1
+standby_bucket=20

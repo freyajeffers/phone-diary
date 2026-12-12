@@ -1,0 +1,29 @@
+{
+  "note": "MIUI's Security Center suspended: the phone cannot install anything, and the matrix must say so.",
+  "runs": [
+    {
+      "args": [],
+      "exit": 1,
+      "verdicts": {
+        "HIL-01": "PASS",
+        "HIL-02": "PASS",
+        "HIL-03": "PASS",
+        "HIL-04": "PASS",
+        "HIL-05": "PASS",
+        "HIL-06": "PASS",
+        "HIL-07": "PASS",
+        "HIL-08": "PASS",
+        "HIL-09": "FAIL",
+        "HIL-10": "PASS",
+        "HIL-11": "PASS",
+        "HIL-12": "PASS",
+        "HIL-13": "WARN",
+        "HIL-14": "PASS",
+        "HIL-15": "PASS"
+      },
+      "contains": [
+        "com.miui.securitycenter must stay installed and enabled"
+      ]
+    }
+  ]
+}

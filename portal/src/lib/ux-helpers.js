@@ -45,6 +45,24 @@ export const FLASH_KEYS = Object.freeze({
   // Acknowledging an alert is a POST that redirects back to the queue, where the row has
   // already changed shape, so the sentence is the only record of what just happened.
   alertAcknowledged: "alert-acknowledged",
+  // Release 0.3 has four writes that redirect to the page they were drawn on: the family
+  // pause, its ending, a capture request and a recorded rung. Each has its own success
+  // sentence and its own refusals, because "it did not work" beside a pause button is how
+  // a parent presses it twice.
+  pauseStarted: "pause-started",
+  pauseEnded: "pause-ended",
+  mediaRequested: "media-requested",
+  trustRecorded: "trust-recorded",
+  pauseExisting: "pause-existing",
+  mediaPending: "media-pending",
+  mediaUnavailable: "media-unavailable",
+  graduationUnavailable: "graduation-unavailable",
+  releaseGated: "release-gated",
+  releaseGraduated: "release-graduated",
+  releaseConflict: "release-conflict",
+  releaseForbidden: "release-forbidden",
+  releaseInvalid: "release-invalid",
+  releaseFailed: "release-failed",
 });
 
 /** A flash key that is safe in a URL and in a lookup table. */

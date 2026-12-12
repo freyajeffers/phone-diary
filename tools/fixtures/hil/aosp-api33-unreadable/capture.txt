@@ -1,0 +1,15 @@
+@@ PD-HIL meta @@
+serial=emulator-5554
+read_ms=91
+captured_at=2026-12-05T09:00:00Z
+@@ PD-HIL identity @@
+manufacturer=
+brand=
+model=
+sdk=
+@@ PD-HIL device_policy @@
+@@ PD-HIL connectivity @@
+@@ PD-HIL packages @@
+@@ PD-HIL appops @@
+@@ PD-HIL listeners @@
+@@ PD-HIL jobscheduler @@

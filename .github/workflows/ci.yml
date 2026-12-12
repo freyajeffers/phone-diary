@@ -338,3 +338,13 @@ jobs:
 
       - name: Restore-drill tests
         run: python3 tools/backup/test_dr_drill.py
+
+      # The hardware-in-the-loop bench, offline: the shipped OEM catalogue has to be
+      # something the matrix can diff, and every verdict rule is replayed over fixtures
+      # across API 31-36 with one negative control each. No device is attached here, which
+      # is exactly why the rules live in a parser and not in the shell script.
+      - name: OEM catalogue (the bench's matrix is usable)
+        run: python3 tools/hil/oem_matrix.py --check
+
+      - name: HIL bench (parsers, fixtures, negative controls, stub adb)
+        run: python3 tools/test_hil_bench.py

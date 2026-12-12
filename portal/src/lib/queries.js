@@ -858,3 +858,78 @@ function rpcFailure(error) {
   failure.code = error.code;
   return failure;
 }
+
+// ---------------------------------------------------------------------------
+// Release 0.3: the gate, the live pause, the ladder, and what a phone was asked
+// ---------------------------------------------------------------------------
+/**
+ * One read for the whole surface. The gate is computed in the database, so a portal built
+ * before the sign-offs existed still renders the truth rather than a compile-time guess.
+ *
+ * @param {any} client @param {string} familyId
+ */
+export async function releaseOverview(client, familyId) {
+  const { data, error } = await client.rpc("rpc_release03_overview_v1", { p_family: familyId });
+  if (error) throw rpcFailure(error);
+  return {
+    gate: data?.gate ?? { legal: false, storage: false, enabled: false },
+    role: String(data?.role ?? ""),
+    pause: data?.pause ?? null,
+    devices: Array.isArray(data?.devices) ? data.devices : [],
+  };
+}
+
+/**
+ * A phone's recent asks. RLS decides what comes back: a parent sees this family's rows, the
+ * phone sees its own, and nobody else sees anything.
+ *
+ * @param {any} client @param {string} deviceId
+ */
+export async function deviceMediaRequests(client, deviceId) {
+  const { data, error } = await client
+    .from("media_requests")
+    .select("id, kind, state, requested_at, expires_at")
+    .eq("device_id", deviceId)
+    .order("requested_at", { ascending: false })
+    .limit(10);
+  if (error) return [];
+  return data ?? [];
+}
+
+/**
+ * Live artifacts for a phone. Expired rows are filtered by the caller's clock as well as by
+ * the query, because a page that offers to play a deleted capture is a dead link with a
+ * sentence around it.
+ *
+ * @param {any} client @param {string} deviceId
+ */
+export async function deviceMediaArtifacts(client, deviceId) {
+  const { data, error } = await client
+    .from("media_artifacts")
+    .select("id, kind, duration_seconds, created_at, expires_at")
+    .eq("device_id", deviceId)
+    .is("deleted_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .order("created_at", { ascending: false })
+    .limit(10);
+  if (error) return [];
+  return data ?? [];
+}
+
+/**
+ * The last few rungs, newest first. The page shows the newest date beside the current level
+ * and puts the rest behind a disclosure, so a phone with a long history does not push the
+ * controls off the screen.
+ *
+ * @param {any} client @param {string} deviceId
+ */
+export async function trustLevelHistory(client, deviceId) {
+  const { data, error } = await client
+    .from("trust_level_transitions")
+    .select("from_level, to_level, recorded_at, note")
+    .eq("device_id", deviceId)
+    .order("recorded_at", { ascending: false })
+    .limit(8);
+  if (error) return [];
+  return data ?? [];
+}
