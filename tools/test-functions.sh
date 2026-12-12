@@ -52,6 +52,10 @@ echo "== the signed envelope: JCS, domain tags and the v1/v2 decision =="
 node --test supabase/functions/sign-policy/envelope_test.mjs
 
 echo
+echo "== 2-of-2 parent co-signatures (WebAuthn ES256 and offline Ed25519) =="
+node --test supabase/functions/sign-policy/cosign_test.mjs
+
+echo
 echo "== signing boundary =="
 node --test supabase/functions/sign-policy/crypto_test.mjs
 
