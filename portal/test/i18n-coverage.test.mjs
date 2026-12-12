@@ -38,11 +38,11 @@ const CONVERTED = Object.freeze(["copy.js", "errors.js", "frame.js"]);
  */
 const BUDGETS = Object.freeze({
   "badges.js": 0,
-  "breakglass.js": 6,
+  "breakglass.js": 0,
   "capabilities.js": 17,
   "demo.js": 0,
   "device-danger.js": 12,
-  "device-sections.js": 7,
+  "device-sections.js": 1,
   "device-summary.js": 11,
   "live-refresh.js": 0,
   "pages-account.js": 23,
@@ -52,11 +52,12 @@ const BUDGETS = Object.freeze({
   "pages-deletion.js": 25,
   "pages-device.js": 24,
   "pages-household.js": 27,
-  "pages-merge.js": 4,
-  "pages-overview.js": 4,
+  "pages-merge.js": 0,
+  "pages-overview.js": 3,
   "pages-owner.js": 24,
   "pages-policy.js": 17,
-  "pages-reports.js": 5,
+  "pages-release03.js": 7,
+  "pages-reports.js": 1,
   "pages-stats.js": 20,
   "pairing.js": 22,
   "policy-fields.js": 1,
@@ -66,8 +67,8 @@ const BUDGETS = Object.freeze({
   "provisioning.js": 16,
   "reports-detail.js": 13,
   "sneakernet.js": 10,
-  "time-requests.js": 4,
-  "trust-presets.js": 5,
+  "time-requests.js": 0,
+  "trust-presets.js": 1,
 });
 
 /**

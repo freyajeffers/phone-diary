@@ -1,6 +1,7 @@
 // @ts-check
 // Identity, capture and location: the sections a phone page reads.
 
+import { t } from "../i18n/index.js";
 import { duration, escapeHtml, relativeTime } from "../lib/format.js";
 
 export const deviceInfoLabels = [
@@ -40,12 +41,12 @@ export function deviceIdentitySection(device) {
     .join("");
 
   if (!rows) {
-    return `<h2>This phone</h2><p class="meta">It has not reported its details yet — they arrive with the next sync.</p>`;
+    return `<h2>This phone</h2><p class="meta">${t("body.device-sections.1")}</p>`;
   }
   return `<h2>This phone</h2><table><tbody>${rows}</tbody></table>`;
 }
 
-/** How long things are kept, and which apps are never read. */
+/** ${t("body.device-sections.2")}, and which apps are never read. */
 export function captureSection(device, family, csrf, capture, installedApps, readOnly = false) {
   const days = capture?.retention_days ?? 7;
   const blocked = capture?.blocked ?? [];
@@ -89,13 +90,10 @@ ${readOnly ? "" : `<form method="post" action="/f/${family.id}/devices/${device.
   </label>
   <button type="submit">Save</button>
 </form>`}
-<p class="meta">Once an entry passes this window it moves out of the live set and stays readable —
-search and the diary still find it. The maximum is 90 days; shorter is safer.</p>
+<p class="meta">${t("body.device-sections.3")}</p>
 
 <h2>Not recorded</h2>
-<p class="meta">A blocked app is skipped before anything is read, and nothing new is recorded for it.
-What was already recorded is kept — a block is about what happens next, not about rewriting
-the past. The phone shows this same list to whoever uses it.</p>
+<p class="meta">${t("body.device-sections.4")}</p>
 <table><tbody>${blockedRows}</tbody></table>
 ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
@@ -111,8 +109,8 @@ export function locationSection(location, { locationRequired = false } = {}) {
     // Two different silences, and the parent cannot tell them apart from one sentence.
     // "Off" is a decision they can change; "on, waiting for a fix" is weather.
     return locationRequired
-      ? `<h2>Last location</h2><p class="meta">Location is switched on for this phone, but no position has arrived yet. A phone reports when it gets a fix — indoors, that can take a while.</p>`
-      : `<h2>Last location</h2><p class="meta">Location is switched off for this phone. Turn it on in the phone's limits if you want to know where it is.</p>`;
+      ? `<h2>Last location</h2><p class="meta">${t("body.device-sections.5")}</p>`
+      : `<h2>Last location</h2><p class="meta">${t("body.device-sections.6")}</p>`;
   }
 
   const coords = `${location.latitude}, ${location.longitude}`;
@@ -133,7 +131,7 @@ export function locationSection(location, { locationRequired = false } = {}) {
     : "";
 
   return `<h2>Last location</h2>
-${location.is_mocked ? `<div class="notice warn">This position is marked as a mock location by the device, so it may not be real.</div>` : ""}
+${location.is_mocked ? `<div class="notice warn">${t("body.device-sections.7")}</div>` : ""}
 <p><strong>${escapeHtml(coords)}</strong></p>
 <p class="meta">${parts.map((p) => escapeHtml(String(p))).join(" · ")}</p>
 <p class="meta"><time datetime="${escapeHtml(location.observed_at ?? "")}">${escapeHtml(relativeTime(location.observed_at))}</time></p>
