@@ -446,13 +446,20 @@ part of any runtime's contract. It binds `device_id`, `family_id`,
 `policy_version`, `body_sha256`, `signing_key_id` and `issued_at`, which closes
 the gap where a revision number travelled in unsigned outer JSON.
 
-Version choice is a rollout property, not a preference. A phone that verifies
-only v1 must not receive v2 bytes: it would refuse the policy and stop applying
-limits, which is a silent outage for a child. `sign-policy` emits v2 only for a
-phone that advertised `envelope_v2` (or a family whose custody is latched), the
-database refuses to publish v2 for any other phone, and `ENFORCE_ENVELOPE_V2_ONLY`
-retires v1 only after the fleet reports the capability. A caller may not request
-a downgrade on a capable phone or an upgrade on an incapable one.
+Version choice is a rollout property, not a preference. Wave S0-2B retired v1:
+`sign-policy` emits v2 only, and the phone refuses a v1 policy fetched over HTTPS
+by name (`envelope_v1_retired`) — the one exception is a sneakernet bundle written
+before the cutover, which is still verifiable against the same pinned key, body
+hash and revision order, and is refused there too once the family has latched
+split custody. So the old version is not a fallback anyone can drift
+back to. That only became safe once every active phone advertised `envelope_v2`
+— a phone that verifies only v1 would refuse v2 bytes and stop applying limits,
+a silent outage for a child — so the cutover is gated by data rather than by
+intent: `fleet_envelope_v2_readiness()` answers whether the fleet is ready and
+`rpc_record_envelope_v2_cutover_v1()` refuses to record the cutover until it is,
+writing an append-only `fleet_cutover_events` row with the counts and the moment.
+A phone enrolled afterwards without the capability is a regression the same gate
+refuses to re-confirm.
 
 ## 18. Device-side data integrity
 
