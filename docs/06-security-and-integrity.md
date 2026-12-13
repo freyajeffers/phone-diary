@@ -1064,7 +1064,11 @@ was described in the design and never performed by the phone.
   last-leaf-level step). The entry is bound to the action by the `hashedrekord` digest the device
   computes from `REMOTE_WIPE_ISSUED|<deviceId>|<commandId>`, so a proof for somebody else's wipe
   does not verify. Entry age is bounded to an hour with five minutes of future skew, and every
-  replay-nonce write is `commit()`, not `apply()`.
+  replay-nonce write is `commit()`, not `apply()`. The production entry point takes no key
+  at all: the key and the log id are one `Pin` value whose two halves must hash to each other
+  (`rekor_pin_inconsistent` otherwise), and the fixture seam the test vectors need is a name
+  no `src/main` file is allowed to contain — `RekorPinContractTest` reads every one of them
+  and fails on a second reader.
 - **72-hour stop block and a 24-hour cancellable wipe** (`R10-ADV8-04`). A wipe is no longer an
   act. A verified order schedules a 24-hour countdown, shows an ongoing notification, and is
   cancellable by the person holding the phone with the phone's own lockscreen credential

@@ -51,6 +51,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **The restricted-command validator is no longer executable by an anonymous caller.** Supabase grants `EXECUTE` to `anon` through default privileges, so revoking from `PUBLIC` alone left `pd_validate_restricted_command` reachable without a session; `20261212120000` revokes from both roles and pgTAP `68` asserts the refusal.
 
+- **A Rekor proof can no longer be verified against a key its caller chose.** `RekorVerifier.refusal` still took the log's public key and log id as parameters with defaults, which is the shape the audit objected to: a caller could pass its own key, with its own id, and verify a proof it had just signed. The production entry point takes no key at all and verifies against the compiled-in log; tests use a named seam that production sources are forbidden to name, and a pin whose id is not the hash of its key is refused, because a log id *is* that hash. **Technical:** `RekorVerifier.Pin`/`PINNED`/`refusalAgainstFixturePin`, `RekorPinContractTest` (reads every `src/main` file), `RekorSet.verdict`'s unnamed key parameter.
+
 - **A queue-overflow receipt can no longer be mistaken for an appended event.** `EncryptedStorageTest`'s flood case filtered kept ids with `startsWith("e")`, but a `QUEUE_OVERFLOW` summary carries a bare UUID and one UUID in sixteen begins with `e`, so the test failed on `toInt()` about one run in eight; it matches `e<digits>` now.
 
 ### Added
