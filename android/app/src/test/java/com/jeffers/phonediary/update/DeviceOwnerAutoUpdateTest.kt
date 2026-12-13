@@ -16,9 +16,13 @@ class DeviceOwnerAutoUpdateTest {
     fun `verifiedApkFile ends with apk extension required by Android PackageManager`() {
         val dir = Files.createTempDirectory("pd-upd-test").toFile()
         try {
-            val file = SelfUpdateCache.verifiedApkFile(dir, 2026120102)
-            assertTrue(file.name.endsWith(".apk"))
-            assertEquals("update-2026120102.apk", file.name)
+            val first = SelfUpdateCache.verifiedApkFile(dir, 2026120102)
+            val second = SelfUpdateCache.verifiedApkFile(dir, 2026120102)
+            assertTrue(first.name.endsWith(".apk"))
+            assertTrue(first.name.startsWith("update-2026120102-"))
+            // Two attempts at one version must not share a path: a shared name is how the file
+            // that was hashed and the file that was copied become different files (R9-UP-02).
+            assertTrue(first.name != second.name)
         } finally {
             dir.deleteRecursively()
         }

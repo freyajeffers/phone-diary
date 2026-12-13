@@ -44,6 +44,8 @@ class UsageCollector(
         now: Instant = Instant.now(),
         zone: ZoneId = ZoneId.systemDefault(),
     ): List<UsageBucket> {
+        // An emergency stop halts usage collection before the usage service is queried (R9-SM-01).
+        if (!CollectionGateStore.isOpen(context)) return emptyList()
         if (!hasAccess()) return emptyList()
 
         val bounds = UsageWindow.of(now, zone)

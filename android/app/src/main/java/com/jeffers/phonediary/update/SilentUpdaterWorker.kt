@@ -57,6 +57,8 @@ class SilentUpdaterWorker(
                             "Android is waiting for confirmation before installing the update",
                         )
                     UpdateAttempt.NO_UPDATE -> Log.i(TAG, "no newer release is available")
+                    UpdateAttempt.AWAITING_PARENT ->
+                        Log.i(TAG, "a newer release is waiting for a parent to approve its bytes")
                     UpdateAttempt.SKIPPED -> Unit
                 }
                 Result.success()

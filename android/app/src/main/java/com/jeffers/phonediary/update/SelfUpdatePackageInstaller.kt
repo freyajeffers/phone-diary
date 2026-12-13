@@ -11,7 +11,6 @@ import android.util.Log
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import java.io.File
-import java.io.FileInputStream
 import java.security.MessageDigest
 
 private const val TAG = "PD_UPDATE"
@@ -45,6 +44,22 @@ private fun requireSecurity(
     if (!condition) throw SecurityException(message)
 }
 
+/**
+ * Installs a verified archive into a PackageInstaller session without ever trusting a file.
+ *
+ * The gate the audit found (R9-UP-02) was a window, not a check: the updater hashed the
+ * downloaded APK, closed it, then reopened the same path and copied it into the session. Between
+ * the two opens the path is just a name in a cache directory — any process that can write it, or
+ * a second updater pass, or a cleanup worker, could put different bytes there and the session
+ * would install them while the hash still read clean.
+ *
+ * The fix is to stop hashing *files* and start hashing *the bytes that are being staged*: the
+ * digest is computed from the same buffer that is written into `Session.openWrite()`, the length
+ * is counted as it is written, and both are compared to the signed index before `commit()` is
+ * called. The staged archive is then read back out of the session and hashed a second time, so
+ * the identity checks (`packageName`, `versionCode`, signer) run against the bytes that will be
+ * installed rather than against a copy on disk.
+ */
 internal object SelfUpdatePackageInstaller {
     @Suppress("DEPRECATION")
     fun verifyArchiveIdentity(
@@ -77,9 +92,12 @@ internal object SelfUpdatePackageInstaller {
             FdroidIndexVerifier.verifySigner(expectedPackageName, release.signerDigests),
             "F-Droid index does not pin the trusted repository release key",
         )
+        // One signer, and it is ours. `.any{}` used to accept an APK that carried our
+        // certificate alongside somebody else's, which is a different archive than the one the
+        // repository published.
         requireSecurity(
-            archiveSigners.any { signer -> release.signerDigests.any { it.equals(signer, ignoreCase = true) } },
-            "downloaded APK signer differs from the F-Droid index signer",
+            archiveSigners.size == 1 && release.signerDigests.any { it.equals(archiveSigners.first(), true) },
+            "downloaded APK is not signed by exactly the F-Droid index signer",
         )
         requireSecurity(
             FdroidIndexVerifier.verifySigner(expectedPackageName, archiveSigners),
@@ -102,6 +120,24 @@ internal object SelfUpdatePackageInstaller {
         }
     }
 
+    /**
+     * Refuses a candidate that is signed with a weaker scheme than the package already on the
+     * phone (R9-UP-01).
+     *
+     * The repository's releases are v2 today, so requiring v3 outright would refuse the very
+     * update that first carries it. Forbidding a *downgrade* has no such bootstrapping problem
+     * and closes the same hole: once a phone runs a v3-signed build, nothing signed only with v2
+     * can replace it, because v3 is where the rotation lineage lives.
+     */
+    internal fun selectSchemeVerdict(
+        installed: ApkSignatureBlocks.Blocks?,
+        candidate: ApkSignatureBlocks.Blocks?,
+    ): String? {
+        if (candidate == null || !candidate.v2) return "candidate_apk_unsigned_or_v1_only"
+        if (installed != null && installed.v3 && !candidate.v3) return "signature_scheme_downgrade"
+        return null
+    }
+
     internal fun requiredUserAction(isOwner: Boolean): Int =
         if (isOwner) {
             PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
@@ -122,23 +158,28 @@ internal object SelfUpdatePackageInstaller {
         release: FdroidRelease,
         apk: File,
     ) {
-        UpdateInstallPolicy.requireAllowed(context, packageName)
         val installedVersionCode =
             runCatching {
                 context.packageManager.getPackageInfo(packageName, 0).longVersionCode
             }.getOrDefault(0L)
+        UpdateInstallPolicy.requireAllowed(context, packageName, release, installedVersionCode)
         check(FdroidIndexVerifier.verifyIndexEntry(release, packageName, installedVersionCode)) {
             "F-Droid release metadata is not trusted"
         }
-        check(FdroidUpdateVerifier.matches(apk, release.sha256, release.size)) {
-            "downloaded APK does not match the trusted F-Droid release"
-        }
+        // A cheap pre-flight refusal so a hostile file is not staged at all; the authoritative
+        // checks are the staged bytes below.
         verifyArchiveIdentity(context, apk, release, packageName)
+        requireSecurity(
+            FdroidUpdateVerifier.matches(apk, release.sha256, release.size),
+            "downloaded APK does not match the trusted F-Droid release",
+        )
+        requireSchemeNotWeaker(context, packageName, apk)
+
         val isOwner = DeviceOwnerGuard.isOwner(context)
         val packageInstaller = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         params.setAppPackageName(packageName)
-        params.setSize(apk.length())
+        params.setSize(release.size)
         params.setRequireUserAction(requiredUserAction(isOwner))
         if (isOwner) {
             params.setInstallReason(PackageManager.INSTALL_REASON_POLICY)
@@ -149,7 +190,8 @@ internal object SelfUpdatePackageInstaller {
         try {
             val session = packageInstaller.openSession(sessionId)
             try {
-                writeApk(session, apk)
+                SessionStaging.stageSession(session, apk, release)
+                SessionStaging.verifyStagedArchive(context, session, packageName, release)
                 session.commit(callback(context, packageName, release, apk, sessionId).intentSender)
                 committed = true
             } finally {
@@ -164,6 +206,24 @@ internal object SelfUpdatePackageInstaller {
                 }
             }
         }
+    }
+
+    private fun requireSchemeNotWeaker(
+        context: Context,
+        packageName: String,
+        apk: File,
+    ) {
+        val installed =
+            runCatching {
+                context.packageManager
+                    .getPackageInfo(packageName, 0)
+                    .applicationInfo
+                    ?.sourceDir
+                    ?.let(::File)
+                    ?.let(ApkSignatureBlocks::read)
+            }.getOrNull()
+        val reason = selectSchemeVerdict(installed, ApkSignatureBlocks.read(apk))
+        requireSecurity(reason == null, reason ?: "")
     }
 
     private fun callback(
@@ -188,16 +248,4 @@ internal object SelfUpdatePackageInstaller {
     }
 
     internal fun installCallbackRequestCode(sessionId: Int): Int = sessionId
-
-    private fun writeApk(
-        session: PackageInstaller.Session,
-        apk: File,
-    ) {
-        FileInputStream(apk).use { input ->
-            session.openWrite("base.apk", 0, apk.length()).use { output ->
-                input.copyTo(output)
-                session.fsync(output)
-            }
-        }
-    }
 }

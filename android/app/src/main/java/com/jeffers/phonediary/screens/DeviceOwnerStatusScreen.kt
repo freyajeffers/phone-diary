@@ -49,6 +49,7 @@ private fun formatUpdateStatus(status: UpdateStatusState): String {
             UpdateStatusOutcome.NEVER_CHECKED -> "never checked"
             UpdateStatusOutcome.NO_UPDATE -> "no update available"
             UpdateStatusOutcome.AVAILABLE -> "update available"
+            UpdateStatusOutcome.AWAITING_PARENT -> "waiting for a parent to approve the update"
             UpdateStatusOutcome.SUBMITTED -> "submitted to Android"
             UpdateStatusOutcome.USER_ACTION_REQUIRED -> "waiting for user confirmation"
             UpdateStatusOutcome.INSTALLED -> "installed"

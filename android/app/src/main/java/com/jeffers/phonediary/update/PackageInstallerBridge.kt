@@ -15,11 +15,11 @@ internal object PackageInstallerBridge {
         apk: File,
     ) {
         val packageName = BuildConfig.APPLICATION_ID
-        UpdateInstallPolicy.requireAllowed(context, packageName)
         val installedVersionCode =
             context.packageManager
                 .getPackageInfo(packageName, android.content.pm.PackageManager.GET_SIGNING_CERTIFICATES)
                 .longVersionCode
+        UpdateInstallPolicy.requireAllowed(context, packageName, release, installedVersionCode)
         check(FdroidIndexVerifier.verifyIndexEntry(release, packageName, installedVersionCode)) {
             "F-Droid release metadata is not trusted"
         }

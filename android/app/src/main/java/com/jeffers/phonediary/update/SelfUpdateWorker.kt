@@ -30,6 +30,8 @@ class SelfUpdateWorker(
                     UpdateAttempt.USER_ACTION_REQUIRED ->
                         Log.i(TAG, "submitted a verified APK requiring user confirmation")
                     UpdateAttempt.NO_UPDATE -> Log.i(TAG, "no newer release is available")
+                    UpdateAttempt.AWAITING_PARENT ->
+                        Log.i(TAG, "a newer release is waiting for a parent to approve its bytes")
                     UpdateAttempt.SKIPPED -> Unit
                 }
                 Result.success()
@@ -49,4 +51,4 @@ class SelfUpdateWorker(
         }
 }
 
-enum class UpdateAttempt { SKIPPED, NO_UPDATE, SUBMITTED, USER_ACTION_REQUIRED }
+enum class UpdateAttempt { AWAITING_PARENT, SKIPPED, NO_UPDATE, SUBMITTED, USER_ACTION_REQUIRED }

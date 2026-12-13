@@ -1014,3 +1014,102 @@ wrong-origin, wrong-rpId, missing-UV, DER-vs-raw, key mismatch, a v1 assertion r
 a signature), and `portal/test/parent-cosign.test.mjs` (15: the gates, the pages, the
 entry-point selection, and a signature made by the offline card verifying against the key
 the portal registered).
+
+### 18.16 An update channel that proves who published it, and three safety commands
+
+The self-updater trusted a document nobody had signed, and the two actions that hurt most — a
+lock, a wipe — were either unauthenticated or immediate. Six findings, one theme: a check that
+was described in the design and never performed by the phone.
+
+- **The index was trusted because it arrived over TLS** (`R9-UP-01`). `index-v2.json` carries no
+  signature, so any mirror, any mis-issued certificate and any host that answered with a
+  plausible document could name a version and a hash the phone would install. F-Droid's v2 format
+  already answers this: `entry.jar` is a signed JAR whose `entry.json` names the index file and
+  its SHA-256. The phone now fetches the JAR first, verifies it with `JarFile(file, true)` — which
+  checks each manifest digest as the entry is read, so the bytes parsed are the bytes signed —
+  and requires **exactly one** signer whose certificate SHA-256 is the compiled-in pin for the
+  repository key (`3dbe92…7b94`, `CN=vnic0`). A second signature block is a refusal: a co-signed
+  archive is a different binary than the one the repository published. The index bytes are then
+  checked against the claim's size, SHA-256 and filename, and against the newest entry this phone
+  has accepted, so yesterday's genuinely-signed index cannot be replayed as today's. Raw
+  `index-v2.json` is no longer fetched at all.
+- **The TOCTOU window before `commit()`** (`R9-UP-02`). The updater hashed a cached APK, closed
+  it, and reopened the same path to copy into the session — between the two opens the path is
+  just a name any process could rewrite. The digest is now computed from the buffer that is
+  written into `Session.openWrite()`, the length is counted as it is written, and both are
+  compared to the signed index before `commit()`; the staged archive is read back out of the
+  session and verified again, so the identity checks (`packageName`, `versionCode`, signer) run
+  against the bytes `PackageInstaller` will actually install. Cached archives get a unique name
+  per attempt and cleanup runs under the same monitor the staging holds. The signing block is
+  read directly (`APK Sig Block 42`, v2 `0x7109871a`, v3 `0xf05368c0`) because no
+  `PackageManager` API says which scheme produced a signature; a candidate may not be weaker than
+  what is already installed, so once a v3 build is on the phone a v2-only archive cannot replace
+  it.
+- **`package_release_gates`** (`R9-UP-03`). A Device Owner installs for the family, so the
+  repository's signature answers a narrower question than it looks: *the release key produced
+  this*, not *this family agreed to it*. A curated package now needs a `(package, version_code,
+  apk_sha256)` pin inside the signed policy, with an optional expiry; the app itself still
+  updates on the repository signature alone, which is what a single-custody family has always
+  relied on. An empty `curated_pkgs` used to authorise **every** package and now authorises none.
+  A refusal by policy is recorded as *waiting for a parent* and does not burn the two-strike retry
+  budget that exists for broken updates.
+- **Rekor remote actions** (`R9-CR-03`, `R10-03`). The verification key used to arrive as a
+  parameter, so a caller could pass its own key and sign its own proof; the signature was checked
+  by searching for a base64 substring; and there was no inclusion proof at all. All three are
+  closed. `RekorVerifier` pins the Sigstore Public Good instance's P-256 SPKI and its log id
+  (`c0d23d6a…51801d`) as constants whose agreement is itself checked, parses the SET,
+  re-canonicalises it (RFC 8785 via `JcsCanonical`) and requires the bytes to be **identical** to
+  the ones signed, verifies ECDSA over them, and then verifies an RFC 6962/9162 Merkle inclusion
+  proof (`Rfc6962`, leaf `0x00`, node `0x01`, the RFC 9162 §2.1.3.2 walk including the
+  last-leaf-level step). The entry is bound to the action by the `hashedrekord` digest the device
+  computes from `REMOTE_WIPE_ISSUED|<deviceId>|<commandId>`, so a proof for somebody else's wipe
+  does not verify. Entry age is bounded to an hour with five minutes of future skew, and every
+  replay-nonce write is `commit()`, not `apply()`. The production entry point takes no key
+  at all: the key and the log id are one `Pin` value whose two halves must hash to each other
+  (`rekor_pin_inconsistent` otherwise), and the fixture seam the test vectors need is a name
+  no `src/main` file is allowed to contain — `RekorPinContractTest` reads every one of them
+  and fails on a second reader.
+- **72-hour stop block and a 24-hour cancellable wipe** (`R10-ADV8-04`). A wipe is no longer an
+  act. A verified order schedules a 24-hour countdown, shows an ongoing notification, and is
+  cancellable by the person holding the phone with the phone's own lockscreen credential
+  (`WipeCancelActivity` → `KeyguardManager.createConfirmDeviceCredentialIntent`); an
+  `EMERGENCY_STOP_COLLECTION` both cancels a running countdown and hard-blocks new ones for 72
+  hours, checked again at execution time so a wipe scheduled before the stop cannot fire through
+  it. Factory Reset Protection is cleared immediately before the wipe so the child is not left
+  with a phone only a parent's account can set up again, and a failure there is a receipt rather
+  than a reason to abandon the wipe. `device_admin.xml` now declares `force-lock` and
+  `wipe-data`, the two policies the app actually performs.
+- **`EMERGENCY_STOP_COLLECTION` and `CollectionGate`** (`R9-SM-01`). There was no way to say
+  *stop recording, now*: a parent could narrow a policy and wait for the next sync, which is
+  slow, silent and reversible by anyone who can write a policy row. The stop is its own control —
+  immediate (every Class D collector reads `CollectionGateStore.isOpen()` before it reads a
+  field: notifications, screen text, usage, location), loud (a `CaptureLog` receipt plus an
+  `EMERGENCY_STOP_COLLECTION` event), and one-way against policy: only a later signed
+  `resume_collection` reopens it, because a stop that a routine sync could undo is a suggestion.
+  The first stop keeps the clock, and a resume issued before the stop cannot reopen the gate.
+  Four kinds (`emergency_stop_collection`, `resume_collection`, `remote_lock`, `remote_wipe`)
+  demand a signature **whatever the custody state is**, which is why `CommandApplier`'s gate now
+  returns a `CommandGate` verdict (`Signed`/`Unsigned`/`Refused`) rather than the absence of a
+  string.
+
+**Server half.** `20261212120000_s0_4a2b_restricted_commands.sql` extends the closed kind list and
+the `event_type_allowed` vocabulary (a receipt the server does not know makes it refuse the whole
+sync batch), rebuilds `rpc_issue_command_v1` from its newest definition with the restricted
+validator in front, and adds `pd_validate_restricted_command`: the three signature-bearing kinds
+require `payload.authorization` to be an object, and `remote_wipe` additionally requires a
+complete Rekor bundle and a TTL between 25 and 168 hours so the order outlives the countdown it
+starts.
+
+**What this does not do yet.** The inclusion proof is checked against the tree root carried in the
+bundle rather than against a separately signed tree head, so the property proved is "this entry is
+in the tree this bundle describes" — the SET itself, which is signed, is what makes the entry
+authentic. `package_release_gates` is read from the signed policy and has no editor yet
+(`W12-02D` owns the portal flow and the `release_gate` schema key). The countdown runs in
+WorkManager, so a phone that is off for the whole 24 hours wipes when it next wakes.
+
+**Verification:** `./tools/check-android.sh` (ktlint, detekt, lint across six modules, the DPC
+manifest gate, `:app:testDebugUnitTest`) with the new `FdroidEntryJarTest` (the positive case uses
+the live repository's signed `entry.jar` and the compiled pin), `SelfUpdatePackageInstallerTest`,
+`PackageReleaseGateTest`, `RekorVerifierTest`, `RemoteActionGuardTest`, `CollectionGateTest` and
+`RestrictedCommandsTest` (which scans the sources so every synced receipt is a word the server's
+vocabulary knows), plus pgTAP `68` (18 assertions).

@@ -111,10 +111,13 @@ object CommandApplier {
         // R8-01. A command is a signed document or it is not applied. The gates run before the
         // kind is dispatched, so no branch below can be reached by a command that failed them.
         val gate = commandGate(command, id, kind, context)
-        if (gate != null) {
-            api.ackCommand(id, "rejected", gate)
-            return CommandResult(error = gate)
+        if (gate is CommandGate.Refused) {
+            api.ackCommand(id, "rejected", gate.reason)
+            return CommandResult(error = gate.reason)
         }
+        // The restricted kinds need more than "not refused": they need a signature, whatever the
+        // custody state is.
+        val signed = gate is CommandGate.Signed
 
         val outcome =
             when (kind) {
@@ -131,6 +134,23 @@ object CommandApplier {
                 "check_update", "CHECK_UPDATE" -> applyUpdateCheck(api, context, id)
                 "unenroll_device_owner", "UNENROLL_DEVICE_OWNER" -> applyUnenroll(api, context, id, command)
                 "reset_device" -> applyReset(api, context, id)
+                RestrictedCommands.KIND_EMERGENCY_STOP ->
+                    RestrictedCommands.acknowledge(api, id) { RestrictedCommands.emergencyStop(context, id, signed) }
+                RestrictedCommands.KIND_RESUME_COLLECTION ->
+                    RestrictedCommands.acknowledge(api, id) {
+                        RestrictedCommands.resumeCollection(
+                            context = context,
+                            commandId = id,
+                            issuedAtIso = command["issued_at"]?.jsonPrimitive?.contentOrNull,
+                            signatureVerified = signed,
+                        )
+                    }
+                RestrictedCommands.KIND_REMOTE_LOCK ->
+                    RestrictedCommands.acknowledge(api, id) { RestrictedCommands.remoteLock(context, id, signed) }
+                RestrictedCommands.KIND_REMOTE_WIPE ->
+                    RestrictedCommands.acknowledge(api, id) {
+                        RestrictedCommands.remoteWipe(context, id, command, signed)
+                    }
                 else -> rejectUnsupported(api, id, kind)
             }
         // Only an applied command is remembered: a rejected one may be legitimately reissued
@@ -367,17 +387,40 @@ internal fun resetDevice(
     return true
 }
 
+/**
+ * What the signature gate concluded.
+ *
+ * A `null` (meaning "no refusal") used to be enough, because every kind treated an unsigned
+ * command the same way: tolerated while a family had not latched custody, refused afterwards.
+ * The restricted kinds are different — an emergency stop, a lock and a wipe must be signed
+ * whatever the custody state is — so the verdict has to travel as a value rather than as the
+ * absence of a string.
+ */
+internal sealed interface CommandGate {
+    data object Signed : CommandGate
+
+    data object Unsigned : CommandGate
+
+    data class Refused(
+        val reason: String,
+    ) : CommandGate
+}
+
 private fun commandGate(
     command: JsonObject,
     commandId: String,
     kind: String,
     context: Context,
-): String? {
-    if (AppliedCommands.contains(commandId, context)) return "command_replayed"
-    val stored = PolicyStore(context).load() ?: return null
+): CommandGate {
+    if (AppliedCommands.contains(commandId, context)) return CommandGate.Refused("command_replayed")
+    val stored = PolicyStore(context).load() ?: return CommandGate.Unsigned
     val deviceId =
         runCatching { DeviceStore(context).load()?.deviceId }.getOrNull()
-            ?: return if (CustodyLatch.latched()) "command_unbound" else null
+            ?: return if (CustodyLatch.latched()) {
+                CommandGate.Refused("command_unbound")
+            } else {
+                CommandGate.Unsigned
+            }
     val payload = command["payload"] as? JsonObject
     val expected =
         CommandEnvelope.Fields(
@@ -399,9 +442,10 @@ private fun commandGate(
                 sha256 = PolicyAcceptance::sha256Hex,
             )
     ) {
-        CommandEnvelope.Verification.Verified -> null
-        is CommandEnvelope.Verification.Refused -> verdict.reason
-        CommandEnvelope.Verification.Unsigned -> if (CustodyLatch.latched()) "command_unsigned" else null
+        CommandEnvelope.Verification.Verified -> CommandGate.Signed
+        is CommandEnvelope.Verification.Refused -> CommandGate.Refused(verdict.reason)
+        CommandEnvelope.Verification.Unsigned ->
+            if (CustodyLatch.latched()) CommandGate.Refused("command_unsigned") else CommandGate.Unsigned
     }
 }
 

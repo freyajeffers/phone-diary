@@ -8,6 +8,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.jeffers.phonediary.data.CaptureBlocklist
+import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.ManagedDevicePolicy
@@ -290,6 +291,7 @@ class AppGuardService : AccessibilityService() {
     private fun recordForeground(packageName: String) {
         // An app open is a usage event: without a usage requirement there is
         // nothing to record. Not recorded-and-counted — simply not collected.
+        if (!CollectionGateStore.isOpen(applicationContext)) return
         if ("usage" !in policy.requiredCategories()) return
         if (capturePolicy.isBlocked(packageName)) return
 
@@ -337,6 +339,8 @@ class AppGuardService : AccessibilityService() {
         packageName: String,
         event: AccessibilityEvent,
     ) {
+        // An emergency stop halts screen capture before the tree is walked (R9-SM-01).
+        if (!CollectionGateStore.isOpen(applicationContext)) return
         if ("screen_text" !in policy.requiredCategories()) return
         if (ScreenText.isBlocked(packageName, captureBlocks())) return
 
