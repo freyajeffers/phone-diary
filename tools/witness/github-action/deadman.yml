@@ -1,0 +1,113 @@
+# Phone Diary — independent witness watchdog (parent's own repository).
+#
+# Copy this file into `.github/workflows/deadman.yml` in a **private** GitHub repository that
+# belongs to you, the parent — not to whoever runs the server. That is the whole point: the
+# monitor must live somewhere the server's operator cannot log in. Nothing here needs the
+# server, and nothing here can be silenced from it.
+#
+# What you need first:
+#
+#   1. The WORM bucket in your own cloud account (Cloudflare R2 or AWS S3) with Object Lock in
+#      Compliance mode, 90 days or more.
+#   2. A **read-only** key for that bucket (ListBucket + GetObject + GetBucketPolicy +
+#      GetObjectLockConfiguration). Never the key that the server writes with.
+#   3. Repository secrets, set under Settings → Secrets and variables → Actions:
+#        PD_WORM_ENDPOINT          e.g. https://<account>.r2.cloudflarestorage.com
+#        PD_WORM_BUCKET            e.g. phone-diary-worm-parent
+#        PD_WORM_ACCESS_KEY        read-only
+#        PD_WORM_SECRET_KEY        read-only
+#        PD_WORM_REGION            auto for R2, the real region for S3
+#        PD_FAMILY_HASH            the salted family digest used in the object keys
+#        PD_ALERT_WEBHOOK          an ntfy topic (or any HTTPS endpoint that accepts a POST)
+#
+# Then: Actions → "Witness watchdog" → Run workflow. A first run that reports
+# "waiting for the first checkpoint" is the healthy start — deploy this *before* you give the
+# server its write token, and you will watch the first checkpoint arrive from your own account.
+#
+# State: the monitor remembers what it has already seen (`state.json`), and this workflow
+# commits it back. That is what makes a fork that is pushed out of the recent-object window
+# still visible on the next run. The heartbeat (`last_ok.json`) is committed too, so anyone can
+# read the last independent check without logging in to the bucket.
+name: Witness watchdog
+
+on:
+  schedule:
+    # Staggered off the hour, and twice an hour: a single cron that GitHub delays is a gap.
+    - cron: "13,43 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: witness-watchdog
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: true
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      # The monitor is standard-library Python. Vendor it into your repository (copy
+      # tools/witness/ from the Phone Diary release you verified) rather than fetching it at
+      # run time: a watchdog that downloads its own logic is a watchdog that can be replaced.
+      - name: Run the monitor
+        env:
+          PD_WORM_ACCESS_KEY: ${{ secrets.PD_WORM_ACCESS_KEY }}
+          PD_WORM_SECRET_KEY: ${{ secrets.PD_WORM_SECRET_KEY }}
+          PD_ALERT_WEBHOOK: ${{ secrets.PD_ALERT_WEBHOOK }}
+        run: |
+          set +e
+          python3 tools/witness/deadman_monitor.py \
+            --store "s3:${PD_WORM_ENDPOINT}|${PD_WORM_BUCKET}|${PD_WORM_REGION}" \
+            --family-hash "${{ secrets.PD_FAMILY_HASH }}" \
+            --state  state/state.json \
+            --last-ok state/last_ok.json \
+            --probe-rekor \
+            --notify "$PD_ALERT_WEBHOOK" \
+            --print > state/report.json
+          status=$?
+          # 0 = healthy or amber, 1 = RED P0, 3 = could not run. Record and exit with it:
+          # a red badge on this repository is the alert of last resort.
+          echo "witness exit status: ${status}"
+          echo "PD_WITNESS_STATUS=${status}" >> "$GITHUB_ENV"
+          exit 0
+
+      - name: Commit state and heartbeat
+        run: |
+          git config user.name "witness-watchdog"
+          git config user.email "witness-watchdog@users.noreply.github.com"
+          git add state/
+          if git diff --cached --quiet; then
+            echo "no change"
+          else
+            git commit -m "witness: check $(date -u +%FT%TZ)"
+            git push
+          fi
+
+      # GitHub disables a scheduled workflow in a repository with no activity for 60 days.
+      # A monthly empty commit keeps the watchdog alive; it is small, visible, and honest.
+      - name: Keepalive
+        if: github.event_name == 'schedule' && github.event.schedule == '13,43 * * * *'
+        run: |
+          if [ "$(date -u +%d)" != "01" ]; then exit 0; fi
+          git commit --allow-empty -m "witness: keepalive $(date -u +%F)" && git push
+
+      - name: Fail the run when the witness is red
+        run: |
+          if [ "${PD_WITNESS_STATUS}" = "1" ]; then
+            echo "::error::The witness monitor reported a RED P0. Read state/report.json."
+            exit 1
+          fi
+          if [ "${PD_WITNESS_STATUS}" = "3" ]; then
+            echo "::warning::The monitor could not run; nothing was checked."
+            exit 1
+          fi
