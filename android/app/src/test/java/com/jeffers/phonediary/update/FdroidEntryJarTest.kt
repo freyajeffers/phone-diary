@@ -1,8 +1,10 @@
 package com.jeffers.phonediary.update
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -147,6 +149,31 @@ class FdroidEntryJarTest {
         assertEquals(
             FdroidEntryJar.Outcome.Refused("entry_jar_pin_malformed"),
             FdroidEntryJar.verifySignature(resource("fixture-entry.jar"), "not_hex"),
+        )
+    }
+
+    @Test
+    fun `an entry larger than the ceiling is read as oversized, not truncated`() {
+        val atCeiling = FdroidEntryJar.boundedRead(ByteArrayInputStream(ByteArray(512)), 512)
+        val realCeiling =
+            FdroidEntryJar.boundedRead(
+                ByteArrayInputStream(ByteArray(FdroidEntryJar.MAX_ENTRY_JSON_BYTES)),
+                FdroidEntryJar.MAX_ENTRY_JSON_BYTES,
+            )
+
+        assertEquals("exactly the ceiling is still readable", 512, atCeiling?.size)
+        assertEquals(
+            "the real ceiling is readable at its own size",
+            FdroidEntryJar.MAX_ENTRY_JSON_BYTES,
+            realCeiling?.size,
+        )
+        assertNull(
+            "one byte over the ceiling is a refusal, never a short read that looks valid",
+            FdroidEntryJar.boundedRead(ByteArrayInputStream(ByteArray(513)), 512),
+        )
+        assertNull(
+            "a large stream is refused without reading all of it",
+            FdroidEntryJar.boundedRead(ByteArrayInputStream(ByteArray(4096)), 512),
         )
     }
 

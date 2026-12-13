@@ -8,6 +8,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import java.io.File
 import java.io.IOException
+import java.io.InputStream
 import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.util.jar.JarFile
@@ -88,11 +89,8 @@ object FdroidEntryJar {
                 val entry = jar.getJarEntry(ENTRY_JSON_NAME) ?: return Outcome.Refused("entry_json_absent")
                 val bytes =
                     jar.getInputStream(entry).use { input ->
-                        val data = input.readNBytes(MAX_ENTRY_JSON_BYTES + 1)
-                        if (data.size > MAX_ENTRY_JSON_BYTES) {
-                            return Outcome.Refused("entry_json_oversized")
-                        }
-                        data
+                        boundedRead(input, MAX_ENTRY_JSON_BYTES)
+                            ?: return Outcome.Refused("entry_json_oversized")
                     }
                 val certificates = entry.certificates.orEmpty().filterIsInstance<X509Certificate>()
                 val digests = certificates.map(::certificateDigest)
@@ -144,6 +142,27 @@ object FdroidEntryJar {
             return Outcome.Refused("index_is_older_than_the_last_accepted", claim.timestamp.toString())
         }
         return signed
+    }
+
+    /**
+     * At most [limit] bytes, or null when the stream holds more.
+     *
+     * `InputStream.readNBytes` is API 33 and this app still supports API 31, so the loop is the
+     * same contract without the version: read into a buffer one byte larger than the ceiling, and
+     * treat a filled buffer as oversized rather than as a truncated read.
+     */
+    internal fun boundedRead(
+        input: InputStream,
+        limit: Int,
+    ): ByteArray? {
+        val buffer = ByteArray(limit + 1)
+        var total = 0
+        while (total < buffer.size) {
+            val read = input.read(buffer, total, buffer.size - total)
+            if (read < 0) break
+            total += read
+        }
+        return if (total > limit) null else buffer.copyOf(total)
     }
 
     private fun countSignatureBlocks(jar: JarFile): Int =
