@@ -492,3 +492,21 @@ jobs:
 
       - name: HIL bench (parsers, fixtures, negative controls, stub adb)
         run: python3 tools/test_hil_bench.py
+
+      # Witnessing, which is the half of the integrity story that runs outside this host: a
+      # parent's dead-man monitor, and two offline verifiers that share one rule set. The page
+      # test runs the bytes that ship in verify.html (never the source), and both verifiers are
+      # checked against one generated fixture file so neither is the other's oracle.
+      - name: Witness monitor (checks, state, object-lock and write-token posture, SigV4)
+        run: python3 tools/witness/test_deadman_monitor.py
+
+      - name: Offline verifier — rules, fixtures, cover sheet (Python)
+        run: python3 tools/verify/test_verify_bundle.py
+
+      - name: Offline verifier — the shipped page, its CSP and parity (Node)
+        run: node --test tools/verify/test_verify_html.mjs
+
+      - name: Verification fixtures and page are current
+        run: |
+          python3 tools/verify/gen-fixtures.py --check
+          python3 tools/verify/build_verify.py --check

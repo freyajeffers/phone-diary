@@ -274,6 +274,64 @@ else
 fi
 
 echo
+echo "########## witnessing and offline verification ##########"
+# The half of the integrity story that runs outside this host: a monitor a parent runs in her
+# own account, and two verifiers that check an export with no network. Five steps, because
+# they fail differently:
+#
+#   1. the monitor — every check, the state file, quiet hours, the object-lock and write-token
+#      posture, and the SigV4 signer against botocore's known answers;
+#   2. the Python verifier — the rule set, the eighteen fixture bundles and their expected
+#      findings, the PDF's own cross-reference table;
+#   3. the shipped page — the bytes in verify.html run in a `vm`, its CSP hashes recomputed, and
+#      every rule and every derived number compared with the Python half;
+#   4. the fixture file still matches its generator;
+#   5. verify.html still matches its sources and its CSP hashes.
+#
+# Neither verifier is the other's oracle: the expected findings and the derived statistics are
+# written by the generator, so an implementation that drifts fails on both sides.
+witnessing=0
+if python3 tools/witness/test_deadman_monitor.py >"${TMPDIR:-/tmp}/pd-witness-tests.log" 2>&1; then
+  echo "WITNESS MONITOR: PASS — $(grep -c '\.\.\. ok' "${TMPDIR:-/tmp}/pd-witness-tests.log" 2>/dev/null || echo 0) cases"
+else
+  echo "WITNESS MONITOR: FAIL" >&2
+  python3 tools/witness/test_deadman_monitor.py || true
+  witnessing=1
+fi
+if python3 tools/verify/test_verify_bundle.py >"${TMPDIR:-/tmp}/pd-verify-tests.log" 2>&1; then
+  echo "OFFLINE VERIFIER (python): PASS — $(sed -n 's/^Ran \([0-9][0-9]*\) tests.*/\1 tests/p' "${TMPDIR:-/tmp}/pd-verify-tests.log" 2>/dev/null | tail -1)"
+else
+  echo "OFFLINE VERIFIER (python): FAIL" >&2
+  python3 tools/verify/test_verify_bundle.py || true
+  witnessing=1
+fi
+if node --test tools/verify/test_verify_html.mjs >"${TMPDIR:-/tmp}/pd-verify-page.log" 2>&1; then
+  echo "OFFLINE VERIFIER (shipped page): PASS — $(sed -n 's/^# pass \([0-9]*\)$/\1 tests/p' "${TMPDIR:-/tmp}/pd-verify-page.log" 2>/dev/null | tail -1)"
+else
+  echo "OFFLINE VERIFIER (shipped page): FAIL" >&2
+  node --test tools/verify/test_verify_html.mjs || true
+  witnessing=1
+fi
+if python3 tools/verify/gen-fixtures.py --check; then
+  echo "VERIFY FIXTURES (generator drift): PASS"
+else
+  echo "VERIFY FIXTURES: FAIL" >&2
+  witnessing=1
+fi
+if python3 tools/verify/build_verify.py --check; then
+  echo "VERIFY PAGE (source drift, CSP hashes): PASS"
+else
+  echo "VERIFY PAGE: FAIL" >&2
+  witnessing=1
+fi
+if [ "$witnessing" -eq 0 ]; then
+  echo "WITNESSING: PASS"
+else
+  echo "WITNESSING: FAIL" >&2
+  fail=1
+fi
+
+echo
 echo "########## android ##########"
 if ./tools/check-android.sh; then
   :
