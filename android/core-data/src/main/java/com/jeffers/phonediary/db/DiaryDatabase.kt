@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import com.jeffers.phonediary.security.DatabaseKeyState
 import com.jeffers.phonediary.security.DatabaseKeyVault
@@ -79,6 +81,7 @@ object DiaryDatabase {
             Room
                 .databaseBuilder(context.applicationContext, PhoneDiaryDatabase::class.java, name)
                 .openHelperFactory(factory)
+                .addMigrations(*MIGRATIONS.toTypedArray())
                 .setJournalMode(RoomDatabase.JournalMode.WRITE_AHEAD_LOGGING)
                 // The JSON stores were synchronous, and every caller is a receiver, a
                 // collector or a screen that reads the queue before drawing. Making the
@@ -92,6 +95,38 @@ object DiaryDatabase {
         // fail here rather than halfway through a capture.
         database.openHelper.writableDatabase
         return database
+    }
+
+    /**
+     * Every schema change this build can make in place, oldest first.
+     *
+     * A migration rather than `fallbackToDestructiveMigration`, because the encrypted store
+     * holds the queue, the policy in force and the child's receipt: a destructive fallback
+     * would "fix" a schema mismatch by deleting a child's diary.
+     */
+    val MIGRATIONS: List<Migration> = listOf(AddDeadLetters)
+
+    /** Version 2: the shelf of events the server refused (R12-A1-05). */
+    internal object AddDeadLetters : Migration(1, 2) {
+        override fun migrate(connection: SupportSQLiteDatabase) {
+            connection.execSQL(
+                "CREATE TABLE IF NOT EXISTS `dead_letters` (" +
+                    "`seq` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "`event_id` TEXT NOT NULL, " +
+                    "`event_type` TEXT NOT NULL, " +
+                    "`observed_at` TEXT NOT NULL, " +
+                    "`local_seq` INTEGER, " +
+                    "`quarantined_at` INTEGER NOT NULL, " +
+                    "`security` INTEGER NOT NULL, " +
+                    "`payload` TEXT NOT NULL)",
+            )
+            connection.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_dead_letters_event_id` ON `dead_letters` (`event_id`)",
+            )
+            connection.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_dead_letters_quarantined_at` ON `dead_letters` (`quarantined_at`)",
+            )
+        }
     }
 
     fun close() {

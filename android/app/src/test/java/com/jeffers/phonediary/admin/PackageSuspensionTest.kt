@@ -1,11 +1,16 @@
 package com.jeffers.phonediary.admin
 
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class PackageSuspensionTest {
     /**
      * Stands in for a phone's PackageManager. It answers from a fixed inventory and throws
@@ -136,6 +141,122 @@ class PackageSuspensionTest {
         assertEquals(false, PackageSuspension.readState("com.example.gone") { throw PackageManager.NameNotFoundException() })
         assertEquals(true, PackageSuspension.readState("com.example.game") { true })
     }
+
+    @Test
+    fun `a package that is already suspended and still wanted is not touched again`() {
+        val delta =
+            PackageSuspension.plan(
+                desired = setOf("com.example.game", "com.example.video"),
+                current = setOf("com.example.game"),
+                protected = emptySet(),
+            )
+
+        assertEquals(setOf("com.example.video"), delta.suspend)
+        assertEquals(emptySet<String>(), delta.release)
+    }
+
+    @Test
+    fun `a suspension set that already matches the policy is an empty plan`() {
+        val delta =
+            PackageSuspension.plan(
+                desired = setOf("com.example.game"),
+                current = setOf("com.example.game"),
+                protected = emptySet(),
+            )
+
+        assertTrue(delta.isEmpty)
+    }
+
+    @Test
+    fun `a package the phone must never lose is never released`() {
+        val delta =
+            PackageSuspension.plan(
+                desired = emptySet(),
+                current = setOf("com.android.dialer", "com.example.game"),
+                protected = setOf("com.android.dialer"),
+            )
+
+        assertEquals(setOf("com.example.game"), delta.release)
+    }
+
+    @Test
+    fun `an unlock is planned as a release and a lock as a suspension, never both`() {
+        val delta =
+            PackageSuspension.plan(
+                desired = setOf("com.example.game"),
+                current = setOf("com.example.draw", "com.android.dialer"),
+                protected = setOf("com.android.dialer"),
+            )
+
+        // Disjoint by construction: a package in both would be suspended and released in the
+        // same pass, and the order the platform saw them in would decide the outcome.
+        assertEquals(emptySet<String>(), delta.suspend intersect delta.release)
+        assertEquals(setOf("com.example.game"), delta.suspend)
+        assertEquals(setOf("com.example.draw"), delta.release)
+    }
+
+    @Test
+    fun `an OEM launcher preload is pausable and a background service is not`() {
+        val installed =
+            listOf(
+                application("com.android.chrome", system = true),
+                application("com.samsung.android.service", system = true),
+                application("com.example.game"),
+                application(APPLICATION_ID),
+                application("com.example.stripped", installedForUser = false),
+            )
+
+        val pausable =
+            PausablePackages.from(
+                installed = installed,
+                launchable = setOf("com.android.chrome"),
+                applicationId = APPLICATION_ID,
+            )
+
+        assertTrue("a browser that shipped with the firmware is still an app", "com.android.chrome" in pausable)
+        assertTrue("a downloaded app stays pausable", "com.example.game" in pausable)
+        assertTrue("a system service with no icon is not an app", "com.samsung.android.service" !in pausable)
+        assertTrue("the phone does not pause itself", APPLICATION_ID !in pausable)
+        assertTrue("an uninstalled preload is not an app", "com.example.stripped" !in pausable)
+    }
+
+    @Test
+    fun `the launcher inventory covers both the phone and the television home screen`() {
+        val asked = mutableListOf<Intent>()
+
+        val launchable =
+            PausablePackages.launchable { intent ->
+                asked += intent
+                when (asked.size) {
+                    1 -> listOf("com.example.phone", "")
+                    else -> listOf("com.example.tv")
+                }
+            }
+
+        assertEquals(setOf("com.example.phone", "com.example.tv"), launchable)
+        assertEquals("a phone home screen and a television one", 2, asked.size)
+        assertTrue("the two asks are different intents", asked[0] !== asked[1])
+    }
+
+    @Test
+    fun `a launcher query the platform refuses yields no packages rather than throwing`() {
+        assertEquals(
+            emptySet<String>(),
+            PausablePackages.launchable { throw SecurityException("query refused") },
+        )
+    }
+
+    private fun application(
+        packageName: String,
+        installedForUser: Boolean = true,
+        system: Boolean = false,
+    ): ApplicationInfo =
+        ApplicationInfo().apply {
+            this.packageName = packageName
+            flags =
+                (if (installedForUser) ApplicationInfo.FLAG_INSTALLED else 0) or
+                (if (system) ApplicationInfo.FLAG_SYSTEM else 0)
+        }
 
     private companion object {
         const val APPLICATION_ID = "com.jeffers.phonediary"

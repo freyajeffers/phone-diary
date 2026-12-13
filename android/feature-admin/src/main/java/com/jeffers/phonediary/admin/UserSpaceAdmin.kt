@@ -20,28 +20,26 @@ import com.jeffers.phonediary.data.CaptureLog
  * admin; it will not show any policy in force, and nothing about what the phone records
  * changes.
  *
- * The two moments worth recording are kept in the child's own receipt, which is where the
- * family already reads the truth: the request (`ADMIN_DEACTIVATE_REQUESTED`, from the
- * system's confirmation dialog) and the completed deactivation (`ADMIN_DEACTIVATED`).
- *
- * The receipt is local. The portal does not report the admin state yet, so a deactivation is
- * not a notification to a parent, and nothing here claims it is: a sync would upload nothing
- * new, and a claim the portal cannot keep would be worse than no claim. Reporting it to the
- * family is a separate surface change.
+ * The two moments worth telling a family about — the request (`ADMIN_DEACTIVATE_REQUESTED`,
+ * from the system's confirmation dialog) and the completed deactivation (`ADMIN_DEACTIVATED`)
+ * — are queued as ordinary events and flushed before this callback ends ([AdminReceipts],
+ * R12-A1-06). They used to be written only to the phone's own receipt, which the uninstall
+ * that follows a deactivation erases: the event that says "the guard came off" vanished with
+ * the guard, and a parent saw a phone that simply stopped.
  */
 class UserSpaceAdmin : DeviceAdminReceiver() {
     override fun onEnabled(
         context: Context,
         intent: Intent,
     ) {
-        record(context, ADMIN_ACTIVATED, "Device admin was switched on")
+        report(context, ADMIN_ACTIVATED, "Device admin was switched on")
     }
 
     override fun onDisableRequested(
         context: Context,
         intent: Intent,
     ): CharSequence {
-        record(context, ADMIN_DEACTIVATE_REQUESTED, "Someone asked to switch device admin off")
+        report(context, ADMIN_DEACTIVATE_REQUESTED, "Someone asked to switch device admin off")
         return DEACTIVATION_NOTICE
     }
 
@@ -49,31 +47,35 @@ class UserSpaceAdmin : DeviceAdminReceiver() {
         context: Context,
         intent: Intent,
     ) {
-        record(context, ADMIN_DEACTIVATED, "Device admin was switched off")
+        report(context, ADMIN_DEACTIVATED, "Device admin was switched off")
     }
 
     /**
-     * Best effort by design: a receipt that cannot be written must not crash the system's
-     * device-admin dialog.
+     * The child's receipt and the family's event, in that order, and neither one fatal.
+     *
+     * A receipt that cannot be written must not crash the system's device-admin dialog, and a
+     * queue that will not open must not either — the dialog is the moment the platform has
+     * already decided to ask, and failing here would turn a deterrence into a crash.
      */
-    private fun record(
+    private fun report(
         context: Context,
         type: String,
         label: String,
     ) {
         runCatching { CaptureLog.forContext(context).record(type, label) }
+        runCatching { AdminReceipts.record(context, type) }
     }
 
     companion object {
         /** The system shows this on the confirmation before the admin is switched off. */
         const val DEACTIVATION_NOTICE: String =
             "Phone Diary records what your family agreed to. This phone's receipt will " +
-                "show that this was switched off, and Android will stop asking before the app " +
-                "is removed."
+                "show that this was switched off, and the family will be told too. Android " +
+                "will then stop asking before the app is removed."
 
-        const val ADMIN_ACTIVATED = "ADMIN_ACTIVATED"
-        const val ADMIN_DEACTIVATE_REQUESTED = "ADMIN_DEACTIVATE_REQUESTED"
-        const val ADMIN_DEACTIVATED = "ADMIN_DEACTIVATED"
+        const val ADMIN_ACTIVATED = AdminReceipts.ACTIVATED
+        const val ADMIN_DEACTIVATE_REQUESTED = AdminReceipts.DEACTIVATE_REQUESTED
+        const val ADMIN_DEACTIVATED = AdminReceipts.DEACTIVATED
 
         fun component(context: Context): ComponentName = ComponentName(context, UserSpaceAdmin::class.java)
     }
