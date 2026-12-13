@@ -1,6 +1,7 @@
 // @ts-check
 // Deleting a family, and the receipt that says what was deleted.
 
+import { t } from "../i18n/index.js";
 import { absoluteTime, escapeHtml, isoDateTime, timeUntil } from "../lib/format.js";
 import { DANGER_FALLBACK_WORDS, dangerConfirmationName } from "../lib/portal-controls.js";
 
@@ -110,27 +111,25 @@ export function familyDeletionPanel({
       isParent && !isOwner && needsAnotherParent
         ? `<form method="post" action="/f/${familyId}/delete/approve" class="stack">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-      <p class="meta">The owner asked for this. A household with two parents needs both of
-      them before the records are erased.</p>
-      <button type="submit">I agree to this deletion</button>
+      <p class="meta">${t("body.w11b.pages-deletion.1")}</p>
+      <button type="submit">${t("body.w11b.pages-deletion.2")}</button>
     </form>`
         : "";
 
     const cancel = isOwner
       ? `<form method="post" action="/f/${familyId}/delete/cancel" class="stack">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-      <p class="meta">Cancelling leaves the family and its phones exactly as they were.</p>
+      <p class="meta">${t("body.w11b.pages-deletion.3")}</p>
       <button type="submit" class="secondary">Cancel this deletion</button>
     </form>`
       : "";
 
     const receipt = code
-      ? `<p class="meta">Your receipt address: <code>/deletion-receipt/${escapeHtml(code)}</code>.
-  Keep it: it is what proves what was deleted, once it has been.</p>`
+      ? `<p class="meta">Your receipt address: <code>/deletion-receipt/${escapeHtml(code)}</code>${t("body.w11b.pages-deletion.4")}</p>`
       : "";
 
     return `<section class="panel" id="delete-family" aria-labelledby="delete-family-heading">
-  <h2 id="delete-family-heading">This family is scheduled for deletion</h2>
+  <h2 id="delete-family-heading">${t("body.w11b.pages-deletion.5")}</h2>
   <p>The records are erased ${when}. The phones keep working until then, so cancelling now
   leaves everything as it was.</p>
   <p class="meta">${approvals} of ${required} ${required === 1 ? "parent has" : "parents have"} agreed.</p>
@@ -144,13 +143,12 @@ export function familyDeletionPanel({
 
   if (deletionState === "deleted") {
     const receipt = receiptCode
-      ? `<p><a class="button" href="/deletion-receipt/${escapeHtml(receiptCode)}">Open your deletion receipt</a></p>
-  <p class="meta">The receipt is also at <code>/deletion-receipt/${escapeHtml(receiptCode)}</code>.
-  Keep that address: it is what proves what was deleted, and it is the only way back to it.</p>`
-      : `<p class="meta">The receipt appears here when the deletion finishes.</p>`;
+      ? `<p><a class="button" href="/deletion-receipt/${escapeHtml(receiptCode)}">${t("body.w11b.pages-deletion.6")}</a></p>
+  <p class="meta">${t("body.w11b.pages-deletion.7")}<code>/deletion-receipt/${escapeHtml(receiptCode)}</code>${t("body.w11b.pages-deletion.8")}</p>`
+      : `<p class="meta">${t("body.w11b.pages-deletion.9")}</p>`;
     return `<section class="panel" id="delete-family" aria-labelledby="delete-family-heading">
-  <h2 id="delete-family-heading">This family has been deleted</h2>
-  <p>Nothing new is being recorded, and a new family starts empty.</p>
+  <h2 id="delete-family-heading">${t("body.w11b.pages-deletion.10")}</h2>
+  <p>${t("body.w11b.pages-deletion.11")}</p>
   ${receipt}
 </section>`;
   }
@@ -158,16 +156,11 @@ export function familyDeletionPanel({
   const word = dangerConfirmationName(family?.name, DANGER_FALLBACK_WORDS.family);
   return `<section class="panel" id="delete-family" aria-labelledby="delete-family-heading">
   <h2 id="delete-family-heading">Delete this family</h2>
-  <p>Deleting removes everything the portal holds for this family: the diary, the phones,
-  the limits, the consents, the invitations and the audit log. It cannot be undone, and a
-  new family starts empty.</p>
-  <p class="meta">What is stored on the phone is that phone's own copy. Deleting the family
-  stops it syncing and takes it out of the portal, but the phone keeps what it already has
-  until you clear the app on the device.</p>
+  <p>${t("body.w11b.pages-deletion.12")}</p>
+  <p class="meta">${t("body.w11b.pages-deletion.13")}</p>
   <details class="danger-action" id="delete-family-action">
-    <summary>Delete this family and everything in it</summary>
-    <p class="meta">You will be given a signed receipt listing what was deleted. Keep it:
-    it is the record that the deletion happened.</p>
+    <summary>${t("body.w11b.pages-deletion.14")}</summary>
+    <p class="meta">${t("body.w11b.pages-deletion.15")}</p>
     <form method="post" action="/f/${escapeHtml(String(family?.id ?? ""))}/delete" class="stack">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
       <label for="delete-family-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
@@ -207,27 +200,23 @@ export function deletionReceiptPage({ receipt, code = "" }) {
     .join("");
 
   const verdict = valid
-    ? `<div class="notice ok" role="status">This receipt verifies. Its contents match the signature the server made when it deleted the family.</div>`
+    ? `<div class="notice ok" role="status">${t("body.w11b.pages-deletion.16")}</div>`
     : `<div class="notice bad" role="alert">This receipt does <strong>not</strong> verify${receipt?.reason ? `: ${escapeHtml(String(receipt.reason))}` : ""}. Treat it as unproven.</div>`;
 
   return `<h1>Deletion receipt</h1>
-<p class="lede">A family was deleted on <time datetime="${escapeHtml(completedIso)}">${escapeHtml(completed)}</time>.</p>
+<p class="lede">${t("body.w11b.pages-deletion.17")}<time datetime="${escapeHtml(completedIso)}">${escapeHtml(completed)}</time>.</p>
 ${verdict}
-<p>This receipt names no one. It records what the server held at the moment of deletion and
-what it removed, keyed to a one-way fingerprint of the family rather than to its name or
-identifier.</p>
+<p>${t("body.w11b.pages-deletion.18")}</p>
 
 <h2>What was deleted</h2>
 <table class="receipt-counts">
-  <caption>Rows removed, by kind</caption>
+  <caption>${t("body.w11b.pages-deletion.19")}</caption>
   <thead><tr><th scope="col">Kind</th><th scope="col">Count</th></tr></thead>
   <tbody>${rows}</tbody>
 </table>
 
 <h2>The audit chain</h2>
-<p>The family's audit log was hash-chained. It held
-<strong>${escapeHtml(String(audit.entries ?? 0))}</strong> entries when it closed, and
-<strong>${escapeHtml(String(audit.broken ?? 0))}</strong> of them failed verification at that moment.</p>
+<p>${t("body.w11b.pages-deletion.20")}<strong>${escapeHtml(String(audit.entries ?? 0))}</strong>${t("body.w11b.pages-deletion.21")}<strong>${escapeHtml(String(audit.broken ?? 0))}</strong>${t("body.w11b.pages-deletion.22")}</p>
 <p class="meta">Chain head: <code>${escapeHtml(String(audit.head ?? ""))}</code></p>
 
 <h2>Signature</h2>
@@ -235,6 +224,6 @@ identifier.</p>
 <p class="meta">Payload SHA-256: <code>${escapeHtml(String(receipt?.payload_sha256 ?? ""))}</code></p>
 <p class="meta">Signature: <code>${escapeHtml(String(receipt?.signature ?? ""))}</code></p>
 
-<p><a href="/deletion-receipt/${escapeHtml(code)}?format=json">Download this receipt as JSON</a></p>
+<p><a href="/deletion-receipt/${escapeHtml(code)}?format=json">${t("body.w11b.pages-deletion.23")}</a></p>
 <p><a href="/sign-in">Go to the portal</a></p>`;
 }

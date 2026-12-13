@@ -82,7 +82,7 @@ class Tree:
         found = [
             str(path.relative_to(self.root))
             for path in self.root.rglob(f"*{suffix}")
-            if not any(part in str(path) for part in ("/build/", "/.git/", "/node_modules/"))
+            if not any(part in str(path) for part in ("/build/", "/.git/", "/.worktrees/", "/node_modules/"))
         ]
         return sorted(found)
 

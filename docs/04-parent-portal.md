@@ -1013,8 +1013,7 @@ words, mirrors the bracket glyphs and flips the frame, so a margin written for o
 is visible. Neither is offered in the switcher: a parent who chose one would get accented
 English with no way to understand why.
 
-**What is translated today** is the shell and everything a redirect can say. The bodies of
-the pages (the overview's cards, the policy editors, the diary) are still English sentences
-compiled into their renderers. `portal/test/i18n-coverage.test.mjs` measures that rather
-than leaving it to memory: it counts the English runs in each renderer, holds the converted
-files at zero, and gives every other file a budget that may only fall.
+**What is translated today** includes the shell, redirects, and the page-body tranche landed in
+KB-W11-01B. `portal/test/i18n-coverage.test.mjs` measures the remaining renderer prose rather
+than leaving it to memory: converted files stay at zero, and every other file carries a budget
+that may only fall.

@@ -6,6 +6,7 @@
 // submit the whole document as a publish in the same click, and a preset is a draft, not a
 // decision — the parent presses Publish after reading the change list.
 
+import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
 import { TRUST_LEVELS, trustLevel } from "../lib/trust-presets.js";
 
@@ -34,7 +35,7 @@ export function trustLevelSection({ familyId, deviceId, csrf, currentLevel = "",
     <ul class="list-plain">${preview.changes
       .map((change) => `<li><span class="meta">${escapeHtml(change.path)}</span> ${escapeHtml(change.sentence)}</li>`)
       .join("\n      ")}</ul>
-    <p class="meta">Read them, then press Publish below to make them real.</p>
+    <p class="meta">${t("body.trust-presets.1")}</p>
   </div>`
     : preview
       ? `<div class="notice"><p>“${escapeHtml(preview.level.name)}” needs no setting changes; it only records the level. Nothing has been published yet.</p></div>`
@@ -43,15 +44,13 @@ export function trustLevelSection({ familyId, deviceId, csrf, currentLevel = "",
   const archived = previewId === "graduated" || currentLevel === "graduated"
     ? `<div class="stack">
     <h3>Graduation archive</h3>
-    <p class="meta">Download the diary and the policy history before the phone is handed back.
-    Both files are built from what this portal already holds; nothing is deleted by downloading.</p>
+    <p class="meta">${t("body.trust-presets.2")}</p>
     <ul class="list-plain">
       <li><a href="/f/${escapeHtml(familyId)}/devices/${escapeHtml(deviceId)}/export?format=csv">Diary as CSV</a></li>
       <li><a href="/f/${escapeHtml(familyId)}/devices/${escapeHtml(deviceId)}/export?format=json">Diary as JSON</a></li>
-      <li><a href="/f/${escapeHtml(familyId)}/devices/${escapeHtml(deviceId)}/owner">Device Owner status and policy history</a></li>
+      <li><a href="/f/${escapeHtml(familyId)}/devices/${escapeHtml(deviceId)}/owner">${t("body.trust-presets.3")}</a></li>
     </ul>
-    <p class="meta">Then, if the phone should stop being managed, use “Remove Device Owner” on the
-    phone's own page. That step is separate because it cannot be undone from the portal.</p>
+    <p class="meta">${t("body.trust-presets.4")}</p>
   </div>`
     : "";
 

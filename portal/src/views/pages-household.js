@@ -11,6 +11,7 @@
 // limit summary and nothing else. The controls are not hidden by CSS — a tier that cannot
 // change a role is not sent a form that posts one, and the database refuses it anyway.
 
+import { t } from "../i18n/index.js";
 import { duration, escapeHtml } from "../lib/format.js";
 import { prettifyPackage } from "../lib/usage.js";
 import { badNotice, noticeSentence } from "./copy.js";
@@ -44,12 +45,9 @@ ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""
 <p class="lede">${members.length === 1 ? "One adult" : `${members.length} adults`} · ${
     children.length === 1 ? "1 child" : `${children.length} children`
   } · ${devices.length === 1 ? "1 screen" : `${devices.length} screens`}.</p>
-<p class="meta"><a href="/f/${family.id}">Back to household overview</a></p>
+<p class="meta"><a href="/f/${family.id}">${t("body.w11b.pages-household.1")}</a></p>
 
-<p class="meta">What each tier may do: an <strong>owner</strong> manages adults, the household
-and its phones; a <strong>parent</strong> sets limits and reads the diary; a
-<strong>viewer</strong> sees the time-limit summary only. You are signed in as
-<strong>${escapeHtml(role)}</strong>.</p>
+<p class="meta">${t("body.w11b.pages-household.2")}<strong>owner</strong>${t("body.w11b.pages-household.3")}<strong>parent</strong>${t("body.w11b.pages-household.4")}<strong>viewer</strong>${t("body.w11b.pages-household.5")}<strong>${escapeHtml(role)}</strong>.</p>
 
 ${
     role === "owner" || role === "parent"
@@ -112,7 +110,7 @@ function membersSection({ family, members, csrf, canManageAdults, activeOwners }
     .join("");
 
   return `<section class="panel" aria-labelledby="members-heading">
-  <h2 id="members-heading">Adults in this household</h2>
+  <h2 id="members-heading">${t("body.w11b.pages-household.6")}</h2>
   ${
     canManageAdults
       ? `<p class="meta" id="last-owner-hint">A family always keeps one owner, so the last
@@ -134,7 +132,7 @@ function childrenSection({ family, children, devices, csrf, canManageChildren })
   if (children.length === 0) {
     return `<section class="panel" aria-labelledby="children-heading">
   <h2 id="children-heading">Children</h2>
-  <p class="meta">No child is set up yet. Pairing a phone creates one named after the phone.</p>
+  <p class="meta">${t("body.w11b.pages-household.7")}</p>
   ${canManageChildren ? createChildForm({ family, csrf }) : ""}
 </section>`;
   }
@@ -143,8 +141,7 @@ function childrenSection({ family, children, devices, csrf, canManageChildren })
 
   return `<section class="panel" aria-labelledby="children-heading">
   <h2 id="children-heading">Children</h2>
-  <p class="meta">A limit belongs to the child, not the phone. Two screens filed under one
-  child share one budget and one "today", so 30 minutes of chat is 30 minutes across both.</p>
+  <p class="meta">${t("body.w11b.pages-household.8")}</p>
   <div class="cards dashboard-grid">${cards}</div>
   ${canManageChildren ? createChildForm({ family, csrf }) : ""}
 </section>`;
@@ -164,7 +161,7 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
 
   const figure =
     budget === 0
-      ? `<p class="meta">Nothing is limited today, so there is no shared budget to spend.</p>`
+      ? `<p class="meta">${t("body.w11b.pages-household.9")}</p>`
       : `<p class="meta">${escapeHtml(duration(used))} of ${escapeHtml(duration(budget))} used today${
           overshoot > 0 ? ` · <strong>${escapeHtml(duration(overshoot))} past the shared limit</strong>` : ""
         }.</p>`;
@@ -184,7 +181,7 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
       </tr>`;
       })
       .join("")}</tbody></table>`
-    : `<p class="meta">No app on this child's screens has a limit yet.</p>`;
+    : `<p class="meta">${t("body.w11b.pages-household.10")}</p>`;
 
   const screenRows = childDevices.length
     ? `<ul class="plain-list">${childDevices
@@ -196,13 +193,11 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
           }</li>`,
         )
         .join("")}</ul>`
-    : `<p class="meta">No screen is filed under this child yet.</p>`;
+    : `<p class="meta">${t("body.w11b.pages-household.11")}</p>`;
 
   const splitNotice = child.split_brain
     ? `<div class="notice warn" role="status">
-    <p><strong>One of these screens has been quiet for a while.</strong> It keeps counting
-    on its own until it reconnects, so this figure may be lower than what the household
-    actually spent. The difference is counted as overshoot when it checks in.</p>
+    <p><strong>${t("body.w11b.pages-household.12")}</strong>${t("body.w11b.pages-household.13")}</p>
   </div>`
     : "";
 
@@ -222,17 +217,16 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
 
   const edit = canManageChildren
     ? `<details>
-    <summary>Change this child's settings</summary>
+    <summary>${t("body.w11b.pages-household.14")}</summary>
     <form method="post" action="/f/${family.id}/household/children/${child.profile_id}" class="stack">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
       <label class="block"><span>Name</span>
         <input name="name" value="${escapeHtml(child.name)}" maxlength="60" required></label>
       <label class="block"><span>Timezone</span>
         <input name="timezone" value="${escapeHtml(child.timezone)}" autocomplete="off"></label>
-      <label class="block"><span>Offline grace margin, in seconds</span>
+      <label class="block"><span>${t("body.w11b.pages-household.15")}</span>
         <input name="offline_grace_seconds" type="number" inputmode="numeric" min="0" max="900" step="30" value="${escapeHtml(child.offline_grace_margin_seconds)}"></label>
-      <p class="meta">How long a screen may keep enforcing on its own after its last check-in.
-      Past nine hundred seconds its own count is a guess, so the limit allows no more.</p>
+      <p class="meta">${t("body.w11b.pages-household.16")}</p>
       <button type="submit">Save child</button>
     </form>
   </details>`
@@ -262,8 +256,7 @@ function createChildForm({ family, csrf }) {
       <input name="name" maxlength="60" required></label>
     <label class="block"><span>Timezone (optional)</span>
       <input name="timezone" autocomplete="off" placeholder="Same as the household"></label>
-    <p class="meta">A second child has their own budget and their own "today". Leaving the
-    timezone blank uses the household's.</p>
+    <p class="meta">${t("body.w11b.pages-household.17")}</p>
     <button type="submit">Add child</button>
   </form>
 </details>`;

@@ -956,7 +956,9 @@ grep -qi "illustrative" <<<"$DEMO_BODY" && pass "the banner says the data is ill
 # ones anyone remembered to change.
 grep -q 'href="/f/' <<<"$DEMO_BODY" && bad "the demo still links into the guarded family routes" || pass "no demo link leaves the invented family"
 DEMO_ACTIONS=$(grep -o 'action="[^"]*"' <<<"$DEMO_BODY" || true)
-[ -z "$DEMO_ACTIONS" ] && pass "the demo carries no form action" || bad "the demo carries a form action: $DEMO_ACTIONS"
+[ "$DEMO_ACTIONS" = 'action="/language"' ] && pass "the demo carries only the locale form action" || {
+  [ -z "$DEMO_ACTIONS" ] && pass "the demo carries no form action" || bad "the demo carries an unexpected form action: $DEMO_ACTIONS"
+}
 
 DEMO_LINKS=$(grep -o 'href="[^"]*"' <<<"$DEMO_BODY" | sed 's/^href="//;s/"$//' | sort -u)
 DEMO_LINK_FAIL=0

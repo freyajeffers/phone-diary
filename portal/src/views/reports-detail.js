@@ -6,6 +6,7 @@
 // alert kinds all arrive from the database; this module decides how each one is said, and
 // it refuses to say "complete" about a word it does not recognise.
 
+import { t } from "../i18n/index.js";
 import { duration, escapeHtml, isoDateTime, relativeTime } from "../lib/format.js";
 import { statusBadge } from "./badges.js";
 
@@ -40,7 +41,7 @@ export function completenessWord(word) {
 export function summaryBadge(word, provisional = false) {
   const spec = completenessWord(word);
   const today = provisional
-    ? `<span class="pill">so far today</span><span class="sr-only">, a partial day in progress</span>`
+    ? `<span class="pill">so far today</span><span class="sr-only">${t("body.w11b.reports-detail.1")}</span>`
     : "";
   return `${statusBadge({ tone: spec.tone, label: spec.label })}${today}`;
 }
@@ -88,7 +89,7 @@ export function summariesTable({ family, devices, summaries, dates }) {
       );
       const drill = reported.length
         ? `<details class="drill">
-  <summary>What was used on these days</summary>
+  <summary>${t("body.w11b.reports-detail.2")}</summary>
   <ul class="drill-list">${reported
     .map(
       (/** @type {any} */ day) =>
@@ -107,14 +108,14 @@ export function summariesTable({ family, devices, summaries, dates }) {
 
   return `<section class="card" aria-labelledby="summaries-heading">
   <h2 id="summaries-heading">Day by day</h2>
-  <p class="lede">Each day says how complete it is. A day with no report is unknown, not a day of no use.</p>
+  <p class="lede">${t("body.w11b.reports-detail.3")}</p>
   <table class="table-cards">
     <thead><tr><th scope="col">Device</th>${dates
       .map((date) => `<th scope="col">${escapeHtml(date.slice(5))}</th>`)
       .join("")}</tr></thead>
     <tbody>${rows || `<tr><td colspan="${dates.length + 1}" class="meta">No devices yet.</td></tr>`}</tbody>
   </table>
-  <p class="meta">Summaries are computed hourly from what the phone reported. <a href="/f/${escapeHtml(family.id)}/reports?days=90">The last ninety days</a> are kept in the same shape.</p>
+  <p class="meta">${t("body.w11b.reports-detail.4")}<a href="/f/${escapeHtml(family.id)}/reports?days=90">${t("body.w11b.reports-detail.5")}</a>${t("body.w11b.reports-detail.6")}</p>
 </section>`;
 }
 
@@ -258,7 +259,7 @@ export function alertsSection({ family, devices, alerts, csrf }) {
       : `<form method="post" action="/f/${escapeHtml(family.id)}/alerts/${escapeHtml(String(alert.id))}/ack">
       <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
       <button type="submit" class="secondary">Acknowledge</button>
-      <span class="meta">This records that you have seen it. It changes nothing on the phone.</span>
+      <span class="meta">${t("body.w11b.reports-detail.7")}</span>
     </form>`;
 
     return `<li class="alert-row">
@@ -379,7 +380,7 @@ export function contextSection({ devices, contexts }) {
   const items = devices.map((device) => {
     const snapshot = contexts.get(device.id);
     if (!snapshot?.available) {
-      return `<li><strong>${escapeHtml(device.nickname)}</strong> — no context snapshot in the last seven days.</li>`;
+      return `<li><strong>${escapeHtml(device.nickname)}</strong>${t("body.w11b.reports-detail.8")}</li>`;
     }
     const sentence = contextSentence(snapshot);
     const when = snapshot.captured_at
@@ -389,8 +390,8 @@ export function contextSection({ devices, contexts }) {
   });
 
   return `<section class="card" aria-labelledby="context-heading">
-  <h2 id="context-heading">What the phone was doing</h2>
-  <p class="lede">Battery, power and network as the phone reported them. A field it could not read is named, not left out.</p>
+  <h2 id="context-heading">${t("body.w11b.reports-detail.9")}</h2>
+  <p class="lede">${t("body.w11b.reports-detail.10")}</p>
   <ul class="drill-list">${items.join("") || '<li class="meta">No devices yet.</li>'}</ul>
 </section>`;
 }
