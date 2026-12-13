@@ -282,16 +282,20 @@ test("a co-signed publish goes to the entry point that stores the signature", ()
   };
   const cosignature = { parent_key_id: KEY_A, scheme: "ed25519", signature_b64: "sig" };
 
-  const plainV1 = publishRequest({ deviceId: "dev1", expectedRevision: 3, body, signed: v1 });
-  assert.equal(plainV1.rpc, "rpc_publish_policy_v1");
-  assert.equal("p_parent_cosignature" in plainV1.args, false, "a single-custody publish is unchanged");
-
-  const coSignedV1 = publishRequest({ deviceId: "dev1", expectedRevision: 3, body, signed: v1, cosignature });
-  assert.equal(coSignedV1.rpc, "rpc_publish_policy_v3");
-  assert.deepEqual(coSignedV1.args.p_parent_cosignature, cosignature);
+  // Wave S0-2B: a v1 signature has no publish path left — the phone refuses v1, so
+  // writing one would be a successful-looking freeze.
+  assert.throws(
+    () => publishRequest({ deviceId: "dev1", expectedRevision: 3, body, signed: v1 }),
+    /retired v1 envelope/,
+  );
+  assert.throws(
+    () => publishRequest({ deviceId: "dev1", expectedRevision: 3, body, signed: v1, cosignature }),
+    /retired v1 envelope/,
+  );
 
   const plainV2 = publishRequest({ deviceId: "dev1", expectedRevision: 3, body, signed: v2 });
   assert.equal(plainV2.rpc, "rpc_publish_policy_v2");
+  assert.equal("p_parent_cosignature" in plainV2.args, false, "a single-custody publish is unchanged");
 
   const coSignedV2 = publishRequest({ deviceId: "dev1", expectedRevision: 3, body, signed: v2, cosignature });
   assert.equal(coSignedV2.rpc, "rpc_publish_policy_v3");

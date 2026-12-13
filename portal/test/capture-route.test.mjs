@@ -12,6 +12,17 @@ const FAMILY = "family-1";
 const DEVICE = "device-1";
 const CSRF = "csrf-value";
 
+// The signing function emits v2 only (Wave S0-2B): the revision it binds is the one the
+// publish must be made against, and the signed bytes travel with the signature.
+const signedV2 = {
+  signature: "sig",
+  key_id: "key-1",
+  sha256: "hash",
+  envelope_version: 2,
+  expected_revision: 2,
+  signed_payload: Buffer.from("PD_POLICY_V1\u0000{}").toString("base64"),
+};
+
 function fakeClient({ revision = null } = {}) {
   const rpcCalls = [];
   const client = {
@@ -67,7 +78,7 @@ async function postForm(app, fields) {
 
 test("a signed-policy block publishes and applies instead of writing the projection row", async () => {
   const previousFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ signature: "sig", key_id: "key-1", sha256: "hash" }), { status: 200 });
+  globalThis.fetch = async () => new Response(JSON.stringify(signedV2), { status: 200 });
   try {
     const client = fakeClient({
       revision: {
@@ -82,12 +93,14 @@ test("a signed-policy block publishes and applies instead of writing the project
     assert.match(response.headers.get("location"), /notice=capture-saved/);
     assert.deepEqual(client.rpcCalls.map((call) => call.name), [
       "rpc_list_parent_keys_v1",
-      "rpc_publish_policy_v1",
+      "rpc_publish_policy_v2",
       "rpc_apply_capture_blocks_v1",
     ]);
-    const publish = client.rpcCalls.find((call) => call.name === "rpc_publish_policy_v1");
+    const publish = client.rpcCalls.find((call) => call.name === "rpc_publish_policy_v2");
     assert.equal(publish.args.p_body.rules.capture.blocked_apps[0], "com.example.game");
+    // The revision the envelope named is the one it is published against.
     assert.equal(publish.args.p_expected_revision, 2);
+    assert.equal(publish.args.p_envelope_version, 2);
   } finally {
     globalThis.fetch = previousFetch;
   }
@@ -104,7 +117,7 @@ test("without a signed policy the legacy direct projection write remains availab
 
 test("an already-applied block still reconciles the projection", async () => {
   const previousFetch = globalThis.fetch;
-  globalThis.fetch = async () => new Response(JSON.stringify({ signature: "sig", key_id: "key-1", sha256: "hash" }), { status: 200 });
+  globalThis.fetch = async () => new Response(JSON.stringify(signedV2), { status: 200 });
   try {
     const client = fakeClient({
       revision: {
