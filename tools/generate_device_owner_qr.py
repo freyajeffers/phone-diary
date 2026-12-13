@@ -11,9 +11,20 @@ without a keyboard.  Pass ``--portal-url``, ``--supabase-url``, ``--token`` and
 ``android/feature-admin`` parses, and the same contract file the portal and the
 phone's unit tests read is ``contracts/zerotouch-bundle.json``.
 
-Requires the third-party ``qrcode`` package.  A reproducible invocation is:
+Requires the third-party ``qrcode`` package, installed from the hash-pinned lockfile
+``tools/requirements-qr.lock`` (R10-SC-01) into a throwaway interpreter.  A
+reproducible invocation is what ``tools/build-release.sh`` does:
 
-    uv run --with 'qrcode>=7.4,<9' tools/generate_device_owner_qr.py ...
+    uv venv .qr-venv
+    uv pip install --require-hashes --no-deps -r tools/requirements-qr.lock
+    env -i PATH=/usr/bin:/bin tools/generate_device_owner_qr.py ...
+
+The square binds one signing certificate.  ``apksigner`` reporting more than one signer
+is refused rather than silently taking the first: a second signer can rotate the
+certificate a phone will accept for this package, and the provisioning document has to
+name exactly one.  Set ``PINNED_SIGNER_SHA256`` (or pass ``--pinned-signer-sha256``) and
+a digest that is not that one is refused too — the pin is what stops a release built
+with the wrong key from producing a square that looks authoritative (R12-SC-06).
 """
 
 from __future__ import annotations
@@ -21,6 +32,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -35,8 +47,8 @@ try:
     from qrcode.image.svg import SvgPathImage
 except ImportError as exc:  # pragma: no cover - exercised by the CLI guard
     raise SystemExit(
-        "qrcode is required; run with "
-        "uv run --with 'qrcode>=7.4,<9' tools/generate_device_owner_qr.py ..."
+        "qrcode is required; install it from the hash-pinned lockfile:\n"
+        "  uv pip install --require-hashes --no-deps -r tools/requirements-qr.lock"
     ) from exc
 
 
@@ -60,6 +72,9 @@ PROVISIONING_VARIANTS = (
 SIGNATURE_DIGEST_RE = re.compile(
     r"certificate SHA-256 digest:\s*([0-9a-fA-F:]+)",
 )
+# One line per signer, and `apksigner` names the signer that produced each one.
+SIGNER_LINE_RE = re.compile(r"^Signer #([0-9]+) certificate SHA-256 digest:\s*([0-9a-fA-F:]+)",
+                            re.MULTILINE)
 
 
 def signature_checksum_from_digest(digest: str) -> str:
@@ -71,7 +86,60 @@ def signature_checksum_from_digest(digest: str) -> str:
     return base64.urlsafe_b64encode(bytes.fromhex(normalized)).decode("ascii").rstrip("=")
 
 
-def read_signature_checksum(apk: Path, apksigner: str | None) -> str:
+def signer_digests(apksigner_output: str) -> list[str]:
+    """Every distinct signer certificate digest `apksigner verify --print-certs` named."""
+
+    seen: list[str] = []
+    for _, digest in SIGNER_LINE_RE.findall(apksigner_output):
+        normalized = digest.replace(":", "").strip().lower()
+        if normalized and normalized not in seen:
+            seen.append(normalized)
+    if not seen:
+        # Older/narrower outputs only carry the single "certificate SHA-256 digest"
+        # line; fall back to it so this cannot fail open on a tool that prints the
+        # digest under a slightly different label.
+        seen = [m.replace(":", "").strip().lower()
+                for m in SIGNATURE_DIGEST_RE.findall(apksigner_output)]
+    return seen
+
+
+def require_single_signer(digests: list[str], apk: Path) -> str:
+    """The one certificate the provisioning square may name.
+
+    More than one signer is refused, not truncated to the first: a multi-signer APK can
+    carry a certificate that rotates the identity a phone accepts, and the square has a
+    single checksum field — taking "the first" would be a choice nobody reviewed.
+    """
+
+    if not digests:
+        raise SystemExit(f"no SHA-256 signer digest found for {apk}; refusing to build a square")
+    if len(digests) > 1:
+        raise SystemExit(
+            f"{apk} has {len(digests)} signers; the provisioning square names exactly one"
+        )
+    return digests[0]
+
+
+def require_pinned_signer(digest: str, pinned: str | None) -> str:
+    """Refuse a certificate that is not the pinned release signer (R12-SC-06)."""
+
+    if not pinned:
+        return digest
+    expected = pinned.replace(":", "").strip().lower()
+    if len(expected) != 64 or re.fullmatch(r"[0-9a-f]{64}", expected) is None:
+        raise SystemExit("PINNED_SIGNER_SHA256 must be a 32-byte SHA-256 hex digest")
+    if digest != expected:
+        raise SystemExit(
+            f"the APK is signed by {digest[:16]}…, not the pinned signer {expected[:16]}…"
+        )
+    return digest
+
+
+def read_signature_checksum(
+    apk: Path,
+    apksigner: str | None,
+    pinned_signer_sha256: str | None = None,
+) -> str:
     """Read the release certificate digest through the Android SDK tool."""
 
     executable = apksigner or shutil.which("apksigner")
@@ -87,14 +155,18 @@ def read_signature_checksum(apk: Path, apksigner: str | None) -> str:
 
     result = subprocess.run(
         [executable, "verify", "--print-certs", str(apk)],
-        check=True,
+        check=False,
         capture_output=True,
         text=True,
     )
-    match = SIGNATURE_DIGEST_RE.search(result.stdout + result.stderr)
-    if match is None:
-        raise SystemExit(f"no SHA-256 signer digest found for {apk}")
-    return signature_checksum_from_digest(match.group(1))
+    output = result.stdout + result.stderr
+    if result.returncode != 0:
+        # An APK apksigner cannot verify is one whose signer nobody established; a
+        # traceback here would read as a bug in this script rather than a refusal.
+        raise SystemExit(f"apksigner could not verify {apk}: {output.strip()[-400:]}")
+    digest = require_pinned_signer(require_single_signer(signer_digests(output), apk),
+                                   pinned_signer_sha256)
+    return signature_checksum_from_digest(digest)
 
 
 def acceptable_url(value: str) -> bool:
@@ -230,6 +302,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="optional path to the Android SDK apksigner executable",
     )
     parser.add_argument(
+        "--pinned-signer-sha256",
+        default=os.environ.get("PINNED_SIGNER_SHA256"),
+        help="refuse an APK signed by any other certificate (default: $PINNED_SIGNER_SHA256)",
+    )
+    parser.add_argument(
         "--output-dir",
         type=Path,
         default=Path("docs/assets/device-owner"),
@@ -293,7 +370,9 @@ def main(argv: list[str] | None = None) -> int:
             args.profile,
         )
 
-    signature_checksum = read_signature_checksum(apk, args.apksigner)
+    signature_checksum = read_signature_checksum(
+        apk, args.apksigner, args.pinned_signer_sha256
+    )
     output_dir = args.output_dir
     output_dir.mkdir(parents=True, exist_ok=True)
 

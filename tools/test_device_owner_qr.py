@@ -133,5 +133,57 @@ class DeviceOwnerQrTest(unittest.TestCase):
         )
 
 
+class SignerSelectionTest(unittest.TestCase):
+    """One certificate, and the one the release was built with (R12-SC-06).
+
+    The square has a single checksum field, so "which signer" is a decision. Taking the
+    first line `apksigner` prints makes that decision accidentally; these tests pin the
+    three ways it can be wrong.
+    """
+
+    FIRST = "aa" * 32
+    SECOND = "bb" * 32
+
+    @staticmethod
+    def report(*digests: str, v3: bool = True) -> str:
+        lines = ["Verifies", f"Verified using v3 scheme (APK Signature Scheme v3): {'true' if v3 else 'false'}"]
+        lines += [
+            f"Signer #{index + 1} certificate SHA-256 digest: {digest}"
+            for index, digest in enumerate(digests)
+        ]
+        return "\n".join(lines) + "\n"
+
+    def test_one_signer_is_selected(self) -> None:
+        self.assertEqual([self.FIRST], MODULE.signer_digests(self.report(self.FIRST)))
+
+    def test_two_signers_are_both_seen(self) -> None:
+        self.assertEqual(
+            [self.FIRST, self.SECOND], MODULE.signer_digests(self.report(self.FIRST, self.SECOND))
+        )
+
+    def test_a_second_signer_is_refused_rather_than_truncated(self) -> None:
+        with self.assertRaises(SystemExit):
+            MODULE.require_single_signer([self.FIRST, self.SECOND], Path("a.apk"))
+
+    def test_no_signer_is_refused(self) -> None:
+        with self.assertRaises(SystemExit):
+            MODULE.require_single_signer([], Path("a.apk"))
+
+    def test_a_signer_that_is_not_the_pin_is_refused(self) -> None:
+        with self.assertRaises(SystemExit):
+            MODULE.require_pinned_signer(self.FIRST, self.SECOND)
+
+    def test_the_pinned_signer_is_accepted_in_any_case_and_separator(self) -> None:
+        coloured = ":".join([self.FIRST[index : index + 2] for index in range(0, 64, 2)]).upper()
+        self.assertEqual(self.FIRST, MODULE.require_pinned_signer(self.FIRST, coloured))
+
+    def test_a_malformed_pin_is_refused(self) -> None:
+        with self.assertRaises(SystemExit):
+            MODULE.require_pinned_signer(self.FIRST, "not-a-digest")
+
+    def test_an_unset_pin_accepts_the_sole_signer(self) -> None:
+        self.assertEqual(self.FIRST, MODULE.require_pinned_signer(self.FIRST, None))
+
+
 if __name__ == "__main__":
     unittest.main()
