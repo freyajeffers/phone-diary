@@ -346,6 +346,18 @@ class Monitor:
     # -- checks ------------------------------------------------------------
     def _check_lock(self, report: Report, window: list) -> None:
         posture = self.store.lock_posture()
+        if posture.compliant and posture.retain_days is not None and posture.retain_days < self.retention_days:
+            # A bucket can be Compliant-mode and still keep objects for less time than this
+            # deployment promises; the operator's floor wins over the storage's default.
+            report.add(
+                Alert(
+                    "WORM_LOCK_UNVERIFIED",
+                    RED,
+                    "The checkpoint bucket's retention is shorter than the configured floor.",
+                    f"{posture.retain_days} days < {self.retention_days} required",
+                )
+            )
+            return
         if not posture.compliant:
             report.add(
                 Alert(

@@ -110,12 +110,6 @@ class LockPosture:
     def compliant(self) -> bool:
         return self.mode == "COMPLIANCE" and not self.problems
 
-    @property
-    def retain_until(self) -> dt.datetime | None:
-        if not self.retain_days:
-            return None
-        return dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=self.retain_days)
-
 
 # --------------------------------------------------------------------------- SigV4
 

@@ -496,6 +496,23 @@ class BucketPostureTest(Harness):
         build_chain(self.bucket)
         self.assertIn("WORM_LOCK_UNVERIFIED", self.codes(self.run_monitor()))
 
+    def test_retention_shorter_than_the_operators_floor_is_red(self):
+        # 120 days is Compliant and past the 90-day default, but this deployment promises a
+        # year: the storage's own answer is not the promise the family was given.
+        self.bucket.set_lock("COMPLIANCE", 120)
+        build_chain(self.bucket)
+        monitor = monitor_module.Monitor(
+            worm_store.LocalWormStore(self.bucket.root),
+            FAMILY,
+            state_path=self.state,
+            last_ok_path=self.last_ok,
+            now=NOW,
+            retention_days=365,
+        )
+        report = monitor.run()
+        self.assertIn("WORM_LOCK_UNVERIFIED", self.codes(report))
+        self.assertIn("365", " ".join(alert.detail for alert in report.alerts))
+
     def test_a_write_token_that_could_delete_is_red(self):
         self.bucket.set_policy(
             [

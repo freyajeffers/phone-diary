@@ -35,7 +35,7 @@ import base64
 import hashlib
 from dataclasses import dataclass, field
 
-from canonical import canonical_sha256, is_sha256_hex, jcs_bytes
+from canonical import is_sha256_hex, jcs_bytes
 from ecdsa_p256 import parse_public_key, verify as ecdsa_verify
 
 # Fetched 2026-12-13 from https://rekor.sigstore.dev/api/v1/log/publicKey.
@@ -255,11 +255,3 @@ def verify_inclusion(entry: dict, leaf: bytes | None = None) -> tuple[bool, str]
         return False, "inclusion_root_mismatch"
     return True, "ok"
 
-
-def checkpoint_digest_for_entry(entry: dict) -> str:
-    """The checkpoint digest an entry speaks about, or raise if it speaks about none."""
-    return artifact_digest(entry)
-
-
-def canonical_checkpoint_digest(checkpoint: dict) -> str:
-    return canonical_sha256(checkpoint)
