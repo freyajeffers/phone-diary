@@ -22,7 +22,11 @@
 //
 // Kept free of Deno APIs so `node --test` covers it.
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// PostgreSQL accepts any hexadecimal UUID layout, including deterministic test
+// fixtures whose version/variant bits are zero. The database casts these values
+// to uuid before authorization, so rejecting them here would only make the edge
+// function stricter than its persistence boundary.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** An ISO-8601 instant with a UTC offset, which is what a canonical `expires_at` carries. */
 const EXPIRES_AT_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;
 

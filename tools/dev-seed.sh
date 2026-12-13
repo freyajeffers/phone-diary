@@ -116,6 +116,12 @@ values ('d0d0d0d0-0000-0000-0000-0000000000d1', :'family_id', null,
         'active', 'active', now() - interval '4 minutes', 1, now() - interval '6 hours')
 on conflict (id) do update set created_at = excluded.created_at;
 
+-- The current signer is v2-only. Keep the demo phone's last capability report
+-- aligned with that release so local portal fixtures can publish policies.
+insert into public.device_capabilities (device_id, capability, state)
+values ('d0d0d0d0-0000-0000-0000-0000000000d1', 'envelope_v2', 'granted')
+on conflict (device_id, capability) do update set state = excluded.state, checked_at = now();
+
 insert into public.usage_buckets (family_id, device_id, local_date, package_name,
                                   category, foreground_seconds, source, completeness)
 values
