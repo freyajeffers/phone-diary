@@ -22,8 +22,9 @@ Existing infrastructure to extend, not replace:
 ├── keystore.p12               # repo signing key  (mode 0600 — verify)
 ├── metadata/                  # per-app YAML: com.jeffers.<app>.yml
 ├── repo/                      # APKs + signed index-v2
+├── staging/                   # the hand-off: verified APKs + provenance (R10-SC-02)
 └── tmp/
-fdroid-watcher.service         # hard-links new APKs into repo/
+fdroid-watcher.service         # publishes from staging/ into repo/ after verifying the signer
 fdroid-repo.service            # serves /repo only, 127.0.0.1:8788
 ```
 
@@ -73,10 +74,11 @@ what a clone would have) into two independent directories, generates a throwaway
 key per run, and builds `:app:assembleRelease` in each with the same synthetic
 `versionCode`, `SOURCE_DATE_EPOCH`, `TZ=UTC`, no build cache and no configuration
 cache. Two fresh trees are the point: `org.gradle.caching=true` means a second build in
-the same directory could compare graded output with itself, and the release build writes
-into `app/build`, where the F-Droid watcher looks. The gate's trees live outside
-`~/Projects`, and the throwaway-key APK is moved out of `app/build/outputs/apk/release`
-as soon as it is built, so a gate run can never publish anything.
+the same directory could compare graded output with itself, and a release build writes
+into `app/build`, which the staging hand-off no longer watches. The gate's trees live
+outside `~/Projects`, and the throwaway-key APK is moved out of
+`app/build/outputs/apk/release` as soon as it is built, so a gate run can never publish
+anything.
 
 **What "reproducible" means for a signed APK.** The two *signed* APKs are not
 byte-identical, and that is expected: APK Signature Scheme v2 signs with RSASSA-PSS,
@@ -469,8 +471,23 @@ diary worth losing: install the release-key build first on any device that matte
 ## The F-Droid watcher
 
 `deploy/fdroid-watcher.py` (installed at `~/.local/bin/`, run by
-`fdroid-watcher.service`) hard-links new APKs into the repo and re-indexes. Two
-failures it now avoids:
+`fdroid-watcher.service`) publishes APKs into the repo and re-indexes. It watches one
+directory — the staging hand-off, `~/Projects/fdroid-repo-public/staging` by default,
+`FDROID_STAGING_DIR` to move it — and never the ambient build output, because the gap
+between "this APK exists" and "this APK was verified" is where a release pipeline
+publishes an artifact nobody checked (R10-SC-02, R12-SC-06). `tools/build-release.sh`
+stages an APK there only after the DPC manifest gate and the version-order check have
+passed, beside a `.provenance.json` carrying the digest, package, versionCode, signer
+and signature scheme it verified; `tools/verify-published.sh` compares what the
+repository serves against that record and fails closed when they disagree.
+
+Before anything is indexed, the watcher proves the artifact: `apksigner verify
+--print-certs` must report exactly one signer, the APK must be v3-signed, and a package
+named in `FDROID_PINNED_SIGNERS` (`package=sha256`, comma- or semicolon-separated) must
+match its pin. `FDROID_REQUIRE_SIGNER_PIN=1` makes an unpinned package a refusal too, so
+a host that owns its release key can turn the allowlist from advisory into mandatory.
+
+Three failures it avoids:
 
 - **Silence.** inotify can stop delivering without the process dying, and a watcher
   that logs nothing looks identical to a quiet week. It now runs a polling pass
@@ -478,7 +495,14 @@ failures it now avoids:
   is visible rather than invisible.
 - **Debug builds in the repo.** A debug APK has the release `applicationId` and a
   different signature, so anyone who installed it could never receive an update. The
-  watcher skips `*/debug/*` explicitly.
+  watcher skips `*/debug/*` explicitly, and an APK outside the staging directory is
+  refused rather than read.
+- **A same-version rebuild.** Publication is an atomic independent copy (never a
+  hardlink: the staged file is the release pipeline's, and the repo's must not change
+  under it) followed by `fdroid update --create-metadata --clean`, so a rebuilt APK
+  with the same versionCode is re-scanned instead of quietly skipped.
 
 Watching `/home/freya/Projects` wholesale also watched `node_modules` and `.git` lock
-files; excluding them dropped resident memory from 1.5 GB to about 60 MB.
+files; excluding them dropped resident memory from 1.5 GB to about 60 MB. The staging
+directory removes the problem at the root: the watcher now has exactly one directory to
+watch, and it is one the release pipeline owns.
