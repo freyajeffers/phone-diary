@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 ### Fixed
+- **Security:** route `WipeCancelActivity` through the shared `SecureWindow` policy so its lockscreen-confirmation surface receives overlay suppression, obscured-touch filtering, and `FLAG_SECURE`; this closes the RT-AND-01 red-team finding.
 - **Android dependency verification:** added SHA-256 verification metadata for the ktlint Gradle plugin 15.0.0 so Dependabot updates can build in CodeQL and CI.
 - **Release CI compatibility:** pinned the Kotlin plugins to 2.4.21, the newest version supported by the current CodeQL Kotlin extractor, and made request logging classify Hono 5 concrete paths without emitting raw identifiers.
 

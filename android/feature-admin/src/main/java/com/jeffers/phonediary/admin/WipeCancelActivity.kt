@@ -4,8 +4,8 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Bundle
-import android.view.WindowManager
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.security.SecureWindow
 
 /**
  * The child's own switch for a parent-ordered wipe (R10-ADV8-04).
@@ -30,7 +30,7 @@ class WipeCancelActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Nothing is displayed, and nothing about the countdown should appear in recents.
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        SecureWindow.apply(this, secure = true)
         if (savedInstanceState != null) return
         confirmWithLockscreen()
     }
