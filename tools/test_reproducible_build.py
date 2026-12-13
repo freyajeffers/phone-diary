@@ -179,6 +179,21 @@ class DiffoscopeTest(unittest.TestCase):
         with mock.patch.object(gate.shutil, "which", return_value=None):
             self.assertIsNone(gate.diffoscope_command("auto"))
 
+    def test_auto_never_downloads_a_tool(self) -> None:
+        """A present `uv` must not turn into an unpinned fetch of diffoscope."""
+
+        def which(name: str) -> str | None:
+            return "/usr/bin/uv" if name == "uv" else None
+
+        with mock.patch.object(gate.shutil, "which", side_effect=which):
+            self.assertIsNone(gate.diffoscope_command("auto"))
+
+    def test_require_names_the_distribution_package(self) -> None:
+        with mock.patch.object(gate.shutil, "which", return_value=None):
+            with self.assertRaises(gate.GateError) as raised:
+                gate.diffoscope_command("require")
+        self.assertIn("apt-get", str(raised.exception))
+
     def test_a_present_tool_is_used_directly(self) -> None:
         def which(name: str) -> str | None:
             return "/usr/bin/diffoscope" if name == "diffoscope" else None
