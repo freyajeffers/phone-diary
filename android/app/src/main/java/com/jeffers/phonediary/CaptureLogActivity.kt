@@ -14,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.security.SecureWindow
 import com.jeffers.phonediary.ui.AppSurface
 import com.jeffers.phonediary.ui.LocaleTime
 
@@ -21,6 +22,7 @@ import com.jeffers.phonediary.ui.LocaleTime
 class CaptureLogActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SecureWindow.apply(this)
         setContent {
             AppSurface {
                 val records = remember { CaptureLog.forContext(this@CaptureLogActivity).all() }

@@ -27,6 +27,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **Android release-gate repairs:** the capture-log activity now applies the tapjacking-safe window policy, and periodic-sync rearming keeps `ExistingPeriodicWorkPolicy.UPDATE` in the worker path so a changed cadence replaces the old request.
+
 - **Migration policy marker added for the deletion deadline contract.** The state-machine migration now explicitly records the expand-and-contract step after backfilling existing deletion jobs.
 
 - **CI installs `age` before the disaster-recovery drill.** The restore-drill tests invoke `age-keygen` and previously failed on the clean GitHub runner because the dependency was absent.
