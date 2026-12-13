@@ -29,6 +29,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.29.0] — 2026-12-13
+
 ### Fixed
 
 - **Android release-gate repairs:** the capture-log activity now applies the tapjacking-safe window policy, and periodic-sync rearming keeps `ExistingPeriodicWorkPolicy.UPDATE` in the worker path so a changed cadence replaces the old request.
