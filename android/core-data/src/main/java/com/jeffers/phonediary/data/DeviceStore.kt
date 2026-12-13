@@ -107,7 +107,7 @@ class DeviceStore(
         return runCatching {
             val stored = json.decodeFromString(Enrollment.serializer(), file.readText())
             val migrated = migrate(stored)
-            if (migrated !== stored) {
+            if (needsSealing(stored)) {
                 runCatching { save(migrated) }.onFailure {
                     Log.e(DEVICE_STORE_TAG, "Could not persist the wrapped enrollment", it)
                 }
@@ -127,9 +127,28 @@ class DeviceStore(
      * the next launch retries.
      */
     private fun migrate(stored: Enrollment): Enrollment {
-        val afterKey = migrateLegacyEnrollment(stored = stored, canWrap = canWrapKey(stored), wrap = DeviceKeyVault::wrap)
-        return migrateLegacySession(afterKey)
+        val afterKey =
+            migrateLegacyEnrollment(
+                stored = stored,
+                canWrap = canWrapKey(stored),
+                wrap = DeviceKeyVault::wrap,
+            )
+        return migrateLegacySession(afterKey, unwrapSecret)
     }
+
+    /**
+     * Whether the bytes on disk are in an older shape and have to be written back.
+     *
+     * [migrate] always returns a different value — its whole point is to hand the caller
+     * unwrapped secrets in memory — so comparing the two would rewrite `device.json` with a
+     * fresh IV, and therefore fresh bytes, on every single read. What actually needs writing
+     * is a file that still holds a plaintext secret: a legacy key, or a token from before
+     * wrapping existed.
+     */
+    private fun needsSealing(stored: Enrollment): Boolean =
+        (stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null) ||
+            stored.accessToken.isNotBlank() ||
+            !stored.refreshToken.isNullOrBlank()
 
     private fun canWrapKey(stored: Enrollment): Boolean =
         stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null && DeviceKeyVault.isAvailable()
@@ -161,7 +180,10 @@ class DeviceStore(
                 runCatching {
                     enrollment.copy(
                         wrappedAccessToken =
-                            wrapSecret(enrollment.accessToken.toByteArray(Charsets.UTF_8), DeviceStoreDomains.ACCESS_TOKEN),
+                            wrapSecret(
+                                enrollment.accessToken.toByteArray(Charsets.UTF_8),
+                                DeviceStoreDomains.ACCESS_TOKEN,
+                            ),
                         accessToken = "",
                     )
                 }.getOrDefault(enrollment)
@@ -283,7 +305,11 @@ fun migrateLegacySession(
         } else {
             runCatching {
                 stored.copy(
-                    accessToken = String(unwrap(stored.wrappedAccessToken, DeviceStoreDomains.ACCESS_TOKEN), Charsets.UTF_8),
+                    accessToken =
+                        String(
+                            unwrap(stored.wrappedAccessToken, DeviceStoreDomains.ACCESS_TOKEN),
+                            Charsets.UTF_8,
+                        ),
                     wrappedAccessToken = "",
                 )
             }.getOrElse {

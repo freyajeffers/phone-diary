@@ -28,10 +28,15 @@ class DeviceStoreTokensTest {
 
     /** A stand-in for the Keystore: base64 of `label|plaintext`, so a wrong label is visible. */
     private val wrap: (ByteArray, String) -> String = { bytes, aad ->
-        java.util.Base64.getEncoder().encodeToString("$aad|".toByteArray() + bytes)
+        java.util.Base64
+            .getEncoder()
+            .encodeToString("$aad|".toByteArray() + bytes)
     }
     private val unwrap: (String, String) -> ByteArray = { stored, aad ->
-        val raw = java.util.Base64.getDecoder().decode(stored)
+        val raw =
+            java.util.Base64
+                .getDecoder()
+                .decode(stored)
         val prefix = "$aad|".toByteArray()
         require(raw.size > prefix.size && raw.copyOfRange(0, prefix.size).contentEquals(prefix)) {
             "ciphertext was written for a different slot"
