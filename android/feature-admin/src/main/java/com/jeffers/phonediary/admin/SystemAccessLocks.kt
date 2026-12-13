@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.admin
 
+import android.annotation.SuppressLint
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
@@ -196,13 +197,24 @@ object SecondaryProfileWatch {
     /** Users beyond the one this policy speaks for. */
     fun extraUsers(userCount: Int): Int = (userCount - 1).coerceAtLeast(0)
 
+    /**
+     * How many users this phone has, as the Device Owner may ask.
+     *
+     * `UserManager.getUserCount()` is gated on `MANAGE_USERS`, which is a signature permission
+     * no ordinary app can hold — lint is right about the manifest and wrong about this caller:
+     * a Device Owner is granted the call by the platform. The read is also wrapped, because an
+     * image that refuses it must mean "no extra profiles", not a crash on every policy apply.
+     */
+    @SuppressLint("MissingPermission")
+    fun userCount(userManager: UserManager): Int = runCatching { userManager.userCount }.getOrDefault(1)
+
     fun report(
         context: Context,
         manager: DevicePolicyManager,
         admin: ComponentName,
     ) {
         val userManager = context.getSystemService(UserManager::class.java) ?: return
-        val extra = extraUsers(runCatching { userManager.userCount }.getOrDefault(1))
+        val extra = extraUsers(userCount(userManager))
         if (extra <= 0) return
         CaptureLog.forContext(context).record(
             "SECONDARY_PROFILE_DETECTED",
