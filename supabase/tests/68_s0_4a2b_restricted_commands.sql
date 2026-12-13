@@ -161,7 +161,7 @@ select extensions.is(
 select extensions.is(
   (select payload -> 'rekor' ->> 'log_index' from public.commands
     where device_id = 'd0d0d0d0-0000-0000-0000-0000000000a1' and kind = 'remote_wipe'
-    order by created_at desc limit 1),
+    order by issued_at desc limit 1),
   '41',
   'the proof the parent attached is the proof the phone will verify');
 

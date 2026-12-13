@@ -187,5 +187,9 @@ $$;
 comment on function public.event_type_allowed(text) is
   'The closed event vocabulary. device_events_known_type refuses anything absent here, so this is also the list of events the server will store.';
 
-revoke all on function public.pd_validate_restricted_command(text, jsonb, integer) from public;
+-- Supabase's local and hosted stacks give every new function an explicit EXECUTE grant to
+-- `anon` through default privileges, so revoking from PUBLIC alone leaves an anonymous caller
+-- able to run the validator. The repository's other RPCs revoke from both roles; this one does
+-- the same, and pgTAP 68 asserts it.
+revoke all on function public.pd_validate_restricted_command(text, jsonb, integer) from public, anon;
 grant execute on function public.pd_validate_restricted_command(text, jsonb, integer) to authenticated, service_role;
