@@ -56,8 +56,10 @@ class TransportSecurityTest {
         assertTrue(TransportSecurity.lengthAcceptable(TransportSecurity.MAX_RESPONSE_BYTES.toLong()))
         assertFalse(TransportSecurity.lengthAcceptable(TransportSecurity.MAX_RESPONSE_BYTES.toLong() + 1))
         assertFalse(TransportSecurity.lengthAcceptable(-1))
-        assertFalse(TransportSecurity.exceedsCap(TransportSecurity.MAX_RESPONSE_BYTES + 1))
-        assertTrue(TransportSecurity.exceedsCap(TransportSecurity.MAX_RESPONSE_BYTES))
+        // Exactly two mebibytes is the cap, so a body that reaches it is still read and the
+        // first byte past it is the refusal.
+        assertFalse(TransportSecurity.exceedsCap(TransportSecurity.MAX_RESPONSE_BYTES))
+        assertTrue(TransportSecurity.exceedsCap(TransportSecurity.MAX_RESPONSE_BYTES + 1))
     }
 
     @Test

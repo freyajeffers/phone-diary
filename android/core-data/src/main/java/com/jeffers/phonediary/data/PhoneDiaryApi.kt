@@ -538,18 +538,16 @@ class PhoneDiaryApi(
             }
 
             val status = connection.responseCode
-            if (status in 300..399) {
-                throw ApiException(ApiError.UNKNOWN, "the backend answered with a redirect")
-            }
-            val declared = connection.contentLengthLong
-            if (declared > 0 && !TransportSecurity.lengthAcceptable(declared)) {
-                throw ApiException(ApiError.PAYLOAD_TOO_LARGE, "the response is too large")
-            }
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val text = readCapped(stream) ?: ""
-            if (!TransportSecurity.looksLikeJson(connection.contentType, text)) {
-                throw ApiException(ApiError.UNKNOWN, "the backend answered with something that is not JSON")
-            }
+            // The body is read under the transport rules, which refuse a redirect, either kind
+            // of oversized answer and a `200 OK` that is not JSON at all (R10-NET-01).
+            val text =
+                readResponseBody(
+                    status = status,
+                    declaredLength = connection.contentLengthLong,
+                    contentType = connection.contentType,
+                    stream = stream,
+                )
 
             if (status !in 200..299) {
                 throw errorFrom(path, status, text)
@@ -562,29 +560,6 @@ class PhoneDiaryApi(
             throw ApiException(ApiError.UNKNOWN, "network error: ${e.message}", cause = e)
         } finally {
             connection.disconnect()
-        }
-    }
-
-    /**
-     * Reads a body up to [TransportSecurity.MAX_RESPONSE_BYTES] and stops.
-     *
-     * The cap is enforced while reading, not after: a server that streams forever would
-     * otherwise fill the heap before the length was ever checked.
-     */
-    private fun readCapped(stream: java.io.InputStream?): String? {
-        if (stream == null) return null
-        return stream.bufferedReader().use { reader ->
-            val buffer = CharArray(8 * 1024)
-            val out = StringBuilder()
-            while (true) {
-                val read = reader.read(buffer)
-                if (read <= 0) break
-                out.append(buffer, 0, read)
-                if (TransportSecurity.exceedsCap(out.length)) {
-                    throw ApiException(ApiError.PAYLOAD_TOO_LARGE, "the response is too large")
-                }
-            }
-            out.toString()
         }
     }
 

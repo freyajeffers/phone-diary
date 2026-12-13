@@ -68,7 +68,63 @@ object TransportSecurity {
         val type = contentType?.lowercase().orEmpty()
         if (type.isNotEmpty() && "json" !in type) return false
         val first = body.trimStart().firstOrNull() ?: return true
-        return first == '{' || first == '[' || first == '"' || first.isDigit() || first == '-' ||
-            first == 't' || first == 'f' || first == 'n'
+        return first == '{' ||
+            first == '[' ||
+            first == '"' ||
+            first.isDigit() ||
+            first == '-' ||
+            first == 't' ||
+            first == 'f' ||
+            first == 'n'
+    }
+}
+
+/**
+ * Reads a response body under the rules above, or throws [ApiException].
+ *
+ * Kept here rather than inside the client because four separate refusals happen at this one
+ * seam — a redirect, a declared length past the cap, a streamed body past the cap, and a `200`
+ * whose body is not JSON — and a client that mixed them with its own control flow was one
+ * `throwsCount` over budget and, worse, easy to read as four unrelated conditions.
+ */
+internal fun readResponseBody(
+    status: Int,
+    declaredLength: Long,
+    contentType: String?,
+    stream: java.io.InputStream?,
+): String {
+    if (status in 300..399) {
+        throw ApiException(ApiError.UNKNOWN, "the backend answered with a redirect")
+    }
+    if (declaredLength > 0 && !TransportSecurity.lengthAcceptable(declaredLength)) {
+        throw ApiException(ApiError.PAYLOAD_TOO_LARGE, "the response is too large")
+    }
+    val text = readCapped(stream)
+    if (!TransportSecurity.looksLikeJson(contentType, text)) {
+        throw ApiException(ApiError.UNKNOWN, "the backend answered with something that is not JSON")
+    }
+    return text
+}
+
+/**
+ * The read cap, applied while reading rather than after.
+ *
+ * A hostile server that never ends its body is the case a declared length does not cover, so
+ * the limit is enforced on every chunk instead of on the `Content-Length` header.
+ */
+private fun readCapped(stream: java.io.InputStream?): String {
+    if (stream == null) return ""
+    return stream.bufferedReader().use { reader ->
+        val buffer = CharArray(8 * 1024)
+        val out = StringBuilder()
+        while (true) {
+            val read = reader.read(buffer)
+            if (read <= 0) break
+            out.append(buffer, 0, read)
+            if (TransportSecurity.exceedsCap(out.length)) {
+                throw ApiException(ApiError.PAYLOAD_TOO_LARGE, "the response is too large")
+            }
+        }
+        out.toString()
     }
 }
