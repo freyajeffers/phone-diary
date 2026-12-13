@@ -142,12 +142,17 @@ data class ManagedDevicePolicy(
                 lockDebugging = owner.boolean("lock_debugging") ?: false,
                 lockFactoryReset = owner.boolean("lock_factory_reset") ?: false,
                 lockTethering = owner.boolean("lock_tethering") ?: false,
+                // Missing or unreadable is not "the weaker mode": a signed policy that says
+                // nothing about enforcement has to leave the phone on the default the audit asks
+                // for, and a phone that is not the Device Owner cannot suspend anyway —
+                // `DeviceOwnerRuntimePolicy.enforcement` answers OVERLAY there on its own
+                // (R10-ADV1-02).
                 enforcementMode =
                     owner
                         .string("enforcement_mode")
                         ?.uppercase()
                         ?.let { value -> runCatching { EnforcementMode.valueOf(value) }.getOrNull() }
-                        ?: EnforcementMode.OVERLAY,
+                        ?: EnforcementMode.SUSPEND,
                 restoreSystemApps = systemApps?.boolean("restore") ?: true,
                 allowedSystemApps = allowedSystemApps,
                 hiddenSystemApps = hiddenSystemApps,

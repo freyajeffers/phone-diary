@@ -113,6 +113,20 @@ class DeviceOwnerPolicyTest {
     }
 
     @Test
+    fun `a policy that says nothing about enforcement leaves the stronger mode on`() {
+        // R10-ADV1-02: a Device Owner phone defaults to suspension. An older or hand-written
+        // policy body with no `enforcement_mode` used to parse back as OVERLAY — the mode the
+        // audit named as the bypass — so the phone silently switched to the weaker half every
+        // time the store was re-read. A phone that is not the owner still gets an overlay,
+        // because `DeviceOwnerRuntimePolicy` answers that for `isOwner = false` regardless.
+        val silent = ManagedDevicePolicy.fromBody("""{"device_owner":{"auto_update":false}}""")
+        assertEquals(EnforcementMode.SUSPEND, silent.enforcementMode)
+
+        val unreadable = ManagedDevicePolicy.fromBody("""{"device_owner":{"enforcement_mode":"sometimes"}}""")
+        assertEquals(EnforcementMode.SUSPEND, unreadable.enforcementMode)
+    }
+
+    @Test
     fun `accepts roadmap aliases for updater, system apps, focus, VPN, and hybrid enforcement`() {
         val policy =
             ManagedDevicePolicy.fromBody(
@@ -145,7 +159,9 @@ class DeviceOwnerPolicyTest {
 
         assertTrue(policy.autoUpdate)
         assertEquals(HardeningProfile.STANDARD, policy.hardeningProfile)
-        assertEquals(EnforcementMode.OVERLAY, policy.enforcementMode)
+        // Suspension, not the overlay the audit named as a bypass (R10-ADV1-02). A phone that
+        // is not the Device Owner still falls back to an overlay at runtime.
+        assertEquals(EnforcementMode.SUSPEND, policy.enforcementMode)
         assertFalse(policy.focusLockTask)
         assertTrue(policy.hiddenSystemApps.isEmpty())
         assertTrue(policy.privateDnsHost == null)

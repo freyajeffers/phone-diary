@@ -31,6 +31,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- **A policy that said nothing about how a block is enforced put the phone back on the weaker mode.** `ManagedDevicePolicy.fromBody` answered `OVERLAY` for a missing or unreadable `enforcement_mode`, so every time the signed policy was re-read — after a reboot, after a sync, on the path the guard uses — a Device Owner phone that had been suspending apps quietly switched to drawing over them, which the audit named as the bypass. The fallback is now `SUSPEND`, matching the field's own default; a phone that is not the Device Owner still gets an overlay, because the runtime policy decides that from ownership rather than from the parsed body. Pinned by `DeviceOwnerPolicyTest` (a body with no field and a body with an unreadable one).
+
 - **Migration policy marker added for the deletion deadline contract.** The state-machine migration now explicitly records the expand-and-contract step after backfilling existing deletion jobs.
 
 - **CI installs `age` before the disaster-recovery drill.** The restore-drill tests invoke `age-keygen` and previously failed on the clean GitHub runner because the dependency was absent.
