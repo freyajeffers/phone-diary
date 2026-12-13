@@ -29,7 +29,10 @@ export const UNENROLL_DOMAIN = "PD_UNENROLL_V1\u0000";
 export const COMMAND_DOMAIN_PREFIX = "PD_CMD_V1|";
 export const COSIGN_DOMAIN_PREFIX = "PD_COSIGN_V1|";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// PostgreSQL accepts any hexadecimal UUID layout, including deterministic test
+// fixtures whose version/variant bits are zero. Keep the edge boundary aligned
+// with the database's uuid cast rather than imposing an RFC-only restriction.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 const KEY_ID_RE = /^[A-Za-z0-9._-]{3,64}$/;
 const KIND_RE = /^[A-Za-z][A-Za-z0-9_]{0,63}$/;

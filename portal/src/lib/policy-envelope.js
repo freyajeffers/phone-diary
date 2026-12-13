@@ -55,6 +55,9 @@ export function publishRequest({ deviceId, expectedRevision, body, signed, cosig
   if (typeof bound !== "number" || !Number.isInteger(bound) || bound < 0) {
     throw new Error("a v2 envelope must name the revision it was signed for");
   }
+  if (typeof expectedRevision !== "number" || !Number.isInteger(expectedRevision) || expectedRevision < 0) {
+    throw new Error("a publish must name the form revision");
+  }
   if (typeof signed.signed_payload !== "string" || signed.signed_payload.length === 0) {
     throw new Error("a v2 envelope must carry the bytes it signed");
   }
@@ -65,8 +68,9 @@ export function publishRequest({ deviceId, expectedRevision, body, signed, cosig
     boundRevision: bound,
     args: {
       p_device: deviceId,
-      // The signature binds this revision, so it is the only one that can succeed.
-      p_expected_revision: bound,
+      // The RPC checks both the form's optimistic-lock revision and the
+      // envelope's signed revision.
+      p_expected_revision: expectedRevision,
       p_body: body,
       p_signature: signed.signature,
       p_signing_key_id: signed.key_id,

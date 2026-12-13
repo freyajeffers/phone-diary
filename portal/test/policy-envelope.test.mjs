@@ -60,14 +60,19 @@ test("a v1 signature is refused now that the signing function is v2 only", () =>
   );
 });
 
-test("a v2 publish uses the revision the envelope named, not the form's", () => {
+test("a v2 publish sends the form revision while retaining the envelope binding", () => {
   const request = publishRequest({ deviceId: DEVICE, expectedRevision: 3, body: BODY, signed: v2Signed });
   assert.equal(request.rpc, "rpc_publish_policy_v2");
   assert.equal(request.boundRevision, 7);
-  assert.equal(request.args.p_expected_revision, 7);
+  assert.equal(request.args.p_expected_revision, 3);
   assert.equal(request.args.p_envelope_version, 2);
   assert.equal(request.args.p_signed_payload, v2Signed.signed_payload);
   assert.equal(request.args.p_signing_key_id, v2Signed.key_id);
+});
+
+test("a stale form reaches the optimistic lock instead of being silently rebased", () => {
+  const request = publishRequest({ deviceId: DEVICE, expectedRevision: 3, body: BODY, signed: v2Signed });
+  assert.notEqual(request.args.p_expected_revision, request.boundRevision);
 });
 
 test("a v2 signature that cannot say what it was bound to is refused", () => {

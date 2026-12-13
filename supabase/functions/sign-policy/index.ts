@@ -39,7 +39,7 @@ import { corsHeaders, handleCors } from "../_shared/cors.js";
 import { createRestClient } from "../_shared/postgrest.js";
 import { classifyCanonicalError } from "./contract.js";
 import { cosignatureForStorage, verifyParentCosignature } from "./cosign.mjs";
-import { signCanonical } from "./crypto.mjs";
+import { signCanonical, textToB64 } from "./crypto.mjs";
 import {
   POLICY_DOMAIN,
   UNENROLL_DOMAIN,
@@ -430,7 +430,9 @@ Deno.serve(async (req: Request): Promise<Response> => {
     body_sha256: bodySha256,
     expected_revision: expectedRevision,
     canonical: canonicalText,
-    signed_payload: signedText,
+    // PostgreSQL text cannot contain the NUL domain separator. The RPC stores
+    // the signed bytes as base64 and decodes them before verification.
+    signed_payload: textToB64(signedText),
     signature,
     // The other parent's signature, verified above and returned so the caller publishes
     // with it (rpc_publish_policy_v3 / the command payload). Null when the household is
