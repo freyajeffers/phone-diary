@@ -50,6 +50,8 @@ export function deviceIdentitySection(device) {
 export function captureSection(device, family, csrf, capture, installedApps, readOnly = false) {
   const days = capture?.retention_days ?? 7;
   const blocked = capture?.blocked ?? [];
+  const policyRevision = capture?.policy_revision;
+  const policySource = capture?.policy_source ?? "projection";
   const choices = [1, 7, 14, 30, 90]
     .map(
       (d) =>
@@ -66,6 +68,7 @@ export function captureSection(device, family, csrf, capture, installedApps, rea
         : `<form method="post" action="/f/${family.id}/devices/${device.id}/capture">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
         <input type="hidden" name="action" value="unblock">
+        ${policyRevision ? `<input type="hidden" name="expected_revision" value="${escapeHtml(String(policyRevision))}">` : ""}
         <input type="hidden" name="package" value="${escapeHtml(pkg)}">
         <button type="submit" class="plain">Stop blocking</button>
       </form>`}</td></tr>`,
@@ -94,10 +97,14 @@ ${readOnly ? "" : `<form method="post" action="/f/${family.id}/devices/${device.
 
 <h2>Not recorded</h2>
 <p class="meta">${t("body.device-sections.4")}</p>
+<p class="meta">${policySource === "signed policy"
+    ? `These blocks come from signed policy revision ${escapeHtml(String(policyRevision))}; the phone applies them on its next check-in.`
+    : "This list is the server projection until this phone has a signed policy."}</p>
 <table><tbody>${blockedRows}</tbody></table>
 ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="action" value="block">
+  ${policyRevision ? `<input type="hidden" name="expected_revision" value="${escapeHtml(String(policyRevision))}">` : ""}
   <label>Block <select name="package">${options}</select></label>
   <button type="submit">Block this app</button>
 </form>` : ""}`;

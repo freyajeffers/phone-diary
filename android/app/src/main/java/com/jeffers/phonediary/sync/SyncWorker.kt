@@ -2,15 +2,8 @@ package com.jeffers.phonediary.sync
 
 import android.content.Context
 import android.util.Log
-import androidx.work.Constraints
 import androidx.work.CoroutineWorker
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.ExistingWorkPolicy
 import androidx.work.ListenableWorker
-import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.apps.AppInventory
@@ -44,7 +37,6 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import java.util.UUID
-import java.util.concurrent.TimeUnit
 
 /** How long an unchanged app list may go unreported before it is sent again. */
 private const val INVENTORY_REFRESH_MS = 24L * 60 * 60 * 1000
@@ -96,58 +88,6 @@ class SyncWorker(
         @Volatile
         var lastResult: String? = null
             private set
-    }
-}
-
-object SyncScheduler {
-    /** WorkManager's floor for periodic work. */
-    private val constraints =
-        Constraints
-            .Builder()
-            .setRequiredNetworkType(NetworkType.CONNECTED)
-            .build()
-
-    /**
-     * The interval is the policy's, floored at 15 minutes because that is the
-     * shortest period WorkManager will run at all. Asking for less would not
-     * schedule more often; it would silently be rounded, which is worse than a
-     * documented floor.
-     */
-    fun ensurePeriodic(context: Context) {
-        val minutes =
-            com.jeffers.phonediary.data
-                .PolicyStore(context)
-                .capture()
-                .syncMinutes
-        val request =
-            PeriodicWorkRequestBuilder<SyncWorker>(minutes, TimeUnit.MINUTES)
-                .setConstraints(constraints)
-                .build()
-
-        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
-            SyncWorker.UNIQUE_PERIODIC,
-            ExistingPeriodicWorkPolicy.UPDATE,
-            request,
-        )
-    }
-
-    /** Runs once soon, for the case where the parent is watching the portal. */
-    fun syncNow(context: Context) {
-        val request =
-            OneTimeWorkRequestBuilder<SyncWorker>()
-                .setConstraints(constraints)
-                .build()
-
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            SyncWorker.UNIQUE_NOW,
-            ExistingWorkPolicy.REPLACE,
-            request,
-        )
-    }
-
-    fun cancelAll(context: Context) {
-        WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.UNIQUE_PERIODIC)
-        WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.UNIQUE_NOW)
     }
 }
 
@@ -226,17 +166,6 @@ private suspend fun performSyncOnce(
         )
 
     return uploadAndApply(context, api, store, events, queued.size, pending, envelope, isolated)
-}
-
-/** What this phone can actually read, every cycle. */
-private suspend fun reportCapabilities(
-    api: PhoneDiaryApi,
-    context: Context,
-) {
-    // Permissions change without the app being opened, and a parent staring at a silent
-    // location card needs the phone to say "I am not allowed" rather than nothing at all.
-    com.jeffers.phonediary.device.CapabilityReporter
-        .report(api, context)
 }
 
 /** The app list — only when it changed, or when a day has passed since it was sent. */

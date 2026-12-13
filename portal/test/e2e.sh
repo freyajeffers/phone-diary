@@ -27,6 +27,14 @@ FAMILY=d0d0d0d0-0000-0000-0000-000000000001
 DEVICE=d0d0d0d0-0000-0000-0000-0000000000d1
 JAR=$(mktemp)
 PSQL=(docker exec -i "$DB_CONTAINER" psql -U postgres -tAc)
+# Direct inventory fixtures must carry the same batch provenance a real report gets from
+# rpc_report_apps_v1. A fresh proof per run also makes a reactivated row a legitimate new
+# inventory report under the append-only inventory trigger.
+PROOF_SHA=$(printf '%s' "e2e-$BASHPID-$(date +%s%N)" | sha256sum | cut -d' ' -f1)
+"${PSQL[@]}" "insert into public.device_sync_proofs (family_id, device_id, batch_sha256, envelope_version, event_count)
+  values ('$FAMILY','$DEVICE','$PROOF_SHA',1,0)
+  on conflict (device_id, batch_sha256) do nothing;" >/dev/null
+PROOF_ID=$("${PSQL[@]}" "select id from public.device_sync_proofs where device_id='$DEVICE' and batch_sha256='$PROOF_SHA';" | tr -d ' ')
 # Evidence tables refuse an ordinary delete: `guard_tenant_delete()` and
 # `pd_audit_delete_guard()` only permit one inside a verified family deletion, and
 # `audit_log.family_id` is on delete restrict, so a fixture family cannot be removed while
@@ -772,6 +780,26 @@ DAYS=$("${PSQL[@]}" "select default_days from public.retention_settings where de
 check "the refused change stored nothing" "$DAYS" "14"
 # Leave the seeded window behind for whatever runs next.
 "${PSQL[@]}" "update public.retention_settings set default_days = 7 where device_id='$DEVICE';" >/dev/null
+
+echo "== a capture block is published as policy state =="
+BLOCK_PKG=com.instagram.android
+BLOCK_REV=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+BLOCK=$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "action=block" \
+  --data-urlencode "package=$BLOCK_PKG" --data-urlencode "expected_revision=$BLOCK_REV" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/capture")
+check "blocking an app redirects" "${BLOCK%% *}" "303"
+check "blocking an app confirms the policy edit" "${BLOCK#* }" "$BASE/f/$FAMILY/devices/$DEVICE?notice=capture-saved"
+BLOCK_PROOF=$("${PSQL[@]}" "select (policy_revision = (select current_revision from public.policies where device_id='$DEVICE')) and length(policy_sha256) = 64 from public.app_capture_blocks where device_id='$DEVICE' and package_name='$BLOCK_PKG';" | tr -d ' ')
+check "the projection names its signed revision and hash" "$BLOCK_PROOF" "t"
+BODY=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q "come from signed policy revision" <<<"$BODY" && pass "the page explains the policy-owned block" || bad "policy block explanation missing"
+UNBLOCK_REV=$("${PSQL[@]}" "select current_revision from public.policies where device_id='$DEVICE';" | tr -d ' ')
+UNBLOCK=$(curl -s -o /dev/null -w '%{http_code}' -b "$JAR" -c "$JAR" \
+  --data-urlencode "csrf=$CSRF" --data-urlencode "action=unblock" \
+  --data-urlencode "package=$BLOCK_PKG" --data-urlencode "expected_revision=$UNBLOCK_REV" \
+  "$BASE/f/$FAMILY/devices/$DEVICE/capture")
+check "unblocking an app also publishes" "$UNBLOCK" "303"
 
 echo "== the diary groups a conversation =="
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type='NOTIFICATION_POSTED';" >/dev/null

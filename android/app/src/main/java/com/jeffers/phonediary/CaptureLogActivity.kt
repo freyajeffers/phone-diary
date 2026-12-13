@@ -15,9 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.ui.AppSurface
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import com.jeffers.phonediary.ui.LocaleTime
 
 /** PIN-free, read-only receipt of metadata the phone has recorded. */
 class CaptureLogActivity : ComponentActivity() {
@@ -26,7 +24,6 @@ class CaptureLogActivity : ComponentActivity() {
         setContent {
             AppSurface {
                 val records = remember { CaptureLog.forContext(this@CaptureLogActivity).all() }
-                val format = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()) }
                 Column(Modifier.fillMaxSize().padding(24.dp)) {
                     Text("What this phone has recorded", style = MaterialTheme.typography.headlineSmall)
                     Text(
@@ -39,7 +36,7 @@ class CaptureLogActivity : ComponentActivity() {
                             val label = record.label.ifBlank { CaptureLog.word(record.type) }
                             val verb = CaptureLog.verb(record.type)
                             Text(
-                                "${format.format(Date(record.at))}  ${if (verb.isBlank()) label else "$verb $label"}",
+                                "${LocaleTime.short(record.at)}  ${if (verb.isBlank()) label else "$verb $label"}",
                                 modifier = Modifier.padding(vertical = 6.dp),
                             )
                         }

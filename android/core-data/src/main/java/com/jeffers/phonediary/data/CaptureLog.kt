@@ -140,33 +140,38 @@ class CaptureLog private constructor(
             }
 
         /** Plain words. A child reading their own receipt should not meet an enum. */
-        fun word(type: String): String =
-            when (type) {
-                "NOTIFICATION_POSTED" -> "notifications"
-                "SCREEN_TEXT" -> "screens you had open"
-                "APP_FOREGROUND_STARTED", "APP_FOREGROUND_ENDED" -> "apps opened"
-                "SCREEN_ON", "SCREEN_OFF", "UNLOCK", "LOCK" -> "phone screen on and off"
-                "LOCATION_SAMPLE" -> "where the phone was"
-                "LIMIT_REACHED" -> "times a limit was reached"
-                "BOOT" -> "phone restarts"
-                "GUARD_REARMED" -> "times the limits were switched back on"
-                "ADMIN_ACTIVATED" -> "asking before the app is removed"
-                "ADMIN_DEACTIVATE_REQUESTED" -> "times someone asked to remove the app"
-                "ADMIN_DEACTIVATED" -> "times the app was allowed to be removed"
-                "NEW_APP_QUARANTINED" -> "new apps waiting for a parent"
-                "NEW_APP_APPROVED" -> "new apps a parent approved"
-                "NEW_APP_QUARANTINE_FAILED" -> "new apps the phone could not hold"
-                "OVERRIDE_ALLOWED" -> "apps allowed for a while"
-                "POLICY_DRIFT_HEALED" -> "times the phone put its own settings back"
-                "POLICY_DRIFT_HEAL_FAILED" -> "times the phone could not put its settings back"
-                "LOST_MODE_ENGAGED" -> "times this phone was marked lost"
-                "LOST_MODE_CLEARED" -> "times this phone stopped being marked lost"
-                "CAMERA_BEDTIME_OFF" -> "bedtimes the camera was off"
-                "CAMERA_BEDTIME_ON" -> "mornings the camera came back"
-                "POLICY_AUTO_ROLLBACK" -> "automatic policy recoveries"
-                "POLICY_CHANGED" -> "collection rules changed"
-                else -> "other activity"
-            }
+        fun word(type: String): String = words[type] ?: "other activity"
+
+        private val words =
+            mapOf(
+                "NOTIFICATION_POSTED" to "notifications",
+                "SCREEN_TEXT" to "screens you had open",
+                "APP_FOREGROUND_STARTED" to "apps opened",
+                "APP_FOREGROUND_ENDED" to "apps opened",
+                "SCREEN_ON" to "phone screen on and off",
+                "SCREEN_OFF" to "phone screen on and off",
+                "UNLOCK" to "phone screen on and off",
+                "LOCK" to "phone screen on and off",
+                "LOCATION_SAMPLE" to "where the phone was",
+                "LIMIT_REACHED" to "times a limit was reached",
+                "BOOT" to "phone restarts",
+                "GUARD_REARMED" to "times the limits were switched back on",
+                "ADMIN_ACTIVATED" to "asking before the app is removed",
+                "ADMIN_DEACTIVATE_REQUESTED" to "times someone asked to remove the app",
+                "ADMIN_DEACTIVATED" to "times the app was allowed to be removed",
+                "NEW_APP_QUARANTINED" to "new apps waiting for a parent",
+                "NEW_APP_APPROVED" to "new apps a parent approved",
+                "NEW_APP_QUARANTINE_FAILED" to "new apps the phone could not hold",
+                "OVERRIDE_ALLOWED" to "apps allowed for a while",
+                "POLICY_DRIFT_HEALED" to "times the phone put its own settings back",
+                "POLICY_DRIFT_HEAL_FAILED" to "times the phone could not put its settings back",
+                "LOST_MODE_ENGAGED" to "times this phone was marked lost",
+                "LOST_MODE_CLEARED" to "times this phone stopped being marked lost",
+                "CAMERA_BEDTIME_OFF" to "bedtimes the camera was off",
+                "CAMERA_BEDTIME_ON" to "mornings the camera came back",
+                "POLICY_AUTO_ROLLBACK" to "automatic policy recoveries",
+                "POLICY_CHANGED" to "collection rules changed",
+            )
 
         /**
          * The singular of a phrase already produced by [word], for a count of one.
