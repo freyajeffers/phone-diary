@@ -3,20 +3,36 @@
 # Source of truth is this file; copy it there, do not edit the installed copy in place.
 """
 fdroid-watcher.py
-Watches project build output dirs for new or rebuilt *.apk files, copies them
-atomically into /home/freya/Projects/fdroid-repo-public/repo, and runs fdroid update.
+Publishes verified release APKs into the signed F-Droid repository.
 
-How rebuilds/updates work:
-- Uses inotifywait on close_write,create,moved_to under /home/freya/Projects.
-- Ignores events inside /home/freya/Projects/fdroid-repo-public and ignores test APKs.
-- Debounces rapid events per APK path and waits until file size is stable.
-- Derives the package name and `versionCode` with `aapt` and archives each APK as
-  `packageName_versionCode.apk`, preserving older versions in the native F-Droid repo.
-- Replaces only an existing APK with the same package/versionCode when the hash changes.
-- Runs `fdroid update --create-metadata --clean` so rebuilt APKs are always re-scanned.
+It watches one directory — the post-verification staging directory — and nothing else.
+
+That is the whole design (R10-SC-02). It used to watch every `build/outputs/apk` tree under
+the projects directory, which meant the watcher's input was whatever a build had last left
+on disk: a debug build, an APK that failed the Device Owner manifest gate, an APK from a
+worktree mid-edit. Every one of those is an artifact nobody verified, and publishing one
+cannot be undone — F-Droid clients keep it, and a debug-signed build with the release
+package name can never be updated in place.
+
+So the input is a hand-off, not a directory scan:
+
+  * `tools/build-release.sh` copies an APK into the staging directory only after it has
+    proved the signer, the scheme, the manifest and the version order, and it puts a
+    `<apk>.provenance.json` beside it saying what it proved.
+  * This watcher re-derives every one of those facts from the bytes it is about to publish
+    (hash, package, versionCode, signer, signature scheme) and refuses the artifact unless
+    the derived values agree with the provenance file.
+  * A package named in `FDROID_PINNED_SIGNERS` must be signed by exactly that certificate.
+    With `FDROID_REQUIRE_SIGNER_PIN=1` an unpinned package is refused too, so a host that
+    owns its release key can make the allowlist mandatory rather than advisory.
+
+Publishing is an independent atomic copy (never a hardlink: the build tree is mutable) into
+`<repo>/<package>_<versionCode>.apk`, then `fdroid update --create-metadata --clean`, so a
+rebuilt APK with the same versionCode is re-scanned rather than quietly skipped.
 """
 
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -26,15 +42,19 @@ import sys
 import time
 from pathlib import Path
 
-WATCH_ROOTS = ["/home/freya/Projects"]
-FDROID_ROOT = Path("/home/freya/Projects/fdroid-repo-public").resolve()
+FDROID_ROOT = Path(os.environ.get("FDROID_ROOT", "/home/freya/Projects/fdroid-repo-public")).resolve()
 REPO_DIR = FDROID_ROOT / "repo"
+STAGING_DIR = Path(
+    os.environ.get("FDROID_STAGING_DIR", str(FDROID_ROOT / "staging"))
+).resolve()
 MIN_STABLE_SECONDS = 2
 POLL_INTERVAL = 15
 DEBOUNCE_SECONDS = 3
 # A mirror sync uploads the whole repository the first time and only changed files
 # afterwards; an hour is generous for a remote bucket and still bounds the loop.
 MIRROR_TIMEOUT_SECONDS = 3600
+PROVENANCE_SUFFIX = ".provenance.json"
+SIGNATURE_SCHEME = "v3"
 
 _last_processed: dict[str, tuple[float, str]] = {}
 
@@ -42,6 +62,10 @@ _last_processed: dict[str, tuple[float, str]] = {}
 def log(*a, **kw):
     print(time.strftime("%Y-%m-%d %H:%M:%S"), *a, file=sys.stdout, **kw)
     sys.stdout.flush()
+
+
+class Refusal(Exception):
+    """An artifact this watcher will not publish, with the reason in the message."""
 
 
 def sha256_file(path: Path) -> str:
@@ -67,7 +91,10 @@ def run_cmd(cmd, cwd=None, timeout=300):
     return p
 
 
-def stable_file(path: Path, wait_seconds=MIN_STABLE_SECONDS) -> bool:
+def stable_file(path: Path, wait_seconds: float | None = None) -> bool:
+    # Read the module setting at call time: the constant is patched in tests, and a default
+    # argument would capture the import-time value instead.
+    wait_seconds = MIN_STABLE_SECONDS if wait_seconds is None else wait_seconds
     last_size = -1
     stable_for = 0
     while True:
@@ -85,16 +112,28 @@ def stable_file(path: Path, wait_seconds=MIN_STABLE_SECONDS) -> bool:
         time.sleep(1)
 
 
-def derive_dest_name(path: Path) -> str:
-    parts = path.parts
-    # Look for .../ <project> / <module> / build / outputs / apk / <variant...> / <file.apk>
-    for idx in range(len(parts) - 3):
-        if parts[idx : idx + 3] == ("build", "outputs", "apk"):
-            project = parts[idx - 2] if idx >= 2 else parts[idx - 1]
-            variant_parts = parts[idx + 3 : -1]
-            variant = "-".join(variant_parts) if variant_parts else "default"
-            return f"{project.lower()}-{variant.lower()}.apk"
-    return f"{path.parent.name.lower()}-{path.name.lower()}"
+def pinned_signers() -> dict[str, str]:
+    """`package=sha256hex` pairs from FDROID_PINNED_SIGNERS; a malformed entry is fatal.
+
+    A pin that silently fails to parse is a pin that is not enforced, so the bad entry is
+    an error rather than a skipped one.
+    """
+    raw = os.environ.get("FDROID_PINNED_SIGNERS", "")
+    pins: dict[str, str] = {}
+    for entry in raw.replace(";", ",").split(","):
+        entry = entry.strip()
+        if not entry:
+            continue
+        package, _, digest = entry.partition("=")
+        normalized = digest.replace(":", "").strip().lower()
+        if not package or not re.fullmatch(r"[0-9a-f]{64}", normalized):
+            raise SystemExit(f"FDROID_PINNED_SIGNERS entry is malformed: {entry!r}")
+        pins[package.strip()] = normalized
+    return pins
+
+
+def require_signer_pin() -> bool:
+    return os.environ.get("FDROID_REQUIRE_SIGNER_PIN", "").lower() in {"1", "true", "yes"}
 
 
 def publish_apk(src: Path, dest_dir: Path, dest_name: str) -> tuple[Path | None, bool]:
@@ -152,6 +191,112 @@ def apk_identity(path: Path) -> tuple[str, int] | None:
     return match.group(1), int(match.group(2))
 
 
+def signer_digests(path: Path) -> list[str]:
+    """The distinct signer certificate digests `apksigner verify --print-certs` reports."""
+    try:
+        result = subprocess.run(
+            ["apksigner", "verify", "--print-certs", str(path)],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=120,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired) as error:
+        raise Refusal(f"apksigner could not run: {error}") from error
+    output = result.stdout or ""
+    if result.returncode != 0:
+        raise Refusal(f"apksigner rejected the APK: {output.strip()[-300:]}")
+    digests: list[str] = []
+    for digest in re.findall(r"^Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F:]+)",
+                             output, re.MULTILINE):
+        normalized = digest.replace(":", "").strip().lower()
+        if normalized not in digests:
+            digests.append(normalized)
+    return digests
+
+
+def has_v3_signature(path: Path) -> bool:
+    try:
+        result = subprocess.run(
+            ["apksigner", "verify", "--print-certs", str(path)],
+            check=False,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            timeout=120,
+        )
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return False
+    return "Verified using v3 scheme (APK Signature Scheme v3): true" in (result.stdout or "")
+
+
+def provenance_path(apk: Path) -> Path:
+    return apk.with_name(apk.name + PROVENANCE_SUFFIX)
+
+
+def read_provenance(apk: Path) -> dict:
+    path = provenance_path(apk)
+    if not path.is_file():
+        raise Refusal(f"no {PROVENANCE_SUFFIX} beside {apk.name}: nothing proved this artifact")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise Refusal(f"{path.name} is unreadable: {error}") from error
+    if not isinstance(data, dict):
+        raise Refusal(f"{path.name} is not an object")
+    return data
+
+
+def verify_staged_apk(apk: Path) -> tuple[str, int]:
+    """Re-derive every fact the release pipeline claimed, or refuse to publish.
+
+    The provenance file is an accusation to be checked, not a credential: this function
+    recomputes the hash from the bytes, reads the package and versionCode out of the
+    artifact, and asks `apksigner` who signed it. A provenance file that disagrees with the
+    APK beside it is treated as evidence the hand-off was tampered with.
+    """
+
+    provenance = read_provenance(apk)
+    actual_hash = sha256_file(apk)
+    claimed_hash = str(provenance.get("sha256", "")).lower()
+    if claimed_hash != actual_hash:
+        raise Refusal(
+            f"{apk.name} hashes to {actual_hash[:16]}…, provenance says {claimed_hash[:16] or '<none>'}…"
+        )
+
+    identity = apk_identity(apk)
+    if identity is None:
+        raise Refusal(f"could not read package/versionCode from {apk.name}")
+    package, version_code = identity
+    if str(provenance.get("package")) != package:
+        raise Refusal(f"{apk.name} is {package}, provenance says {provenance.get('package')!r}")
+    if int(provenance.get("versionCode", -1)) != version_code:
+        raise Refusal(
+            f"{apk.name} is versionCode {version_code}, provenance says {provenance.get('versionCode')!r}"
+        )
+
+    digests = signer_digests(apk)
+    if len(digests) != 1:
+        raise Refusal(f"{apk.name} carries {len(digests)} signers; exactly one is publishable")
+    signer = digests[0]
+    claimed_signer = str(provenance.get("signerSha256", "")).replace(":", "").lower()
+    if signer != claimed_signer:
+        raise Refusal(f"{apk.name} is signed by {signer[:16]}…, provenance says {claimed_signer[:16] or '<none>'}…")
+
+    if not has_v3_signature(apk):
+        raise Refusal(f"{apk.name} is not v3-signed; the release pipeline publishes {SIGNATURE_SCHEME} only")
+
+    pins = pinned_signers()
+    pinned = pins.get(package)
+    if pinned is not None and pinned != signer:
+        raise Refusal(f"{apk.name} is signed by {signer[:16]}…, pinned signer is {pinned[:16]}…")
+    if pinned is None and require_signer_pin():
+        raise Refusal(f"{package} has no pinned signer and FDROID_REQUIRE_SIGNER_PIN=1")
+
+    return package, version_code
+
+
 def index_repo(repo_root: Path) -> bool:
     # --clean forces fdroidserver to re-read rebuilt APKs even if filename/mtime/versionCode match
     cmd = ["fdroid", "update", "--create-metadata", "--clean", "-v"]
@@ -198,57 +343,62 @@ def mirror_repo() -> bool:
     return False
 
 
-def handle_apk(path: Path):
-    # A debug build must never reach the repo. It carries the same applicationId as
-    # the release and a different signature, so anyone who installed it could never
-    # receive an update — the F-Droid client would fail with a signature mismatch and
-    # the only fix is an uninstall.
-    if "/debug/" in str(path) or path.name.endswith("-debug.apk"):
-        log("SKIP", "debug build, not publishable:", path)
-        return
+def is_staged(path: Path) -> bool:
     try:
         resolved = path.resolve()
     except FileNotFoundError:
-        return
-    if str(resolved).startswith(str(FDROID_ROOT)):
-        return
-    if "/build/outputs/apk/" not in str(resolved):
-        return
-    if "androidtest" in resolved.name.lower() or "androidtest" in str(resolved.parent).lower():
-        log("SKIP", "test APK", resolved)
-        return
-    if "/.worktrees/" in str(resolved) or "/build/chat-extract/" in str(resolved):
-        log("SKIP", "worktree/extract APK", resolved)
-        return
-    log("EVENT", "apk", resolved)
-    if not stable_file(resolved):
-        log("SKIP", "file disappeared or not stable", resolved)
-        return
+        return False
+    if resolved.suffix != ".apk":
+        return False
+    if resolved.parent != STAGING_DIR:
+        return False
+    if "androidtest" in resolved.name.lower():
+        return False
+    return True
+
+
+def handle_apk(path: Path) -> bool:
+    """Publish one staged APK. Returns True when the repository was re-indexed.
+
+    Anything outside the staging directory is ignored rather than verified: this watcher
+    has exactly one input, and a build tree is not it.
+    """
+    if not is_staged(path):
+        return False
+    log("EVENT", "staged apk", path)
+    if not stable_file(path):
+        log("SKIP", "file disappeared or not stable", path)
+        return False
     try:
-        apk_hash = sha256_file(resolved)
+        package_name, version_code = verify_staged_apk(path)
+    except Refusal as refusal:
+        log("REFUSED", refusal)
+        return False
     except FileNotFoundError:
-        return
-    identity = apk_identity(resolved)
-    if identity is None:
-        return
-    package_name, version_code = identity
+        return False
+
+    try:
+        apk_hash = sha256_file(path)
+    except FileNotFoundError:
+        return False
     now = time.time()
-    prev = _last_processed.get(str(resolved))
+    prev = _last_processed.get(str(path))
     if prev and prev[1] == apk_hash and (now - prev[0]) < DEBOUNCE_SECONDS:
-        return
-    _last_processed[str(resolved)] = (now, apk_hash)
+        return False
+    _last_processed[str(path)] = (now, apk_hash)
 
     dest_name = f"{package_name}_{version_code}.apk"
-    dest, changed = publish_apk(resolved, REPO_DIR, dest_name)
-    if dest and changed:
-        ok = index_repo(FDROID_ROOT)
-        if ok:
-            log("INDEXED", dest, f"sha256={apk_hash[:12]}")
-            # The index is what a client reads; a mirror that is not updated with it
-            # serves a repository that is one release behind without saying so.
-            mirror_repo()
-        else:
-            log("INDEX-FAILED", dest)
+    dest, changed = publish_apk(path.resolve(), REPO_DIR, dest_name)
+    if not dest or not changed:
+        return False
+    if not index_repo(FDROID_ROOT):
+        log("INDEX-FAILED", dest)
+        return False
+    log("PUBLISHED", dest, f"sha256={apk_hash[:12]}")
+    # The index is what a client reads; a mirror that is not updated with it serves a
+    # repository that is one release behind without saying so.
+    mirror_repo()
+    return True
 
 
 LAST_INOTIFY_EVENT = [0.0]
@@ -256,50 +406,44 @@ _last_diag = [0.0]
 STALE_AFTER_SECONDS = 3600
 
 
+def staged_apks() -> list[Path]:
+    try:
+        return sorted(p for p in STAGING_DIR.iterdir() if p.suffix == ".apk")
+    except FileNotFoundError:
+        return []
+
+
 def poll_loop():
     """Runs alongside inotify, not instead of it.
 
-    inotify is the fast path; this is the one that guarantees a build is not lost
-    when the fast path silently stops delivering. It logs a heartbeat every cycle so
-    "no output for five days" becomes visible in the journal instead of looking
-    identical to "nothing happened".
+    inotify is the fast path; this is the one that guarantees a hand-off is not lost when
+    the fast path silently stops delivering. It logs a heartbeat every cycle so "no output
+    for five days" becomes visible in the journal instead of looking identical to "nothing
+    happened".
     """
     seen: dict[Path, tuple[int, int, int]] = {}
-    for root in WATCH_ROOTS:
-        for dirpath, _, files in os.walk(root):
-            if "/build/outputs/apk" not in dirpath:
-                continue
-            for f in files:
-                if f.lower().endswith(".apk"):
-                    p = Path(dirpath) / f
-                    try:
-                        st = p.stat()
-                        seen[p] = (st.st_ino, st.st_size, st.st_mtime_ns)
-                    except FileNotFoundError:
-                        pass
-    log("POLL", "baseline APKs:", len(seen))
+    for path in staged_apks():
+        try:
+            st = path.stat()
+        except FileNotFoundError:
+            continue
+        seen[path] = (st.st_ino, st.st_size, st.st_mtime_ns)
+    log("POLL", "baseline staged APKs:", len(seen))
     while True:
         scanned = 0
-        for root in WATCH_ROOTS:
-            for dirpath, _, files in os.walk(root):
-                if "/build/outputs/apk" not in dirpath:
-                    continue
-                for f in files:
-                    if not f.lower().endswith(".apk"):
-                        continue
-                    p = Path(dirpath) / f
-                    try:
-                        st = p.stat()
-                    except FileNotFoundError:
-                        continue
-                    scanned += 1
-                    key = (st.st_ino, st.st_size, st.st_mtime_ns)
-                    if seen.get(p) != key:
-                        seen[p] = key
-                        handle_apk(p)
+        for path in staged_apks():
+            try:
+                st = path.stat()
+            except FileNotFoundError:
+                continue
+            scanned += 1
+            key = (st.st_ino, st.st_size, st.st_mtime_ns)
+            if seen.get(path) != key:
+                seen[path] = key
+                handle_apk(path)
         # Heartbeat: one line per cycle. Cheap, and it is the difference between a
         # watcher that is working and one that has been dead for a week.
-        log("POLL", f"scan ok apks={scanned}")
+        log("POLL", f"scan ok staged={scanned}")
         age = time.time() - LAST_INOTIFY_EVENT[0] if LAST_INOTIFY_EVENT[0] else None
         if age is not None and age > STALE_AFTER_SECONDS:
             log("INOTIFY-STALE", f"no event for {int(age)}s; polling is carrying the load")
@@ -315,12 +459,8 @@ def inotify_loop():
         "close_write,create,moved_to",
         "--format",
         "%w%f",
-        # Build outputs live under build/outputs; everything else in these trees is
-        # churn. Without this the process watches node_modules and .git lock files
-        # and pays for it in memory and log volume.
-        "--exclude",
-        r"(^|/)(\.git|node_modules|\.gradle|\.hermes)(/|$)",
-    ] + WATCH_ROOTS
+        str(STAGING_DIR),
+    ]
     while True:
         # stderr is merged into stdout on purpose. Capturing it separately and never
         # reading it is what wedged this service for five days: inotifywait filled its
@@ -329,7 +469,7 @@ def inotify_loop():
         p = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1
         )
-        log("INOTIFY", "started pid=", p.pid)
+        log("INOTIFY", "started pid=", p.pid, "on", STAGING_DIR)
         assert p.stdout is not None
         try:
             for line in p.stdout:
@@ -366,10 +506,23 @@ def inotify_loop():
 
 def main():
     REPO_DIR.mkdir(parents=True, exist_ok=True)
+    # Somebody has to create the hand-off directory, and the service is the one process
+    # that is always running. Owner-only: a staged artifact is one no other account on this
+    # host may be able to replace between verification and publication.
+    STAGING_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(STAGING_DIR, 0o700)
+    except OSError as error:
+        log("STAGING-PERMS", error)
+    # The pins are read once at start: a malformed entry must stop the service rather than
+    # leave it publishing under a pin nobody enforced.
+    pins = pinned_signers()
+    log("PINS", ",".join(sorted(pins)) or "none",
+        f"require={require_signer_pin()}", f"staging={STAGING_DIR}")
 
-    # Both paths run at once. handle_apk is idempotent (content hash + hardlink
-    # comparison), so a build seen twice costs nothing; a build seen by neither is
-    # the failure this change exists to prevent.
+    # Both paths run at once. handle_apk is idempotent (content hash + independent copy),
+    # so a hand-off seen twice costs nothing; a hand-off seen by neither is the failure
+    # this change exists to prevent.
     threading.Thread(target=poll_loop, name="poll", daemon=True).start()
 
     if shutil.which("inotifywait") is None:

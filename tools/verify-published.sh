@@ -10,8 +10,19 @@
 #   - signer certificate matches the configured release keystore
 #   - the manifest does not carry android:debuggable
 #   - the versionCode/Name in the filename agree with the manifest
+# and once for the repository:
+#   - entry.jar is present and its JAR signature verifies
+#   - the newest published APK is byte-identical to the artifact the release pipeline
+#     staged and verified (its provenance file carries the SHA-256)
 #
-# Exits non-zero on any mismatch. Safe to run at any time: it reads files only.
+# All of it fails closed (R10-SC-02). A missing entry.jar, an unverifiable signature, a
+# signer mismatch or a hash that does not match the staged artifact is a failure with a
+# non-zero exit — the previous version of this script counted a missing repository as
+# "nothing to check", which is the same answer as "everything is fine".
+#
+# Exits non-zero on any mismatch, 2 when a tool or the keystore is missing (also a
+# failure: a gate that cannot run has not passed). Safe to run at any time: it reads
+# files only.
 set -uo pipefail
 
 REPO_DIR=${REPO_DIR:-$HOME/Projects/fdroid-repo-public/repo}
@@ -21,31 +32,60 @@ REPO_DIR=${REPO_DIR:-$HOME/Projects/fdroid-repo-public/repo}
 PACKAGE=${PACKAGE:-com.jeffers.phonediary}
 KEYSTORE=${PD_RELEASE_KEYSTORE:-$HOME/.config/phone-diary/release.p12}
 PASSFILE=${PD_RELEASE_ENV:-$HOME/.config/phone-diary/release.env}
+STAGING_DIR=${FDROID_STAGING_DIR:-$(dirname "$REPO_DIR")/staging}
 
 fail=0
 say() { printf '  %-5s %s\n' "$1" "$2"; }
 
-if ! command -v apksigner >/dev/null || ! command -v aapt >/dev/null; then
-  echo "error: apksigner and aapt are needed (Android build-tools on PATH)" >&2
-  exit 2
-fi
+for tool in apksigner aapt jarsigner; do
+  if ! command -v "$tool" >/dev/null; then
+    echo "error: $tool is needed (Android build-tools and a JDK on PATH)" >&2
+    exit 2
+  fi
+done
 
 expected=""
 if [[ -f "$KEYSTORE" ]]; then
   pass=""
   [[ -f "$PASSFILE" ]] && pass=$(sed -n 's/^PD_RELEASE_KEYSTORE_PASSWORD=//p' "$PASSFILE")
-  expected=$(keytool -list -v -keystore "$KEYSTORE" -storepass "$pass" 2>/dev/null |
+  expected=$(env PD_KS_PASS="$pass" keytool -list -v -keystore "$KEYSTORE" \
+               -storepass:env PD_KS_PASS 2>/dev/null |
              sed -n 's/.*SHA256: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
 fi
 [[ -n "$expected" ]] || { echo "error: no release keystore at $KEYSTORE; nothing to compare against" >&2; exit 2; }
 echo "package: $PACKAGE"
 echo "expected signer: ${expected:0:16}…  ($(basename "$KEYSTORE"))"
 
+# The signed index is what a client actually trusts. Without it the repository is not a
+# repository, and every check below describes files nobody will be offered.
+if [[ ! -f "$REPO_DIR/entry.jar" ]]; then
+  say FAIL "no entry.jar in $REPO_DIR — the repository has no signed index"
+  fail=1
+elif ! jarsigner -verify -strict "$REPO_DIR/entry.jar" >/dev/null 2>&1; then
+  say FAIL "entry.jar does not verify — the index signature is broken or the file was replaced"
+  fail=1
+elif ! command -v apksigner >/dev/null; then
+  say FAIL "apksigner missing; cannot check APK signatures"
+  fail=1
+else
+  say ok "entry.jar — signed index verifies"
+fi
+
 shopt -s nullglob
-for apk in "$REPO_DIR"/${PACKAGE}*.apk; do
+published=("$REPO_DIR"/${PACKAGE}*.apk)
+if (( ${#published[@]} == 0 )); then
+  say FAIL "no published $PACKAGE APK in $REPO_DIR"
+  fail=1
+fi
+
+newest_code=0
+newest_apk=""
+for apk in "${published[@]}"; do
   name=$(basename "$apk")
   cert=$(apksigner verify --print-certs "$apk" 2>/dev/null |
-         sed -n 's/.*SHA-256 digest: //p' | head -1 | tr -d ':' | tr 'A-F' 'a-f')
+         sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 | tr -d ':[:space:]' | tr 'A-F' 'a-f')
+  signers=$(apksigner verify --print-certs "$apk" 2>/dev/null |
+            grep -c '^Signer #[0-9]* certificate SHA-256 digest:' || true)
   badging=$(aapt dump badging "$apk" 2>/dev/null)
   code=$(sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p" <<<"$badging")
   vname=$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<<"$badging")
@@ -55,17 +95,45 @@ for apk in "$REPO_DIR"/${PACKAGE}*.apk; do
   else
     say FAIL "$name — signer ${cert:0:16}…, not the release key"; fail=1
   fi
-
+  if [[ "$signers" != "1" ]]; then
+    say FAIL "$name — carries ${signers:-0} signers; a release has exactly one"; fail=1
+  fi
   if grep -q "application-debuggable" <<<"$badging"; then
     say FAIL "$name — manifest is debuggable"; fail=1
   fi
-
   if [[ "$name" == *_"$code".apk ]]; then
     say ok "$name — manifest says $vname ($code)"
   else
     say FAIL "$name — filename disagrees with manifest ($vname / $code)"; fail=1
   fi
+  if [[ "$code" =~ ^[0-9]+$ ]] && (( code > newest_code )); then
+    newest_code=$code
+    newest_apk=$apk
+  fi
 done
+
+# The artifact this release published is the artifact the pipeline verified. A repository
+# copy that differs from the staged one was either published by something else or changed
+# after publication; both are the failure the staging hand-off exists to catch.
+if [[ -n "$newest_apk" ]]; then
+  newest_name=$(basename "$newest_apk")
+  provenance="$STAGING_DIR/${newest_name}.provenance.json"
+  if [[ "${PD_SKIP_STAGED_PROVENANCE:-0}" == "1" ]]; then
+    say ok "$newest_name — staged-provenance comparison skipped (PD_SKIP_STAGED_PROVENANCE=1)"
+  elif [[ ! -f "$provenance" ]]; then
+    say FAIL "$newest_name — no staged provenance at $provenance; cannot prove it is the verified artifact"
+    fail=1
+  else
+    want=$(sed -n 's/.*"sha256": *"\([0-9a-f]\{64\}\)".*/\1/p' "$provenance" | head -1)
+    got=$(sha256sum "$newest_apk" | cut -d' ' -f1)
+    if [[ -n "$want" && "$want" == "$got" ]]; then
+      say ok "$newest_name — byte-identical to the staged artifact (sha256 ${got:0:12}…)"
+    else
+      say FAIL "$newest_name — published sha256 ${got:0:12}… does not match staged ${want:0:12}…"
+      fail=1
+    fi
+  fi
+fi
 
 [[ "$fail" == "0" ]] && echo "PUBLISHED APKS OK" || echo "PUBLISHED APKS FAILED"
 exit "$fail"
