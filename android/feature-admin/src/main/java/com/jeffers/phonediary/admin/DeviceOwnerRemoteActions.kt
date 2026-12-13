@@ -2,7 +2,7 @@ package com.jeffers.phonediary.admin
 
 import android.app.admin.DevicePolicyManager
 import android.content.Context
-import android.telecom.TelecomManager
+import android.media.AudioManager
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.DeviceEvent
@@ -227,9 +227,19 @@ object DeviceOwnerRemoteActions {
         }
     }
 
+    /**
+     * True while a call is in progress.
+     *
+     * `TelecomManager.isInCall` is the direct answer, but it requires READ_PHONE_STATE, and that
+     * permission also exposes the phone's own identifiers — a large ask for a check that only
+     * needs to know whether audio is routed as a call. The audio mode is the same fact without
+     * the permission: the platform holds MODE_IN_CALL or MODE_IN_COMMUNICATION for the duration
+     * of a call, VoIP included.
+     */
     private fun inCall(context: Context): Boolean {
-        val telecom = context.getSystemService(TelecomManager::class.java)
-        return runCatching { telecom?.isInCall == true }.getOrDefault(false)
+        val audio = context.getSystemService(AudioManager::class.java) ?: return false
+        val mode = runCatching { audio.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+        return mode == AudioManager.MODE_IN_CALL || mode == AudioManager.MODE_IN_COMMUNICATION
     }
 
     private fun record(
