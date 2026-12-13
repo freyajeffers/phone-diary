@@ -260,40 +260,34 @@ test("a database timestamp keeps its instant", () => {
 // ---------------------------------------------------------------------------
 // The version decision
 // ---------------------------------------------------------------------------
+// Wave S0-2B retired v1. There is no input for which this function returns
+// `version: 1`: the two refusals below are the whole decision, and the tests
+// pin that the refusal is named rather than silent.
 
-test("an incapable device gets v1", () => {
-  assert.deepEqual(selectEnvelopeVersion({}), { version: 1 });
-  assert.deepEqual(selectEnvelopeVersion({ requested: 1 }), { version: 1 });
+test("a phone that never advertised v2 is refused, not quietly given v1", () => {
+  const refusal = { error: "envelope_v2_not_advertised", status: 409 };
+  assert.deepEqual(selectEnvelopeVersion({}), refusal);
+  assert.deepEqual(selectEnvelopeVersion({ requested: 2 }), refusal);
+  assert.deepEqual(
+    selectEnvelopeVersion({ advertisedV2: false, custodyLatched: false }),
+    refusal,
+  );
 });
 
-test("a capable or latched device gets v2, and cannot be downgraded", () => {
+test("a capable or latched device is always v2", () => {
   assert.deepEqual(selectEnvelopeVersion({ advertisedV2: true }), { version: 2 });
   assert.deepEqual(selectEnvelopeVersion({ custodyLatched: true }), { version: 2 });
   assert.deepEqual(selectEnvelopeVersion({ advertisedV2: true, requested: 2 }), { version: 2 });
-  assert.deepEqual(
-    selectEnvelopeVersion({ advertisedV2: true, requested: 1 }),
-    { error: "envelope_downgrade_rejected", status: 409 },
-  );
-  assert.deepEqual(
-    selectEnvelopeVersion({ custodyLatched: true, requested: 1 }),
-    { error: "envelope_downgrade_rejected", status: 409 },
-  );
+  assert.deepEqual(selectEnvelopeVersion({ custodyLatched: true, requested: 2 }), { version: 2 });
 });
 
-test("an incapable device cannot be pushed to v2", () => {
-  assert.deepEqual(
-    selectEnvelopeVersion({ requested: 2 }),
-    { error: "envelope_v2_not_advertised", status: 409 },
-  );
-});
-
-test("the cutover flag retires v1 and wins over capability", () => {
-  assert.deepEqual(selectEnvelopeVersion({ enforceV2Only: true }), { version: 2 });
-  assert.deepEqual(selectEnvelopeVersion({ enforceV2Only: true, advertisedV2: true }), { version: 2 });
-  assert.deepEqual(
-    selectEnvelopeVersion({ enforceV2Only: true, requested: 1 }),
-    { error: "envelope_v1_retired", status: 409 },
-  );
+test("asking for v1 is refused by name now that it is retired", () => {
+  const retired = { error: "envelope_v1_retired", status: 409 };
+  // Capability does not matter: a caller cannot hold on to a version the fleet
+  // has moved off, and the refusal is the same sentence either way.
+  assert.deepEqual(selectEnvelopeVersion({ requested: 1 }), retired);
+  assert.deepEqual(selectEnvelopeVersion({ requested: 1, advertisedV2: true }), retired);
+  assert.deepEqual(selectEnvelopeVersion({ requested: 1, custodyLatched: true }), retired);
 });
 
 test("anything that is not a version number is refused", () => {
