@@ -3,6 +3,7 @@
 
 import { publicBaseUrl } from "../auth.js";
 import { config } from "../env.js";
+import { LOCALE_COOKIE, USER_LOCALES, matchLocale } from "../i18n/locale.js";
 import { healthDetailAllowed, publicHealth } from "../lib/http-security.js";
 import { metrics, readBackupStatus, readOpsStatus } from "../lib/metrics.js";
 import { themeBackTarget } from "../lib/portal-controls.js";
@@ -123,6 +124,41 @@ export function getTheme(c) {
     });
   }
   return c.redirect(target, 303);
+}
+
+/**
+ * The language switcher's destination: store the reader's choice, then return them to the
+ * page they were on.
+ *
+ * A GET, like the theme links: this stores a preference, not a fact, and a prefetcher that
+ * flips it is harmless where one that ended a session was not. Only the locales people may
+ * choose are accepted — `en-XA` and `ar-XB` are pseudo-locales used by the verification
+ * gates, and offering one as a preference would leave a reader with accented English and no
+ * way to understand why. The return path is validated by the same helper the theme link
+ * uses, so `?back=https://elsewhere` cannot turn this into an open redirect.
+ */
+/** @param {import("hono").Context} c */
+export function getLanguage(c) {
+  const wanted = matchLocale(c.req.query("set") ?? "");
+  const target = themeBackTarget({
+    back: String(c.req.query("back") ?? ""),
+    referer: c.req.header("referer") ?? "",
+    baseUrl: publicBaseUrl(c.req.raw),
+  });
+  // The switcher is a form on every page; a return target of `/language` would redirect
+  // to itself forever, so it falls back to the portal home.
+  const back = target.split(/[?#]/, 1)[0] === "/language" ? "/" : target;
+
+  if (wanted && USER_LOCALES.includes(wanted)) {
+    setCookie(c, LOCALE_COOKIE, wanted, {
+      path: "/",
+      maxAge: 60 * 60 * 24 * 365,
+      sameSite: "Lax",
+      httpOnly: true,
+      secure: config.secureCookies,
+    });
+  }
+  return c.redirect(back, 303);
 }
 
 export function getDemo(c) {

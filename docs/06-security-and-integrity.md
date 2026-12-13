@@ -37,6 +37,12 @@
 | Media request abuse | expiry, consent check, visible request, Android confirmation | request cancellation/denial tests |
 | Insider access | least privilege, break-glass approval, redacted logs | operator role tests |
 
+The adversary-first view of the same product — six trust boundaries, six adversary
+profiles, four tiers of STRIDE, the bypass taxonomy with its residual risk, and the
+red-team suite that executes those attacks — is §25 in
+[docs/15-threat-model.md](15-threat-model.md). Where the two disagree, §25 is the one with a
+gate behind it.
+
 #### Privacy classification
 
 - **Class A — operational:** app version, policy revision, health heartbeat, permission state, battery percentage (one number, used to decide whether a silence alert would be a false alarm). Short/medium retention.

@@ -7,6 +7,7 @@
 // merged, so the page only asks about the fields where "keep mine" and "take theirs" are
 // genuinely different futures.
 
+import { t } from "../i18n/index.js";
 import { duration, escapeHtml } from "../lib/format.js";
 import { prettifyPackage } from "../lib/usage.js";
 import { badNotice } from "./copy.js";
@@ -61,7 +62,7 @@ export function policyMergePage({
 
   const count = conflicts.length;
   return `
-<h1>Two edits, one policy</h1>
+<h1>${t("body.pages-merge.1")}</h1>
 ${error ? badNotice(error) : ""}
 <p class="lede">Somebody else published these limits while you were editing
 ${escapeHtml(device.nickname)}. Nothing has been lost: the changes you made to fields they
@@ -85,13 +86,12 @@ ${escapeHtml(String(Number(theirsRevision) + 1))}.</p>
   </table>
 
   <div class="row policy-actions">
-    <button type="submit">Publish the merged policy</button>
-    <a href="/f/${family.id}/devices/${device.id}/policy">Discard my edits and start again</a>
+    <button type="submit">${t("body.pages-merge.2")}</button>
+    <a href="/f/${family.id}/devices/${device.id}/policy">${t("body.pages-merge.3")}</a>
   </div>
 </form>
 
-<p class="meta">Discarding publishes nothing. The revision your co-parent published stays in
-force, and the phone keeps obeying it.</p>`;
+<p class="meta">${t("body.pages-merge.4")}</p>`;
 }
 
 /**

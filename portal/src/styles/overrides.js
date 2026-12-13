@@ -10,7 +10,7 @@ export const OVERRIDES_CSS = `
        drawer at this width, and the drawer's own rules (further down) give its list its
        geometry. */
     header.bar nav { width: 100%; gap: .7rem; overflow-x: auto; padding-bottom: .15rem; }
-    header.bar .who { margin-left: 0; width: 100%; }
+    header.bar .who { margin-inline-start: 0; width: 100%; }
     main { padding: 1rem .85rem 3rem; }
     h1 { font-size: var(--text-xl); }
     table { display: block; overflow-x: auto; white-space: nowrap; }
@@ -38,7 +38,7 @@ export const OVERRIDES_CSS = `
     /* A caption keeps its table-caption display inside a table that is now a block, and in
        Chromium that shrinks it to a column one word wide. It is the table's name, so it is
        drawn as the block it reads as. */
-    .table-cards caption { display: block; text-align: left; margin: 0 0 .4rem; }
+    .table-cards caption { display: block; text-align: start; margin: 0 0 .4rem; }
     /* The headings move into the cells, so the header row would be a row of names with
        no values above a card that already says each name. */
     .table-cards thead { display: none; }
@@ -97,7 +97,7 @@ export const OVERRIDES_CSS = `
     /* The panel drops out of the bar rather than pushing the page down: opening a menu
        must not move the content a parent is reading. */
     header.bar .nav-drawer nav {
-      position: absolute; left: 1rem; right: 1rem; top: calc(100% - .3rem); z-index: 3;
+      position: absolute; inset-inline: 1rem; top: calc(100% - .3rem); z-index: 3;
       width: auto;
       display: grid; gap: .1rem; padding: .4rem;
       background: var(--card); border: 1px solid var(--card-edge);
@@ -131,7 +131,7 @@ export const OVERRIDES_CSS = `
     .filter-chip, .policy-actions { border-color: CanvasText; }
     /* A quotation is marked by its rule, which colour cannot carry here: the rule is
        kept and drawn in the system ink like every other border on the page. */
-    .timeline blockquote { background: Canvas; border-left-color: CanvasText; color: CanvasText; }
+    .timeline blockquote { background: Canvas; border-inline-start-color: CanvasText; color: CanvasText; }
     button, .button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
     button.secondary, .button.secondary { background: Canvas; color: ButtonText; border-color: ButtonText; }
     /* The two controls whose state is drawn with a background rather than a word: with
@@ -202,7 +202,7 @@ export const OVERRIDES_CSS = `
     pre.command { background: #fff; border-color: #000; }
     /* A capture prints whole and in ink: a tinted panel would be a grey block, and the
        screen-only scroll box is not a thing paper has. */
-    .timeline blockquote { background: #fff; border-left-color: #000; }
+    .timeline blockquote { background: #fff; border-inline-start-color: #000; }
     .confirm { border-top-color: #000; }
     /* A chart prints as ink: the bars, the hatch lines, the rules and the numbers are all
        the same black, and the hatching still separates the series — and the part of a bar

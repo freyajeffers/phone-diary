@@ -17,6 +17,8 @@ import com.jeffers.phonediary.apps.AppInventory
 import com.jeffers.phonediary.apps.AppLabelCache
 import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.data.ApiException
+import com.jeffers.phonediary.data.ContextSnapshotCollector
+import com.jeffers.phonediary.data.ContextSnapshotDecision
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.EventStore
@@ -105,23 +107,13 @@ object SyncScheduler {
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
-    /**
-     * The interval is the policy's, floored at 15 minutes because that is the
-     * shortest period WorkManager will run at all. Asking for less would not
-     * schedule more often; it would silently be rounded, which is worse than a
-     * documented floor.
-     */
+    /** The interval is the policy's, floored at WorkManager's 15-minute minimum. */
     fun ensurePeriodic(context: Context) {
-        val minutes =
-            com.jeffers.phonediary.data
-                .PolicyStore(context)
-                .capture()
-                .syncMinutes
+        val minutes = PolicyStore(context).capture().syncMinutes
         val request =
             PeriodicWorkRequestBuilder<SyncWorker>(minutes, TimeUnit.MINUTES)
                 .setConstraints(constraints)
                 .build()
-
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             SyncWorker.UNIQUE_PERIODIC,
             ExistingPeriodicWorkPolicy.UPDATE,
@@ -135,7 +127,6 @@ object SyncScheduler {
             OneTimeWorkRequestBuilder<SyncWorker>()
                 .setConstraints(constraints)
                 .build()
-
         WorkManager.getInstance(context).enqueueUniqueWork(
             SyncWorker.UNIQUE_NOW,
             ExistingWorkPolicy.REPLACE,
@@ -192,6 +183,7 @@ private suspend fun performSyncOnce(
     reportCapabilities(api, context)
     uploadInventory(api, context)
     rememberCapturePolicy(api, context)
+    reportContextSnapshot(api, context)
     // Once per phone: hand the server a sealed copy of the break-glass seed so a parent can
     // be given an offline code. Best-effort and throttled — a sync must not fail because a
     // deployment has no BREAKGLASS_KEK configured.
@@ -223,17 +215,6 @@ private suspend fun performSyncOnce(
         )
 
     return uploadAndApply(context, api, store, events, queued.size, pending, envelope, isolated)
-}
-
-/** What this phone can actually read, every cycle. */
-private suspend fun reportCapabilities(
-    api: PhoneDiaryApi,
-    context: Context,
-) {
-    // Permissions change without the app being opened, and a parent staring at a silent
-    // location card needs the phone to say "I am not allowed" rather than nothing at all.
-    com.jeffers.phonediary.device.CapabilityReporter
-        .report(api, context)
 }
 
 /** The app list — only when it changed, or when a day has passed since it was sent. */
@@ -310,6 +291,39 @@ private suspend fun uploadInventory(
             )
         }
     }.onFailure { Log.w("PD_INVENTORY", "inventory failed: ${it.message}", it) }
+}
+
+/** Reports each closed-vocabulary context field at most once per local floor. */
+private fun reportContextSnapshot(
+    api: PhoneDiaryApi,
+    context: Context,
+) {
+    val prefs = context.getSharedPreferences("context_snapshot", 0)
+    val now = System.currentTimeMillis()
+    val last = prefs.getLong("last_attempt_ms", 0L)
+    if (!ContextSnapshotDecision.isDue(last, now)) return
+
+    // Mark before the request: throttled/shed are final server verdicts and must not be
+    // retried or queued. A network failure is handled by the normal sync cadence.
+    prefs.edit().putLong("last_attempt_ms", now).apply()
+    runCatching {
+        val response =
+            api.rpc(
+                "rpc_report_context_snapshot_v1",
+                buildJsonObject { put("p_fields", ContextSnapshotCollector(context).collect()) },
+            )
+        val status =
+            when {
+                response["shed"]?.jsonPrimitive?.contentOrNull == "true" ->
+                    com.jeffers.phonediary.data.SnapshotReportStatus.SHED
+                response["throttled"]?.jsonPrimitive?.contentOrNull == "true" ->
+                    com.jeffers.phonediary.data.SnapshotReportStatus.THROTTLED
+                response["stored"]?.jsonPrimitive?.contentOrNull == "true" ->
+                    com.jeffers.phonediary.data.SnapshotReportStatus.STORED
+                else -> "unknown"
+            }
+        Log.i("PD_CONTEXT", "context snapshot result=$status")
+    }.onFailure { error -> Log.w("PD_CONTEXT", "context snapshot unavailable: ${error.message}") }
 }
 
 /** The child's own view of what is blocked and how long things are kept. */

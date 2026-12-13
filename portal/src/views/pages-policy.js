@@ -1,6 +1,7 @@
 // @ts-check
 // The policy editor and its advanced half.
 
+import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
 import { APP_BUDGET_EXACT, APP_BUDGET_PRESETS, appBudgetPreset } from "../lib/policy-editor.js";
 import { lintPolicyChange } from "../lib/policy-linter.js";
@@ -162,8 +163,7 @@ ${offPhone.length ? `<div class="notice warn">Already limited, but this phone ha
         .map((a) => `<strong>${escapeHtml(a.package)}</strong>`)
         .join(", ")}. Those limits are kept.</div>` : ""}`
     : `<h2>Apps on this phone</h2>
-  <p class="meta">This phone has not reported its app list yet. It arrives with the next
-  sync, and the list below fills in by itself.</p>`;
+  <p class="meta">${t("body.w11b.pages-policy.1")}</p>`;
 
   // These rows must be inside the publish form. They were rendered beside it, so their
   // checkboxes had `form === null`: ticking an app and pressing "Publish these limits"
@@ -181,8 +181,8 @@ ${inForceSentence(policy, revision, ack)}
 ${limitsCount}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
 ${noticeSentence(notice)}
-${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">Return to the policy editor and try again</a>` : ""}</div>` : ""}
-<p class="lede">Tick an app and give it minutes a day. 0 closes it for the day.</p>
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">${t("body.w11b.pages-policy.2")}</a>` : ""}</div>` : ""}
+<p class="lede">${t("body.w11b.pages-policy.3")}</p>
 
 ${appSearch}
 
@@ -196,7 +196,7 @@ ${appSearch}
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
   <fieldset class="stack">
     <legend>Daily limits</legend>
-    <p class="meta field-hint" id="daily-limits-hint">Minutes a day for each app, counted across the whole day. Emergency calls are always allowed.</p>
+    <p class="meta field-hint" id="daily-limits-hint">${t("body.w11b.pages-policy.4")}</p>
     ${appTables}
   </fieldset>
   <div class="row policy-actions">
@@ -206,8 +206,7 @@ ${appSearch}
   </div>
 </form>
 
-<p class="meta">Saving here first; the phone gets these limits the next time it connects.
-Emergency calls are always allowed, whatever you set.</p>`;
+<p class="meta">${t("body.w11b.pages-policy.5")}</p>`;
 }
 
 /**
@@ -239,9 +238,8 @@ ${deviceNavigation(family, device, "advanced")}
 ${inForceSentence(policy, revision, ack)}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
 ${noticeSentence(notice)}
-${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">Return to the policy editor and try again</a>` : ""}</div>` : ""}
-<p class="lede">How the phone collects, and what it must collect. Limits live on their own
-page and are not changed here.</p>
+${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}${retryHref ? ` <a href="${escapeHtml(retryHref)}">${t("body.w11b.pages-policy.6")}</a>` : ""}</div>` : ""}
+<p class="lede">${t("body.w11b.pages-policy.7")}</p>
 
 ${preset ? `<div class="notice" role="status"><p>A trust level is previewed below and in the editor. Nothing has been published yet — press Publish to make it real.</p></div>` : ""}
 
@@ -263,32 +261,28 @@ ${policyLintSection(lint)}
   <input type="hidden" name="exceptions" value="${escapeHtml(JSON.stringify(exceptions))}">
 
   <fieldset class="stack">
-    <legend>How often the phone reports</legend>
-    <p class="meta">Finer is more detail and more data. Bounded so a setting cannot flood the
-    phone or silently stop collection.</p>
+    <legend>${t("body.w11b.pages-policy.8")}</legend>
+    <p class="meta">${t("body.w11b.pages-policy.9")}</p>
     <div class="stack">${captureFieldsHtml(body, { draft, problems })}</div>
   </fieldset>
 
   <fieldset class="stack">
-    <legend>What this policy requires collected</legend>
-    <p class="meta">A consent choice on the phone is always required. This policy can ask for a
-    category, but it never overrides the child's consent; the phone reports a gap when consent
-    or an Android permission is missing.</p>
+    <legend>${t("body.w11b.pages-policy.10")}</legend>
+    <p class="meta">${t("body.w11b.pages-policy.11")}</p>
     <div class="stack">${collectionBoxesHtml(body)}</div>
   </fieldset>
 
   <fieldset class="stack">
     <legend>Location</legend>
-    <p class="meta">Approximate location is a broad area. Precise location is GPS-level detail.
-    Both require the child's consent and the matching Android permission.</p>
+    <p class="meta">${t("body.w11b.pages-policy.12")}</p>
     ${locationFieldsHtml(body, { draft, problems })}
   </fieldset>
 
   ${deviceOwnerFieldsHtml(body, device, family, { draft, problems })}
 
   <details>
-    <summary class="meta">Edit the policy document directly</summary>
-    <p class="meta" id="raw-body-hint">If this is filled in, it replaces everything above.</p>
+    <summary class="meta">${t("body.w11b.pages-policy.13")}</summary>
+    <p class="meta" id="raw-body-hint">${t("body.w11b.pages-policy.14")}</p>
     <label class="block"><span class="meta">Policy document</span>
       <textarea name="raw_body" spellcheck="false" aria-describedby="raw-body-hint" placeholder="Leave blank to use the fields above">${escapeHtml(draftValue(draft, "raw_body") ?? "")}</textarea>
     </label>

@@ -130,6 +130,15 @@ SEAMS: tuple[Seam, ...] = (
         "*",
         "plain portal routes; the policy signing key moves to the portal host",
     ),
+    Seam(
+        "storage-objects",
+        "Supabase Storage (/storage/v1/object/…)",
+        r"/storage/v1/(?:object|bucket)",
+        ("portal/src",),
+        ".js",
+        "the same signatures over any private S3-compatible bucket, or the portal streaming the object "
+        "through an audited route when there is no object store at all",
+    ),
 )
 
 

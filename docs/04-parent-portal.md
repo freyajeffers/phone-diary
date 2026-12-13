@@ -924,3 +924,96 @@ verifies it against the key the *database* says is active for this household and
 with the server's own key; the database refuses to publish, queue or approve without the
 result. The phone re-verifies both signatures against the key it pinned (KB-W12-02C), so a
 compromised server cannot sign a permissive policy on its own.
+
+## Pause, consented media and graduation (§12.10, Release 0.3)
+
+`GET /f/:familyId/autonomy` is one page for three questions that are really one: how much of
+this phone is still managed. It is drawn from `rpc_release03_overview_v1`, which also decides
+whether the controls exist at all.
+
+**The gate is a database answer, not a build flag.** `release_signoffs` holds two rows — the
+California COPPA/CCPA review (`wp_d4_us_california_legal`) and proof the media buckets are
+private (`wp_c18_private_storage_buckets`) — and `release03_gate()` answers `enabled` only when
+both exist. Every mutating RPC calls `pd_require_release03()` and refuses with
+`PT503 FEATURE_DISABLED`. The page renders the missing approvals by name and draws no form,
+because a control the server would refuse is worse than an absent one.
+
+**Pause every phone** is a chip row (15 minutes, half an hour, an hour, until tomorrow) and one
+POST. `rpc_issue_family_pause_v1` writes one `family_pauses` row and one `pause` command per
+active phone in a single transaction, skips graduated phones, and refuses a second live pause
+(`FAMILY_ALREADY_PAUSED`). The pause's length *is* the command's TTL, so a phone that is offline
+is still free when the time runs out. **End the pause now** writes `resume` commands, and it is
+the one release control that is *not* behind the gate: starting a pause needs the sign-offs,
+ending one is how a family gets its phones back, so a withdrawn approval can never strand them
+in a pause they cannot shorten.
+
+**Asking for a capture** is one select and one button per phone, and only when no ask is already
+waiting. `rpc_request_media_v1` refuses a graduated phone (`DEVICE_GRADUATED`), an unknown kind,
+and a second live ask (`MEDIA_REQUEST_PENDING`); the request lapses in five minutes and an
+expired one is *answered* as expired rather than accepted late. A stored capture is listed with
+its length and when it will be deleted, and its link goes to
+`GET …/media/:artifactId/playback`, which calls `rpc_media_playback_v1` (which writes
+`READ_SENSITIVE_DATA` with the `media` category) and only then mints a sixty-second signed URL
+from the private bucket. When storage or its policy is not configured, the route redirects with
+a sentence saying so instead of sending the parent to a URL that 404s.
+
+**The trust ladder** is a radio list per phone; `rpc_record_trust_level_v1` appends to
+`trust_level_transitions`, refuses a no-op, and refuses to move a graduated phone back
+(`graduated` is terminal). Graduating expires any pending ask in the same transaction.
+
+**Graduation** links to `GET …/graduation`, which returns the manifest and its documents as a
+JSON attachment: the policy history, the consent receipts, the unenrollment report, a digest of
+each and a digest of the digests. Removing Device Owner is *not* performed here — the phone does
+that itself, and only after verifying the files it wrote (see `admin/GraduationArchive.kt`).
+## Language and direction
+
+The portal is written in English and shipped in Spanish, and every sentence the *shell*
+renders — the frame, the navigation, the theme switcher, the sign-out page, every redirect
+notice, every form refusal and every error page — comes out of a catalog rather than out of
+the source file. Two modules carry it:
+
+- `portal/src/i18n/locale.js` — which tags this build ships (`en`, `es`, plus the
+  `en-XA`/`ar-XB` verification pseudo-locales), how a tag is normalised and matched, how
+  `Accept-Language` is parsed, and which way a language reads. `Intl.Locale` is the
+  authority; the explicit right-to-left list is only a fallback for a runtime without it.
+- `portal/src/i18n/index.js` — `t(key, params)` and `tp(key, count, params)`. The request's
+  locale is chosen once by `resolveLocale` and carried in an `AsyncLocalStorage`, so a
+  renderer forty functions below the middleware does not have to be handed a language it
+  would forget. A key that is not in the catalog renders as `⟦key⟧` rather than as English:
+  a missing translation has to be visible in a screenshot, not silent.
+
+A language is chosen in this order: `?lang=` (the switcher and the verification probes),
+then the `pd_locale` cookie, then the browser's own preference. Only a shipped tag can win —
+a request for `fr` falls through to the next source rather than being remembered as a
+preference that does nothing, and a request for `ar` gets the English page because serving
+English words inside a mirrored frame is a worse answer than the one language this build
+speaks. `GET /language?set=es` stores the choice for a year and returns the reader to the
+page they were on (validated by the same same-origin helper the theme links use). The
+response carries `Content-Language` and `Vary: Accept-Language, Cookie`.
+
+**Plurals are selected, not substituted.** A counted entry is an object keyed by CLDR
+category and `Intl.PluralRules` picks the form, so `1 pendiente` and `3 pendientes` are two
+data points rather than a branch, and a language with a dual or a paucal needs no code.
+**Dates and numbers** go through `Intl.DateTimeFormat`/`Intl.NumberFormat` with an explicit
+locale and the family's time zone (`portal/src/i18n/datetime.js`); a run whose direction
+differs from the page's — a name, a clock time, a package id — can be isolated with the
+Unicode isolate pair so bidi cannot move punctuation around it.
+
+**Right to left** is a layout property, not a stylesheet rewrite: every margin, padding,
+border side and position in `portal/src/styles/*.js` is a logical property
+(`margin-inline-start`, `border-inline-start`, `inset-inline`), `layout()` writes
+`lang`/`dir` on `<html>`, and the two places where a physical value is unavoidable — the
+switch knob's `translateX` — carry an explicit `[dir="rtl"]` rule.
+`portal/test/i18n.test.mjs` fails on a physical property in the sheet.
+
+**The pseudo-locales are the proof, not a feature.** `?lang=en-XA` accents every sentence
+and pads it to 135% of its English length, so a button that clips or a row that wraps is
+caught before a translator produces a longer string than this one; `?lang=ar-XB` keeps the
+words, mirrors the bracket glyphs and flips the frame, so a margin written for one direction
+is visible. Neither is offered in the switcher: a parent who chose one would get accented
+English with no way to understand why.
+
+**What is translated today** includes the shell, redirects, and the page-body tranche landed in
+KB-W11-01B. `portal/test/i18n-coverage.test.mjs` measures the remaining renderer prose rather
+than leaving it to memory: converted files stay at zero, and every other file carries a budget
+that may only fall.

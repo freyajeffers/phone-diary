@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.device
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -88,6 +89,60 @@ class OemQuirksTest {
         val fallback = OemQuirkCatalog.FALLBACK
         assertTrue(fallback.label.isNotBlank())
         assertTrue(fallback.steps.isNotEmpty())
+    }
+
+    @Test
+    fun `the four bench vendors carry a baseline the matrix can diff`() {
+        // W11-03's cross-OEM matrix. A vendor without a baseline, a battery page or a quirk is
+        // a vendor the bench would print and assert nothing about, which is the failure the
+        // plan asked this card to prevent.
+        listOf("google", "samsung", "motorola", "xiaomi").forEach { vendor ->
+            val profile = requireNotNull(shipped.manufacturers[vendor]) { "$vendor is missing" }
+            assertTrue("$vendor has no protected packages", profile.protectedPackages.isNotEmpty())
+            assertNotNull("$vendor has no battery page", profile.batterySettings)
+            assertTrue("$vendor has no quirks", profile.quirks.isNotEmpty())
+        }
+    }
+
+    @Test
+    fun `a vendor without a baseline still parses`() {
+        // The additive half of the schema: the thirteen vendors that shipped before W11-03
+        // keep their steps and simply have nothing for the matrix yet.
+        val redmi = requireNotNull(shipped.manufacturers["redmi"])
+        assertTrue(redmi.steps.isNotEmpty())
+        assertTrue(redmi.protectedPackages.isEmpty())
+        assertTrue(redmi.quirks.isEmpty())
+    }
+
+    @Test
+    fun `quirk ids are unique across the catalogue`() {
+        val ids = (shipped.manufacturers.values + shipped.default).flatMap { it.quirks }.map(OemQuirk::id)
+        assertEquals("duplicate quirk id in $ids", ids.size.toLong(), ids.toSet().size.toLong())
+    }
+
+    @Test
+    fun `a package-state quirk names a package and nothing else asserts`() {
+        val quirks = shipped.manufacturers.values.flatMap { it.quirks }
+        quirks.forEach { quirk ->
+            assertTrue("${quirk.id} has a blank note", quirk.note.isNotBlank())
+            if (quirk.asserted) {
+                assertTrue("${quirk.id} asserts a package state but names no package", quirk.packageName.isNotBlank())
+            } else {
+                assertEquals(OemQuirk.KIND_NOTE, quirk.kind)
+            }
+        }
+    }
+
+    @Test
+    fun `the shipped catalogue keeps the words the phone reads`() {
+        // The bench re-reads this same file from JSON; a field renamed on one side of the pair
+        // (kotlinx `SerialName` versus the python loader) would leave the phone with generic
+        // guidance and the bench diffing an empty profile.
+        val samsung = shipped.batteryFor("samsung")
+        assertEquals("Samsung", samsung.label)
+        assertEquals("Battery and device care → Battery → Background usage limits", samsung.batterySettings?.label)
+        assertTrue(samsung.protectedPackages.contains("com.samsung.android.honeyboard"))
+        assertTrue(samsung.quirks.any { it.id == "samsung.keyboard" && it.asserted })
     }
 
     private companion object {

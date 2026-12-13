@@ -2,15 +2,64 @@ package com.jeffers.phonediary.device
 
 import android.content.Context
 import android.os.Build
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 
-/** One manufacturer's battery-survival instructions, in the words a parent follows. */
+/**
+ * The manufacturer's own battery page, as a component the bench can try to open.
+ *
+ * Data, not behaviour: One UI and HyperOS move these activities between releases, so the app
+ * keeps using the platform's own dialog and list (see `BatteryOptimization.requestAction`)
+ * and this entry exists for the cross-OEM bench, which reports UNKNOWN when the component
+ * does not resolve on the image in front of it rather than failing a phone over a rename.
+ */
+@Serializable
+data class OemBatteryPage(
+    val label: String,
+    val component: String = "",
+)
+
+/**
+ * One vendor fact the bench re-checks.
+ *
+ * [kind] is either `package_state` — [packageName] must stay installed, visible and enabled
+ * on that image — or `note`, a fact no `adb` read can observe (MIUI's Autostart toggle, a
+ * settings page's wording). The bench asserts the first kind and prints the second, so a
+ * note is never mistaken for a passing check.
+ */
+@Serializable
+data class OemQuirk(
+    val id: String,
+    val kind: String,
+    val note: String,
+    @SerialName("package") val packageName: String = "",
+) {
+    val asserted: Boolean get() = kind == KIND_PACKAGE_STATE
+
+    companion object {
+        const val KIND_PACKAGE_STATE = "package_state"
+        const val KIND_NOTE = "note"
+    }
+}
+
+/**
+ * One manufacturer's battery-survival instructions, in the words a parent follows, plus the
+ * machine-readable half of the same entry.
+ *
+ * The bench in `tools/test-device-owner-hil.sh` reads this file directly (it has no APK to
+ * read from on a bench host), and `tools/hil/oem_matrix.py` refuses a catalogue whose vendor
+ * keys, package names or quirk ids cannot be used. Keeping both consumers on one file is why
+ * a stale catalogue fails a gate instead of shipping.
+ */
 @Serializable
 data class OemBatteryAdvice(
     val label: String,
     val steps: List<String>,
+    @SerialName("protected_packages") val protectedPackages: List<String> = emptyList(),
+    @SerialName("battery_settings") val batterySettings: OemBatteryPage? = null,
+    val quirks: List<OemQuirk> = emptyList(),
 )
 
 /**

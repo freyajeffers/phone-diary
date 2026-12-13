@@ -1,6 +1,7 @@
 // @ts-check
 // Requests waiting for an answer, and the usage reports.
 
+import { t } from "../i18n/index.js";
 import { emptyState } from "../lib/empty-state.js";
 import { duration, escapeHtml } from "../lib/format.js";
 import { badNotice, noticeSentence } from "./copy.js";
@@ -50,7 +51,7 @@ ${noticeSentence(notice)}
 ${error ? badNotice(error) : ""}
 ${askSection}
 <h2>Commands</h2>
-<p class="lede">Commands the family has sent that the device has not yet acknowledged.</p>
+<p class="lede">${t("body.pages-reports.1")}</p>
 ${rows}`;
 }
 
@@ -135,7 +136,7 @@ export function reportsPage({
 
   return `
 <h1>Usage reports</h1>
-<p class="lede">What the phone reported, day by day, with how complete each day is. Missing days mean no report, not zero use.</p>
+<p class="lede">${t("body.pages-reports.2")}</p>
 ${noticeSentence(notice)}
 ${error ? badNotice(error) : ""}
 ${windowTabs(family.id, active)}
@@ -143,7 +144,7 @@ ${
     devices.length === 0
       ? emptyState({
           illustration: "no_devices",
-          html: `<div class="notice" role="status"><strong>No phones are connected yet.</strong> Go to <a href="/f/${family.id}">Home</a> to pair a phone and start receiving reports.</div>`,
+          html: `<div class="notice" role="status"><strong>${t("body.pages-reports.3")}</strong> Go to <a href="/f/${family.id}">Home</a> ${t("body.pages-reports.4")}</div>`,
         })
       : ""
   }

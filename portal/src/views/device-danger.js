@@ -1,6 +1,7 @@
 // @ts-check
 // The destructive device controls, each behind its own confirmation.
 
+import { t } from "../i18n/index.js";
 import { escapeHtml, relativeTime } from "../lib/format.js";
 import {
   DANGER_FALLBACK_WORDS,
@@ -28,35 +29,29 @@ import {
 export function resetSection(device, csrf, familyId) {
   const word = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.reset);
   return `<details id="start-over" class="danger-action">
-  <summary>Start over on this phone</summary>
-  <p class="meta">Clears the diary and the pairing on this phone, and returns it to setup.
-  The phone reports and applies this on its next check-in. Nothing on the portal is
-  deleted, so the history already synced stays here — and pairing again does not undo
-  what was cleared on the phone.</p>
+  <summary>${t("body.w11b.device-danger.1")}</summary>
+  <p class="meta">${t("body.w11b.device-danger.2")}</p>
   <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="kind" value="reset_device">
     <label for="reset-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
     <input id="reset-confirm" name="confirm" autocomplete="off" autocapitalize="none" spellcheck="false" required>
-    <button type="submit">Clear this phone and restart setup</button>
+    <button type="submit">${t("body.w11b.device-danger.3")}</button>
   </form>
 </details>`;
 }
 
 export function unenrollSection({ csrf, familyId, device }) {
   return `<details id="unenroll" class="danger-action">
-  <summary>Stop managing this phone</summary>
-  <p class="meta">This sends a one-use, expiring request to remove Device Owner management.
-  The phone restores only settings that Phone Diary recorded. If any restore or read-back
-  check fails, it stays managed so a partial rollback cannot leave the phone less safe.</p>
-  <p class="meta">This does not erase the diary or other apps. The child sees the request and
-  the result on the phone.</p>
+  <summary>${t("body.w11b.device-danger.4")}</summary>
+  <p class="meta">${t("body.w11b.device-danger.5")}</p>
+  <p class="meta">${t("body.w11b.device-danger.6")}</p>
   <form method="post" action="/f/${familyId}/devices/${device.id}/commands" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <input type="hidden" name="kind" value="unenroll_device_owner">
     <label for="unenroll-confirm">Type <strong>${UNENROLL_CONFIRMATION}</strong> to confirm</label>
     <input id="unenroll-confirm" name="confirmation" autocomplete="off" autocapitalize="characters" spellcheck="false" required>
-    <button type="submit">Stop managing this phone</button>
+    <button type="submit">${t("body.w11b.device-danger.7")}</button>
   </form>
 </details>`;
 }
@@ -75,10 +70,8 @@ export function unenrollSection({ csrf, familyId, device }) {
 export function removeSection({ csrf, familyId, device }) {
   const word = dangerConfirmationName(device.nickname, DANGER_FALLBACK_WORDS.remove);
   return `<details id="remove-phone" class="danger-action">
-  <summary>Remove this phone from the family</summary>
-  <p class="meta">Removing stops this phone reporting and takes it out of your list. Its
-  history stays in the diary. The phone is not wiped — your child's other apps are
-  untouched — but the app on it will say it needs setting up again.</p>
+  <summary>${t("body.w11b.device-danger.8")}</summary>
+  <p class="meta">${t("body.w11b.device-danger.9")}</p>
   <form method="post" action="/f/${familyId}/devices/${device.id}/remove" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <label for="remove-confirm">Type <strong>${escapeHtml(word)}</strong> to confirm</label>
@@ -120,8 +113,7 @@ export function dangerZone({ device, family, csrf, managed = false, readOnly = f
 
   return `<section id="danger-zone" class="panel danger" aria-labelledby="danger-zone-heading">
   <h2 id="danger-zone-heading">Danger Zone</h2>
-  <p class="meta">These change or end this phone's place in the family. Each asks you to
-  confirm first, and none of them can be undone from this page.</p>
+  <p class="meta">${t("body.w11b.device-danger.10")}</p>
   ${readOnly
     ? `<p class="meta">In a real family this is where you would stop managing this phone,
   remove it from the family, or start over on it.</p>`
@@ -142,9 +134,7 @@ export function dangerZone({ device, family, csrf, managed = false, readOnly = f
  */
 export function restoreSection(device, code, familyId, csrf) {
   return `<h2>Restoring this phone</h2>
-<p class="meta">If the app is reinstalled — including switching between a debug and a
-release build — the phone can take its diary and identity back. It needs a code from
-here: one use, fifteen minutes.</p>
+<p class="meta">${t("body.w11b.device-danger.11")}</p>
 ${code
     ? `<div class="notice"><p class="restore-code">
         ${escapeHtml(code.code)}</p>

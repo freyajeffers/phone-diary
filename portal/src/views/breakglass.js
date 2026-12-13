@@ -1,6 +1,7 @@
 // @ts-check
 // The phone's offline parent code, as the device page and its result page draw it.
 
+import { t } from "../i18n/index.js";
 import { BREAKGLASS_SCOPES, breakGlassScopeLabel, breakGlassSecondsLeft } from "../lib/breakglass.js";
 import { escapeHtml } from "../lib/format.js";
 
@@ -23,13 +24,13 @@ export function breakGlassSection({ device, family, csrf, status, error = "", re
   if (readOnly) {
     return `<details class="panel">
   <summary>Offline parent code</summary>
-  <p class="meta">A removed phone keeps its history but takes no new codes.</p>
+  <p class="meta">${t("body.breakglass.1")}</p>
 </details>`;
   }
 
   const form = `<form class="row" method="post" action="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}/breakglass">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <label for="breakglass_scope">What the code is for</label>
+  <label for="breakglass_scope">${t("body.breakglass.2")}</label>
   <select id="breakglass_scope" name="scope">
     ${BREAKGLASS_SCOPES.map(
       (scope) => `<option value="${escapeHtml(scope.id)}">${escapeHtml(scope.label)}</option>`,
@@ -37,20 +38,17 @@ export function breakGlassSection({ device, family, csrf, status, error = "", re
   </select>
   <button type="submit">Get a code</button>
 </form>
-<p class="meta">The code is eight digits, lasts about thirty seconds, and works once. It is checked
-on the phone itself, so neither side needs the internet.</p>`;
+<p class="meta">${t("body.breakglass.3")}</p>`;
 
   return `<details class="panel" id="breakglass">
   <summary>Offline parent code</summary>
   ${error ? `<div class="notice bad" role="alert"><p>${escapeHtml(error)}</p></div>` : ""}
   ${
     registered
-      ? `<p>When the phone cannot reach the internet, read it a code instead — for a pause, a
-bonus, or to let one blocked app open.</p>
+      ? `<p>${t("body.breakglass.4")}</p>
 ${form}
 ${since ? `<p class="meta">The phone registered its code on ${escapeHtml(since)}.</p>` : ""}`
-      : `<p class="meta">This phone has not set up an offline code yet. It makes one the next time it
-checks in; reload this page after it does.</p>`
+      : `<p class="meta">${t("body.breakglass.5")}</p>`
   }
 </details>`;
 }
@@ -85,6 +83,5 @@ it is checked there, so the phone does not need the internet.</p>`
   <input type="hidden" name="scope" value="${escapeHtml(scope)}">
   <button type="submit" class="secondary">Get a fresh code</button>
 </form>
-<p class="meta">A code is spent when the phone accepts it, so the same digits will not work twice.
-Every request is recorded in the family's activity log.</p>`;
+<p class="meta">${t("body.breakglass.6")}</p>`;
 }

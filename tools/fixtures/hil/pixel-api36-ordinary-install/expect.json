@@ -1,0 +1,30 @@
+{
+  "note": "The ordinary-install tier: no owner, no admin, and the two grants a child has to make by hand. Warnings, not failures.",
+  "runs": [
+    {
+      "args": [],
+      "exit": 0,
+      "verdicts": {
+        "HIL-01": "PASS",
+        "HIL-02": "PASS",
+        "HIL-03": "PASS",
+        "HIL-04": "PASS",
+        "HIL-05": "SKIP",
+        "HIL-06": "SKIP",
+        "HIL-07": "SKIP",
+        "HIL-08": "WARN",
+        "HIL-09": "PASS",
+        "HIL-10": "WARN",
+        "HIL-11": "PASS",
+        "HIL-12": "PASS",
+        "HIL-13": "WARN",
+        "HIL-14": "PASS",
+        "HIL-15": "PASS"
+      },
+      "contains": [
+        "ordinary install",
+        "0 until the child accepts"
+      ]
+    }
+  ]
+}

@@ -129,6 +129,43 @@ else
 fi
 
 echo
+echo "########## internationalization ##########"
+# Phase 20's translation gate. Three portal layers, because each fails differently:
+#
+#   1. the catalogs   — parity with the English source (same keys, same placeholders, same
+#                       plural categories), a sentence for every notice and form-error
+#                       code, no key that nothing renders, and CLDR selecting the count.
+#   2. the ratchet    — how much English is still compiled into the renderers, per file,
+#                       allowed only to fall. A page that is not translated is counted
+#                       rather than described as finished.
+#   3. the browser    — a translated page at 320px in Spanish and mirrored, held to the
+#                       same WCAG 2.2 AA tags as the accessibility gate with the portal's
+#                       own script blocked. Its control pages run first.
+#
+# The Android half is the contract by name: the per-app locale declaration against the
+# catalogs, every format specifier and plural form across both languages, and no time mask
+# or physical side in the main sources. Both run here so a green local gate means the
+# workflow's steps have run too.
+if ( cd portal && node --test test/i18n.test.mjs test/i18n-coverage.test.mjs test/i18n/browser.test.mjs ); then
+  echo "I18N PORTAL (catalogs, coverage ratchet, RTL in a browser): PASS"
+else
+  echo "I18N PORTAL: FAIL" >&2
+  fail=1
+fi
+if (
+  # shellcheck source=android-env.sh
+  . "$here/android-env.sh" &&
+    cd "$here/../android" &&
+    ./gradlew --no-daemon --console=plain \
+      :app:testDebugUnitTest --tests 'com.jeffers.phonediary.i18n.I18nContractTest'
+); then
+  echo "I18N ANDROID (localeConfig, catalogs, plurals): PASS"
+else
+  echo "I18N ANDROID: FAIL" >&2
+  fail=1
+fi
+
+echo
 echo "########## schema discipline ##########"
 # Two static gates that cost seconds and cover the failures a green pgTAP run
 # cannot see: a migration that removes something an older APK still sends, and a
@@ -172,6 +209,34 @@ else
 fi
 
 echo
+echo "########## red team (the absence of a way past the product) ##########"
+# Every other section here proves a *feature*. This one proves the absence of a bypass,
+# and it is the only section whose pass can be wrong in a way nobody notices: an attack
+# that could not run looks exactly like one that was refused unless the tool says so.
+# Two steps, in this order:
+#
+#   1. the suite's own tests — each attack is run against this repository (must be
+#      BLOCKED) and against a copy whose defence was broken on purpose (must be
+#      BYPASSED), so a rule that stopped firing fails here rather than passing upstairs;
+#   2. the attacks themselves, after `check-ux` has left a database up. Exit 1 is a
+#      finding; exit 3 is an attack that could not be executed, which is a failure of
+#      this gate and not a pass. docs/15-threat-model.md §25.1 says why.
+if python3 tools/test_redteam.py >"${TMPDIR:-/tmp}/pd-redteam-tests.log" 2>&1; then
+  echo "RED TEAM TESTS (every attack proved able to fail): PASS"
+else
+  echo "RED TEAM TESTS: FAIL" >&2
+  python3 tools/test_redteam.py
+  fail=1
+fi
+if python3 tools/redteam/redteam.py --markdown "${TMPDIR:-/tmp}/pd-redteam.md"; then
+  echo "RED TEAM (9 attacks, all blocked): PASS"
+else
+  echo "RED TEAM: FAIL — a bypass, or an attack that could not be executed" >&2
+  cat "${TMPDIR:-/tmp}/pd-redteam.md" 2>/dev/null
+  fail=1
+fi
+
+echo
 echo "########## diary search retrieval ##########"
 # The plan's blocking retrieval SLAs, measured rather than asserted: MRR@5 >= 0.85,
 # Hit@1 >= 0.75, hybrid p95 < 250 ms, and `total` covering the rows beside it. The
@@ -183,6 +248,28 @@ if node tools/eval/search-bench.mjs --scale "${PD_SEARCH_BENCH_SCALE:-2000}"; th
   echo "SEARCH RETRIEVAL: PASS"
 else
   echo "SEARCH RETRIEVAL: FAIL" >&2
+  fail=1
+fi
+
+echo
+echo "########## hardware-in-the-loop bench (offline) ##########"
+# The bench exists because a handset cannot be assumed, so its gate cannot assume one either.
+# Two steps: the shipped OEM catalogue has to be something the matrix can diff, and every
+# verdict rule is replayed over the fixtures in tools/fixtures/hil/ — eight captures across
+# API 31-36, four vendors and both tiers — with a negative control per rule and a stub adb
+# for the script's device path. A real phone is not attached on purpose: that is the run
+# `tools/test-device-owner-hil.sh` does, and its output goes in the release ledger.
+if python3 tools/hil/oem_matrix.py --check; then
+  echo "OEM QUIRK MATRIX (shipped catalogue usable): PASS"
+else
+  echo "OEM QUIRK MATRIX: FAIL" >&2
+  fail=1
+fi
+if python3 tools/test_hil_bench.py >"${TMPDIR:-/tmp}/pd-hil-tests.log" 2>&1; then
+  echo "HIL BENCH (parsers, fixtures, negative controls): PASS — $(grep -c ' \.\.\. ok' "${TMPDIR:-/tmp}/pd-hil-tests.log" 2>/dev/null || echo 0) cases"
+else
+  echo "HIL BENCH: FAIL" >&2
+  python3 tools/test_hil_bench.py
   fail=1
 fi
 

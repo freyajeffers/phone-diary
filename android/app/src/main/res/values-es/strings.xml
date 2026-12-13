@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Spanish (es). Same keys as `values/strings.xml`; `app_name` is deliberately absent because
+  it is marked `translatable="false"` in the source catalog.
+
+  The sentences Android shows on this app's behalf — the accessibility service's description,
+  the restricted-settings steps, the battery guidance — are the ones a family meets before
+  they ever open the app, so they are translated with the rest rather than left in English
+  as "platform copy".
+-->
+<resources>
+    <string name="accessibility_service_label">Límites de tiempo de Phone Diary</string>
+    <string name="accessibility_service_description">Permite que Phone Diary cierre una app cuando se alcanza su límite diario. Puede ver qué app está abierta, pero no puede leer lo que hay en la pantalla.</string>
+    <string name="guard_off_title">Los límites aún no pueden detener apps</string>
+    <string name="guard_off_sentence">Los límites de tiempo solo funcionan cuando están activados. Abre Ajustes, activa Phone Diary en Accesibilidad y vuelve: este mensaje desaparece cuando está activo.</string>
+    <string name="guard_off_action">Activar el bloqueo de apps</string>
+    <string name="guard_notifications_title">Las notificaciones están apagadas</string>
+    <string name="guard_notifications_sentence">Phone Diary necesita notificaciones para mostrar avisos de límites y de seguridad. Puedes cambiar este permiso cuando quieras.</string>
+    <string name="guard_notifications_action">Permitir notificaciones</string>
+    <string name="guard_notifications_settings_action">Abrir ajustes de notificaciones</string>
+    <string name="restricted_settings_title">Si el interruptor está en gris</string>
+    <string name="restricted_settings_intro">Android 13 y versiones posteriores ocultan el acceso a Accesibilidad y a Notificaciones a las apps que no vienen de Play Store. Este teléfono instaló Phone Diary de otra forma, así que permítelo una vez:</string>
+    <string name="restricted_settings_action">Abrir información de la app</string>
+    <string name="restricted_settings_note">Después vuelve aquí. El interruptor funcionará y esta tarjeta desaparece.</string>
+    <string name="battery_guidance_title">Mantén el diario activo</string>
+    <string name="battery_guidance_sentence">Android puede pausar Phone Diary con la pantalla apagada, así que puede haber huecos por la noche. Permitir la actividad en segundo plano mantiene el diario completo. Nada cambia sobre lo que se registra.</string>
+    <string name="battery_guidance_action">Permitir actividad en segundo plano</string>
+    <string name="battery_guidance_oem_steps">En este teléfono %1$s: %2$s</string>
+    <string name="user_admin_title">Si alguien intenta quitar Phone Diary</string>
+    <string name="user_admin_sentence">Puedes hacer que Android pregunte antes de quitar o desactivar esta app. No cambia lo que se registra y no te impide usar el teléfono.</string>
+    <string name="user_admin_action">Preguntar antes de quitar</string>
+    <string name="user_admin_later">Ahora no</string>
+    <string name="user_admin_active_note">Cuando está activo, Android pregunta antes de que se pueda quitar o desactivar Phone Diary. Si se desactiva, el registro de este teléfono lo muestra.</string>
+</resources>

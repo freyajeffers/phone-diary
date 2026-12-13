@@ -134,12 +134,12 @@ test("a screen capture is a quotation with a rule down its side", () => {
   const components = layer("components");
   const rule = components.match(/\.timeline blockquote \{([^}]*)\}/);
   assert.ok(rule, "the capture's blockquote should have a rule of its own");
-  assert.match(rule[1], /border-left: 3px solid var\(--accent\)/);
+  assert.match(rule[1], /border-inline-start: 3px solid var\(--accent\)/);
   assert.match(rule[1], /background: var\(--sunken\)/);
   assert.match(rule[1], /overflow-wrap: anywhere/);
   // A long capture scrolls on screen, and prints whole: paper has no scroll box.
   assert.match(components, /@media screen \{[^}]*\.timeline blockquote \{ max-height: 14rem; overflow: auto; \}/);
-  assert.match(layer("overrides"), /@media print \{[^@]*\.timeline blockquote \{ background: #fff; border-left-color: #000; \}/);
+  assert.match(layer("overrides"), /@media print \{[^@]*\.timeline blockquote \{ background: #fff; border-inline-start-color: #000; \}/);
 });
 
 test("a capture shows its length too, in the same row", () => {

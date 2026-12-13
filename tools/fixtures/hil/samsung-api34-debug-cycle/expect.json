@@ -1,0 +1,55 @@
+{
+  "note": "A worktree debug build being cycled: a failure as a release, a skip when the caller says it is a debug build.",
+  "runs": [
+    {
+      "args": [],
+      "exit": 1,
+      "verdicts": {
+        "HIL-01": "PASS",
+        "HIL-02": "PASS",
+        "HIL-03": "FAIL",
+        "HIL-04": "PASS",
+        "HIL-05": "PASS",
+        "HIL-06": "PASS",
+        "HIL-07": "PASS",
+        "HIL-08": "PASS",
+        "HIL-09": "PASS",
+        "HIL-10": "PASS",
+        "HIL-11": "PASS",
+        "HIL-12": "PASS",
+        "HIL-13": "PASS",
+        "HIL-14": "PASS",
+        "HIL-15": "PASS"
+      },
+      "contains": [
+        "flags carry DEBUGGABLE"
+      ]
+    },
+    {
+      "args": [
+        "--allow-debug"
+      ],
+      "exit": 0,
+      "verdicts": {
+        "HIL-01": "PASS",
+        "HIL-02": "PASS",
+        "HIL-03": "SKIP",
+        "HIL-04": "PASS",
+        "HIL-05": "PASS",
+        "HIL-06": "PASS",
+        "HIL-07": "PASS",
+        "HIL-08": "PASS",
+        "HIL-09": "PASS",
+        "HIL-10": "PASS",
+        "HIL-11": "PASS",
+        "HIL-12": "PASS",
+        "HIL-13": "PASS",
+        "HIL-14": "PASS",
+        "HIL-15": "PASS"
+      },
+      "contains": [
+        "--allow-debug"
+      ]
+    }
+  ]
+}
