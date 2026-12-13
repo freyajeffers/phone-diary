@@ -824,7 +824,7 @@ did not run on the phone.
 - **Force Stop and Clear Storage were only taken away on Android 14.** Every call site of
   `DevicePolicyManager.setUserControlDisabledPackages()` in `:feature-admin` carried an
   `UPSIDE_DOWN_CAKE` (API 34) guard for a method that has been public since API 30, so on
-  Android 13 — this build's `minSdk` floor is 31 — the call never ran. Clearing storage is a
+  Android 13 — this build's `minSdk` floor, 33 since KB-S0-5A1 — the call never ran. Clearing storage is a
   full local reset of the paired identity, the policy cache and the usage ledger. One
   wrapper, `UserControlSupport.available()`, now answers the question for all six sites, and
   a test scans the module so the constant cannot come back.

@@ -37,7 +37,7 @@ ADMIN_RECEIVER=$PACKAGE.admin.PhoneDiaryAdmin
 USER_ADMIN_RECEIVER=$PACKAGE.admin.UserSpaceAdmin
 PROVISIONING_ACTIVITY=$PACKAGE.admin.GetProvisioningModeActivity
 COMPLIANCE_ACTIVITY=$PACKAGE.admin.PolicyComplianceActivity
-MIN_SDK=31
+MIN_SDK=33
 TARGET_SDK=36
 
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -212,6 +212,12 @@ fi
 # DPC-06 SDK levels. minSdk is a promise about the oldest phone and targetSdk a promise
 # about the platform behaviour the code was reviewed under; both moved in the same
 # manifest as the components above, so a regression here is a different product.
+#
+# 33 is the floor the product actually supports (R12-SC-08): every control the audit trail
+# asks for — the v3 signing scheme the updater reads, the notification-listener and
+# accessibility behaviour, the per-app language configuration — is a 33 platform feature,
+# and a build that claimed 31 while every one of those checks was written against 33 would
+# be advertising support it never tested.
 min=$(sed -n "s/^minSdkVersion:'\([0-9]*\)'.*/\1/p" <<<"$BADGING" | head -1)
 [[ -n "$min" ]] || min=$(sed -n "s/^sdkVersion:'\([0-9]*\)'.*/\1/p" <<<"$BADGING" | head -1)
 target=$(sed -n "s/^targetSdkVersion:'\([0-9]*\)'.*/\1/p" <<<"$BADGING" | head -1)

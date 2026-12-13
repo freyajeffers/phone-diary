@@ -144,7 +144,7 @@ on the machine that generated it fails there.
 | SHA-256 | `4F:7B:DC:20:92:C4:85:6F:EC:46:5F:97:C3:6A:FE:70:3F:BE:A2:47:3D:63:28:E0:88:7E:50:A4:0B:8D:77:23` |
 | Location | `~/.config/phone-diary/release.p12`, mode 0600 |
 | Password | `~/.config/phone-diary/release.env`, mode 0600 - never in the repository |
-| Signature scheme | v2 (v1 disabled). This AGP emits either v2 or v3 when asked for both, and the repository's other APKs are v2; every supported device (minSdk 31) verifies v2 |
+| Signature scheme | v2 + v3 (v1 disabled). v3 is the scheme that carries the signing-certificate rotation lineage and is what the phone's own updater reads to refuse a downgrade; every supported device (`minSdk 33`) verifies it, and v2 is kept beside it so an older verifier outside Android still reads the APK |
 | Repo index key | `fdroid-repo-public/keystore.p12` - **separate**, as §20.4 requires |
 
 Losing the app key means every user must uninstall: that destroys local enforcement
@@ -183,7 +183,7 @@ enforces the seven facts a Device Owner capable build must carry:
 | DPC-03 | `GetProvisioningModeActivity` is exported under `BIND_DEVICE_ADMIN` and answers `android.app.action.GET_PROVISIONING_MODE` |
 | DPC-04 | `PolicyComplianceActivity` is exported under `BIND_DEVICE_ADMIN` and answers `android.app.action.ADMIN_POLICY_COMPLIANCE` |
 | DPC-05 | no `android:testOnly="true"` — such an APK is refused with `INSTALL_FAILED_TEST_ONLY` |
-| DPC-06 | minSdk 31, targetSdk 36 |
+| DPC-06 | minSdk 33, targetSdk 36 |
 | DPC-07 | signed by the pinned certificate and not debuggable |
 
 `tools/check-android.sh` and the Android CI job run it against the debug APK with
