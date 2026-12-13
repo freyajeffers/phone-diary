@@ -45,7 +45,8 @@ class PolicyAcceptanceTest {
         // is not ours.
         val attacker = freshKeyPair()
         PinnedSigningKeys.install(mapOf("pinned-1" to pem(freshKeyPair().public)))
-        val outcome = PolicyAcceptance.apply(delivery(1, "other-key", attacker), store())
+        val outcome =
+            PolicyAcceptance.apply(v2Delivery(1, "other-key", attacker), store(), binding = BINDING)
 
         assertEquals(PolicyAcceptance.Outcome.Refused(1, PolicyAcceptance.KEY_NOT_PINNED), outcome)
         assertEquals(null, store().load())
@@ -60,8 +61,8 @@ class PolicyAcceptanceTest {
         PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
 
         val substituted =
-            delivery(revision = 4, keyId = "pinned-1", keyPair = theirs)
-        val outcome = PolicyAcceptance.apply(substituted, store())
+            v2Delivery(revision = 4, keyId = "pinned-1", keyPair = theirs)
+        val outcome = PolicyAcceptance.apply(substituted, store(), binding = BINDING)
 
         assertEquals(PolicyAcceptance.Outcome.Refused(4, "signature_invalid"), outcome)
         assertEquals(null, store().load())
@@ -72,7 +73,7 @@ class PolicyAcceptanceTest {
         val ours = freshKeyPair()
         PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
 
-        val outcome = PolicyAcceptance.apply(delivery(2, "pinned-1", ours), store())
+        val outcome = PolicyAcceptance.apply(v2Delivery(2, "pinned-1", ours), store(), binding = BINDING)
 
         assertEquals(PolicyAcceptance.Outcome.Applied(2), outcome)
         val stored = store().load()
@@ -85,10 +86,11 @@ class PolicyAcceptanceTest {
         // A developer build: no pin, so trust-on-first-use. The phone then holds the key it
         // accepted under that id and a second delivery cannot re-key it.
         val first = freshKeyPair()
-        val outcome = PolicyAcceptance.apply(delivery(1, "dev-key", first), store())
+        val outcome = PolicyAcceptance.apply(v2Delivery(1, "dev-key", first), store(), binding = BINDING)
         assertEquals(PolicyAcceptance.Outcome.Applied(1), outcome)
 
-        val swapped = PolicyAcceptance.apply(delivery(2, "dev-key", freshKeyPair()), store())
+        val swapped =
+            PolicyAcceptance.apply(v2Delivery(2, "dev-key", freshKeyPair()), store(), binding = BINDING)
         assertEquals(PolicyAcceptance.Outcome.Refused(2, "signature_invalid"), swapped)
         assertEquals(1, store().load()?.revision)
     }
@@ -97,9 +99,13 @@ class PolicyAcceptanceTest {
     fun `a changed key id is refused before any signature is checked`() {
         PinnedSigningKeys.install(emptyMap())
         val first = freshKeyPair()
-        assertEquals(PolicyAcceptance.Outcome.Applied(1), PolicyAcceptance.apply(delivery(1, "key-a", first), store()))
+        assertEquals(
+            PolicyAcceptance.Outcome.Applied(1),
+            PolicyAcceptance.apply(v2Delivery(1, "key-a", first), store(), binding = BINDING),
+        )
 
-        val changed = PolicyAcceptance.apply(delivery(2, "key-b", freshKeyPair()), store())
+        val changed =
+            PolicyAcceptance.apply(v2Delivery(2, "key-b", freshKeyPair()), store(), binding = BINDING)
         assertEquals(PolicyAcceptance.Outcome.Refused(2, "key_changed"), changed)
     }
 
@@ -107,9 +113,15 @@ class PolicyAcceptanceTest {
     fun `a replay of the revision in force is not an update`() {
         val ours = freshKeyPair()
         PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
-        assertEquals(PolicyAcceptance.Outcome.Applied(3), PolicyAcceptance.apply(delivery(3, "pinned-1", ours), store()))
+        assertEquals(
+            PolicyAcceptance.Outcome.Applied(3),
+            PolicyAcceptance.apply(v2Delivery(3, "pinned-1", ours), store(), binding = BINDING),
+        )
 
-        assertEquals(PolicyAcceptance.Outcome.Current, PolicyAcceptance.apply(delivery(3, "pinned-1", ours), store()))
+        assertEquals(
+            PolicyAcceptance.Outcome.Current,
+            PolicyAcceptance.apply(v2Delivery(3, "pinned-1", ours), store(), binding = BINDING),
+        )
     }
 
     @Test
@@ -251,23 +263,52 @@ class PolicyAcceptanceTest {
     }
 
     @Test
-    fun `a v1 policy is still accepted while custody is not latched`() {
+    fun `a v1 policy is refused by the network path after the cutover`() {
+        // Wave S0-2B: the signing function emits v2 only, so a v1 row is a deployment
+        // mismatch, not an older policy. Applying it would look like success while the
+        // child's limits never moved.
         val ours = freshKeyPair()
         PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
 
-        assertEquals(PolicyAcceptance.Outcome.Applied(2), PolicyAcceptance.apply(delivery(2, "pinned-1", ours), store()))
+        val outcome = PolicyAcceptance.apply(delivery(2, "pinned-1", ours), store())
+
+        assertEquals(PolicyAcceptance.Outcome.Refused(2, PolicyAcceptance.ENVELOPE_V1_RETIRED), outcome)
+        assertEquals(null, store().load())
     }
 
     @Test
-    fun `a v1 policy is refused once custody has latched`() {
+    fun `the offline bundle path still verifies a v1 policy`() {
+        // A bundle written before the cutover is checked against the same pinned key, body hash
+        // and revision ordering as a network policy, so it stays verifiable on the one path that
+        // can still legitimately carry one.
+        val ours = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+
+        val outcome =
+            PolicyAcceptance.apply(
+                delivery(2, "pinned-1", ours),
+                store(),
+                envelopePolicy = PolicyAcceptance.EnvelopePolicy.ALLOW_RETIRED_V1,
+            )
+
+        assertEquals(PolicyAcceptance.Outcome.Applied(2), outcome)
+    }
+
+    @Test
+    fun `a latched family refuses a v1 bundle too`() {
         // After the latch the family's guarantee is that a server compromise cannot change the
         // rules. A v1 signature cannot say who issued it, so accepting one would undo the latch
-        // from the one direction it exists to protect.
+        // from the one direction it exists to protect — including down the offline path.
         val ours = freshKeyPair()
         PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
         CustodyLatch.install { true }
 
-        val outcome = PolicyAcceptance.apply(delivery(2, "pinned-1", ours), store())
+        val outcome =
+            PolicyAcceptance.apply(
+                delivery(2, "pinned-1", ours),
+                store(),
+                envelopePolicy = PolicyAcceptance.EnvelopePolicy.ALLOW_RETIRED_V1,
+            )
 
         assertEquals(PolicyAcceptance.Outcome.Refused(2, PolicyAcceptance.ENVELOPE_V1_RETIRED), outcome)
         assertEquals(null, store().load())

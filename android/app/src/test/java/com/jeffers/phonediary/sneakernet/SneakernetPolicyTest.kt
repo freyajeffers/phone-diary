@@ -130,8 +130,12 @@ class SneakernetPolicyTest {
                 signature = Base64.getEncoder().encodeToString(sign(keys.private, canonical.toByteArray())),
             )
 
-        assertTrue(PolicyAcceptance.apply(delivery, store) is PolicyAcceptance.Outcome.Applied)
-        assertTrue(PolicyAcceptance.apply(delivery, store) is PolicyAcceptance.Outcome.Current)
+        // The bundle path asks for the retired-v1 allowance explicitly; everything else about
+        // the decision is the same object the network path calls, which is what keeps the
+        // offline import from growing a weaker copy of it.
+        val offline = PolicyAcceptance.EnvelopePolicy.ALLOW_RETIRED_V1
+        assertTrue(PolicyAcceptance.apply(delivery, store, envelopePolicy = offline) is PolicyAcceptance.Outcome.Applied)
+        assertTrue(PolicyAcceptance.apply(delivery, store, envelopePolicy = offline) is PolicyAcceptance.Outcome.Current)
     }
 
     private fun payload(

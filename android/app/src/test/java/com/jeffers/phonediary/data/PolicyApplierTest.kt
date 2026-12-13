@@ -1,7 +1,10 @@
 package com.jeffers.phonediary.data
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import com.jeffers.phonediary.admin.DeviceOwnerPolicyController
 import com.jeffers.phonediary.security.Ed25519
+import com.jeffers.phonediary.security.PolicyEnvelope
 import com.jeffers.phonediary.sync.PolicyApplier
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
@@ -30,6 +33,7 @@ class PolicyApplierTest {
             PolicyApplier.apply(
                 api = api,
                 store = PolicyStore(storage.database),
+                context = enrolled(),
                 hardener = { _, _ -> DeviceOwnerPolicyController.Outcome.Failed("private_dns_apply_failed") },
             )
 
@@ -63,6 +67,7 @@ class PolicyApplierTest {
             PolicyApplier.apply(
                 api = api,
                 store = PolicyStore(storage.database),
+                context = enrolled(),
                 hardener = { _, _ -> DeviceOwnerPolicyController.Outcome.NotOwner },
             )
 
@@ -74,23 +79,58 @@ class PolicyApplierTest {
     @Test
     fun `valid policy without an owner context is stored and acknowledged`() {
         val api = FakePolicyApi(signedPolicy())
-        val outcome = PolicyApplier.apply(api, PolicyStore(storage.database))
+        val outcome = PolicyApplier.apply(api, PolicyStore(storage.database), context = enrolled())
 
         assertTrue(outcome is PolicyApplier.Outcome.Applied)
         assertEquals(listOf(Ack(7, "applied", null)), api.acks)
         assertEquals(7, PolicyStore(storage.database).load()?.revision)
     }
 
+    /**
+     * The enrollment a v2 envelope is bound to.
+     *
+     * Wave S0-2B retired the version that named no device: the fetch must now carry an
+     * envelope this phone can check against its own pairing, so the applier needs one to
+     * apply anything at all. No tokens are set, so nothing here reaches the Keystore —
+     * the file is written as plain JSON and read back by the same store.
+     */
+    private fun enrolled(): Context {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        DeviceStore(context).save(
+            Enrollment(
+                deviceId = DEVICE_ID,
+                familyId = FAMILY_ID,
+                keyFingerprint = "fp-test",
+                publicKeyPem = "pem-test",
+            ),
+        )
+        return context
+    }
+
     private fun signedPolicy(): JsonObject {
         val canonical = """{"device_owner":{"hardening_profile":"standard"},"rules":{"apps":[]}}"""
         val keyPair = Ed25519.keyPairGenerator().generateKeyPair()
-        val signature = sign(keyPair.private, canonical.toByteArray())
+        // The signature covers the tagged v2 envelope, not the body: the envelope is what
+        // names this device, this family, revision 7 and the hash of the body above.
+        val envelope =
+            PolicyEnvelope.Policy(
+                deviceId = DEVICE_ID,
+                familyId = FAMILY_ID,
+                policyVersion = 7,
+                bodySha256 = sha256Hex(canonical.toByteArray()),
+                issuedAt = "2026-12-13T00:00:00.000Z",
+                signingKeyId = "test-key",
+            )
+        val signed = (PolicyEnvelope.POLICY_DOMAIN + envelope.canonical()).toByteArray()
+        val signature = sign(keyPair.private, signed)
         return buildJsonObject {
             put("revision", 7)
             put("canonical", canonical)
             put("sha256", sha256Hex(canonical.toByteArray()))
             put("key_id", "test-key")
             put("signing_key", pem(keyPair.public))
+            put("envelope_version", PolicyAcceptance.ENVELOPE_V2)
+            put("signed_payload", Base64.getEncoder().encodeToString(signed))
             put(
                 "envelope",
                 buildJsonObject {
@@ -123,6 +163,11 @@ class PolicyApplierTest {
         val result: String,
         val reason: String?,
     )
+
+    private companion object {
+        const val DEVICE_ID = "7f3d0a3c-0000-4000-8000-00000000aa01"
+        const val FAMILY_ID = "19a4e2b8-0000-4000-8000-00000000bb02"
+    }
 
     private class FakePolicyApi(
         private val response: JsonObject,

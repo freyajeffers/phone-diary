@@ -72,9 +72,11 @@ object PolicyApplier {
                 ?.jsonPrimitive
                 ?.contentOrNull
 
-        // R10-05. The server dual-emits: a v1 row carries neither field, and an older build
-        // reads the same three values it always did. A v2 row names the bytes the signature
-        // actually covers, which is the tag and the envelope rather than the body.
+        // Wave S0-2B. The signing function emits v2 only, so a fetch without a v2 envelope is a
+        // deployment mismatch: older builds dual-accepted, and a v1 row would now be applied
+        // against a verifier that no longer produces v1 signatures. Reading the missing field as
+        // v1 is what makes the refusal say so (`envelope_v1_retired`) instead of inventing a
+        // third answer.
         val envelopeVersion =
             fetched["envelope_version"]
                 ?.jsonPrimitive
