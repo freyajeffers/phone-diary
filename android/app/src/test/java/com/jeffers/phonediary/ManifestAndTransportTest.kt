@@ -78,8 +78,19 @@ class ManifestAndTransportTest {
         assertTrue("these files still write a secure setting: $offenders", offenders.isEmpty())
 
         val controller = mainSource("java/com/jeffers/phonediary/admin/DeviceOwnerPolicyController.kt")
-        assertTrue(controller.contains("setPermittedAccessibilityServices"))
-        assertTrue(controller.contains("setPermittedInputMethods"))
+        assertTrue(
+            "the controller has to ask for the locks, or the module that implements them is dead code",
+            controller.contains("SystemAccessLocks.applyAccessibility"),
+        )
+        assertTrue(controller.contains("SystemAccessLocks.applyInputMethods"))
+
+        val locks = codeOnly(mainSource("java/com/jeffers/phonediary/admin/SystemAccessLocks.kt"))
+        assertTrue(locks.contains("setPermittedAccessibilityServices"))
+        assertTrue(locks.contains("setPermittedInputMethods"))
+        // And the lock is not "ours alone": a permitted list that dropped TalkBack would be an
+        // accessibility control that switches accessibility off, so what is already enabled
+        // and what the image ships stay permitted.
+        assertTrue(locks.contains("setOf(ownPackage) + enabledPackages + systemPackages"))
     }
 
     @Test

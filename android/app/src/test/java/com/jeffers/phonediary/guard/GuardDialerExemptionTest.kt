@@ -73,14 +73,35 @@ class GuardDialerExemptionTest {
     }
 
     @Test
-    fun `merge keeps the dialer, the dial handlers and the in-call screen`() {
-        assertEquals(
-            setOf("com.samsung.android.dialer", "com.samsung.android.incallui", "com.google.android.contacts"),
+    fun `merge keeps the dialer, the system dial handlers and the in-call screen`() {
+        val kept =
             DialerPackages.merge(
                 telecomDialer = "com.samsung.android.dialer",
-                dialHandlers = listOf("com.samsung.android.dialer", "com.google.android.contacts"),
+                dialHandlers =
+                    listOf(
+                        "com.samsung.android.dialer",
+                        "com.google.android.contacts",
+                        // R10-A4-01: `ACTION_DIAL` is answered by any app that declares it, so a
+                        // co-installed app that registers one is not a dialer.
+                        "com.example.flashlight",
+                    ),
                 inCallUi = setOf("com.samsung.android.incallui"),
-            ),
+                // A sideloaded app is not a system package, which is the bar a handler has to
+                // clear to stay reachable.
+                systemPackages =
+                    setOf(
+                        "com.samsung.android.dialer",
+                        "com.google.android.contacts",
+                        "com.samsung.android.incallui",
+                    ),
+            )
+        assertEquals(
+            setOf("com.samsung.android.dialer", "com.samsung.android.incallui", "com.google.android.contacts"),
+            kept,
+        )
+        assertFalse(
+            "a third-party ACTION_DIAL handler must not be exempt from a pause",
+            "com.example.flashlight" in kept,
         )
     }
 
@@ -92,6 +113,7 @@ class GuardDialerExemptionTest {
                 telecomDialer = null,
                 dialHandlers = listOf("", " ", "com.android.dialer"),
                 inCallUi = emptyList(),
+                systemPackages = setOf("com.android.dialer"),
             ),
         )
         assertEquals(emptySet<String>(), DialerPackages.merge(null, emptyList(), emptyList()))

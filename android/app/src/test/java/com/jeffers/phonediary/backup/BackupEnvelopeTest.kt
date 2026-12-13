@@ -22,7 +22,9 @@ class BackupEnvelopeTest {
 
         val envelope = BackupCrypto.inspect(sealed)
 
-        assertEquals(1, envelope.version)
+        // Format 2 is the 600,000-iteration, AAD-authenticated container (R10-ADV2-03). A
+        // version pinned to 1 here would have said the stronger format was never written.
+        assertEquals(2, envelope.version)
         assertEquals(BackupCrypto.Mode.KEY, envelope.mode)
         assertEquals(sealed.size - HEADER_BYTES, envelope.bodyBytes)
         assertTrue("a container with no ciphertext is not a backup", envelope.bodyBytes > 0)
