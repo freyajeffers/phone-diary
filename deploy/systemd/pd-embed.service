@@ -1,13 +1,53 @@
 [Unit]
 Description=Phone Diary — embed new diary events with the local model
-Documentation=file:///home/freya/Projects/phone-diary/docs/11-activity-search.md
+Documentation=file:/usr/local/share/doc/phone-diary/11-activity-search.md
+# An unconfigured host has nothing to embed; without this the timer would fail every ten
+# minutes and fill the journal with the same sentence.
+ConditionPathExists=/etc/phone-diary/embed.env
 
 [Service]
 Type=oneshot
-WorkingDirectory=/home/freya/Projects/phone-diary
-EnvironmentFile=%h/.config/phone-diary/embed.env
-ExecStart=/usr/bin/node tools/embed-events.mjs --limit 200
-# The model is on 127.0.0.1; nothing here may reach the internet.
+# The script and its environment file are root-owned (/usr/local/lib/phone-diary,
+# /etc/phone-diary), so the worker cannot rewrite itself between runs (R12-SC-05). It needs
+# no home directory, no writable path and no persistent identity, which is what DynamicUser
+# buys: the process exists as a throwaway uid for the length of one pass.
+DynamicUser=yes
+EnvironmentFile=/etc/phone-diary/embed.env
+ExecStart=/usr/bin/node /usr/local/lib/phone-diary/embed-events.mjs --limit 200
+TimeoutStartSec=300
+UMask=0077
+
+# Filesystem and kernel surface. ProtectSystem=strict makes every path read-only except
+# /dev, /proc and /sys, and this unit has nothing to write — the vectors go to Postgres.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+# Deliberately NOT MemoryDenyWriteExecute: node's JIT maps executable pages, so that
+# directive would refuse the interpreter rather than harden it.
+
+# Network: the model and PostgREST are both on loopback, and nothing here may reach the
+# internet. This is the one place "no third party reads this text" is enforced rather than
+# promised — the cgroup filter keeps it true even if the script is edited later.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
 IPAddressAllow=localhost
 IPAddressDeny=any
-TimeoutStartSec=300
+
+[Install]
+WantedBy=multi-user.target
