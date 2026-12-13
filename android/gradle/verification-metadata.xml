@@ -2,6 +2,23 @@
 <verification-metadata xmlns="https://schema.gradle.org/dependency-verification" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="https://schema.gradle.org/dependency-verification https://schema.gradle.org/dependency-verification/dependency-verification-1.4.xsd">
    <configuration>
       <verify-metadata>true</verify-metadata>
+      <!--
+        verify-signatures is off on purpose (R12-SC-08), not by default.
+
+        Gradle's PGP verification only helps for artifacts whose publisher uploads a .asc
+        beside them. Google's Maven repository publishes none, so every AndroidX, AGP and
+        Compose artifact in this file resolves without a signature at all; turning this on
+        refuses the entire dependency graph on the first build rather than verifying it.
+        What is left is the pinning that does work everywhere: verify-metadata is on,
+        strict mode is Gradle's default when this file exists, and every artifact below
+        carries a SHA-256 recorded when it was first resolved. A changed jar is a failed
+        build, which is the property a signature would have given us for the subset of
+        publishers that provide one.
+
+        tools/check-gradle-pins.py is the gate: it fails if verify-metadata is turned off,
+        if an artifact is added without a checksum, or if this comment is removed while the
+        setting stays false.
+      -->
       <verify-signatures>false</verify-signatures>
    </configuration>
    <components>

@@ -205,6 +205,14 @@ jobs:
           SDKMANAGER="$(dirname "$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")")/sdkmanager"
           yes | "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" >/dev/null
 
+      # Dependency verification is a file the build reads, so it is checked before the build
+      # runs: `verify-metadata` off, an artifact without a checksum, or a signature decision
+      # with no stated reason all look like a green build (R12-SC-08). No Gradle needed.
+      - name: Gradle dependency pins
+        run: |
+          python3 tools/check-gradle-pins.py
+          python3 tools/test_check_gradle_pins.py
+
       # `validate-wrappers` makes setup-gradle refuse a checkout whose wrapper jar or
       # properties were changed in the pull request — the wrapper is code that runs before
       # any other gate, so a swapped jar is a way to run arbitrary code inside CI with the
@@ -446,6 +454,28 @@ jobs:
 
       - name: Restore-drill tests
         run: python3 tools/backup/test_dr_drill.py
+
+      # The drill's artifact handling, which is the part that runs against a decrypted copy
+      # of the diary: a digest-pinned image, the SHA-256 checked before anything is
+      # decrypted, and no plaintext dump on disk (R12-SC-04).
+      - name: Restore-drill artifact handling (pinned image, streaming decrypt)
+        run: |
+          python3 tools/backup/test_verify_restore.py
+          bash tools/ops/test_status.sh
+
+      # The embedding worker: a sandboxed system unit, a root-owned install path, and a
+      # `pd_embed_worker` token instead of the service-role key it used to demand
+      # (R12-SC-05).
+      - name: Embedding worker (unit sandbox, credential, installer)
+        run: |
+          python3 deploy/test_embed_worker.py
+          node --test tools/ops/test_worker_token.mjs
+
+      # The local stack's firewall edits DOCKER-USER as well as INPUT, in both backends and
+      # both address families, and is ordered after the docker daemon that creates those
+      # chains (R12-SC-07).
+      - name: Stack firewall rules (DOCKER-USER, IPv6, ordered after docker)
+        run: python3 deploy/test_stack_firewall.py
 
       # The hardware-in-the-loop bench, offline: the shipped OEM catalogue has to be
       # something the matrix can diff, and every verdict rule is replayed over fixtures

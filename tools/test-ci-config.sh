@@ -226,6 +226,15 @@ for command in (
     "tools/test-release-config.sh",
     "tools/release_audit.py",
     "tools/test_verify_published.sh",
+    # The three suites that hold S0-5's ops and systemd hardening: the restore drill's
+    # artifact handling (R12-SC-04), the embedding worker's sandbox and credential
+    # (R12-SC-05), and the stack firewall's DOCKER-USER/IPv6 rules (R12-SC-07). A step
+    # removed from the workflow is a claim nobody checks any more.
+    "tools/backup/test_verify_restore.py",
+    "deploy/test_embed_worker.py",
+    "deploy/test_stack_firewall.py",
+    "node --test tools/ops/test_worker_token.mjs",
+    "bash tools/ops/test_status.sh",
 ):
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")

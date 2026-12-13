@@ -65,3 +65,18 @@ else
   echo "DPC GATE: FAIL" >&2
   exit 1
 fi
+
+# The dependency pin list itself, before the build reads it: a verification-metadata file
+# that has been switched back to "do not check" reads exactly like one that is doing its
+# job (R12-SC-08), and the negative controls prove each rule bites.
+echo
+echo "== gradle dependency pins =="
+pin_status=0
+python3 "$here/check-gradle-pins.py" || pin_status=1
+python3 "$here/test_check_gradle_pins.py" >/dev/null || pin_status=1
+if [ "$pin_status" -eq 0 ]; then
+  echo "GRADLE PINS: PASS"
+else
+  echo "GRADLE PINS: FAIL" >&2
+  exit 1
+fi
