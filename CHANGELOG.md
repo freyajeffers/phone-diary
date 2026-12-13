@@ -4,6 +4,10 @@
 
 - **Hardware-in-the-loop bench:** `tools/test-device-owner-hil.sh` reads the Device Owner, its affiliation, the user restrictions, the uninstall block, Private DNS, both AppOps, the notification listener, the doze whitelist and the OEM's own packages in one `adb shell` call, measures the read against a 10-second budget, and prints fifteen verdicts plus the vendor's quirk matrix; `android/app/src/main/assets/oem-quirks.json` grew the baselines, battery pages and quirks the matrix diffs, and `tools/hil/oem_matrix.py --check` refuses a catalogue the bench could not use.
 
+- **Release 0.3 Android capture/export runtime:** wired CameraX photo/video, MediaRecorder audio, and MediaProjection screenshot backends behind the child-tap foreground service; added watchdog-enforced 30-second cutoff, kill-switch abort, encrypted staging cleanup, upload-then-record ordering, and focused controller tests. Graduation export continues to require SAF read-back before Device Owner hand-back; physical handset proof remains W11-03.
+
+- **Release 0.3 Android capture/export plumbing:** added the child-tap-gated foreground capture service boundary with all three media FGS types, AES-GCM staging cleanup, server-named upload boundary, pending media-request RPCs, and SAF graduation export read-back before signed Device Owner hand-back. Camera/hardware bench behavior remains W11-03.
+
 - **Split custody:** made the parent-key listing RPC volatile because its first authenticated call may create the local user row.
 - **CI fixtures:** reset the local database before pgTAP so envelope-v2 tests do not inherit a seeded active signing key.
 - **Android gate:** extracted post-apply policy coordination so the merged policy path remains below the Detekt method-length ceiling.
