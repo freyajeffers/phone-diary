@@ -52,6 +52,26 @@ object RekorVerifier {
 
     private val json = Json { ignoreUnknownKeys = false }
 
+    /**
+     * The two constants that name a log, kept together so they cannot be paired up wrongly.
+     *
+     * A log id is the SHA-256 of the log's public key, so a key and an id that do not hash to each
+     * other describe no log at all. [agrees] is that arithmetic, and every verification path runs
+     * it before it trusts either half.
+     */
+    data class Pin(
+        val spkiDerBase64: String,
+        val logIdHex: String,
+    ) {
+        fun agrees(): Boolean =
+            runCatching {
+                hex(sha256(Base64.getDecoder().decode(spkiDerBase64))) == logIdHex.lowercase()
+            }.getOrDefault(false)
+    }
+
+    /** The only pin the phone itself ever verifies against: the log compiled into the app. */
+    val PINNED: Pin = Pin(SPKI_DER_BASE64, LOG_ID_HEX)
+
     /** One entry as the server hands it to the phone. */
     data class Proof(
         val logIdHex: String,
@@ -77,25 +97,49 @@ object RekorVerifier {
         )
 
     /** The pinned constants agree with each other: the log id is the hash of the key. */
-    fun logIdMatchesSpki(): Boolean = hex(sha256(Base64.getDecoder().decode(SPKI_DER_BASE64))) == LOG_ID_HEX
+    fun logIdMatchesSpki(): Boolean = PINNED.agrees()
 
     /**
-     * Verifies the whole chain for one expected subject digest.
+     * Verifies the whole chain for one expected subject digest, against the compiled-in log.
+     *
+     * There is deliberately no way to pass a key in: the audit's finding was that the key arrived
+     * as a parameter, so a caller could verify its own proof. Tests that need a fixture key call
+     * [refusalAgainstFixturePin], which production sources are forbidden to use (see
+     * `RekorPinContractTest`).
      *
      * @return null when the proof verifies, or the name of the first failed check.
      */
-    @Suppress("ReturnCount") // one named refusal per check, which is the point of the codes
     fun refusal(
         proof: Proof,
         expectedSubjectDigest: String,
         nowEpochSeconds: Long,
-        pinnedSpkiDerBase64: String = SPKI_DER_BASE64,
-        pinnedLogIdHex: String = LOG_ID_HEX,
+    ): String? = refusalAgainstFixturePin(proof, expectedSubjectDigest, nowEpochSeconds, PINNED)
+
+    /**
+     * The same verification against a [pin] that is not the compiled-in one: a test seam only.
+     *
+     * A fixture has to be signed by a key whose private half the test holds, which cannot be
+     * Sigstore's. Everything else is the real code path, which is why the fixture vectors are
+     * worth anything — but a production caller using this would be trusting a key it supplied,
+     * so no production source may name it.
+     *
+     * It is `public` rather than `internal` because the tests that need it live in `:app`, and
+     * Kotlin's `internal` does not cross a module boundary. The boundary that matters is enforced
+     * instead by `RekorPinContractTest`, which reads every production source and fails if a file
+     * other than this one names it.
+     */
+    @Suppress("ReturnCount") // one named refusal per check, which is the point of the codes
+    fun refusalAgainstFixturePin(
+        proof: Proof,
+        expectedSubjectDigest: String,
+        nowEpochSeconds: Long,
+        pin: Pin,
     ): String? {
-        if (!proof.logIdHex.equals(pinnedLogIdHex, ignoreCase = true)) return "rekor_log_id_not_pinned"
+        if (!pin.agrees()) return "rekor_pin_inconsistent"
+        if (!proof.logIdHex.equals(pin.logIdHex, ignoreCase = true)) return "rekor_log_id_not_pinned"
         if (!freshness(proof.integratedTime, nowEpochSeconds)) return "rekor_entry_not_fresh"
         val body = bodyBytes(proof.bodyBase64) ?: return "rekor_body_not_base64"
-        RekorSet.verdict(proof, body, pinnedSpkiDerBase64)?.let { return it }
+        RekorSet.verdict(proof, body, pin.spkiDerBase64)?.let { return it }
         if (!recordedDigest(body)?.equals(expectedSubjectDigest, ignoreCase = true).orFalse()) {
             return "rekor_body_is_not_this_action"
         }

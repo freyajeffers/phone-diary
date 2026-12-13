@@ -32,7 +32,10 @@ class RekorVerifierTest {
         val spkiBase64: String,
         val logIdHex: String,
         val expectedSubjectDigest: String,
-    )
+    ) {
+        /** The fixture's own key and id, which agree with each other by construction. */
+        val pin: RekorVerifier.Pin get() = RekorVerifier.Pin(spkiBase64, logIdHex)
+    }
 
     private fun fixture(
         integratedTime: Long = nowSeconds,
@@ -80,12 +83,11 @@ class RekorVerifierTest {
         fixture: Fixture,
         now: Long = nowSeconds,
     ): String? =
-        RekorVerifier.refusal(
+        RekorVerifier.refusalAgainstFixturePin(
             proof = fixture.proof,
             expectedSubjectDigest = fixture.expectedSubjectDigest,
             nowEpochSeconds = now,
-            pinnedSpkiDerBase64 = fixture.spkiBase64,
-            pinnedLogIdHex = fixture.logIdHex,
+            pin = fixture.pin,
         )
 
     @Test
@@ -123,12 +125,11 @@ class RekorVerifierTest {
         val base = fixture()
         // The log entry is well formed and correctly included; it is just about something else.
         val mismatch =
-            RekorVerifier.refusal(
+            RekorVerifier.refusalAgainstFixturePin(
                 proof = base.proof,
                 expectedSubjectDigest = RekorVerifier.wipeSubjectDigest(deviceId, "another-command"),
                 nowEpochSeconds = nowSeconds,
-                pinnedSpkiDerBase64 = base.spkiBase64,
-                pinnedLogIdHex = base.logIdHex,
+                pin = base.pin,
             )
 
         assertEquals("rekor_body_is_not_this_action", mismatch)
@@ -145,12 +146,11 @@ class RekorVerifierTest {
 
         assertEquals(
             "rekor_inclusion_proof_invalid",
-            RekorVerifier.refusal(
+            RekorVerifier.refusalAgainstFixturePin(
                 proof = tampered,
                 expectedSubjectDigest = base.expectedSubjectDigest,
                 nowEpochSeconds = nowSeconds,
-                pinnedSpkiDerBase64 = base.spkiBase64,
-                pinnedLogIdHex = base.logIdHex,
+                pin = base.pin,
             ),
         )
     }
@@ -158,16 +158,21 @@ class RekorVerifierTest {
     @Test
     fun `a SET signed by another key is refused`() {
         val base = fixture()
+        // The entry claims the fixture's log (same id, same envelope, same tree) but the statement
+        // the log is supposed to have signed was signed by a key that is not that log's.
         val otherKey = ecKeyPair()
+        val forged =
+            base.proof.copy(
+                setSignatureBase64 = Base64.getEncoder().encodeToString(sign(otherKey, base.proof.setPayload)),
+            )
 
         assertEquals(
             "rekor_set_signature_invalid",
-            RekorVerifier.refusal(
-                proof = base.proof,
+            RekorVerifier.refusalAgainstFixturePin(
+                proof = forged,
                 expectedSubjectDigest = base.expectedSubjectDigest,
                 nowEpochSeconds = nowSeconds,
-                pinnedSpkiDerBase64 = Base64.getEncoder().encodeToString(otherKey.public.encoded),
-                pinnedLogIdHex = base.logIdHex,
+                pin = base.pin,
             ),
         )
     }
@@ -182,22 +187,20 @@ class RekorVerifierTest {
 
         assertEquals(
             "rekor_set_not_canonical",
-            RekorVerifier.refusal(
+            RekorVerifier.refusalAgainstFixturePin(
                 proof = base.proof.copy(setPayload = padded.toByteArray()),
                 expectedSubjectDigest = base.expectedSubjectDigest,
                 nowEpochSeconds = nowSeconds,
-                pinnedSpkiDerBase64 = base.spkiBase64,
-                pinnedLogIdHex = base.logIdHex,
+                pin = base.pin,
             ),
         )
         assertEquals(
             "rekor_set_not_canonical",
-            RekorVerifier.refusal(
+            RekorVerifier.refusalAgainstFixturePin(
                 proof = base.proof.copy(setPayload = rearranged.toByteArray()),
                 expectedSubjectDigest = base.expectedSubjectDigest,
                 nowEpochSeconds = nowSeconds,
-                pinnedSpkiDerBase64 = base.spkiBase64,
-                pinnedLogIdHex = base.logIdHex,
+                pin = base.pin,
             ),
         )
     }
@@ -208,12 +211,11 @@ class RekorVerifierTest {
 
         assertEquals(
             "rekor_set_body_differs_from_envelope",
-            RekorVerifier.refusal(
+            RekorVerifier.refusalAgainstFixturePin(
                 proof = base.proof.copy(bodyBase64 = Base64.getEncoder().encodeToString("other".toByteArray())),
                 expectedSubjectDigest = base.expectedSubjectDigest,
                 nowEpochSeconds = nowSeconds,
-                pinnedSpkiDerBase64 = base.spkiBase64,
-                pinnedLogIdHex = base.logIdHex,
+                pin = base.pin,
             ),
         )
     }
@@ -224,12 +226,50 @@ class RekorVerifierTest {
 
         assertEquals(
             "rekor_log_id_not_pinned",
-            RekorVerifier.refusal(
+            RekorVerifier.refusalAgainstFixturePin(
                 proof = base.proof.copy(logIdHex = "00".repeat(32)),
                 expectedSubjectDigest = base.expectedSubjectDigest,
                 nowEpochSeconds = nowSeconds,
-                pinnedSpkiDerBase64 = base.spkiBase64,
-                pinnedLogIdHex = base.logIdHex,
+                pin = base.pin,
+            ),
+        )
+    }
+
+    @Test
+    fun `a pin whose id is not the hash of its key is refused`() {
+        val base = fixture()
+        val pairOfStrangers =
+            RekorVerifier.Pin(
+                spkiDerBase64 = base.spkiBase64,
+                logIdHex = "00".repeat(32),
+            )
+
+        // A log id is the hash of the log key, so these two describe no log at all. Refusing here
+        // means an override cannot be made to "verify" by pairing a convenient key with a
+        // convenient id.
+        assertEquals(
+            "rekor_pin_inconsistent",
+            RekorVerifier.refusalAgainstFixturePin(
+                proof = base.proof,
+                expectedSubjectDigest = base.expectedSubjectDigest,
+                nowEpochSeconds = nowSeconds,
+                pin = pairOfStrangers,
+            ),
+        )
+    }
+
+    @Test
+    fun `the phone's own entry point verifies against the compiled-in log only`() {
+        val base = fixture()
+
+        // The fixture is a perfectly valid proof — of a tree in a log the phone has never heard
+        // of. `refusal()` takes no key, so the only answer it can give here is refusal.
+        assertEquals(
+            "rekor_log_id_not_pinned",
+            RekorVerifier.refusal(
+                proof = base.proof,
+                expectedSubjectDigest = base.expectedSubjectDigest,
+                nowEpochSeconds = nowSeconds,
             ),
         )
     }

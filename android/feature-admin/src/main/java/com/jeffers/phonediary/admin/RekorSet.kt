@@ -37,7 +37,7 @@ internal object RekorSet {
     fun verdict(
         proof: RekorVerifier.Proof,
         body: ByteArray,
-        pinnedSpkiDerBase64: String,
+        spkiDerBase64: String,
     ): String? =
         try {
             val raw = String(proof.setPayload, Charsets.UTF_8)
@@ -59,7 +59,7 @@ internal object RekorSet {
             // The Merkle leaf is the body itself; the inclusion check in RekorVerifier is what
             // proves the log committed to it, so this only refuses an empty record.
             if (body.isEmpty()) return "rekor_set_body_empty"
-            if (!signatureValid(pinnedSpkiDerBase64, proof.setPayload, proof.setSignatureBase64)) {
+            if (!signatureValid(spkiDerBase64, proof.setPayload, proof.setSignatureBase64)) {
                 return "rekor_set_signature_invalid"
             }
             null
