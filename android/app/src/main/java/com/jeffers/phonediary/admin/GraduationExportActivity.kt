@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.result.contract.ActivityResultContracts
+import com.jeffers.phonediary.security.SecureWindow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 
@@ -30,6 +31,7 @@ class GraduationExportActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SecureWindow.apply(this, secure = true)
         documents =
             GraduationArchive.documents(
                 policyHistory = intent.getStringExtra(EXTRA_POLICY_HISTORY).orEmpty(),
