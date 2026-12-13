@@ -22,7 +22,15 @@ data class ManagedDevicePolicy(
     val lockDebugging: Boolean = false,
     val lockFactoryReset: Boolean = false,
     val lockTethering: Boolean = false,
-    val enforcementMode: EnforcementMode = EnforcementMode.OVERLAY,
+    /**
+     * How a managed phone enforces a block: by drawing over the app, or by suspending it.
+     *
+     * The default is [EnforcementMode.SUSPEND] because an overlay is a window the child can
+     * dismiss from the recents screen, a second display or a picture-in-picture window, while
+     * a suspended package cannot be started at all. `OVERLAY` stays available for a family on
+     * a phone that is not the owner, where suspension is not possible (R10-ADV1-02).
+     */
+    val enforcementMode: EnforcementMode = EnforcementMode.SUSPEND,
     val restoreSystemApps: Boolean = true,
     val allowedSystemApps: Set<String> = emptySet(),
     val hiddenSystemApps: Set<String> = emptySet(),
@@ -152,12 +160,17 @@ data class ManagedDevicePolicy(
                 lockDebugging = owner.boolean("lock_debugging") ?: false,
                 lockFactoryReset = owner.boolean("lock_factory_reset") ?: false,
                 lockTethering = owner.boolean("lock_tethering") ?: false,
+                // Missing or unreadable is not "the weaker mode": a signed policy that says
+                // nothing about enforcement has to leave the phone on the default the audit asks
+                // for, and a phone that is not the Device Owner cannot suspend anyway —
+                // `DeviceOwnerRuntimePolicy.enforcement` answers OVERLAY there on its own
+                // (R10-ADV1-02).
                 enforcementMode =
                     owner
                         .string("enforcement_mode")
                         ?.uppercase()
                         ?.let { value -> runCatching { EnforcementMode.valueOf(value) }.getOrNull() }
-                        ?: EnforcementMode.OVERLAY,
+                        ?: EnforcementMode.SUSPEND,
                 restoreSystemApps = systemApps?.boolean("restore") ?: true,
                 allowedSystemApps = allowedSystemApps,
                 hiddenSystemApps = hiddenSystemApps,

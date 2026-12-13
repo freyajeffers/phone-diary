@@ -21,7 +21,7 @@ class PhoneDiaryApiTest {
             body = """{"code":422,"error_code":"anonymous_provider_disabled","msg":"Anonymous sign-ins are disabled"}""",
         ) { baseUrl ->
             val exception =
-                runCatching { PhoneDiaryApi(baseUrl, "test-key").signInAnonymously() }
+                runCatching { api(baseUrl).signInAnonymously() }
                     .exceptionOrNull()
 
             assertTrue(exception is ApiException)
@@ -36,7 +36,7 @@ class PhoneDiaryApiTest {
             status = 422,
             body = """{"code":"PT422","message":"invalid policy"}""",
         ) { baseUrl ->
-            val api = PhoneDiaryApi(baseUrl, "test-key")
+            val api = api(baseUrl)
             api.restoreSession(Session("test-token", null, "user-id", 0L))
             val exception = runCatching { api.renameDevice("device-id", "Phone") }.exceptionOrNull()
 
@@ -73,7 +73,7 @@ class PhoneDiaryApiTest {
                     }
                 }
 
-            val api = PhoneDiaryApi("http://127.0.0.1:${server.localPort}", "test-key")
+            val api = api("http://127.0.0.1:${server.localPort}")
             api.restoreSession(Session("test-token", null, "device-user", 0L))
             api.registerPush(
                 distributor = "org.example.distributor",
@@ -98,7 +98,7 @@ class PhoneDiaryApiTest {
     @Test
     fun `unregisterPush uses the authenticated device RPC`() {
         withHttpResponse(status = 200, body = "{\"ok\":true}") { baseUrl ->
-            val api = PhoneDiaryApi(baseUrl, "test-key")
+            val api = api(baseUrl)
             api.restoreSession(Session("test-token", null, "device-user", 0L))
             api.unregisterPush()
         }
@@ -151,8 +151,8 @@ class PhoneDiaryApiTest {
                     }
                 }
 
-            val apiOne = PhoneDiaryApi("http://127.0.0.1:${server.localPort}", "test-key")
-            val apiTwo = PhoneDiaryApi("http://127.0.0.1:${server.localPort}", "test-key")
+            val apiOne = api("http://127.0.0.1:${server.localPort}")
+            val apiTwo = api("http://127.0.0.1:${server.localPort}")
             apiOne.restoreSession(Session("old-access", "old-refresh", "user-id", 0L))
             apiTwo.restoreSession(Session("old-access", "old-refresh", "user-id", 0L))
             val results = arrayOfNulls<Session>(2)
@@ -211,7 +211,7 @@ class PhoneDiaryApiTest {
                     }
                 }
 
-            val api = PhoneDiaryApi("http://127.0.0.1:${server.localPort}", "test-key")
+            val api = api("http://127.0.0.1:${server.localPort}")
             api.restoreSession(Session("test-token", null, "device-user", 0L))
             val state = api.latestTimeRequestState("com.example.game")
 
@@ -230,12 +230,21 @@ class PhoneDiaryApiTest {
     @Test
     fun `a time request the phone cannot read leaves the screen where it was`() {
         withHttpResponse(status = 200, body = "[]") { baseUrl ->
-            val api = PhoneDiaryApi(baseUrl, "test-key")
+            val api = api(baseUrl)
             api.restoreSession(Session("test-token", null, "device-user", 0L))
 
             assertEquals(null, api.latestTimeRequestState("com.example.game"))
         }
     }
+
+    /**
+     * A client pointed at this test's own loopback server.
+     *
+     * The production default refuses a plaintext backend outright (R10-NET-01), so a JVM test
+     * that talks to `127.0.0.1` has to say that this is a development-shaped caller. Saying it
+     * here, once, keeps the guard strict everywhere else instead of relaxing it for the build.
+     */
+    private fun api(baseUrl: String): PhoneDiaryApi = PhoneDiaryApi(baseUrl, "test-key", allowCleartext = true)
 
     private fun withHttpResponse(
         status: Int,

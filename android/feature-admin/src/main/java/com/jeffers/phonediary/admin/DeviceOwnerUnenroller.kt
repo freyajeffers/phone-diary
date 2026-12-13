@@ -151,6 +151,43 @@ object DeviceOwnerUnenroller {
     /** One refusal for every cryptographic failure: which check failed is not the parent's business. */
     private fun refusal(): UnenrollReport = UnenrollReport(false, false, 0, listOf("invalid_signed_authorization"))
 
+    /**
+     * Releases Device Owner at the graduation date without a parent's signature.
+     *
+     * The whole point of `graduation_at` is that at eighteen the decision stops being the
+     * parent's. A path that still required a parent co-signature would be a promise the family
+     * can break by doing nothing, which is exactly the trap R10-ADV8-05 describes: an
+     * eighteen-year-old held by a refusal to sign.
+     *
+     * Nothing else is relaxed. The teardown is the same one a signed offboarding runs, so the
+     * restrictions, the permitted accessibility lock, the launcher pin, FRP and the browser
+     * bundle all come off in the same order and the same read-back.
+     *
+     * @return a report whose `authorized` is false and whose `errors` says why when the date has
+     *   not arrived. The caller shows that to the child; it is not an error state.
+     */
+    fun unenrollSelf(context: Context): UnenrollReport {
+        context.deleteSharedPreferences(LEGACY_LOCAL_OFFBOARDING_PREFS)
+        if (!DeviceOwnerGuard.isOwner(context)) {
+            return UnenrollReport(false, false, 0, listOf("not_device_owner"))
+        }
+        val graduation = DeviceStore(context).load()?.graduationAt.orEmpty()
+        when (GraduationGate.status(context)) {
+            GraduationGate.Decision.NotSet ->
+                return UnenrollReport(false, false, 0, listOf("graduation_date_not_set"))
+            is GraduationGate.Decision.NotYet ->
+                return UnenrollReport(false, false, 0, listOf("graduation_date_not_reached:$graduation"))
+            is GraduationGate.Decision.MayGraduate -> Unit
+        }
+        return DeviceOwnerLifecycleCoordinator.withLock {
+            CaptureLog.forContext(context).record(
+                "DO_SELF_GRADUATED",
+                "Device Owner released on the graduation date written when this phone was paired",
+            )
+            teardown(context)
+        }
+    }
+
     private fun teardown(context: Context): UnenrollReport {
         val manager =
             context.getSystemService(DevicePolicyManager::class.java)

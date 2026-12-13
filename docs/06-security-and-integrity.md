@@ -1113,3 +1113,98 @@ the live repository's signed `entry.jar` and the compiled pin), `SelfUpdatePacka
 `PackageReleaseGateTest`, `RekorVerifierTest`, `RemoteActionGuardTest`, `CollectionGateTest` and
 `RestrictedCommandsTest` (which scans the sources so every synced receipt is a word the server's
 vocabulary knows), plus pgTAP `68` (18 assertions).
+
+
+### 18.17 The sweep the audit found: ADV-1..4 and ADV-8 on the phone
+
+Four audit families, one shape: a rule written down and enforced somewhere other than where
+it mattered.
+
+**A second phone inside the phone.** `DISALLOW_ADD_PRIVATE_PROFILE` (API 35),
+`DISALLOW_ADD_CLONE_PROFILE` (API 34), `DISALLOW_USER_SWITCH` and
+`DISALLOW_ADD_MANAGED_PROFILE` are set on every managed profile — a clone or a private space
+is the same apps with none of this policy applied to them. The names a platform does not
+know are omitted rather than demanded (`DeviceOwnerDecision.secondaryProfileRestrictions`),
+because a read-back that insists on a restriction an old image cannot store fails the whole
+policy on that phone. `SecondaryProfileWatch` reports an extra user as
+`SECONDARY_PROFILE_DETECTED` and restates the restrictions, so detection is evidence even on
+an image that ignored the request.
+
+**Debugging, sideloading and credentials.** `DISALLOW_DEBUGGING_FEATURES`,
+`DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY` and `DISALLOW_CONFIG_CREDENTIALS` are
+unconditional in `STANDARD` and `STRICT`. They used to hang off `lockDebugging` and
+`autoUpdate`, so a family that turned automatic updates off silently re-opened wireless ADB
+and sideloading.
+
+**The accessibility switch.** Android 13 ignores
+`setSecureSetting(ENABLED_ACCESSIBILITY_SERVICES)` for a Device Owner: the write returns
+normally and changes nothing. `DeviceOwnerGuard.rearm` no longer pretends; it re-asserts
+`setPermittedAccessibilityServices`, reports honestly that only a person can switch the
+service back on, and leaves one receipt per hour instead of one per refresh. The permitted
+set is this app plus every service already enabled plus every system service, because an
+accessibility lock that switches TalkBack off is worse than the bypass it closes.
+Keyboards (`setPermittedInputMethods`) and the launcher
+(`addPersistentPreferredActivity`) are pinned the same way, and every lock is released in
+`DeviceOwnerGuardrailRestorer` before `clearDeviceOwnerApp()` — a permitted list left behind
+after offboarding is a phone nobody can change any more.
+
+**The ways out.** `EmergencySafetyFloor` is the single list of packages a policy may never
+hide, suspend or pause: dialers and the in-call screen across AOSP and four OEMs, System UI
+(which draws the lock-screen emergency dialer), and the default messaging apps behind 988,
+741741 and Text-to-911. `SystemAppController.applyHiddenPackages` and
+`DeviceOwnerPackageController` ask it first and record `SAFETY_FLOOR_REFUSED` when a policy
+tries; `PauseScope.EMERGENCY_PACKAGES` is the same object, not a third copy. A dial handler
+is exempt from blocking only when it is the telecom default dialer or a system app
+(`DialerPackages.admittedHandlers`), because `ACTION_DIAL` is answered by any app that
+declares it.
+
+**Local consent for the private categories.** A signed policy is a parent's request, not a
+child's consent. `CollectionGate` answers "may this be read" for the categories that read
+the inside of a life — screen text, messages and call text, notification words, audio,
+camera, precise location — from a preference the person holding the phone set, default deny,
+with the resolver installed in `Application.onCreate` before any collector can run. While
+any of them is on, `ConsentEscalation` keeps an ongoing, non-dismissible notification in the
+shade naming the category. Opting in can be taken back from the same screen with no network
+call (`ConsentPreferences.revoke`, receipt `CONSENT_REVOKED`): collection stops on the next
+event whether or not the server has been told, and the sentence says so in both directions.
+
+**The session and the wipe.** `device.json` no longer holds a bearer token in the clear: the
+access and refresh tokens are AEAD-wrapped by the Keystore key with their own domain labels,
+so a ciphertext cannot be moved between slots, and an enrollment written before this is
+migrated on first read. `clearLocalState()` wipes `noBackupFilesDir`, `cacheDir` and
+`codeCacheDir` as well as the database, and calls `DeviceKeyVault.destroy()` — the
+difference between deleting files and destroying access. SQLCipher runs `secure_delete = ON`
+with `cipher_memory_security = ON`, the raw key bytes are zeroed, and `BackupCrypto` v2 uses
+600,000 PBKDF2 iterations with the header authenticated as AAD (v1 files still open, because
+a backup must survive the upgrade that reads it). The background KEK deliberately does
+**not** set `setUnlockedDeviceRequired(true)`: the guard, the sync worker and the collectors
+run while the phone is locked, and an earlier wave's version of that flag deadlocked them
+into `CORRUPTED_OR_WIPED`. An interactive-only secret gets its own key; the locked-screen
+boundary for everything else is file-based encryption.
+
+**The network.** `network_security_config.xml` permits no cleartext and trusts only the
+system store; the debug variant overrides it with a four-host domain list, never a blanket
+switch. A release build refuses a non-`https` `pdSupabaseUrl` at configuration time and has
+no emulator default to inherit. `PhoneDiaryApi` refuses a plaintext backend before opening a
+socket, refuses redirects, refuses a declared length over 2 MiB, stops a streamed body at
+the same cap, and refuses a `200 OK` that is not JSON — a captive portal's login page used to
+parse into an empty success. Private DNS's captive-portal downgrade is bounded by a monotonic
+ceiling (10-minute first attempt, 15-minute ceiling) evaluated by `fallbackAction`, restored
+through `registerDefaultNetworkCallback` on the *default* network, and picked up after a
+reboot by `resumePendingFallback` instead of staying downgraded forever.
+
+**The graduation date.** `graduation_at` is bound once, from the first signed policy the
+phone verifies (`GraduationGate.reconcile`), and can never be moved: a later date is
+`GRADUATION_EXTENSION_REFUSED`, a date beyond five years is refused outright. On the day,
+`DeviceOwnerUnenroller.unenrollSelf` runs the same teardown a signed offboarding does, with no
+parent co-signature — requiring one would turn an eighteen-year-old's autonomy into a request
+she can be refused. Before that day the device-management screen draws the control disabled
+and says who can do it.
+
+**Verification:** `AdvHardeningTest` (12: floor, dialer exemptions, accessibility permitting,
+secondary-profile count, graduation bindings, suspend default), `GuardAccessTest` (the
+watchdog's revocations), `PrivateDnsFallbackTest` (the ceiling and the reboot case),
+`DeviceStoreTokensTest`, `BackupCryptoHardeningTest` (600k, AAD, v1 acceptance),
+`TransportSecurityTest`, `ManifestAndTransportTest` (manifest and XML invariants),
+`DeviceOwnerScreenTest` (the graduation card and its sentences), and `ConsentAccessSectionTest`
+(the local stop). `./tools/check-android.sh` is the gate.

@@ -27,6 +27,17 @@ object DiaryEnvironment {
     @Volatile
     private var portal: String = ""
 
+    /**
+     * Whether this build may talk to a plaintext backend.
+     *
+     * True only in a debug build, and the application sets it from `BuildConfig.DEBUG` at
+     * process start. The default is false: an uninstalled environment (a test, a library
+     * process) must not be the one that decides a diary can travel in the clear.
+     */
+    @Volatile
+    var allowCleartext: Boolean = false
+        private set
+
     val supabaseUrl: String get() = url
 
     val supabaseAnonKey: String get() = anonKey
@@ -38,10 +49,12 @@ object DiaryEnvironment {
         url: String,
         anonKey: String,
         portalUrl: String = "",
+        allowCleartext: Boolean = false,
     ) {
         this.url = url
         this.anonKey = anonKey
         this.portal = portalUrl
+        this.allowCleartext = allowCleartext
     }
 
     /** True when this build was given a backend to talk to. */

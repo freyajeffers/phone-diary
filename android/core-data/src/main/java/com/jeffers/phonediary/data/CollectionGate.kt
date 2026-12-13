@@ -94,6 +94,65 @@ object CollectionGate {
         } else {
             CollectionGateState()
         }
+
+    /** Categories that only the person holding the phone may turn on. */
+    val LOCAL_CONSENT_REQUIRED: Set<String> =
+        setOf(
+            "screen_text",
+            "comms",
+            "sms_text",
+            "call_text",
+            "audio",
+            "camera",
+            "location_precise",
+            // Notification words are other people's words. The collector kept its own switch for
+            // this one, which meant a category could read as "off" on the phone while the
+            // collector still read it; it asks this gate as well now, so the answer is one.
+            "notification_text",
+        )
+
+    @Volatile
+    private var resolver: (String) -> Boolean = { false }
+
+    @Volatile
+    private var revoker: (String, String) -> Unit = { _, _ -> }
+
+    /** Installs the local consent source. Called once at process start. */
+    fun install(
+        resolver: (String) -> Boolean,
+        revoker: (String, String) -> Unit = { _, _ -> },
+    ) {
+        this.resolver = resolver
+        this.revoker = revoker
+    }
+
+    /** True when the category may be collected: not Class D, or locally consented. */
+    fun allows(category: String): Boolean {
+        if (category !in LOCAL_CONSENT_REQUIRED) return true
+        return runCatching { resolver(category) }.getOrDefault(false)
+    }
+
+    fun requiresLocalConsent(category: String): Boolean = category in LOCAL_CONSENT_REQUIRED
+
+    /**
+     * Withdraws a local yes and, when the caller supplies one, records why.
+     *
+     * Revocation is deliberately local and immediate: a child who turns a category off must
+     * stop being read on the next event, whether or not the server accepted the change. The
+     * revoker only runs so the household can be told.
+     */
+    fun revoke(
+        category: String,
+        reason: String = "revoked on the phone",
+    ) {
+        runCatching { revoker(category, reason) }
+    }
+
+    /** A category from the policy that must be reported to the child before it can run. */
+    fun escalations(requiredCategories: Collection<String>): Set<String> {
+        val required = requiredCategories.filter(::requiresLocalConsent)
+        return required.toSet()
+    }
 }
 
 /** SharedPreferences adapter for [CollectionGate]; never stores captured content. */

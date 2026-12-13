@@ -97,6 +97,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/PhoneDiaryTheme">
@@ -115,6 +116,7 @@
             android:exported="true"
             android:label="Phone Diary"
             android:launchMode="singleTop"
+            android:resizeableActivity="false"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -205,6 +207,7 @@
             android:excludeFromRecents="true"
             android:exported="false"
             android:launchMode="singleInstance"
+            android:resizeableActivity="false"
             android:theme="@style/PhoneDiaryTheme" />
 
         <!-- The child's side of a parent-ordered wipe: confirm with the phone's own lockscreen

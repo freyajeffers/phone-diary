@@ -55,6 +55,14 @@ class PhoneDiaryApi(
     private val baseUrl: String,
     private val anonKey: String,
     private val timeoutMillis: Int = 15_000,
+    /**
+     * Whether a plaintext backend may be used at all.
+     *
+     * Defaults to the process-wide answer the application installs from `BuildConfig.DEBUG`,
+     * so a release build refuses `http://` even if a caller forgets to pass anything
+     * (R10-NET-01).
+     */
+    private val allowCleartext: Boolean = DiaryEnvironment.allowCleartext,
 ) : PolicyApi {
     @Volatile
     var session: Session? = null
@@ -503,12 +511,21 @@ class PhoneDiaryApi(
         body: String?,
         token: String?,
     ): String {
+        // Refused before a socket is opened: a release build pointed at an http:// backend
+        // must not send one request (R10-NET-01).
+        TransportSecurity.refuseReason(baseUrl, allowCleartext)?.let { reason ->
+            throw ApiException(ApiError.UNKNOWN, reason)
+        }
         val connection =
             (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
                 requestMethod = method
                 connectTimeout = timeoutMillis
                 readTimeout = timeoutMillis
                 doOutput = body != null
+                // A redirect is not followed: an update-sized response from somewhere else is
+                // how a captive portal, or a compromised mirror, answers instead of the server
+                // that was asked.
+                instanceFollowRedirects = false
                 setRequestProperty("apikey", anonKey)
                 setRequestProperty("Content-Type", "application/json")
                 setRequestProperty("Accept", "application/json")
@@ -522,7 +539,15 @@ class PhoneDiaryApi(
 
             val status = connection.responseCode
             val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use { it.readText() } ?: ""
+            // The body is read under the transport rules, which refuse a redirect, either kind
+            // of oversized answer and a `200 OK` that is not JSON at all (R10-NET-01).
+            val text =
+                readResponseBody(
+                    status = status,
+                    declaredLength = connection.contentLengthLong,
+                    contentType = connection.contentType,
+                    stream = stream,
+                )
 
             if (status !in 200..299) {
                 throw errorFrom(path, status, text)

@@ -36,20 +36,34 @@ object DialerPackages {
             telecomDialer = defaultDialerPackage(context),
             dialHandlers = dialHandlers(context.packageManager),
             inCallUi = inCallUiPackages(context.packageManager),
+            systemPackages = systemPackages(context.packageManager),
         )
 
     /**
      * The rule itself, with the PackageManager taken out so it can be tested without a
      * device. A null or blank name is not a package and must never become an exemption.
+     *
+     * `ACTION_DIAL` is answered by any app that declares it, so an unfiltered query lets a
+     * co-installed game add a handler and exempt itself from the pause, from
+     * `setPackagesSuspended()` and from LockTask (R10-A4-01). Only the telecom default dialer
+     * and handlers that are system apps are exempt; anything else keeps its bound.
      */
     fun merge(
         telecomDialer: String?,
         dialHandlers: Collection<String>,
         inCallUi: Collection<String>,
+        systemPackages: Set<String> = emptySet(),
     ): Set<String> =
-        (setOfNotNull(telecomDialer) + dialHandlers + inCallUi)
+        (setOfNotNull(telecomDialer) + admittedHandlers(telecomDialer, dialHandlers, systemPackages) + inCallUi)
             .filter { it.isNotBlank() }
             .toSet()
+
+    /** The dial handlers this device may answer a call with. */
+    fun admittedHandlers(
+        telecomDialer: String?,
+        dialHandlers: Collection<String>,
+        systemPackages: Set<String>,
+    ): Set<String> = dialHandlers.filter { it == telecomDialer || it in systemPackages }.toSet()
 
     /**
      * The in-call screen is a package of its own on some images, and blocking it would put
@@ -79,6 +93,16 @@ object DialerPackages {
                 .queryIntentActivities(Intent(Intent.ACTION_DIAL), 0)
                 .mapNotNull { it.activityInfo?.packageName }
         }.getOrDefault(emptyList())
+
+    /** Every system-installed package, which is the bar a dial handler has to clear. */
+    private fun systemPackages(packageManager: PackageManager): Set<String> =
+        runCatching {
+            packageManager
+                .getInstalledApplications(0)
+                .filter { (it.flags and ApplicationInfo.FLAG_SYSTEM) != 0 }
+                .map { it.packageName }
+                .toSet()
+        }.getOrDefault(emptySet())
 
     private fun inCallUiPackages(packageManager: PackageManager): Set<String> {
         val services =

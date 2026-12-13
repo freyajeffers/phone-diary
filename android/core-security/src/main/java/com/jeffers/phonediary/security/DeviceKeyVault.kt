@@ -43,15 +43,37 @@ object DeviceKeyVault {
     /**
      * @return base64(iv || ciphertext) — one string, safe for JSON.
      */
-    fun wrap(plaintext: ByteArray): String {
+    fun wrap(plaintext: ByteArray): String = wrapWithAad(plaintext, EMPTY_AAD)
+
+    fun unwrap(wrappedBase64: String): ByteArray = unwrapWithAad(wrappedBase64, EMPTY_AAD)
+
+    /**
+     * The same wrap with a domain label bound into the authenticated data.
+     *
+     * A wrapping key shared by several files also shares its ciphertext between them: without a
+     * label, the encrypted session token could be moved into the slot that holds the encrypted
+     * device key and would decrypt there. The label is not a secret — it is the thing that makes
+     * a ciphertext valid only in the one slot it was written for (R10-ADV2-01, R12-A2-04).
+     *
+     * [EMPTY_AAD] is the label the Ed25519 key has always used, so an enrollment wrapped before
+     * this existed still unwraps.
+     */
+    fun wrapWithAad(
+        plaintext: ByteArray,
+        aad: String,
+    ): String {
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, wrappingKey())
+        if (aad.isNotEmpty()) cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
         val ciphertext = cipher.doFinal(plaintext)
         val combined = cipher.iv + ciphertext
         return Base64.getEncoder().encodeToString(combined)
     }
 
-    fun unwrap(wrappedBase64: String): ByteArray {
+    fun unwrapWithAad(
+        wrappedBase64: String,
+        aad: String,
+    ): ByteArray {
         val combined = Base64.getDecoder().decode(wrappedBase64)
         require(combined.size > IV_BYTES) { "wrapped key is too short" }
 
@@ -60,8 +82,12 @@ object DeviceKeyVault {
 
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.DECRYPT_MODE, wrappingKey(), GCMParameterSpec(TAG_BITS, iv))
+        if (aad.isNotEmpty()) cipher.updateAAD(aad.toByteArray(Charsets.UTF_8))
         return cipher.doFinal(ciphertext)
     }
+
+    /** The label used before domains existed: no bound data. */
+    const val EMPTY_AAD = ""
 
     /**
      * Gets or creates the wrapping key.
@@ -104,6 +130,15 @@ object DeviceKeyVault {
                 // No user-authentication requirement: the guard must be able to read
                 // the policy and sign while the phone is simply being used.
                 .setUserAuthenticationRequired(false)
+                // And explicitly no unlocked-device requirement (R10-ADV2-03). An earlier
+                // wave set this on the wrapped database key and deadlocked locked-screen
+                // background sync into `CORRUPTED_OR_WIPED`: the guard, the sync worker and the
+                // collectors all run while the phone is locked, so a key they cannot use is a
+                // phone that stops recording the moment the screen goes dark. The locked-screen
+                // boundary is file-based encryption's job (the file is CE storage), not this
+                // key's. An interactive-only secret — the local wipe-cancellation PIN, which
+                // S0-4A2b adds — gets its own key with this set to true.
+                .setUnlockedDeviceRequired(false)
 
         if (strongBox) {
             builder.setIsStrongBoxBacked(true)

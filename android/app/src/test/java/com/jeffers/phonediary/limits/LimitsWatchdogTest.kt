@@ -17,29 +17,29 @@ class LimitsWatchdogTest {
 
     @Test
     fun `a phone with limits and the service off is paused`() {
-        assertTrue(LimitsWatchdog.pausedFrom(hasLimits = true, services = null, master = 0))
+        assertTrue(LimitsWatchdog.pausedFrom(guardNeeded = true, services = null, master = 0))
     }
 
     @Test
     fun `a phone with limits and the service on is not paused`() {
         assertFalse(
-            LimitsWatchdog.pausedFrom(hasLimits = true, services = ourService, master = 1),
+            LimitsWatchdog.pausedFrom(guardNeeded = true, services = ourService, master = 1),
         )
     }
 
     @Test
-    fun `a phone with no limits is never paused, whatever the service state`() {
+    fun `a policy with nothing to enforce is never paused, whatever the service state`() {
         // Otherwise every freshly paired phone shows "time limits are paused" before a
         // parent has set anything, and the notice becomes wallpaper.
-        assertFalse(LimitsWatchdog.pausedFrom(hasLimits = false, services = null, master = 0))
-        assertFalse(LimitsWatchdog.pausedFrom(hasLimits = false, services = ourService, master = 1))
+        assertFalse(LimitsWatchdog.pausedFrom(guardNeeded = false, services = null, master = 0))
+        assertFalse(LimitsWatchdog.pausedFrom(guardNeeded = false, services = ourService, master = 1))
     }
 
     @Test
     fun `the master toggle alone is not enough when the service is not listed`() {
-        assertTrue(LimitsWatchdog.pausedFrom(hasLimits = true, services = null, master = 1))
+        assertTrue(LimitsWatchdog.pausedFrom(guardNeeded = true, services = null, master = 1))
         assertTrue(
-            LimitsWatchdog.pausedFrom(hasLimits = true, services = "com.other/.Service", master = 1),
+            LimitsWatchdog.pausedFrom(guardNeeded = true, services = "com.other/.Service", master = 1),
         )
     }
 

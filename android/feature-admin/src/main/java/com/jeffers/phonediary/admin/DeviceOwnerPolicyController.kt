@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.network.AlwaysOnVpnCoordinator
 import com.jeffers.phonediary.network.FrpPolicyManager
@@ -16,23 +17,15 @@ import com.jeffers.phonediary.network.PrivateDnsManager
 /** Serialized Device Owner application with explicit downgrade symmetry. */
 object DeviceOwnerPolicyController {
     private val applyLock = Any()
-    private val managedRestrictions =
-        setOf(
-            DeviceOwnerRestrictions.CONFIG_DATE_TIME,
-            DeviceOwnerRestrictions.SAFE_BOOT,
-            DeviceOwnerRestrictions.ADD_USER,
-            DeviceOwnerRestrictions.INSTALL_UNKNOWN_SOURCES_GLOBALLY,
-            DeviceOwnerRestrictions.DEBUGGING_FEATURES,
-            DeviceOwnerRestrictions.FACTORY_RESET,
-            DeviceOwnerRestrictions.CONFIG_PRIVATE_DNS,
-            DeviceOwnerRestrictions.CONFIG_VPN,
-            DeviceOwnerRestrictions.CONFIG_TETHERING,
-            DeviceOwnerRestrictions.ADD_WIFI_CONFIG,
-            DeviceOwnerRestrictions.AIRPLANE_MODE,
-            DeviceOwnerRestrictions.DATA_ROAMING,
-            DeviceOwnerRestrictions.CONFIG_MOBILE_NETWORKS,
-            DeviceOwnerRestrictions.CONFIG_LOCATION,
-        )
+
+    /**
+     * Every restriction this build can ask for, at its newest API.
+     *
+     * Deliberately the full list rather than the ones a profile sets: this is the set whose
+     * *absence* is cleared and restored from the baseline. A name that is missing here is a
+     * name offboarding never takes back off.
+     */
+    private val managedRestrictions = DeviceOwnerDecision.allRestrictions()
 
     sealed interface Outcome {
         data object NotOwner : Outcome
@@ -103,7 +96,6 @@ object DeviceOwnerPolicyController {
                 profile = policy.hardeningProfile,
                 lockDebugging = policy.lockDebugging,
                 lockFactoryReset = policy.lockFactoryReset,
-                updaterReady = policy.autoUpdate,
                 privateDnsEnabled = policy.privateDnsHost != null,
                 vpnEnabled = policy.vpnPackage != null,
                 tetheringLocked = policy.lockTethering,
@@ -138,6 +130,22 @@ object DeviceOwnerPolicyController {
         manager.setAutoTimeZoneEnabled(admin, true)
         ownerMutationChecks += manager.getAutoTimeZoneEnabled(admin)
         check(allRequiredMutationsApplied(ownerMutationChecks)) { "device_owner_mutation_readback_failed" }
+        // The three locks that keep a second accessibility service, keyboard or launcher off
+        // the phone. Each reads itself back; a refusal here is a hole the policy claims to
+        // have closed (R10-ADV1-03, R10-A4-01).
+        check(SystemAccessLocks.applyAccessibility(context, manager, admin)) {
+            "permitted_accessibility_readback_failed"
+        }
+        check(SystemAccessLocks.applyInputMethods(context, manager, admin)) { "permitted_input_methods_failed" }
+        if (!SystemAccessLocks.pinLauncher(context, manager, admin)) {
+            // A phone with two launchers is a phone with two app drawers. Not fatal — some
+            // images refuse the pin — but never silent.
+            CaptureLog.forContext(context).record(
+                "DO_LAUNCHER_PIN_UNSUPPORTED",
+                "This phone did not report a pinned home screen back",
+            )
+        }
+        SecondaryProfileWatch.report(context, manager, admin)
         check(applyPermissionGrants(manager, admin, context, requiredCategories)) { "permission_grant_failed" }
         if (policy.restoreSystemApps) {
             check(SystemAppController.restoreStrippedSystemAppsResult(context).errors.isEmpty()) {
@@ -223,6 +231,9 @@ object DeviceOwnerPolicyController {
     ) {
         if (policy.privateDnsHost != null) {
             check(PrivateDnsManager.apply(context, policy.privateDnsHost)) { "private_dns_apply_failed" }
+            // A downgrade that outlived a reboot is picked up here: the monotonic start does not
+            // survive one, and a phone must not stay downgraded because of that (R10-NET-02).
+            PrivateDnsManager.resumePendingFallback(context)
         } else {
             check(DeviceOwnerNetworkStateRestorer.restorePrivateDns(context).isEmpty()) {
                 "private_dns_baseline_restore_failed"
@@ -288,6 +299,16 @@ object DeviceOwnerPolicyController {
         }
     }
 
+    /**
+     * Grants the runtime permissions a required category needs — and only where the person
+     * holding the phone has already said yes to that category.
+     *
+     * The owner role can grant a runtime permission silently. That is convenient for a
+     * notification and it is exactly the wrong thing for a location: a parent's policy
+     * arriving over the network would otherwise switch tracking on with no local consent at
+     * all (R10-ADV8-02). [CollectionGate] is the same answer the collectors ask, so the
+     * permission and the collection cannot disagree.
+     */
     private fun applyPermissionGrants(
         manager: DevicePolicyManager,
         admin: android.content.ComponentName,
@@ -301,9 +322,15 @@ object DeviceOwnerPolicyController {
                         add(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }
-                if ("location" in requiredCategories || "location_precise" in requiredCategories) {
+                val locationRequested =
+                    "location" in requiredCategories || "location_precise" in requiredCategories
+                val locationConsented =
+                    CollectionGate.allows("location") || CollectionGate.allows("location_precise")
+                if (locationRequested && locationConsented) {
                     add(Manifest.permission.ACCESS_COARSE_LOCATION)
-                    if ("location_precise" in requiredCategories) add(Manifest.permission.ACCESS_FINE_LOCATION)
+                    if ("location_precise" in requiredCategories && CollectionGate.allows("location_precise")) {
+                        add(Manifest.permission.ACCESS_FINE_LOCATION)
+                    }
                 }
             }
         var allGranted = true

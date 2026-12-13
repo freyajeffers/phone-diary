@@ -62,7 +62,10 @@ android {
 
         // Supplied at build time, never committed:
         //   ./gradlew assembleDebug -PpdSupabaseUrl=https://<ref>.supabase.co -PpdAnonKey=...
-        // The default is the emulator's loopback to the local stack.
+        // The default is the emulator's loopback to the local stack. A *release* build has no
+        // default: `tools/build-release.sh` must pass an https URL, and this file refuses a
+        // plaintext one at configuration time (R10-NET-01) rather than shipping a build whose
+        // diary crosses the network in the clear.
         buildConfigField(
             "String",
             "SUPABASE_URL",
@@ -139,6 +142,19 @@ android {
         }
         release {
             isMinifyEnabled = false
+            // R10-NET-01: a release build talks only over TLS. The URL is supplied at build
+            // time; refusing it here is the one check that cannot be forgotten at runtime,
+            // because the APK does not exist until it passes.
+            val releaseBackend = (project.findProperty("pdSupabaseUrl") as String?)?.trim().orEmpty()
+            require(releaseBackend.isEmpty() || releaseBackend.startsWith("https://")) {
+                "pdSupabaseUrl must be an https:// URL for a release build; got '$releaseBackend'"
+            }
+            // And there is no emulator default here. `defaultConfig` points at the local stack
+            // because that is what a debug build talks to; a release build that inherited it
+            // would ship a plaintext loopback address as its backend, which TransportSecurity
+            // then refuses at runtime. An empty backend is refused too — but by a sentence that
+            // says "no backend is configured", which is the truth about the build.
+            buildConfigField("String", "SUPABASE_URL", "\"$releaseBackend\"")
             val storePath = System.getenv("PD_RELEASE_KEYSTORE")
             if (!storePath.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")

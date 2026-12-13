@@ -24,10 +24,14 @@ import com.jeffers.phonediary.admin.DeviceOwnerStatus
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReadState
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReader
 import com.jeffers.phonediary.admin.DeviceOwnerStatusRefresh
+import com.jeffers.phonediary.admin.DeviceOwnerUnenroller
+import com.jeffers.phonediary.admin.GraduationGate
+import com.jeffers.phonediary.admin.UnenrollReport
 import com.jeffers.phonediary.data.UpdateStatusOutcome
 import com.jeffers.phonediary.data.UpdateStatusState
 import com.jeffers.phonediary.ui.CalmSkeleton
 import com.jeffers.phonediary.ui.PdBadgeTone
+import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdCardColumns
 import com.jeffers.phonediary.ui.PdDangerButton
@@ -201,51 +205,108 @@ private fun FlowRowScope.StatusLine(text: String) {
 /**
  * The local half of the unenrolment guard.
  *
- * A phone cannot stop being managed from itself. The only path is a signed, device-bound
- * command from the parent portal (`unenroll_device_owner`, applied by `CommandApplier`),
- * because a control on the managed device that removed management would be a control the
- * managed user could press — and the whole point of this phone's device-owner state is that
- * the person holding it cannot take the rules off. [AVAILABLE_LOCALLY] is a constant rather
- * than a computed value so the answer cannot drift with the phone's state: it is false for
- * every phone, always, and the card that renders the control disabled is saying so out loud
- * instead of hiding the question.
+ * A phone cannot stop being managed from itself — with one exception, and it is the one the
+ * family promised: the day `graduation_at` names. Before that day the only path is a signed,
+ * device-bound command from the parent portal (`unenroll_device_owner`, applied by
+ * `CommandApplier`), because a control on the managed device that removed management would be
+ * a control the managed user could press. On the day itself, requiring a parent's signature
+ * would turn an eighteen-year-old's autonomy into a request she can be refused, which is the
+ * trap R10-ADV8-05 exists to close. [availableLocally] is therefore a function of the
+ * graduation decision and of nothing else: no phone state, no policy revision, no clock the
+ * phone's owner can set.
  */
 internal object UnenrollGuard {
-    /** False by construction: there is no local path to unenrolment, on any phone. */
-    const val AVAILABLE_LOCALLY: Boolean = false
+    /** True on every day before the promised one: there is no local path to unenrolment. */
+    const val AVAILABLE_BEFORE_GRADUATION: Boolean = false
 
-    /** Who can do it, in the words the screen uses. */
+    /** Who can do it, in the words the screen uses, when the date has not arrived. */
     const val EXPLANATION =
-        "Only the parent portal can stop managing this phone. It sends a signed, " +
-            "device-bound command; there is no local removal PIN."
+        "Only the parent portal can stop managing this phone before the day it was promised. " +
+            "It sends a signed, device-bound command; there is no local removal PIN."
+
+    /** The action a young adult presses on the day itself. */
+    const val GRADUATION_ACTION = "Finish managing this phone"
+
+    /** Whether this phone may release itself, now. */
+    fun availableLocally(decision: GraduationGate.Decision): Boolean = decision is GraduationGate.Decision.MayGraduate
+
+    /** What the card says, given where the calendar stands. */
+    fun explanation(decision: GraduationGate.Decision): String =
+        when (decision) {
+            GraduationGate.Decision.NotSet -> EXPLANATION
+            is GraduationGate.Decision.NotYet ->
+                "$EXPLANATION This phone stops being managed on ${decision.graduationAt}."
+            is GraduationGate.Decision.MayGraduate ->
+                "The day this phone was promised has arrived (${decision.graduationAt}). It can " +
+                    "stop being managed from here, without asking anyone."
+        }
 }
 
 /**
- * The guarded unenrolment control: the question answered where it is asked, and the answer
- * is no.
+ * The unenrolment control: the question answered where it is asked.
  *
- * The button is drawn rather than omitted because a person looking for "how do I stop this"
- * needs to see that the answer exists and is not here; a hidden control reads as a feature
- * that was forgotten. It is pinned to [UnenrollGuard.AVAILABLE_LOCALLY], so no later screen
- * can enable it by accident — the only thing that removes this phone's management is the
- * portal's own command, checked against this device's key before it is applied.
+ * The button is drawn even when the answer is no, because a person looking for "how do I stop
+ * this" needs to see that the question exists and where the answer lives; a hidden control
+ * reads as a feature that was forgotten. Its enabled state comes from
+ * [UnenrollGuard.availableLocally], so the only thing that turns it on is the graduation date
+ * written when this phone was paired (R10-ADV8-05) — not a policy revision, and not a switch a
+ * later screen could flip.
  */
 @Composable
-private fun GuardedUnenrollCard() {
+private fun GuardedUnenrollCard(
+    decision: GraduationGate.Decision,
+    busy: Boolean,
+    notice: String?,
+    onGraduate: () -> Unit,
+) {
+    val available = UnenrollGuard.availableLocally(decision)
     PdCard(title = "Stopping management") {
-        Text(UnenrollGuard.EXPLANATION, style = MaterialTheme.typography.bodySmall)
+        Text(UnenrollGuard.explanation(decision), style = MaterialTheme.typography.bodySmall)
         PdDangerButton(
-            label = "Stop managing this phone",
-            enabled = UnenrollGuard.AVAILABLE_LOCALLY,
-            onClick = {},
+            label = if (available) UnenrollGuard.GRADUATION_ACTION else "Stop managing this phone",
+            enabled = available && !busy,
+            onClick = onGraduate,
         )
         Text(
-            "Ask your parent to remove this phone from the family in the portal. The command " +
-                "is checked against this phone's own key, and this phone reports the result.",
+            if (available) {
+                "The rules, the app blocks and the hidden apps come off in the same order a " +
+                    "parent's signed offboarding uses, and this phone records that it happened."
+            } else {
+                "Ask your parent to remove this phone from the family in the portal. The " +
+                    "command is checked against this phone's own key, and this phone reports " +
+                    "the result."
+            },
             style = MaterialTheme.typography.bodySmall,
         )
+        if (notice != null) {
+            PdCalloutBox(sentence = notice, tone = PdBadgeTone.Ok, announce = true)
+        }
     }
 }
+
+/**
+ * What the phone says after a young adult finishes managing it (R10-ADV8-05).
+ *
+ * Kept out of the composable so the three answers are one decision each rather than a nested
+ * ternary inside a card, and so a JVM test can read them.
+ */
+internal fun graduationReportSentence(report: UnenrollReport): String =
+    when {
+        report.authorized && report.ownerCleared ->
+            "This phone is no longer managed. Its rules, its app blocks and its hidden apps " +
+                "were released, and the phone recorded that it happened."
+        report.authorized ->
+            "Management was released, but ${report.errors.size} step(s) could not be read " +
+                "back: " + report.errors.joinToString(", ") + "."
+        report.errors.any { it.startsWith("graduation_date_not_reached") } ->
+            "The day this phone was promised has not arrived yet. Nothing changed."
+        report.errors.contains("graduation_date_not_set") ->
+            "No graduation date was written when this phone was paired, so only a parent can " +
+                "stop managing it."
+        else ->
+            "This phone could not finish managing itself just now: " +
+                report.errors.joinToString(", ") + "."
+    }
 
 @Composable
 fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
@@ -253,13 +314,41 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf(DeviceOwnerStatus.loading()) }
+    var graduation by remember { mutableStateOf<GraduationGate.Decision>(GraduationGate.Decision.NotSet) }
+    var graduateBusy by remember { mutableStateOf(false) }
+    var graduateNotice by remember { mutableStateOf<String?>(null) }
 
     fun refreshStatus() {
         scope.launch {
-            status =
+            val read =
                 withContext(Dispatchers.IO) {
-                    DeviceOwnerStatusReader.read(context)
+                    DeviceOwnerStatusReader.read(context) to GraduationGate.status(context)
                 }
+            status = read.first
+            graduation = read.second
+        }
+    }
+
+    /**
+     * The one local path to unenrolment, and it is the calendar's decision, not this screen's.
+     *
+     * [DeviceOwnerUnenroller.unenrollSelf] re-checks the date against the anchored clock, so a
+     * stale screen (one drawn yesterday, a phone whose midnight passed while it was open) cannot
+     * release early. A refusal is shown as a sentence, not as an error state: it is the answer
+     * to the question, and it is "not yet".
+     */
+    fun graduate() {
+        if (graduateBusy) return
+        graduateBusy = true
+        graduateNotice = null
+        scope.launch {
+            val report =
+                withContext(Dispatchers.IO) {
+                    DeviceOwnerUnenroller.unenrollSelf(context)
+                }
+            graduateBusy = false
+            graduateNotice = graduationReportSentence(report)
+            refreshStatus()
         }
     }
 
@@ -332,7 +421,12 @@ fun DeviceOwnerStatusScreen(modifier: Modifier = Modifier) {
         // The unenrolment question only exists on a phone that is managed, and it is answered
         // by the portal rather than here — the card says so where a person would look for it.
         if (status.isConfirmedOwner) {
-            GuardedUnenrollCard()
+            GuardedUnenrollCard(
+                decision = graduation,
+                busy = graduateBusy,
+                notice = graduateNotice,
+                onGraduate = ::graduate,
+            )
         }
     }
 }
