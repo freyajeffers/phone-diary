@@ -69,6 +69,20 @@ internal class RestoreFlow<A, V, R>(
         const val MAX_BACKUP_BYTES: Int = 64 * 1024 * 1024
 
         /**
+         * How many preference files, preferences and extra files a payload may carry.
+         *
+         * These are the entry-count half of the same refusal (R12-A2-03): a payload can be
+         * small and still describe a structure that takes the phone minutes and a heap to walk.
+         * The numbers are far above what this app writes — a dozen preference files, a few
+         * hundred keys, a handful of icons — and far below anything that could be a bomb.
+         */
+        const val MAX_PREF_FILES: Int = 64
+
+        const val MAX_PREF_ENTRIES: Int = 4_096
+
+        const val MAX_EXTRAS: Int = 512
+
+        /**
          * Everything the container can be asked before a code is spent on it.
          *
          * @throws BackupCrypto.NotBackup when [bytes] cannot be a backup this install

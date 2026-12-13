@@ -60,6 +60,64 @@ class SneakernetPolicyTest {
     }
 
     @Test
+    fun `a bundle written for a sibling phone is refused`() {
+        // R12-A2-05: the signature is valid, the family matches, and the file is simply for the
+        // other child in the house. Without the device check it applied silently.
+        val keys = Ed25519.keyPairGenerator().generateKeyPair()
+
+        val outcome =
+            SneakernetPolicy.install(
+                payload(7, keys),
+                PolicyStore(storage.database),
+                expectedFamilyId = "family-a",
+                bundleFamilyId = "family-a",
+                expectedDeviceId = "device-one",
+                bundleDeviceId = "device-two",
+            )
+
+        assertEquals(SneakernetPolicy.Outcome.Refused(SneakernetPolicy.OTHER_DEVICE), outcome)
+        assertNull(PolicyStore(storage.database).load())
+    }
+
+    @Test
+    fun `a bundle that names no phone is refused by an enrolled phone`() {
+        // The old check was skipped when either side was null, so a file with no ids at all was
+        // accepted everywhere. An enrolled phone knows who it is and refuses to guess.
+        val keys = Ed25519.keyPairGenerator().generateKeyPair()
+
+        val outcome =
+            SneakernetPolicy.install(
+                payload(7, keys),
+                PolicyStore(storage.database),
+                expectedFamilyId = "family-a",
+                bundleFamilyId = "family-a",
+                expectedDeviceId = "device-one",
+                bundleDeviceId = null,
+            )
+
+        assertEquals(SneakernetPolicy.Outcome.Refused(SneakernetPolicy.NO_IDENTITY), outcome)
+        assertNull(PolicyStore(storage.database).load())
+    }
+
+    @Test
+    fun `a bundle for this phone in this family is applied`() {
+        val keys = Ed25519.keyPairGenerator().generateKeyPair()
+
+        val outcome =
+            SneakernetPolicy.install(
+                payload(7, keys),
+                PolicyStore(storage.database),
+                expectedFamilyId = "family-a",
+                bundleFamilyId = "family-a",
+                expectedDeviceId = "device-one",
+                bundleDeviceId = "device-one",
+                harden = { _, _ -> null },
+            )
+
+        assertEquals(SneakernetPolicy.Outcome.Applied(7), outcome)
+    }
+
+    @Test
     fun `an older or equal revision is not an update`() {
         val keys = Ed25519.keyPairGenerator().generateKeyPair()
         val store = PolicyStore(storage.database)

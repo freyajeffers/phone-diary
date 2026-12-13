@@ -5,6 +5,7 @@ import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.AttestationClient
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.encodedPrivateKey
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.InstallId
@@ -16,6 +17,7 @@ import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.security.DeviceKeyVault
+import com.jeffers.phonediary.security.VaultDomains
 import com.jeffers.phonediary.security.DeviceKeys
 import com.jeffers.phonediary.security.Ed25519
 import kotlinx.serialization.json.jsonPrimitive
@@ -93,7 +95,8 @@ object EnrollmentService {
                     publicKeyPem = publicPem,
                     // The private key never touches storage in the clear: it is wrapped
                     // by a non-exportable Keystore key before the file is written.
-                    wrappedPrivateKey = DeviceKeyVault.wrap(keys.private.encoded),
+                    wrappedPrivateKey =
+                        DeviceKeyVault.seal(keys.private.encoded, VaultDomains.DEVICE_PRIVATE_KEY),
                     accessToken = signedIn.accessToken,
                     refreshToken = signedIn.refreshToken,
                     expiresAtEpochSeconds = signedIn.expiresAtEpochSeconds,
@@ -131,13 +134,7 @@ object EnrollmentService {
      * it from the Keystore-protected blob.
      */
     fun privateKeyOf(enrollment: Enrollment): java.security.PrivateKey {
-        val encoded =
-            when {
-                enrollment.wrappedPrivateKey.isNotBlank() -> DeviceKeyVault.unwrap(enrollment.wrappedPrivateKey)
-                enrollment.privateKeyPkcs8Base64 != null ->
-                    Base64.getDecoder().decode(enrollment.privateKeyPkcs8Base64)
-                else -> error("enrollment carries no private key")
-            }
+        val encoded = enrollment.encodedPrivateKey() ?: error("enrollment carries no private key")
         return Ed25519.keyFactory().generatePrivate(PKCS8EncodedKeySpec(encoded))
     }
 }

@@ -59,11 +59,13 @@ object DatabaseKeyVault {
     fun loadOrCreate(
         context: Context,
         databaseExists: Boolean,
-        wrap: (ByteArray) -> String = DeviceKeyVault::wrap,
-        unwrap: (String) -> ByteArray = DeviceKeyVault::unwrap,
+        wrap: (ByteArray) -> String = { key -> DeviceKeyVault.seal(key, VaultDomains.DATABASE_KEY) },
+        unwrap: (String) -> DeviceKeyVault.Opened = { value ->
+            DeviceKeyVault.openTagged(value, VaultDomains.DATABASE_KEY)
+        },
     ): DatabaseKeyState {
         val file = File(context.noBackupFilesDir, FILE_NAME)
-        if (file.exists()) return unwrapExisting(file, unwrap)
+        if (file.exists()) return unwrapExisting(file, unwrap, wrap)
         if (databaseExists) {
             Log.e(TAG, "the database exists but $FILE_NAME does not; refusing to open it with a new key")
             return DatabaseKeyState.CorruptedOrWiped
@@ -86,17 +88,28 @@ object DatabaseKeyVault {
 
     private fun unwrapExisting(
         file: File,
-        unwrap: (String) -> ByteArray,
+        unwrap: (String) -> DeviceKeyVault.Opened,
+        wrap: (ByteArray) -> String,
     ): DatabaseKeyState {
         val key =
             runCatching { unwrap(file.readText(Charsets.UTF_8).trim()) }
                 .onFailure { Log.e(TAG, "could not unwrap $FILE_NAME", it) }
                 .getOrNull()
-        if (key == null || key.size != KEY_BYTES) {
-            key?.fill(0)
+        if (key == null || key.plaintext.size != KEY_BYTES) {
+            key?.plaintext?.fill(0)
             return DatabaseKeyState.CorruptedOrWiped
         }
-        return DatabaseKeyState.Ready(key)
+        if (key.legacy) {
+            // Written before slots existed. Rewritten under this store's own label so the
+            // database key cannot be transplanted into another slot from the next launch
+            // onwards (R12-A2-04). A failure here is not fatal: the key opened.
+            runCatching {
+                if (writeWrapped(file, key.plaintext, wrap)) {
+                    Log.i(TAG, "rewrote $FILE_NAME under its slot label")
+                }
+            }
+        }
+        return DatabaseKeyState.Ready(key.plaintext)
     }
 
     private fun writeWrapped(

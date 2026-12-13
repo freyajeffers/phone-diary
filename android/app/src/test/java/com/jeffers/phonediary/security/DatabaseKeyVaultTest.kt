@@ -99,5 +99,7 @@ class DatabaseKeyVaultTest {
         assertEquals(DatabaseKeyState.CorruptedOrWiped, state)
     }
 
-    private fun decode(text: String): ByteArray = Base64.getDecoder().decode(text)
+    /** The fake Keystore reports every value as already slot-bound: nothing to re-seal here. */
+    private fun decode(text: String): DeviceKeyVault.Opened =
+        DeviceKeyVault.Opened(Base64.getDecoder().decode(text), legacy = false)
 }
