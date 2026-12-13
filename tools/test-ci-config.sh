@@ -9,22 +9,26 @@ python3 - "$WORKFLOW" <<'PY'
 from pathlib import Path
 import sys
 
-workflow = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+WORKFLOW_PATH = Path(sys.argv[1])
+ROOT = WORKFLOW_PATH.resolve().parents[2]
+workflow = WORKFLOW_PATH.read_text(encoding="utf-8").splitlines()
+codeql = WORKFLOW_PATH.with_name("codeql.yml").read_text(encoding="utf-8").splitlines()
 
 
-def block_for_job(name: str) -> list[str]:
+def block_for_job(name: str, lines: list[str] | None = None) -> list[str]:
+    lines = workflow if lines is None else lines
     marker = f"  {name}:"
     try:
-        start = next(i for i, line in enumerate(workflow) if line == marker)
+        start = next(i for i, line in enumerate(lines) if line == marker)
     except StopIteration as exc:
         raise SystemExit(f"missing CI job: {name}") from exc
-    end = len(workflow)
-    for i in range(start + 1, len(workflow)):
-        line = workflow[i]
+    end = len(lines)
+    for i in range(start + 1, len(lines)):
+        line = lines[i]
         if line.startswith("  ") and not line.startswith("   "):
             end = i
             break
-    return workflow[start:end]
+    return lines[start:end]
 
 
 def steps_for_job(lines: list[str]) -> list[list[str]]:
@@ -138,6 +142,91 @@ for command in (
 # neither needs a phone, so a workflow edit that drops them would leave the bench's rules
 # unexercised until someone happened to run them by hand.
 for command in ("tools/hil/oem_matrix.py --check", "tools/test_hil_bench.py"):
+    if command not in deploy_runs:
+        raise SystemExit(f"deploy job must run {command}")
+
+
+# --- supply chain: the workflow's own toolchain is pinned ------------------------------
+#
+# Every job that runs `./gradlew` executes code that arrives with the pull request. The
+# wrapper jar is the first thing that runs, before any gate in this repository, so
+# `validate-wrappers` is the one setting that makes a swapped wrapper a red build rather
+# than a compromised one (R10-SC-03, R12-SC-03). `cache-read-only` outside master is the
+# matching rule for the shared Gradle cache: a pull request that writes to it can seed
+# every later run (R12-SC-03).
+WANTED_GRADLE_OPTIONS = (
+    "          validate-wrappers: true",
+    "          cache-read-only: ${{ github.ref != 'refs/heads/master' }}",
+)
+
+
+def gradle_steps(lines: list[str], job: str) -> list[list[str]]:
+    return [
+        step
+        for step in steps_for_job(block_for_job(job, lines))
+        if any("uses: gradle/actions/setup-gradle@" in line for line in step)
+    ]
+
+
+gradle_jobs = {
+    ("ci.yml", "android"): gradle_steps(workflow, "android"),
+    ("ci.yml", "reproducible"): gradle_steps(workflow, "reproducible"),
+    ("codeql.yml", "analyze"): gradle_steps(codeql, "analyze"),
+}
+for (name, job), steps in gradle_jobs.items():
+    if len(steps) != 1:
+        raise SystemExit(f"{name}:{job} must have exactly one setup-gradle step, has {len(steps)}")
+    for option in WANTED_GRADLE_OPTIONS:
+        if option not in steps[0]:
+            raise SystemExit(f"{name}:{job} setup-gradle is missing {option.strip()}")
+
+portal_dependencies = step_named("Portal dependencies")
+portal_dependencies_text = "\n".join(portal_dependencies)
+if "run: npm ci --ignore-scripts" not in portal_dependencies_text:
+    raise SystemExit("the portal dependency install must pass --ignore-scripts")
+if "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" not in portal_dependencies_text:
+    raise SystemExit("the portal dependency install must refuse Playwright's postinstall download")
+
+browser_step = "\n".join(step_named("Install the pinned browser"))
+for token in ("--with-deps", "--no-shell", "chromium"):
+    if token not in browser_step:
+        raise SystemExit(f"the pinned browser step must pass {token}")
+
+# The browser build is chosen by the Playwright version, so the version is what is pinned.
+package_json = (ROOT / "portal" / "package.json").read_text(encoding="utf-8")
+for dependency in ("@playwright/test",):
+    marker = f'"{dependency}": "'
+    start = package_json.find(marker)
+    if start == -1:
+        raise SystemExit(f"portal/package.json does not declare {dependency}")
+    declared = package_json[start + len(marker) : package_json.index('"', start + len(marker))]
+    if declared[0] in "^~><*" or declared.endswith("x"):
+        raise SystemExit(f"{dependency} must be an exact version, got {declared!r}")
+
+# diffoscope explains a reproducibility failure; the gate compares the hashes itself. From
+# the distribution so the tool is the runner image's build rather than whatever pip has
+# published that morning (R12-SC-01).
+reproducible_commands = "\n".join(
+    line for line in reproducible if line.strip().startswith(("run:", "- run:"))
+)
+if "pip install" in reproducible_commands:
+    raise SystemExit("the reproducible job must not pip-install anything; diffoscope comes from apt")
+diffoscope_step = "\n".join(
+    "\n".join(step)
+    for step in steps_for_job(reproducible)
+    if "diffoscope" in "\n".join(step) and "apt-get" in "\n".join(step)
+)
+if "apt-get install" not in diffoscope_step:
+    raise SystemExit("the reproducible job must install diffoscope from the distribution")
+
+# The release-pipeline gates have to run where a workflow edit cannot drop them.
+for command in (
+    "tools/test-ci-config.sh",
+    "tools/test-release-guard.sh",
+    "tools/test-release-config.sh",
+    "tools/release_audit.py",
+    "tools/test_verify_published.sh",
+):
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")
 
