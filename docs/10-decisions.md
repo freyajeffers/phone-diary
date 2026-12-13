@@ -204,17 +204,17 @@ Where this section and earlier text disagree, this section wins:
 
 | Setting | Value | Why |
 |---|---|---|
-| `minSdk` | **31** (Android 12) | `dataExtractionRules`, modern Keystore/attestation behaviour, scoped storage maturity |
+| `minSdk` | **33** (Android 13) | raised from 31 by KB-S0-5A1 (R12-SC-08): v3 signature schemes, the API 33 notification/permission behaviour and the per-app `localeConfig` are all 33 features, and a floor of 31 advertised support nothing was tested on. The 31-era reasons (`dataExtractionRules`, Keystore attestation, scoped storage) are satisfied a fortiori |
 | `compileSdk` | **37** | current Android generation; matches the target device |
 | `targetSdk` | **36** | both local projects target 36; 37 behaviour changes are unexercised (§21.1) |
 | JDK | 17 | AGP requirement |
 
 Consequences to plan for rather than discover:
 
-- `POST_NOTIFICATIONS` (33+) and foreground-service types (34+) need runtime guards on API 31–32, not just a manifest entry.
+- `POST_NOTIFICATIONS` is present at the floor now (`minSdk 33`), so it is a runtime request rather than a conditional; foreground-service *types* (34+) still need runtime guards on an API 33 device, not just a manifest entry.
 - `dataExtractionRules` is the only backup exclusion mechanism used; `fullBackupContent` is not relied on.
 - `compileSdk 37` requires an AGP version that supports it — pin the toolchain set in Phase 2 and do not float it. Minor SDK revisions are targeted with `compileSdkMinor` (AGP 9): `compileSdk = 37` plus `compileSdkMinor = 2` selects `android-37.2`, which is what Compose 1.13 requires.
-- Device matrix: the Flip6 on API 37, one API 33 device, and an API 31 emulator. A 31 device is where the conditional code is actually exercised.
+- Device matrix: the Flip6 on API 37 and an API 33 device, which is the floor. An API 31 emulator is no longer a supported target (KB-S0-5A1).
 
 ### 19.8 Attestation verification placement (decided)
 
@@ -233,7 +233,7 @@ Planning is complete when every decision is either made or named as an external 
 | Toolchain pin | **AGP 9.5.2, Kotlin 2.4.21, Gradle 9.9.2, JDK 17, compileSdk 37.2** | the set already compiling `compileSdk 37` on this host, updated to the newest stable releases |
 | `compileSdk` | **37** | `android-37.0` installed locally |
 | `targetSdk` | **36** | both existing projects target 36; 37 behavior changes are unexercised, and no Play deadline applies |
-| `minSdk` | **31** | `dataExtractionRules`, Keystore attestation, scoped storage |
+| `minSdk` | **33** | the floor KB-S0-5A1 raised from 31 (R12-SC-08), see §19.7 |
 | Retention | 72 h / 2,000 rows events; 90 d usage; 400 d summaries | fits 500 MB permanently (§19.4) |
 | Attestation | Key Attestation, verified on host | Play Integrity unavailable without Play (§19.1) |
 | Blocking | Accessibility + visible block screen | decided, §19 |

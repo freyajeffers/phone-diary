@@ -25,7 +25,7 @@ android {
     }
 
     defaultConfig {
-        minSdk = 31
+        minSdk = 33
     }
 
     compileOptions {

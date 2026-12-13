@@ -17,7 +17,11 @@ export ANDROID_HOME=/home/freya/Android/Sdk
 
 Toolchain: AGP 9.5.2, Kotlin 2.4.21, Gradle 9.9.2, JDK 17, compileSdk 37 with
 `compileSdkMinor = 2` (android-37.2, required by Compose 1.13), targetSdk 36,
-**minSdk 31**. AGP 9's built-in Kotlin and the new Android DSL are enabled;
+**minSdk 33** (raised from 31 by KB-S0-5A1: every control the audit trail asks for —
+the v3 signature schemes the updater reads, the API 33 permission and notification
+behaviour, the per-app language configuration — is a 33 platform feature, so a build
+claiming 31 was advertising support nothing had been tested against). AGP 9's built-in
+Kotlin and the new Android DSL are enabled;
 the legacy Kotlin Android plugin and compatibility flags are intentionally absent.
 
 `versionCode` is allocated by `versioning.gradle.kts` as `YYYYMMDDNN`: local packaging
@@ -210,11 +214,13 @@ production path. They are absent from release builds.
 ## Why BouncyCastle
 
 `PolicyVerifier` verifies policy envelopes with Ed25519. The Android platform
-only gained an Ed25519 provider in API 33, and minSdk stays 31, so a
-`Build.VERSION` check would leave Android 12 devices with a verifier that
-silently returns false — or worse, one that is skipped. BouncyCastle is the
-smaller evil: an extra dependency for every device, and correct verification on
-all of them.
+only gained an Ed25519 provider in API 33, which is now this build's floor
+(`minSdk 33`, raised from 31 by KB-S0-5A1), so the dependency is no longer about
+compatibility — it is about determinism. A verifier that resolves whichever
+provider the OEM image ships is a verifier whose behaviour differs per phone, and
+this one decides whether a signed policy is applied at all. BouncyCastle is the
+pinned implementation: an extra dependency for every device, and the same answer
+on all of them.
 
 ## Tests
 

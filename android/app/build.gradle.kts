@@ -48,7 +48,7 @@ android {
 
     defaultConfig {
         applicationId = "com.jeffers.phonediary"
-        minSdk = 31
+        minSdk = 33
         targetSdk = 36
         // §20.5: YYYYMMDDNN, strictly increasing, never reused. A rollback is a
         // higher versionCode built from an older tag, never a lower one.
@@ -113,12 +113,14 @@ android {
                 storePassword = System.getenv("PD_RELEASE_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("PD_RELEASE_KEY_ALIAS") ?: "phonediary"
                 keyPassword = System.getenv("PD_RELEASE_KEYSTORE_PASSWORD")
-                // §20.4: v2, never v1-only. This AGP emits either v2 or v3 when
-                // asked for both, and the rest of the repository's APKs are v2, so
-                // v2 it is — every device this app supports (minSdk 31) verifies it.
+                // §20.4: v2 and v3, never v1-only. v3 is the scheme that carries the
+                // signing-certificate rotation lineage, every supported phone is API 33+
+                // (minSdk 33) and therefore verifies it, and the phone's own updater
+                // reads the signing block to refuse a scheme downgrade (R9-UP-01). v2 is
+                // kept beside it so an older verifier outside Android still reads the APK.
                 enableV1Signing = false
                 enableV2Signing = true
-                enableV3Signing = false
+                enableV3Signing = true
             }
         }
     }
@@ -232,7 +234,7 @@ dependencies {
     implementation("org.unifiedpush.android:connector:3.3.6")
 
     // Ed25519 verification below API 33. The platform provider only gained
-    // Ed25519 in Android 13, and minSdk stays 31, so the policy verifier needs
+    // Ed25519 in Android 13, and minSdk is 33, so the policy verifier needs
     // its own provider rather than a version check that silently fails.
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
 

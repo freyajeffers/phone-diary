@@ -13,8 +13,10 @@ import java.util.Base64
  * purpose of signing at all.
  *
  * BouncyCastle is used rather than the platform provider because Ed25519 only
- * arrived in Android 13 and minSdk stays 31. A version check would leave older
- * devices silently unverified, which is worse than an extra dependency.
+ * arrived in Android 13, which is this build's floor (`minSdk` 33): the platform
+ * provider is therefore always present, but *which* provider an OEM image ships
+ * is the OEM's choice, and this check decides whether a signed policy is applied
+ * at all. A pinned implementation is the same answer on every phone.
  */
 object PolicyVerifier {
     /** Parses a PEM `SubjectPublicKeyInfo` block into a public key. */

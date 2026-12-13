@@ -77,6 +77,12 @@ jobs:
           python3 tools/migrate/portability.py --strict
           python3 tools/migrate/test_portability.py
 
+      # `--ignore-scripts`: no dependency's install hook runs here. The two browsers this
+      # job uses are installed by the explicit steps around it (the image's Google Chrome
+      # for the accessibility layers, Playwright's pinned Chromium below), so a postinstall
+      # script that downloaded something would only ever install a browser nothing drives —
+      # and it would be code from a dependency running with the job's credentials
+      # (R12-SC-02).
       - name: Portal dependencies
         working-directory: portal
         env:
@@ -84,15 +90,22 @@ jobs:
           # google-chrome); puppeteer's bundled download would be a second 150 MB browser
           # that `browser.mjs` never launches.
           PUPPETEER_SKIP_DOWNLOAD: "1"
-        run: npm ci
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci --ignore-scripts
 
       # The visual matrix drives Playwright's own Chromium rather than the distro's Chrome:
       # a pixel comparison across browser builds fails on text rasterisation, and the goldens
       # in `portal/test/visual/__screenshots__` were recorded against this pinned build. The
       # accessibility layers above and below keep using the image's Google Chrome.
+      #
+      # The browser build is pinned by the Playwright version, which `portal/package.json`
+      # holds exactly (no range): `playwright install` fetches the Chromium revision that
+      # version names and nothing else, so "pinned" is a property of the lockfile rather
+      # than of this line (R12-SC-02). `--no-shell` keeps it to the full browser the matrix
+      # launches; the headless shell is a second download nothing uses.
       - name: Install the pinned browser
         working-directory: portal
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install --with-deps --no-shell chromium
 
       # The small renderers whose output is a claim ("24h 60m" was real).
       - name: Portal units
@@ -192,7 +205,26 @@ jobs:
           SDKMANAGER="$(dirname "$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")")/sdkmanager"
           yes | "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" >/dev/null
 
+      # Dependency verification is a file the build reads, so it is checked before the build
+      # runs: `verify-metadata` off, an artifact without a checksum, or a signature decision
+      # with no stated reason all look like a green build (R12-SC-08). No Gradle needed.
+      - name: Gradle dependency pins
+        run: |
+          python3 tools/check-gradle-pins.py
+          python3 tools/test_check_gradle_pins.py
+
+      # `validate-wrappers` makes setup-gradle refuse a checkout whose wrapper jar or
+      # properties were changed in the pull request — the wrapper is code that runs before
+      # any other gate, so a swapped jar is a way to run arbitrary code inside CI with the
+      # Gradle caches and any token the job holds (R10-SC-03, R12-SC-03).
+      #
+      # `cache-read-only` on anything but master: a pull request that writes to the shared
+      # Gradle cache can seed it for every later run, which is a supply-chain write that
+      # never appears in a diff.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          validate-wrappers: true
+          cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
       # Mirrors the local release gate: formatting, static analysis, Android lint, unit
       # tests, and a debug build. The signing properties default to the emulator host and
@@ -334,13 +366,32 @@ jobs:
           SDKMANAGER="$(dirname "$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")")/sdkmanager"
           yes | "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" >/dev/null
 
+      # `validate-wrappers` makes setup-gradle refuse a checkout whose wrapper jar or
+      # properties were changed in the pull request — the wrapper is code that runs before
+      # any other gate, so a swapped jar is a way to run arbitrary code inside CI with the
+      # Gradle caches and any token the job holds (R10-SC-03, R12-SC-03).
+      #
+      # `cache-read-only` on anything but master: a pull request that writes to the shared
+      # Gradle cache can seed it for every later run, which is a supply-chain write that
+      # never appears in a diff.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          validate-wrappers: true
+          cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
       # The gate compares the two builds itself; diffoscope is what turns a difference
       # into a named one. Installed and required, so a green run proves the tool was
       # present and records the version that was used.
+      #
+      # From the distribution, not pip: `pip install diffoscope` resolves whatever is
+      # newest at run time, so the tool that explains a difference is a different program
+      # from one week to the next. The archive package is pinned by the runner image
+      # (ubuntu-24.04) and its version is recorded in reproducible-build.json (R12-SC-01).
       - name: Install diffoscope
-        run: python -m pip install --disable-pip-version-check diffoscope
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends diffoscope
+          diffoscope --version
 
       - name: Build twice and compare the unsigned APKs
         run: |
@@ -376,10 +427,26 @@ jobs:
       - name: Install rclone
         run: sudo apt-get update -qq && sudo apt-get install -y -qq rclone
 
+      # The workflow's own configuration: the pinned wrappers, the install flags, the
+      # suites below. A step removed from this file is a claim nobody checks any more, so
+      # the file is read back as text and each assertion has a reason (R12-SC-01..03).
+      - name: CI configuration
+        run: bash tools/test-ci-config.sh
+
       - name: Watcher and mirror tests
         run: |
           python3 deploy/test_fdroid_watcher.py
           python3 deploy/test_fdroid_mirror.py
+
+      # The release hand-off: the source rules that keep the keystore password out of the
+      # environment and the artifact out of a watcher's reach until it is verified, and the
+      # fail-closed check of what was actually published.
+      - name: Release pipeline gates
+        run: |
+          bash tools/test-release-guard.sh
+          bash tools/test-release-config.sh
+          python3 tools/release_audit.py
+          bash tools/test_verify_published.sh
 
       - name: Reproducibility comparer tests
         run: python3 tools/test_reproducible_build.py
@@ -393,6 +460,28 @@ jobs:
 
       - name: Restore-drill tests
         run: python3 tools/backup/test_dr_drill.py
+
+      # The drill's artifact handling, which is the part that runs against a decrypted copy
+      # of the diary: a digest-pinned image, the SHA-256 checked before anything is
+      # decrypted, and no plaintext dump on disk (R12-SC-04).
+      - name: Restore-drill artifact handling (pinned image, streaming decrypt)
+        run: |
+          python3 tools/backup/test_verify_restore.py
+          bash tools/ops/test_status.sh
+
+      # The embedding worker: a sandboxed system unit, a root-owned install path, and a
+      # `pd_embed_worker` token instead of the service-role key it used to demand
+      # (R12-SC-05).
+      - name: Embedding worker (unit sandbox, credential, installer)
+        run: |
+          python3 deploy/test_embed_worker.py
+          node --test tools/ops/test_worker_token.mjs
+
+      # The local stack's firewall edits DOCKER-USER as well as INPUT, in both backends and
+      # both address families, and is ordered after the docker daemon that creates those
+      # chains (R12-SC-07).
+      - name: Stack firewall rules (DOCKER-USER, IPv6, ordered after docker)
+        run: python3 deploy/test_stack_firewall.py
 
       # The hardware-in-the-loop bench, offline: the shipped OEM catalogue has to be
       # something the matrix can diff, and every verdict rule is replayed over fixtures

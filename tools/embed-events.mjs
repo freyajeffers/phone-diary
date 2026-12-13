@@ -3,22 +3,30 @@
  * Embed diary events with the local model.
  *
  * Usage:
- *   SUPABASE_SERVICE_ROLE_KEY=... node tools/embed-events.mjs [--limit 200]
+ *   PD_EMBED_WORKER_TOKEN=… node tools/embed-events.mjs [--limit 200]
  *
- * Why service_role: writing a vector is back-office work. Letting a client write
- * one would make ranking forgeable, so the RPCs are granted to service_role only.
+ * Why a worker token: writing a vector is back-office work, and a client that can write one
+ * can forge ranking — so the RPCs are granted to `pd_embed_worker` only, a role that cannot
+ * bypass row level security and cannot read a single table (KB-S0-1A3, R12-SC-05). The token
+ * is minted on this host with `tools/ops/worker-token.mjs` and lives in the unit's
+ * EnvironmentFile; `tools/ops/embed-credential.mjs` refuses anything that is not that role,
+ * including the service-role key this script used to demand.
  *
  * Text never leaves this host: the model is Ollama on 127.0.0.1.
  */
 
+import { embedToken } from "./ops/embed-credential.mjs";
+
 const SUPABASE_URL = process.env.PD_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const EMBED_URL = (process.env.PD_EMBED_URL ?? "http://127.0.0.1:11434").replace(/\/$/, "");
 const EMBED_MODEL = process.env.PD_EMBED_MODEL ?? "nomic-embed-text";
 const BATCH = Number(process.argv.includes("--limit") ? process.argv[process.argv.indexOf("--limit") + 1] : 200);
 
-if (!SERVICE_KEY) {
-  console.error("SUPABASE_SERVICE_ROLE_KEY is required");
+let TOKEN;
+try {
+  TOKEN = embedToken();
+} catch (error) {
+  console.error(error.message);
   process.exit(2);
 }
 
@@ -27,8 +35,8 @@ async function rpc(name, args) {
     method: "POST",
     headers: {
       "content-type": "application/json",
-      apikey: SERVICE_KEY,
-      authorization: `Bearer ${SERVICE_KEY}`,
+      apikey: TOKEN,
+      authorization: `Bearer ${TOKEN}`,
     },
     body: JSON.stringify(args),
   });

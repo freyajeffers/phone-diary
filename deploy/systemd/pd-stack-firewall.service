@@ -1,37 +1,61 @@
 [Unit]
 Description=Phone Diary — keep the local Supabase stack off the network
 Documentation=https://github.com/freyajeffers/phone-diary/blob/master/docs/03-backend-operations.md
-# The dev stack publishes Postgres, Studio, pgMeta, and Mailpit on 0.0.0.0 via
-# docker-proxy, and Studio/pgMeta have no authentication. On a host with a real
-# network address that is an open door, so these ports are blocked on every
-# interface but loopback.
+# The dev stack publishes Postgres, Studio, pgMeta, and Mailpit through docker-proxy on
+# 0.0.0.0, and Studio/pgMeta have no authentication. On a host with a real network address
+# that is an open door, so these ports are blocked on every interface but loopback.
+#
+# The Supabase CLI has no bind-address setting (config.toml carries ports, not interfaces),
+# so the firewall is the control rather than a `127.0.0.1:` publish. That makes *where* the
+# rules sit the whole question (R12-SC-07):
+#
+#   * INPUT covers traffic addressed to the host itself.
+#   * DOCKER-USER covers forwarded traffic — which is what a published container port is.
+#     Docker DNATs the packet in nat/PREROUTING and it travels FORWARD, so a DROP in INPUT
+#     never sees it. Rules in DOCKER-USER are evaluated before Docker's own rules and are
+#     the documented place to put them.
+#   * Both backends (nft and legacy) and both address families, because docker-proxy also
+#     listens on [::] and accepts IPv4-mapped connections.
+#
+# Ordering matters: the chains above only exist once the docker daemon has created them, so
+# this unit is ordered after docker.service and each DOCKER-USER line checks for the chain
+# instead of assuming it.
 DefaultDependencies=no
-After=local-fs.target
+After=local-fs.target docker.service
+Wants=docker.service
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
 
-# Loopback stays open: the portal, the CLI, and the Waydroid test device all reach
-# the stack that way. Verified by packet counters — the phone's traffic arrives on
-# lo, not on waydroid0, because the destination is a local address.
+# Loopback stays open: the portal, the CLI, and the Waydroid test device all reach the
+# stack that way. Verified by packet counters — the phone's traffic arrives on lo, not on
+# waydroid0, because the destination is a local address.
 #
-# Each line is "add the rule unless an identical one is already present", so
-# restarting the unit does not stack duplicates.
+# Each line is "add the rule unless an identical one is already present", so restarting the
+# unit does not stack duplicates.
 ExecStart=/bin/sh -c '/usr/sbin/iptables -C INPUT -i lo -j ACCEPT || /usr/sbin/iptables -I INPUT 1 -i lo -j ACCEPT'
 ExecStart=/bin/sh -c '/usr/sbin/iptables -C INPUT -p tcp --dport 54321 -j DROP || /usr/sbin/iptables -I INPUT 2 -p tcp --dport 54321 -j DROP'
 ExecStart=/bin/sh -c '/usr/sbin/iptables -C INPUT -p tcp -m multiport --dports 54322:54329 -j DROP || /usr/sbin/iptables -I INPUT 3 -p tcp -m multiport --dports 54322:54329 -j DROP'
 
-# The same rules in the legacy table: docker's backend is nft here, but a rule that
-# exists in only one backend is a trap for whoever debugs this later.
+# The same rules in the legacy table: docker's backend is nft here, but a rule that exists
+# in only one backend is a trap for whoever debugs this later.
 ExecStart=/bin/sh -c '/usr/sbin/iptables-legacy -C INPUT -i lo -j ACCEPT || /usr/sbin/iptables-legacy -I INPUT 1 -i lo -j ACCEPT'
 ExecStart=/bin/sh -c '/usr/sbin/iptables-legacy -C INPUT -p tcp --dport 54321 -j DROP || /usr/sbin/iptables-legacy -I INPUT 2 -p tcp --dport 54321 -j DROP'
 ExecStart=/bin/sh -c '/usr/sbin/iptables-legacy -C INPUT -p tcp -m multiport --dports 54322:54329 -j DROP || /usr/sbin/iptables-legacy -I INPUT 3 -p tcp -m multiport --dports 54322:54329 -j DROP'
 
-# IPv6 matters: docker-proxy also listens on [::], which accepts IPv4-mapped
-# connections, so blocking only the v4 chain leaves a bypass.
+# IPv6 matters: docker-proxy also listens on [::], which accepts IPv4-mapped connections,
+# so blocking only the v4 chain leaves a bypass.
 ExecStart=/bin/sh -c '/usr/sbin/ip6tables -C INPUT -i lo -j ACCEPT || /usr/sbin/ip6tables -I INPUT 1 -i lo -j ACCEPT'
 ExecStart=/bin/sh -c '/usr/sbin/ip6tables -C INPUT -p tcp -m multiport --dports 54321:54329 -j DROP || /usr/sbin/ip6tables -I INPUT 2 -p tcp -m multiport --dports 54321:54329 -j DROP'
+
+# DOCKER-USER: the published ports, which INPUT never sees. `! -i lo` keeps loopback
+# working (a packet to 127.0.0.1 arrives on lo) while every other ingress interface is
+# dropped, and the chain is checked first so a host whose docker has not started yet does
+# not fail the unit.
+ExecStart=/bin/sh -c 'if /usr/sbin/iptables -S DOCKER-USER >/dev/null 2>&1; then /usr/sbin/iptables -C DOCKER-USER -p tcp -m multiport --dports 54321:54329 ! -i lo -j DROP || /usr/sbin/iptables -I DOCKER-USER 1 -p tcp -m multiport --dports 54321:54329 ! -i lo -j DROP; fi'
+ExecStart=/bin/sh -c 'if /usr/sbin/iptables-legacy -S DOCKER-USER >/dev/null 2>&1; then /usr/sbin/iptables-legacy -C DOCKER-USER -p tcp -m multiport --dports 54321:54329 ! -i lo -j DROP || /usr/sbin/iptables-legacy -I DOCKER-USER 1 -p tcp -m multiport --dports 54321:54329 ! -i lo -j DROP; fi'
+ExecStart=/bin/sh -c 'if /usr/sbin/ip6tables -S DOCKER-USER >/dev/null 2>&1; then /usr/sbin/ip6tables -C DOCKER-USER -p tcp -m multiport --dports 54321:54329 ! -i lo -j DROP || /usr/sbin/ip6tables -I DOCKER-USER 1 -p tcp -m multiport --dports 54321:54329 ! -i lo -j DROP; fi'
 
 [Install]
 WantedBy=multi-user.target

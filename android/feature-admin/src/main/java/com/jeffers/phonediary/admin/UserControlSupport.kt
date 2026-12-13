@@ -12,7 +12,7 @@ import android.os.Build
  * guard starts from nothing.
  *
  * The minimum is the platform's own answer, not the version this project happened to test on:
- * `minSdk` is 31 here, so on every supported phone the call is available and the guard is
+ * `minSdk` is 33 here, so on every supported phone the call is available and the guard is
  * documentation rather than a branch. Keeping the check (instead of deleting it) is what lets
  * a unit test state the boundary — `available(29)` false, `available(30)` true — without a
  * device, and what stops a future `minSdk` drop from calling into a platform that has no such

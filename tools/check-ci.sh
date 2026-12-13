@@ -291,6 +291,15 @@ plumbing=0
 python3 deploy/test_fdroid_watcher.py || plumbing=1
 python3 deploy/test_fdroid_mirror.py || plumbing=1
 python3 tools/test_reproducible_build.py || plumbing=1
+# The drill's artifact handling (digest-pinned image, SHA-256 before decryption, no
+# plaintext dump), the embedder's sandbox and credential, the stack firewall's DOCKER-USER
+# rules, and the ops status page's exit status: each one is a property that fails silently
+# in production, so each one is checked here and in the workflow (R12-SC-04..08).
+python3 tools/backup/test_verify_restore.py || plumbing=1
+python3 deploy/test_embed_worker.py || plumbing=1
+python3 deploy/test_stack_firewall.py || plumbing=1
+node --test tools/ops/test_worker_token.mjs || plumbing=1
+bash tools/ops/test_status.sh || plumbing=1
 # The backup unit and its completion sentinel: the one ops script whose failure is silent
 # by design, run against a fake pg_dump/age so both the published and failed paths are
 # exercised. /metrics and the SLO watchdog both read the file it writes.
