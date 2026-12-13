@@ -8,6 +8,7 @@
 
 import { config } from "../env.js";
 import { parseIcs, storedCalendar } from "../lib/icsParser.js";
+import { publishRequest } from "../lib/policy-envelope.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
 import { getDevice, getPolicy, latestRevision } from "../lib/queries.js";
 import { errorPage, formErrorSentence, schoolCalendarPage } from "../views.js";
@@ -196,13 +197,22 @@ export async function postSchoolCalendar(c) {
   const { signed } = signResult;
   const policy = await getPolicy(client, deviceId);
   const expected = policy?.current_revision ?? 0;
-  const { error } = await client.rpc("rpc_publish_policy_v1", {
-    p_device: deviceId,
-    p_expected_revision: expected,
-    p_body: next,
-    p_signature: signed.signature,
-    p_signing_key_id: signed.key_id,
-  });
+  // The same decision every other policy edit uses. This route used to call
+  // `rpc_publish_policy_v1` directly, which wrote a v1 revision while the signing
+  // function had already moved to v2 — a revision no phone applies, so the import
+  // looked successful and changed nothing.
+  let publish;
+  try {
+    publish = publishRequest({ deviceId, expectedRevision: expected, body: next, signed });
+  } catch (error) {
+    console.error("portal: school calendar publish could not be built:", String(error));
+    return render({
+      error: "The policy could not be signed, so nothing was published. Try again.",
+      draftIcs: String(formValue(c, "ics") ?? ""),
+      draftEarlyEnd: String(formValue(c, "early_release_end") ?? ""),
+    });
+  }
+  const { error } = await client.rpc(publish.rpc, publish.args);
   if (error) {
     return render({
       error: error.code === "PT412"

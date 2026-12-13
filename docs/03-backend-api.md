@@ -321,9 +321,31 @@ Unenrollments carry the same choice: `authorization.envelope_version = 2` adds
 `domain`, `signed_payload` and a hash over those bytes to the object
 `rpc_issue_command_v1` already re-checks against live device state.
 
-`ENFORCE_ENVELOPE_V2_ONLY=true` (Wave S0-2B) retires v1: `sign-policy` then
-refuses a request that names v1 and signs v2 unconditionally. It must not be
-set until every active phone reports `envelope_v2`.
+`envelope_version = 1` is retired (Wave S0-2B). `sign-policy` emits v2 and
+nothing else: a request that names v1 is refused with `envelope_v1_retired`
+(409), and a phone that never advertised `envelope_v2` is refused with
+`envelope_v2_not_advertised` (409) rather than handed bytes it would reject and
+then keep its previous limits. The `ENFORCE_ENVELOPE_V2_ONLY` switch is gone
+with the v1 path it guarded — bringing a retired signing path back is now a
+redeploy of the previous function version, which is an operation with a
+timestamp, not a deployment variable a typo can flip. Two database pieces make
+the retirement auditable rather than asserted:
+
+- `public.fleet_envelope_v2_readiness()` answers whether every device with
+  `enrollment_state = 'active'` reports `device_capabilities.envelope_v2 =
+  'granted'`, and lists the ones that do not with the state each reported. It is
+  service-role only: the answer spans every household.
+- `public.rpc_record_envelope_v2_cutover_v1(p_actor)` refuses (`PT409
+  CONFLICT_STATE`) while that answer is not 100%, and otherwise writes one
+  append-only row to `public.fleet_cutover_events` with the fleet counts and the
+  moment. Re-running it after the fleet regresses is refused too, so a new phone
+  without the capability cannot hide behind the first record.
+
+The operator handle is `tools/fleet/envelope-v2-cutover.sh [--record <actor>]`.
+The Android side matches: `PolicyAcceptance.apply` refuses a v1 delivery by
+default (`envelope_v1_retired`), and only the sneakernet bundle path opts into
+`EnvelopePolicy.ALLOW_RETIRED_V1`, because a bundle written before the cutover
+is still verifiable against the same pinned key, body hash and revision order.
 
 #### 13.7.1 The second signature (`W12-02B`)
 

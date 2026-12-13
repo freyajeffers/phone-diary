@@ -251,10 +251,22 @@ export async function postPolicy(c) {
    * @returns {Promise<{ok?: true, stale?: boolean, current?: number, error?: any}>}
    */
   const publishSigned = async ({ client: db, deviceId: target, body, expected, signed }) => {
-    // A v2 signature names the revision it was made for, so that is the revision
-    // to publish; a v1 signature covers the body text and can be reused on a
-    // revision that landed in between.
-    const request = publishRequest({ deviceId: target, expectedRevision: expected, body, signed, cosignature });
+    // The signature names the revision it was made for, so that is the revision to publish.
+    // Wave S0-2B left only that shape: a v1 answer means the signing function is older than
+    // this portal, and writing it would store a revision no phone applies. Say so on the page
+    // rather than throwing a 500 over a parent's publish.
+    let request;
+    try {
+      request = publishRequest({ deviceId: target, expectedRevision: expected, body, signed, cosignature });
+    } catch (error) {
+      console.error("portal: publish could not be built:", String(error));
+      return {
+        error: {
+          code: "PT500",
+          message: "The policy could not be signed in a form this portal understands, so nothing was published. The signing service may need updating.",
+        },
+      };
+    }
     const { error } = await db.rpc(request.rpc, request.args);
 
     if (!error) return { ok: true };

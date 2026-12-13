@@ -19,6 +19,14 @@ fi
 # Prints the revision and sha256 on success. Requires the local stack and
 # `supabase functions serve sign-policy` to be running.
 #
+# The signature is the v2 envelope (Wave S0-2B retired the first one): it names
+# the revision it was signed for and carries the tagged bytes it covers, so both
+# travel to `rpc_publish_policy_v2` untouched. This tool used to post the
+# signature to `rpc_publish_policy_v1`, which after the cutover would have failed
+# verification — or, worse, looked like a publish while the phone refused the
+# revision and kept its old limits. A v1 answer from the signing function is
+# refused here by name for the same reason.
+#
 # The generated body requires `usage` (the diary's own subject) and says so on the
 # terminal. A policy whose rules.collection.required is empty collects nothing on
 # purpose — the device generates only categories that are required — so it is refused
@@ -95,22 +103,44 @@ if ! grep -q '"signature"' <<<"$SIGNED"; then
   exit 1
 fi
 
-EXPECTED=$(docker exec "$DB_CONTAINER" psql -U postgres -tAc \
-  "select coalesce(max(current_revision), 0) from public.policies where device_id = '$DEVICE';")
+# What the envelope binds, checked before anything is published. `expected_revision`
+# is the revision the signature names — publishing it against any other one is a
+# payload the database refuses, so the tool does not need to ask the database what
+# the current revision is (and must not: a revision that landed in between would be
+# stamped onto a signature that never covered it).
+PD_SIGNED="$SIGNED" python3 - <<'PY_ENVELOPE'
+import json, os, sys
 
-python3 - "$SIGNED" "$EXPECTED" "$DEVICE" "$BODY" <<'PY' > /tmp/pd-publish.json
-import json, sys
-signed, expected, device, body = sys.argv[1], int(sys.argv[2]), sys.argv[3], json.loads(sys.argv[4])
+signed = json.loads(os.environ["PD_SIGNED"])
+if signed.get("envelope_version") != 2:
+    sys.exit(
+        "error: the signing function answered with a retired v1 envelope, so nothing\n"
+        "       was published. The function running on this stack is older than the\n"
+        "       Wave S0-2B cutover; restart `supabase functions serve sign-policy`."
+    )
+if not isinstance(signed.get("expected_revision"), int) or signed["expected_revision"] < 0:
+    sys.exit("error: the signing function did not name the revision it signed")
+if not isinstance(signed.get("signed_payload"), str) or not signed["signed_payload"]:
+    sys.exit("error: the signing function did not return the bytes it signed")
+PY_ENVELOPE
+
+PD_SIGNED="$SIGNED" PD_DEVICE="$DEVICE" PD_BODY="$BODY" python3 - <<'PY' > /tmp/pd-publish.json
+import json, os
+
+signed = json.loads(os.environ["PD_SIGNED"])
 print(json.dumps({
-    "p_device": device,
-    "p_expected_revision": expected,
-    "p_body": body,
-    "p_signature": json.loads(signed)["signature"],
-    "p_signing_key_id": json.loads(signed)["key_id"],
+    "p_device": os.environ["PD_DEVICE"],
+    # The signature binds this revision, so it is the only one that can succeed.
+    "p_expected_revision": signed["expected_revision"],
+    "p_body": json.loads(os.environ["PD_BODY"]),
+    "p_signature": signed["signature"],
+    "p_signing_key_id": signed["key_id"],
+    "p_envelope_version": 2,
+    "p_signed_payload": signed["signed_payload"],
 }))
 PY
 
-RESULT=$(curl -s -X POST "$API_URL/rest/v1/rpc/rpc_publish_policy_v1" \
+RESULT=$(curl -s -X POST "$API_URL/rest/v1/rpc/rpc_publish_policy_v2" \
   -H "Authorization: Bearer $TOKEN" -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
   -d @/tmp/pd-publish.json)
 rm -f /tmp/pd-publish.json

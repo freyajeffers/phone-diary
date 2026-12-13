@@ -297,6 +297,12 @@ jobs:
           tools/test-version-order.sh
           tools/test-version-code.sh
 
+      # Wave S0-2B: the operator handle for the envelope cutover. The SQL gate runs in
+      # the pgTAP job; this proves the script reports the verdict, records nothing when
+      # the fleet is not ready, and never prints the connection string.
+      - name: Envelope-v2 cutover gate (fixtures)
+        run: tools/fleet/test-envelope-v2-cutover.sh
+
   # The claim "you can rebuild the APK we published" is only worth what a gate
   # proves, so the release build runs twice from two clean copies of the tracked tree
   # and the two unsigned APKs must be byte-identical. They are compared with the

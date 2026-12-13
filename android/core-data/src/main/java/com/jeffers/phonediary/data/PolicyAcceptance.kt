@@ -52,9 +52,14 @@ data class PolicyBinding(
  *     valid its signature looks, because otherwise the first attacker to reach the phone could
  *     re-key it — and the key the signature is checked against is the pin, never the PEM that
  *     travelled with the delivery (see [PinnedSigningKeys]);
- *  3. a v1 envelope is refused outright once the family has latched split custody
- *     ([CustodyLatch]): v1's bytes name no family, so a latched family cannot tell a policy its
- *     parents co-signed from one the server invented;
+ *  3. a v1 envelope is refused by the network path outright after the Wave S0-2B cutover
+ *     ([EnvelopePolicy.V2_ONLY]): the signing function no longer emits v1, so a v1 row is a
+ *     deployment mismatch, not a policy. A sneakernet bundle written before the cutover is
+ *     still a bundle this phone can verify, so that path opts into
+ *     [EnvelopePolicy.ALLOW_RETIRED_V1] explicitly — and a family that has latched split
+ *     custody refuses v1 on *that* path too ([CustodyLatch]): v1's bytes name no family, so
+ *     a latched family cannot tell a policy its parents co-signed from one the server
+ *     invented;
  *  4. a v2 envelope has to be the canonical bytes it claims to be, bound to this device, this
  *     family, this revision, this body and this key, and only then is its signature checked;
  *  5. a signature or a hash that does not verify is refused.
@@ -66,11 +71,26 @@ object PolicyAcceptance {
     /** The build pins keys, and this delivery's key id is not one of them. */
     const val KEY_NOT_PINNED: String = "key_not_pinned"
 
-    /** A v1 signature over a family that has latched split custody. */
+    /** A v1 signature, which no network path accepts after Wave S0-2B. */
     const val ENVELOPE_V1_RETIRED: String = "envelope_v1_retired"
 
     const val ENVELOPE_V1: Int = 1
     const val ENVELOPE_V2: Int = 2
+
+    /**
+     * Which callers may still verify a v1 policy after the fleet retired it.
+     *
+     * The default is [V2_ONLY] because the safe default is the one a new caller gets without
+     * thinking about it: the signing function emits v2 only, so a v1 row fetched over HTTPS is
+     * a deployment mismatch rather than a policy. A sneakernet bundle written before the
+     * cutover is still verifiable — same pinned key, same body hash, same revision ordering —
+     * so the offline path asks for [ALLOW_RETIRED_V1] by name, and the exception is visible at
+     * the one call site that needs it.
+     */
+    enum class EnvelopePolicy {
+        V2_ONLY,
+        ALLOW_RETIRED_V1,
+    }
 
     sealed interface Outcome {
         data class Applied(
@@ -96,9 +116,17 @@ object PolicyAcceptance {
         store: PolicyStore,
         harden: ((ManagedDevicePolicy, Set<String>) -> String?)? = null,
         binding: PolicyBinding? = null,
+        envelopePolicy: EnvelopePolicy = EnvelopePolicy.V2_ONLY,
     ): Outcome {
         val stored = store.load()
         if (stored != null && delivery.revision <= stored.revision) return Outcome.Current
+
+        // Wave S0-2B. The signing function emits v2 only, so a v1 delivery over the network is
+        // a mismatch, not an older policy: applying it would look like success while the child's
+        // limits never moved. Only the offline bundle path may still hand one over.
+        if (delivery.envelopeVersion == ENVELOPE_V1 && envelopePolicy == EnvelopePolicy.V2_ONLY) {
+            return Outcome.Refused(delivery.revision, ENVELOPE_V1_RETIRED)
+        }
 
         // Pinning, and the same rule the id comparison always claimed to be: a later policy
         // claiming a different key is refused rather than trusted.

@@ -299,6 +299,10 @@ python3 tools/backup/test_dr_drill.py || plumbing=1
 # The compiled-in policy signing pin (R12-A2-02): the value build-release.sh passes to
 # Gradle, and the refusals that stop a plausible-but-wrong one from dropping the pin.
 ./tools/test-pinned-signing-keys.sh || plumbing=1
+# The Wave S0-2B cutover gate's operator handle: it reports the fleet verdict, records
+# nothing when the fleet is not ready, and never prints the connection string. The SQL
+# half (readiness, append-only record) is pgTAP 71.
+./tools/fleet/test-envelope-v2-cutover.sh || plumbing=1
 if [ "$plumbing" -eq 0 ]; then
   echo "RELEASE PLUMBING: PASS"
 else
