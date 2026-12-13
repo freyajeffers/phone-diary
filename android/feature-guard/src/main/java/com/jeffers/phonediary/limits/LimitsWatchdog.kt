@@ -41,7 +41,7 @@ object LimitsWatchdog {
     }
 
     fun paused(context: Context): Boolean {
-        val policy = runCatching { PolicyStore(context).load()?.let { ManagedDevicePolicy.fromBody(it.body) } }.getOrNull()
+        val policy = currentPolicy(context)
         val hasLimits = PolicyStore(context).rules().values.any { it != Int.MAX_VALUE }
         val resolver = context.contentResolver
         return pausedFrom(
@@ -84,7 +84,7 @@ object LimitsWatchdog {
      * is a receipt that names the toggle (R10-ADV1-03).
      */
     fun revocations(context: Context): List<GuardAccess.Access> {
-        val policy = runCatching { PolicyStore(context).load()?.let { ManagedDevicePolicy.fromBody(it.body) } }.getOrNull()
+        val policy = currentPolicy(context)
         val required = runCatching { PolicyStore(context).requiredCategories() }.getOrDefault(emptySet())
         val resolver = context.contentResolver
         val accessibilityOn =
@@ -256,3 +256,14 @@ object LimitsWatchdog {
         }
     }
 }
+
+/**
+ * The policy this phone is running, or null when it has none it can read.
+ *
+ * File-level rather than a member so the watchdog keeps its budget of members for the work it
+ * does; this is a two-line read of somebody else's store, not a decision of its own.
+ */
+private fun currentPolicy(context: Context): ManagedDevicePolicy? =
+    runCatching {
+        PolicyStore(context).load()?.let { ManagedDevicePolicy.fromBody(it.body) }
+    }.getOrNull()

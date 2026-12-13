@@ -17,7 +17,10 @@ import androidx.core.app.NotificationManagerCompat
  */
 object GuardAccess {
     /** The accesses the guard can lose one at a time. */
-    enum class Access(val capability: String, val sentence: String) {
+    enum class Access(
+        val capability: String,
+        val sentence: String,
+    ) {
         ACCESSIBILITY("accessibility", "Time limits are switched off in Android settings"),
         NOTIFICATION_LISTENER("notification_access", "Notification access was turned off"),
         USAGE_ACCESS("usage_access", "Usage access was turned off"),

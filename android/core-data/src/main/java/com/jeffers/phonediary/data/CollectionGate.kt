@@ -49,8 +49,10 @@ object CollectionGate {
     }
 
     /** True when the category may be collected: not Class D, or locally consented. */
-    fun allows(category: String): Boolean =
-        category !in LOCAL_CONSENT_REQUIRED || runCatching { resolver(category) }.getOrDefault(false)
+    fun allows(category: String): Boolean {
+        if (category !in LOCAL_CONSENT_REQUIRED) return true
+        return runCatching { resolver(category) }.getOrDefault(false)
+    }
 
     fun requiresLocalConsent(category: String): Boolean = category in LOCAL_CONSENT_REQUIRED
 
@@ -69,6 +71,8 @@ object CollectionGate {
     }
 
     /** A category from the policy that must be reported to the child before it can run. */
-    fun escalations(requiredCategories: Collection<String>): Set<String> =
-        requiredCategories.filter(::requiresLocalConsent).toSet()
+    fun escalations(requiredCategories: Collection<String>): Set<String> {
+        val required = requiredCategories.filter(::requiresLocalConsent)
+        return required.toSet()
+    }
 }

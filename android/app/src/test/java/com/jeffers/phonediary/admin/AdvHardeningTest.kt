@@ -91,12 +91,13 @@ class AdvHardeningTest {
                 ownPackage = "com.jeffers.phonediary",
                 enabledPackages = listOf("com.google.android.marvin.talkback"),
                 systemPackages = listOf("com.android.switchaccess"),
-                installed = listOf(
-                    "com.jeffers.phonediary",
-                    "com.google.android.marvin.talkback",
-                    "com.android.switchaccess",
-                    "com.example.keylogger",
-                ),
+                installed =
+                    listOf(
+                        "com.jeffers.phonediary",
+                        "com.google.android.marvin.talkback",
+                        "com.android.switchaccess",
+                        "com.example.keylogger",
+                    ),
             )
         assertTrue("com.jeffers.phonediary" in permitted)
         // Locking to ourselves alone would be a phone that cannot run TalkBack — an
@@ -134,7 +135,10 @@ class AdvHardeningTest {
 
     @Test
     fun `a date that has arrived may release the phone and one that has not may not`() {
-        val now = java.time.Instant.parse("2030-06-15T12:00:00Z").toEpochMilli()
+        val now =
+            java.time.Instant
+                .parse("2030-06-15T12:00:00Z")
+                .toEpochMilli()
 
         val arrived = GraduationGate.decision("2030-06-15", now)
         assertTrue(arrived is GraduationGate.Decision.MayGraduate)
@@ -146,7 +150,10 @@ class AdvHardeningTest {
 
     @Test
     fun `a later policy cannot move a date that was already promised`() {
-        val now = java.time.Instant.parse("2027-01-01T00:00:00Z").toEpochMilli()
+        val now =
+            java.time.Instant
+                .parse("2027-01-01T00:00:00Z")
+                .toEpochMilli()
         assertEquals(
             GraduationGate.Binding.Bind,
             GraduationGate.bindingAllowed(stored = null, incoming = "2030-06-15", nowMillis = now),
@@ -168,7 +175,10 @@ class AdvHardeningTest {
 
     @Test
     fun `a date beyond five years is not a promise anyone can keep`() {
-        val now = java.time.Instant.parse("2027-01-01T00:00:00Z").toEpochMilli()
+        val now =
+            java.time.Instant
+                .parse("2027-01-01T00:00:00Z")
+                .toEpochMilli()
         assertEquals(
             GraduationGate.Binding.RefusedTooFar,
             GraduationGate.bindingAllowed(stored = null, incoming = "2040-06-15", nowMillis = now),
@@ -192,8 +202,15 @@ class AdvHardeningTest {
         // a suspended package cannot be started at all.
         assertEquals(
             com.jeffers.phonediary.data.ManagedDevicePolicy.EnforcementMode.SUSPEND,
-            com.jeffers.phonediary.data.ManagedDevicePolicy().enforcementMode,
+            com.jeffers.phonediary.data
+                .ManagedDevicePolicy()
+                .enforcementMode,
         )
-        assertEquals(HardeningProfile.STANDARD, com.jeffers.phonediary.data.ManagedDevicePolicy().hardeningProfile)
+        assertEquals(
+            HardeningProfile.STANDARD,
+            com.jeffers.phonediary.data
+                .ManagedDevicePolicy()
+                .hardeningProfile,
+        )
     }
 }

@@ -322,9 +322,11 @@ object DeviceOwnerPolicyController {
                         add(Manifest.permission.POST_NOTIFICATIONS)
                     }
                 }
+                val locationRequested =
+                    "location" in requiredCategories || "location_precise" in requiredCategories
                 val locationConsented =
                     CollectionGate.allows("location") || CollectionGate.allows("location_precise")
-                if (locationConsented && ("location" in requiredCategories || "location_precise" in requiredCategories)) {
+                if (locationRequested && locationConsented) {
                     add(Manifest.permission.ACCESS_COARSE_LOCATION)
                     if ("location_precise" in requiredCategories && CollectionGate.allows("location_precise")) {
                         add(Manifest.permission.ACCESS_FINE_LOCATION)

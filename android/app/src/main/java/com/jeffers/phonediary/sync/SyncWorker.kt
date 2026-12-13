@@ -17,8 +17,8 @@ import com.jeffers.phonediary.apps.AppInventory
 import com.jeffers.phonediary.apps.AppLabelCache
 import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.data.ApiException
-import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.CollectionGate
+import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.Heartbeat

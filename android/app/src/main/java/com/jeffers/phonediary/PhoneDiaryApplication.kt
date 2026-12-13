@@ -57,7 +57,9 @@ class PhoneDiaryApplication : Application() {
         // (R10-ADV8-02). Until this line runs, `CollectionGate` answers no.
         CollectionGate.install(
             resolver = { category -> ConsentPreferences(this).categoryOptedIn(category) },
-            revoker = { category, reason -> CaptureLog.forContext(this).record("CONSENT_REVOKED", "$category: $reason") },
+            revoker = { category, reason ->
+                CaptureLog.forContext(this).record("CONSENT_REVOKED", "$category: $reason")
+            },
         )
         DeviceOwner.install(AdminDeviceOwnerActions)
         Syncs.install(SyncWake { context -> SyncWorker.runNow(context) })

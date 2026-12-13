@@ -50,13 +50,14 @@ class GuardAccessTest {
         )
         // Everything on: nothing to report, which is the common case.
         assertTrue(
-            GuardAccess.revocations(
-                accessibilityOn = true,
-                notificationAccessOn = true,
-                usageAccessOn = true,
-                needsNotificationAccess = true,
-                needsUsageAccess = true,
-            ).isEmpty(),
+            GuardAccess
+                .revocations(
+                    accessibilityOn = true,
+                    notificationAccessOn = true,
+                    usageAccessOn = true,
+                    needsNotificationAccess = true,
+                    needsUsageAccess = true,
+                ).isEmpty(),
         )
     }
 

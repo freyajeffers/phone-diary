@@ -227,8 +227,7 @@ internal object UnenrollGuard {
     const val GRADUATION_ACTION = "Finish managing this phone"
 
     /** Whether this phone may release itself, now. */
-    fun availableLocally(decision: GraduationGate.Decision): Boolean =
-        decision is GraduationGate.Decision.MayGraduate
+    fun availableLocally(decision: GraduationGate.Decision): Boolean = decision is GraduationGate.Decision.MayGraduate
 
     /** What the card says, given where the calendar stands. */
     fun explanation(decision: GraduationGate.Decision): String =

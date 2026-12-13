@@ -338,37 +338,56 @@ fun ConsentAccessSection(enrollment: Enrollment) {
             )
         }
         state.rows.forEach { row ->
-            Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
-                PdConsentCard(
-                    title = row.label,
-                    body = row.description,
-                    status = statusText(row),
-                    // "Enabled" is the whole sentence's meaning: the server recorded it *and*
-                    // Android reports the access, which is what statusText() already says in
-                    // words. The tick is the same fact, drawn.
-                    checked = row.serverEnabled && row.capabilityState == CAPABILITY_GRANTED,
-                    // One forward action — the step that turns a category on. Turning it off is
-                    // the quiet action below, because it is a different decision with a
-                    // different scope: this phone, now, without the family (R10-ADV8-02).
-                    actionLabel =
-                        consentActionLabels(
-                            serverEnabled = row.serverEnabled,
-                            optedIn = row.optedIn,
-                            capabilityState = row.capabilityState,
-                        ).firstOrNull(),
-                    busy = busyCategory == row.category,
-                    // One sync at a time: while a category is being enabled the other rows wait
-                    // rather than racing a second grant into the same RPC.
-                    enabled = busyCategory == null,
-                    onAction = { enable(row.category) },
-                )
-                if (localStopOffered(row.optedIn)) {
-                    TextAction(
-                        label = LOCAL_STOP_LABEL,
-                        onClick = { stopLocally(row.category) },
-                    )
-                }
-            }
+            ConsentCategoryRow(
+                row = row,
+                busy = busyCategory == row.category,
+                // One sync at a time: while a category is being enabled the other rows wait
+                // rather than racing a second grant into the same RPC.
+                enabled = busyCategory == null,
+                onEnable = { enable(row.category) },
+                onStop = { stopLocally(row.category) },
+            )
+        }
+    }
+}
+
+/**
+ * One category, and the two decisions that are deliberately not the same decision.
+ *
+ * Split out of the section for two reasons: the section is already a long account of reading
+ * state, and the pair is a contract in itself — one forward action that needs the family, one
+ * local stop that does not (R10-ADV8-02). Keeping them adjacent and separate is what stops
+ * either rule being satisfied by accident of the other.
+ */
+@Composable
+private fun ConsentCategoryRow(
+    row: ConsentRow,
+    busy: Boolean,
+    enabled: Boolean,
+    onEnable: () -> Unit,
+    onStop: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Xs)) {
+        PdConsentCard(
+            title = row.label,
+            body = row.description,
+            status = statusText(row),
+            // "Enabled" is the whole sentence's meaning: the server recorded it *and* Android
+            // reports the access, which is what statusText() already says in words. The tick is
+            // the same fact, drawn.
+            checked = row.serverEnabled && row.capabilityState == CAPABILITY_GRANTED,
+            actionLabel =
+                consentActionLabels(
+                    serverEnabled = row.serverEnabled,
+                    optedIn = row.optedIn,
+                    capabilityState = row.capabilityState,
+                ).firstOrNull(),
+            busy = busy,
+            enabled = enabled,
+            onAction = onEnable,
+        )
+        if (localStopOffered(row.optedIn)) {
+            TextAction(label = LOCAL_STOP_LABEL, onClick = onStop)
         }
     }
 }

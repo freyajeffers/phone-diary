@@ -87,8 +87,9 @@ class BackupCryptoHardeningTest {
     ): ByteArray {
         val salt = ByteArray(16) { (it + 1).toByte() }
         val iv = ByteArray(12) { (it + 11).toByte() }
-        val header = byteArrayOf('P'.code.toByte(), 'D'.code.toByte(), 'B'.code.toByte(), 'K'.code.toByte(), 1, 0) +
-            salt + iv
+        val header =
+            byteArrayOf('P'.code.toByte(), 'D'.code.toByte(), 'B'.code.toByte(), 'K'.code.toByte(), 1, 0) +
+                salt + iv
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, derive(passphrase, salt, 210_000), GCMParameterSpec(128, iv))
         return header + cipher.doFinal(plaintext)

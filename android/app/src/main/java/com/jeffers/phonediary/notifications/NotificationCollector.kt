@@ -158,10 +158,14 @@ class ConsentStore(
     context: Context,
 ) {
     private val prefs = context.getSharedPreferences("consent", Context.MODE_PRIVATE)
-    private val categories = com.jeffers.phonediary.consent.ConsentPreferences(context)
+    private val categories =
+        com.jeffers.phonediary.consent
+            .ConsentPreferences(context)
 
-    fun notificationTextEnabled(): Boolean =
-        prefs.getBoolean(KEY_TEXT, false) || categories.categoryOptedIn("notification_text")
+    fun notificationTextEnabled(): Boolean {
+        val local = prefs.getBoolean(KEY_TEXT, false)
+        return local || categories.categoryOptedIn("notification_text")
+    }
 
     fun enableNotificationText() {
         prefs.edit().putBoolean(KEY_TEXT, true).apply()
@@ -172,8 +176,10 @@ class ConsentStore(
      * Exact coordinates are a separate yes from "location" — a family may want to
      * know the neighbourhood and not the house.
      */
-    fun locationPreciseEnabled(): Boolean =
-        prefs.getBoolean(KEY_LOCATION, false) || categories.categoryOptedIn("location_precise")
+    fun locationPreciseEnabled(): Boolean {
+        val local = prefs.getBoolean(KEY_LOCATION, false)
+        return local || categories.categoryOptedIn("location_precise")
+    }
 
     fun enableLocationPrecise() {
         prefs.edit().putBoolean(KEY_LOCATION, true).apply()

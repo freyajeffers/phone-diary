@@ -64,6 +64,8 @@ object EmergencySafetyFloor {
     fun refused(packages: Iterable<String>): Set<String> = packages.filter(::isUnblockable).toSet()
 
     /** The names in [packages] a policy may act on: the floor, minus nothing. */
-    fun permitted(packages: Iterable<String>): Set<String> =
-        packages.filterNot(::isUnblockable).filter(String::isNotBlank).toSet()
+    fun permitted(packages: Iterable<String>): Set<String> {
+        val allowed = packages.filterNot(::isUnblockable).filter(String::isNotBlank)
+        return allowed.toSet()
+    }
 }

@@ -116,9 +116,15 @@ class ConsentAccessSectionTest {
     @Test
     fun `a category can be stopped on the phone and the disclosure still cannot be taken back`() {
         val source = codeOnly(mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt"))
+        // The row was split out of the section, so the stop is wired in two places: the
+        // section hands the decision down, and the row renders it as the quiet action.
         assertTrue(
             "R10-ADV8-02: consent that cannot be withdrawn is not consent — the row offers a stop",
-            source.contains("onClick = { stopLocally(row.category) }"),
+            source.contains("onStop = { stopLocally(row.category) }"),
+        )
+        assertTrue(
+            "and the stop is drawn as a second, local action rather than the forward one",
+            source.contains("TextAction(label = LOCAL_STOP_LABEL, onClick = onStop)"),
         )
         assertTrue(
             "the stop is offered through the pure decision, not a second inline condition",

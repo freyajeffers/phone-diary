@@ -4,9 +4,9 @@ import com.jeffers.phonediary.admin.GraduationGate
 import com.jeffers.phonediary.admin.UnenrollReport
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.functionBody
-import com.jeffers.phonediary.graduationReportSentence
 import com.jeffers.phonediary.mainSource
 import com.jeffers.phonediary.screens.UnenrollGuard
+import com.jeffers.phonediary.screens.graduationReportSentence
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -63,7 +63,8 @@ class DeviceOwnerScreenTest {
         )
         assertTrue(
             "and the card says so in the words she needs",
-            UnenrollGuard.explanation(GraduationGate.Decision.MayGraduate("2026-12-12"))
+            UnenrollGuard
+                .explanation(GraduationGate.Decision.MayGraduate("2026-12-12"))
                 .contains("without asking anyone"),
         )
         assertTrue(

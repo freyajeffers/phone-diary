@@ -141,7 +141,8 @@ object BackupCrypto {
         val parts = split(container, MODE_KEY)
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, keyFromMaterial(keyMaterial, parts.salt), GCMParameterSpec(TAG_BITS, parts.iv))
+            val key = keyFromMaterial(keyMaterial, parts.salt)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, parts.iv))
             if (parts.version == VERSION.toInt()) cipher.updateAAD(parts.header)
             cipher.doFinal(parts.body)
         } catch (e: Exception) {
@@ -238,7 +239,8 @@ object BackupCrypto {
         return try {
             val iterations = if (parts.version == VERSION.toInt()) ITERATIONS else LEGACY_ITERATIONS
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, deriveKey(passphrase, parts.salt, iterations), GCMParameterSpec(TAG_BITS, parts.iv))
+            val key = deriveKey(passphrase, parts.salt, iterations)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, parts.iv))
             if (parts.version == VERSION.toInt()) cipher.updateAAD(parts.header)
             cipher.doFinal(parts.body)
         } catch (e: Exception) {

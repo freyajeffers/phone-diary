@@ -36,10 +36,14 @@ object GraduationGate {
         data object NotSet : Decision
 
         /** A date is bound and it has not arrived. */
-        data class NotYet(val graduationAt: String) : Decision
+        data class NotYet(
+            val graduationAt: String,
+        ) : Decision
 
         /** The date has arrived: the phone may release itself. */
-        data class MayGraduate(val graduationAt: String) : Decision
+        data class MayGraduate(
+            val graduationAt: String,
+        ) : Decision
     }
 
     /** The stored promise, as epoch days, or null when there is none or it is unreadable. */
@@ -55,7 +59,12 @@ object GraduationGate {
         nowMillis: Long,
     ): Decision {
         val epochDay = storedEpochDay(graduationAt) ?: return Decision.NotSet
-        val nowDay = Instant.ofEpochMilli(nowMillis).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
+        val nowDay =
+            Instant
+                .ofEpochMilli(nowMillis)
+                .atZone(ZoneOffset.UTC)
+                .toLocalDate()
+                .toEpochDay()
         val text = graduationAt?.trim().orEmpty()
         return if (nowDay >= epochDay) Decision.MayGraduate(text) else Decision.NotYet(text)
     }
@@ -77,7 +86,12 @@ object GraduationGate {
         if (existing != null) {
             return if (existing == proposed) Binding.AlreadyBound else Binding.RefusedExtension
         }
-        val today = Instant.ofEpochMilli(nowMillis).atZone(ZoneOffset.UTC).toLocalDate().toEpochDay()
+        val today =
+            Instant
+                .ofEpochMilli(nowMillis)
+                .atZone(ZoneOffset.UTC)
+                .toLocalDate()
+                .toEpochDay()
         if (proposed - today > MAX_YEARS_AHEAD_DAYS) return Binding.RefusedTooFar
         return Binding.Bind
     }

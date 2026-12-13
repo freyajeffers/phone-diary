@@ -59,13 +59,16 @@ class ConsentPreferences(
         reason: String = "turned off on this phone",
     ) {
         setCategoryOptedIn(category, optedIn = false, source = "revoked on the phone")
-        com.jeffers.phonediary.notifications.ConsentStore(contextForRevocation).revoke(category)
+        com.jeffers.phonediary.notifications
+            .ConsentStore(contextForRevocation)
+            .revoke(category)
         runCatching {
             com.jeffers.phonediary.data.CaptureLog
                 .forContext(contextForRevocation)
                 .record("CONSENT_REVOKED", "$category: $reason")
         }
-        com.jeffers.phonediary.data.CollectionGate.revoke(category, reason)
+        com.jeffers.phonediary.data.CollectionGate
+            .revoke(category, reason)
     }
 
     fun sourceFor(category: String): String = prefs.getString(sourceKey(category), "onboarding") ?: "onboarding"
