@@ -164,6 +164,7 @@ class CaptureLog private constructor(
                 "CAMERA_BEDTIME_OFF" -> "bedtimes the camera was off"
                 "CAMERA_BEDTIME_ON" -> "mornings the camera came back"
                 "POLICY_AUTO_ROLLBACK" -> "automatic policy recoveries"
+                "POLICY_CHANGED" -> "collection rules changed"
                 else -> "other activity"
             }
 
@@ -203,6 +204,7 @@ class CaptureLog private constructor(
                 // These two are counted once a night, so the plural is the normal shape.
                 "bedtimes the camera was off" to "bedtime the camera was off",
                 "mornings the camera came back" to "morning the camera came back",
+                "collection rules changed" to "collection rule changed",
             )
 
         /**

@@ -127,6 +127,13 @@ object PolicyApplier {
         ) {
             is PolicyAcceptance.Outcome.Applied -> {
                 runPostApplyActions(context, stored?.body, canonical)
+                context?.let { deviceContext ->
+                    runCatching {
+                        com.jeffers.phonediary.data.CaptureLog
+                            .forContext(deviceContext)
+                            .record("POLICY_CHANGED", "collection rules updated")
+                    }
+                }
                 api.ackPolicy(revision, "applied", null)
                 Outcome.Applied(outcome.revision)
             }
