@@ -55,6 +55,15 @@ DEBOUNCE_SECONDS = 3
 MIRROR_TIMEOUT_SECONDS = 3600
 PROVENANCE_SUFFIX = ".provenance.json"
 SIGNATURE_SCHEME = "v3"
+# `apksigner verify --print-certs` labels the signer by scheme: `V2 Signer:`, `V3.0 Signer:`
+# for a v2/v3-only APK, and `Signer #1:` for the v1 (JAR) shape it prints for multi-signer
+# archives. Both are certificate digests; `public key SHA-256 digest` on the next line is a
+# different value and is not matched.
+SIGNER_DIGEST_LINE = re.compile(
+    r"^(?:Signer #\d+|V\d+(?:\.\d+)? Signer(?: #\d+)?): certificate SHA-256 digest:\s*"
+    r"([0-9a-fA-F:]+)",
+    re.MULTILINE,
+)
 
 _last_processed: dict[str, tuple[float, str]] = {}
 
@@ -192,7 +201,15 @@ def apk_identity(path: Path) -> tuple[str, int] | None:
 
 
 def signer_digests(path: Path) -> list[str]:
-    """The distinct signer certificate digests `apksigner verify --print-certs` reports."""
+    """The distinct signer certificate digests `apksigner verify --print-certs` reports.
+
+    The label depends on the scheme, and this is the part that was wrong first time: a
+    v2/v3-only APK is reported as `V2 Signer:` / `V3.0 Signer:`, not with the v1 `Signer #N`
+    label, so a parse anchored on the v1 label matched nothing, the signer count came out
+    zero, and every real release would have been refused as "0 signers". The pattern below
+    accepts both shapes, and only the *certificate* digest — `public key SHA-256 digest` is a
+    different value on the next line and must never be read as the signer.
+    """
     try:
         result = subprocess.run(
             ["apksigner", "verify", "--print-certs", str(path)],
@@ -208,8 +225,7 @@ def signer_digests(path: Path) -> list[str]:
     if result.returncode != 0:
         raise Refusal(f"apksigner rejected the APK: {output.strip()[-300:]}")
     digests: list[str] = []
-    for digest in re.findall(r"^Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F:]+)",
-                             output, re.MULTILINE):
+    for digest in SIGNER_DIGEST_LINE.findall(output):
         normalized = digest.replace(":", "").strip().lower()
         if normalized not in digests:
             digests.append(normalized)
@@ -217,9 +233,15 @@ def signer_digests(path: Path) -> list[str]:
 
 
 def has_v3_signature(path: Path) -> bool:
+    """Whether `apksigner` verified a v3 scheme on this APK.
+
+    `--verbose` is not optional: `verify --print-certs` alone names the signers and says
+    nothing about which schemes verified, so without it this function answers False for a
+    correctly v3-signed APK and the watcher refuses every real release.
+    """
     try:
         result = subprocess.run(
-            ["apksigner", "verify", "--print-certs", str(path)],
+            ["apksigner", "verify", "--print-certs", "--verbose", str(path)],
             check=False,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,

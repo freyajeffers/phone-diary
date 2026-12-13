@@ -24,6 +24,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "build-release.sh"
+# The signer parse exists in three places, and all three read the same `apksigner` output:
+# the release script (does this artifact carry the right key), the published-check (does the
+# repository serve that artifact) and the watcher (may this artifact be indexed at all). A
+# rule applied to one of them is a rule the other two can quietly contradict.
+SIGNER_TARGETS = (
+    SCRIPT,
+    ROOT / "tools" / "verify-published.sh",
+    ROOT / "deploy" / "fdroid-watcher.py",
+)
 CONTINUES = chr(92)
 
 
@@ -192,6 +201,35 @@ def _break_rejection(text: str) -> str:
     )
 
 
+def _reads_signer_by_scheme(text: str) -> list[str]:
+    """The signer is read from a line whose label depends on the signature scheme.
+
+    `apksigner verify --print-certs` prints `V2 Signer:` / `V3.0 Signer:` for a v2/v3-only
+    APK and `Signer #1:` only for a v1 (multi-signer) archive. A parse anchored on
+    `^Signer #` therefore reads this product's own releases as having no signer at all —
+    which is not a wrong answer a build notices, it is every release refused.
+    """
+    problems = []
+    if "certificate SHA-256 digest:" not in text:
+        problems.append("no certificate-digest parse: the signer is never read")
+    if "^Signer #" in text:
+        problems.append(
+            "the signer is matched as `^Signer #`, which apksigner prints only for a "
+            "multi-signer v1 archive; a v2/v3 APK is labelled `V2 Signer:` / `V3.0 Signer:`"
+        )
+    if "Verified using v3 scheme" not in text:
+        problems.append("the v3 scheme is not asserted")
+    return problems
+
+
+def _break_signer_label(text: str) -> str:
+    return text.replace(
+        "s/.*certificate SHA-256 digest: //p",
+        "s/^Signer #1 certificate SHA-256 digest: //p",
+        1,
+    )
+
+
 RULES: list[Rule] = [
     Rule("no-global-export", "the config is parsed, never sourced",
          _no_ambient_export, _break_ambient_export),
@@ -205,6 +243,8 @@ RULES: list[Rule] = [
          _publishes_only_from_staging, _break_staging),
     Rule("rejections-move", "a rejected artifact leaves the build directory",
          _every_rejection_moves_the_apk, _break_rejection),
+    Rule("signer-by-scheme", "the signer is read from a scheme-labelled line",
+         _reads_signer_by_scheme, _break_signer_label),
 ]
 
 
@@ -215,13 +255,28 @@ def audit(text: str) -> list[str]:
     return problems
 
 
+def audit_signer_files() -> list[str]:
+    """The signer rule over every file that parses `apksigner --print-certs`."""
+    rule = next(rule for rule in RULES if rule.name == "signer-by-scheme")
+    problems: list[str] = []
+    for path in SIGNER_TARGETS:
+        for problem in rule.problems(path.read_text(encoding="utf-8")):
+            problems.append(f"{path.relative_to(ROOT)}: {problem}")
+    return problems
+
+
 def main(argv: list[str]) -> int:
     path = Path(argv[1]) if len(argv) > 1 else SCRIPT
     problems = audit(path.read_text(encoding="utf-8"))
+    if len(argv) <= 1:
+        problems.extend(audit_signer_files())
     for problem in problems:
         print(f"FAIL {problem}", file=sys.stderr)
     if not problems:
-        print(f"release script audit: PASS ({path.name}, {len(RULES)} rules)")
+        print(
+            f"release script audit: PASS ({path.name} + {len(SIGNER_TARGETS)} signer "
+            f"parsers, {len(RULES)} rules)"
+        )
     return 1 if problems else 0
 
 

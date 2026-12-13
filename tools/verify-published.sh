@@ -82,10 +82,18 @@ newest_code=0
 newest_apk=""
 for apk in "${published[@]}"; do
   name=$(basename "$apk")
-  cert=$(apksigner verify --print-certs "$apk" 2>/dev/null |
-         sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -1 | tr -d ':[:space:]' | tr 'A-F' 'a-f')
-  signers=$(apksigner verify --print-certs "$apk" 2>/dev/null |
-            grep -c '^Signer #[0-9]* certificate SHA-256 digest:' || true)
+  # The signer line is labelled by scheme (`V2 Signer:`, `V3.0 Signer:`, `Signer #1:` for a
+  # multi-signer archive), so it is matched by its tail. Anchoring on `^Signer #1` read every
+  # v2/v3-only APK as unsigned — which is all of them, for this product (R10-SC-02).
+  # `--verbose` prints the "Verified using … scheme" lines the v3 check reads;
+  # `--print-certs` alone does not.
+  report=$(apksigner verify --print-certs --verbose "$apk" 2>/dev/null)
+  # One digest per line, stripped and deduped *before* whitespace is removed: deleting
+  # `[:space:]` first concatenates every signer's digest into one long string.
+  cert=$(sed -n 's/.*certificate SHA-256 digest: //p' <<<"$report" |
+         tr -d ':\r' | tr 'A-F' 'a-f' | tr -d '[:blank:]' | sort -u | head -1)
+  signers=$(sed -n 's/.*certificate SHA-256 digest: //p' <<<"$report" |
+            tr -d ':\r' | tr 'A-F' 'a-f' | tr -d '[:blank:]' | sort -u | grep -c . || true)
   badging=$(aapt dump badging "$apk" 2>/dev/null)
   code=$(sed -n "s/^package:.*versionCode='\([0-9]*\)'.*/\1/p" <<<"$badging")
   vname=$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<<"$badging")
@@ -97,6 +105,12 @@ for apk in "${published[@]}"; do
   fi
   if [[ "$signers" != "1" ]]; then
     say FAIL "$name — carries ${signers:-0} signers; a release has exactly one"; fail=1
+  fi
+  # The scheme is a published property too: the phone's own updater refuses an APK whose
+  # signing block has no v3 scheme, so a v2-only file in the repository is one no phone
+  # will install (R9-UP-01, R10-SC-02).
+  if ! grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' <<<"$report"; then
+    say FAIL "$name — not v3-signed; the updater's scheme gate requires v3"; fail=1
   fi
   if grep -q "application-debuggable" <<<"$badging"; then
     say FAIL "$name — manifest is debuggable"; fail=1

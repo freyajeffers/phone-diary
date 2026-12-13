@@ -18,23 +18,71 @@ _spec.loader.exec_module(watcher)
 SIGNER = "aa" * 32
 OTHER_SIGNER = "bb" * 32
 
+# The exact text `apksigner verify --print-certs --verbose` produced for this project's
+# published APK on build-tools 37.0.0, including the `public key SHA-256 digest` line that a
+# loose parser would mistake for the signer. The parser is pinned to the real output, not to
+# a hand-written approximation of it: the previous fixture emitted a `Signer #1` label the
+# tool never prints for a v2/v3-only artifact, which is how the parser came to be anchored
+# on a line a release never produces.
+REAL_REPORT = """\
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): false
+Number of signers: 1
+V2 Signer: certificate DN: CN=Phone Diary, O=Freya Jeffers, C=US
+V2 Signer: certificate SHA-256 digest: 4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723
+V3.0 Signer: certificate SHA-256 digest: 4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723
+V3.0 Signer: public key SHA-256 digest: 0000000000000000000000000000000000000000000000000000000000000000
+"""
+RELEASE_KEY = "4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723"
+
 
 def stub_tools(directory: Path, *, package="com.jeffers.phonediary", version_code=2026121301,
                digests=(SIGNER,), v3=True) -> Path:
-    """A PATH with an `apksigner` and an `aapt` that say exactly what a test needs."""
+    """A PATH with an `apksigner` and an `aapt` that say exactly what a test needs.
+
+    The signer lines use the labels the real tool prints: a v2/v3-only APK is reported as
+    `V2 Signer:` / `V3.0 Signer:`, and `Signer #N:` only appears on a v1 multi-signer
+    archive. An earlier version of this stub emitted `Signer #1 …` for everything, which is
+    precisely how the watcher's parser came to be anchored on a label a release never
+    produces — the fixture agreed with the code instead of with the tool.
+    """
 
     bin_dir = directory / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
-    signer_lines = "\n".join(
-        f"Signer #{index + 1} certificate SHA-256 digest: {digest}"
-        for index, digest in enumerate(digests)
-    )
+    if len(digests) == 1:
+        signer_lines = "\n".join(
+            f"{label} Signer: certificate SHA-256 digest: {digests[0]}"
+            for label in ("V2", "V3.0")
+        )
+    else:
+        signer_lines = "\n".join(
+            f"Signer #{index + 1} certificate SHA-256 digest: {digest}"
+            for index, digest in enumerate(digests)
+        )
     (bin_dir / "apksigner").write_text(
-        "#!/bin/sh\n"
-        "cat <<'OUT'\n"
-        f"Verifies\nVerified using v3 scheme (APK Signature Scheme v3): "
-        f"{'true' if v3 else 'false'}\n{signer_lines}\n"
-        "OUT\n",
+        f"""#!/bin/sh
+verbose=0
+for arg in "$@"; do [ "$arg" = "--verbose" ] && verbose=1; done
+cat <<'OUT'
+Verifies
+Number of signers: {len(digests)}
+{signer_lines}
+V3.0 Signer: public key SHA-256 digest: {"cc" * 32}
+OUT
+# `--verbose` is what prints the scheme lines: `verify --print-certs` alone names the
+# signers and says nothing about which schemes verified, so a gate that omits the flag reads
+# every v3 APK as unsigned. The stub behaves the same way, which is what makes the fixture
+# able to catch that mistake.
+# The real tool exits 0 whether or not the scheme lines are asked for; the trailing
+# `[ … ] &&` would otherwise return 1 without `--verbose` and the stub would look like a
+# refused APK.
+[ "$verbose" = 1 ] && echo "Verified using v3 scheme (APK Signature Scheme v3): {"true" if v3 else "false"}"
+exit 0
+""",
         encoding="utf-8",
     )
     (bin_dir / "aapt").write_text(
@@ -74,6 +122,35 @@ class FdroidWatcherPublicationTest(unittest.TestCase):
             self.assertFalse(changed)
             assert destination is not None
             self.assertNotEqual(source.stat().st_ino, destination.stat().st_ino)
+
+
+class RealApksignerOutputTest(unittest.TestCase):
+    """The parser, against the output the tool actually prints (R10-SC-02)."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="pd-watcher-real-"))
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        bin_dir = self.tmp / "bin"
+        bin_dir.mkdir()
+        stub = bin_dir / "apksigner"
+        stub.write_text("#!/bin/sh\ncat <<'OUT'\n" + REAL_REPORT + "OUT\n", encoding="utf-8")
+        stub.chmod(0o755)
+        self.apk = self.tmp / "artifact.apk"
+        self.apk.write_bytes(b"x")
+        self.environment = mock.patch.dict(
+            os.environ, {"PATH": f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"}
+        )
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
+    def test_two_scheme_lines_are_one_signer(self) -> None:
+        self.assertEqual([RELEASE_KEY], watcher.signer_digests(self.apk))
+
+    def test_the_public_key_digest_is_not_read_as_the_signer(self) -> None:
+        self.assertNotIn("00" * 32, watcher.signer_digests(self.apk))
+
+    def test_a_v3_verification_is_recognised(self) -> None:
+        self.assertTrue(watcher.has_v3_signature(self.apk))
 
 
 class StagedApkTest(unittest.TestCase):

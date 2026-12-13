@@ -150,10 +150,20 @@ WANT=$(
       -storepass:env PD_KS_PASS 2>/dev/null |
     sed -n 's/.*SHA256: //p' | head -1 | tr -d ':\n' | tr 'A-F' 'a-f'
 )
-CERT_REPORT=$("$APKSIGNER" verify --print-certs "$APK" 2>&1 || true)
-GOT=$(sed -n 's/^Signer #1 certificate SHA-256 digest: //p' <<<"$CERT_REPORT" |
-      head -1 | tr -d ':[:space:]' | tr 'A-F' 'a-f')
-SIGNERS=$(grep -c '^Signer #[0-9]* certificate SHA-256 digest:' <<<"$CERT_REPORT" || true)
+# `--verbose` is what prints the "Verified using … scheme" lines; `--print-certs` alone
+# names the signers and says nothing about the schemes, so a v3 check without it reads
+# every release as unsigned.
+CERT_REPORT=$("$APKSIGNER" verify --print-certs --verbose "$APK" 2>&1 || true)
+# `apksigner` labels the signer by scheme — `V2 Signer:`, `V3.0 Signer:`, or `Signer #1:`
+# for a multi-signer archive — so the line is matched by its tail. Anchoring on
+# `^Signer #1` read a v2/v3-only APK as unsigned, which would have refused every release
+# this repository can actually produce (R10-SC-02). One digest per line, deduped before
+# whitespace is stripped: deleting `[:space:]` first concatenates the signers into one
+# long string.
+GOT=$(sed -n 's/.*certificate SHA-256 digest: //p' <<<"$CERT_REPORT" |
+      tr -d ':\r' | tr 'A-F' 'a-f' | tr -d '[:blank:]' | sort -u | head -1)
+SIGNERS=$(sed -n 's/.*certificate SHA-256 digest: //p' <<<"$CERT_REPORT" |
+          tr -d ':\r' | tr 'A-F' 'a-f' | tr -d '[:blank:]' | sort -u | grep -c . || true)
 
 if [[ -z "$WANT" || "$WANT" != "$GOT" ]]; then
   reject_apk "$APK" "$APK is not signed by $KEYSTORE (expected ${WANT:-<keystore unreadable>}, got ${GOT:-<unsigned>})"

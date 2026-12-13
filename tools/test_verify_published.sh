@@ -24,12 +24,27 @@ printf 'Certificate fingerprints:\n\t SHA256: %s\n' "$COLOURED"
 EOF
 cat >"$work/bin/apksigner" <<'EOF'
 #!/bin/sh
-printf 'Verifies\nVerified using v3 scheme (APK Signature Scheme v3): true\n'
+verbose=0
+for arg in "$@"; do [ "$arg" = "--verbose" ] && verbose=1; done
+printf 'Verifies\nNumber of signers: %s\n' "${STUB_SIGNERS:-1}"
 i=1
 while [ "$i" -le "${STUB_SIGNERS:-1}" ]; do
-  printf 'Signer #%s certificate SHA-256 digest: %s\n' "$i" "$(eval echo \$STUB_SIGNER_$i)"
+  digest=$(eval echo \$STUB_SIGNER_$i)
+  # The label the real tool prints for a v2/v3-only APK is `V2 Signer:` / `V3.0 Signer:`;
+  # `Signer #N:` appears only on a v1 multi-signer archive (R10-SC-02).
+  if [ "${STUB_SIGNERS:-1}" = "1" ]; then
+    printf 'V2 Signer: certificate SHA-256 digest: %s\n' "$digest"
+    printf 'V3.0 Signer: certificate SHA-256 digest: %s\n' "$digest"
+    printf 'V3.0 Signer: public key SHA-256 digest: cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\n'
+  else
+    printf 'Signer #%s certificate SHA-256 digest: %s\n' "$i" "$digest"
+  fi
   i=$((i + 1))
 done
+# The scheme lines only appear with `--verbose`, exactly as the real tool behaves. A check
+# that forgets the flag reads every v3 APK as unsigned, so the stub refuses to hide that.
+[ "$verbose" = 1 ] && printf 'Verified using v3 scheme (APK Signature Scheme v3): %s\n' "${STUB_V3:-true}"
+exit 0
 EOF
 cat >"$work/bin/aapt" <<'EOF'
 #!/bin/sh
@@ -95,6 +110,11 @@ STUB_SIGNER_1="$OTHER" expect_fail "a signer that is not the release key"
 
 setup
 STUB_SIGNERS=2 STUB_SIGNER_2="$OTHER" expect_fail "a second signer"
+
+# The scheme is a published property, not just a build one: a v2-only file in the repository
+# is one the phone's updater will refuse to install.
+setup
+STUB_V3=false expect_fail "a v2-only APK"
 
 setup
 STUB_DEBUGGABLE=1 expect_fail "a debuggable manifest"
