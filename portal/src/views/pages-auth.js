@@ -1,6 +1,7 @@
 // @ts-check
 // Sign-in, first run, joining, and the managed-phone page.
 
+import { t } from "../i18n/index.js";
 import { passkeyConfig } from "../auth.js";
 import { escapeHtml } from "../lib/format.js";
 import { deviceNavigation } from "./frame.js";
@@ -10,7 +11,7 @@ import { jsonBlock } from "./primitives.js";
 export function signInPage({ csrf, error = "", notice = "", passkeysAvailable = true, passwordLogin = false, emailSignIn = true }) {
   return `
 <h1>Sign in</h1>
-<p class="lede">The parent portal shows what is recorded, and lets you set limits.</p>
+<p class="lede">${t("body.w11b.pages-auth.1")}</p>
 <p class="meta">${passwordLogin
     ? "Development mode: password sign-in is enabled as well."
     : emailSignIn
@@ -36,11 +37,11 @@ ${emailSignIn
 </div>`}
 
 <h2>Continue with Google</h2>
-<p class="meta">You will be taken to Google and brought straight back.</p>
+<p class="meta">${t("body.w11b.pages-auth.2")}</p>
 <a class="button" href="/auth/google">Continue with Google</a>
 
 <h2>Use a passkey</h2>
-<p class="meta">A passkey lives on your device and cannot be phished or reused elsewhere.</p>
+<p class="meta">${t("body.w11b.pages-auth.3")}</p>
 ${passkeysAvailable
     ? `<div id="passkey-panel" aria-busy="false">
   <button type="button" id="passkey-signin">Sign in with a passkey</button>
@@ -58,7 +59,7 @@ ${passkeysAvailable
 <script type="application/json" id="pd-auth-config">${jsonBlock({ action: "passkey-signin", csrf, supabaseUrl: passkeyConfig.supabaseUrl, anonKey: passkeyConfig.anonKey })}</script>
 <script src="/assets/portal-auth.js"></script>`
     : `<p class="meta">Passkeys need HTTPS. Use a link or Google on this address.</p>`}
-<p class="meta">Adding a passkey happens after your first sign-in, from <a href="/account/passkeys">your account</a>.</p>
+<p class="meta">${t("body.w11b.pages-auth.4")}<a href="/account/passkeys">your account</a>.</p>
 ${passwordLogin ? `<h2>Development: password</h2>
 <form class="stack" method="post" action="/sign-in">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
@@ -88,17 +89,15 @@ ${passwordLogin ? `<h2>Development: password</h2>
 export function magicLinkPage({ csrf, tokenHash, type }) {
   return `
 <h1>Finish signing in</h1>
-<p class="lede">Press the button to sign in on this browser.</p>
-<p class="meta">The button is here so that nothing signs you in until you ask it to —
-mail apps sometimes open a link before you do.</p>
+<p class="lede">${t("body.w11b.pages-auth.5")}</p>
+<p class="meta">${t("body.w11b.pages-auth.6")}</p>
 <form class="stack" method="post" action="/auth/callback">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="token_hash" value="${escapeHtml(tokenHash)}">
   <input type="hidden" name="type" value="${escapeHtml(type)}">
   <button type="submit">Sign in</button>
 </form>
-<p class="meta">Not you? <a href="/sign-in">Go back to sign in</a> — this link will not be
-spent until the button above is pressed.</p>`;
+<p class="meta">Not you? <a href="/sign-in">Go back to sign in</a>${t("body.w11b.pages-auth.7")}</p>`;
 }
 
 /** @param {{families: any[], email: string}} opts */
@@ -109,8 +108,8 @@ export function noFamilyPage({ families, email }) {
   }
   // Reachable only if a redirect is skipped; the chooser lives at /start.
   return `<h1>No family yet</h1>
-<p class="lede">This account is signed in but is not a member of a family.</p>
-<p><a class="button" href="/start">Set up a family, or join one</a></p>`;
+<p class="lede">${t("body.w11b.pages-auth.8")}</p>
+<p><a class="button" href="/start">${t("body.w11b.pages-auth.9")}</a></p>`;
 }
 
 /**
@@ -122,18 +121,16 @@ export function noFamilyPage({ families, email }) {
  */
 export function startPage({ csrf, error = "", notice = "", pendingToken = "" }) {
   return `<h1>Set up Phone Diary</h1>
-<p class="lede">Two ways in. One of them is yours — you can start a family or join the
-one another parent made.</p>
+<p class="lede">${t("body.w11b.pages-auth.10")}</p>
 ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""}
 ${notice ? `<div class="notice" role="status">${escapeHtml(notice)}</div>` : ""}
 
 <section class="panel">
   <h2>Start a new family</h2>
-  <p>If you are the first parent setting this up, name your household. You will get a
-  pairing code to type on your child's phone.</p>
+  <p>${t("body.w11b.pages-auth.11")}</p>
   <form method="post" action="/start/family">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-    <label for="family-name">What should we call your household?</label>
+    <label for="family-name">${t("body.w11b.pages-auth.12")}</label>
     <input id="family-name" name="name" required maxlength="80" autocomplete="off"
            placeholder="e.g. Winslow household">
     <button type="submit">Create our family</button>
@@ -141,9 +138,8 @@ ${notice ? `<div class="notice" role="status">${escapeHtml(notice)}</div>` : ""}
 </section>
 
 <section class="panel">
-  <h2>Join a family that already exists</h2>
-  <p>If another parent set this up — the other parent, or a grandparent — paste the
-  invite they sent you. The whole link or just the long code from it.</p>
+  <h2>${t("body.w11b.pages-auth.13")}</h2>
+  <p>${t("body.w11b.pages-auth.14")}</p>
   <form method="post" action="/start/join">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <label for="invite-token">Invite link or code</label>
@@ -153,7 +149,7 @@ ${notice ? `<div class="notice" role="status">${escapeHtml(notice)}</div>` : ""}
   </form>
 </section>
 
-<p class="meta">Whatever you choose, your child can see everything this account records.</p>`;
+<p class="meta">${t("body.w11b.pages-auth.15")}</p>`;
 }
 
 /**
@@ -178,7 +174,7 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
   <input type="hidden" name="token" value="${escapeHtml(token)}">
   <button type="submit">Join this family</button>
 </form>
-<p class="meta"><a href="/">Not now</a> — nothing changes unless you press the button.</p>`;
+<p class="meta"><a href="/">Not now</a>${t("body.w11b.pages-auth.16")}</p>`;
 }
 
 /**
@@ -202,10 +198,9 @@ export function familyUnavailablePage({ email = "", state = "missing" } = {}) {
   return `<h1>${state === "missing" ? "That family is not available" : "This family is closing"}</h1>
 <p class="lede">${escapeHtml(email)}</p>
 <div class="notice warn" role="status">${escapeHtml(sentences[state] ?? sentences.missing)}</div>
-<p>You can start a new family, or join one you have been invited to.</p>
-<p><a class="button" href="/start">Start or join a family</a></p>
-<p class="meta">If you expected to still be here, ask the parent who set it up — and check
-you are signed in as the right address.</p>`;
+<p>${t("body.w11b.pages-auth.17")}</p>
+<p><a class="button" href="/start">${t("body.w11b.pages-auth.18")}</a></p>
+<p class="meta">${t("body.w11b.pages-auth.19")}</p>`;
 }
 
 /** Manage passkeys for the signed-in account. */
@@ -228,48 +223,40 @@ you are signed in as the right address.</p>`;
  */
 export function managedPhonePage({ device, family, email = "" }) {
   const component = "com.jeffers.phonediary/.admin.PhoneDiaryAdmin";
-  return `<h1>Make this phone fully managed</h1>
+  return `<h1>${t("body.w11b.pages-auth.20")}</h1>
 ${deviceNavigation(family, device, "status")}
 <p class="lede">Optional. ${escapeHtml(device.nickname)} keeps working without this.</p>
 
 <div class="notice bad" role="alert">
-  <p><strong>The first step erases the phone.</strong> Provisioning only works on a device
+  <p><strong>${t("body.w11b.pages-auth.21")}</strong> Provisioning only works on a device
   that has just been reset and has no accounts on it. Everything on ${escapeHtml(device.nickname)}
   goes, including photos and messages. Do not start this on a phone that is in use.</p>
 </div>
 
 <h2>What it changes</h2>
-<p>Today, if the accessibility service is switched off, nothing blocks a limited app and the
-portal can only say so. With this phone fully managed, the app is allowed to switch the
-service back on itself — so "limits paused" heals within a minute instead of waiting for
-someone to notice.</p>
-<p>It does not hide anything. The switch is visibly on, and the phone's own list records
-that the limits were switched back on.</p>
+<p>${t("body.w11b.pages-auth.22")}</p>
+<p>${t("body.w11b.pages-auth.23")}</p>
 
 <h2>What you need</h2>
 <ul>
-  <li>A computer with this phone attached by USB, and <code>adb</code> installed.</li>
-  <li>The Phone Diary APK on that computer.</li>
-  <li>About twenty minutes, and the child's phone in front of you.</li>
+  <li>${t("body.w11b.pages-auth.24")}<code>adb</code> installed.</li>
+  <li>${t("body.w11b.pages-auth.25")}</li>
+  <li>${t("body.w11b.pages-auth.26")}</li>
 </ul>
 
 <h2>Steps</h2>
 <ol>
-  <li><strong>Back up anything you want to keep.</strong> There is no way round this step.</li>
-  <li><strong>Factory reset</strong> the phone, and during setup <strong>skip signing in</strong>
-  to any account. A device with an account already on it is refused.</li>
-  <li>Finish setup, then enable <strong>Developer options → USB debugging</strong>.</li>
-  <li>Install the app from the computer: <code>adb install phone-diary.apk</code></li>
-  <li>Make it the owner:
-    <pre class="command" tabindex="0"><code>adb shell dpm set-device-owner ${escapeHtml(component)}</code></pre>
+  <li><strong>${t("body.w11b.pages-auth.27")}</strong>${t("body.w11b.pages-auth.28")}</li>
+  <li><strong>Factory reset</strong>${t("body.w11b.pages-auth.29")}<strong>skip signing in</strong>${t("body.w11b.pages-auth.30")}</li>
+  <li>${t("body.w11b.pages-auth.31")}<strong>${t("body.w11b.pages-auth.32")}</strong>.</li>
+  <li>${t("body.w11b.pages-auth.33")}<code>${t("body.w11b.pages-auth.34")}</code></li>
+  <li>${t("body.w11b.pages-auth.35")}<pre class="command" tabindex="0"><code>adb shell dpm set-device-owner ${escapeHtml(component)}</code></pre>
     A line reading <code>Success</code> is what you want.</li>
   <li>Open Phone Diary and pair it to ${escapeHtml(family.name)} with a pairing code, as usual.</li>
 </ol>
 
 <h2>Undoing it</h2>
-<p>An owner cannot simply be deleted: the app can release ownership from its own settings, or
-a factory reset removes it. That is also why this is worth deciding once, deliberately.</p>
+<p>${t("body.w11b.pages-auth.36")}</p>
 
-<p class="meta">The technical record, including why the shared test handsets are not
-provisioned, is in <code>docs/13-guard-hardening.md</code> §24.3.</p>`;
+<p class="meta">${t("body.w11b.pages-auth.37")}<code>${t("body.w11b.pages-auth.38")}</code> §24.3.</p>`;
 }

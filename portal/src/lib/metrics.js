@@ -81,6 +81,8 @@ const ROUTE_TEMPLATES = new Map([
   ["/f/:familyId/devices/:deviceId/sneakernet/events", "sneakernet"],
 ]);
 
+const ROUTE_CLASSES = new Set(["asset", ...ROUTE_TEMPLATES.values(), "other"]);
+
 /**
  * The stable class for a route template. Assets are matched by prefix because the
  * table is generated; everything else must be an exact template.
@@ -90,7 +92,28 @@ const ROUTE_TEMPLATES = new Map([
 export function routeClass(template) {
   const path = String(template ?? "");
   if (path.startsWith("/assets/")) return "asset";
+  if (ROUTE_CLASSES.has(path)) return path;
   return ROUTE_TEMPLATES.get(path) ?? "other";
+}
+
+/**
+ * Classify a request when the framework did not expose its matched template.
+ * Arbitrary caller-provided paths remain "other" in routeClass().
+ * @param {string} template
+ * @param {string} concretePath
+ * @returns {string}
+ */
+export function routeClassForRequest(template, concretePath) {
+  const exact = routeClass(template);
+  if (exact !== "other") return exact;
+  const path = String(concretePath ?? "");
+
+  // Hono 5 can expose the concrete request path rather than its matched template
+  // from a middleware mounted at `*`. Classify that path without ever returning it
+  // to the logger or metrics labels; identifiers remain data, not cardinality.
+  if (/^\/account(?:\/|$)/.test(path)) return "account";
+  if (/^\/f\/[^/]+\/devices\/[^/]+\/diary(?:\/|$)/.test(path)) return "device-diary";
+  return "other";
 }
 
 /** Every class a metric series may use, sorted, for the cardinality test. */

@@ -59,7 +59,11 @@ export const BASE_CSS = `
   h2 { font-size: var(--text-lg); margin: 1.75rem 0 .6rem; font-weight: 600; }
   p.lede { color: var(--muted); margin: -.4rem 0 1.2rem; }
   table { width: 100%; border-collapse: collapse; font-size: var(--text-xs); }
-  th, td { text-align: left; padding: .45rem .3rem; border-bottom: 1px solid var(--line); }
+  /* Values that are runs of one direction inside a page of another — an email, a package
+     id, a command — are isolated so the bidi algorithm cannot move the punctuation around
+     them. The attribute is the CSS half of the bidi isolation helper in the i18n module. */
+  code, .code, .who-text, .command { unicode-bidi: isolate; }
+  th, td { text-align: start; padding: .45rem .3rem; border-bottom: 1px solid var(--line); }
   th { color: var(--muted); font-weight: 500; }
   fieldset { border: 1px solid var(--line); border-radius: var(--radius-md); padding: .8rem;
              /* A fieldset's own default minimum is its content's min-content width, so a

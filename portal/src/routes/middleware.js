@@ -3,11 +3,13 @@
 
 import { publicBaseUrl } from "../auth.js";
 import { config, normaliseHost } from "../env.js";
+import { runWithLocale } from "../i18n/index.js";
+import { LOCALE_COOKIE, negotiateLocale } from "../i18n/locale.js";
 import { MAX_FORM_BYTES, MAX_MULTIPART_BYTES, fieldOf, readBodyLimited, readMultipart } from "../lib/body.js";
 import { CSRF_EXEMPT, csrfVerdict, formErrorTarget, formRefusalPath } from "../lib/csrf.js";
 import { securityHeaders } from "../lib/http-security.js";
 import { logger, statusClass, uuidv7 } from "../lib/logging.js";
-import { metrics } from "../lib/metrics.js";
+import { metrics, routeClassForRequest } from "../lib/metrics.js";
 import { getFamily, pendingAsksCount } from "../lib/queries.js";
 import { clientKey, createRateLimiter } from "../lib/rate-limit.js";
 import { runWithRequestId } from "../lib/request-context.js";
@@ -45,12 +47,13 @@ export async function requestLogging(c, next) {
   try {
     await runWithRequestId(requestId, next);
   } catch (error) {
-    metrics.recordRequest({ route: c.req.routePath, status: 500, durationMs: elapsedMs() });
+    const route = routeClassForRequest(c.req.routePath, c.req.path);
+    metrics.recordRequest({ route, status: 500, durationMs: elapsedMs() });
     logger.log({
       event: "request_error",
       request_id: requestId,
       method: c.req.method,
-      route: c.req.routePath,
+      route,
       // The message can hold a value a caller supplied; only the class is logged.
       error_class: error instanceof Error ? error.name : "Error",
       duration_ms: elapsedMs(),
@@ -59,7 +62,8 @@ export async function requestLogging(c, next) {
   }
 
   const durationMs = elapsedMs();
-  metrics.recordRequest({ route: c.req.routePath, status: c.res.status, durationMs });
+  const route = routeClassForRequest(c.req.routePath, c.req.path);
+  metrics.recordRequest({ route, status: c.res.status, durationMs });
   // `session` means the request carried a session — a resolved one on a family route, or
   // the cookie everywhere else. It is deliberately not a claim that the request was
   // authorized: that is the route's decision, and a log line that called a revoked cookie
@@ -70,7 +74,7 @@ export async function requestLogging(c, next) {
     event: "request",
     request_id: requestId,
     method: c.req.method,
-    route: c.req.routePath,
+    route,
     status: c.res.status,
     status_class: statusClass(c.res.status),
     duration_ms: durationMs,
@@ -415,6 +419,33 @@ export async function resolveTheme(c, next) {
   const chosen = getCookie(c, "pd_theme");
   c.set("theme", THEMES.has(chosen) ? chosen : "system");
   await next();
+}
+
+// ---------------------------------------------------------------------------
+// Locale
+// ---------------------------------------------------------------------------
+// Chosen once per request and carried in an AsyncLocalStorage for every `t()` below
+// (`i18n/index.js`). The response says which language it is in, and `Vary` says the choice
+// depended on the cookie and the browser's header — a cache that ignored either would
+// serve one parent's language to the next.
+//
+// The query parameter is the explicit override the switcher and the verification probes
+// use. It deliberately does not write the cookie: following a hand-built link should not
+// silently change a stored preference.
+/**
+ * @param {import("hono").Context} c
+ * @param {() => Promise<void>} next
+ */
+export async function resolveLocale(c, next) {
+  const locale = negotiateLocale({
+    query: c.req.query("lang") ?? "",
+    cookie: getCookie(c, LOCALE_COOKIE) ?? "",
+    header: c.req.header("accept-language") ?? "",
+  });
+  c.set("locale", locale);
+  c.header("Content-Language", locale);
+  c.header("Vary", "Accept-Language, Cookie");
+  return runWithLocale(locale, next);
 }
 
 // ---------------------------------------------------------------------------

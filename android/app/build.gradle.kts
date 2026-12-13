@@ -39,6 +39,13 @@ android {
     compileSdk = 37
     compileSdkMinor = 2
 
+    // The internationalization gate: hardcoded text, a missing content description, a
+    // physical direction, an undersized target and a drifted catalog fail the build rather
+    // than printing a warning (see lint.xml at the root for what each one holds).
+    lint {
+        lintConfig = rootProject.file("lint.xml")
+    }
+
     defaultConfig {
         applicationId = "com.jeffers.phonediary"
         minSdk = 31
@@ -50,7 +57,7 @@ android {
         // backwards against published builds, which F-Droid treats as no update at all.
         //noinspection HighAppVersionCode
         versionCode = phoneDiaryVersionCode
-        versionName = "0.28.1"
+        versionName = "0.29.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Supplied at build time, never committed:
@@ -228,6 +235,14 @@ dependencies {
     // Ed25519 in Android 13, and minSdk stays 31, so the policy verifier needs
     // its own provider rather than a version check that silently fails.
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+
+    // Release 0.3 capture backends are injected into MediaCaptureController; these CameraX
+    // artifacts provide the production camera implementation without putting sensor access in
+    // the service lifecycle itself.
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-lifecycle:1.7.0")
+    implementation("androidx.camera:camera-video:1.7.0")
+    implementation("androidx.camera:camera-view:1.7.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("androidx.test:core:1.7.0")

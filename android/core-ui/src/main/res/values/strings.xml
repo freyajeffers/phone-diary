@@ -85,4 +85,21 @@
     <string name="break_glass_pause">This phone is paused for 15 minutes. Emergency calls still work.</string>
     <string name="break_glass_release">This app is open again.</string>
     <string name="break_glass_unenroll">That code belongs to the portal, not to this screen.</string>
+
+    <!-- A pause's deadline, in the words that surround a clock time. The time itself is
+         formatted by the reader's own locale (java.time with Locale.getDefault()), so only
+         the words live here: %1$s is that already-rendered time, %2$s the date. Keeping the
+         words out of Kotlin is what lets a translation say "mañana a las 3:15" in the order
+         Spanish puts them rather than in the order an English sentence template allows. -->
+    <string name="notification_deadline_tomorrow">tomorrow at %1$s</string>
+    <string name="notification_deadline_dated">%1$s at %2$s</string>
+
+    <!-- A span of minutes the way the reader's language counts them. Android picks the form
+         from CLDR data through Resources.getQuantityString, so a language with more than
+         English's one/other pair needs its own items here and no new code anywhere: the
+         selector is data, not a branch. -->
+    <plurals name="notification_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
 </resources>

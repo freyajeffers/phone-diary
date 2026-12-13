@@ -42,9 +42,21 @@ class ParentUpdateNotifierTest {
 
     @Test
     fun `a single granted minute is not pluralised`() {
-        assertEquals("1 minute", ParentUpdateMessages.minutesLabel(1))
-        assertEquals("30 minutes", ParentUpdateMessages.minutesLabel(30))
+        assertEquals("1 minute", copy.minutes(1))
+        assertEquals("30 minutes", copy.minutes(30))
         assertTrue(ParentUpdateMessages.bonus("Maps", 1, copy).text.contains("1 minute"))
+    }
+
+    /**
+     * The same sentences in Spanish, through the same builder: the copy object is the only
+     * thing that changes, which is the point of resolving it from resources.
+     */
+    @Test
+    fun `a translated catalog changes the sentence and nothing else`() {
+        val spanish = copy.copy(minutes = { count -> if (count == 1) "$count minuto" else "$count minutos" })
+
+        assertTrue(ParentUpdateMessages.bonus("Maps", 30, spanish).text.contains("30 minutos"))
+        assertTrue(ParentUpdateMessages.bonus("Maps", 1, spanish).text.contains("1 minuto"))
     }
 
     @Test

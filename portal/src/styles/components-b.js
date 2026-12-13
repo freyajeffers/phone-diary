@@ -16,10 +16,14 @@ export const COMPONENTS_B_CSS = `
     margin: 0; padding: 0; border: 0; opacity: 0; }
   .switch-track { position: relative; flex: none; width: 2.75rem; height: 1.5rem;
     border-radius: var(--radius-pill); background: var(--sunken); border: 1px solid var(--line); }
-  .switch-track::after { content: ""; position: absolute; top: .15rem; left: .15rem;
+  .switch-track::after { content: ""; position: absolute; top: .15rem; inset-inline-start: .15rem;
     width: 1.1rem; height: 1.1rem; border-radius: 50%; background: var(--muted); }
   .switch:has(> input:checked) .switch-track { background: var(--accent); border-color: var(--accent); }
   .switch:has(> input:checked) .switch-track::after { transform: translateX(1.25rem); background: var(--on-accent); }
+  /* The knob travels toward the reading end of the track. translateX is a physical
+     transform, so the mirrored page needs the mirrored distance rather than a logical
+     property the engine would flip on its own. */
+  [dir="rtl"] .switch:has(> input:checked) .switch-track::after { transform: translateX(-1.25rem); }
   .switch:has(> input:focus-visible) .switch-track { outline: 2px solid var(--accent);
     outline-offset: 2px; box-shadow: 0 0 0 2px var(--focus-inner); }
   .switch > input:focus-visible { outline: none; box-shadow: none; }
@@ -114,7 +118,7 @@ export const COMPONENTS_B_CSS = `
   /* What the file leaves out, said before it is downloaded rather than discovered as a
      blank cell: a short list, because three sentences beside two buttons is read and a
      paragraph is skipped. */
-  .export-notes { display: grid; gap: .4rem; margin: 0 0 1rem; padding-left: 1.1rem;
+  .export-notes { display: grid; gap: .4rem; margin: 0 0 1rem; padding-inline-start: 1.1rem;
     font-size: var(--text-xs); color: var(--muted); }
   .export-notes strong { color: var(--fg); }
   /* The sign-out control is a form, not a link: a GET can be fired by a prefetcher, by a
@@ -230,7 +234,7 @@ export const COMPONENTS_B_CSS = `
      camera resolves it: this one is drawn at the column's width, up to 22rem (~3.5 px a
      module on a phone). The cap keeps a 320px screen showing the whole square. */
   .provision-qr svg { width: min(100%, 22rem); }
-  .skip-link { position: absolute; left: .75rem; top: -4rem; z-index: 2; padding: .5rem .7rem;
+  .skip-link { position: absolute; inset-inline-start: .75rem; top: -4rem; z-index: 2; padding: .5rem .7rem;
     background: var(--card); color: var(--fg); border: 2px solid var(--accent);
     border-radius: var(--radius-sm); }
   .skip-link:focus { top: .75rem; }
@@ -243,14 +247,14 @@ export const COMPONENTS_B_CSS = `
   .alert-list > .alert-row:first-child { border-top: 0; padding-top: 0; }
   .alert-head { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin: 0 0 .25rem; }
   .alert-row p { margin: .25rem 0; }
-  .evidence { margin: .4rem 0 .6rem; padding-left: 1.1rem; font-size: var(--text-xs); color: var(--muted); }
+  .evidence { margin: .4rem 0 .6rem; padding-inline-start: 1.1rem; font-size: var(--text-xs); color: var(--muted); }
   .alert-row form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0 0; }
   .alert-row form .meta { flex-basis: 100%; }
   /* The working behind a number, closed until asked for: a parent who trusts the figure
      is not made to scroll past its arithmetic. */
   .drill { margin-top: .4rem; font-size: var(--text-xs); }
   .drill > summary { cursor: pointer; color: var(--muted); }
-  .drill-list { margin: .35rem 0 0; padding-left: 1.1rem; font-size: var(--text-xs); color: var(--muted); }
+  .drill-list { margin: .35rem 0 0; padding-inline-start: 1.1rem; font-size: var(--text-xs); color: var(--muted); }
   .drill-list strong { color: var(--fg); font-weight: 600; }
   .summary-minutes { font-variant-numeric: tabular-nums; }
 }

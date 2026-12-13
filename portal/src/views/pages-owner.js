@@ -1,6 +1,7 @@
 // @ts-check
 // The Device Owner page.
 
+import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
 import { deviceNavigation } from "./frame.js";
 
@@ -17,54 +18,42 @@ export function deviceOwnerPage({ device, family, email, isOwner }) {
     return `<h1>Managed phone · ${escapeHtml(device.nickname)}</h1>
 ${deviceNavigation(family, device, "status")}
 <div class="notice ok" role="status">
-  <p><strong>This phone is managed by Phone Diary.</strong></p>
-  <p class="meta">If the accessibility service is switched off, the app turns it back on and
-  records that it did — the child sees the entry in their own list.</p>
+  <p><strong>${t("body.w11b.pages-owner.1")}</strong></p>
+  <p class="meta">${t("body.w11b.pages-owner.2")}</p>
 </div>
-<p>To stop managing this phone, use the remote offboarding action below. It preserves the diary,
-restores only settings Phone Diary recorded, and waits for the phone to check in before removing
-Device Owner management.</p>
-<p><a class="button" href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}#unenroll">Stop managing this phone</a></p>
+<p>${t("body.w11b.pages-owner.3")}</p>
+<p><a class="button" href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}#unenroll">${t("body.w11b.pages-owner.4")}</a></p>
 <p><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">Back to the phone</a></p>`;
   }
 
   const command = "adb shell dpm set-device-owner com.jeffers.phonediary/.admin.PhoneDiaryAdmin";
   return `<h1>Make limits enforceable · ${escapeHtml(device.nickname)}</h1>
 ${deviceNavigation(family, device, "status")}
-<p class="lede">This phone has not reported that it is managed. Until it does, anyone holding it
-can switch time limits off in Settings, and the app can only tell you that it happened.
-Managing the phone lets the app switch them back on.</p>
+<p class="lede">${t("body.w11b.pages-owner.5")}</p>
 
-<h2>What it costs, before the steps</h2>
+<h2>${t("body.w11b.pages-owner.6")}</h2>
 <ul>
-  <li><strong>A factory reset.</strong> Android only accepts a Device Owner on a phone with no
-  accounts, so this has to happen during setup — not on a phone already in use.</li>
-  <li><strong>The phone becomes managed.</strong> This app can block its own uninstall and
-  re-enable the accessibility service. It cannot see anything new: the diary is unchanged.</li>
-  <li><strong>Undoing it needs the same care.</strong> Removing a Device Owner is the same
-  command plus <code>--remove</code>, or another factory reset.</li>
+  <li><strong>A factory reset.</strong>${t("body.w11b.pages-owner.7")}</li>
+  <li><strong>${t("body.w11b.pages-owner.8")}</strong>${t("body.w11b.pages-owner.9")}</li>
+  <li><strong>${t("body.w11b.pages-owner.10")}</strong>${t("body.w11b.pages-owner.11")}<code>--remove</code>${t("body.w11b.pages-owner.12")}</li>
 </ul>
 
 <h2>What to do</h2>
 <ol>
-  <li>Move anything off the phone you want to keep — photos, messages, downloads.</li>
-  <li>Set the phone up from a factory reset, and <strong>skip adding a Google account</strong>
+  <li>${t("body.w11b.pages-owner.13")}</li>
+  <li>${t("body.w11b.pages-owner.14")}<strong>${t("body.w11b.pages-owner.15")}</strong>
   when it offers.</li>
-  <li>Turn on Developer options (tap Build number seven times) and USB debugging.</li>
-  <li>Connect it to a computer with the Android tools and run:</li>
+  <li>${t("body.w11b.pages-owner.16")}</li>
+  <li>${t("body.w11b.pages-owner.17")}</li>
 </ol>
 <pre class="command" tabindex="0"><code>${escapeHtml(command)}</code></pre>
-<p class="meta">It should answer <code>Success: Device owner set to package
-com.jeffers.phonediary</code>. If it answers that the phone already has accounts, start again
-at the reset.</p>
+<p class="meta">It should answer <code>${t("body.w11b.pages-owner.18")}</code>${t("body.w11b.pages-owner.19")}</p>
 <ol start="5">
-  <li>Install Phone Diary and pair it with a code from the family page.</li>
+  <li>${t("body.w11b.pages-owner.20")}</li>
 </ol>
 
 <div class="notice warn">
-  <p><strong>This page cannot tell whether it worked.</strong> Once the phone checks in, its
-  page says <em>managed by Phone Diary</em> — until then the only evidence is the command's own
-  answer.</p>
+  <p><strong>${t("body.w11b.pages-owner.21")}</strong>${t("body.w11b.pages-owner.22")}<em>${t("body.w11b.pages-owner.23")}</em>${t("body.w11b.pages-owner.24")}</p>
 </div>
 
 <p><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">Back to the phone</a></p>`;

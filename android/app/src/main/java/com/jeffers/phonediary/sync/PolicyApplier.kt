@@ -134,6 +134,13 @@ object PolicyApplier {
                 // reads the new body.
                 context?.let { GraduationGate.reconcile(it, GraduationDisclosure.fromPolicyBody(canonical)) }
                 runPostApplyActions(context, stored?.body, canonical)
+                context?.let { deviceContext ->
+                    runCatching {
+                        com.jeffers.phonediary.data.CaptureLog
+                            .forContext(deviceContext)
+                            .record("POLICY_CHANGED", "collection rules updated")
+                    }
+                }
                 api.ackPolicy(revision, "applied", null)
                 Outcome.Applied(outcome.revision)
             }

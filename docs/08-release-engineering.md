@@ -264,12 +264,18 @@ If the `gms` flavor ever ships publicly it must declare `NonFreeDep` and `NonFre
    `--diffoscope require`;
 4. APK scan for GMS classes, analytics SDKs, and secrets;
 5. versionCode monotonicity check against the published index;
-6. `fdroid update` succeeds and the index signature verifies;
-7. the mirrors are synced and at least one verifies from outside the origin:
+6. the red team, before every major tag and after any change to a security surface:
+   `python3 tools/test_redteam.py` then `python3 tools/redteam/redteam.py`. A `BYPASSED`
+   verdict blocks the tag (P0 within 24 hours, P1 within 7 days, §25.7) and an `UNKNOWN`
+   is recorded in the release notes rather than omitted — see
+   [docs/15-threat-model.md](15-threat-model.md) §25.1 for why "could not run" is not a
+   pass;
+7. `fdroid update` succeeds and the index signature verifies;
+8. the mirrors are synced and at least one verifies from outside the origin:
    `python3 deploy/fdroid-mirror.py sync` then `... check` (§20.8);
-8. changelog entry and mapping file archived;
-9. install the built APK on the API 31 and API 37 devices and complete one enrollment;
-10. restart the portal unit and confirm `/health` reports the release commit, the
+9. changelog entry and mapping file archived;
+10. install the built APK on the API 31 and API 37 devices and complete one enrollment;
+11. restart the portal unit and confirm `/health` reports the release commit, the
     hosted target, and a reachable backend.
 
 ### 20.7a A release is not deployed until the unit says so

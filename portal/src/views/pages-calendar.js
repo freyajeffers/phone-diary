@@ -5,6 +5,7 @@
 // policy, so the page's job is to show the parent the list that will be signed and to
 // let them import or remove it. Nothing here talks to a calendar provider.
 
+import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
 import { describeException, schoolDaysRemoved, storedCalendar } from "../lib/icsParser.js";
 import { noticeSentence } from "./copy.js";
@@ -69,7 +70,7 @@ export function schoolCalendarPage({
   const table = exceptions.length === 0
     ? ""
     : `<table class="table">
-  <caption class="meta">What the signed policy already carries</caption>
+  <caption class="meta">${t("body.w11b.pages-calendar.1")}</caption>
   <thead><tr><th scope="col">Dates</th><th scope="col">Kind</th><th scope="col">School day</th><th scope="col">Calendar entry</th></tr></thead>
   <tbody>${rows}</tbody>
 </table>`;
@@ -86,9 +87,7 @@ ${deviceNavigation(family, device, "calendar")}
 ${flash ? `<div class="notice ok" role="status">${escapeHtml(flash)}</div>` : ""}
 ${noticeSentence(notice)}
 ${problemList}
-<p class="lede">A district calendar tells the phone which days are not school days, so Focus
-Mode does not interrupt a holiday. The dates are stored inside the signed policy the phone
-already holds: nothing is fetched from a calendar service, and no account is connected.</p>
+<p class="lede">${t("body.w11b.pages-calendar.2")}</p>
 
 ${summary}
 ${table}
@@ -99,13 +98,11 @@ ${table}
 
   <fieldset class="stack">
     <legend>Import a calendar</legend>
-    <p class="meta" id="ics-hint">Open the .ics file your school sends in a text editor and
-    paste all of it here. At most 128 KB and 400 exceptions; an event that does not name a
-    school closure is ignored.</p>
+    <p class="meta" id="ics-hint">${t("body.w11b.pages-calendar.3")}</p>
     <label class="block"><span class="meta">Calendar (.ics) contents</span>
       <textarea name="ics" spellcheck="false" rows="10" required aria-describedby="ics-hint">${escapeHtml(draftIcs)}</textarea>
     </label>
-    <label class="block"><span class="meta">Early-release dismissal time (optional)</span>
+    <label class="block"><span class="meta">${t("body.w11b.pages-calendar.4")}</span>
       <input type="time" name="early_release_end" value="${escapeHtml(draftEarlyEnd || calendar?.early_release_end || "")}" aria-describedby="dismissal-hint">
     </label>
     <p class="meta" id="dismissal-hint">${dismissal}</p>
@@ -116,7 +113,7 @@ ${table}
 
   <div class="row">
     <button type="submit" ${managementReady ? "" : "disabled aria-describedby=\"calendar-needs-managed\""}>Import calendar</button>
-    <a href="${base}/policy/advanced">Back to advanced collection</a>
+    <a href="${base}/policy/advanced">${t("body.w11b.pages-calendar.5")}</a>
   </div>
 </form>
 
@@ -150,8 +147,5 @@ ${managementReady
 </form>`
   : ""}
 
-<p class="meta">An early-release time named inside the calendar wins over the default above.
-The phone applies its own precedence: a one-tap snow or sick day first, then this calendar,
-then the profile for where the phone is, then the ordinary weekly schedule. Emergency
-calling is never affected.</p>`;
+<p class="meta">${t("body.w11b.pages-calendar.6")}</p>`;
 }

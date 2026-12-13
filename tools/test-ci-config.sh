@@ -81,9 +81,37 @@ pgtap_step = step_named("pgTAP")
 if "        run: npx supabase test db" not in pgtap_step:
     raise SystemExit("pgTAP must use the locked npx Supabase binary")
 
+# The red team is the only gate whose "could not run" looks like a pass, so the workflow
+# has to run both halves: the suite's own tests (each attack proved able to fail) and the
+# attacks themselves, which exit 3 rather than 0 when something could not be executed.
+redteam_step = step_named("Red team (nine attacks, every one able to fail)")
+redteam_runs = "\n".join(redteam_step)
+for command in ("python3 tools/test_redteam.py", "python3 tools/redteam/redteam.py"):
+    if command not in redteam_runs:
+        raise SystemExit(f"red-team step must run {command}")
+if "if: always()" not in "\n".join(step_named("Red-team report")):
+    raise SystemExit("the red-team report must be kept even when the run fails")
+
 run_values = [line.strip() for line in block_for_job("portal") if line.strip().startswith("run:")]
 if any("supabase@latest" in value or "npm install --global supabase" in value for value in run_values):
     raise SystemExit("CI must not install a floating or global Supabase CLI")
+
+# The internationalization gate. Phase 20's acceptance bullet names string completeness
+# and the punitive-copy blocklist as CI steps, and the right-to-left frame is only proved
+# by a browser; a step dropped from the workflow is a claim nobody checks any more. All
+# three portal suites are named because the browser layer alone would pass while the
+# catalogs drifted, and the catalogs alone would pass while a page overflowed 320px.
+i18n_step = step_named("Internationalization (catalog, plurals, RTL frame)")
+i18n_run = "\n".join(i18n_step)
+for suite in ("test/i18n.test.mjs", "test/i18n-coverage.test.mjs", "test/i18n/browser.test.mjs"):
+    if suite not in i18n_run:
+        raise SystemExit(f"the portal i18n step must run {suite}")
+
+# The Android half is a filtered task by name, for the same reason the Compose semantics
+# contract is: an unqualified unit-test step would not prove the contract still exists.
+android_runs = "\n".join(line for step in steps_for_job(block_for_job("android")) for line in step)
+if "com.jeffers.phonediary.i18n.I18nContractTest" not in android_runs:
+    raise SystemExit("the Android job must run the internationalization contract by name")
 
 # The reproducibility job is the only place the "you can rebuild this APK" claim is
 # proved. It has to run the gate with diffoscope required (an install step that

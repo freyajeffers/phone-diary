@@ -43,6 +43,7 @@ Section numbers (§) are global and stable across files. A reference like §19.4
 | [docs/12-ux-remediation.md](docs/12-ux-remediation.md) | §23 | the UX review's six red findings, the three root causes behind them, and the phased fix |
 | [docs/13-guard-hardening.md](docs/13-guard-hardening.md) | §24 | what a child can switch off, what notices it, and the Device Owner path — including what it cannot do |
 | [docs/14-incident-runbooks.md](docs/14-incident-runbooks.md) | §13.17 | SLO catalogue, loopback dashboards, and the five incident runbooks |
+| [docs/15-threat-model.md](docs/15-threat-model.md) | §25 | trust boundaries, adversaries, the four-tier STRIDE model, the bypass taxonomy (including what is not defended) and the red-team gate |
 | [docs/ops/postgres-portability-runbook.md](docs/ops/postgres-portability-runbook.md) | §13.23 | what a move off hosted Supabase replaces, in order, without re-enrolling a phone |
 | [docs/ux-review-0.3.0.md](docs/ux-review-0.3.0.md) | §23.13 | the re-run that closes the review: three new defects, all fixed |
 

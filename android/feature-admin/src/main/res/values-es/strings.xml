@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Spanish (es). Same keys as `values/strings.xml`.
+
+  This is the disclosure a child reads the first time a phone becomes managed: the three
+  claims about what their family can see, cannot see, and how long it lasts. The words were
+  audited against the code in English, so the translation keeps every claim at the same
+  strength — "no pueden ver nada de lo que escribes en un campo de contraseña" still says
+  the same thing, and it still ends with where the export button is.
+-->
+<resources>
+    <string name="policy_compliance_title">Este teléfono ahora pertenece a la cuenta de Phone Diary de tu familia</string>
+    <string name="policy_compliance_lead">La configuración terminó. Antes de continuar, esto es lo que significa.</string>
+    <string name="policy_compliance_see_heading">Lo que tu familia puede ver</string>
+    <string name="policy_compliance_see_body">Qué apps abres y durante cuánto tiempo, cuánto usas el teléfono cada día, tu ubicación y las palabras en pantalla: cada cosa solo si tu familia la activa para este teléfono. Todo eso se te muestra en la app, y puedes exportar tu propia copia.</string>
+    <string name="policy_compliance_not_heading">Lo que no pueden hacer</string>
+    <string name="policy_compliance_not_body">No pueden ver nada de lo que escribes en un campo de contraseña: se omiten antes de leer un solo carácter. No pueden cambiar una regla sin que aparezca en las reglas que la app te muestra. Y cuando se acaba un límite diario, puedes pedir más tiempo tú mismo.</string>
+    <string name="policy_compliance_graduation_heading">Hasta cuándo</string>
+    <string name="policy_compliance_graduation_set">Este teléfono deja de estar administrado el %1$s.</string>
+    <string name="policy_compliance_graduation_unknown">Aún no hay una fecha de fin. Tu familia puede poner una, y se mostrará aquí y en la app.</string>
+    <string name="policy_compliance_pairing_now">Tu teléfono se está vinculando ahora. Puede tardar un minuto.</string>
+    <string name="policy_compliance_already_paired">Este teléfono ya está vinculado con tu familia.</string>
+    <string name="policy_compliance_pairing_failed">No se pudo usar el código QR de vinculación. Aún puedes vincular desde la app con un código de tu familia.</string>
+    <string name="policy_compliance_continue">Continuar</string>
+</resources>

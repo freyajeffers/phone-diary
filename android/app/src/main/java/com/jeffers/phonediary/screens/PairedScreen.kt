@@ -52,8 +52,11 @@ import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.ExportRow
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.SyncProblem
+import com.jeffers.phonediary.db.DiaryDatabase
+import com.jeffers.phonediary.db.StorageState
 import com.jeffers.phonediary.defaultDeviceName
 import com.jeffers.phonediary.guard.LimitsSection
+import com.jeffers.phonediary.ui.LocaleTime
 import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
@@ -66,9 +69,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 /**
  * The screen a paired phone returns to.
@@ -105,6 +105,7 @@ fun PairedScreen(
     /** The pass wrote a new enrollment; the caller owns the state the header reads. */
     onCheckedIn: (Enrollment) -> Unit = {},
 ) {
+    val storageState = DiaryDatabase.state()
     Column(
         modifier =
             Modifier
@@ -140,6 +141,9 @@ fun PairedScreen(
                 ),
             titleStyle = MaterialTheme.typography.headlineSmall,
         )
+        if (storageState == StorageState.CORRUPTED_OR_WIPED) {
+            StorageHealthCard(state = storageState, onRepair = onPairAgain)
+        }
         // The action sits under the sentence it changes. A phone that looks quiet may be
         // merely between windows, and this is the one way its owner can find out.
         SyncNowSection(onEnrollmentChanged = onCheckedIn)
@@ -309,7 +313,9 @@ private fun ChildReceipt(active: Boolean) {
                 onClick = { expanded = !expanded },
             )
             if (expanded) {
-                val stamp = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+                // The reader's own clock format, not "HH:mm": a 24-hour mask is a decision
+                // about who reads this app, and the app now ships a language that writes
+                // "3:15" where another writes "15:15".
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     records.take(30).forEach { record ->
                         // The label already says what happened ("Browser", "Approximate
@@ -318,7 +324,7 @@ private fun ChildReceipt(active: Boolean) {
                         val what = record.label.ifBlank { CaptureLog.word(record.type) }
                         val verb = CaptureLog.verb(record.type)
                         Text(
-                            "${stamp.format(Date(record.at))}  ${if (verb.isBlank()) what else "$verb $what"}",
+                            "${LocaleTime.short(record.at)}  ${if (verb.isBlank()) what else "$verb $what"}",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }

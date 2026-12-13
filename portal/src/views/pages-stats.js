@@ -1,6 +1,7 @@
 // @ts-check
 // Statistics and the diary.
 
+import { t } from "../i18n/index.js";
 import { dailyScreenTimeChart, intensityStrip, rhythmChart, topAppsChart } from "../lib/charts.js";
 import {
   activityTimeline,
@@ -77,20 +78,20 @@ export function statsPage({ device, stats, family, email, days = 7, demo = false
   return `
 <h1 id="stats">${escapeHtml(device.nickname)} · last ${days} days</h1>
 ${demo ? demoNavigation() : deviceNavigation(family, device, "stats")}
-<p class="lede">Counts only. Nothing here is a new capture — it is the diary, added up.</p>
+<p class="lede">${t("body.w11b.pages-stats.1")}</p>
 
 <h2>Capture health</h2>
 <table><tbody>
   <tr><th>Last event</th><td>${lastEvent}</td></tr>
   <tr><th>Last sync</th><td>${health.last_sync_at ? escapeHtml(relativeTime(health.last_sync_at)) : "never"}</td></tr>
   <tr><th>Screen text captured</th><td>${escapeHtml(String(health.screen_texts ?? 0))}</td></tr>
-  <tr><th>Apps excluded by you</th><td>${escapeHtml(String(health.blocked_apps ?? 0))}</td></tr>
-  <tr><th>Waiting to be embedded</th><td>${escapeHtml(String(health.unembedded ?? 0))}</td></tr>
+  <tr><th>${t("body.w11b.pages-stats.2")}</th><td>${escapeHtml(String(health.blocked_apps ?? 0))}</td></tr>
+  <tr><th>${t("body.w11b.pages-stats.3")}</th><td>${escapeHtml(String(health.unembedded ?? 0))}</td></tr>
 </tbody></table>
 <p class="meta">Time zone: ${escapeHtml(stats?.timezone ?? "unknown")} — days are the child's days.</p>
 
 <h2>Screen time</h2>
-<p class="lede">Foreground minutes from the phone's own counters. A day it did not report is not a day at zero.</p>
+<p class="lede">${t("body.w11b.pages-stats.4")}</p>
 ${dailyScreenTimeChart({
     id: "screen-time",
     days: screen,
@@ -99,7 +100,7 @@ ${dailyScreenTimeChart({
   })}
 
 <h2>By day</h2>
-<p class="lede">What the phone was doing, day by day.</p>
+<p class="lede">${t("body.w11b.pages-stats.5")}</p>
 ${rhythmChart({ id: "rhythm", days: rhythm, caption: "App opens and notifications by day" })}
 
 <h2>What kind</h2>
@@ -110,7 +111,7 @@ ${rhythmChart({ id: "rhythm", days: rhythm, caption: "App opens and notification
 </tbody></table>
 
 <h2>Most used</h2>
-<p class="lede">Foreground time per app, biggest first, for this window.</p>
+<p class="lede">${t("body.w11b.pages-stats.6")}</p>
 ${topAppsChart({
     id: "top-apps",
     apps: top.map((app) => ({ ...app, budgetSeconds: budgets.get(String(app.package ?? "")) ?? 0 })),
@@ -121,8 +122,7 @@ ${topAppsChart({
   })}
 
 <h2>Take a copy</h2>
-<p class="meta">Every export includes a manifest: how many rows, which window, and a SHA-256 of the file,
-so you can prove what you received is what was recorded.</p>
+<p class="meta">${t("body.w11b.pages-stats.7")}</p>
 ${demo
       // A download of invented data would be a file a parent could mistake for a record of
       // a real child, and both links were a redirect to sign-in anyway.
@@ -213,10 +213,10 @@ ${timeZoneBadge(timeZone)}`;
     // would tell a parent her child's phone had recorded nothing, which is a
     // different and alarming claim from "this link is out of date".
     const notice = currentPage > 1 && !search
-      ? `<div class="notice" role="status"><strong>That page has no entries.</strong> <a href="${escapeHtml(pageHref(diaryPath))}">Go to the first page</a>.</div>`
+      ? `<div class="notice" role="status"><strong>${t("body.w11b.pages-stats.8")}</strong> <a href="${escapeHtml(pageHref(diaryPath))}">${t("body.w11b.pages-stats.9")}</a>.</div>`
       : emptyState({
           illustration: "quiet_day",
-          html: `<div class="notice" role="status"><strong>No diary entries yet.</strong> Check the phone's permissions and <a href="/f/${family.id}/devices/${device.id}/policy/advanced">collection settings</a>; entries appear after the phone consents and syncs.</div>`,
+          html: `<div class="notice" role="status"><strong>${t("body.w11b.pages-stats.10")}</strong>${t("body.w11b.pages-stats.11")}<a href="/f/${family.id}/devices/${device.id}/policy/advanced">collection settings</a>${t("body.w11b.pages-stats.12")}</div>`,
         });
     return `
 ${heading}
@@ -266,7 +266,7 @@ ${heading}
 ${weekStrip}
 ${timeline}
 ${searchHtml}
-<p class="lede">One entry per notification, showing the latest content and how many times it changed.</p>
+<p class="lede">${t("body.w11b.pages-stats.13")}</p>
 <div class="cards">${rows}</div>
 ${entriesPager}`;
 }

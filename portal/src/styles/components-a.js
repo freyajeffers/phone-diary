@@ -46,7 +46,7 @@ export const COMPONENTS_A_CSS = `
      app and the amount it is about. A pill never breaks inside itself, and that rule had to
      give way here — a note is up to 200 characters, and one unbroken run of them widened the
      ask table past a 360px phone. */
-  .pill.reason { white-space: normal; text-align: left; color: var(--fg);
+  .pill.reason { white-space: normal; text-align: start; color: var(--fg);
     max-width: 24rem; }
   /* A pill that explains itself on activation rather than on hover: a title tooltip is
      reachable by a mouse and by nothing else. */
@@ -109,7 +109,7 @@ export const COMPONENTS_A_CSS = `
   /* A notice that lands inside an empty state is the sentence, not a second frame: the
      dashed block already says "this is the whole of what is here", and a 3px accent edge
      beside a drawing reads as a divider between them rather than as emphasis. */
-  .empty .notice { border-left-width: 0; padding-left: 0; background: transparent; }
+  .empty .notice { border-inline-start-width: 0; padding-inline-start: 0; background: transparent; }
   .empty > .pd-illustration { width: 7rem; flex: none; }
   .empty-copy { flex: 1 1 14rem; min-width: 0; }
   .empty-copy > :first-child { margin-top: 0; }
@@ -119,8 +119,9 @@ export const COMPONENTS_A_CSS = `
     padding: .2rem .45rem; border-radius: var(--radius-sm); font-size: var(--text-xs);
     color: var(--muted); text-decoration: none; }
   .theme:hover { color: var(--fg); background: var(--line); }
-  .notice { border-left: 3px solid var(--accent); padding: .6rem .8rem; background: var(--card);
-    border-radius: 0 var(--radius-sm) var(--radius-sm) 0; margin: 0 0 1rem; }
+  .notice { border-inline-start: 3px solid var(--accent); padding: .6rem .8rem; background: var(--card);
+    border-start-start-radius: 0; border-end-start-radius: 0;
+    border-start-end-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm); margin: 0 0 1rem; }
   .notice.warn { border-color: var(--warn); background: var(--tertiary-soft); color: var(--on-tertiary-soft); }
   .notice.bad { border-color: var(--bad); background: var(--bad-soft); color: var(--on-bad-soft); }
   .notice.ok { border-color: var(--ok); background: var(--ok-soft); color: var(--on-ok-soft); }
@@ -229,7 +230,9 @@ export const COMPONENTS_A_CSS = `
      rest of the day off the screen; nothing is truncated in the document, and print —
      where scrolling does not exist — shows it whole. */
   .timeline blockquote { margin: .45rem 0 .15rem; padding: .55rem .75rem;
-    border-left: 3px solid var(--accent); border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    border-inline-start: 3px solid var(--accent);
+    border-start-start-radius: 0; border-end-start-radius: 0;
+    border-start-end-radius: var(--radius-sm); border-end-end-radius: var(--radius-sm);
     background: var(--sunken); color: var(--fg); overflow-wrap: anywhere; }
   @media screen {
     .timeline blockquote { max-height: 14rem; overflow: auto; }
