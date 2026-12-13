@@ -40,7 +40,7 @@ class EncryptedStorageTest {
         val appended =
             kept
                 .map { it.eventId }
-                .filter { it.startsWith("e") }
+                .filter { EVENT_ID.matches(it) }
                 .map { it.removePrefix("e").toInt() }
         assertEquals((505 - appended.size until 505).toList(), appended)
         val receipts = kept.filter { it.eventType == QueueOverflow.EVENT_TYPE }
@@ -180,4 +180,15 @@ class EncryptedStorageTest {
             body = "{}",
             appliedAtEpochMillis = revision.toLong(),
         )
+
+    private companion object {
+        /**
+         * The ids this test appended, as opposed to a receipt's id.
+         *
+         * A `QUEUE_OVERFLOW` summary carries a bare UUID, and one UUID in sixteen starts with
+         * `e` — so `startsWith("e")` reads a receipt as an appended event roughly every
+         * sixteenth run and fails on `toInt()`.
+         */
+        val EVENT_ID = Regex("e\\d+")
+    }
 }

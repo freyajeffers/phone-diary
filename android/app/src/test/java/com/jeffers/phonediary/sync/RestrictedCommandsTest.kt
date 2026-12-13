@@ -68,15 +68,20 @@ class RestrictedCommandsTest {
      * stores. This is what makes the scan above precise rather than a search for capital letters.
      */
     private fun receiptLiterals(): List<String> {
+        // Test working directory is `:app`'s project dir (`android/app`), so a sibling module is
+        // one hop up and the repository root — where the migrations live — is two.
         val sources =
             listOf(
                 "src/main/java/com/jeffers/phonediary/sync/RestrictedCommands.kt",
-                "../../feature-admin/src/main/java/com/jeffers/phonediary/admin/DeviceOwnerRemoteActions.kt",
-                "../../feature-admin/src/main/java/com/jeffers/phonediary/admin/WipeCancelActivity.kt",
+                "../feature-admin/src/main/java/com/jeffers/phonediary/admin/DeviceOwnerRemoteActions.kt",
+                "../feature-admin/src/main/java/com/jeffers/phonediary/admin/WipeCancelActivity.kt",
             )
         return sources
             .flatMap { path ->
-                val text = File(path).readText()
+                // A lint suppressor is not a receipt: `@Suppress("DEPRECATION")` is a capitalised
+                // string literal in the same file, and reading it as an event type would fail
+                // this scan for a reason that has nothing to do with the vocabulary.
+                val text = File(path).readText().replace(SUPPRESS, "")
                 Regex("\"([A-Z][A-Z0-9_]{3,})\"")
                     .findAll(text)
                     .map { match -> match.groupValues[1] }
@@ -98,5 +103,10 @@ class RestrictedCommandsTest {
                 ?.get(1)
                 ?: error("event_type_allowed was not found in the migration")
         return Regex("'([A-Z][A-Z0-9_]+)'").findAll(body).map { it.groupValues[1] }.toSet()
+    }
+
+    private companion object {
+        /** `@Suppress("…")` and its arguments, removed before the receipt scan. */
+        val SUPPRESS = Regex("""@Suppress\([^)]*\)""")
     }
 }
