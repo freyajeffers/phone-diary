@@ -1,3 +1,8 @@
+## [Unreleased]
+
+### Fixed
+- **Android dependency verification:** added SHA-256 verification metadata for the ktlint Gradle plugin 15.0.0 so Dependabot updates can build in CodeQL and CI.
+
 ## [0.28.1] — 2026-12-12
 
 ### Fixed
