@@ -7,6 +7,7 @@ enum class UpdateStatusOutcome {
     NEVER_CHECKED,
     NO_UPDATE,
     AVAILABLE,
+    AWAITING_PARENT,
     SUBMITTED,
     USER_ACTION_REQUIRED,
     INSTALLED,
@@ -57,11 +58,22 @@ object UpdateStatusLedger {
             detail = safeDetail(detail),
         )
 
-    fun safeDetail(value: String): String =
-        value
-            .trim()
-            .takeIf(safeDetailPattern::matches)
-            ?: "failure"
+    /**
+     * A bounded label for a status line, never a provider response or a raw message.
+     *
+     * An outcome that carries no detail keeps none. Recording `SUBMITTED` or "waiting for a
+     * parent" builds the state with the default empty detail, and the status screen appends
+     * whatever is here in parentheses — so turning "nothing to say" into the word `failure`
+     * printed "(failure)" beside a perfectly healthy outcome.
+     */
+    fun safeDetail(value: String): String {
+        val trimmed = value.trim()
+        return when {
+            trimmed.isEmpty() -> ""
+            safeDetailPattern.matches(trimmed) -> trimmed
+            else -> "failure"
+        }
+    }
 }
 
 /** SharedPreferences adapter; stores status metadata only, never APK bytes or credentials. */

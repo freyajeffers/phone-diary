@@ -104,6 +104,11 @@ internal sealed interface SelfUpdateUiState {
     data class Failed(
         val message: String,
     ) : SelfUpdateUiState
+
+    /** Not a failure: the update exists and is waiting for a parent's pin. */
+    data class Notice(
+        val message: String,
+    ) : SelfUpdateUiState
 }
 
 /**
@@ -181,6 +186,10 @@ internal fun SelfUpdatePrompt(context: Context) {
                                             SelfUpdateUiState.Failed(
                                                 "This update is no longer newer than the installed app.",
                                             )
+                                        UpdateAttempt.AWAITING_PARENT ->
+                                            SelfUpdateUiState.Notice(
+                                                "A parent has to approve this version before it can install.",
+                                            )
                                         UpdateAttempt.SKIPPED ->
                                             SelfUpdateUiState.Failed(
                                                 "The update could not be started on this phone.",
@@ -200,6 +209,11 @@ internal fun SelfUpdatePrompt(context: Context) {
         is SelfUpdateUiState.Installing -> StartingUpdateCard(current.release)
         is SelfUpdateUiState.Failed ->
             UpdateFailedCard(
+                message = current.message,
+                onDismiss = { state = SelfUpdateUiState.Idle },
+            )
+        is SelfUpdateUiState.Notice ->
+            UpdateNoticeCard(
                 message = current.message,
                 onDismiss = { state = SelfUpdateUiState.Idle },
             )
@@ -282,6 +296,30 @@ private fun UpdateFailedCard(
         title = "Update not started",
     ) {
         PdCalloutBox(sentence = message, tone = PdBadgeTone.Warn, announce = true)
+        PdActionFlow {
+            PdSecondaryButton(label = "Dismiss", onClick = onDismiss)
+        }
+    }
+}
+
+/**
+ * The third answer an install attempt can give: neither done nor broken.
+ *
+ * A Device Owner installs for the family, so a build the parents have not pinned is *waiting*
+ * rather than refused — the same bytes become installable the moment the policy names them. It
+ * gets its own card because "the update could not be started" would teach a child to ignore the
+ * one message that means somebody is about to change their phone.
+ */
+@Composable
+private fun UpdateNoticeCard(
+    message: String,
+    onDismiss: () -> Unit,
+) {
+    PdCard(
+        modifier = Modifier.padding(horizontal = CardInset, vertical = 8.dp),
+        title = "Update waiting for approval",
+    ) {
+        PdCalloutBox(sentence = message, tone = PdBadgeTone.Neutral, announce = true)
         PdActionFlow {
             PdSecondaryButton(label = "Dismiss", onClick = onDismiss)
         }

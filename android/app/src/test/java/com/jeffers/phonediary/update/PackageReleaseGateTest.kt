@@ -207,6 +207,7 @@ class PackageReleaseGateTest {
                 candidate =
                     candidate(
                         packageName = "com.jeffers.pantrycraft",
+                        versionCode = 2026120802,
                         sha256 = trojanSha,
                         curated = true,
                         installedVersionCode = 2026120801,

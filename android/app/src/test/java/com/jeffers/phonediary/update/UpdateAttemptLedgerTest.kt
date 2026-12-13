@@ -71,6 +71,24 @@ class UpdateAttemptLedgerTest {
     }
 
     @Test
+    fun `an update waiting for a parent keeps its candidate and is not a failure`() {
+        val available = UpdateStatusLedger.recordCheck(UpdateStatusState(), 1_000L, 43)
+        // Stored as `outcome.name`, so this is also the value an upgrade reads back: the constant
+        // is a wire value, and renaming it would silently show "never checked" instead.
+        val waiting =
+            UpdateStatusLedger.recordOutcome(
+                state = available,
+                checkedAtEpochMillis = 2_000L,
+                outcome = UpdateStatusOutcome.AWAITING_PARENT,
+            )
+
+        assertEquals(UpdateStatusOutcome.AWAITING_PARENT, waiting.outcome)
+        assertEquals(43, waiting.versionCode)
+        assertEquals(2_000L, waiting.checkedAtEpochMillis)
+        assertEquals("", waiting.detail)
+    }
+
+    @Test
     fun `update status records bounded outcome without storing raw failure text`() {
         val available = UpdateStatusLedger.recordCheck(UpdateStatusState(), 1_000L, 43)
         val failed =
@@ -86,5 +104,7 @@ class UpdateAttemptLedgerTest {
         assertEquals(43, failed.versionCode)
         assertEquals("IOException", failed.detail)
         assertEquals("failure", UpdateStatusLedger.safeDetail("token=secret"))
+        assertEquals("", UpdateStatusLedger.safeDetail(""))
+        assertEquals("", UpdateStatusLedger.safeDetail("   "))
     }
 }

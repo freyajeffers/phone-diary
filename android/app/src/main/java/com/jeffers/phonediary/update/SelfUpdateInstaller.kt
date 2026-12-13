@@ -81,6 +81,7 @@ internal object SelfUpdateInstaller {
                 UpdateAttempt.SUBMITTED -> UpdateStatusOutcome.SUBMITTED
                 UpdateAttempt.USER_ACTION_REQUIRED -> UpdateStatusOutcome.USER_ACTION_REQUIRED
                 UpdateAttempt.NO_UPDATE -> UpdateStatusOutcome.NO_UPDATE
+                UpdateAttempt.AWAITING_PARENT -> UpdateStatusOutcome.AWAITING_PARENT
                 UpdateAttempt.SKIPPED -> UpdateStatusOutcome.HALTED
             }
         statusStore.recordOutcome(
@@ -199,7 +200,7 @@ internal object SelfUpdateInstaller {
                         "version=${release.versionCode} reason=${decision.reason}",
                     )
                 }
-                return UpdateAttempt.SKIPPED
+                return UpdateAttempt.AWAITING_PARENT
             }
         }
 
