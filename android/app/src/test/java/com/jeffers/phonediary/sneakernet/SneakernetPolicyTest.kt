@@ -2,12 +2,14 @@ package com.jeffers.phonediary.sneakernet
 
 import com.jeffers.phonediary.data.PolicyAcceptance
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.SplitCustodyStore
 import com.jeffers.phonediary.data.StorageRule
 import com.jeffers.phonediary.security.Ed25519
 import com.jeffers.phonediary.sneakernet.SneakernetBundle.PolicyPayload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +32,11 @@ class SneakernetPolicyTest {
     val storage = StorageRule()
 
     private val canonical = """{"rules":{"apps":[{"package":"com.example.chat","daily_budget_seconds":3600}]}}"""
+
+    @Before
+    fun resetCustodySeams() {
+        SplitCustodyStore.reset()
+    }
 
     @Test
     fun `a correctly signed bundle is applied and stored`() {

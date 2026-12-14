@@ -171,6 +171,7 @@ class CaptureLog private constructor(
                 "CAMERA_BEDTIME_ON" to "mornings the camera came back",
                 "POLICY_AUTO_ROLLBACK" to "automatic policy recoveries",
                 "POLICY_CHANGED" to "collection rules changed",
+                "POLICY_COSIGN_REJECTED" to "policies refused for missing parent approval",
             )
 
         /**
