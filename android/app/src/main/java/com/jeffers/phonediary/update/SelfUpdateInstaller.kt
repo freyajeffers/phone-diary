@@ -272,7 +272,7 @@ private object CuratedUpdateInstaller {
                 recordRefused(context, packageName, release, verdict.reason)
                 return@forEach
             }
-            val attemptStore = UpdateAttemptStore(context, scope = "curated:$packageName")
+            val attemptStore = UpdateAttemptStore(context, scope = UpdateAttemptStore.curatedScope(packageName))
             if (!attemptStore.canAttempt(release.versionCode)) {
                 Log.w(TAG, "curated candidate halted: $packageName ${release.versionCode}")
                 runCatching {

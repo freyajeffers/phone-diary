@@ -1320,3 +1320,99 @@ value re-sealed exactly once), `SneakernetFormatTest` (iteration band, both refu
 `SneakernetPolicyTest` (other device, no identity), `PreviousEnrollmentWipeTest` (a re-pair
 leaves zeroed blocks where the previous family's record was, an ordinary save does not pay for
 the erase). `./tools/check-android.sh` is the gate.
+### 18.19 The remaining Round-12 P1/P2 Android sweep (KB-S0-4B2)
+
+The P0s above were the findings that turned a control off. This pass is the ones that
+left a control weaker than designed — a dialog that was a second unprotected window, a VPN
+pinned by name and not by key, an updater that trusted its transport, a break-glass scope
+whose name did not match its effect, two clocks that outlived their boot, and five smaller
+lifecycle edges.
+
+**Dialogs are windows too (R12-AN-02).** A Material `AlertDialog` renders in a
+window of its own, so `SecureWindow.apply` on the activity's decor view never reached it:
+an overlay could sit over a destructive confirm or a consent button on a screen that had
+already been defended. `SecureDialogs.kt` carries the two halves — `secureDialogProperties()`
+sets `SecureFlagPolicy.SecureOn`, and `SecureDialogWindow()` finds the dialog's window
+through `DialogWindowProvider` and applies overlay hiding and `filterTouchesWhenObscured`.
+`ManifestAndTransportTest` scans every `AlertDialog` in the app and fails if one omits
+either, so a new dialog cannot quietly reopen the hole.
+
+**A VPN is a signer, not a package name (R12-AN-03).** `AlwaysOnVpnCoordinator.apply` used to
+check only that a package with the configured name was installed, then hand Android a
+lockdown against it — and lockdown makes that app the phone's only route to the network.
+`VpnSigner` compares the SHA-256 of the installed package's signing certificate against the
+policy's `device_owner.always_on_vpn.signer_sha256`, refusing an unpinned VPN
+(`vpn_signer_not_pinned`), a different key (`vpn_signer_mismatch`), or more than one signer
+(`vpn_signer_not_single`), and records `DO_VPN_POLICY_REFUSED`. Both sides normalise the
+digest the way `apksigner` and `keytool` print it (colons, spaces, case), so punctuation is
+never the reason a phone loses its VPN. The portal's policy linter blocks publish with
+`VPN_SIGNER_MISSING` when a VPN is named with no valid digest, the editor carries the field
+so an unrelated edit cannot drop it, and `contracts/policy.schema.json` declares it.
+
+**The updater trusts a direct 200 and its own directory (R12-AN-04/05).** `versionCode` is
+`YYYYMMDDNN` across every app in an F-Droid repository, so `update-<versionCode>.apk` was one
+filename shared by apps published on the same day. Every scratch file now lives under
+`noBackupFilesDir/updates/<package>/<versionCode>/<sha256 prefix>.apk`, and the old
+`cacheDir` tree is swept. The transport refuses redirects outright (require a direct HTTP
+200), refuses 204/206 and any declared type that is not an archive, and makes that verdict a
+pure value (`SelfUpdateTransport`) so each rule is tested without a socket.
+
+**A refused curated install is an attempt, not an infinite loop (R12-AN-06).** The submit
+path consulted `UpdateAttemptLedger` and the result receiver never wrote to it, so an async
+platform rejection left the failure count at zero and the next sync re-submitted the same
+package forever. Both sites now go through one ledger call.
+
+**Break-glass says what it does (R12-A8-07).** `dns_pause_15m` paused *apps* instead of
+opening the internet, so typing the code on the block screen blocked the child in more apps
+than before. It now temporarily releases Private DNS for fifteen minutes through the same
+bounded downgrade path a captive portal uses (monotonic start, restore worker, ceiling), and
+`unenroll` — which the phone deliberately never performs — is recognised and refused with
+the sentence that sends the owner to the portal instead of "that code did not match". Every
+redemption writes a `BREAKGLASS_REDEEMED` receipt, refusals included.
+
+**Two deadlines that outlived their boot (R12-CR-07/09).** `elapsedRealtime` restarts at
+zero on reboot, so a break-glass lockout armed on a day-long uptime became a multi-day
+lockout after a restart. The lockout now persists the `BOOT_COUNT` it was measured on
+(`BootCount`), drops the deadline when that boot is not this one, and clamps the remainder to
+the failure-count ceiling even when the count is unreadable. `PauseStore` stops requiring a
+usable trusted-clock anchor for a pause already measured on this boot's `elapsedRealtime` (the
+one clock a child cannot move), and treats either a changed `BOOT_COUNT` or an
+`elapsedRealtime` smaller than the stored reading as a new boot. The TOTP `last_used_step` is
+written with `commit()` before the action is applied and the redemption is refused if the
+write fails, so a spent step cannot be replayed after a crash.
+
+**One exemption question, per-app debounce, a real focus release (R12-A1-07).**
+`GuardExemptions` is the single answer for both the accessibility guard and the block
+screen — the screen used to pass two empty sets, so a pause over every app left it standing
+over the in-call UI the guard had exempted. The 1.2-second relaunch debounce is per package
+(`BlockDebounce`) instead of one scalar for the whole phone. `exit_focus` now writes a
+bounded `FocusRelease` (trusted clock, 1–120 minutes) which `DeviceOwnerScheduleCoordinator`
+reads at the lifecycle point that can call `stopLockTask()` — the block screen cannot.
+
+**The device proof of encryption now looks at the WAL (R12-A2-08).**
+`EncryptedDatabaseOnDeviceTest` asserts `cipher_memory_security` and `secure_delete` read
+back ON, that `journal_mode` is `wal`, that neither the database nor the `-wal` file carries
+plaintext while a row with a marker payload is committed and uncheckpointed, and that
+`DatabaseKeyVault` fails closed (no fresh key) when the wrapped key is missing beside a
+database or cannot be unwrapped by the device Keystore.
+
+**Push endpoints are public hosts (R12-AN-08).** `PushRegistrationMapper` refuses a literal
+IP address (IPv4 or IPv6), `localhost`, and any port other than the default HTTPS port, so a
+local UnifiedPush distributor cannot register an endpoint that points the relay at the
+phone's loopback or LAN.
+
+**The boot receiver is not exported (R12-AN-09).** `ScreenStateReceiver` declared
+`exported="true"` although its manifest filter carries only the protected `BOOT_COMPLETED`
+broadcast; it is now `exported="false"` (screen events arrive through the guard's own
+runtime registration). The two activities a child can be trapped on already declare
+`resizeableActivity="false"`.
+
+**Verification:** `VpnSignerTest`, `AlwaysOnVpnCoordinator` on-device path in
+`DeviceOwnerOnDeviceTest`, `DeviceOwnerAutoUpdateTest`/`FdroidUpdateTest` (namespacing,
+transport verdict), `UpdateAttemptLedgerTest`, `BreakGlassRedeemerTest`,
+`BreakGlassFocusReleaseTest`, `BreakGlassTest`, `BreakGlassLedgerContractTest`,
+`PauseBootIdentityTest`, `PauseDeadlineTest`, `TrustedClockTest`, `BlockDebounceTest`,
+`BlockScreenExemptionContractTest`, `PushRegistrationMapperTest`, `ManifestAndTransportTest`,
+`EncryptedDatabaseOnDeviceTest` (instrumentation), `portal/test/policy-linter.test.mjs`,
+`policy-editor.test.mjs`, `policy-contract.test.mjs`, plus `./tools/check-android.sh` and
+the portal unit suite.

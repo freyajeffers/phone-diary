@@ -124,19 +124,23 @@ class SelfUpdateInstallReceiver : BroadcastReceiver() {
         sessionId: Int,
     ) {
         val rawMessage = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE).orEmpty()
-        val event =
-            if (status == PackageInstaller.STATUS_SUCCESS) {
-                "DO_CURATED_UPDATE_INSTALLED"
-            } else {
-                "DO_CURATED_UPDATE_FAILED"
-            }
+        val installed = status == PackageInstaller.STATUS_SUCCESS
+        val event = if (installed) "DO_CURATED_UPDATE_INSTALLED" else "DO_CURATED_UPDATE_FAILED"
         val detail =
-            if (status == PackageInstaller.STATUS_SUCCESS) {
+            if (installed) {
                 "Installed curated package $packageName version $versionCode"
             } else {
                 "package=$packageName version=$versionCode status=$status message=$rawMessage"
             }
         runCatching { CaptureLog.forContext(context).record(event, detail) }
+        // The submit path asks this ledger whether another attempt is allowed, so the result
+        // has to reach it: without this line an async rejection (a signature that did not
+        // match, a package the platform refused) left `failedCommits` at zero and the updater
+        // re-submitted the same package on every sync, for ever (R12-AN-06).
+        runCatching {
+            val attempts = UpdateAttemptStore(context, scope = UpdateAttemptStore.curatedScope(packageName))
+            if (installed) attempts.recordSuccess(versionCode) else attempts.recordFailure(versionCode)
+        }.onFailure { error -> Log.w(TAG, "curated attempt result could not be recorded", error) }
         PendingUpdateCleanupWorker.cancel(context, sessionId)
         path?.let { File(it).delete() }
     }

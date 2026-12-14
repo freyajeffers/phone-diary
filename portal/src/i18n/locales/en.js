@@ -560,6 +560,7 @@ export default {
   "body.w11b.policy-forms.57": "Window ends (phone's clock)",
   "body.w11b.policy-forms.58": "Tell me when a security patch has waited (days, 1\u201390)",
   "body.w11b.policy-forms.59": "Android validates package names, DNS hostnames, account addresses, signer continuity,\n    and Device Owner status before applying these settings. Offboarding restores controls before ownership is removed.",
+  "body.w11b.policy-forms.60": "VPN signing certificate SHA-256 (apksigner prints it; the phone refuses an unpinned VPN)",
   "body.w11b.provisioning.1": "Zero-touch setup code",
   "body.w11b.provisioning.2": "On the new phone: finish the factory reset, tap the welcome screen six times,\n        and scan this square. The phone downloads Phone Diary, becomes its Device Owner, and pairs\n        itself \u2014 no code to type and no account to create.",
   "body.w11b.provisioning.3": "Set up a fully managed phone",

@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.security.BootCount
 import com.jeffers.phonediary.security.BreakGlass
 import com.jeffers.phonediary.security.BreakGlassStore
 import com.jeffers.phonediary.security.BreakGlassVerdict
@@ -118,14 +119,25 @@ class BreakGlassEntry(
                 typed = typed,
                 seed = seed,
                 deviceId = deviceId,
-                scopes = BreakGlass.DEVICE_SCOPES,
+                scopes = BreakGlass.ATTEMPTED_SCOPES,
                 state = store.state(),
                 wallMillis = System.currentTimeMillis(),
                 nowElapsedMillis = SystemClock.elapsedRealtime(),
+                // The lockout is filed under the boot it was armed on: elapsedRealtime
+                // restarts at every reboot, so a deadline from an earlier boot says nothing
+                // about this one (R12-CR-07).
+                nowBootCount = BootCount.read(context),
             )
-        store.saveState(stateOf(verdict))
+        // The record lands before the effect. If this write fails the code is not spent here,
+        // so a crash cannot turn one accepted code into two accepted blocks (R12-CR-09).
+        val recorded = store.saveState(stateOf(verdict))
         return when (verdict) {
-            is BreakGlassVerdict.Accepted -> apply(verdict.scope, packageName)
+            is BreakGlassVerdict.Accepted ->
+                if (recorded) {
+                    apply(verdict.scope, packageName)
+                } else {
+                    Outcome(false, context.getString(R.string.break_glass_not_recorded))
+                }
             is BreakGlassVerdict.Replayed -> Outcome(false, context.getString(R.string.break_glass_replayed))
             is BreakGlassVerdict.WrongCode -> Outcome(false, context.getString(R.string.break_glass_wrong))
             is BreakGlassVerdict.Locked -> Outcome(false, lockedSentence(verdict.remainingMillis))
@@ -144,19 +156,26 @@ class BreakGlassEntry(
         scope: String,
         packageName: String,
     ): Outcome {
-        val applied =
-            runCatching { BreakGlassRedeemer(DeviceBreakGlassActions(context)).apply(scope, packageName) }
+        val redeemer = BreakGlassRedeemer(DeviceBreakGlassActions(context), breakGlassRecorder(context))
+        val outcome =
+            runCatching { redeemer.apply(scope, packageName) }
                 .onFailure { error -> Log.w("PD_BREAKGLASS", "redeeming $scope failed", error) }
-                .getOrDefault(false)
-        if (!applied) return Outcome(false, context.getString(R.string.break_glass_unenroll))
-        val sentence =
-            when (scope) {
-                "bonus_30m" -> R.string.break_glass_bonus
-                "dns_pause_15m" -> R.string.break_glass_pause
-                else -> R.string.break_glass_release
-            }
-        return Outcome(true, context.getString(sentence))
+                .getOrDefault(BreakGlassOutcome.UNAVAILABLE)
+        return when (outcome) {
+            // A real code for a scope this screen will never perform: the digits were right,
+            // and the sentence says so rather than telling a parent she mistyped (R12-A8-07).
+            BreakGlassOutcome.PORTAL_ONLY -> Outcome(false, context.getString(R.string.break_glass_unenroll))
+            BreakGlassOutcome.UNAVAILABLE -> Outcome(false, context.getString(R.string.break_glass_unavailable))
+            BreakGlassOutcome.APPLIED -> Outcome(true, context.getString(sentenceFor(scope)))
+        }
     }
+
+    private fun sentenceFor(scope: String): Int =
+        when (scope) {
+            "bonus_30m" -> R.string.break_glass_bonus
+            "dns_pause_15m" -> R.string.break_glass_pause
+            else -> R.string.break_glass_release
+        }
 
     /** Below two minutes a whole-minute sentence would read "1 minutes", so say "a moment". */
     private fun lockedSentence(remainingMillis: Long): String {

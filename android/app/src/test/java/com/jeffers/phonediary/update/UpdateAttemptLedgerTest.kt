@@ -107,4 +107,23 @@ class UpdateAttemptLedgerTest {
         assertEquals("", UpdateStatusLedger.safeDetail(""))
         assertEquals("", UpdateStatusLedger.safeDetail("   "))
     }
+
+    @Test
+    fun `a curated result lands in the ledger the submit path reads`() {
+        // R12-AN-06: the two call sites used to spell the scope by hand, and only one of them
+        // wrote the result. A result recorded elsewhere is a failure the next attempt never
+        // learns about, so the updater re-submitted the same package on every sync.
+        val scope = UpdateAttemptStore.curatedScope("com.example.browser")
+        assertEquals("curated:com.example.browser", scope)
+
+        var state = UpdateAttemptState()
+        state = UpdateAttemptLedger.recordSubmitted(state, 2026120102)
+        assertTrue(UpdateAttemptLedger.canAttempt(state, 2026120102))
+        state = UpdateAttemptLedger.recordFailure(state, 2026120102)
+        state = UpdateAttemptLedger.recordFailure(state, 2026120102)
+        assertFalse(
+            "two async rejections halt the loop",
+            UpdateAttemptLedger.canAttempt(state, 2026120102),
+        )
+    }
 }

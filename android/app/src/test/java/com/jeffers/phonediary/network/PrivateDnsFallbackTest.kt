@@ -79,6 +79,46 @@ class PrivateDnsFallbackTest {
     }
 
     @Test
+    fun `a break-glass window is its own ceiling, and never longer than the design allows`() {
+        // A code that names fifteen minutes opens the phone for fifteen minutes (R12-A8-07).
+        val fiveMinutes = 5 * 60_000L
+        assertEquals(
+            PrivateDnsManager.FallbackAction.WAIT,
+            PrivateDnsManager.fallbackAction(
+                fallbackActive = true,
+                startedElapsedMs = 0,
+                nowElapsedMs = fiveMinutes - 1,
+                validated = false,
+                ceilingMs = fiveMinutes,
+            ),
+        )
+        assertEquals(
+            PrivateDnsManager.FallbackAction.RESTORE_AT_CEILING,
+            PrivateDnsManager.fallbackAction(
+                fallbackActive = true,
+                startedElapsedMs = 0,
+                nowElapsedMs = fiveMinutes,
+                validated = false,
+                ceilingMs = fiveMinutes,
+            ),
+        )
+    }
+
+    @Test
+    fun `a caller cannot ask for a longer window than the ceiling`() {
+        assertEquals(
+            PrivateDnsManager.FallbackAction.RESTORE_AT_CEILING,
+            PrivateDnsManager.fallbackAction(
+                fallbackActive = true,
+                startedElapsedMs = 0,
+                nowElapsedMs = PrivateDnsManager.CEILING_MS,
+                validated = false,
+                ceilingMs = Long.MAX_VALUE,
+            ),
+        )
+    }
+
+    @Test
     fun `the ceiling is inside the five to fifteen minute band the audit asks for`() {
         val minutes = PrivateDnsManager.CEILING_MS / 60_000L
         assertTrue("ceiling was $minutes minutes", minutes in 5..15)

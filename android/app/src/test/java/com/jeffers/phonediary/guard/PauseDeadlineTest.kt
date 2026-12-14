@@ -61,9 +61,17 @@ class PauseDeadlineTest {
     }
 
     @Test
-    fun `an unanchored clock cannot pretend the elapsed deadline is trustworthy`() {
+    fun `an unanchored clock still measures this boot's pause monotonically`() {
+        // This test used to assert the opposite, and that expectation was the hole R12-CR-09
+        // names: without an anchor the pause fell back to the wall clock, so a child who moved
+        // it forward ended a pause the monotonic clock was still measuring. An anchor answers
+        // "can wall time be trusted"; comparing two readings from one boot's monotonic clock
+        // needs no anchor at all. The wall clock below says the pause is over, and the elapsed
+        // one says it is not.
+        assertTrue(deadline.active(clock(elapsed = 2_000L, wall = 1_070_000L, anchored = false)))
         assertFalse(
-            deadline.active(clock(elapsed = 2_000L, wall = 1_070_000L, anchored = false)),
+            "and the deadline still ends it",
+            deadline.active(clock(elapsed = 61_000L, wall = 1L, anchored = false)),
         )
     }
 
