@@ -113,3 +113,13 @@ the portal.
 people using it. Where a control is enforced by a database constraint or a signature the
 server cannot forge, the document says so; where a claim depends on the host behaving (a
 checkpoint being taken on time, a UI reporting a value) it says that too.
+
+## Package visibility: why `QUERY_ALL_PACKAGES` is declared (R4-07)
+
+`QUERY_ALL_PACKAGES` is requested for one job: the Device Owner offboarding path must
+enumerate installed packages to find and restore system packages the policy stripped or
+suspended, and package-visibility filtering would hide them. Every other reader — the
+launcher query that lets a parent pick an app to limit — asks for launcher-visible
+packages through an intent filter and does not depend on this permission. The manifest
+comment beside each declaration says the same thing, and `tools/verify-dpc-manifest.sh`
+is the gate that checks the compiled manifest keeps the Device Owner components.
