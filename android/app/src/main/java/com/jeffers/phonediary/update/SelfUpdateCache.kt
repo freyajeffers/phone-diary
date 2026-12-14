@@ -4,36 +4,74 @@ import android.content.Context
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
-import java.util.UUID
 
 /**
- * Owns verified APK filenames and bounded cleanup of updater cache files.
+ * Owns verified APK filenames and bounded cleanup of updater scratch files.
  *
- * Two shapes here are deliberate (R9-UP-02):
+ * Three shapes here are deliberate.
  *
- * - a verified archive keeps a **unique** name. A deterministic `update-<versionCode>.apk` was
- *   one name that a download, a previous attempt and a cleanup pass all wrote, so "the file I
- *   hashed" and "the file I copied" could be different files;
- * - cleanup runs under [lock], the same monitor the installer holds while it stages an archive,
- *   because a sweep that deletes the source mid-copy is the local version of the same race.
+ * **Every scratch file is namespaced by the app it belongs to** (R12-AN-04). The filename
+ * used to be `update-<versionCode>.apk`, and a versionCode is not an identity: F-Droid
+ * versionCodes are `YYYYMMDDNN` across every app in the repository, so two apps published on
+ * the same day collide by construction. The directory carries the package and the version,
+ * and the file carries a prefix of the archive's own SHA-256, so "the file I hashed" and
+ * "the file I copied" can only ever be the same bytes.
+ *
+ * **The tree lives in `noBackupFilesDir`.** `cacheDir` is the one directory the platform
+ * deletes when the phone is short of space, and it is never backed up either — but a staged
+ * APK that the system reclaimed between the download and the install is a silent failure,
+ * whereas files this app owns are only deleted by this app.
+ *
+ * **Cleanup runs under [lock]**, the same monitor the installer holds while it stages an
+ * archive, because a sweep that deletes the source mid-copy is the local version of the same
+ * race (R9-UP-02).
  */
 internal object SelfUpdateCache {
     private const val PARTIAL_MAX_AGE_MS = 24L * 60 * 60 * 1000
     private const val INDEX_SPOOL_MAX_AGE_MS = 60L * 60 * 1000
-    private const val CACHE_DIRECTORY = "fdroid_updates"
+    private const val UPDATES_DIRECTORY = "updates"
+
+    /** Where the pre-R12-AN-04 build put its archives, swept and migrated away from. */
+    private const val LEGACY_CACHE_DIRECTORY = "fdroid_updates"
     private const val INDEX_DIRECTORY = "fdroid_index"
+
+    /** Long enough to identify the file, short enough to stay a filename. */
+    private const val SHA_PREFIX_LENGTH = 16
 
     /** Held by the installer while staging, and by every sweep. */
     internal val lock = Any()
 
+    /**
+     * Where one app's one version is staged: `updates/<package>/<versionCode>/`.
+     *
+     * A package name this build did not expect is still a package name: it is reduced to the
+     * characters an Android package name may contain, and anything else becomes a marker,
+     * because a path segment built from an index entry must not be able to leave the tree.
+     */
+    internal fun updateDirectory(
+        context: Context,
+        packageName: String,
+        versionCode: Int,
+    ): File = updateDirectory(File(context.noBackupFilesDir, UPDATES_DIRECTORY), packageName, versionCode)
+
+    /**
+     * The same path, from a base directory: the shape the tests can check without a
+     * `Context`, because the two things that matter (the package segment and the version)
+     * are decided here and not by the platform.
+     */
+    internal fun updateDirectory(
+        base: File,
+        packageName: String,
+        versionCode: Int,
+    ): File = File(File(base, packageSegment(packageName)), versionCode.toString())
+
+    /** The staged archive's own name: the start of its digest, so the name is the content. */
     internal fun verifiedApkFile(
         directory: File,
-        versionCode: Int,
-    ): File =
-        File(
-            directory,
-            "update-$versionCode-${UUID.randomUUID().toString().take(8)}.apk",
-        )
+        sha256: String,
+    ): File = File(directory, "${sha256.lowercase().take(SHA_PREFIX_LENGTH)}.apk")
+
+    internal fun newPartialFile(directory: File): File = File.createTempFile("partial-", PARTIAL_SUFFIX, directory)
 
     internal fun promoteVerifiedApk(
         partFile: File,
@@ -47,52 +85,84 @@ internal object SelfUpdateCache {
         return targetFile
     }
 
+    /** True for a download that was interrupted and is old enough to stop mattering. */
     internal fun isStalePartialDownload(
         fileName: String,
         ageMs: Long,
         maxAgeMs: Long,
-    ): Boolean =
-        fileName.startsWith("update-") &&
-            fileName.endsWith(".apk.part") &&
-            ageMs >= maxAgeMs
+    ): Boolean = fileName.endsWith(PARTIAL_SUFFIX) && ageMs >= maxAgeMs
 
+    /** Deletes interrupted downloads anywhere in the tree, and the legacy directory's too. */
     internal fun clearStalePartialDownloads(context: Context) {
-        val directory = File(context.cacheDir, CACHE_DIRECTORY)
-        if (!directory.isDirectory) return
-        val now = System.currentTimeMillis()
         synchronized(lock) {
-            directory.listFiles()?.forEach { file ->
-                val age = (now - file.lastModified()).coerceAtLeast(0L)
-                val stale = isStalePartialDownload(file.name, age, PARTIAL_MAX_AGE_MS)
-                if (file.isFile && file.lastModified() > 0L && stale) {
-                    file.delete()
-                }
+            sweep(File(context.noBackupFilesDir, UPDATES_DIRECTORY)) { file, age ->
+                isStalePartialDownload(file.name, age, PARTIAL_MAX_AGE_MS)
+            }
+            // Archives left by the previous build are in cacheDir, where nothing writes any
+            // more. They are deleted on the same age rule as a partial: an install started by
+            // the old build a minute ago still has its file.
+            sweep(File(context.cacheDir, LEGACY_CACHE_DIRECTORY)) { file, age ->
+                (file.name.startsWith("update-") || file.name.endsWith(PARTIAL_SUFFIX)) &&
+                    age >= PARTIAL_MAX_AGE_MS
             }
         }
     }
 
+    /** Deletes every staged archive. The legacy tree goes with it. */
     internal fun clearUpdateCache(context: Context) {
-        val directory = File(context.cacheDir, CACHE_DIRECTORY)
         synchronized(lock) {
-            directory.listFiles()?.forEach { file ->
-                if (file.isFile && file.name.startsWith("update-")) {
-                    file.delete()
-                }
+            File(context.noBackupFilesDir, UPDATES_DIRECTORY).deleteRecursively()
+            File(context.cacheDir, LEGACY_CACHE_DIRECTORY).listFiles()?.forEach { file ->
+                if (file.isFile && file.name.startsWith("update-")) file.delete()
             }
+            pruneEmptyDirectories(File(context.noBackupFilesDir, UPDATES_DIRECTORY))
             clearStaleIndexSpools(context)
         }
     }
 
     /** `entry.jar` copies are deleted as soon as they are verified; this catches the crashes. */
     private fun clearStaleIndexSpools(context: Context) {
-        val directory = File(context.cacheDir, INDEX_DIRECTORY)
+        val now = System.currentTimeMillis()
+        sweep(File(context.cacheDir, INDEX_DIRECTORY)) { _, age -> age >= INDEX_SPOOL_MAX_AGE_MS }
+    }
+
+    private fun sweep(
+        directory: File,
+        stale: (File, Long) -> Boolean,
+    ) {
         if (!directory.isDirectory) return
         val now = System.currentTimeMillis()
-        directory.listFiles()?.forEach { file ->
-            val age = (now - file.lastModified()).coerceAtLeast(0L)
-            if (file.isFile && file.lastModified() > 0L && age >= INDEX_SPOOL_MAX_AGE_MS) {
-                file.delete()
+        directory.walkTopDown().toList().forEach { file ->
+            if (!file.isFile || file.lastModified() <= 0L) return@forEach
+            val age = now - file.lastModified()
+            if (stale(file, age)) file.delete()
+        }
+        pruneEmptyDirectories(directory)
+    }
+
+    /**
+     * Removes the version directories a sweep emptied.
+     *
+     * `deleteRecursively` would take the whole tree — including a version another worker is
+     * staging into. Empty directories are the only thing a sweep may remove, and only after
+     * the files inside it were judged stale.
+     */
+    private fun pruneEmptyDirectories(directory: File) {
+        if (!directory.isDirectory) return
+        directory.listFiles()?.forEach { child ->
+            if (child.isDirectory) {
+                pruneEmptyDirectories(child)
+                if (child.listFiles()?.isEmpty() == true) child.delete()
             }
         }
     }
+
+    private fun packageSegment(packageName: String): String {
+        val cleaned = packageName.trim()
+        val safe = cleaned.all { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }
+        return if (cleaned.isNotEmpty() && safe && cleaned != "." && cleaned != "..") cleaned else UNKNOWN_PACKAGE
+    }
+
+    private const val PARTIAL_SUFFIX = ".apk.part"
+    private const val UNKNOWN_PACKAGE = "unknown"
 }
