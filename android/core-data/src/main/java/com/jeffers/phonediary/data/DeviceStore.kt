@@ -66,16 +66,25 @@ class DeviceStore(
     context: Context,
 ) {
     private val file = File(context.noBackupFilesDir, "device.json")
+    private val backupFile = File(context.noBackupFilesDir, "device.json.bak")
     private val json =
         Json {
             ignoreUnknownKeys = true
             prettyPrint = false
         }
 
-    fun load(): Enrollment? {
-        if (!file.exists()) return null
+    fun load(): Enrollment? = AtomicFileStore.withLock(file) { loadLocked() }
+
+    private fun loadLocked(): Enrollment? {
+        val raw =
+            listOf(file, backupFile)
+                .asSequence()
+                .mapNotNull(AtomicFileStore::readTextLocked)
+                .firstNotNullOfOrNull { candidate ->
+                    runCatching { json.decodeFromString(Enrollment.serializer(), candidate) }.getOrNull()
+                } ?: return null
         return runCatching {
-            val stored = json.decodeFromString(Enrollment.serializer(), file.readText())
+            val stored = raw
             val canWrap =
                 stored.wrappedPrivateKey.isBlank() &&
                     stored.privateKeyPkcs8Base64 != null &&
@@ -90,7 +99,7 @@ class DeviceStore(
                 Log.w(DEVICE_STORE_TAG, "Keystore migration deferred; preserving enrollment")
             }
             if (migrated !== stored) {
-                runCatching { save(migrated) }.onFailure {
+                runCatching { saveLocked(migrated) }.onFailure {
                     Log.e(DEVICE_STORE_TAG, "Could not persist Keystore enrollment migration", it)
                 }
             }
@@ -101,8 +110,19 @@ class DeviceStore(
     }
 
     fun save(enrollment: Enrollment) {
-        file.parentFile?.mkdirs()
-        file.writeText(json.encodeToString(Enrollment.serializer(), enrollment))
+        AtomicFileStore.withLock(file) { saveLocked(enrollment) }
+    }
+
+    private fun saveLocked(enrollment: Enrollment) {
+        val encoded = json.encodeToString(Enrollment.serializer(), enrollment)
+        // Keep the last known-good document separately. If a damaged file is supplied by a
+        // restore tool or a filesystem loses a rename, the next launch can recover the
+        // enrollment instead of silently returning to setup.
+        AtomicFileStore.readTextLocked(file)?.let { previous ->
+            runCatching { json.decodeFromString(Enrollment.serializer(), previous) }
+                .onSuccess { AtomicFileStore.writeTextLocked(backupFile, previous) }
+        }
+        AtomicFileStore.writeTextLocked(file, encoded)
         runCatching {
             file.setReadable(false, false)
             file.setReadable(true, true)
@@ -114,18 +134,20 @@ class DeviceStore(
         epochMillis: Long,
         policyRevision: Int,
     ) {
-        val current = load() ?: return
-        // A successful sync is the only proof that a previous problem is over. The
-        // revision comes from the same response, so "set up" and "recording" can be
-        // told apart on the next launch without asking the server again.
-        save(
-            current.copy(
-                lastSyncAtEpochMillis = epochMillis,
-                policyRevision = policyRevision,
-                syncProblem = "",
-                syncProblemAtEpochMillis = 0,
-            ),
-        )
+        AtomicFileStore.withLock(file) {
+            val current = loadLocked() ?: return@withLock
+            // A successful sync is the only proof that a previous problem is over. The
+            // revision comes from the same response, so "set up" and "recording" can be
+            // told apart on the next launch without asking the server again.
+            saveLocked(
+                current.copy(
+                    lastSyncAtEpochMillis = epochMillis,
+                    policyRevision = policyRevision,
+                    syncProblem = "",
+                    syncProblemAtEpochMillis = 0,
+                ),
+            )
+        }
     }
 
     /**
@@ -137,8 +159,10 @@ class DeviceStore(
         problem: String,
         epochMillis: Long = System.currentTimeMillis(),
     ) {
-        val current = load() ?: return
-        save(current.copy(syncProblem = problem, syncProblemAtEpochMillis = epochMillis))
+        AtomicFileStore.withLock(file) {
+            val current = loadLocked() ?: return@withLock
+            saveLocked(current.copy(syncProblem = problem, syncProblemAtEpochMillis = epochMillis))
+        }
     }
 
     fun updateSession(
@@ -146,12 +170,25 @@ class DeviceStore(
         refreshToken: String?,
         expiresAt: Long,
     ) {
-        val current = load() ?: return
-        save(current.copy(accessToken = accessToken, refreshToken = refreshToken, expiresAtEpochSeconds = expiresAt))
+        AtomicFileStore.withLock(file) {
+            val current = loadLocked() ?: return@withLock
+            // Do not allow an older refresh response to overwrite a newer rotated token.
+            if (current.accessToken == accessToken && current.refreshToken == refreshToken) return@withLock
+            saveLocked(
+                current.copy(
+                    accessToken = accessToken,
+                    refreshToken = refreshToken,
+                    expiresAtEpochSeconds = expiresAt,
+                ),
+            )
+        }
     }
 
     fun clear() {
-        file.delete()
+        AtomicFileStore.withLock(file) {
+            file.delete()
+            backupFile.delete()
+        }
     }
 
     fun isEnrolled(): Boolean = load() != null

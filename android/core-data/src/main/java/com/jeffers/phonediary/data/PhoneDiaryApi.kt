@@ -70,6 +70,8 @@ class PhoneDiaryApi(
     }
 
     private companion object {
+        private const val PROACTIVE_REFRESH_LEAD_SECONDS = 5 * 60L
+
         // GoTrue rotates refresh tokens. Every API instance in this process may have
         // restored the same persisted token, so the flight must be shared across instances.
         private val refreshFlightsLock = Any()
@@ -110,6 +112,13 @@ class PhoneDiaryApi(
                 ApiError.UNAUTHENTICATED,
                 "anonymous sign-in returned no session (is it enabled in the project?)",
             )
+        if (session.refreshToken.isNullOrBlank()) {
+            throw ApiException(
+                ApiError.AUTH_SESSION_INVALID,
+                "anonymous sign-in returned no refresh token",
+                rawCode = "missing_refresh_token",
+            )
+        }
         this.session = session
         return session
     }
@@ -477,7 +486,21 @@ class PhoneDiaryApi(
         token: String?,
     ): String =
         try {
-            attempt(method, path, body, token)
+            val effectiveToken =
+                if (token != null && !path.startsWith("/auth/")) {
+                    val current = session
+                    if (current != null &&
+                        current.expiresAtEpochSeconds > 0L &&
+                        current.expiresAtEpochSeconds - System.currentTimeMillis() / 1_000L <=
+                        PROACTIVE_REFRESH_LEAD_SECONDS
+                    ) {
+                        refreshSession()
+                    }
+                    session?.accessToken ?: token
+                } else {
+                    token
+                }
+            attempt(method, path, body, effectiveToken)
         } catch (e: ApiException) {
             // One retry, only for an expired session, and only when a refresh token exists.
             // A loop here would hammer the auth endpoint on a genuinely revoked device.

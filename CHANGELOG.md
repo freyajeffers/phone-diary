@@ -11,6 +11,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- **Paired phones retain their identity across interrupted writes and token rotation.** Enrollment updates now use locked, flushed atomic replacement with a last-known-good recovery copy; concurrent sync metadata changes cannot overwrite one another. Anonymous sign-in refuses an unusable response without a refresh token, and authenticated calls refresh shortly before expiry while preserving the rotated session for the next process launch.
+
 # Changelog
 
 Phone Diary is a self-hosted parental-controls and activity diary: an Android app on
