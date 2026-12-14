@@ -77,6 +77,10 @@
 
 ## Unreleased
 
+### Fixed
+
+- Android module-graph tests now recognize the version-catalog plugin alias used by the application module.
+
 # Changelog
 
 Phone Diary is a self-hosted parental-controls and activity diary: an Android app on
