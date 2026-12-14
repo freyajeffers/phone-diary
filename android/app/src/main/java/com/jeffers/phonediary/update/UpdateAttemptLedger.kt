@@ -106,5 +106,14 @@ class UpdateAttemptStore(
 
         fun preferenceName(scope: String): String =
             scope.trim().takeIf(String::isNotEmpty)?.let { "$PREFERENCES_NAME:$it" } ?: PREFERENCES_NAME
+
+        /**
+         * The one ledger a curated package's attempts live in.
+         *
+         * Named here rather than written out at each call site because the submit path and
+         * the result receiver have to agree: a result recorded in a different store is a
+         * failure the next attempt never learns about, which is the loop R12-AN-06 names.
+         */
+        fun curatedScope(packageName: String): String = "curated:$packageName"
     }
 }
