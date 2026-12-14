@@ -2,7 +2,6 @@ package com.jeffers.phonediary.data
 
 import android.content.Context
 import android.util.Log
-import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.Ed25519
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
@@ -37,14 +36,10 @@ class DeviceOverflowSigner(
     override fun sign(message: ByteArray): Pair<String, String>? =
         runCatching {
             val enrollment = DeviceStore(context).load() ?: return null
-            val pkcs8 =
-                if (enrollment.wrappedPrivateKey.isNotBlank()) {
-                    DeviceKeyVault.unwrap(enrollment.wrappedPrivateKey)
-                } else {
-                    // A legacy enrollment that still holds the unwrapped key. It is the same
-                    // identity the device store was migrated from, so it signs the same way.
-                    Base64.getDecoder().decode(enrollment.privateKeyPkcs8Base64 ?: return null)
-                }
+            // One reader for the wrapped key: it names the slot, opens a legacy value written
+            // before slots existed, and falls back to a plaintext key from an older enrollment —
+            // the same identity the device store was migrated from, so it signs the same way.
+            val pkcs8 = enrollment.encodedPrivateKey() ?: return null
             val private = Ed25519.keyFactory().generatePrivate(PKCS8EncodedKeySpec(pkcs8))
             val signature =
                 Ed25519.signature().run {

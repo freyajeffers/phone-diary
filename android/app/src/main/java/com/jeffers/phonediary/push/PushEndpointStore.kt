@@ -3,6 +3,7 @@ package com.jeffers.phonediary.push
 import android.content.Context
 import android.util.Log
 import com.jeffers.phonediary.security.DeviceKeyVault
+import com.jeffers.phonediary.security.VaultDomains
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.nio.charset.StandardCharsets
@@ -27,7 +28,11 @@ object PushEndpointStore {
         val file = file(context)
         file.parentFile?.mkdirs()
         val plaintext = json.encodeToString(PushRegistration.serializer(), registration)
-        val ciphertext = DeviceKeyVault.wrap(plaintext.toByteArray(StandardCharsets.UTF_8))
+        val ciphertext =
+            DeviceKeyVault.seal(
+                plaintext.toByteArray(StandardCharsets.UTF_8),
+                VaultDomains.PUSH_ENDPOINT,
+            )
         file.writeText(ciphertext, StandardCharsets.UTF_8)
         file.setReadable(false, false)
         file.setReadable(true, true)
@@ -39,11 +44,22 @@ object PushEndpointStore {
         runCatching {
             val file = file(context)
             if (!file.exists()) return null
-            val plaintext = DeviceKeyVault.unwrap(file.readText(StandardCharsets.UTF_8))
-            json.decodeFromString(
-                PushRegistration.serializer(),
-                plaintext.toString(StandardCharsets.UTF_8),
-            )
+            val opened =
+                DeviceKeyVault.openTagged(
+                    file.readText(StandardCharsets.UTF_8),
+                    VaultDomains.PUSH_ENDPOINT,
+                )
+            val registration =
+                json.decodeFromString(
+                    PushRegistration.serializer(),
+                    opened.plaintext.toString(StandardCharsets.UTF_8),
+                )
+            if (opened.legacy) {
+                // Written before slots existed: rewritten under this store's label so the
+                // endpoint cannot be transplanted into another slot (R12-A2-04).
+                runCatching { save(context, registration) }
+            }
+            registration
         }.onFailure { error ->
             Log.w(TAG, "Could not read the wrapped push endpoint", error)
         }.getOrNull()

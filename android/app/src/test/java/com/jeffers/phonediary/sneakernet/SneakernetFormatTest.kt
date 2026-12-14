@@ -70,13 +70,61 @@ class SneakernetFormatTest {
     }
 
     @Test
-    fun `a tampered header fails closed instead of weakening the key`() {
-        // Lowering the declared iteration count is the attack the associated data exists
-        // for: the file would otherwise open under a much cheaper key.
-        val tampered = container.copyOf()
-        tampered[9] = 1
+    fun `a header that declares a count this build would never write is refused`() {
+        // Lowering the declared iteration count is the attack the associated data exists for:
+        // the file would otherwise open under a much cheaper key. R12-A2-05 adds the arithmetic
+        // guard in front of it — one round is not a count this app writes, so the file is refused
+        // as foreign rather than derived against.
+        val tampered = withIterations(container, 1)
+        val thrown = runCatching { SneakernetFormat.open(tampered, passphrase.toCharArray()) }.exceptionOrNull()
+        assertTrue("expected NotBundle, got $thrown", thrown is SneakernetFormat.NotBundle)
+        assertTrue(
+            thrown!!.message!!,
+            thrown.message!!.contains("key-stretching rounds"),
+        )
+    }
+
+    @Test
+    fun `an in-band count that is not the one used to seal still fails the tag`() {
+        // A count inside the accepted band is honoured, so the AEAD is still what catches a
+        // header somebody edited: three hundred thousand rounds derive a different key.
+        val tampered = withIterations(container, 300_000)
         val thrown = runCatching { SneakernetFormat.open(tampered, passphrase.toCharArray()) }.exceptionOrNull()
         assertTrue("expected WrongPassphrase, got $thrown", thrown is SneakernetFormat.WrongPassphrase)
+    }
+
+    @Test
+    fun `the declared iteration count is held to a band before any key is derived`() {
+        // `Int.MAX_VALUE` is the denial of service: PBKDF2 would run for hours on the child's
+        // phone before the header could ever be authenticated.
+        listOf(Int.MAX_VALUE, SneakernetFormat.MAX_ITERATIONS + 1, SneakernetFormat.MIN_ITERATIONS - 1, 1).forEach { count ->
+            val thrown = runCatching { SneakernetFormat.requireAcceptableIterations(count) }.exceptionOrNull()
+            assertTrue("$count must be refused, got $thrown", thrown is SneakernetFormat.NotBundle)
+        }
+        listOf(SneakernetFormat.MIN_ITERATIONS, SneakernetFormat.ITERATIONS, SneakernetFormat.MAX_ITERATIONS)
+            .forEach { count -> SneakernetFormat.requireAcceptableIterations(count) }
+    }
+
+    @Test
+    fun `key derivation cannot be talked past the ceiling`() {
+        // The guard inside derivation, tested directly: even a caller that skipped the check
+        // cannot make one file cost more than the ceiling.
+        assertEquals(SneakernetFormat.MAX_ITERATIONS, SneakernetFormat.clampIterations(Int.MAX_VALUE))
+        assertEquals(SneakernetFormat.MIN_ITERATIONS, SneakernetFormat.clampIterations(1))
+        assertEquals(SneakernetFormat.ITERATIONS, SneakernetFormat.clampIterations(SneakernetFormat.ITERATIONS))
+    }
+
+    @Test
+    fun `sealing outside the band is refused rather than writing a file it cannot open`() {
+        val thrown =
+            runCatching {
+                SneakernetFormat.seal(
+                    plaintext = plaintext.toByteArray(),
+                    passphrase = passphrase.toCharArray(),
+                    iterations = Int.MAX_VALUE,
+                )
+            }.exceptionOrNull()
+        assertTrue("expected IllegalArgumentException, got $thrown", thrown is IllegalArgumentException)
     }
 
     @Test
@@ -131,6 +179,19 @@ class SneakernetFormatTest {
         fun hex(text: String): ByteArray {
             val bytes = text.chunked(2).map { pair -> pair.toInt(16).toByte() }
             return bytes.toByteArray()
+        }
+
+        /** The container with bytes 6..9 (the big-endian round count) replaced. */
+        fun withIterations(
+            container: ByteArray,
+            iterations: Int,
+        ): ByteArray {
+            val edited = container.copyOf()
+            edited[6] = (iterations ushr 24).toByte()
+            edited[7] = (iterations ushr 16).toByte()
+            edited[8] = (iterations ushr 8).toByte()
+            edited[9] = iterations.toByte()
+            return edited
         }
     }
 }

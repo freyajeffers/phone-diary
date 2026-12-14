@@ -99,5 +99,43 @@ class DatabaseKeyVaultTest {
         assertEquals(DatabaseKeyState.CorruptedOrWiped, state)
     }
 
-    private fun decode(text: String): ByteArray = Base64.getDecoder().decode(text)
+    /**
+     * A key wrapped before slots existed is rewritten under its own label on the first read
+     * (R12-A2-04), and the rewrite is what the next launch opens.
+     */
+    @Test
+    fun `a legacy value is re-sealed once under the database slot`() {
+        keyFile().writeText("legacy-bare-ciphertext")
+        val key = ByteArray(32) { index -> index.toByte() }
+        var rewrapped = 0
+
+        val first =
+            DatabaseKeyVault.loadOrCreate(
+                context,
+                databaseExists = true,
+                wrap = { bytes ->
+                    rewrapped++
+                    assertArrayEquals("the re-seal must wrap the key that was opened", key, bytes)
+                    "pdkv1:database_key:${hex(bytes)}"
+                },
+                unwrap = { DeviceKeyVault.Opened(key, legacy = true) },
+            )
+
+        assertArrayEquals(key, (first as DatabaseKeyState.Ready).key)
+        assertEquals("the legacy value must be re-written exactly once", 1, rewrapped)
+        assertTrue("the file must now hold the slot-bound value", keyFile().readText().startsWith("pdkv1:database_key:"))
+
+        val second =
+            DatabaseKeyVault.loadOrCreate(
+                context,
+                databaseExists = true,
+                wrap = { error("a slot-bound value must not be wrapped again") },
+                unwrap = { value -> DeviceKeyVault.Opened(key, legacy = !DeviceKeyVault.isDomainBound(value)) },
+            )
+
+        assertArrayEquals(key, (second as DatabaseKeyState.Ready).key)
+    }
+
+    /** The fake Keystore reports every value as already slot-bound: nothing to re-seal here. */
+    private fun decode(text: String) = DeviceKeyVault.Opened(Base64.getDecoder().decode(text), false)
 }

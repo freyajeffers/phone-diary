@@ -1215,3 +1215,108 @@ watchdog's revocations), `PrivateDnsFallbackTest` (the ceiling and the reboot ca
 `TransportSecurityTest`, `ManifestAndTransportTest` (manifest and XML invariants),
 `DeviceOwnerScreenTest` (the graduation card and its sentences), and `ConsentAccessSectionTest`
 (the local stop). `./tools/check-android.sh` is the gate.
+
+### 18.18 The P1 sweep: a diff instead of a window, a slot per secret, and a file that admits what it dropped
+
+Seven findings from the Round-12 consolidation, each one a control that existed and was
+enforced in a shape that cost something else.
+
+- **Suspension was reconciled by clearing and re-applying** (`R12-A1-04`). `reconcile()` lifted
+  every suspension and set it again, which is an unlock window one `setPackagesSuspended` call
+  wide — a child who opens a blocked app in that window keeps it open — and it re-suspended
+  hundreds of unchanged packages on every watchdog tick. `PackageSuspension.plan` now computes
+  a `SuspensionDelta` (what to suspend, what to release) and `applyDesired` reads the platform's
+  current state per package before acting, applies only the difference, and never releases a
+  package the phone must keep (dialer, in-call screen, launcher, keyboard, emergency dialer) or
+  one it could not read — an unreadable package is protected on both sides, because releasing
+  something blocked is the failure that matters. The inventory behind a "pause everything" or a
+  bedtime is now the launcher's own (`PausablePackages`): every package that answers a launcher
+  intent plus every non-system package, so an OEM's own Chrome, YouTube or Photos is covered
+  where "the packages the user installed" left the browser wide open, and the set is recomputed
+  from the platform on each pass rather than stored, so an OS update that adds or renames a
+  preload is picked up instead of pinned.
+- **A poison row was deleted, silently** (`R12-A1-05`). A row the server refuses forever
+  (`PT400`/`PT422`) blocks every batch behind it, so it cannot stay in the queue; deleting it
+  left a gap in the diary with nothing to say a limit had been reached. It now moves to the
+  phone's own `dead_letters` table (schema v2, bounded at 200 rows, trimmed oldest-first) and one
+  signed `QUEUE_QUARANTINED` summary is written into the queue *before* the row leaves, naming
+  the count, the kinds, the first twenty event ids and a digest over every row, under
+  `PD_QUEUE_QUARANTINED_V1` domain separation so the signature cannot be replayed as an overflow
+  receipt. The summary is in the queue's reserved lane and in `event_type_allowed`, so a parent
+  can read it. A queue whose probe budget runs out mid-batch still sets aside what it named
+  (`PoisonPillRecovery`), and a probe that already uploaded rows settles them rather than
+  quarantining them.
+- **The device-admin tier's two moments died with the admin** (`R12-A1-06`). Android asks before
+  the app is removed while a device administrator is active, and both that request and the
+  completed deactivation were written only to the phone's own receipt — which the uninstall that
+  follows the deactivation erases, so the one event worth having vanished with the guard.
+  `AdminReceipts` queues `ADMIN_DEACTIVATE_REQUESTED` and `ADMIN_DEACTIVATED` as ordinary synced
+  events and runs one expedited sync inside the broadcast's ten-second leash (`goAsync`, six
+  seconds of flush), so the row is usually already on the server before the app is uninstalled.
+  `ADMIN_ACTIVATED` is deliberately **not** queued: it is not in the server's closed
+  `event_type_allowed` vocabulary, and an unknown type makes the server refuse the whole batch —
+  the receipt would have quarantined itself and pushed a `QUEUE_QUARANTINED` line into the diary
+  in place of the deactivation it exists to deliver.
+- **A restore trusted the file it was handed** (`R12-A2-03`). `authorization.backupVerified` was
+  set by the server and never read, so a container the server did not recognise was one decrypt
+  away from being applied; it is now required before the key is used. The size limit ran on an
+  array `readBytes()` had already grown to the file's size, so it never prevented the allocation
+  it described: `BoundedRead` reads in 64 KiB chunks and refuses the moment a 64 MiB cap is
+  crossed, and a payload's preference files (64), preferences (4,096) and extras (512) are
+  counted before `apply()` walks them. A zip bomb, or simply the wrong file, is now a refusal on
+  the screen where a child is trying to get their diary back.
+- **One Keystore key wrapped eight secrets with no slot name** (`R12-A2-04`). Any ciphertext
+  could be pasted into any other field — the session token into the field holding the signing
+  key, the break-glass seed into the push endpoint — because the wrapping key was the only thing
+  that had to match. `DeviceKeyVault.seal` now writes `pdkv1:<slot>:<base64(iv||ct)>` and binds
+  the slot as the AEAD's associated data, `openTagged` refuses a value that names another slot
+  **before** it decodes or decrypts, and every store has its own label from `VaultDomains`
+  (`device_state/private_key`, `device_state/access_token`, `device_state/refresh_token`,
+  `database_key`, `breakglass_seed`, `zerotouch_token`, `push_endpoint`, `push_cleanup`). A value
+  written before slots existed still opens, with the empty label it was written with, and is
+  re-sealed under its own slot on that first read. `VaultDomains` records why the plan's
+  `policy_cache` and `sync_cursor` are not slots — both live inside the SQLCipher database and
+  are opened by the database key, not by the wrapping key — and why the push endpoint and pending
+  cleanup, which the plan did not name, are: leaving them unbound would have left the transplant
+  hole open in the two places an attacker would try next.
+- **A bundle was bound to a family, not to a phone** (`R12-A2-05`). `SneakernetPolicy.install`
+  compared the family id and nothing else, so swapping two files between siblings in one family
+  handed one child the other's limits — the file carried the same `family_id` and a valid
+  signature. It now requires the bundle to name this device (`OTHER_DEVICE`) and refuses a bundle
+  that names neither id when this phone is enrolled (`NO_IDENTITY`); the check that used to be
+  skipped whenever either side was null was the hole. The PBKDF2 count a file declares is
+  authenticated only *after* the key is derived with it, so a bundle declaring `Int.MAX_VALUE`
+  was a CPU denial of service on the child's phone and one declaring `1` was barely stretched at
+  all: `requireAcceptableIterations` refuses anything outside 100,000..600,000 by name, and
+  derivation clamps to the same band as a second line (`clampIterations`).
+- **`device.json` was rewritten in place and unlinked on reset** (`R12-A2-06`). Every write now
+  goes through `AtomicFileStore` (staged sibling, `fd.sync()`, rename), so a torn write leaves
+  the previous enrollment rather than half of a new one; a save that replaces a *different*
+  phone's enrollment — a re-pair — goes through `replaceErasingOld`, which stages the new
+  document, erases the old file's blocks with `SecureErase` and only then renames, because a
+  plain rename leaves the previous family's wrapped signing key and session tokens in released
+  blocks on a phone that is now somebody else's. `DeviceStore.clear()` erases instead of
+  deleting on every unenroll, re-pair and export path, and the transient backup key and decrypted
+  payload are zeroed in `finally` blocks. What neither can promise is physical erasure on flash;
+  the Keystore key is destroyed on the same paths, which is what makes the leftover ciphertext
+  worthless.
+
+**What these do not do.** The subscription sweep's P2 items (overlay suppression on every modal
+dialog, the VPN signer pin, update scratch namespacing, break-glass scoping, boot-count
+anchoring) are `KB-S0-4B2`, and the deferred-exit paths they cover are unchanged here. The
+device-admin tier still cannot stop a determined removal — it adds one dialog — and that is the
+tier's whole claim.
+
+**Verification:** `PackageSuspensionTest` (the delta is empty when nothing changed, a protected
+package is never released, an unreadable one is neither), `QueueQuarantineTest` (a refused row is
+kept, so is the receipt, and the table trims to 200), `PoisonPillTest` / `PoisonPillRecoveryTest`
+(dead-letter path, quarantine after the probe ceiling, settle-after-upload), `AdminReceiptsTest`
+(the two queued types are the two the server's vocabulary holds, activation never leaves the
+phone, the flush fits the leash), `RestoreBoundsTest` (a restore without `backupVerified` is
+refused, a stream longer than the cap never allocates it, entry counts are bounded),
+`VaultDomainsTest` (every slot distinct, a foreign slot refused before any key work, no main
+source writes an unlabelled secret or a literal slot label), `DatabaseKeyVaultTest` (a legacy
+value re-sealed exactly once), `SneakernetFormatTest` (iteration band, both refusals),
+`SneakernetPolicyTest` (other device, no identity), `PreviousEnrollmentWipeTest` (a re-pair
+leaves zeroed blocks where the previous family's record was, an ordinary save does not pay for
+the erase). `./tools/check-android.sh` is the gate.

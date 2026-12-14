@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.data
 
+import com.jeffers.phonediary.db.SecureErase
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -43,6 +44,49 @@ object AtomicFileStore {
         file: File,
         content: String,
     ) {
+        val staged = stageLocked(file, content)
+        try {
+            moveIntoPlace(staged, file)
+        } finally {
+            if (staged.exists()) staged.delete()
+        }
+    }
+
+    /**
+     * Replaces [file] with [content], destroying what the file held first.
+     *
+     * [writeText] renames a staged document over the old one, which releases the old file's
+     * blocks without touching them: anything that can read the filesystem can still find the
+     * previous document in them. For an ordinary save that is the same record being updated —
+     * but on a re-pair the document being replaced belongs to a *different* family, and its
+     * wrapped signing key and session tokens are that family's (R12-A2-06). A plain rename
+     * leaves them behind on a phone that is now somebody else's.
+     *
+     * The order is staged, erased, published: the new document is fully written and flushed
+     * before the old one is destroyed, so the expensive half cannot cost the write. A crash
+     * between the two leaves the staged file, which [readText] does not read — a re-pair is
+     * then simply repeated, which is the one operation where an unpaired phone is expected.
+     */
+    fun replaceErasingOld(
+        file: File,
+        content: String,
+    ) {
+        withLock(file) {
+            val staged = stageLocked(file, content)
+            try {
+                SecureErase.erase(file)
+                moveIntoPlace(staged, file)
+            } finally {
+                if (staged.exists()) staged.delete()
+            }
+        }
+    }
+
+    /** Writes [content] to a flushed sibling temporary file and hands it back. */
+    private fun stageLocked(
+        file: File,
+        content: String,
+    ): File {
         val parent = file.parentFile ?: throw IOException("file has no parent: $file")
         if (!parent.exists() && !parent.mkdirs() && !parent.isDirectory) {
             throw IOException("could not create parent directory: $parent")
@@ -54,10 +98,11 @@ object AtomicFileStore {
                 output.write(content.toByteArray(Charsets.UTF_8))
                 output.fd.sync()
             }
-            moveIntoPlace(temporary, file)
-        } finally {
-            if (temporary.exists()) temporary.delete()
+        } catch (error: IOException) {
+            temporary.delete()
+            throw error
         }
+        return temporary
     }
 
     private fun moveIntoPlace(

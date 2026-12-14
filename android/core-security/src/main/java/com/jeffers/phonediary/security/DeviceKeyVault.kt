@@ -41,13 +41,6 @@ object DeviceKeyVault {
         }.getOrDefault(false)
 
     /**
-     * @return base64(iv || ciphertext) — one string, safe for JSON.
-     */
-    fun wrap(plaintext: ByteArray): String = wrapWithAad(plaintext, EMPTY_AAD)
-
-    fun unwrap(wrappedBase64: String): ByteArray = unwrapWithAad(wrappedBase64, EMPTY_AAD)
-
-    /**
      * The same wrap with a domain label bound into the authenticated data.
      *
      * A wrapping key shared by several files also shares its ciphertext between them: without a
@@ -88,6 +81,66 @@ object DeviceKeyVault {
 
     /** The label used before domains existed: no bound data. */
     const val EMPTY_AAD = ""
+
+    /**
+     * A ciphertext that names the slot it belongs to, in front of the ciphertext itself.
+     *
+     * The AEAD label alone would be enough *if* every value were written by this build: a label
+     * is only checked by deriving the same key and failing the tag, so a transplanted ciphertext
+     * fails closed but the failure is indistinguishable from a wrong key, and a legacy value with
+     * no label at all would open in whichever slot happened to hand it over. Naming the slot in
+     * the value makes the mismatch a fact that can be read, refused and reported before any key
+     * work happens (R12-A2-04).
+     *
+     * Format: `pdkv1:<domain>:<base64(iv||ciphertext)>`. A value with no prefix was written
+     * before domains existed and is still opened by [openTagged], which says so.
+     */
+    private const val SEAL_PREFIX = "pdkv1:"
+
+    /** What one open produced. [legacy] means the value predates domains and should be re-sealed. */
+    data class Opened(
+        val plaintext: ByteArray,
+        val legacy: Boolean,
+    )
+
+    /** The value names another slot. Refused before any decryption is attempted. */
+    class WrongDomain(
+        val bound: String,
+        val expected: String,
+    ) : Exception("that value belongs to the $bound slot, not to $expected")
+
+    /** Wraps [plaintext] for one slot, naming the slot in the value. */
+    fun seal(
+        plaintext: ByteArray,
+        domain: String,
+    ): String = SEAL_PREFIX + domain + ":" + wrapWithAad(plaintext, domain)
+
+    /**
+     * Opens a value written by [seal], and refuses one written for another slot.
+     *
+     * A value with no slot marker predates domains: it is opened with the empty label — which is
+     * what it was written with — and reported as [Opened.legacy] so the caller can write it back
+     * sealed. That fallback is the migration, and every store that uses it re-seals on the same
+     * read, so the unlabelled form survives exactly one open on a phone that has anything to
+     * write.
+     */
+    fun openTagged(
+        value: String,
+        domain: String,
+    ): Opened {
+        if (!value.startsWith(SEAL_PREFIX)) {
+            return Opened(unwrapWithAad(value, EMPTY_AAD), legacy = true)
+        }
+        val remainder = value.removePrefix(SEAL_PREFIX)
+        val separator = remainder.indexOf(':')
+        require(separator > 0) { "a domain-bound secret has no slot name" }
+        val bound = remainder.substring(0, separator)
+        if (bound != domain) throw WrongDomain(bound, domain)
+        return Opened(unwrapWithAad(remainder.substring(separator + 1), domain), legacy = false)
+    }
+
+    /** True when [value] names its slot, i.e. it was written by a build that had domains. */
+    fun isDomainBound(value: String): Boolean = value.startsWith(SEAL_PREFIX)
 
     /**
      * Gets or creates the wrapping key.

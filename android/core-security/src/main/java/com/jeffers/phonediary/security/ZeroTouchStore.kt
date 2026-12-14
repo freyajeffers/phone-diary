@@ -31,8 +31,18 @@ class ZeroTouchStore(
      */
     fun pending(): String? {
         val wrapped = prefs.getString(KEY_PAYLOAD, null) ?: return null
-        return runCatching { DeviceKeyVault.unwrap(wrapped) }
-            .onFailure { error -> Log.w(TAG, "staged provisioning token cannot be unwrapped", error) }
+        return runCatching {
+            val opened = DeviceKeyVault.openTagged(wrapped, VaultDomains.ZEROTOUCH_TOKEN)
+            if (opened.legacy) {
+                // Written before slots existed: rewrapped under this store's own label, so the
+                // staging token cannot be transplanted into another slot afterwards (R12-A2-04).
+                prefs
+                    .edit()
+                    .putString(KEY_PAYLOAD, DeviceKeyVault.seal(opened.plaintext, VaultDomains.ZEROTOUCH_TOKEN))
+                    .apply()
+            }
+            opened.plaintext
+        }.onFailure { error -> Log.w(TAG, "staged provisioning token cannot be unwrapped", error) }
             .getOrNull()
             ?.toString(Charsets.UTF_8)
     }
@@ -50,8 +60,9 @@ class ZeroTouchStore(
     fun stage(payload: String): Boolean {
         if (!DeviceKeyVault.isAvailable()) return false
         val wrapped =
-            runCatching { DeviceKeyVault.wrap(payload.toByteArray(Charsets.UTF_8)) }
-                .getOrNull() ?: return false
+            runCatching {
+                DeviceKeyVault.seal(payload.toByteArray(Charsets.UTF_8), VaultDomains.ZEROTOUCH_TOKEN)
+            }.getOrNull() ?: return false
         return prefs
             .edit()
             .putString(KEY_PAYLOAD, wrapped)

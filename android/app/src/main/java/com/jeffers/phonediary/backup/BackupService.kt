@@ -6,6 +6,7 @@ import android.util.Base64
 import android.util.Log
 import com.jeffers.phonediary.data.CustodyLatch
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.PersonFacing
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.db.DiaryDatabase
@@ -106,7 +107,24 @@ class BackupService(
         val enrollment = DeviceStore(context).load() ?: error("this phone is not paired yet")
         api.restoreSession(enrollment.toSession())
 
+        // R12-A2-06. The backup key and the plaintext it opens are the two things in this class
+        // that must not be left lying in the heap for the rest of the process's life: the key is
+        // what the server holds for this phone, and the plaintext is the whole diary's settings.
+        // Both are zeroed on every exit, including the failures — that is what `finally` is for.
         val key = fetchBackupKey(api)
+        try {
+            return exportWithKey(api, uri, key, enrollment)
+        } finally {
+            key.fill(0)
+        }
+    }
+
+    private fun exportWithKey(
+        api: PhoneDiaryApi,
+        uri: Uri,
+        key: ByteArray,
+        enrollment: Enrollment,
+    ): Result {
         val scratchDir = BackupScratch.directory(context.cacheDir)
         val startedAt = System.currentTimeMillis()
         // One that is still here is debris from a write that was killed before its
@@ -165,6 +183,9 @@ class BackupService(
      * Separate from [exportTo] because sealing is the step that can refuse — no identity
      * to carry, a key that does not fit the algorithm, a payload that will not encode —
      * and every one of those must happen while the destination is still untouched.
+     *
+     * The encoded payload is the whole of this phone's settings in the clear, so it is zeroed as
+     * soon as the container exists (R12-A2-06).
      */
     private class Sealed(
         val payload: BackupPayload,
@@ -173,8 +194,12 @@ class BackupService(
 
     private fun seal(key: ByteArray): Sealed {
         val payload = buildPayload()
-        val bytes = json.encodeToString(BackupPayload.serializer(), payload).toByteArray()
-        return Sealed(payload, BackupCrypto.sealWithKey(bytes, key))
+        val plain = json.encodeToString(BackupPayload.serializer(), payload).toByteArray()
+        return try {
+            Sealed(payload, BackupCrypto.sealWithKey(plain, key))
+        } finally {
+            plain.fill(0)
+        }
     }
 
     /** Names the file to the server, which is what makes it verifiable on restore. */
@@ -270,9 +295,22 @@ class BackupService(
         require(bytes.size <= RestoreFlow.MAX_BACKUP_BYTES) {
             "that backup is larger than a phone backup can be (${bytes.size} bytes)"
         }
+        // R12-A2-03. The server compares the file's digest with the one it registered, and used
+        // to hand the key back with `backup_verified = false` when it did not recognise the
+        // file. Nothing read that flag, so the check existed and was never applied: a file this
+        // device did not write was one decrypt away from being applied. It is refused here,
+        // before the key is used, so the sentence names the real problem rather than a tag
+        // failure a person cannot act on.
+        require(authorization.backupVerified) {
+            "the server does not recognise this file as one this phone wrote, so nothing was " +
+                "restored"
+        }
 
         // Provenance is already settled: the server refused a file this device did not
         // write, and the key only opens a file sealed for this device.
+        //
+        // The opened bytes are this phone's settings in the clear, so they are zeroed as soon as
+        // they have been parsed rather than left for the collector (R12-A2-06).
         val plain =
             try {
                 BackupCrypto.openWithKey(bytes, authorization.backupKey)
@@ -282,9 +320,12 @@ class BackupService(
 
         val payload =
             try {
-                json.decodeFromString(BackupPayload.serializer(), plain.decodeToString())
+                val text = plain.decodeToString()
+                json.decodeFromString(BackupPayload.serializer(), text)
             } catch (e: SerializationException) {
                 throw Unreadable(e)
+            } finally {
+                plain.fill(0)
             }
 
         require(payload.schema <= BackupPayload.SCHEMA) {
@@ -300,9 +341,28 @@ class BackupService(
             "that backup belongs to a different phone; the code was issued for this one"
         }
 
+        // R12-A2-03. A payload is a shared-preferences tree and a directory listing, so a file
+        // that decodes is not necessarily a file a phone can apply: one entry per preference, a
+        // few thousand preferences and a few hundred small files is already far more than this
+        // app writes. Counting first means a payload-shaped zip bomb is refused by arithmetic
+        // rather than by running out of memory halfway through `apply`.
+        val entries = payload.prefs.values.sumOf { it.size }
+        require(payload.prefs.size <= RestoreFlow.MAX_PREF_FILES) {
+            "that backup carries ${payload.prefs.size} preference files, which is more than " +
+                "this app writes (${RestoreFlow.MAX_PREF_FILES})"
+        }
+        require(entries <= RestoreFlow.MAX_PREF_ENTRIES) {
+            "that backup carries $entries preferences, which is more than this app writes " +
+                "(${RestoreFlow.MAX_PREF_ENTRIES})"
+        }
+        require(payload.extras.size <= RestoreFlow.MAX_EXTRAS) {
+            "that backup carries ${payload.extras.size} files, which is more than this app " +
+                "writes (${RestoreFlow.MAX_EXTRAS})"
+        }
+
         return Verified(
             prefFiles = payload.prefs.size,
-            prefEntries = payload.prefs.values.sumOf { it.size },
+            prefEntries = entries,
             extras = payload.extras.size,
             payload = payload,
         )

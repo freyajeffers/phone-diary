@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.admin
 
+import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 
@@ -61,6 +62,26 @@ data class SuspensionRead(
 )
 
 /**
+ * What one reconciliation has to change, computed before anything is applied.
+ *
+ * `reconcile()` used to clear every suspension and then re-apply the whole set, which left a
+ * window — one `setPackagesSuspended` call wide — in which a child could open an app the
+ * family had blocked. It also re-suspended every unchanged package on every watchdog tick,
+ * so the platform was asked to change state that was already correct hundreds of times a day
+ * (R12-A1-04).
+ *
+ * The plan is therefore a diff, and it is a value so the rule can be pinned by a test:
+ * nothing already correct is touched, and nothing the phone must never lose is released even
+ * if the policy no longer names it.
+ */
+data class SuspensionDelta(
+    val suspend: Set<String>,
+    val release: Set<String>,
+) {
+    val isEmpty: Boolean get() = suspend.isEmpty() && release.isEmpty()
+}
+
+/**
  * Reads suspension state without treating an absent package as an unreadable policy.
  *
  * A phone that shipped with carrier and OEM apps stripped keeps those packages in the
@@ -103,4 +124,89 @@ object PackageSuspension {
         } catch (ignored: Exception) {
             null
         }
+
+    /**
+     * The difference between what the policy wants suspended and what the platform holds.
+     *
+     * Three rules, and each one is a failure the plan exists to prevent:
+     *
+     *  - a package that is already suspended and still wanted is in neither set, so the
+     *    platform is not asked to redo work it has done (idempotence);
+     *  - anything the phone must never lose — the dialer, the in-call screen, the launcher,
+     *    a keyboard, the emergency dialer — is in `protected` and can never appear in
+     *    [SuspensionDelta.release], even when the policy drops it;
+     *  - a desired package that the platform already holds is not released by a stale
+     *    baseline, because the two sets are disjoint by construction.
+     */
+    fun plan(
+        desired: Set<String>,
+        current: Set<String>,
+        protected: Set<String>,
+    ): SuspensionDelta {
+        val keep = protected + desired
+        return SuspensionDelta(
+            suspend = desired - current,
+            release = current.filterTo(linkedSetOf()) { it !in keep },
+        )
+    }
+}
+
+/**
+ * Which packages a "pause everything" or a bedtime window has to cover.
+ *
+ * The old inventory was "the packages the user installed", which is the wrong definition of
+ * an app: the OEM's own Chrome, YouTube and Photos are `FLAG_SYSTEM`, so a phone whose parent
+ * chose `PauseScope.ALL` or whose bedtime began went quiet for the apps the child had
+ * downloaded and stayed wide open for the browser (R12-A1-04).
+ *
+ * The rule is now the launcher's own: a package is pausable when it can be opened from the
+ * home screen — either because it is not a system package, or because it publishes a launcher
+ * (or TV launcher) intent. That keeps services, providers, keyboards and the settings
+ * deep-link out of the set while covering every app a person can actually tap.
+ */
+object PausablePackages {
+    /**
+     * The intents that put an icon in front of a person.
+     *
+     * A function rather than a stored list: an `Intent` is mutable, and handing the same
+     * instance to a resolver twice invites a caller to add a category to what everyone else is
+     * about to ask.
+     */
+    fun launcherIntents(): List<Intent> =
+        listOf(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER),
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LEANBACK_LAUNCHER),
+        )
+
+    /**
+     * The packages the home screen can start.
+     *
+     * @param query asks the platform for the activities answering one launcher intent.
+     */
+    fun launchable(query: (Intent) -> List<String>): Set<String> =
+        launcherIntents()
+            .flatMap { intent -> runCatching { query(intent) }.getOrDefault(emptyList()) }
+            .filter(String::isNotBlank)
+            .toSet()
+
+    /**
+     * The pausable set, from the installed inventory and the launcher's answer.
+     *
+     * @param installed every application the platform reports for this user.
+     */
+    fun from(
+        installed: List<ApplicationInfo>,
+        launchable: Set<String>,
+        applicationId: String,
+    ): Set<String> =
+        installed
+            .filter { info ->
+                info.packageName != applicationId &&
+                    InstalledPackage.isInstalledForUser(info.flags) &&
+                    (isUserFacing(info) || info.packageName in launchable)
+            }.map { info -> info.packageName }
+            .toSet()
+
+    /** False only for a system package with no icon: a service, a provider, a keyboard. */
+    private fun isUserFacing(info: ApplicationInfo): Boolean = (info.flags and ApplicationInfo.FLAG_SYSTEM) == 0
 }

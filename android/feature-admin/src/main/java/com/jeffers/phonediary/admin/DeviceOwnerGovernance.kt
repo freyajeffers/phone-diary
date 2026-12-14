@@ -216,7 +216,6 @@ object DeviceOwnerPackageController {
             return emptySet()
         }
 
-        clearSuspensions(context)
         val exemptions = resolveExemptions(context)
         val bedtimeActive =
             managed.bedtime?.let { window ->
@@ -228,7 +227,7 @@ object DeviceOwnerPackageController {
         val candidates =
             (
                 store.managedPackages() +
-                    if (store.pauseScope() == PauseScope.ALL) installedUserPackages(context) else emptySet()
+                    if (store.pauseScope() == PauseScope.ALL) pausablePackages(context) else emptySet()
             ) -
                 exemptions.all
         val pauseStore = PauseStore(context)
@@ -259,15 +258,100 @@ object DeviceOwnerPackageController {
                         !OverrideStore(context).active(packageName)
                 paused || bedtimeActive || overBudget
             }
+        return applyDesired(
+            context = context,
+            desired = targets,
+            exemptions = exemptions,
+            reason = if (bedtimeActive) "Bedtime is active" else "local policy reconciliation",
+        )
+    }
+
+    /**
+     * Makes the platform's suspension set match [desired], touching only what differs.
+     *
+     * The clear-then-apply shape that used to live here unsuspended every blocked app and
+     * re-suspended it in the next statement, which is a window a child can launch an app in —
+     * and it asked the platform to redo hundreds of correct suspensions on every watchdog tick
+     * (R12-A1-04).
+     *
+     * When the platform will not say what it holds, the only safe direction is to add: a
+     * package this pass cannot see stays suspended until a later pass can read it, because
+     * releasing something that was blocked is the failure that matters.
+     *
+     * @return the packages newly suspended by this pass.
+     */
+    private fun applyDesired(
+        context: Context,
+        desired: Set<String>,
+        exemptions: Exemptions,
+        reason: String,
+    ): Set<String> {
+        val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return emptySet()
+        val admin = PhoneDiaryAdmin.component(context)
+        val ledger = DeviceOwnerStateLedger.read(context).packageBaselines
+        // Only packages this phone has ever touched are read back: the inventory of a retail
+        // handset is hundreds of packages, and none of the others can be in our suspension set.
+        val known = desired + ledger.map { baseline -> baseline.packageName }
+        val suspended = linkedSetOf<String>()
+        val unreadable = linkedSetOf<String>()
+        known.forEach { packageName ->
+            when (
+                PackageSuspension.readState(packageName) {
+                    manager.isPackageSuspended(admin, packageName)
+                }
+            ) {
+                true -> suspended += packageName
+                false -> Unit
+                // The platform refused to answer. Treated as protected on both sides: it is
+                // neither re-suspended (which would be work on a state we cannot read) nor
+                // released (which could hand back an app a parent had blocked).
+                null -> unreadable += packageName
+            }
+        }
+        // A package that was already suspended before Phone Diary adopted this phone is put
+        // back the way it was found, not released: the baseline is somebody else's decision.
+        val ours = ledger.filterNot { it.suspended }.map { it.packageName }.toSet()
+        val delta =
+            PackageSuspension.plan(
+                desired = desired,
+                current = suspended.filterTo(linkedSetOf()) { it in ours },
+                protected = exemptions.all + unreadable,
+            )
+        release(context, delta.release)
+        if (delta.suspend.isEmpty()) return emptySet()
         return suspend(
             context = context,
-            candidates = targets,
+            candidates = delta.suspend,
             launcherPackage = exemptions.launcher,
             dialerPackages = exemptions.dialers,
             imePackages = exemptions.ime,
             emergencyPackages = exemptions.emergency,
-            reason = if (bedtimeActive) "Bedtime is active" else "local policy reconciliation",
+            reason = reason,
         )
+    }
+
+    /** Lifts suspension from exactly these packages, and nothing else. */
+    private fun release(
+        context: Context,
+        packages: Set<String>,
+    ): Int {
+        if (packages.isEmpty()) return 0
+        val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return 0
+        val admin = PhoneDiaryAdmin.component(context)
+        var released = 0
+        packages.forEach { packageName ->
+            runCatching {
+                val result = manager.setPackagesSuspended(admin, arrayOf(packageName), false)
+                if (result.isEmpty()) released += 1
+            }
+        }
+        if (released > 0) {
+            CaptureLog.forContext(context).record(
+                "DO_PACKAGES_RELEASED",
+                "$released app(s) are no longer paused",
+            )
+        }
+        return released
     }
 
     fun reapplyIfNeeded(
@@ -394,16 +478,29 @@ object DeviceOwnerPackageController {
         )
     }
 
-    private fun installedUserPackages(context: Context): Set<String> =
-        runCatching {
-            context.packageManager
-                .getInstalledApplications(0)
-                .filter { info ->
-                    info.packageName != context.packageName &&
-                        (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) == 0
-                }.map { it.packageName }
-                .toSet()
+    /**
+     * Every app on this phone a person can open, including the OEM's own preloads.
+     *
+     * See [PausablePackages]: the inventory is the launcher's, not "the apps the user
+     * installed", because a phone whose parent chose `PauseScope.ALL` should not stay open
+     * because the browser arrived with the firmware (R12-A1-04).
+     */
+    private fun pausablePackages(context: Context): Set<String> {
+        val manager = context.packageManager
+        val launchable =
+            PausablePackages.launchable { intent ->
+                manager
+                    .queryIntentActivities(intent, 0)
+                    .mapNotNull { it.activityInfo?.packageName }
+            }
+        return runCatching {
+            PausablePackages.from(
+                installed = manager.getInstalledApplications(0),
+                launchable = launchable,
+                applicationId = context.packageName,
+            )
         }.getOrDefault(emptySet())
+    }
 }
 
 object DeviceOwnerFocusController {
