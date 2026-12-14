@@ -119,7 +119,7 @@ class BreakGlassEntry(
                 typed = typed,
                 seed = seed,
                 deviceId = deviceId,
-                scopes = BreakGlass.DEVICE_SCOPES,
+                scopes = BreakGlass.ATTEMPTED_SCOPES,
                 state = store.state(),
                 wallMillis = System.currentTimeMillis(),
                 nowElapsedMillis = SystemClock.elapsedRealtime(),
@@ -156,19 +156,26 @@ class BreakGlassEntry(
         scope: String,
         packageName: String,
     ): Outcome {
-        val applied =
-            runCatching { BreakGlassRedeemer(DeviceBreakGlassActions(context)).apply(scope, packageName) }
+        val redeemer = BreakGlassRedeemer(DeviceBreakGlassActions(context), breakGlassRecorder(context))
+        val outcome =
+            runCatching { redeemer.apply(scope, packageName) }
                 .onFailure { error -> Log.w("PD_BREAKGLASS", "redeeming $scope failed", error) }
-                .getOrDefault(false)
-        if (!applied) return Outcome(false, context.getString(R.string.break_glass_unenroll))
-        val sentence =
-            when (scope) {
-                "bonus_30m" -> R.string.break_glass_bonus
-                "dns_pause_15m" -> R.string.break_glass_pause
-                else -> R.string.break_glass_release
-            }
-        return Outcome(true, context.getString(sentence))
+                .getOrDefault(BreakGlassOutcome.UNAVAILABLE)
+        return when (outcome) {
+            // A real code for a scope this screen will never perform: the digits were right,
+            // and the sentence says so rather than telling a parent she mistyped (R12-A8-07).
+            BreakGlassOutcome.PORTAL_ONLY -> Outcome(false, context.getString(R.string.break_glass_unenroll))
+            BreakGlassOutcome.UNAVAILABLE -> Outcome(false, context.getString(R.string.break_glass_unavailable))
+            BreakGlassOutcome.APPLIED -> Outcome(true, context.getString(sentenceFor(scope)))
+        }
     }
+
+    private fun sentenceFor(scope: String): Int =
+        when (scope) {
+            "bonus_30m" -> R.string.break_glass_bonus
+            "dns_pause_15m" -> R.string.break_glass_pause
+            else -> R.string.break_glass_release
+        }
 
     /** Below two minutes a whole-minute sentence would read "1 minutes", so say "a moment". */
     private fun lockedSentence(remainingMillis: Long): String {

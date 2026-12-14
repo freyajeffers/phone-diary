@@ -65,7 +65,10 @@ class BreakGlassFocusReleaseTest {
     @Test
     fun `the exit_focus scope releases focus, not just the app`() {
         val actions = RecordingActions()
-        assertTrue(BreakGlassRedeemer(actions).apply("exit_focus", "com.android.chrome"))
+        assertEquals(
+            BreakGlassOutcome.APPLIED,
+            BreakGlassRedeemer(actions).apply("exit_focus", "com.android.chrome"),
+        )
         assertEquals(listOf("release:com.android.chrome"), actions.done)
     }
 
@@ -116,8 +119,9 @@ class BreakGlassFocusReleaseTest {
     private class RecordingActions : BreakGlassActions {
         val done = mutableListOf<String>()
 
-        override fun pauseManagedApps(minutes: Int) {
-            done += "pause:$minutes"
+        override fun pausePrivateDns(minutes: Int): Boolean {
+            done += "dns:$minutes"
+            return true
         }
 
         override fun addBonus(

@@ -4,6 +4,7 @@ import android.app.Application
 import com.jeffers.phonediary.admin.AdminDeviceOwnerActions
 import com.jeffers.phonediary.admin.PolicyDriftScheduler
 import com.jeffers.phonediary.admin.ZeroTouchHandoff
+import com.jeffers.phonediary.network.PrivateDnsManager
 import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.CaptureLog
@@ -12,6 +13,8 @@ import com.jeffers.phonediary.data.DiaryEnvironment
 import com.jeffers.phonediary.data.PinnedSigningKeys
 import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.guard.DeviceOwner
+import com.jeffers.phonediary.guard.DnsPause
+import com.jeffers.phonediary.guard.ParentDnsPause
 import com.jeffers.phonediary.guard.SyncWake
 import com.jeffers.phonediary.guard.Syncs
 import com.jeffers.phonediary.guard.UpdateSchedule
@@ -64,6 +67,9 @@ class PhoneDiaryApplication : Application() {
         DeviceOwner.install(AdminDeviceOwnerActions)
         Syncs.install(SyncWake { context -> SyncWorker.runNow(context) })
         Updates.install(UpdateSchedule { context -> SelfUpdateScheduler.ensurePeriodic(context) })
+        // The DNS half of an offline break-glass code: the write is a Device Owner call, so it
+        // lives in :feature-admin and arrives here as one function (R12-A8-07).
+        DnsPause.install(ParentDnsPause { minutes -> PrivateDnsManager.pauseForBreakGlass(this, minutes) })
         // A scanned provisioning QR is staged by :feature-admin and spent by the worker; the
         // bridge is installed here because pairing needs this module's enrollment path.
         ZeroTouchHandoff.install(ZeroTouchPairWorker.handoff)

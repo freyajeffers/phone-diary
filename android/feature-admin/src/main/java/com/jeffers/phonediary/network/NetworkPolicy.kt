@@ -31,6 +31,15 @@ private const val FALLBACK_ACTIVE = "fallback_active"
 
 /** `SystemClock.elapsedRealtime()` at the moment the downgrade started. */
 private const val FALLBACK_STARTED = "fallback_started_elapsed"
+
+/**
+ * How long this downgrade may last, when something other than a captive portal asked for it.
+ *
+ * A captive portal's window is [PrivateDnsManager.CEILING_MS]. A break-glass code names its
+ * own window ("fifteen minutes"), and a code that opened the phone for longer than it said
+ * would be a code nobody can reason about.
+ */
+private const val FALLBACK_BUDGET = "fallback_budget_ms"
 private const val RESTORE_WORK = "pd_private_dns_restore"
 
 private val privateDnsCallbackLock = Any()
@@ -118,13 +127,14 @@ object PrivateDnsManager {
         startedElapsedMs: Long,
         nowElapsedMs: Long,
         validated: Boolean,
+        ceilingMs: Long = CEILING_MS,
     ): FallbackAction {
         if (!fallbackActive) return FallbackAction.NONE
         if (validated) return FallbackAction.RESTORE
         val elapsed = nowElapsedMs - startedElapsedMs
         // A negative elapsed means the clock source restarted (a reboot); the stored start is
         // then meaningless and the ceiling is treated as passed rather than as infinite.
-        if (elapsed < 0 || elapsed >= CEILING_MS) return FallbackAction.RESTORE_AT_CEILING
+        if (elapsed < 0 || elapsed >= ceilingMs.coerceIn(1L, CEILING_MS)) return FallbackAction.RESTORE_AT_CEILING
         return FallbackAction.WAIT
     }
 
@@ -188,6 +198,57 @@ object PrivateDnsManager {
     fun clearLocalState(context: Context) {
         clearFallbackState(context)
         stopPrivateDnsMonitoring(context)
+    }
+
+    /**
+     * Opens the phone's Private DNS for [minutes] on a parent's offline code.
+     *
+     * The same downgrade a captive portal gets, with the same ceiling and the same restore
+     * worker, because a second mechanism would be a second thing to get wrong: the phone
+     * goes back to its locked host on its own, without a network and without being asked
+     * again. The window is clamped to [CEILING_MS], so no code can open the phone for longer
+     * than the design allows — and none can extend it, because the restore runs from a
+     * monotonic start that the network and the child both cannot move (R12-A8-07).
+     *
+     * A phone with no locked host is already open, which is the state the parent asked for;
+     * it answers true and writes nothing.
+     */
+    fun pauseForBreakGlass(
+        context: Context,
+        minutes: Int,
+    ): Boolean {
+        if (!DeviceOwnerGuard.isOwner(context)) return false
+        val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val host = preferences.getString(HOST, null)?.takeIf { it.isNotBlank() }
+        if (host == null) {
+            CaptureLog.forContext(context).record(
+                "DO_PRIVATE_DNS_BREAKGLASS_NOOP",
+                "Break-glass pause requested with no locked host",
+            )
+            return true
+        }
+        val bounded = minutes.coerceIn(1, (CEILING_MS / 60_000L).toInt())
+        val applied = runBlocking(Dispatchers.IO) { applyPrivateDnsOnIo(context, null, preserveFallbackHost = true) }
+        if (!applied) {
+            CaptureLog.forContext(context).record(
+                "DO_PRIVATE_DNS_BREAKGLASS_FAILED",
+                "Private DNS could not be opened for a break-glass code",
+            )
+            return false
+        }
+        preferences
+            .edit()
+            .putString(HOST, host)
+            .putBoolean(FALLBACK_ACTIVE, true)
+            .putLong(FALLBACK_STARTED, android.os.SystemClock.elapsedRealtime())
+            .putLong(FALLBACK_BUDGET, bounded * 60_000L)
+            .apply()
+        CaptureLog.forContext(context).record(
+            "DO_PRIVATE_DNS_BREAKGLASS",
+            "Private DNS opened for $bounded minutes on an offline parent code",
+        )
+        enqueuePrivateDnsRestore(context, bounded * 60_000L)
+        return true
     }
 
     /**
@@ -276,6 +337,9 @@ private fun fallbackToOpportunistic(context: Context) {
         .putBoolean(FALLBACK_ACTIVE, true)
         // The ceiling is measured from here, on a clock the network cannot move.
         .putLong(FALLBACK_STARTED, android.os.SystemClock.elapsedRealtime())
+        // A downgrade the network caused is a captive-portal window, not a parent's: the
+        // budget a break-glass pause left behind would otherwise outlive its own code.
+        .remove(FALLBACK_BUDGET)
         .apply()
     CaptureLog.forContext(context).record(
         "DO_PRIVATE_DNS_FALLBACK",
@@ -343,10 +407,13 @@ private fun stopPrivateDnsMonitoring(context: Context) {
     }
 }
 
-private fun enqueuePrivateDnsRestore(context: Context) {
+private fun enqueuePrivateDnsRestore(
+    context: Context,
+    delayMillis: Long = PrivateDnsManager.FALLBACK_DELAY_MS,
+) {
     val request =
         OneTimeWorkRequestBuilder<PrivateDnsRestoreWorker>()
-            .setInitialDelay(PrivateDnsManager.FALLBACK_DELAY_MS, TimeUnit.MILLISECONDS)
+            .setInitialDelay(delayMillis, TimeUnit.MILLISECONDS)
             .setConstraints(
                 Constraints
                     .Builder()
@@ -363,6 +430,7 @@ private fun clearFallbackState(context: Context) {
         .edit()
         .remove(HOST)
         .remove(FALLBACK_ACTIVE)
+        .remove(FALLBACK_BUDGET)
         .apply()
     runCatching { WorkManager.getInstance(context).cancelUniqueWork(RESTORE_WORK) }
 }
@@ -395,6 +463,9 @@ private fun privateDnsFallbackAction(context: Context): PrivateDnsManager.Fallba
     val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     val active = preferences.getBoolean(FALLBACK_ACTIVE, false)
     if (!active) return PrivateDnsManager.FallbackAction.NONE
+    // A break-glass pause stores the window it was asked for; a captive portal has none and
+    // keeps the design's ceiling.
+    val ceiling = preferences.getLong(FALLBACK_BUDGET, PrivateDnsManager.CEILING_MS)
     // A missing start means an older build wrote the flag; there is no window to honour, so the
     // ceiling is treated as reached rather than reset.
     val started = preferences.getLong(FALLBACK_STARTED, Long.MIN_VALUE / 2)
@@ -403,6 +474,7 @@ private fun privateDnsFallbackAction(context: Context): PrivateDnsManager.Fallba
         startedElapsedMs = started,
         nowElapsedMs = android.os.SystemClock.elapsedRealtime(),
         validated = hasValidatedNetworkForWorker(context),
+        ceilingMs = ceiling,
     )
 }
 

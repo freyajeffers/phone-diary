@@ -106,6 +106,16 @@ object BreakGlass {
 
     val SCOPES = DEVICE_SCOPES + UNENROLL_SCOPE
 
+    /**
+     * The scopes the block screen will even look at.
+     *
+     * [DEVICE_SCOPES] plus the owner's — the last one is recognised so an owner's code is
+     * answered with "that code belongs to the portal" instead of "that code did not match".
+     * Recognising it is not performing it: [com.jeffers.phonediary.guard.BreakGlassRedeemer]
+     * refuses the scope and says where it belongs (R12-A8-07).
+     */
+    val ATTEMPTED_SCOPES = DEVICE_SCOPES + UNENROLL_SCOPE
+
     /** A fresh master seed. 32 bytes is the HKDF output length and the HMAC key size. */
     fun newSeed(): ByteArray {
         val seed = ByteArray(SEED_BYTES)
