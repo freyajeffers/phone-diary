@@ -1,0 +1,91 @@
+{
+  "$comment": [
+    "The licence policy the audit enforces. Three lists, and which one a licence is in",
+    "decides what happens: `distributed` may ship inside the APK or be served by the",
+    "portal; `toolingOnly` may be used by tests, the build, or CI but never be reachable",
+    "from a shipped artifact; `incompatible` is refused everywhere.",
+    "",
+    "Why the split matters: EPL-1.0 (JUnit 4) and GPL-2.0-only cannot be combined into a",
+    "GPL-3.0-or-later work, but running a test under them does not create a combined work.",
+    "A licence missing from all three lists is a violation with no opinion attached — the",
+    "answer is to classify it here deliberately, not to widen a list until the audit passes.",
+    "",
+    "SPDX expressions are evaluated, not string-matched: `MIT OR GPL-2.0` passes because",
+    "MIT is allowed, `MIT AND GPL-2.0-only` fails because the GPL-2.0-only branch cannot be",
+    "satisfied for a distributed artifact."
+  ],
+  "projectLicense": "GPL-3.0-or-later",
+  "distributed": [
+    "0BSD",
+    "AGPL-3.0-only",
+    "AGPL-3.0-or-later",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "GPL-3.0-only",
+    "GPL-3.0-or-later",
+    "ISC",
+    "LGPL-2.1-or-later",
+    "LGPL-3.0-only",
+    "LGPL-3.0-or-later",
+    "MIT",
+    "MPL-2.0",
+    "Unlicense",
+    "Zlib"
+  ],
+  "toolingOnly": [
+    "CDDL-1.0",
+    "CPL-1.0",
+    "EPL-1.0",
+    "EPL-2.0",
+    "GPL-2.0-only",
+    "GPL-2.0-or-later"
+  ],
+  "incompatible": [
+    "BUSL-1.1",
+    "CC-BY-NC-4.0",
+    "Commons-Clause",
+    "Elastic-2.0",
+    "NOASSERTION",
+    "SEE LICENSE IN",
+    "SSPL-1.0",
+    "UNLICENSED"
+  ],
+  "denyGroups": [
+    "com.google.android.gms",
+    "com.google.android.play",
+    "com.google.firebase",
+    "com.google.android.ads",
+    "com.google.android.ump",
+    "com.crashlytics.sdk.android",
+    "io.fabric.sdk.android",
+    "com.appsflyer",
+    "com.amplitude",
+    "com.mixpanel.android",
+    "com.segment.analytics.android",
+    "com.facebook.android",
+    "com.adjust.sdk",
+    "com.onesignal",
+    "io.branch"
+  ],
+  "denyArtifactPrefixes": [
+    "play-services-",
+    "firebase-",
+    "play-core",
+    "ads-identifier",
+    "appset-",
+    "crashlytics"
+  ],
+  "denyPackages": [
+    "@firebase",
+    "@google-cloud",
+    "firebase",
+    "firebase-admin",
+    "@amplitude",
+    "@segment/analytics-node",
+    "@sentry/node",
+    "newrelic"
+  ],
+  "denyFunctionsImports": true
+}

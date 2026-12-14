@@ -1,0 +1,193 @@
+Phone Diary
+Copyright (C) 2026 Freya Mae Jeffers
+SPDX-License-Identifier: GPL-3.0-or-later
+
+This program is free software: you can redistribute it and/or modify it under the
+terms of the GNU General Public License as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along with this
+program. If not, see <https://www.gnu.org/licenses/>. The full text is in `LICENSE`
+at the root of this repository, verbatim and unmodified:
+<https://github.com/freyajeffers/phone-diary/blob/master/LICENSE>
+
+Corresponding source for any published APK is this repository at the tag named in the
+release notes; each tagged build is reproducible from it (`tools/reproducible_build.py`,
+§20.3 of `docs/08-release-engineering.md`).
+
+This file is the attribution notice required by the third-party licences below. The
+Android app ships it byte-for-byte as `assets/NOTICE.txt` and shows it from the
+**Licences and attribution** card at the bottom of the child's home screen, so the
+attribution is reachable on the device and not only in the repository. `tools/licensing/license-audit.mjs` fails the build when a distributed
+dependency is missing from this file or when the two copies differ.
+
+---
+
+## Distributed in the Android app
+
+### AndroidX, Jetpack Compose, Room, WorkManager, Lifecycle
+
+Copyright (C) The Android Open Source Project.
+Licensed under the Apache License, Version 2.0 —
+<https://www.apache.org/licenses/LICENSE-2.0>.
+
+Components: `androidx.core:core-ktx`, `androidx.activity:activity-compose`,
+`androidx.lifecycle:lifecycle-runtime-ktx`, `androidx.lifecycle:lifecycle-runtime-compose`,
+`androidx.work:work-runtime-ktx`, `androidx.window:window`, `androidx.room:room-runtime`,
+`androidx.compose.ui:ui`, `androidx.compose.ui:ui-tooling-preview`,
+`androidx.compose.foundation:foundation`, `androidx.compose.material3:material3`,
+`androidx.compose.runtime:runtime`, `androidx.compose.animation:animation`, and their
+transitive AndroidX dependencies.
+
+### Kotlin and kotlinx
+
+Copyright (C) JetBrains s.r.o. and Kotlin Programming Language contributors.
+Licensed under the Apache License, Version 2.0 —
+<https://www.apache.org/licenses/LICENSE-2.0>.
+
+Components: the Kotlin standard library, `org.jetbrains.kotlinx:kotlinx-coroutines-android`,
+`org.jetbrains.kotlinx:kotlinx-coroutines-core`,
+`org.jetbrains.kotlinx:kotlinx-serialization-json`,
+`org.jetbrains.kotlinx:kotlinx-serialization-core`.
+
+### UnifiedPush Android connector
+
+Copyright (C) UnifiedPush contributors.
+Licensed under the Apache License, Version 2.0 —
+<https://www.apache.org/licenses/LICENSE-2.0>.
+
+Component: `org.unifiedpush.android:connector`. The app ships without a push provider
+by default and polls; the connector is present so a family that runs a distributor can
+use one.
+
+### Bouncy Castle
+
+Copyright (c) 2000 - 2026 The Legion of the Bouncy Castle Inc. (https://www.bouncycastle.org)
+Licensed under the Bouncy Castle Licence, which reads as the MIT licence —
+<https://www.bouncycastle.org/licence.html>.
+
+Component: `org.bouncycastle:bcprov-jdk18on` (Ed25519 policy-signature verification).
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this
+> software and associated documentation files (the "Software"), to deal in the Software
+> without restriction, including without limitation the rights to use, copy, modify,
+> merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+> permit persons to whom the Software is furnished to do so, subject to the following
+> conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies
+> or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+> INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+> PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+> HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+> CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
+> OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+### SQLCipher for Android (Community Edition)
+
+Copyright (c) 2008-2026, ZETETIC, LLC All rights reserved.
+Licensed under the SQLCipher Community Edition licence, a BSD-style licence —
+<https://www.zetetic.net/sqlcipher/license/SQLCIPHER_COMMUNITY_EDITION_LICENSE.txt>.
+
+Component: `net.zetetic:sqlcipher-android`, which bundles the native
+`libsqlcipher.so`. The Community Edition licence requires attribution and the
+reproduction of its licence grant in a user-accessible location; this file is that
+location, and the app renders it.
+
+> Copyright (c) 2008-2026, ZETETIC, LLC All rights reserved.
+>
+> Redistribution and use in source and binary forms, with or without modification, are
+> permitted provided that the following conditions are met:
+>
+> * Redistributions of source code must retain the above copyright notice, this list of
+>   conditions and the following disclaimer.
+> * Redistributions in binary form must reproduce the above copyright notice, this list
+>   of conditions and the following disclaimer in the documentation and/or other
+>   materials provided with the distribution.
+> * Neither the name of the ZETETIC LLC nor the names of its contributors may be used to
+>   endorse or promote products derived from this software without specific prior
+>   written permission.
+>
+> THIS SOFTWARE IS PROVIDED BY ZETETIC LLC ''AS IS'' AND ANY EXPRESS OR IMPLIED
+> WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY
+> AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL ZETETIC LLC BE
+> LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL
+> DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+> LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+> THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+> NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF
+> ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+### SQLite
+
+The author disclaims copyright to this source code. In place of a legal notice, here
+is a blessing:
+
+> May you do good and not evil.
+> May you find forgiveness for yourself and forgive others.
+> May you share freely, never taking more than you give.
+
+Component: SQLite and the SQLite Android bindings, bundled inside
+`net.zetetic:sqlcipher-android` and shipped with Android itself.
+<https://sqlite.org/copyright.html>
+
+### OpenSSL
+
+Copyright (C) The OpenSSL Project. All rights reserved.
+Licensed under the Apache License, Version 2.0, or the original OpenSSL and SSLeay
+licence — <https://openssl-library.org/source/license/index.html>.
+
+Component: the OpenSSL libraries linked into `libsqlcipher.so`.
+"This product includes software developed by the OpenSSL Project for use in the
+OpenSSL Toolkit (<https://www.openssl-library.org/>)."
+
+---
+
+## Served by the portal (not distributed as a binary)
+
+The parent portal is self-hosted by the family. Its runtime dependencies are:
+
+- **Hono** and **@hono/node-server** — Copyright (C) Yusuke Wada and Hono contributors,
+  MIT licence — <https://github.com/honojs/hono/blob/main/LICENSE>.
+- **@supabase/supabase-js** and its `@supabase/*` packages — Copyright (C) Supabase Inc.,
+  MIT licence — <https://github.com/supabase/supabase-js/blob/master/LICENSE>.
+- **iceberg-js**, **tslib** (0BSD) and the transitive MIT/ISC/BSD packages listed in
+  `portal/package-lock.json`.
+
+## Build and test tooling (not distributed)
+
+Listed because the licence audit checks them too; none of these is part of a shipped
+APK or a served page.
+
+| Component | Licence |
+| --- | --- |
+| Android Gradle Plugin, Gradle, detekt, Roborazzi | Apache-2.0 |
+| Kotlin compiler, KSP | Apache-2.0 |
+| ktlint | MIT |
+| JUnit 4 (`junit:junit`) | Eclipse Public License 1.0 |
+| Robolectric, `androidx.test:*`, `androidx.compose.ui:ui-test-junit4` | MIT / Apache-2.0 |
+| Playwright, puppeteer-core, `@playwright/test` | Apache-2.0 |
+| axe-core | Mozilla Public License 2.0 |
+| Pa11y, `@pa11y/html_codesniffer` | LGPL-3.0-only / BSD-3-Clause |
+| Supabase CLI | Apache-2.0 |
+
+The full classification, with the policy that decides it, is
+`tools/licensing/android-dependencies.json` and `tools/licensing/portal-packages.json`;
+`tools/licensing/license-audit.mjs` fails when a declared dependency is missing from
+either list or carries a licence the policy does not allow.
+
+---
+
+## Nothing proprietary
+
+This repository ships no Google Play Services, no Firebase (Crashlytics, Analytics,
+Messaging, Performance), no advertising or attribution SDK, and no closed-source
+component. The licence audit refuses those coordinates by name, in every module and in
+`android/gradle/verification-metadata.xml`, and the release gate scans the built APK for
+GMS classes ([§20.7](docs/08-release-engineering.md) item 4).

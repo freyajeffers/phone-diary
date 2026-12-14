@@ -1,0 +1,136 @@
+{
+  "androidx.activity:activity-compose": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.compose.animation:animation": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.compose.foundation:foundation": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.compose.material3:material3": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.compose.runtime:runtime": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.compose.ui:ui": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.compose.ui:ui-test-junit4": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "androidx.compose.ui:ui-tooling-preview": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.core:core-ktx": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.lifecycle:lifecycle-runtime-compose": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.lifecycle:lifecycle-runtime-ktx": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.room:room-compiler": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "androidx.room:room-runtime": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.test.ext:junit": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "androidx.test.uiautomator:uiautomator": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "androidx.test:core": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "androidx.test:runner": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "androidx.window:window": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.work:work-runtime-ktx": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "io.github.takahirom.roborazzi:roborazzi": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "io.github.takahirom.roborazzi:roborazzi-compose": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "junit:junit": {
+    "license": "EPL-1.0",
+    "ships": false
+  },
+  "net.zetetic:sqlcipher-android": {
+    "license": "BSD-3-Clause",
+    "ships": true,
+    "notice": "ZETETIC, LLC"
+  },
+  "org.bouncycastle:bcprov-jdk18on": {
+    "license": "MIT",
+    "ships": true,
+    "notice": "The Legion of the Bouncy Castle Inc."
+  },
+  "org.jetbrains.kotlinx:kotlinx-coroutines-android": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "JetBrains s.r.o."
+  },
+  "org.jetbrains.kotlinx:kotlinx-coroutines-test": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "org.jetbrains.kotlinx:kotlinx-serialization-json": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "JetBrains s.r.o."
+  },
+  "org.robolectric:robolectric": {
+    "license": "MIT",
+    "ships": false
+  },
+  "org.unifiedpush.android:connector": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "UnifiedPush contributors"
+  }
+}
