@@ -33,6 +33,7 @@ Paste the command and the result, not "tests pass":
 | Portal + DB | `./tools/check-ux.sh` | |
 | Clean-room migrations | `./tools/migrate/run.sh` | |
 | Licence audit | `node tools/licensing/license-audit.mjs` | |
+| Governance documents | `node tools/governance/check-docs.mjs` | |
 | Red team (if security-relevant) | `python3 tools/redteam/redteam.py` | |
 | Edge Functions (if touched) | `./tools/test-functions.sh` | |
 
