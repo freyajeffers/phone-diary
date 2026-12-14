@@ -88,8 +88,10 @@ private fun LicenceDialog(
     val closeLabel = stringResource(R.string.licence_close)
     AlertDialog(
         onDismissRequest = onDismiss,
+        properties = secureDialogProperties(),
         title = { Text(stringResource(R.string.licence_dialog_title)) },
         text = {
+            SecureDialogWindow()
             Column(
                 modifier =
                     Modifier
