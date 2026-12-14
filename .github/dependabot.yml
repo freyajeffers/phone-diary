@@ -112,8 +112,8 @@ updates:
         update-types:
           - "minor"
           - "patch"
-    # Hold Kotlin 2.5.x until intentionally upgraded with both Maven Central and
-    # Gradle Plugin Portal marker POM digests pinned in verification-metadata.xml.
+    # Hold Kotlin 2.5.x (and Detekt 2.0.0-alpha.8+, which targets Kotlin 2.5.0)
+    # until intentionally upgraded with verification-metadata.xml pins refreshed.
     ignore:
       - dependency-name: "org.jetbrains.kotlin:*"
         versions:
@@ -121,6 +121,9 @@ updates:
       - dependency-name: "org.jetbrains.kotlin.*"
         versions:
           - ">= 2.5.0"
+      - dependency-name: "dev.detekt*"
+        versions:
+          - ">= 2.0.0-alpha.8"
 
   - package-ecosystem: "pip"
     directory: "/tools"
