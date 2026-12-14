@@ -1,5 +1,11 @@
 ## [Unreleased]
 
+### Fixed
+
+- **Reproducible Android builds:** resolve the pinned Roborazzi Gradle implementation
+  module directly when the plugin marker is unavailable in an isolated CI cache; normal
+  Gradle plugin resolution remains unchanged for every other plugin.
+
 ## [0.29.1] — 2026-12-14
 
 ### Added
