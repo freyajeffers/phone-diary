@@ -165,16 +165,44 @@ class DeviceStore(
     fun save(enrollment: Enrollment) {
         file.parentFile?.mkdirs()
         val stored = sealed(enrollment)
-        // AtomicFileStore writes a sibling temporary file, flushes it to disk and renames it over
-        // the old one, so a crash mid-write leaves the previous enrollment rather than half of a
-        // new one. A torn `device.json` used to read back as "this phone is not paired" — the
-        // difference between a phone that needs a sync and a phone that needs a parent.
-        AtomicFileStore.writeText(file, json.encodeToString(Enrollment.serializer(), stored))
+        val document = json.encodeToString(Enrollment.serializer(), stored)
+        // A save that replaces a *different* phone's enrollment is a re-pair, and the document it
+        // replaces carries another family's wrapped signing key and session tokens. A rename
+        // would release those blocks without touching them, so this one path destroys them first.
+        // Every other save (a token rotation, a graduation date, a sync stamp) replaces the same
+        // record and keeps the cheap atomic rename.
+        if (replacesAnotherPhone(enrollment.deviceId)) {
+            AtomicFileStore.replaceErasingOld(file, document)
+        } else {
+            // AtomicFileStore writes a sibling temporary file, flushes it to disk and renames it
+            // over the old one, so a crash mid-write leaves the previous enrollment rather than
+            // half of a new one. A torn `device.json` used to read back as "this phone is not
+            // paired" — the difference between a phone that needs a sync and a phone that needs
+            // a parent.
+            AtomicFileStore.writeText(file, document)
+        }
         runCatching {
             file.setReadable(false, false)
             file.setReadable(true, true)
             file.setWritable(true, true)
         }
+    }
+
+    /**
+     * True when what is on disk belongs to some other phone (R12-A2-06).
+     *
+     * Both answers that mean "not this device" lead here: a readable enrollment naming a
+     * different `device_id`, and a file that cannot be decoded at all — [load] already treats the
+     * second as "not paired", so the bytes are of no use to this install and may be a previous
+     * family's.
+     */
+    private fun replacesAnotherPhone(incomingDeviceId: String): Boolean {
+        if (!file.exists()) return false
+        val previous =
+            AtomicFileStore.readText(file)?.let { text ->
+                runCatching { json.decodeFromString(Enrollment.serializer(), text).deviceId }.getOrNull()
+            }
+        return previous != incomingDeviceId
     }
 
     /**
@@ -299,10 +327,20 @@ fun Enrollment.encodedPrivateKey(): ByteArray? =
             runCatching { DeviceKeyVault.openTagged(wrappedPrivateKey, DeviceStoreDomains.PRIVATE_KEY).plaintext }
                 .onFailure { error -> Log.w(DEVICE_STORE_TAG, "the wrapped signing key could not be opened", error) }
                 .getOrNull()
-        privateKeyPkcs8Base64 != null ->
-            runCatching { java.util.Base64.getDecoder().decode(privateKeyPkcs8Base64) }.getOrNull()
+        privateKeyPkcs8Base64 != null -> decodeLegacyPrivateKey(privateKeyPkcs8Base64)
         else -> null
     }
+
+/** A signing key stored in the clear by a schema-1 enrollment, base64-decoded. */
+private fun decodeLegacyPrivateKey(base64: String): ByteArray? {
+    val decoded =
+        runCatching {
+            java.util.Base64
+                .getDecoder()
+                .decode(base64)
+        }
+    return decoded.getOrNull()
+}
 
 /**
  * Attempts the legacy plaintext-key migration without making a temporary Keystore failure look
