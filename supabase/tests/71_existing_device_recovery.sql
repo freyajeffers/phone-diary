@@ -36,7 +36,7 @@ values
    'd7100000-0000-0000-0000-000000000003', 'Other phone', 'Model W71B',
    'other-key-w71', 'other-fingerprint-w71', 'active', 'active', 9, 'install-w71-b');
 
-select extensions.no_plan();
+select extensions.plan(21);
 
 -- The ordinary parent path is authenticated and family-scoped; an API role has no table
 -- write/read door to the authorization rows.

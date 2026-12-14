@@ -7,6 +7,11 @@
 
 ### Fixed
 
+- **Release-gate fixture correctness:** the existing-device recovery pgTAP file now declares
+  its 21-test plan explicitly, and the onboarding accessibility contract accepts the recovery
+  card's intentional alternate heading instead of rejecting the already-integrated recovery
+  flow.
+
 - **F-Droid watcher signer parsing:** accept the current `apksigner` certificate line format, which omits the colon after `Signer #N`, so verified v3 release APKs are not falsely refused.
 
 - **Reproducible Android builds:** resolve the pinned Roborazzi Gradle implementation

@@ -62,7 +62,7 @@ class OnboardingAccessibilityTest {
     fun `the setup screen gives every section a heading and every action a floor`() {
         val screen = functionBody(mainSource("java/com/jeffers/phonediary/screens/OnboardingScreen.kt"), "fun OnboardingScreen(")
 
-        listOf("What is recorded", "What is kept", "Your agreement", "Pair this phone").forEach { title ->
+        listOf("What is recorded", "What is kept", "Your agreement").forEach { title ->
             assertTrue(
                 "\"$title\" should be a card title a screen reader can navigate to",
                 screen.contains("PdCard(title = \"$title\")"),
@@ -72,6 +72,10 @@ class OnboardingAccessibilityTest {
                 Regex("Text\\(\\s*\"${Regex.escape(title)}\"").containsMatchIn(screen),
             )
         }
+        assertTrue(
+            "the pairing card keeps a heading in both ordinary and recovery modes",
+            screen.contains("PdCard(title = if (recoveryMode) \"Recover this phone\" else \"Pair this phone\")"),
+        )
         assertFalse(
             "the card has one name now: the compatibility name left with its last caller",
             screen.contains("WarmPaperCard("),
