@@ -50,6 +50,7 @@ function makeRepo({
   portal = BASE_PORTAL,
   policy = BASE_POLICY,
   declarations = ['implementation("androidx.core:core-ktx:1.19.1")', 'testImplementation("junit:junit:4.13.2")'],
+  catalog = null,
   metadata = [
     { group: "androidx.core", name: "core-ktx", versions: ["1.19.1"] },
     { group: "junit", name: "junit", versions: ["4.13.2"] },
@@ -100,6 +101,7 @@ function makeRepo({
   );
 
   writeFileSync(join(dir, "android/app/build.gradle.kts"), `dependencies {\n${declarations.map((line) => `    ${line}`).join("\n")}\n}\n`);
+  if (catalog !== null) writeFileSync(join(dir, "android/gradle/libs.versions.toml"), catalog);
   writeFileSync(
     join(dir, "android/gradle/verification-metadata.xml"),
     [
@@ -167,6 +169,23 @@ test("the fixture repository passes (positive control)", () => {
   assert.equal(status, 0, JSON.stringify(report.findings));
   assert.equal(report.ok, true);
   assert.deepEqual(report.findings, []);
+});
+
+test("a Gradle version-catalog alias is resolved and audited", () => {
+  const repo = makeRepo({
+    declarations: ["implementation(libs.androidx.core.ktx)", 'testImplementation("junit:junit:4.13.2")'],
+    catalog: [
+      "[versions]",
+      'androidxCore = "1.19.1"',
+      "",
+      "[libraries]",
+      'androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCore" }',
+      "",
+    ].join("\n"),
+  });
+  const { status, report } = run(repo);
+  assert.equal(status, 0, JSON.stringify(report.findings));
+  assert.equal(report.summary.androidDeclared, 2);
 });
 
 test("an unclassified Android dependency is a finding", () => {

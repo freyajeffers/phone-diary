@@ -7,6 +7,8 @@
 
 ### Fixed
 
+- **Licence audit with Gradle version catalogs:** resolve `libs.*` dependency aliases through `android/gradle/libs.versions.toml`, so the Android licence gate continues to classify and verify dependencies after the catalog migration.
+
 - **Release-gate fixture correctness:** the existing-device recovery pgTAP file now declares
   its 21-test plan explicitly, and the onboarding accessibility contract accepts the recovery
   card's intentional alternate heading instead of rejecting the already-integrated recovery
