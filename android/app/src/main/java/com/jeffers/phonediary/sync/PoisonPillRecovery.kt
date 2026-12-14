@@ -10,12 +10,14 @@ import com.jeffers.phonediary.data.SyncEnvelope
 import java.util.UUID
 
 /**
- * Finds the events the server refuses, drops them, and tries the queue once more.
+ * Finds the events the server refuses, sets them aside, and tries the queue once more.
  *
  * The probes are ordinary syncs of a subset, so every accepted probe is also real work:
- * those events are stored now and will be settled as replays by the pass this function
- * triggers. Nothing is dropped on an inconclusive answer, because a rate limit or a lost
- * connection says nothing about the row that happened to be in the probe.
+ * those events are stored now and are settled out of the queue rather than queued again for
+ * the next pass to re-send (R12-A1-05). Rows the search names are quarantined, which writes a
+ * signed receipt and keeps the row on the phone instead of deleting it. Nothing leaves the
+ * queue on an inconclusive answer, because a rate limit or a lost connection says nothing
+ * about the row that happened to be in the probe.
  */
 internal suspend fun isolateAndRecover(
     api: PhoneDiaryApi,
@@ -38,6 +40,15 @@ internal suspend fun isolateAndRecover(
             SyncWorker.recordResult("batch refused; isolation inconclusive after ${isolation.probes} probes")
             ListenableWorker.Result.retry()
         }
+        PoisonPill.Recovery.RetryUnresolved -> {
+            Log.w(
+                "PD_SYNC",
+                "a batch of ${stored.size} was refused; the search stopped at its ceiling " +
+                    "(${isolation.probes} probes) before naming any row, so nothing was dropped",
+            )
+            SyncWorker.recordResult("batch refused; isolation ran out of probes after ${isolation.probes}")
+            ListenableWorker.Result.retry()
+        }
         PoisonPill.Recovery.RetryNoBlame -> {
             // Every row is acceptable on its own, so the refusal is about the envelope —
             // size, shape, or something the next pass will see differently. Dropping data
@@ -51,19 +62,23 @@ internal suspend fun isolateAndRecover(
             ListenableWorker.Result.retry()
         }
         is PoisonPill.Recovery.Quarantine -> {
-            val dropped = events.quarantine(recovery.rejected)
+            // The probes uploaded what they carried, so those rows are done with: settling
+            // them is what makes a search pass shrink the queue instead of re-sending it.
+            val settled = events.settle(isolation.accepted.map { event -> event.eventId })
+            val quarantined = events.quarantine(recovery.rejected)
             Log.w(
                 "PD_SYNC",
-                "dropped $dropped event(s) the server will never accept " +
-                    "(${recovery.rejected.map { it.eventType }}); " +
-                    "${isolation.accepted.size} accepted, ${isolation.probes} probes",
+                "set aside $quarantined event(s) the server will never accept " +
+                    "(${recovery.rejected.map { it.eventType }}); settled $settled accepted, " +
+                    "${isolation.probes} probes${if (recovery.partial) ", search incomplete" else ""}",
             )
             SyncWorker.recordResult(
-                "dropped $dropped unacceptable event(s) after ${isolation.probes} probes",
+                "set aside $quarantined unacceptable event(s) after ${isolation.probes} probes" +
+                    if (recovery.partial) " (search incomplete)" else "",
             )
 
-            // The queue is shorter and now contains only events the server can take, so
-            // the pass that follows is the one that should always have worked.
+            // The queue is shorter and now holds only events the server can take, so the pass
+            // that follows is the one that should always have worked.
             rerun()
         }
     }

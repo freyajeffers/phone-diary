@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.security.DeviceKeyVault
+import com.jeffers.phonediary.security.VaultDomains
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -32,7 +33,11 @@ object PendingPushCleanupStore {
                 PendingCleanup.serializer(),
                 PendingCleanup(enrollment, connectorInstance),
             )
-        val ciphertext = DeviceKeyVault.wrap(plaintext.toByteArray(StandardCharsets.UTF_8))
+        val ciphertext =
+            DeviceKeyVault.seal(
+                plaintext.toByteArray(StandardCharsets.UTF_8),
+                VaultDomains.PUSH_CLEANUP,
+            )
         file.writeText(ciphertext, StandardCharsets.UTF_8)
         file.setReadable(false, false)
         file.setReadable(true, true)
@@ -49,11 +54,21 @@ object PendingPushCleanupStore {
         runCatching {
             val file = file(context)
             if (!file.exists()) return null
-            val plaintext = DeviceKeyVault.unwrap(file.readText(StandardCharsets.UTF_8))
-            json.decodeFromString(
-                PendingCleanup.serializer(),
-                plaintext.toString(StandardCharsets.UTF_8),
-            )
+            val opened =
+                DeviceKeyVault.openTagged(
+                    file.readText(StandardCharsets.UTF_8),
+                    VaultDomains.PUSH_CLEANUP,
+                )
+            val pending =
+                json.decodeFromString(
+                    PendingCleanup.serializer(),
+                    opened.plaintext.toString(StandardCharsets.UTF_8),
+                )
+            if (opened.legacy) {
+                // Written before slots existed: rewritten under this store's label (R12-A2-04).
+                runCatching { save(context, pending.enrollment, pending.connectorInstance) }
+            }
+            pending
         }.onFailure { error ->
             Log.w(TAG, "Could not read the wrapped push cleanup enrollment", error)
         }.getOrNull()

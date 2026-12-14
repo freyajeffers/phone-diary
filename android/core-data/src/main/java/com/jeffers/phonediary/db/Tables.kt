@@ -75,3 +75,36 @@ data class MetaRow(
     @PrimaryKey val name: String,
     val value: String,
 )
+
+/**
+ * One event the server refused, kept instead of deleted (R12-A1-05).
+ *
+ * A poison pill is a row the server will never accept — a malformed id, an unparseable
+ * timestamp — and it blocks every batch behind it. It cannot stay in the queue, so the choice
+ * is between deleting it and setting it aside. Deleting it silently lost a row of the diary
+ * with nothing to show for it; this table is the other answer: the phone keeps what the server
+ * would not take, bounded so the table can never fill the disk, and the queue carries a signed
+ * receipt naming what went.
+ *
+ * [security] marks a row whose type is a governance event (a limit, a break-glass redemption,
+ * an emergency stop). Those are the rows a parent reads to answer "did the phone do what it was
+ * told", so a reader is told when one of them is in here rather than seeing them mixed in with
+ * a rejected notification.
+ */
+@Entity(
+    tableName = "dead_letters",
+    indices = [
+        Index(value = ["event_id"], unique = true),
+        Index(value = ["quarantined_at"]),
+    ],
+)
+data class DeadLetterRow(
+    @PrimaryKey(autoGenerate = true) val seq: Long = 0,
+    @ColumnInfo(name = "event_id") val eventId: String,
+    @ColumnInfo(name = "event_type") val eventType: String,
+    @ColumnInfo(name = "observed_at") val observedAt: String,
+    @ColumnInfo(name = "local_seq") val localSeq: Long?,
+    @ColumnInfo(name = "quarantined_at") val quarantinedAt: Long,
+    val security: Int,
+    val payload: String,
+)

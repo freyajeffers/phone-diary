@@ -28,8 +28,19 @@ class BreakGlassStore(
     /** The unwrapped seed, or null when there is none (or the Keystore key is gone). */
     fun seed(): ByteArray? {
         val wrapped = prefs.getString(KEY_SEED, null) ?: return null
-        return runCatching { DeviceKeyVault.unwrap(wrapped) }
-            .onFailure { error -> Log.w(TAG, "break-glass seed cannot be unwrapped", error) }
+        return runCatching {
+            val opened = DeviceKeyVault.openTagged(wrapped, VaultDomains.BREAKGLASS_SEED)
+            if (opened.legacy) {
+                // Written before slots existed: rewrapped under this store's own label on the
+                // first read, so the unlabelled form cannot be transplanted into another slot
+                // from the next launch onwards (R12-A2-04).
+                prefs
+                    .edit()
+                    .putString(KEY_SEED, DeviceKeyVault.seal(opened.plaintext, VaultDomains.BREAKGLASS_SEED))
+                    .apply()
+            }
+            opened.plaintext
+        }.onFailure { error -> Log.w(TAG, "break-glass seed cannot be unwrapped", error) }
             .getOrNull()
     }
 
@@ -43,7 +54,9 @@ class BreakGlassStore(
         seed()?.let { return it }
         if (!DeviceKeyVault.isAvailable()) return null
         val fresh = BreakGlass.newSeed()
-        val wrapped = runCatching { DeviceKeyVault.wrap(fresh) }.getOrNull() ?: return null
+        val wrapped =
+            runCatching { DeviceKeyVault.seal(fresh, VaultDomains.BREAKGLASS_SEED) }.getOrNull()
+                ?: return null
         prefs
             .edit()
             .putString(KEY_SEED, wrapped)

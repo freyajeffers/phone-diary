@@ -28,9 +28,16 @@ import com.jeffers.phonediary.data.DeviceEvent
 internal object PoisonPill {
     /**
      * Ceiling on round trips for one isolation, so a pathological batch cannot turn a
-     * sync into hundreds of requests on a prepaid data plan. `log2(500)` is 9.
+     * sync into hundreds of requests on a prepaid data plan.
+     *
+     * The search costs about `log2(batch)` probes per bad row, and the batch ceiling is 500,
+     * so nine bad rows fit in about ninety. The old ceiling of 32 could not even converge on
+     * five (R12-A1-05: a queue with more than four refused rows stalled forever, retrying the
+     * same batch every fifteen minutes). Running out is no longer a dead end — whatever the
+     * search has already named is set aside, so each pass makes progress — but it should be
+     * rare enough that the ceiling is a guard rather than the normal path.
      */
-    const val MAX_PROBES = 32
+    const val MAX_PROBES = 96
 
     /** The two refusals that are about the batch's content, not the phone's state. */
     private val contentRefusals: Set<ApiError> =
@@ -51,24 +58,27 @@ internal object PoisonPill {
     /**
      * The outcome of one isolation.
      *
-     * [accepted] and [rejected] keep the batch's own order, because the caller re-sends
-     * them and the queue is ordered. [halted] means a probe could not give a verdict:
-     * nothing may be dropped in that case.
+     * [accepted] and [rejected] keep the batch's own order, because the caller settles the
+     * first and sets the second aside, and neither may be reordered. [halted] means a probe
+     * could not give a verdict at all: nothing may be dropped in that case. [exhausted] means
+     * the probe budget ran out — a different fact, because a search that named some rows still
+     * knows something about them.
      */
     data class Isolation(
         val accepted: List<DeviceEvent>,
         val rejected: List<DeviceEvent>,
         val probes: Int,
         val halted: Boolean,
+        val exhausted: Boolean,
     )
 
     /**
      * What an isolation's verdict means for the queue.
      *
-     * The three cases are the whole decision, and they are a value rather than an `if`
-     * chain so the decision can be pinned by a test: a probe that could not give a verdict
-     * must never cost an event, a batch refused only as a whole has no row to blame, and a
-     * named row is the one case where something is deleted.
+     * The cases are the whole decision, and they are a value rather than an `if` chain so the
+     * decision can be pinned by a test: a probe that could not give a verdict must never cost
+     * an event, a batch refused only as a whole has no row to blame, and a named row is the one
+     * case where something leaves the queue.
      */
     sealed interface Recovery {
         /** [Answer.UNKNOWN] somewhere in the search: nothing may be dropped. */
@@ -77,9 +87,19 @@ internal object PoisonPill {
         /** Every event passed alone, so the refusal was about the envelope. */
         data object RetryNoBlame : Recovery
 
-        /** These rows the server will never accept; the queue is re-sent without them. */
+        /** The budget ran out before any row was named: nothing may be dropped. */
+        data object RetryUnresolved : Recovery
+
+        /**
+         * These rows the server will never accept; the queue is re-sent without them.
+         *
+         * [partial] means the search stopped at its ceiling after naming some rows, so more
+         * may follow on the next pass — the named ones still go, because holding a row the
+         * server refuses forever is what stopped the queue moving in the first place.
+         */
         data class Quarantine(
             val rejected: List<DeviceEvent>,
+            val partial: Boolean,
         ) : Recovery
     }
 
@@ -108,11 +128,12 @@ internal object PoisonPill {
         val rejected = mutableListOf<DeviceEvent>()
         var remaining = maxProbes
         var halted = false
+        var exhausted = false
 
         fun walk(part: List<DeviceEvent>) {
             if (halted || part.isEmpty()) return
             if (remaining <= 0) {
-                halted = true
+                exhausted = true
                 return
             }
             remaining -= 1
@@ -144,6 +165,7 @@ internal object PoisonPill {
             rejected = inOrder(rejected),
             probes = maxProbes - remaining,
             halted = halted,
+            exhausted = exhausted,
         )
     }
 
@@ -151,9 +173,14 @@ internal object PoisonPill {
     fun recoveryFor(isolation: Isolation): Recovery {
         val verdict =
             when {
+                // A probe with no verdict is not evidence about any row, whatever else the
+                // search found: nothing may leave the queue on the strength of a bad minute.
                 isolation.halted -> Recovery.RetryInconclusive
+                isolation.rejected.isEmpty() && isolation.exhausted -> Recovery.RetryUnresolved
                 isolation.rejected.isEmpty() -> Recovery.RetryNoBlame
-                else -> Recovery.Quarantine(isolation.rejected)
+                // Named rows go even when the search stopped early, because keeping one the
+                // server will never accept is what stops the whole queue moving.
+                else -> Recovery.Quarantine(isolation.rejected, partial = isolation.exhausted)
             }
         return verdict
     }

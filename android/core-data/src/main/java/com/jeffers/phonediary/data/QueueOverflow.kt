@@ -49,6 +49,7 @@ object QueueOverflow {
     val PROTECTED_TYPES: Set<String> =
         setOf(
             EVENT_TYPE,
+            QueueQuarantine.EVENT_TYPE,
             "LIMIT_REACHED",
             "EMERGENCY_STOP_COLLECTION",
             "BREAKGLASS_REDEEMED",

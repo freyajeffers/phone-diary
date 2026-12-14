@@ -98,6 +98,8 @@ object SneakernetTransfer {
                 store = PolicyStore(context),
                 expectedFamilyId = enrollment.familyId,
                 bundleFamilyId = body.familyId,
+                expectedDeviceId = enrollment.deviceId,
+                bundleDeviceId = body.deviceId,
                 harden = { policy, categories -> hardeningFailure(context, policy, categories) },
             )
 

@@ -2,7 +2,9 @@ package com.jeffers.phonediary.data
 
 import android.content.Context
 import android.util.Log
+import com.jeffers.phonediary.db.SecureErase
 import com.jeffers.phonediary.security.DeviceKeyVault
+import com.jeffers.phonediary.security.VaultDomains
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -86,14 +88,18 @@ private const val DEVICE_STORE_TAG = "PD_DEVICE_STORE"
 
 /** Domain labels: one per slot, so a ciphertext only opens where it was written. */
 internal object DeviceStoreDomains {
-    const val ACCESS_TOKEN = "phone-diary://device.json/access_token"
-    const val REFRESH_TOKEN = "phone-diary://device.json/refresh_token"
+    const val PRIVATE_KEY: String = VaultDomains.DEVICE_PRIVATE_KEY
+    const val ACCESS_TOKEN: String = VaultDomains.ACCESS_TOKEN
+    const val REFRESH_TOKEN: String = VaultDomains.REFRESH_TOKEN
 }
 
 class DeviceStore(
     context: Context,
-    private val wrapSecret: (ByteArray, String) -> String = DeviceKeyVault::wrapWithAad,
-    private val unwrapSecret: (String, String) -> ByteArray = DeviceKeyVault::unwrapWithAad,
+    private val wrapSecret: (ByteArray, String) -> String = DeviceKeyVault::seal,
+    private val unwrapSecret: (String, String) -> ByteArray = { value, domain ->
+        DeviceKeyVault.openTagged(value, domain).plaintext
+    },
+    private val isSealed: (String) -> Boolean = DeviceKeyVault::isDomainBound,
 ) {
     private val file = File(context.noBackupFilesDir, "device.json")
     private val json =
@@ -131,7 +137,7 @@ class DeviceStore(
             migrateLegacyEnrollment(
                 stored = stored,
                 canWrap = canWrapKey(stored),
-                wrap = DeviceKeyVault::wrap,
+                wrap = { bytes -> DeviceKeyVault.seal(bytes, DeviceStoreDomains.PRIVATE_KEY) },
             )
         return migrateLegacySession(afterKey, unwrapSecret)
     }
@@ -142,13 +148,16 @@ class DeviceStore(
      * [migrate] always returns a different value — its whole point is to hand the caller
      * unwrapped secrets in memory — so comparing the two would rewrite `device.json` with a
      * fresh IV, and therefore fresh bytes, on every single read. What actually needs writing
-     * is a file that still holds a plaintext secret: a legacy key, or a token from before
-     * wrapping existed.
+     * is a file that still holds a plaintext secret (a legacy key, or a token from before
+     * wrapping existed) or a ciphertext that does not name its slot.
      */
     private fun needsSealing(stored: Enrollment): Boolean =
         (stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null) ||
             stored.accessToken.isNotBlank() ||
-            !stored.refreshToken.isNullOrBlank()
+            !stored.refreshToken.isNullOrBlank() ||
+            !isSealed(stored.wrappedPrivateKey) ||
+            (stored.wrappedAccessToken.isNotBlank() && !isSealed(stored.wrappedAccessToken)) ||
+            (stored.wrappedRefreshToken.isNotBlank() && !isSealed(stored.wrappedRefreshToken))
 
     private fun canWrapKey(stored: Enrollment): Boolean =
         stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null && DeviceKeyVault.isAvailable()
@@ -156,12 +165,44 @@ class DeviceStore(
     fun save(enrollment: Enrollment) {
         file.parentFile?.mkdirs()
         val stored = sealed(enrollment)
-        file.writeText(json.encodeToString(Enrollment.serializer(), stored))
+        val document = json.encodeToString(Enrollment.serializer(), stored)
+        // A save that replaces a *different* phone's enrollment is a re-pair, and the document it
+        // replaces carries another family's wrapped signing key and session tokens. A rename
+        // would release those blocks without touching them, so this one path destroys them first.
+        // Every other save (a token rotation, a graduation date, a sync stamp) replaces the same
+        // record and keeps the cheap atomic rename.
+        if (replacesAnotherPhone(enrollment.deviceId)) {
+            AtomicFileStore.replaceErasingOld(file, document)
+        } else {
+            // AtomicFileStore writes a sibling temporary file, flushes it to disk and renames it
+            // over the old one, so a crash mid-write leaves the previous enrollment rather than
+            // half of a new one. A torn `device.json` used to read back as "this phone is not
+            // paired" — the difference between a phone that needs a sync and a phone that needs
+            // a parent.
+            AtomicFileStore.writeText(file, document)
+        }
         runCatching {
             file.setReadable(false, false)
             file.setReadable(true, true)
             file.setWritable(true, true)
         }
+    }
+
+    /**
+     * True when what is on disk belongs to some other phone (R12-A2-06).
+     *
+     * Both answers that mean "not this device" lead here: a readable enrollment naming a
+     * different `device_id`, and a file that cannot be decoded at all — [load] already treats the
+     * second as "not paired", so the bytes are of no use to this install and may be a previous
+     * family's.
+     */
+    private fun replacesAnotherPhone(incomingDeviceId: String): Boolean {
+        if (!file.exists()) return false
+        val previous =
+            AtomicFileStore.readText(file)?.let { text ->
+                runCatching { json.decodeFromString(Enrollment.serializer(), text).deviceId }.getOrNull()
+            }
+        return previous != incomingDeviceId
     }
 
     /**
@@ -254,11 +295,51 @@ class DeviceStore(
         return true
     }
 
+    /**
+     * Destroys the pairing file rather than unlinking it.
+     *
+     * Every path that clears an enrollment is a path where the phone is being handed on,
+     * re-paired or reset — unenroll, export, "start over", a new pairing over an old one. A
+     * `delete()` only removes the directory entry, so the wrapped Ed25519 key and the session
+     * ciphertext stay in the file's blocks for anything that can read a filesystem; [SecureErase]
+     * overwrites them first. What it cannot promise is physical erasure on flash, which is why
+     * the Keystore key is destroyed on the same paths (R12-A2-06).
+     */
     fun clear() {
-        file.delete()
+        SecureErase.erase(file)
     }
 
     fun isEnrolled(): Boolean = load() != null
+}
+
+/**
+ * The PKCS#8 bytes of this enrollment's signing key, or null when they cannot be opened.
+ *
+ * One reader for the three places that need the key — the API client that signs uploads, the
+ * overflow receipt, and the pairing screen that checks it can sign at all — so the slot label is
+ * named once. A legacy enrollment whose key was wrapped before slots existed still opens: the
+ * label is checked first, and an unlabelled value falls back to the empty label it was written
+ * with (R12-A2-04).
+ */
+fun Enrollment.encodedPrivateKey(): ByteArray? =
+    when {
+        wrappedPrivateKey.isNotBlank() ->
+            runCatching { DeviceKeyVault.openTagged(wrappedPrivateKey, DeviceStoreDomains.PRIVATE_KEY).plaintext }
+                .onFailure { error -> Log.w(DEVICE_STORE_TAG, "the wrapped signing key could not be opened", error) }
+                .getOrNull()
+        privateKeyPkcs8Base64 != null -> decodeLegacyPrivateKey(privateKeyPkcs8Base64)
+        else -> null
+    }
+
+/** A signing key stored in the clear by a schema-1 enrollment, base64-decoded. */
+private fun decodeLegacyPrivateKey(base64: String): ByteArray? {
+    val decoded =
+        runCatching {
+            java.util.Base64
+                .getDecoder()
+                .decode(base64)
+        }
+    return decoded.getOrNull()
 }
 
 /**
@@ -297,7 +378,7 @@ fun migrateLegacyEnrollment(
  */
 fun migrateLegacySession(
     stored: Enrollment,
-    unwrap: (String, String) -> ByteArray = DeviceKeyVault::unwrapWithAad,
+    unwrap: (String, String) -> ByteArray = { value, domain -> DeviceKeyVault.openTagged(value, domain).plaintext },
 ): Enrollment {
     val access =
         if (stored.wrappedAccessToken.isBlank()) {

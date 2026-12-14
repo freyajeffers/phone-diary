@@ -1,13 +1,18 @@
 package com.jeffers.phonediary.data
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import com.jeffers.phonediary.mainSourceInAnyModule
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import java.io.File
+import java.nio.file.Files
 
 /**
  * What a re-pair must forget.
@@ -88,4 +93,79 @@ class PreviousEnrollmentWipeTest {
             assertTrue("$wipe must run before push registration", source.indexOf(wipe) < registered)
         }
     }
+
+    /**
+     * A re-pair must not leave the previous family's record in the file's blocks.
+     *
+     * `AtomicFileStore.writeText` renames a staged document over the old one, which releases the
+     * old inode without touching it. The alias here is a hard link to that inode: it survives the
+     * rename, so what it reads afterwards is exactly what a filesystem-level reader would find
+     * where the previous enrollment used to be. With the plain rename it is still the old JSON;
+     * with [AtomicFileStore.replaceErasingOld] it is the zeroed file `SecureErase` left behind.
+     */
+    @Test
+    fun `a re-pair erases the previous device's record instead of renaming over it`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = fakeStore(context)
+        val file = File(context.noBackupFilesDir, "device.json")
+        store.save(enrollment("device-old"))
+        val before = file.readBytes()
+
+        val alias = File(context.noBackupFilesDir, "device.json-as-found")
+        Files.createLink(alias.toPath(), file.toPath())
+        try {
+            store.save(enrollment("device-new"))
+
+            assertTrue("the new enrollment must be readable", file.readText().contains("device-new"))
+            val leftover = alias.readBytes()
+            assertEquals("erasure overwrites the file rather than shortening it", before.size, leftover.size)
+            assertTrue("the previous family's record must be gone", leftover.all { byte -> byte == 0.toByte() })
+        } finally {
+            alias.delete()
+        }
+    }
+
+    /** The control: an ordinary save is the same record, and keeps the cheap atomic rename. */
+    @Test
+    fun `an ordinary save of the same device keeps the previous inode untouched`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = fakeStore(context)
+        val file = File(context.noBackupFilesDir, "device.json")
+        store.save(enrollment("device-one"))
+        val before = file.readBytes()
+
+        val alias = File(context.noBackupFilesDir, "device.json-as-found")
+        Files.createLink(alias.toPath(), file.toPath())
+        try {
+            store.save(enrollment("device-one").copy(lastSyncAtEpochMillis = 42))
+
+            assertTrue("the same phone's newer record must be readable", file.readText().contains("42"))
+            assertNotEquals("a token rotation must not pay for an erase", 0, alias.readBytes().size)
+            assertTrue(
+                "the previous document is only released, not rewritten",
+                alias.readBytes().contentEquals(before),
+            )
+        } finally {
+            alias.delete()
+        }
+    }
+
+    private fun fakeStore(context: Context) =
+        DeviceStore(
+            context,
+            wrapSecret = { bytes, domain -> "wrapped:$domain:${bytes.size}" },
+            unwrapSecret = { _, _ -> ByteArray(0) },
+            isSealed = { value -> value.startsWith("wrapped:") },
+        )
+
+    private fun enrollment(deviceId: String) =
+        Enrollment(
+            deviceId = deviceId,
+            familyId = "family-1",
+            familyName = "The Jeffers",
+            deviceName = "Phone",
+            keyFingerprint = "fingerprint",
+            publicKeyPem = "pem",
+            wrappedPrivateKey = "wrapped:private",
+        )
 }
