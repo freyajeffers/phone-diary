@@ -5,24 +5,23 @@ import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.data.AttestationClient
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceStore
-import com.jeffers.phonediary.data.encodedPrivateKey
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.InstallId
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.Session
+import com.jeffers.phonediary.data.encodedPrivateKey
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.security.DeviceKeyVault
-import com.jeffers.phonediary.security.VaultDomains
 import com.jeffers.phonediary.security.DeviceKeys
 import com.jeffers.phonediary.security.Ed25519
+import com.jeffers.phonediary.security.VaultDomains
 import kotlinx.serialization.json.jsonPrimitive
 import java.security.spec.PKCS8EncodedKeySpec
-import java.util.Base64
 
 /**
  * The one place that performs enrollment, shared by the onboarding screen and

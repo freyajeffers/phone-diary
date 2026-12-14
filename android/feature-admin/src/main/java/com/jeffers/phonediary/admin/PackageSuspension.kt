@@ -184,7 +184,8 @@ object PausablePackages {
      * @param query asks the platform for the activities answering one launcher intent.
      */
     fun launchable(query: (Intent) -> List<String>): Set<String> =
-        launcherIntents().flatMap { intent -> runCatching { query(intent) }.getOrDefault(emptyList()) }
+        launcherIntents()
+            .flatMap { intent -> runCatching { query(intent) }.getOrDefault(emptyList()) }
             .filter(String::isNotBlank)
             .toSet()
 
@@ -207,6 +208,5 @@ object PausablePackages {
             .toSet()
 
     /** False only for a system package with no icon: a service, a provider, a keyboard. */
-    private fun isUserFacing(info: ApplicationInfo): Boolean =
-        (info.flags and ApplicationInfo.FLAG_SYSTEM) == 0
+    private fun isUserFacing(info: ApplicationInfo): Boolean = (info.flags and ApplicationInfo.FLAG_SYSTEM) == 0
 }

@@ -106,8 +106,10 @@ object QueueQuarantine {
         localSeq: Long,
         letters: List<Letter>,
         kept: Int,
-    ): ByteArray =
-        "$DOMAIN\u0000${canonical(eventId, observedAt, localSeq, letters, kept)}".toByteArray(Charsets.UTF_8)
+    ): ByteArray {
+        val message = "$DOMAIN\u0000${canonical(eventId, observedAt, localSeq, letters, kept)}"
+        return message.toByteArray(Charsets.UTF_8)
+    }
 
     /**
      * The summary's payload.
@@ -126,12 +128,16 @@ object QueueQuarantine {
         keyFingerprint: String? = null,
     ): JsonObject =
         buildJsonObject {
+            // Two locals rather than two long chains: a chain of four calls has to be broken
+            // across lines, and a statement broken across lines reads worse than a name.
+            val kinds = letters.map { letter -> letter.eventType }.distinct().sorted()
+            val named = letters.take(MAX_NAMED).map { letter -> letter.eventId }
             put("count", letters.size)
             put("kept", kept)
             put("local_seq", localSeq)
             put("observed_at", observedAt)
-            put("event_ids", letters.take(MAX_NAMED).map { letter -> letter.eventId }.joinToString(","))
-            put("event_types", letters.map { letter -> letter.eventType }.distinct().sorted().joinToString(","))
+            put("event_ids", named.joinToString(","))
+            put("event_types", kinds.joinToString(","))
             put("security_events", letters.count { letter -> letter.security })
             put("digest", digest(letters))
             // Kept in the payload as well, so the signature can be checked against exactly the
@@ -162,9 +168,8 @@ object QueueQuarantine {
             append("{\"count\":").append(letters.size)
             append(",\"digest\":\"").append(digest(letters)).append('"')
             append(",\"event_id\":\"").append(eventId).append('"')
-            append(",\"event_types\":\"").append(
-                letters.map { letter -> letter.eventType }.distinct().sorted().joinToString(","),
-            ).append('"')
+            val types = letters.map { letter -> letter.eventType }.distinct().sorted()
+            append(",\"event_types\":\"").append(types.joinToString(",")).append('"')
             append(",\"kept\":").append(kept)
             append(",\"local_seq\":").append(localSeq?.toString() ?: "null")
             append(",\"observed_at\":\"").append(observedAt).append('"')
