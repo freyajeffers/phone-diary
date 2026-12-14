@@ -67,10 +67,22 @@ jobs:
       - name: pgTAP
         run: npx supabase test db
 
-      # The threat model as a gate: nine attacks, each run against this checkout and each
-      # proved able to fail by the suite's own tests. Exit 3 — an attack that could not be
-      # executed — fails the job, because "we did not look" is not a pass.
-      - name: Red team (nine attacks, every one able to fail)
+      # The offline verifier a parent or a child runs on an exported bundle (W12-02F).
+      # Node-only and zero-dependency, so it runs before the red team that executes it.
+      - name: Offline chain verification (family chain, six links)
+        run: node --test tools/verify-family-chain.test.mjs
+
+      # The zero-install browser verifier: CSP hashes sealed, wordlist and SAS vectors in
+      # parity, under the 500-line budget (KB-W12-02G).
+      - name: Standalone verifier (structural and SAS parity)
+        run: |
+          node tools/verify-standalone/seal.mjs --check
+          node --test tools/verify-standalone/verify-standalone.test.mjs
+
+      # The threat model as a gate: thirteen attacks, each run against this checkout and
+      # each proved able to fail by the suite's own tests. Exit 3 — an attack that could
+      # not be executed — fails the job, because "we did not look" is not a pass.
+      - name: Red team (thirteen attacks, every one able to fail)
         run: |
           python3 tools/test_redteam.py
           python3 tools/redteam/redteam.py --markdown redteam.md
@@ -156,6 +168,13 @@ jobs:
       - name: Visual regression matrix
         working-directory: portal
         run: npx playwright test
+
+      # The shipped standalone verifier opened over file:// in the pinned Chromium: the
+      # valid bundle must verify all six links with zero network requests, and every
+      # tampered fixture must be refused with its finding code (KB-W12-02G).
+      - name: Standalone verifier in Chromium
+        working-directory: portal
+        run: npx playwright test --config playwright.verify.config.mjs
 
       # Layers 2 and 3 of the exit gate, over the same renders in a real browser: axe-core
       # against the WCAG A/AA tags this repository pins, then Pa11y's own WCAG2AA pipeline.

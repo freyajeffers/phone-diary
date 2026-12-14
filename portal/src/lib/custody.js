@@ -9,6 +9,8 @@
  * sentence below is about a decision, not about markup.
  */
 
+import { sasForCanonical } from "../../../supabase/functions/sign-policy/operation-sas.mjs";
+
 /** The floor the plan asks for, in one place: two keys from two different people. */
 export const REQUIRED_PARENT_KEYS = 2;
 export const REQUIRED_PARENT_HOLDERS = 2;
@@ -196,4 +198,72 @@ export function keyDescription(key) {
   const holder = String(key?.holder ?? "").trim();
   const kind = key?.scheme === "webauthn_es256" ? "Hardware key" : "Offline key card";
   return holder ? `${kind} · ${holder}` : kind;
+}
+
+/**
+ * The six Operation SAS words for a co-sign step (`W12-02G`, `R9-PT-06`).
+ *
+ * Derived, never stored: the same canonical and operation produce the same six words on
+ * the co-signing parent's page, on the child's phone and in the offline verifier, because
+ * every surface runs the one implementation in
+ * `supabase/functions/sign-policy/operation-sas.mjs` (or its WebCrypto copy held to
+ * `tools/signing/operation-sas-vectors.json`). The derivation is a 200,000-iteration
+ * PBKDF2, so this is deliberately async: a page render pays ~40ms once to make the code
+ * expensive to grind rather than a hash anyone can enumerate.
+ *
+ * Empty on any refusal: a page with no SAS still asks for the signature and still shows
+ * the exact bytes, so a derivation problem is a missing confirmation aid, not a reason to
+ * refuse a parent her own form — and never an invitation to print a made-up code.
+ *
+ * @param {string} operation
+ * @param {string} canonical
+ * @returns {Promise<string[]>} six `NN · word` labels, or []
+ */
+export async function operationSas(operation, canonical) {
+  try {
+    const derived = await sasForCanonical({ operation, canonical });
+    return derived.ok ? derived.words.map((word) => word.label) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The phrase a parent types before a destructive co-sign unlocks the hardware-key button
+ * (`W12-02G`): the household's own name for `delete_family`, and the phone's own nickname
+ * for `UNENROLL_DEVICE_OWNER`. Deliberately not the action's name — a rushed "Delete"
+ * is exactly the confirmation that proves nothing; typing the thing being acted on is.
+ *
+ * @param {string} action
+ * @param {{name?: string}|null|undefined} family
+ * @param {string} deviceNickname
+ * @returns {string}
+ */
+export function cosignConfirmPhrase(action, family, deviceNickname) {
+  const verb = String(action ?? "").toLowerCase();
+  if (verb === "delete_family") return String(family?.name ?? "").trim();
+  if (verb === "unenroll_device_owner") return String(deviceNickname ?? "").trim();
+  return "";
+}
+
+/**
+ * The one-sentence consequence shown beside the typed confirmation, so the sentence the
+ * parent is agreeing to is on the page before the fingerprint prompt appears.
+ *
+ * @param {string} action
+ * @returns {string}
+ */
+export function cosignConsequence(action) {
+  switch (String(action ?? "").toLowerCase()) {
+    case "delete_family":
+      return "Both signatures schedule the whole household for deletion in 72 hours; until then the owner can still cancel it.";
+    case "unenroll_device_owner":
+      return "Both signatures take Device Owner off this phone, so its management controls stop.";
+    case "publish_policy":
+      return "Both signatures publish this policy revision to the phone.";
+    case "reset_device":
+      return "Both signatures reset this phone the next time it checks in.";
+    default:
+      return "";
+  }
 }

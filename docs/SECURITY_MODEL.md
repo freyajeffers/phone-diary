@@ -1,0 +1,115 @@
+# Phone Diary — security model
+
+This is the public, plain-language security model: who is trusted with what, which actions
+need two people, and how a parent, a child or an outside reader checks the claims for
+themselves. The engineering detail lives in `docs/06-security-and-integrity.md`,
+`docs/15-threat-model.md` and `docs/16-witnessing-and-verification.md`; what verification
+cannot prove is in `docs/HONEST_LIMITS.md`.
+
+## The shape of the custody
+
+Phone Diary is built for one family: a child's phone, one or two parents, and a portal
+running on a host the parents (or someone they trust) operate. Three adversaries dominate the
+design:
+
+| Actor | Capability | What stops them |
+| --- | --- | --- |
+| A compromised or hostile host (**ADV-7**) | Reads the database, rewrites rows, serves a different web page | Two-parent custody keys held outside the host; per-device signing keys that never leave hardware; hourly witness checkpoints; offline verification with an out-of-band pin |
+| A parent acting behind the other parent's back (**ADV-8**) | Uses a session to read or act alone | Every sensitive read is written to the hash-chained audit log the child can read; destructive actions require both parents' keys when split custody is enforced |
+| The child (**ADV-9**) | Wants to hide activity or deny what was recorded | Every event batch is signed by the phone's hardware-bound key; deleting local rows does not erase the signed batches already accepted |
+
+Useful limits that are *not* attackers: a parent who is given the child's unlocked phone can
+do what an unlocked phone allows; a child who reflashes the device leaves the managed state
+(and the portal shows the phone missing); the host can stop serving — it cannot make the
+family's own copies of the record disappear.
+
+## The keys
+
+- **Device key (`K_device`)**: generated on the child's phone in StrongBox or the TEE where
+  available, and attested. Every sync batch is signed with it. The server stores only the
+  public half; the private half is non-exportable.
+- **Server policy key (`K_server`)**: signs policy revisions (Ed25519). The public key is
+  pinned in the app (`PolicyApplier` accepts only the pinned key id and PEM).
+- **Parent custody keys (`K_parent`)**: one per parent, created either by a passkey in the
+  browser (`webauthn_es256`) or as an offline card (`ed25519`, printed from
+  `tools/signing/cosign-offline.mjs`). The private half never reaches the server.
+- **Backup key**: backups are encrypted to the parent's public `age` recipient. The server
+  holds only `age1…`; `tools/backup/run-backup.sh` refuses to run if `AGE-SECRET-KEY-…`
+  appears in its config or environment. The matching identity lives offline, with the parent.
+
+## Two-key actions (2-of-2)
+
+When a household is **in split custody** — two parents hold active custody keys — the
+following need both parents' signatures over the exact bytes:
+
+1. publishing a policy revision;
+2. taking Device Owner off the phone (`UNENROLL_DEVICE_OWNER`);
+3. resetting the phone (`RESET_DEVICE`);
+4. deleting the household (`DELETE_FAMILY`, which also waits a 72-hour cooling-off window);
+5. rotating the phone's break-glass seed.
+
+Each co-sign page shows the **six-word Operation SAS** (`NN · word`, six words = 48 bits)
+derived from the exact canonical bytes with PBKDF2-HMAC-SHA256 (200,000 iterations) over
+`PD_COSIGN_V1|<operation>|sha256(canonical)`. Both screens — the co-signing parent's page and
+the other co-signer's screen, the offline card tool or the standalone verifier — must show the
+same six words; if any word differs, do not sign. Destructive co-signs (`DELETE_FAMILY`,
+`UNENROLL_DEVICE_OWNER`) also require typing the household name or the phone's nickname and
+showing a one-sentence consequence before the passkey prompt opens.
+
+## Break-glass and emergencies
+
+- The four offline parent codes are derived from a per-device seed sealed with the host-only
+  `app.breakglass_kek`. The lesser scopes (extra time, short pause, release one app) stay
+  available so a household is not locked out when the network is.
+- **`unenroll` is disabled on the server once a household is in split custody.** The
+  recovery path for removing management is the parent's offline Recovery Sheet and the
+  2-of-2 ceremony; the host cannot mint a TOTP that bypasses it.
+- An emergency stop (`EMERGENCY_STOP_COLLECTION`) halts collection immediately and blocks
+  scheduled wipes for 72 hours. The Emergency Safety Floor keeps 911, 988, ICE and the
+  lock-screen dialer reachable regardless of policy.
+
+## Backups and deletion
+
+- Backups are nightly `pg_dump | age` artifacts, encrypted to the parent's public key, whose
+  size and SHA-256 are recorded in a completion record. Decryption happens with the offline
+  identity (see `tools/backup/verify-restore.sh` for the drill).
+- `DELETE_FAMILY` schedules a 72-hour cooling-off period and writes an immediate
+  `FAMILY_DELETION_SCHEDULED` audit entry carrying a witness receipt digest
+  (`sha256` over family, job, deadline, required approvals and intent). Every member —
+  including the child's viewer account — can read the scheduled deadline and digest; the
+  owner's receipt address is withheld from viewers. Cancelling within the window leaves the
+  household as it was.
+
+## Checking the claims yourself
+
+Export the family's verification bundle (`/f/:familyId/audit/verify-bundle` or the Android
+card) and check it in one of three places with nothing but the file:
+
+- `node tools/verify-family-chain.mjs bundle.json` (zero-dependency Node);
+- `tools/verify-standalone/verify.html` (a single readable page opened in a browser, no
+  network, WebCrypto only);
+- the portal's **Proof & integrity** page (for orientation, not as evidence).
+
+The six links are:
+
+1. the family's audit chain, from genesis to its head;
+2. each phone's event chain (live and archived);
+3. each signed upload batch, against the phone's attested key;
+4. each policy revision: the server's signature, and the second parent's co-signature when
+   custody is enforced;
+5. the witness checkpoint chain;
+6. software parity: each phone's reported running-APK SHA-256 against the release-gate
+   hashes the latest signed policy pinned.
+
+A bundle alone cannot defeat a host that recomputes every hash after rewriting; the
+out-of-band pin file (`--write-pin` / `--pin`) and the witness checkpoints kept outside the
+server are what make a full rewrite visible. The standalone verifier also derives the same
+six Operation SAS words for any pasted canonical, so a co-signing pair can compare without
+the portal.
+
+## What you can rely on here, and what you cannot
+
+`docs/HONEST_LIMITS.md` states the boundaries plainly, and the code says the same to the
+people using it. Where a control is enforced by a database constraint or a signature the
+server cannot forge, the document says so; where a claim depends on the host behaving (a
+checkpoint being taken on time, a UI reporting a value) it says that too.

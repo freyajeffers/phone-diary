@@ -27,11 +27,12 @@ export {
   signInPage,
   startPage,
 } from "./views/pages-auth.js";
+export { integrityPage } from "./views/pages-audit.js";
 export { schoolCalendarPage } from "./views/pages-calendar.js";
 export { devicePage } from "./views/pages-device.js";
 export { householdPage } from "./views/pages-household.js";
 export { coSignPage, custodyPage } from "./views/pages-custody.js";
-export { deletionReceiptPage, familyDeletionPanel } from "./views/pages-deletion.js";
+export { deletionReceiptPage, deletionScheduleBanner, familyDeletionPanel } from "./views/pages-deletion.js";
 export { overviewPage } from "./views/pages-overview.js";
 export { familyPauseBar, release03Page } from "./views/pages-release03.js";
 export { deviceOwnerPage } from "./views/pages-owner.js";

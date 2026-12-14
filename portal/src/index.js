@@ -21,6 +21,7 @@ import {
   postSessionsEndOthers,
   postSignOut,
 } from "./routes/account.js";
+import { getIntegrityPage, getVerificationBundle } from "./routes/audit.js";
 import { getSchoolCalendar, postSchoolCalendar } from "./routes/calendar.js";
 import { postDeviceCommands, postDeviceSync, postTimeRequest } from "./routes/commands.js";
 import { postAttest, postAttestChallenge } from "./routes/attest.js";
@@ -109,6 +110,7 @@ import {
   STATIC_ICONS,
   getDeviceRefreshJs,
   getPortalCosignJs,
+  getStandaloneVerifier,
   getFavicon,
   getManifest,
   getPortalAuthJs,
@@ -201,6 +203,7 @@ app.post("/account/passkeys/registration/verify", postPasskeyRegistrationVerify)
 // Split custody: an existing passkey re-asserted here mints the five-minute ticket that lets
 // the two routes above proceed in a latched household (`lib/step-up.js`).
 app.post("/account/passkeys/step-up", postPasskeyStepUp);
+app.get("/verify.html", getStandaloneVerifier);
 app.get("/assets/portal-auth.js", getPortalAuthJs);
 app.get("/assets/portal-cosign.js", getPortalCosignJs);
 app.get("/assets/device-refresh.js", getDeviceRefreshJs);
@@ -228,6 +231,14 @@ app.get("/f/:familyId/devices/:deviceId/graduation", getGraduationManifest);
 // The adults, the children and which screen belongs to whom. Registered after the
 // family guard, like every other /f/ route: the handlers read the loaded family.
 app.get("/f/:familyId/household", getHousehold);
+// ---------------------------------------------------------------------------
+// Proof & integrity: the same bundle a parent and a child check offline (W12-02F)
+// ---------------------------------------------------------------------------
+// Readable by every member on purpose. A page that only the owner could open would be
+// a chain the child has to take on trust, which is the thing split custody exists to
+// remove.
+app.get("/f/:familyId/audit", getIntegrityPage);
+app.get("/f/:familyId/audit/verify-bundle", getVerificationBundle);
 // ---------------------------------------------------------------------------
 // Custody: the parent key registry and the 2-of-2 co-signing step
 // ---------------------------------------------------------------------------

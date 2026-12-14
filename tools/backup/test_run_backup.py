@@ -143,6 +143,38 @@ class BackupSentinelTest(unittest.TestCase):
         self.assertEqual(status["status"], "failed")
         self.assertNotEqual(status["exit_code"], 0)
 
+    def test_a_private_age_key_in_the_config_is_refused_before_anything_runs(self) -> None:
+        self.env_file.write_text(
+            self.env_file.read_text(encoding="utf-8")
+            + "BACKUP_AGE_IDENTITY=AGE-SECRET-KEY-1EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE\n",
+            encoding="utf-8",
+        )
+        result = self._run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AGE-SECRET-KEY-", result.stderr)
+        self.assertEqual(list(self.backup_dir.glob("*.dump.age")), [], "no dump may be published")
+        status = json.loads(self.status_file.read_text(encoding="utf-8"))
+        self.assertEqual(status["status"], "failed")
+        self.assertNotIn("AGE-SECRET-KEY-", self.status_file.read_text(encoding="utf-8"))
+
+    def test_a_private_age_key_in_the_environment_is_refused_too(self) -> None:
+        result = self._run(PD_AGE_IDENTITY="AGE-SECRET-KEY-1EXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLEEXAMPLE")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("AGE-SECRET-KEY-", result.stderr)
+        self.assertEqual(list(self.backup_dir.glob("*.dump.age")), [])
+        status = json.loads(self.status_file.read_text(encoding="utf-8"))
+        self.assertEqual(status["status"], "failed")
+
+    def test_an_empty_secret_key_variable_is_still_refused(self) -> None:
+        result = self._run(BACKUP_AGE_SECRET_KEY="")
+        self.assertEqual(result.returncode, 0, "an unset/empty variable is not a key; only a present one")
+
+    def test_the_public_recipient_alone_runs_normally(self) -> None:
+        result = self._run()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        status = json.loads(self.status_file.read_text(encoding="utf-8"))
+        self.assertEqual(status["status"], "ok")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

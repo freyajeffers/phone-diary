@@ -25,7 +25,7 @@ import { blockingFindings, lintPolicyChange } from "../lib/policy-linter.js";
 import { applyTrustPreset } from "../lib/trust-presets.js";
 import { envelopeVersionOf, publishRequest } from "../lib/policy-envelope.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
-import { coSignRequired, readCarriedBody, readCosignature } from "../lib/custody.js";
+import { coSignRequired, cosignConsequence, operationSas, readCarriedBody, readCosignature } from "../lib/custody.js";
 import { formErrorPath } from "../lib/portal-controls.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import {
@@ -783,6 +783,7 @@ export async function postPolicy(c) {
     }
     const listing = custody;
     const mine = (listing.keys ?? []).filter((key) => key.mine === true && key.status === "active");
+    const policyCanonical = String(canonical.data?.canonical ?? "");
     return html(
       c,
       familyLayout(c, {
@@ -797,12 +798,14 @@ export async function postPolicy(c) {
           summary: "Publishing it needs the other parent's key as well as yours.",
           challenge: String(canonical.data?.challenge_b64url ?? ""),
           sha256: String(canonical.data?.sha256 ?? ""),
-          offline: String(canonical.data?.canonical ?? ""),
+          offline: policyCanonical,
           keys: mine,
           returnPath: pagePath,
           // The second signature authorises *this publish*, so the finished form goes back
           // to the policy page and the publish happens there, carrying the same body.
           postPath: pagePath,
+          sas: await operationSas("publish_policy", policyCanonical),
+          consequence: cosignConsequence("publish_policy"),
           intent: {
             pd_body: JSON.stringify(parsed),
             expected_revision: String(expectedRevision ?? ""),

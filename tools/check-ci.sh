@@ -252,6 +252,32 @@ else
 fi
 
 echo
+echo "########## offline chain verification (W12-02F / W12-02G) ##########"
+# The verifier a parent or a child runs on an exported bundle. Zero dependencies, Node
+# standard library only; its own test suite builds real Ed25519/P-256 signed fixtures and
+# tampers with each of the six links in turn.
+if node --test "$here/../tools/verify-family-chain.test.mjs"; then
+  echo "OFFLINE CHAIN VERIFIER (six links, tamper-refusing): PASS"
+else
+  echo "OFFLINE CHAIN VERIFIER: FAIL" >&2
+  fail=1
+fi
+# The zero-install browser verifier: CSP hashes sealed, wordlist parity, under the line
+# budget, then the shipped page driven in Chromium over the same fixtures.
+if node tools/verify-standalone/seal.mjs --check && node --test tools/verify-standalone/verify-standalone.test.mjs; then
+  echo "STANDALONE VERIFIER (structure, CSP, wordlist parity): PASS"
+else
+  echo "STANDALONE VERIFIER: FAIL" >&2
+  fail=1
+fi
+if ( cd portal && npx playwright test --config playwright.verify.config.mjs ); then
+  echo "STANDALONE VERIFIER IN CHROMIUM (six links, tamper-refusing): PASS"
+else
+  echo "STANDALONE VERIFIER IN CHROMIUM: FAIL" >&2
+  fail=1
+fi
+
+echo
 echo "########## red team (the absence of a way past the product) ##########"
 # Every other section here proves a *feature*. This one proves the absence of a bypass,
 # and it is the only section whose pass can be wrong in a way nobody notices: an attack
@@ -272,7 +298,7 @@ else
   fail=1
 fi
 if python3 tools/redteam/redteam.py --markdown "${TMPDIR:-/tmp}/pd-redteam.md"; then
-  echo "RED TEAM (9 attacks, all blocked): PASS"
+  echo "RED TEAM (13 attacks, all blocked): PASS"
 else
   echo "RED TEAM: FAIL — a bypass, or an attack that could not be executed" >&2
   cat "${TMPDIR:-/tmp}/pd-redteam.md" 2>/dev/null
