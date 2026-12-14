@@ -7,6 +7,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
+import com.jeffers.phonediary.data.BlockDebounce
 import com.jeffers.phonediary.data.CaptureBlocklist
 import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.CollectionGateStore
@@ -104,7 +105,16 @@ class AppGuardService : AccessibilityService() {
         )
     }
 
-    private var lastBlockAtMillis: Long = 0
+    /**
+     * Swallows one app's relaunch burst, per app.
+     *
+     * This was a single scalar: any block within the window was dropped, so a child whose
+     * budget ran out in one app, and then in a second one 1.2 seconds later, got a block
+     * screen for the first app and nothing for the second — a bypass that needs nothing more
+     * than opening two apps (R12-A1-07). [BlockDebounce] owns the rule so it can be tested
+     * without a device.
+     */
+    private val blockDebounce = BlockDebounce()
     private var lastSeedAtMillis: Long = 0
 
     /** Last time the panes were re-read after a window-list or content change. */
@@ -215,8 +225,7 @@ class AppGuardService : AccessibilityService() {
         collector = UsageCollector(applicationContext)
         bonuses = BonusStore(applicationContext)
         pauses = PauseStore(applicationContext)
-        exemptPackages = resolveExemptPackages()
-        dialerPackages = DialerPackages.resolve(applicationContext)
+        resolveExemptions()
         registerScreenReceiver()
         registerAccessibilitySettingsObserver()
         scheduleBudgetTick()
@@ -260,7 +269,7 @@ class AppGuardService : AccessibilityService() {
             scheduleBudgetTick(nextTickDelay())
             return
         }
-        if (pkg == SYSTEM_UI) return
+        if (pkg == GuardExemptions.SYSTEM_UI) return
 
         if (pkg == currentPackage) {
             // Same app, new window: it may have raced back on top of the block.
@@ -488,57 +497,19 @@ class AppGuardService : AccessibilityService() {
     }
 
     /**
-     * Resolves the home app at connect time. Asking the package manager on every
-     * window change would be wasteful, and the launcher does not change while the
-     * service is running.
+     * Resolves the exemptions at connect time, through the one definition every surface uses.
+     *
+     * Asking the package manager on every window change would be wasteful, and the launcher
+     * does not change while the service is running. [GuardExemptions] owns the walk now,
+     * because the block screen re-checks its own block and used to do it with two empty
+     * sets (R12-A1-07) — and because the dialer set belongs beside the exemption set: a
+     * caller that resolved one and not the other is how `scope: all` lost the phone call.
      */
-    private fun resolveExemptPackages(): Set<String> {
-        val packages = mutableSetOf(applicationContext.packageName, SYSTEM_UI)
-
-        // The *actual* home app, via getHomeActivities. A previous version
-        // exempted every activity with a HOME intent filter, and on this image
-        // that returned Settings — which made the most useful app to block
-        // permanently exempt, while the real launcher stayed blockable.
-        // MATCH_DEFAULT_ONLY is the filter that matters: without it, an image can
-        // report an app that merely has a HOME intent filter (this one returned
-        // Settings), which would make the most useful app to block exempt while
-        // the real launcher stayed blockable.
-        // The home intent carries CATEGORY_HOME without CATEGORY_DEFAULT, so
-        // MATCH_DEFAULT_ONLY matches nothing — an earlier attempt at that failed
-        // silently and left `scope: all` permanently degraded. Flag 0 is right.
-        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-
-        // com.android.settings must never be exempt: it is a HOME activity on
-        // some images (FallbackHome), and exempting it would make the most useful
-        // app to block unblockable.
-        fun acceptable(pkg: String?): String? = pkg?.takeIf { it.isNotBlank() && it != "com.android.settings" }
-
-        acceptable(packageManager.resolveActivity(home, 0)?.activityInfo?.packageName)?.let {
-            packages.add(it)
-            homeResolved = true
-        }
-
-        if (!homeResolved) {
-            runCatching {
-                packageManager
-                    .queryIntentActivities(home, 0)
-                    .mapNotNull { acceptable(it.activityInfo?.packageName) }
-                    .firstOrNull()
-                    ?.let {
-                        packages.add(it)
-                        homeResolved = true
-                    }
-            }
-        }
-
-        // Keyboards too: blocking the IME would make every remaining app
-        // unusable, which is not what a pause means.
-        runCatching {
-            val imm = getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-            imm.enabledInputMethodList.forEach { packages.add(it.packageName) }
-        }
-
-        return packages.filter { it.isNotBlank() }.toSet()
+    private fun resolveExemptions() {
+        val resolved = GuardExemptions.resolve(applicationContext)
+        exemptPackages = resolved.packages
+        dialerPackages = resolved.dialers
+        homeResolved = resolved.homeResolved
     }
 
     private fun nextBudgetTickDelay(pkg: String): Long {
@@ -791,9 +762,7 @@ class AppGuardService : AccessibilityService() {
             // The app is on top again while our screen is still alive: re-block.
             Log.i(TAG, "re-blocking $pkg after a launch race")
         }
-        if (now - lastBlockAtMillis < RELAUNCH_GUARD_MILLIS) return
-
-        lastBlockAtMillis = now
+        if (!blockDebounce.admit(pkg, now)) return
         // A rule of zero seconds is not a budget that ran out — it is an app this family
         // set to "not available", and the screen must not offer fifteen minutes for it.
         val cause = if (limit <= 0 && budget <= 0) BlockCause.ALWAYS_BLOCKED else BlockCause.DAILY_LIMIT
@@ -941,12 +910,8 @@ class AppGuardService : AccessibilityService() {
 
     companion object {
         private const val TAG = "PD_GUARD"
-        private const val SYSTEM_UI = "com.android.systemui"
-
-        /** Brief enough to win a launch race, long enough not to spin. */
+                /** Brief enough to win a launch race, long enough not to spin. */
         private const val LIMIT_EVENT_INTERVAL_MILLIS = 60_000L
-
-        private const val RELAUNCH_GUARD_MILLIS = 1_200L
 
         /** How often a content change may make the panes re-read the window list. */
         private const val PANE_SWEEP_INTERVAL_MILLIS = 500L
