@@ -1,7 +1,7 @@
 plugins {
     id("com.android.library")
-    id("org.jlleitschuh.gradle.ktlint")
-    id("dev.detekt")
+    alias(libs.plugins.ktlint)
+    alias(libs.plugins.detekt)
 }
 
 /*
@@ -58,5 +58,5 @@ tasks.withType<dev.detekt.gradle.Detekt>().configureEach {
 dependencies {
     // Ed25519 verification below API 33: the platform provider only gained it in
     // Android 13 and minSdk stays 31, so the verifier carries its own provider.
-    implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+    implementation(libs.bouncycastle.bcprov)
 }
