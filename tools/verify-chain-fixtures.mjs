@@ -94,6 +94,9 @@ export function buildFixtureSet(options = {}) {
   const parentFingerprint = `sha256:${sha256Hex(parentPem).slice(0, 16)}`;
   const credentialFingerprint = `sha256:${sha256Hex(credentialPem).slice(0, 16)}`;
   const deviceFingerprint = `sha256:${sha256Hex(devicePem).slice(0, 16)}`;
+  // The running APK digest a phone reports and the release gate its policy pins (
+  // new link 6, W12-02G). One real hash on both sides for the valid fixture.
+  const apkSha = sha256Hex("release-apk-v1");
 
   // --- audit chain ---------------------------------------------------------
   /** @type {Array<Record<string, any>>} */
@@ -329,6 +332,8 @@ export function buildFixtureSet(options = {}) {
         public_key_pem: devicePem,
         attestation_level: "strongbox",
         enrollment_state: "active",
+        app_version: "1.0.0",
+        apk_sha256: apkSha,
         created_at: "2026-12-01T09:00:00.000000Z",
       },
     ],
@@ -369,6 +374,18 @@ export function buildFixtureSet(options = {}) {
         label: "YubiKey",
       },
     ],
+    release: {
+      app_package: "com.jeffers.phonediary",
+      devices: [
+        {
+          device_id: deviceId,
+          app_version: "1.0.0",
+          apk_sha256: apkSha,
+          policy_revision: 2,
+          pinned_apk_sha256: [apkSha],
+        },
+      ],
+    },
     custody: { enforced: true },
     witness: { total_checkpoints: checkpoints.length, truncated: false, checkpoints },
   };
@@ -431,6 +448,18 @@ export function variants() {
   const { valid, pin, replayBody, replayChallenge } = buildFixtureSet();
   /** @type {Record<string, {bundle: any, pin?: any, codes: string[], exit: number, why: string}>} */
   const out = {};
+
+  // Link 6 / tamper: a phone reports an APK the parent's release gate did not pin.
+  {
+    const bundle = clone(valid);
+    bundle.release.devices[0].apk_sha256 = sha256Hex("trojan-apk");
+    out["apk-hash-mismatch"] = {
+      bundle,
+      codes: ["APK_HASH_MISMATCH"],
+      exit: 1,
+      why: "the running APK digest is not any pinned release hash",
+    };
+  }
 
   // ADV-9 / tamper: edit one audit row's hash.
   {

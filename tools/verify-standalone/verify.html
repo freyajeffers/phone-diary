@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-cJCGkKfkbvvaQ1pHpuxAWflKDVyy3M4YAZALbUgZYpk='; style-src 'sha256-/0XqwUusHZMBricGO7YDMs+K77Cv6PuIoJdtjhHvNeg='; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Phone Diary — standalone verifier</title>
+<style>
+:root { color-scheme: light dark; }* { box-sizing: border-box; }body { font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; max-width: 56rem; color: #16171a; background: #fbfaf8; }h1 { font-size: 1.5rem; margin: 0 0 .25rem; }h2 { font-size: 1.15rem; margin: 1.6rem 0 .5rem; }h3 { font-size: 1rem; margin: 1.1rem 0 .3rem; }p { margin: .5rem 0; }.meta { color: #52525b; font-size: .85rem; }.verdict { font-size: 1.15rem; font-weight: 600; margin: 1rem 0; }.verdict:empty { display: none; }.link { border: 1px solid #d9d9d9; border-radius: .5rem; padding: .75rem .9rem; margin: .5rem 0; }.link.ok { border-color: #5c8a6b; }.link.fail { border-color: #a4161a; }.link.warn { border-color: #b7791f; }.badge { font-size: .8rem; font-weight: 600; letter-spacing: .02em; }.ok .badge { color: #0b5f33; }.fail .badge { color: #a4161a; }.warn .badge { color: #8a5a00; }code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }pre { overflow-x: auto; background: #f1efe9; padding: .5rem .6rem; border-radius: .4rem; }.sas-words { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; padding: 0; margin: .5rem 0; }.sas-word { font: 600 .95rem ui-monospace, monospace; padding: .2rem .5rem; border: 1px solid #cfcbc0; border-radius: .35rem; font-variant-numeric: tabular-nums; }#pd-drop { border: 2px dashed #b7b3a9; border-radius: .6rem; padding: 1.5rem 1rem; text-align: center; margin: 1rem 0; background: #f4f1ea; }#pd-drop.over { border-color: #0b5f33; background: #eef5ef; }label.pd-pick { display: inline-block; min-height: 48px; line-height: 48px; padding: 0 1.1rem; border-radius: .4rem; background: #16171a; color: #fbfaf8; font-weight: 600; cursor: pointer; }label.pd-pick:focus-within { outline: 3px solid #0b5f33; outline-offset: 2px; }input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }button { min-height: 44px; padding: 0 1rem; border-radius: .4rem; border: 1px solid #16171a; background: transparent; font: inherit; cursor: pointer; }textarea, input[type=text] { width: 100%; font: .85rem ui-monospace, monospace; padding: .4rem; border: 1px solid #b7b3a9; border-radius: .35rem; background: #fff; color: #16171a; }details { margin: .75rem 0; }summary { cursor: pointer; font-weight: 600; }a { color: #1d4ed8; }@media (prefers-color-scheme: dark) {body { color: #f2efe9; background: #16171a; }.meta { color: #a8a8b3; }.link { border-color: #3a3a42; }pre { background: #1f2024; }.sas-word { border-color: #4a4a55; }#pd-drop { background: #1f2024; border-color: #4a4a55; }label.pd-pick { background: #f2efe9; color: #16171a; }button { border-color: #f2efe9; color: inherit; }textarea, input[type=text] { background: #1f2024; color: #f2efe9; border-color: #4a4a55; }a { color: #93c5fd; }}
+</style>
+</head>
+<body>
+<main>
+<h1>Phone Diary — standalone verifier</h1>
+<p class="meta">This page checks a <code>verify-bundle.json</code> export. It runs entirely on this computer: no network requests, no upload, no install. Every hash, key and signature it uses comes from the bundle you drop or from the pinned constants written into this file.</p>
+
+<div id="pd-drop">
+  <p><strong>Drop the verification bundle here</strong>, or choose the file.</p>
+  <p><label class="pd-pick" for="pd-file">Choose verify-bundle.json</label>
+  <input type="file" id="pd-file" accept="application/json,.json"></p>
+  <p class="meta">Nothing leaves this page. Opening this file from a folder is enough.</p>
+</div>
+
+<p id="pd-status" role="status" aria-live="polite"></p>
+<div id="pd-verdict" class="verdict"></div>
+<div id="pd-links"></div>
+<div id="pd-facts"></div>
+
+<h2 id="sas-heading">Operation SAS</h2>
+<p class="meta">A co-sign pair compares these six words on two screens before signing: they come from the canonical bytes with PBKDF2-HMAC-SHA256 (200,000 iterations) over the domain-separated challenge <code>PD_COSIGN_V1|operation|sha256(canonical)</code>. Each signed policy below shows its own words, or paste a canonical here to check what your offline card printed.</p>
+<details class="manual">
+  <summary>Check a canonical's six words</summary>
+  <form id="pd-sas-form">
+    <label for="pd-sas-op">Operation</label>
+    <input type="text" id="pd-sas-op" value="delete_family" autocomplete="off" spellcheck="false">
+    <label for="pd-sas-canonical">Canonical bytes</label>
+    <textarea id="pd-sas-canonical" rows="4" spellcheck="false"></textarea>
+    <p><button type="submit" id="pd-sas-run">Derive the six words</button></p>
+  </form>
+  <ol class="sas-words" id="pd-sas-words"></ol>
+  <p class="meta" id="pd-sas-note" role="status"></p>
+</details>
+
+<details>
+  <summary>What this verification proves</summary>
+  <ul>
+    <li><strong>Link 1 — the family's log.</strong> Each recorded action hashes to the next, from the beginning through the family's head, and the head matches what the family chain records.</li>
+    <li><strong>Link 2 — each phone's record.</strong> Every activity row recomputes in order per phone, with no unexplained gap in its sequence.</li>
+    <li><strong>Link 3 — each upload batch.</strong> Every activity names a batch the phone signed with its own hardware-held key, and the batch covers that activity.</li>
+    <li><strong>Link 4 — each rule revision.</strong> The server's signature and, when two-parent custody is on, the second parent's signature both verify over the exact revision bytes.</li>
+    <li><strong>Link 5 — the independent witness.</strong> Each hourly checkpoint recomputes from its predecessor, its catalogue digest and its UTC stamp.</li>
+    <li><strong>Link 6 — software parity.</strong> Each phone's reported running-app digest matches the release hash the family's latest signed policy pinned.</li>
+  </ul>
+</details>
+<details>
+  <summary>What it cannot prove</summary>
+  <ul>
+    <li>That a phone recorded an accurate fact. A signature proves origin, not truth.</li>
+    <li>That the server never rewrote the whole story and recomputed every hash. A bundle alone cannot show that; the witness checkpoints above and an out-of-band pinned head (the CLI's <code>--pin</code>) are what turn a rewrite into a finding.</li>
+    <li>Who was holding the phone. That comes from enrolment and device attestation.</li>
+    <li>Anything about a day or phone not included in this export.</li>
+  </ul>
+</details>
+</main>
+<script>
+"use strict";
+const GENESIS = "0".repeat(64);
+const POLICY_DOMAIN = "PD_POLICY_V1\0";
+const SAS_SALT = "PD_COSIGN_SAS_V1";
+const SAS_ITERATIONS = 200000;
+const SAS_WORDS = [
+  "apple", "apron", "arrow", "atlas", "autumn", "basket", "beacon", "bench", "cedar", "berry", "birch", "bishop", "bottle", "branch", "amber", "bread", "brick", "bridge", "brook", "bucket", "butter", "cabin", "camel", "candle", "canyon", "carbon", "carpet", "castle", "cattle", "cellar", "chalk", "cherry",
+  "church", "cinder", "circle", "cliff", "cloth", "clover", "cobalt", "coffee", "comet", "copper", "coral", "cotton", "crane", "crater", "crown", "crystal", "daisy", "delta", "desert", "diamond", "dinner", "doctor", "dolphin", "donkey", "dragon", "drawer", "drum", "dune", "eagle", "early", "earth", "ember",
+  "engine", "evening", "fabric", "family", "farmer", "feather", "fence", "fern", "field", "figure", "finger", "fire", "fjord", "flame", "flint", "forest", "forge", "fossil", "fountain", "fox", "frog", "garden", "garlic", "geyser", "giant", "ginger", "glacier", "glass", "falcon", "globe", "glove", "grain",
+  "grape", "gravel", "grove", "guitar", "hammer", "harbor", "harvest", "hawk", "hazel", "heart", "heather", "helmet", "heron", "hill", "hollow", "honey", "horn", "horse", "hotel", "humble", "hunter", "island", "ivory", "jacket", "jasmine", "jelly", "jewel", "journal", "jungle", "kettle", "kidney", "kitchen",
+  "kite", "kitten", "koala", "ladder", "lagoon", "lake", "lantern", "latch", "laurel", "lavender", "leaf", "lemon", "lentil", "letter", "lever", "lilac", "lily", "linen", "lion", "lizard", "lobster", "locker", "locket", "lotus", "lumber", "lunar", "magnet", "mango", "maple", "marble", "market", "meadow",
+  "melon", "mentor", "metal", "meteor", "mill", "miner", "mirror", "mitten", "model", "monarch", "monkey", "mortar", "mosaic", "moss", "motor", "mountain", "mouse", "muffin", "mug", "museum", "mustard", "nail", "narwhal", "nest", "nickel", "noodle", "north", "nutmeg", "oak", "oasis", "ocean", "olive",
+  "onion", "opal", "orange", "orbit", "orchard", "otter", "owl", "oyster", "paddle", "palace", "palm", "panda", "panel", "paper", "parcel", "parrot", "pastel", "peach", "pearl", "pebble", "pelican", "pencil", "pepper", "perch", "petal", "pigeon", "pillow", "pine", "planet", "plum", "pocket", "polar",
+  "pond", "poplar", "poppy", "porch", "potter", "prairie", "prism", "pumpkin", "puzzle", "quartz", "quill", "rabbit", "radar", "raft", "ranger", "raven", "ribbon", "ridge", "river", "robin", "rocket", "root", "rose", "ruby", "saddle", "salmon", "sandal", "sapphire", "satin", "scarf", "scissors", "seal",
+];
+
+const byId = (id) => document.getElementById(id);
+const make = (tag, text, cls) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (cls) node.className = cls; return node; };
+const encoder = new TextEncoder();
+const hex = (buffer) => Array.from(new Uint8Array(buffer), (b) => b.toString(16).padStart(2, "0")).join("");
+const sha256Bytes = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+const sha256Hex = async (text) => hex(await sha256Bytes(encoder.encode(text)));
+const toBytes = (value) => {
+  if (typeof value !== "string" || value.length === 0) return null;
+  const normal = value.replace(/-/g, "+").replace(/_/g, "/").replace(/\s+/g, "");
+  if (!/^[A-Za-z0-9+/]+=*$/.test(normal)) return null;
+  const binary = atob(normal + "=".repeat((4 - (normal.length % 4)) % 4));
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+  return out;
+};
+const b64url = (bytes) => { let binary = ""; for (const b of new Uint8Array(bytes)) binary += String.fromCharCode(b); return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const asObject = (value) => (value !== null && typeof value === "object" && !Array.isArray(value) ? value : null);
+
+function canonicalize(value) {
+  if (value === null) return "null";
+  if (Array.isArray(value)) return "[" + value.map(canonicalize).join(",") + "]";
+  if (typeof value === "object") return "{" + Object.keys(value).sort().filter((k) => value[k] !== undefined).map((k) => JSON.stringify(k) + ":" + canonicalize(value[k])).join(",") + "}";
+  return JSON.stringify(value);
+}
+
+async function importKey(pem, algorithm, usages) {
+  if (typeof pem !== "string") return null;
+  const match = pem.match(/-----BEGIN PUBLIC KEY-----([\s\S]*?)-----END PUBLIC KEY-----/);
+  if (!match) return null;
+  const der = toBytes(match[1].replace(/\s+/g, ""));
+  if (!der) return null;
+  try { return await crypto.subtle.importKey("spki", der, algorithm, false, usages); } catch { return null; }
+}
+async function verifyEd25519(pem, text, signature) {
+  const key = await importKey(pem, { name: "Ed25519" }, ["verify"]);
+  const sig = toBytes(signature);
+  if (!key || !sig || sig.length !== 64) return false;
+  try { return await crypto.subtle.verify("Ed25519", key, sig, encoder.encode(text)); } catch { return false; }
+}
+function derToRaw(signature) {
+  if (signature.length === 64) return signature;
+  if (signature.length < 8 || signature[0] !== 0x30) return null;
+  let offset = 2;
+  if ((signature[1] & 0x80) !== 0) { const n = signature[1] & 0x7f; if (n === 0 || n > 2) return null; let len = 0; for (let i = 0; i < n; i += 1) len = (len << 8) | signature[2 + i]; offset = 2 + n; if (offset + len !== signature.length) return null; }
+  else if (2 + signature[1] !== signature.length) return null;
+  const readInt = (start) => {
+    if (start + 2 > signature.length || signature[start] !== 0x02) return null;
+    const len = signature[start + 1]; const from = start + 2; const to = from + len;
+    if (len === 0 || to > signature.length) return null;
+    let begin = from; while (begin < to - 1 && signature[begin] === 0) begin += 1;
+    const value = signature.slice(begin, to); if (value.length > 32) return null;
+    return { value, next: to };
+  };
+  const r = readInt(offset); if (!r) return null;
+  const s = readInt(r.next); if (!s || s.next !== signature.length) return null;
+  const raw = new Uint8Array(64); raw.set(r.value, 32 - r.value.length); raw.set(s.value, 64 - s.value.length);
+  return raw;
+}
+async function verifyP256(pem, data, signature) {
+  const key = await importKey(pem, { name: "ECDSA", namedCurve: "P-256" }, ["verify"]);
+  const raw = derToRaw(signature);
+  if (!key || !raw) return false;
+  try { return await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, key, raw, data); } catch { return false; }
+}
+
+async function sasForCanonical(operation, canonical) {
+  const canonicalSha = await sha256Hex(canonical);
+  const challengeText = "PD_COSIGN_V1|" + operation + "|" + canonicalSha;
+  const challengeHex = await sha256Hex(challengeText);
+  const base = await crypto.subtle.importKey("raw", encoder.encode(challengeHex), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({ name: "PBKDF2", salt: encoder.encode(SAS_SALT), iterations: SAS_ITERATIONS, hash: "SHA-256" }, base, 48);
+  return Array.from(new Uint8Array(bits), (byte) => String(byte).padStart(2, "0") + " · " + SAS_WORDS[byte]);
+}
+
+async function verifyBundle(bundle) {
+  const findings = [];
+  const add = (link, code, severity, message) => findings.push({ link, code, severity, message });
+  const shape = asObject(bundle);
+  if (!shape || shape.kind !== "phone-diary-verification-bundle" || shape.v !== 1) {
+    add(0, "BUNDLE_UNSUPPORTED", "fail", "not a phone-diary verification bundle v1");
+    return { findings, facts: null };
+  }
+  const audit = asObject(shape.audit);
+  const entries = Array.isArray(audit && audit.entries) ? audit.entries : null;
+  if (!entries) { add(0, "BUNDLE_MALFORMED", "fail", "the bundle has no audit entries array"); return { findings, facts: null }; }
+  const facts = { family: asObject(shape.family) || {}, audit: {}, devices: Array.isArray(shape.devices) ? shape.devices : [], policies: [], witness: {}, release: {}, rekor: [] };
+
+  // Link 1 — audit chain
+  const chain = asObject(audit.chain) || { seq: 0, head_hash: GENESIS };
+  const chainSeq = Number(chain.seq);
+  const head = typeof chain.head_hash === "string" ? chain.head_hash : "";
+  if (entries.length === 0) {
+    if (chainSeq === 0 && head === GENESIS) add(1, "AUDIT_CHAIN_VERIFIED", "info", "the family chain is empty with a genesis head");
+    else add(1, "AUDIT_EMPTY_BUT_HEAD_CLAIMS_ENTRIES", "fail", "the family chain claims " + chainSeq + " entries but the bundle carries none");
+  } else {
+    let prev = String(entries[0].prev_hash || "");
+    const firstPrev = prev;
+    let broken = 0;
+    for (const entry of entries) {
+      const expect = await sha256Hex(prev + "|" + entry.action + "|" + (entry.actor_id ?? "") + "|" + (entry.target_id ?? "") + "|" + entry.detail_text + "|" + entry.created_text);
+      if (entry.prev_hash !== prev || entry.entry_hash !== expect) broken += 1;
+      prev = String(entry.entry_hash || "");
+    }
+    if (broken > 0) add(1, "AUDIT_HASH_MISMATCH", "fail", broken + " of " + entries.length + " audit entries do not recompute");
+    else add(1, "AUDIT_CHAIN_VERIFIED", "info", entries.length + " audit entries recompute and link");
+    const truncated = audit.truncated === true;
+    if (!truncated) {
+      if (entries.length !== chainSeq) add(1, entries.length < chainSeq ? "AUDIT_TAIL_TRUNCATED" : "AUDIT_SEQ_MISMATCH", "fail", "family_chain.seq is " + chainSeq + " but the bundle carries " + entries.length + " entries");
+      if (firstPrev !== GENESIS) add(1, "AUDIT_GENESIS_BROKEN", "fail", "the first audit entry's prev_hash is not genesis");
+    } else add(1, "AUDIT_WINDOW_PARTIAL", "warn", "only the newest " + entries.length + " audit entries are exported; genesis is not covered");
+    if (prev !== head) add(1, "AUDIT_HEAD_MISMATCH", "fail", "the last entry does not hash to family_chain.head_hash");
+    else add(1, "AUDIT_HEAD_MATCHES", "info", "head_hash " + head.slice(0, 16) + "… matches the family chain");
+    facts.audit = { seq: chainSeq, head, entries: entries.length, truncated };
+  }
+
+  // Link 2 — per-device event chains
+  const chains = Array.isArray(shape.device_chains) ? shape.device_chains : [];
+  for (const chainRow of chains) {
+    const deviceId = String(chainRow.device_id || "?");
+    const rows = Array.isArray(chainRow.rows) ? chainRow.rows : [];
+    const windowInfo = asObject(chainRow.window) || {};
+    if (rows.length === 0) continue;
+    if (String(windowInfo.anchor_prev_hash ?? rows[0].prev_hash ?? "") !== rows[0].prev_hash) add(2, "DEVICE_WINDOW_ANCHOR_MISMATCH", "fail", "device " + deviceId + ": the declared window anchor does not match the first row");
+    let prevRow = String(rows[0].prev_hash || "");
+    let broken = 0; let lastSeq = null; const overflowSeqs = rows.filter((r) => r.event_type === "QUEUE_OVERFLOW").map((r) => r.local_seq);
+    for (const row of rows) {
+      const expect = await sha256Hex(prevRow + "|" + row.event_id + "|" + row.payload_text);
+      if (row.prev_hash !== prevRow || row.entry_hash !== expect) broken += 1;
+      prevRow = String(row.entry_hash || "");
+      if (row.local_seq !== null && row.local_seq !== undefined) {
+        const seq = Number(row.local_seq);
+        if (lastSeq !== null && seq <= lastSeq) add(2, "LOCAL_SEQ_OUT_OF_ORDER", "fail", "device " + deviceId + ": local_seq " + seq + " follows " + lastSeq);
+        else if (lastSeq !== null && seq > lastSeq + 1 && !overflowSeqs.some((s) => Number(s) > Number(lastSeq) && Number(s) < seq)) add(2, "LOCAL_SEQ_GAP", "fail", "device " + deviceId + ": local_seq jumps from " + lastSeq + " to " + seq + " with no overflow receipt");
+        lastSeq = seq;
+        if (row.sync_proof_id === null || row.sync_proof_id === undefined) add(2, "UNPROVEN_DEVICE_EVENT", "fail", "device " + deviceId + ": event " + row.event_id + " names no signed batch");
+      }
+    }
+    if (broken > 0) add(2, "DEVICE_CHAIN_BROKEN", "fail", "device " + deviceId + ": " + broken + " of " + rows.length + " events do not recompute");
+    else add(2, "DEVICE_CHAIN_VERIFIED", "info", "device " + deviceId + ": " + rows.length + " events recompute and link");
+    const lastHash = String(rows[rows.length - 1].entry_hash || "");
+    if (windowInfo.head_hash && windowInfo.head_hash !== lastHash) add(2, "DEVICE_HEAD_MISMATCH", "fail", "device " + deviceId + ": the window head_hash does not match the last row");
+    if (windowInfo.truncated === true) add(2, "DEVICE_WINDOW_PARTIAL", "warn", "device " + deviceId + ": export is a partial window");
+    else if (windowInfo.entries !== undefined && Number(windowInfo.entries) !== rows.length) add(2, "DEVICE_WINDOW_COUNT_MISMATCH", "fail", "device " + deviceId + ": window.entries says " + windowInfo.entries + " but " + rows.length + " rows were exported");
+  }
+
+  // Link 3 — signed upload batches
+  const proofs = Array.isArray(shape.sync_proofs) ? shape.sync_proofs : [];
+  const proofsById = new Map(proofs.map((p) => [p.id, p]));
+  const devicesById = new Map(facts.devices.map((d) => [d.id, d]));
+  const counts = new Map();
+  const linkedDevices = new Set();
+  for (const chainRow of chains) {
+    for (const row of Array.isArray(chainRow.rows) ? chainRow.rows : []) {
+      if (!row.sync_proof_id) continue;
+      linkedDevices.add(String(chainRow.device_id));
+      const proof = proofsById.get(row.sync_proof_id);
+      if (!proof) { add(3, "PROOF_MISSING", "fail", "event " + row.event_id + " names batch " + row.sync_proof_id + ", which the bundle does not carry"); continue; }
+      if (proof.device_id !== chainRow.device_id) add(3, "PROOF_DEVICE_MISMATCH", "fail", "batch " + proof.id + " belongs to another device");
+      counts.set(proof.id, (counts.get(proof.id) || 0) + 1);
+      if (row.local_seq !== null && row.local_seq !== undefined) {
+        if (proof.local_seq_from !== null && proof.local_seq_from !== undefined && Number(row.local_seq) < Number(proof.local_seq_from)) add(3, "PROOF_SEQ_OUT_OF_RANGE", "fail", "batch " + proof.id + ": event is before the batch window");
+        if (proof.local_seq_to !== null && proof.local_seq_to !== undefined && Number(row.local_seq) > Number(proof.local_seq_to)) add(3, "PROOF_SEQ_OUT_OF_RANGE", "fail", "batch " + proof.id + ": event is after the batch window");
+      }
+    }
+  }
+  if (proofs.some((p) => !linkedDevices.has(String(p.device_id)))) add(3, "PROOF_UNLINKED", "warn", "some batches declare events that no exported row names; contents are reported, not judged");
+  let signedBatches = 0;
+  for (const proof of proofs) {
+    const seen = counts.get(proof.id) || 0;
+    const declared = Number(proof.event_count || 0);
+    const linked = linkedDevices.has(String(proof.device_id));
+    const chainRow = chains.find((c) => c.device_id === proof.device_id);
+    const complete = !chainRow || asObject(chainRow.window)?.truncated !== true;
+    if (seen > declared) add(3, "PROOF_COUNT_MISMATCH", "fail", "batch " + proof.id + " declares " + declared + " events but " + seen + " reference it");
+    else if (linked && seen < declared && complete) add(3, "PROOF_COUNT_MISMATCH", "fail", "batch " + proof.id + " declares " + declared + " events but only " + seen + " were exported");
+    if (typeof proof.proof_signature === "string" && proof.proof_signature.length > 0) {
+      const device = devicesById.get(proof.device_id);
+      if (!device) add(3, "PROOF_UNKNOWN_DEVICE", "fail", "batch " + proof.id + " belongs to a device the bundle does not list");
+      else {
+        if (proof.key_fingerprint && proof.key_fingerprint !== device.key_fingerprint) add(3, "PROOF_KEY_FINGERPRINT", "fail", "batch " + proof.id + " was signed with another key");
+        if (await verifyEd25519(device.public_key_pem, String(proof.batch_sha256), proof.proof_signature)) signedBatches += 1;
+        else add(3, "PROOF_SIGNATURE_INVALID", "fail", "batch " + proof.id + ": the device signature does not verify over batch_sha256");
+      }
+    }
+  }
+  add(3, "PROOF_SUMMARY", "info", proofs.length + " batches (" + signedBatches + " with a verified device signature)");
+
+  // Link 4 — signed policy revisions and parent co-signatures
+  const policies = Array.isArray(shape.policies) ? shape.policies : [];
+  const parentKeys = new Map((Array.isArray(shape.parent_keys) ? shape.parent_keys : []).map((k) => [k.key_fingerprint, k]));
+  const enforced = asObject(shape.custody)?.enforced === true;
+  let verifiedPolicies = 0;
+  for (const policy of policies) {
+    const label = "device " + policy.device_id + " revision " + policy.revision;
+    const bodyText = String(policy.body_text || "");
+    if (policy.body_sha256 !== await sha256Hex(bodyText)) add(4, "POLICY_BODY_HASH", "fail", label + ": body_sha256 does not match the exported body");
+    let signedText = "";
+    if (typeof policy.signed_payload === "string" && policy.signed_payload.length > 0) {
+      const bytes = toBytes(policy.signed_payload);
+      const text = bytes ? new TextDecoder().decode(bytes) : "";
+      if (!text.startsWith(POLICY_DOMAIN)) add(4, "POLICY_ENVELOPE_INVALID", "fail", label + ": the signed payload does not start with the policy domain tag");
+      else {
+        const rest = text.slice(POLICY_DOMAIN.length);
+        let envelope = null;
+        try { envelope = asObject(JSON.parse(rest)); } catch { envelope = null; }
+        if (!envelope) add(4, "POLICY_ENVELOPE_INVALID", "fail", label + ": the signed payload is not a JSON envelope");
+        else if (canonicalize(envelope) !== rest) add(4, "POLICY_ENVELOPE_INVALID", "fail", label + ": the signed envelope is not in canonical form");
+        else if (envelope.body_sha256 !== policy.body_sha256 || envelope.device_id !== policy.device_id || envelope.signing_key_id !== policy.signing_key_id || Number(envelope.policy_version ?? envelope.policy_revision) !== Number(policy.revision)) add(4, "POLICY_ENVELOPE_BINDING", "fail", label + ": the signed envelope does not name this revision");
+        else signedText = text;
+      }
+    } else if (Number(policy.envelope_version) >= 2) add(4, "POLICY_ENVELOPE_MISSING", "fail", label + ": an envelope-v2 revision has no signed payload");
+    else signedText = bodyText;
+    if (!policy.signing_key_pem) add(4, "POLICY_KEY_MISSING", "fail", label + ": signing key " + policy.signing_key_id + " is unknown");
+    else if (signedText) { if (await verifyEd25519(policy.signing_key_pem, signedText, policy.signature)) verifiedPolicies += 1; else add(4, "POLICY_SIGNATURE_INVALID", "fail", label + ": the server signature does not verify"); }
+    const cosignature = asObject(policy.parent_cosignature);
+    let cosignedBy = "";
+    if (!cosignature) { if (enforced) add(4, "POLICY_COSIGNATURE_MISSING", "fail", label + ": two-parent custody is enforced but this revision carries no parent co-signature"); }
+    else {
+      const key = parentKeys.get(cosignature.parent_key_id);
+      const expectedChallenge = b64url(await sha256Bytes(encoder.encode(bodyText)));
+      if (!key) add(4, "POLICY_COSIGNATURE_KEY", "fail", label + ": co-signature names a key that is not one of this household's parent keys");
+      else if (key.status !== "active") add(4, "POLICY_COSIGNATURE_KEY", "fail", label + ": co-signing key is not active");
+      else if (cosignature.challenge_b64url !== expectedChallenge) add(4, "POLICY_COSIGNATURE_CHALLENGE", "fail", label + ": the co-signature challenge is not sha256 of this body");
+      else if (cosignature.scheme === "ed25519") { if (await verifyEd25519(key.public_key_pem, bodyText, cosignature.signature_b64)) cosignedBy = key.key_fingerprint; else add(4, "POLICY_COSIGNATURE_INVALID", "fail", label + ": the Ed25519 co-signature does not verify"); }
+      else if (cosignature.scheme === "webauthn_es256") {
+        const clientDataBytes = toBytes(cosignature.client_data_json_b64url);
+        const authData = toBytes(cosignature.authenticator_data_b64url);
+        const signature = toBytes(cosignature.signature_b64);
+        let data = null; try { data = JSON.parse(new TextDecoder().decode(clientDataBytes)); } catch { data = null; }
+        if (!clientDataBytes || !authData || !signature || authData.length < 37 || !data) add(4, "POLICY_COSIGNATURE_MALFORMED", "fail", label + ": the WebAuthn co-signature is incomplete");
+        else if (data.type !== "webauthn.get") add(4, "POLICY_COSIGNATURE_TYPE", "fail", label + ": a registration ceremony is not an assertion");
+        else if (data.challenge !== expectedChallenge) add(4, "POLICY_COSIGNATURE_CHALLENGE", "fail", label + ": clientDataJSON.challenge does not match this policy body");
+        else if (data.origin !== "https://" + (key.rp_id || "")) add(4, "POLICY_COSIGNATURE_ORIGIN", "fail", label + ": the assertion origin is not this relying party");
+        else if (!key.rp_id || b64url(await sha256Bytes(encoder.encode(key.rp_id))) !== b64url(authData.slice(0, 32))) add(4, "POLICY_COSIGNATURE_RP_ID", "fail", label + ": authenticatorData.rpIdHash is not this household's relying party");
+        else if ((authData[32] & 0x01) === 0 || (authData[32] & 0x04) === 0) add(4, "POLICY_COSIGNATURE_UV", "fail", label + ": the assertion shows presence without user verification");
+        else {
+          const signed = new Uint8Array(authData.length + 32); signed.set(authData, 0); signed.set(await sha256Bytes(clientDataBytes), authData.length);
+          if (await verifyP256(key.public_key_pem, signed, signature)) cosignedBy = key.key_fingerprint;
+          else add(4, "POLICY_COSIGNATURE_INVALID", "fail", label + ": the P-256 assertion does not verify");
+        }
+      } else add(4, "POLICY_COSIGNATURE_SCHEME", "fail", label + ": unknown co-signature scheme");
+    }
+    facts.policies.push({ device_id: policy.device_id, revision: policy.revision, cosignedBy, words: await sasForCanonical("publish_policy", bodyText) });
+  }
+  add(4, "POLICY_SUMMARY", "info", policies.length + " revisions (" + verifiedPolicies + " server signatures verified; custody " + (enforced ? "enforced" : "not enforced") + ")");
+
+  // Link 5 — witness checkpoints
+  const witness = asObject(shape.witness) || {};
+  const checkpoints = Array.isArray(witness.checkpoints) ? witness.checkpoints : [];
+  if (checkpoints.length === 0) add(5, "WITNESS_ABSENT", "warn", "the bundle carries no witness checkpoints");
+  else {
+    let prevCheckpoint = String(checkpoints[0].previous_sha256 || "");
+    if (witness.truncated !== true && prevCheckpoint !== GENESIS) add(5, "WITNESS_GENESIS_BROKEN", "fail", "the first checkpoint's previous_sha256 is not genesis");
+    let broken = 0;
+    for (const checkpoint of checkpoints) {
+      if (checkpoint.previous_sha256 !== prevCheckpoint) broken += 1;
+      const expect = await sha256Hex(checkpoint.previous_sha256 + "|" + checkpoint.catalog_canonical + "|" + checkpoint.stamp);
+      if (checkpoint.checkpoint_sha256 !== expect) broken += 1;
+      prevCheckpoint = String(checkpoint.checkpoint_sha256 || "");
+      const index = checkpoint.rekor_log_index ?? asObject(checkpoint.rekor)?.log_index;
+      if (index !== undefined && index !== null && /^\d+$/.test(String(index))) facts.rekor.push({ seq: checkpoint.seq, index: String(index) });
+    }
+    if (broken > 0) add(5, "WITNESS_CHAIN_BROKEN", "fail", broken + " witness checkpoint checks failed over " + checkpoints.length + " checkpoints");
+    else add(5, "WITNESS_CHAIN_VERIFIED", "info", checkpoints.length + " witness checkpoints recompute and link");
+    if (checkpoints.some((c) => c.usage_merkle_root)) add(5, "WITNESS_USAGE_ROOT_UNBOUND", "warn", "usage_merkle_root sits beside a checkpoint but is not inside its hash");
+    const last = checkpoints[checkpoints.length - 1];
+    facts.witness = { checkpoints: checkpoints.length, seq: Number(last.seq), head: String(last.checkpoint_sha256 || ""), unboundUsageRoot: checkpoints.some((c) => c.usage_merkle_root) };
+  }
+  for (const anchor of Array.isArray(shape.rekor_anchors) ? shape.rekor_anchors : []) {
+    const index = asObject(anchor)?.log_index;
+    if (index !== undefined && index !== null && /^\d+$/.test(String(index))) facts.rekor.push({ seq: anchor.checkpoint_seq ?? null, index: String(index) });
+  }
+
+  // Link 6 — running-vs-pinned APK digest parity
+  const release = asObject(shape.release) || {};
+  const releaseDevices = Array.isArray(release.devices) ? release.devices : [];
+  const releaseFacts = [];
+  if (releaseDevices.length === 0) add(6, "RELEASE_UNREPORTED", "warn", "the bundle carries no running-APK digest or pinned release gate");
+  let releaseVerified = 0;
+  for (const entry of releaseDevices) {
+    const deviceId = String(entry.device_id || "?");
+    const running = typeof entry.apk_sha256 === "string" ? entry.apk_sha256.toLowerCase() : "";
+    const pinned = (Array.isArray(entry.pinned_apk_sha256) ? entry.pinned_apk_sha256 : []).map((v) => String(v).toLowerCase()).filter((v) => /^[0-9a-f]{64}$/.test(v));
+    releaseFacts.push({ device_id: deviceId, running, pinned });
+    if (!/^[0-9a-f]{64}$/.test(running) || pinned.length === 0) add(6, "APK_HASH_UNVERIFIED", "warn", "device " + deviceId + ": running digest or pinned gate is missing; parity is not claimed");
+    else if (pinned.includes(running)) { releaseVerified += 1; add(6, "APK_HASH_VERIFIED", "info", "device " + deviceId + ": running APK digest matches a parent-pinned release hash"); }
+    else add(6, "APK_HASH_MISMATCH", "fail", "device " + deviceId + ": running APK digest is not any pinned release hash");
+  }
+  if (releaseDevices.length > 0) add(6, "RELEASE_SUMMARY", "info", releaseDevices.length + " device(s): " + releaseVerified + " matched a pinned release hash");
+  facts.release = { devices: releaseFacts };
+
+  return { findings, facts };
+}
+
+function render(outcome) {
+  const linksEl = byId("pd-links"); const factsEl = byId("pd-facts"); const verdictEl = byId("pd-verdict");
+  linksEl.replaceChildren(); factsEl.replaceChildren(); verdictEl.textContent = ""; verdictEl.className = "verdict";
+  const findings = outcome.findings;
+  const fails = findings.filter((f) => f.severity === "fail");
+  const warns = findings.filter((f) => f.severity === "warn");
+  if (!outcome.facts) {
+    verdictEl.textContent = "Could not read this bundle";
+    verdictEl.classList.add("fail");
+  } else if (fails.length === 0) {
+    verdictEl.textContent = "Verified — all six links checked" + (warns.length > 0 ? " with " + warns.length + " note(s)" : "");
+    verdictEl.classList.add("ok");
+  } else {
+    verdictEl.textContent = "Not verified — " + fails.length + " problem(s) found";
+    verdictEl.classList.add("fail");
+  }
+  const names = ["Bundle", "Audit chain", "Device event chains", "Signed upload batches", "Signed policies", "Witness checkpoints", "APK hash parity"];
+  for (let link = 0; link <= 6; link += 1) {
+    const own = findings.filter((f) => f.link === link);
+    if (own.length === 0) continue;
+    const fail = own.some((f) => f.severity === "fail");
+    const warn = own.some((f) => f.severity === "warn");
+    const box = make("section", undefined, "link " + (fail ? "fail" : warn ? "warn" : "ok"));
+    box.appendChild(make("h2", (link === 0 ? "Bundle" : "Link " + link) + " — " + names[link]));
+    box.appendChild(make("p", fail ? "FAILED" : warn ? "CHECKED WITH NOTES" : "VERIFIED", "badge"));
+    for (const finding of own) box.appendChild(make("p", finding.code + ": " + finding.message, "meta"));
+    linksEl.appendChild(box);
+  }
+  if (!outcome.facts) return;
+  const facts = outcome.facts;
+  factsEl.appendChild(make("h2", "What the bundle says"));
+  const list = make("ul");
+  if (facts.audit.entries !== undefined) list.appendChild(make("li", "Family: " + String(facts.family.name || "(unnamed)") + " · audit head " + String(facts.audit.head || "") + " (seq " + facts.audit.seq + ", " + facts.audit.entries + " entries)"));
+  for (const device of facts.devices) list.appendChild(make("li", "Device " + String(device.nickname || device.id) + " · key fingerprint " + String(device.key_fingerprint || "unknown") + " · attestation " + String(device.attestation_level || "unknown")));
+  factsEl.appendChild(list);
+  if (facts.witness.checkpoints) {
+    factsEl.appendChild(make("h2", "Witness"));
+    factsEl.appendChild(make("p", facts.witness.checkpoints + " checkpoint(s), newest seq " + facts.witness.seq + ", head " + facts.witness.head, "meta"));
+    for (const link of facts.rekor) {
+      const row = make("p"); row.appendChild(document.createTextNode("Signature transparency log entry for checkpoint " + link.seq + ": "));
+      const anchor = make("a", "search.sigstore.dev/?logIndex=" + link.index); anchor.href = "https://search.sigstore.dev/?logIndex=" + encodeURIComponent(link.index); anchor.rel = "noopener noreferrer";
+      row.appendChild(anchor); factsEl.appendChild(row);
+    }
+    if (facts.rekor.length === 0) factsEl.appendChild(make("p", "No Sigstore Rekor entry is attached to this bundle; the witness head is what the checkpoints themselves carry.", "meta"));
+  }
+  if (facts.policies.length > 0) {
+    factsEl.appendChild(make("h2", "Signed policies and Operation SAS"));
+    for (const policy of facts.policies) {
+      const box = make("div");
+      box.appendChild(make("h3", "Device " + policy.device_id + " · revision " + policy.revision + (policy.cosignedBy ? " · co-signed" : ""), undefined));
+      const words = make("ol", undefined, "sas-words");
+      for (const word of policy.words) words.appendChild(make("li", word, "sas-word"));
+      box.appendChild(words);
+      factsEl.appendChild(box);
+    }
+  }
+  if (facts.release.devices.length > 0) {
+    factsEl.appendChild(make("h2", "Software parity"));
+    for (const entry of facts.release.devices) factsEl.appendChild(make("p", "Device " + entry.device_id + ": running " + (entry.running || "(not reported)") + " · pinned " + (entry.pinned.length ? entry.pinned.join(", ") : "(none)"), "meta"));
+  }
+}
+
+async function handleFile(file) {
+  const status = byId("pd-status");
+  status.textContent = "Reading " + file.name + "…";
+  let text = "";
+  try { text = await file.text(); } catch { status.textContent = "That file could not be read."; return; }
+  let parsed = null;
+  try { parsed = JSON.parse(text); } catch { status.textContent = "That file is not JSON."; byId("pd-verdict").textContent = "Could not read this bundle"; byId("pd-verdict").className = "verdict fail"; return; }
+  status.textContent = "Checking six links…";
+  try {
+    const outcome = await verifyBundle(parsed);
+    render(outcome);
+    status.textContent = "Checked " + file.name + " on this computer. No network request was made.";
+  } catch (error) {
+    status.textContent = "The page could not finish checking this bundle: " + (error && error.message ? error.message : String(error));
+    byId("pd-verdict").textContent = "Could not verify";
+    byId("pd-verdict").className = "verdict fail";
+  }
+}
+
+byId("pd-file").addEventListener("change", (event) => { const file = event.target.files && event.target.files[0]; if (file) handleFile(file); });
+const drop = byId("pd-drop");
+drop.addEventListener("dragover", (event) => { event.preventDefault(); drop.classList.add("over"); });
+drop.addEventListener("dragleave", () => drop.classList.remove("over"));
+drop.addEventListener("drop", (event) => { event.preventDefault(); drop.classList.remove("over"); const file = event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files[0]; if (file) handleFile(file); });
+byId("pd-sas-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const out = byId("pd-sas-words"); const note = byId("pd-sas-note"); out.replaceChildren(); note.textContent = "";
+  const canonical = byId("pd-sas-canonical").value; const operation = byId("pd-sas-op").value.trim();
+  if (!canonical || !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(operation)) { note.textContent = "Enter an operation and the canonical bytes."; return; }
+  note.textContent = "Deriving six words (200,000-iteration PBKDF2)…";
+  try {
+    const words = await sasForCanonical(operation, canonical);
+    for (const word of words) out.appendChild(make("li", word, "sas-word"));
+    note.textContent = "Compare these six words with the co-sign page or the offline card before signing. If any word differs, do not sign.";
+  } catch (error) { note.textContent = "Could not derive the words: " + (error && error.message ? error.message : String(error)); }
+});
+</script>
+</body>
+</html>

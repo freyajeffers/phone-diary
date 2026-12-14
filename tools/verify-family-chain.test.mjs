@@ -27,7 +27,7 @@ function run(bundle, pin) {
   return verifyBundle(bundle, { pin });
 }
 
-test("the valid fixture verifies all five links and exits 0", () => {
+test("the valid fixture verifies all six links and exits 0", () => {
   const { valid, pin } = buildFixtureSet();
   const result = run(valid, pin);
   assert.equal(result.exitCode, EXIT.OK, JSON.stringify(result.findings.filter((f) => f.severity !== "info"), null, 2));
@@ -38,6 +38,7 @@ test("the valid fixture verifies all five links and exits 0", () => {
     "PROOF_SUMMARY",
     "POLICY_SUMMARY",
     "WITNESS_CHAIN_VERIFIED",
+    "APK_HASH_VERIFIED",
     "PIN_AUDIT_EXTENDS",
     "PIN_DEVICE_EXTENDS",
     "PIN_WITNESS_EXTENDS",
@@ -47,6 +48,8 @@ test("the valid fixture verifies all five links and exits 0", () => {
   assert.equal(result.summary.policies.verified, 2, "both server signatures verify");
   assert.equal(result.summary.policies.cosigned, 2, "both parent co-signatures verify (Ed25519 and WebAuthn)");
   assert.equal(result.summary.proofs.signed, 1, "one proof carries a device signature");
+  assert.equal(result.summary.release.verified, 1, "the running APK digest matches its pinned gate");
+  assert.equal(result.summary.release.missing, 0);
 });
 
 test("the valid fixture verifies without a pin as well (nothing is wrong by itself)", () => {
