@@ -254,6 +254,7 @@ for command in (
     "deploy/test_embed_worker.py",
     "deploy/test_stack_firewall.py",
     "node --test tools/ops/test_worker_token.mjs",
+    "node --test tools/witness/anchor-chains.test.mjs",
     "bash tools/ops/test_status.sh",
 ):
     if command not in deploy_runs:
