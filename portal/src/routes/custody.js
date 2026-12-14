@@ -22,7 +22,8 @@ import { cookieKey, authCookieName } from "../env.js";
 import { publicBaseUrl } from "../auth.js";
 import { accountCustody, parentKeys } from "../lib/queries.js";
 import { openPayload, sealPayload } from "../lib/session-seal.js";
-import { coSignRequired, custodyStanding, canManageKeys, keyProblemSentence, readCosignature, cosignReturnPath } from "../lib/custody.js";
+import { coSignRequired, custodyStanding, canManageKeys, keyProblemSentence, readCosignature, cosignReturnPath, operationSas, cosignConfirmPhrase, cosignConsequence } from "../lib/custody.js";
+import { typedConfirmationMatches } from "../lib/portal-controls.js";
 import { readBodyLimited, MAX_JSON_BYTES } from "../lib/body.js";
 import { readWebauthnRegistration } from "../lib/webauthn-key.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
@@ -311,6 +312,8 @@ export async function getCoSignAction(c) {
   const mine = (listing.keys ?? []).filter((/** @type {any} */ key) => key.mine === true && key.status === "active");
   const data = prepared.data ?? {};
   const returnPath = cosignReturnPath(c.req.query("return"), `/f/${family.id}`);
+  const canonical = String(data.canonical ?? "");
+  const confirmPhrase = cosignConfirmPhrase(action, family, "");
 
   return html(
     c,
@@ -329,9 +332,12 @@ export async function getCoSignAction(c) {
         challengeId: String(data.challenge_id ?? ""),
         challenge: String(data.challenge_b64url ?? ""),
         sha256: String(data.sha256 ?? ""),
-        offline: String(data.canonical ?? ""),
+        offline: canonical,
         keys: mine,
         returnPath,
+        sas: await operationSas(action, canonical),
+        confirmPhrase,
+        consequence: cosignConsequence(action),
         intent: {},
       }),
     }),
@@ -350,6 +356,13 @@ export async function postCoSignAction(c) {
   const action = String(formValue(c, "pd_action") ?? "").trim();
   const challengeId = String(formValue(c, "pd_challenge_id") ?? "").trim();
   const returnPath = cosignReturnPath(formValue(c, "pd_return"), `/f/${family.id}`);
+
+  // A destructive co-sign also requires the typed name (W12-02G): a rushed fingerprint
+  // prompt cannot be undone, while a typed household name is one deliberate step before it.
+  const expected = cosignConfirmPhrase(action, family, "");
+  if (expected !== "" && !typedConfirmationMatches(formValue(c, "cosign_confirm"), expected)) {
+    return c.redirect(formErrorPath(returnPath, "confirm-cosign"), 303);
+  }
 
   const cosignature = readCosignature((name) => String(formValue(c, name) ?? ""));
   if (!cosignature || !challengeId) {

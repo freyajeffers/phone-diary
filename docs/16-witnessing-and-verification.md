@@ -12,7 +12,7 @@ Two audiences, two halves:
 | Half | Run by | Lives in | Answers |
 | :--- | :--- | :--- | :--- |
 | Dead-man monitor | the parent (cron, Worker or Action) | `tools/witness/` | "is the record still arriving, and is it still the same record?" |
-| Offline verifiers | a parent, a mediator, a court | `tools/verify/` | "does this bundle hold up, and what exactly does it prove?" |
+| Offline verifiers | a parent, a mediator, a court | `tools/verify/`, `tools/verify-standalone/`, `tools/verify-family-chain.mjs` | "does this bundle hold up, and what exactly does it prove?" |
 
 Threat model references: `ADV-7` (child-maintainer blackhole / witness suppression),
 `R6-03` (split-view: the portal filters rows while Postgres and Rekor stay green), `R9-WO-01..03`

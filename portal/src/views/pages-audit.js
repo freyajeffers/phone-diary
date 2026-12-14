@@ -14,6 +14,7 @@
 
 import { t } from "../i18n/index.js";
 import { escapeHtml } from "../lib/format.js";
+import { deletionScheduleBanner } from "./pages-deletion.js";
 import { timeElement } from "./primitives.js";
 
 /** @param {string|null|undefined} value @param {number} [length] */
@@ -27,6 +28,45 @@ function shortHash(value, length = 12) {
 function words(value, fallback) {
   const text = String(value ?? "").trim();
   return text === "" ? fallback : text;
+}
+
+
+/**
+ * How old the newest witness checkpoint is, from the UTC stamp the checkpoint was hashed
+ * over. Postgres prints six fractional digits; `Date.parse` reads three, so the rest is
+ * dropped rather than letting an unparseable stamp read as "fresh".
+ *
+ * @param {Record<string, any>} checkpoint
+ * @param {number} [nowMs]
+ * @returns {number | null}
+ */
+function checkpointAgeMs(checkpoint, nowMs = Date.now()) {
+  const raw = String(checkpoint?.stamp ?? checkpoint?.created_text ?? "").trim();
+  const normal = raw.includes("T") && raw.endsWith("Z") ? raw : raw.replace(" ", "T").replace(/\+00$/, "Z");
+  const iso = normal.replace(/(\.\d{3})\d+/, "$1");
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? Math.max(0, nowMs - ms) : null;
+}
+
+/** @param {number | null} ageMs */
+function ageWords(ageMs) {
+  if (ageMs === null) return t("audit.witness.ageDays", { count: "?" });
+  if (ageMs < 60_000) return t("audit.witness.ageNow");
+  if (ageMs < 3_600_000) return t("audit.witness.ageMinutes", { count: String(Math.floor(ageMs / 60_000)) });
+  if (ageMs < 86_400_000) return t("audit.witness.ageHours", { count: String(Math.floor(ageMs / 3_600_000)) });
+  return t("audit.witness.ageDays", { count: String(Math.floor(ageMs / 86_400_000)) });
+}
+
+/** The Rekor log index attached to the newest checkpoint, when one exists. */
+function rekorIndex(bundle, checkpoint) {
+  const direct = checkpoint?.rekor_log_index ?? checkpoint?.rekor?.log_index;
+  if (direct !== undefined && direct !== null && /^\d+$/.test(String(direct))) return String(direct);
+  const anchors = Array.isArray(bundle?.rekor_anchors) ? bundle.rekor_anchors : [];
+  for (const anchor of anchors) {
+    const index = anchor?.log_index;
+    if (index !== undefined && index !== null && /^\d+$/.test(String(index))) return String(index);
+  }
+  return "";
 }
 
 /** @param {Record<string, any>} device */
@@ -54,14 +94,18 @@ function factsSection(bundle, familyId) {
   const cosigned = policies.filter((policy) => policy.parent_cosignature).length;
   const enforced = bundle.custody?.enforced === true;
 
+  const ageMs = lastCheckpoint ? checkpointAgeMs(lastCheckpoint) : null;
+  const stale = ageMs !== null && ageMs > 3 * 60 * 60 * 1000;
   const witness = escapeHtml(
     lastCheckpoint
-      ? t("audit.facts.witness", {
+      ? t(stale ? "audit.facts.witnessAgoStale" : "audit.facts.witnessAgo", {
           when: String(lastCheckpoint.created_text ?? ""),
-          hash: shortHash(lastCheckpoint.checkpoint_sha256),
+          age: ageWords(ageMs),
         })
       : t("audit.facts.noWitness"),
   );
+  const witnessHash = lastCheckpoint ? shortHash(lastCheckpoint.checkpoint_sha256) : "";
+  const rekor = rekorIndex(bundle, lastCheckpoint);
 
   const policyWords = latestPolicy
     ? `${t("audit.facts.policies", {
@@ -79,7 +123,7 @@ function factsSection(bundle, familyId) {
   </div>
   <div>
     <dt>${t("audit.facts.witnessTerm")}</dt>
-    <dd>${witness}</dd>
+    <dd>${witness}${witnessHash ? ` · <code class="break">${escapeHtml(witnessHash)}</code>` : ""}</dd>
   </div>
   <div>
     <dt>${t("audit.facts.custodyTerm")}</dt>
@@ -112,6 +156,11 @@ ${devices
   .join("\n")}
 </ul>`
 }
+<p class="meta">${
+  rekor
+    ? `<a href="https://search.sigstore.dev/?logIndex=${escapeHtml(rekor)}" rel="noopener noreferrer">${t("audit.rekor.link")}</a> — logIndex ${escapeHtml(rekor)}.`
+    : t("audit.rekor.none")
+}</p>
 <p class="meta"><a href="/f/${escapeHtml(familyId)}/audit/verify-bundle">${t("audit.devices.downloadLink")}</a> ${t("audit.devices.downloadHint")}</p>`;
 }
 
@@ -148,16 +197,16 @@ ${reads
 }
 
 /**
- * @param {{family: Record<string, any>, role: string, bundle: Record<string, any>}} args
+ * @param {{family: Record<string, any>, role: string, bundle: Record<string, any>, deletion?: any}} args
  */
-export function integrityPage({ family, role, bundle }) {
+export function integrityPage({ family, role, bundle, deletion = null }) {
   const familyId = String(family.id);
   const roleWords = role === "viewer" ? t("audit.roleViewer") : t("audit.roleOther", { role });
 
   return `<h1>${t("audit.title")} · ${escapeHtml(family.name)}</h1>
 <p class="lede">${t("audit.lede")}</p>
 <p class="meta">${escapeHtml(roleWords)}</p>
-
+${deletionScheduleBanner({ status: deletion })}
 ${factsSection(bundle, familyId)}
 
 ${sensitiveReadsSection(bundle)}
@@ -166,6 +215,7 @@ ${sensitiveReadsSection(bundle)}
 <ol>
   <li><a href="/f/${escapeHtml(familyId)}/audit/verify-bundle">${t("audit.devices.downloadLink")}</a> — ${t("audit.check.step1")}</li>
   <li>${t("audit.check.step2")}<pre class="command" tabindex="0"><code>${escapeHtml("node tools/verify-family-chain.mjs bundle.json")}</code></pre>${t("audit.check.step2After")}</li>
+  <li>${t("audit.check.standalone")} <a href="/verify.html">/verify.html</a></li>
   <li>${t("audit.check.step3")}</li>
 </ol>
 

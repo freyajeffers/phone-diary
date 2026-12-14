@@ -31,15 +31,22 @@
 
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify } from "node:crypto";
 import { chmodSync, existsSync, readFileSync, writeFileSync } from "node:fs";
+import { sasForCanonical } from "../../supabase/functions/sign-policy/operation-sas.mjs";
 
 const USAGE = `Usage:
   cosign-offline.mjs keygen [--name <card name>] [--dir <directory>]
-  cosign-offline.mjs sign   --key <private key file> --file <canonical file>
-  cosign-offline.mjs verify --key <public key file>  --file <canonical file> --signature <base64url>
+  cosign-offline.mjs sign   --key <private key file> --file <canonical file> [--op <operation>]
+  cosign-offline.mjs verify --key <public key file>  --file <canonical file> --signature <base64url> [--op <operation>]
+  cosign-offline.mjs sas    --op <operation> --file <canonical file>
 
 The signature is base64url over the file's exact bytes. Paste it into the portal's
 "Sign with an offline key card" form; the server verifies it against the key the
-household registered, never against one the request supplied.`;
+household registered, never against one the request supplied.
+
+The six-word Operation SAS ("sas", and beside a signature when --op is given) is derived
+from the same bytes with PBKDF2-HMAC-SHA256 (200,000 iterations). Compare it with the
+words the co-sign page shows before you paste the signature: if any word differs, the
+page is not showing you the bytes this card is signing.`;
 
 /**
  * Command-line options, as `--name value` pairs.
@@ -136,9 +143,9 @@ function keygen(command, options) {
 /**
  * @param {string} command
  * @param {Record<string, string>} options
- * @returns {number}
+ * @returns {Promise<number>}
  */
-function signFile(command, options) {
+async function signFile(command, options) {
   const keyPath = options.key;
   const filePath = options.file;
   if (!keyPath || !filePath) {
@@ -158,6 +165,7 @@ function signFile(command, options) {
     `Signed ${message.length} bytes from ${filePath}.\n`
     + `Its sha256 is ${digest} — compare that with the value the portal shows before you paste.\n`,
   );
+  if (options.op) await printSas(options.op, message, process.stderr);
   return 0;
 }
 
@@ -182,10 +190,49 @@ function verifyFile(command, options) {
   return ok ? 0 : 1;
 }
 
+/**
+ * Print the six Operation SAS words for these exact bytes, on stderr so a script that
+ * captures the signature on stdout sees only the signature.
+ *
+ * @param {string} operation
+ * @param {Buffer} message the canonical bytes, exactly as read from the file
+ * @param {{write: (text: string) => unknown}} stream
+ * @returns {Promise<boolean>}
+ */
+async function printSas(operation, message, stream) {
+  const derived = await sasForCanonical({ operation, canonical: message.toString("utf8") });
+  if (!derived.ok) {
+    stream.write(`Could not derive the Operation SAS (${derived.error}).\n`);
+    return false;
+  }
+  stream.write(`Operation SAS for ${operation}:\n`);
+  for (const word of derived.words) stream.write(`  ${word.label}\n`);
+  return true;
+}
+
+/**
+ * `sas --op <operation> --file <canonical>`: the six words for a canonical a parent
+ * already has on paper or in the offline verifier.
+ *
+ * @param {string} command
+ * @param {Record<string, string>} options
+ * @returns {Promise<number>}
+ */
+async function sasCommand(command, options) {
+  if (!options.op || !options.file) {
+    process.stderr.write(`${USAGE}\n`);
+    return 2;
+  }
+  const message = readFileSync(options.file);
+  const ok = await printSas(options.op, message, process.stdout);
+  return ok ? 0 : 1;
+}
+
 const { command, options } = parseArgs(process.argv.slice(2));
 if (command === "keygen") process.exit(keygen(command, options));
-else if (command === "sign") process.exit(signFile(command, options));
+else if (command === "sign") process.exit(await signFile(command, options));
 else if (command === "verify") process.exit(verifyFile(command, options));
+else if (command === "sas") process.exit(await sasCommand(command, options));
 else {
   process.stderr.write(`${USAGE}\n`);
   process.exit(2);

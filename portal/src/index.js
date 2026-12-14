@@ -110,6 +110,7 @@ import {
   STATIC_ICONS,
   getDeviceRefreshJs,
   getPortalCosignJs,
+  getStandaloneVerifier,
   getFavicon,
   getManifest,
   getPortalAuthJs,
@@ -202,6 +203,7 @@ app.post("/account/passkeys/registration/verify", postPasskeyRegistrationVerify)
 // Split custody: an existing passkey re-asserted here mints the five-minute ticket that lets
 // the two routes above proceed in a latched household (`lib/step-up.js`).
 app.post("/account/passkeys/step-up", postPasskeyStepUp);
+app.get("/verify.html", getStandaloneVerifier);
 app.get("/assets/portal-auth.js", getPortalAuthJs);
 app.get("/assets/portal-cosign.js", getPortalCosignJs);
 app.get("/assets/device-refresh.js", getDeviceRefreshJs);

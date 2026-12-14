@@ -55,6 +55,7 @@ export function breakGlassErrorKey(error) {
   const message = String(/** @type {any} */ (error)?.message ?? error ?? "");
   if (message.includes("BREAKGLASS_NOT_SET_UP")) return "breakglass-not-set-up";
   if (message.includes("BREAKGLASS_KEK_MISSING")) return "breakglass-unavailable";
+  if (message.includes("SCOPE_RETIRED")) return "breakglass-scope-retired";
   if (message.includes("RATE_LIMITED")) return "breakglass-rate-limited";
   if (message.includes("FORBIDDEN")) return "breakglass-forbidden";
   return "breakglass-failed";

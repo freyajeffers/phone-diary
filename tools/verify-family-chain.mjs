@@ -22,7 +22,10 @@
 //           co-signature (Ed25519 card or WebAuthn P-256 assertion);
 //   Link 5  the witness checkpoint chain: each checkpoint hash recomputed from its
 //           previous hash, canonical catalogue digest and UTC stamp, and linked to
-//           its predecessor.
+//           its predecessor;
+//   Link 6  running-vs-pinned software parity: each phone's reported app digest against
+//           the release-gate hashes the latest signed policy pinned for this package.
+//           Missing either side is reported as unverified rather than passed.
 //
 // What a bundle alone cannot prove, and what --pin adds
 // -----------------------------------------------------
@@ -860,6 +863,78 @@ function verifyWitness(bundle, findings) {
   return { checkpoints: checkpoints.length, head: String(last.checkpoint_sha256 ?? ""), seq: Number(last.seq) };
 }
 
+
+// ---------------------------------------------------------------------------
+// Link 6 — running-vs-pinned APK digest parity
+// ---------------------------------------------------------------------------
+
+/**
+ * @param {Record<string, any>} bundle
+ * @param {Finding[]} findings
+ */
+function verifyRelease(bundle, findings) {
+  const release = asObject(bundle.release);
+  const entries = Array.isArray(release?.devices) ? release.devices : [];
+  if (entries.length === 0) {
+    add(
+      findings,
+      6,
+      "RELEASE_UNREPORTED",
+      "warn",
+      "the bundle carries no running-APK digest or pinned release gate, so software parity was not checked",
+    );
+    return { devices: 0, verified: 0, missing: 0 };
+  }
+  let verified = 0;
+  let missing = 0;
+  for (const entry of entries) {
+    const deviceId = String(entry?.device_id ?? "?");
+    const running = typeof entry?.apk_sha256 === "string" ? entry.apk_sha256.toLowerCase() : "";
+    const pinned = (Array.isArray(entry?.pinned_apk_sha256) ? entry.pinned_apk_sha256 : [])
+      .map((/** @type {unknown} */ value) => String(value).toLowerCase())
+      .filter((/** @type {string} */ value) => /^[0-9a-f]{64}$/.test(value));
+    if (!/^[0-9a-f]{64}$/.test(running) || pinned.length === 0) {
+      missing += 1;
+      add(
+        findings,
+        6,
+        "APK_HASH_UNVERIFIED",
+        "warn",
+        `device ${deviceId}: ${!/^[0-9a-f]{64}$/.test(running)
+          ? "no running-APK digest was reported"
+          : "the latest signed policy pins no release hash for this package"}; parity is not claimed`,
+      );
+      continue;
+    }
+    if (pinned.includes(running)) {
+      verified += 1;
+      add(
+        findings,
+        6,
+        "APK_HASH_VERIFIED",
+        "info",
+        `device ${deviceId}: running APK ${running.slice(0, 12)}… matches a parent-pinned release hash`,
+      );
+    } else {
+      add(
+        findings,
+        6,
+        "APK_HASH_MISMATCH",
+        "fail",
+        `device ${deviceId}: running APK ${running.slice(0, 12)}… is not any of the ${pinned.length} pinned release hash(es)`,
+      );
+    }
+  }
+  add(
+    findings,
+    6,
+    "RELEASE_SUMMARY",
+    "info",
+    `${entries.length} device(s): ${verified} running-APK digest(s) match their pinned release gate, ${missing} unverified`,
+  );
+  return { devices: entries.length, verified, missing };
+}
+
 // ---------------------------------------------------------------------------
 // Pin — the out-of-band memory that defeats a full rewrite
 // ---------------------------------------------------------------------------
@@ -1001,6 +1076,7 @@ export function verifyBundle(bundle, options = {}) {
   const proofs = verifyProofs(shape, findings);
   const policies = verifyPolicies(shape, findings, options);
   const witness = verifyWitness(shape, findings);
+  const release = verifyRelease(shape, findings);
   if (options.pin) verifyPin(shape, options.pin, findings);
 
   const exitCode = exitCodeFor(findings);
@@ -1015,6 +1091,7 @@ export function verifyBundle(bundle, options = {}) {
       proofs,
       policies,
       witness,
+      release,
       pin_checked: Boolean(options.pin),
     },
   };

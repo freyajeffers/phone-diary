@@ -88,9 +88,22 @@ if "        run: npx supabase test db" not in pgtap_step:
 # The red team is the only gate whose "could not run" looks like a pass, so the workflow
 # has to run both halves: the suite's own tests (each attack proved able to fail) and the
 # attacks themselves, which exit 3 rather than 0 when something could not be executed.
-verify_step = step_named("Offline chain verification (family chain, five links)")
+verify_step = step_named("Offline chain verification (family chain, six links)")
 if "node --test tools/verify-family-chain.test.mjs" not in "\n".join(verify_step):
     raise SystemExit("CI must run the offline chain verifier's tests")
+
+standalone_step = step_named("Standalone verifier (structural and SAS parity)")
+standalone_runs = "\n".join(standalone_step)
+for command in (
+    "node tools/verify-standalone/seal.mjs --check",
+    "node --test tools/verify-standalone/verify-standalone.test.mjs",
+):
+    if command not in standalone_runs:
+        raise SystemExit(f"standalone verifier step must run {command}")
+
+browser_verify_step = step_named("Standalone verifier in Chromium")
+if "npx playwright test --config playwright.verify.config.mjs" not in "\n".join(browser_verify_step):
+    raise SystemExit("CI must drive the standalone verifier in Chromium")
 
 redteam_step = step_named("Red team (thirteen attacks, every one able to fail)")
 redteam_runs = "\n".join(redteam_step)

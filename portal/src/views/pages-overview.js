@@ -6,7 +6,7 @@ import { duration, escapeHtml, relativeTime } from "../lib/format.js";
 import { namedByPill, pillBadge, policyLabel, statusBadge } from "./badges.js";
 import { badNotice, familyStateNotice, noticeSentence } from "./copy.js";
 import { SILENT_AFTER_SECONDS, fieldKey } from "./device-summary.js";
-import { familyDeletionPanel } from "./pages-deletion.js";
+import { deletionScheduleBanner, familyDeletionPanel } from "./pages-deletion.js";
 import { familyPauseBar } from "./pages-release03.js";
 import { homeLine, homePanel, invitePanel, pairingPanel } from "./pairing.js";
 import { timeRequestTriage } from "./time-requests.js";
@@ -174,6 +174,7 @@ ${devices.length === 0
 </details>`}
 ${homePanel({ csrf, familyId: family.id, home, newestFix, notice: homeNotice })}
 ${invitePanel({ csrf, familyId: family.id, link: inviteLink, expiresAt: inviteExpiresAt, error: inviteError })}
+${familyState === "pending_deletion" && !isParent ? deletionScheduleBanner({ status: deletion }) : ""}
 ${familyDeletionPanel({
     family,
     csrf,

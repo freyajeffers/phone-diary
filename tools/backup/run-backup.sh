@@ -74,6 +74,25 @@ set -a
 . "$BACKUP_ENV"
 set +a
 
+# Public-key-only backups (`W12-02G`, ADV-7): the `age` recipient is public and may live on
+# the server; the matching identity (`AGE-SECRET-KEY-…`) is held offline by the parent.
+# A server that holds it can decrypt every historical backup itself — so a backup.env
+# carrying one is refused before any dump runs, and the refusal is recorded in the status
+# file like any other failed run. Both the file (an identity pasted into a variable) and the
+# environment (the variable exported by the unit) are checked: either is the same mistake.
+if grep -q 'AGE-SECRET-KEY-' "$BACKUP_ENV" 2>/dev/null; then
+  echo "backup: refusing to run: $BACKUP_ENV contains an age private key (AGE-SECRET-KEY-). Only the public recipient (age1…) may live on this host." >&2
+  exit 1
+fi
+if env | grep -q '^[A-Za-z_][A-Za-z0-9_]*=.*AGE-SECRET-KEY-'; then
+  echo "backup: refusing to run: an environment variable carries an age private key (AGE-SECRET-KEY-). Keep the identity offline with the parent." >&2
+  exit 1
+fi
+if [ -n "${BACKUP_AGE_SECRET_KEY:-}" ] || [ -n "${AGE_SECRET_KEY:-}" ]; then
+  echo "backup: refusing to run: a secret-key variable is present. Only BACKUP_AGE_PUBLIC_KEY may be configured here." >&2
+  exit 1
+fi
+
 : "${BACKUP_DIR:?BACKUP_DIR must be set in $BACKUP_ENV}"
 : "${BACKUP_AGE_PUBLIC_KEY:?BACKUP_AGE_PUBLIC_KEY must be set in $BACKUP_ENV}"
 : "${PGDATABASE:=postgres}"

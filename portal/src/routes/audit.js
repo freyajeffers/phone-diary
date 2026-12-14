@@ -5,7 +5,7 @@
 // the bundle route is the same JSON `tools/verify-family-chain.mjs` checks offline. There
 // is no write here and no CSRF token, because both are GETs.
 
-import { verificationBundle } from "../lib/queries.js";
+import { familyDeletionStatus, verificationBundle } from "../lib/queries.js";
 import { integrityPage } from "../views.js";
 import { familyLayout, html } from "./page-frame.js";
 
@@ -24,6 +24,9 @@ export async function getIntegrityPage(c) {
   /** @type {any} */
   const family = c.get("family");
   const bundle = await loadBundle(c);
+  // The cooling-off notice is role-blind here (W12-02G): a pending deletion is shown to
+  // every member, without the owner's receipt code.
+  const deletion = await familyDeletionStatus(c.get("client"), family.id).catch(() => null);
 
   return html(
     c,
@@ -32,7 +35,7 @@ export async function getIntegrityPage(c) {
       email: session.email,
       familyId: family.id,
       current: "integrity",
-      body: integrityPage({ family, role: String(bundle.role ?? ""), bundle }),
+      body: integrityPage({ family, role: String(bundle.role ?? ""), bundle, deletion }),
     }),
   );
 }
