@@ -14,7 +14,7 @@
 
 import { randomBytes } from "node:crypto";
 
-import { routeClass } from "./metrics.js";
+import { routeClassForPath } from "./metrics.js";
 
 /** Field name → coercion. Anything else is dropped, never serialised. */
 const FIELDS = new Map([
@@ -174,7 +174,7 @@ export function logRecord(fields, now = Date.now()) {
         break;
       }
       case "route":
-        record.route = routeClass(String(value ?? ""));
+        record.route = routeClassForPath(String(value ?? ""));
         break;
       case "status": {
         const n = asInteger(value, 100, 599);

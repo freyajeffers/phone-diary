@@ -16,6 +16,9 @@
 /** The restore code issued for one device, read once by that device's page. */
 export const RESTORE_CODE_COOKIE = "pd_restore_code";
 
+/** The existing-device recovery code issued for one device, read once by its page. */
+export const DEVICE_RECOVERY_CODE_COOKIE = "pd_device_recovery_code";
+
 /** The invite token a parent just created, read once by the family overview. */
 export const INVITE_CREATED_COOKIE = "pd_invite_created";
 

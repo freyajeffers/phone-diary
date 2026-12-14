@@ -29,6 +29,7 @@ import {
   getDeviceExport,
   getDeviceStats,
   postDeviceCapture,
+  postDeviceRecoveryCode,
   postDeviceRestoreCode,
 } from "./routes/device-data.js";
 import {
@@ -280,6 +281,7 @@ app.get("/f/:familyId/devices/:deviceId/export", getDeviceExport);
 // Commands
 // ---------------------------------------------------------------------------
 app.post("/f/:familyId/devices/:deviceId/restore-code", postDeviceRestoreCode);
+app.post("/f/:familyId/devices/:deviceId/recovery-code", postDeviceRecoveryCode);
 app.post("/f/:familyId/devices/:deviceId/breakglass", postDeviceBreakglass);
 app.post("/f/:familyId/devices/:deviceId/sync", postDeviceSync);
 // The offline bundle: a policy out to a phone with no signal, the phone's queue back.

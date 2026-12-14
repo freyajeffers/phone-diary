@@ -98,6 +98,8 @@ follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 
 - **Android release-gate repairs:** the capture-log activity now applies the tapjacking-safe window policy, and periodic-sync rearming keeps `ExistingPeriodicWorkPolicy.UPDATE` in the worker path so a changed cadence replaces the old request.
+- **Existing-device recovery is now a parent-authenticated continuity action.** A parent can select one family phone by its existing device row, issue or reuse a 15-minute single-use code, explicitly revoke it when replacing it, and read the target nickname/model, expiry, and device id before handing it to the phone. Recovery never creates, replaces, or deletes the device row and preserves policy history, acknowledgements, and local state; the device must present its unchanged install identifier, so ambiguous and cross-family adoption is refused. The portal and Android client use the same narrow RPC, with issuance and consumption in the audit chain, and no agent-side parent session or service-role credential is needed.
+
 
 - **Migration policy marker added for the deletion deadline contract.** The state-machine migration now explicitly records the expand-and-contract step after backfilling existing deletion jobs.
 

@@ -25,6 +25,7 @@ const STATUS_CLASSES = Object.freeze(["1xx", "2xx", "3xx", "4xx", "5xx"]);
  * invented.
  */
 const ROUTE_TEMPLATES = new Map([
+  ["/account", "account"],
   ["/health", "health"],
   ["/health/detail", "health-detail"],
   ["/metrics", "metrics"],
@@ -97,23 +98,32 @@ export function routeClass(template) {
 }
 
 /**
+ * Classify either a route template or a concrete request path. The public
+ * routeClass() stays template-only so raw identifiers never become labels.
+ * @param {string} path
+ * @returns {string}
+ */
+export function routeClassForPath(path) {
+  const value = String(path ?? "");
+  if (/[.@]/.test(value)) return "other";
+  const exact = routeClass(value);
+  if (exact !== "other" || value === "other") return exact;
+  for (const [candidate, label] of ROUTE_TEMPLATES) {
+    const pattern = new RegExp(`^${candidate.replace(/:[^/]+/g, "[^/]+")}$`);
+    if (pattern.test(value)) return label;
+  }
+  return "other";
+}
+
+/**
  * Classify a request when the framework did not expose its matched template.
- * Arbitrary caller-provided paths remain "other" in routeClass().
  * @param {string} template
  * @param {string} concretePath
  * @returns {string}
  */
 export function routeClassForRequest(template, concretePath) {
   const exact = routeClass(template);
-  if (exact !== "other") return exact;
-  const path = String(concretePath ?? "");
-
-  // Hono 5 can expose the concrete request path rather than its matched template
-  // from a middleware mounted at `*`. Classify that path without ever returning it
-  // to the logger or metrics labels; identifiers remain data, not cardinality.
-  if (/^\/account(?:\/|$)/.test(path)) return "account";
-  if (/^\/f\/[^/]+\/devices\/[^/]+\/diary(?:\/|$)/.test(path)) return "device-diary";
-  return "other";
+  return exact !== "other" ? exact : routeClassForPath(concretePath);
 }
 
 /** Every class a metric series may use, sorted, for the cardinality test. */
@@ -280,7 +290,7 @@ export class Metrics {
    * @param {{route: string, status: number, durationMs: number}} sample
    */
   recordRequest({ route, status, durationMs }) {
-    const cls = routeClass(route);
+    const cls = routeClassForPath(route);
     const statusCls = status >= 100 && status <= 599 ? `${Math.floor(status / 100)}xx` : "5xx";
     const byStatus = this.requests.get(cls) ?? new Map();
     byStatus.set(statusCls, (byStatus.get(statusCls) ?? 0) + 1);

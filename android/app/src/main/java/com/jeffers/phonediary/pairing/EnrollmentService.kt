@@ -18,7 +18,9 @@ import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.DeviceKeys
 import com.jeffers.phonediary.security.Ed25519
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
 
@@ -123,6 +125,55 @@ object EnrollmentService {
             // a sync immediately, and that pass must not find the previous family's queue.
             UnifiedPushRegistrar.registerIfAvailable(context)
 
+            enrollment
+        }
+
+    /**
+     * Reconnects a reinstall to the existing server device named by a parent recovery
+     * authorization. Unlike pair(), this never clears local policy, diary, usage, pause,
+     * bonus or receipt state: recovery is continuity, not first-time enrollment.
+     */
+    fun recover(
+        context: Context,
+        code: String,
+        nickname: String,
+        supabaseUrl: String = BuildConfig.SUPABASE_URL,
+        session: Session? = null,
+    ): Result<Enrollment> =
+        runCatching {
+            val api = PhoneDiaryApi(supabaseUrl, BuildConfig.SUPABASE_ANON_KEY)
+            val signedIn = session?.also { api.restoreSession(it) } ?: api.signInAnonymously()
+            val keys = DeviceKeys.generate()
+            val publicPem = DeviceKeys.publicKeyPem(keys)
+            val fingerprint = DeviceKeys.fingerprint(keys)
+            val result =
+                api.rpc(
+                    "rpc_consume_device_recovery_v1",
+                    buildJsonObject {
+                        put("p_code", code)
+                        put("p_nickname", nickname)
+                        put("p_public_key_pem", publicPem)
+                        put("p_key_fingerprint", fingerprint)
+                        put("p_install_id", InstallId.of(context))
+                    },
+                )
+            val enrollment =
+                Enrollment(
+                    deviceId =
+                        result["device_id"]?.jsonPrimitive?.content
+                            ?: error("server returned no device_id"),
+                    familyId = result["family_id"]?.jsonPrimitive?.content ?: "",
+                    familyName = result["family_name"]?.jsonPrimitive?.content ?: "",
+                    deviceName = nickname,
+                    keyFingerprint = fingerprint,
+                    publicKeyPem = publicPem,
+                    wrappedPrivateKey = DeviceKeyVault.wrap(keys.private.encoded),
+                    accessToken = signedIn.accessToken,
+                    refreshToken = signedIn.refreshToken,
+                    expiresAtEpochSeconds = signedIn.expiresAtEpochSeconds,
+                )
+            DeviceStore(context).save(enrollment)
+            UnifiedPushRegistrar.registerIfAvailable(context)
             enrollment
         }
 

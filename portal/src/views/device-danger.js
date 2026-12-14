@@ -2,12 +2,13 @@
 // The destructive device controls, each behind its own confirmation.
 
 import { t } from "../i18n/index.js";
-import { escapeHtml, relativeTime } from "../lib/format.js";
+import { escapeHtml, relativeTime, timeUntil } from "../lib/format.js";
 import {
   DANGER_FALLBACK_WORDS,
   UNENROLL_CONFIRMATION,
   dangerConfirmationName,
 } from "../lib/portal-controls.js";
+import { timeElement } from "./primitives.js";
 
 /**
  * Erasing the phone and putting it back to setup.
@@ -144,4 +145,27 @@ ${code
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <button type="submit">Generate a restore code</button>
 </form>`;
+}
+
+/** @param {any} device @param {any} code @param {string} familyId @param {string} csrf */
+export function recoverySection(device, code, familyId, csrf) {
+  const model = code?.model || device.model || "";
+  const target = model ? `${device.nickname} (${model})` : device.nickname;
+  const expires = code?.expires_at || code?.expiresAt || "";
+  return `<h2>${t("body.w11b.device-danger.12")}</h2>
+<p>${t("body.w11b.device-danger.13")} ${t("body.w11b.device-danger.14")}</p>
+${code ? `<div class="notice ok" role="status">
+  <p class="restore-code">${escapeHtml(code.code)}</p>
+  <p class="meta">${t("body.w11b.device-danger.15")} <strong>${escapeHtml(target)}</strong>; ${t("body.w11b.device-danger.16")} ${escapeHtml(timeUntil(expires))} (${timeElement(expires, "exact expiry")}).</p>
+  <p class="meta">${t("body.w11b.device-danger.17", { device: escapeHtml(device.id) })}</p>
+</div>` : ""}
+<form method="post" action="/f/${familyId}/devices/${device.id}/recovery-code">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <button type="submit">${code ? t("body.w11b.device-danger.18") : t("body.w11b.device-danger.19")}</button>
+</form>
+${code ? `<form method="post" action="/f/${familyId}/devices/${device.id}/recovery-code" class="inline">
+  <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
+  <input type="hidden" name="replace" value="1">
+  <button type="submit" class="secondary">${t("body.w11b.device-danger.20")}</button>
+</form>` : ""}`;
 }
