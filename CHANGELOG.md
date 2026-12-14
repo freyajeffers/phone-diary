@@ -7,7 +7,7 @@
 
 ### Fixed
 
-- **Visual release-gate baselines:** refreshed the five device-page 200% type screenshots to include the intentionally added existing-device recovery panel; the 100% and other page/theme baselines remain unchanged.
+- **Visual release-gate baselines:** refreshed the ten compact/phone device-page 200% type screenshots to include the intentionally added existing-device recovery panel; the 100% and other page/theme baselines remain unchanged.
 
 - **Release-gate fixture correctness:** the existing-device recovery pgTAP file now declares
   its 21-test plan explicitly, and the onboarding accessibility contract accepts the recovery
