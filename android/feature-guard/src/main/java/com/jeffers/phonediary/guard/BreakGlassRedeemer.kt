@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.guard
 
 import android.content.Context
+import com.jeffers.phonediary.data.FocusReleaseStore
 
 /**
  * The three things an accepted offline code may do, and nothing else.
@@ -72,8 +73,19 @@ class DeviceBreakGlassActions(
         BonusStore(context).addGrant(packageName, minutes, UsageLedger(context).secondsToday(packageName))
     }
 
+    /**
+     * `exit_focus` means "leave focus", not "unblock one app".
+     *
+     * The old body unsuspended the app named on the block screen and nothing else, so an
+     * `exit_focus` code handed to a phone in Lock Task changed nothing a child could see:
+     * she was still pinned to the screen she had been pinned to before (R12-A1-07). Two
+     * writes are what the scope actually asks for — the app comes back, and the focus
+     * decision is released for a bounded window.
+     */
     override fun release(packageName: String) {
-        if (packageName.isBlank()) return
-        DeviceOwner.unsuspend(context, setOf(packageName))
+        // The trusted clock, not the wall clock: a release is a parent's "not now", and a
+        // phone whose clock has been moved must not be able to stretch it.
+        FocusReleaseStore(context).release(PauseStore(context).clock().nowMillis())
+        if (packageName.isNotBlank()) DeviceOwner.unsuspend(context, setOf(packageName))
     }
 }
