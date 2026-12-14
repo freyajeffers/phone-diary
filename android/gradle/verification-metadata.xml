@@ -3779,7 +3779,9 @@
       </component>
       <component group="dev.detekt" name="dev.detekt.gradle.plugin" version="2.0.0-alpha.7">
          <artifact name="dev.detekt.gradle.plugin-2.0.0-alpha.7.pom">
-            <sha256 value="46f893a5f09d953a6152953c1ccceeb3665a36647366cc13c12ffefaded8d6be" origin="Verified from plugins.gradle.org"/>
+            <sha256 value="16d9eb75dbc806e2b6b596983494fd081086b71ae2b9ac11ac0cd023217c9e07" origin="Verified from repo.maven.apache.org">
+               <also-trust value="46f893a5f09d953a6152953c1ccceeb3665a36647366cc13c12ffefaded8d6be"/>
+            </sha256>
          </artifact>
       </component>
       <component group="dev.drewhamilton.poko" name="poko-annotations" version="0.18.0">
