@@ -41,18 +41,23 @@ export async function requestLogging(c, next) {
   const requestId = uuidv7();
   const started = process.hrtime.bigint();
   const elapsedMs = () => Number((process.hrtime.bigint() - started) / 1_000_000n);
+  // A global `*` middleware reports that wildcard as routePath on Hono versions that
+  // resolve the route before middleware. logging.js reduces the concrete path to a
+  // bounded route class before serialising anything.
+  const request = /** @type {any} */ (c.req);
+  const routePath = request.routePath && request.routePath !== "/*" ? request.routePath : request.path;
   c.set("requestId", requestId);
   c.header("X-Request-Id", requestId);
 
   try {
     await runWithRequestId(requestId, next);
   } catch (error) {
-    metrics.recordRequest({ route: c.req.routePath, status: 500, durationMs: elapsedMs() });
+    metrics.recordRequest({ route: routePath, status: 500, durationMs: elapsedMs() });
     logger.log({
       event: "request_error",
       request_id: requestId,
       method: c.req.method,
-      route: c.req.routePath,
+      route: routePath,
       // The message can hold a value a caller supplied; only the class is logged.
       error_class: error instanceof Error ? error.name : "Error",
       duration_ms: elapsedMs(),
@@ -61,7 +66,7 @@ export async function requestLogging(c, next) {
   }
 
   const durationMs = elapsedMs();
-  metrics.recordRequest({ route: c.req.routePath, status: c.res.status, durationMs });
+  metrics.recordRequest({ route: routePath, status: c.res.status, durationMs });
   // `session` means the request carried a session — a resolved one on a family route, or
   // the cookie everywhere else. It is deliberately not a claim that the request was
   // authorized: that is the route's decision, and a log line that called a revoked cookie
@@ -72,7 +77,7 @@ export async function requestLogging(c, next) {
     event: "request",
     request_id: requestId,
     method: c.req.method,
-    route: c.req.routePath,
+    route: routePath,
     status: c.res.status,
     status_class: statusClass(c.res.status),
     duration_ms: durationMs,

@@ -25,6 +25,7 @@ const STATUS_CLASSES = Object.freeze(["1xx", "2xx", "3xx", "4xx", "5xx"]);
  * invented.
  */
 const ROUTE_TEMPLATES = new Map([
+  ["/account", "account"],
   ["/health", "health"],
   ["/health/detail", "health-detail"],
   ["/metrics", "metrics"],
@@ -91,6 +92,27 @@ export function routeClass(template) {
   const path = String(template ?? "");
   if (path.startsWith("/assets/")) return "asset";
   return ROUTE_TEMPLATES.get(path) ?? "other";
+}
+
+/**
+ * Classify either a route template or a concrete request path. The public routeClass()
+ * stays template-only so a raw identifier can never become an apparent route label in
+ * callers that have not explicitly opted into path matching.
+ * @param {string} path
+ */
+export function routeClassForPath(path) {
+  const value = String(path ?? "");
+  if (/[.@]/.test(value)) return "other";
+  const exact = routeClass(value);
+  if (exact !== "other" || value === "other") return exact;
+  // Hono exposes the concrete request path to a global middleware on some versions,
+  // rather than the matched template. Classify that form too so logs stay low-cardinality
+  // without depending on the router's internal timing.
+  for (const [candidate, value] of ROUTE_TEMPLATES) {
+    const pattern = new RegExp(`^${candidate.replace(/:[^/]+/g, "[^/]+")}$`);
+    if (pattern.test(path)) return value;
+  }
+  return "other";
 }
 
 /** Every class a metric series may use, sorted, for the cardinality test. */
@@ -257,7 +279,7 @@ export class Metrics {
    * @param {{route: string, status: number, durationMs: number}} sample
    */
   recordRequest({ route, status, durationMs }) {
-    const cls = routeClass(route);
+    const cls = routeClassForPath(route);
     const statusCls = status >= 100 && status <= 599 ? `${Math.floor(status / 100)}xx` : "5xx";
     const byStatus = this.requests.get(cls) ?? new Map();
     byStatus.set(statusCls, (byStatus.get(statusCls) ?? 0) + 1);
