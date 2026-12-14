@@ -89,6 +89,7 @@ export const FORM_ERROR_CODES = Object.freeze([
   "confirm-name",
   "confirm-reset",
   "confirm-family",
+  "confirm-cosign",
   "delete-forbidden",
   "delete-no-key",
   "delete-failed",

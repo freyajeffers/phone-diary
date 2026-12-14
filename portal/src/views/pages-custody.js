@@ -194,6 +194,9 @@ ${
  *   returnPath: string,
  *   postPath?: string,
  *   intent: Record<string, string>,
+ *   sas?: string[],
+ *   confirmPhrase?: string,
+ *   consequence?: string,
  *   error?: string,
  * }} opts
  */
@@ -217,6 +220,9 @@ export function coSignPage({
   // co-signature to a route that only understands deletions.
   postPath = `/f/${family.id}/custody/cosign`,
   intent,
+  sas = [],
+  confirmPhrase = "",
+  consequence = "",
   error = "",
 }) {
   const keyOptions = keys
@@ -245,14 +251,31 @@ ${error ? badNotice(error) : ""}
   ${escapeHtml(summary)}</p>
   <p class="meta">${t("body.w11b.pages-custody.8")}</p>
 </div>
+${
+  sas.length > 0
+    ? `<section class="sas" aria-labelledby="cosign-sas-heading">
+  <h2 id="cosign-sas-heading">${t("cosign.sas.heading")}</h2>
+  <p class="meta">${t("cosign.sas.body")}</p>
+  <ol class="sas-words">${sas.map((label) => `<li class="sas-word">${escapeHtml(label)}</li>`).join("")}</ol>
+</section>`
+    : ""
+}
+${confirmPhrase ? `<p class="consequence" id="cosign-consequence">${escapeHtml(consequence)}</p>` : ""}
 
 <div id="pd-cosign-panel" aria-busy="false">
   <h2>${t("body.w11b.pages-custody.9")}</h2>
+  ${
+    confirmPhrase
+      ? `<label for="cosign_confirm">${t("cosign.confirm.label", { name: `<strong>${escapeHtml(confirmPhrase)}</strong>` })}</label>
+  <input id="cosign_confirm" name="cosign_confirm" autocomplete="off" spellcheck="false" required>
+  <p class="meta">${t("cosign.confirm.hint")}</p>`
+      : ""
+  }
   <label for="pd-cosign-key">Which of your keys</label>
   <select id="pd-cosign-key" name="cosign_key_id">
     ${keyOptions}
   </select>
-  <button type="button" id="pd-cosign-button">Sign with this key</button>
+  <button type="button" id="pd-cosign-button" ${confirmPhrase ? "disabled" : ""}>Sign with this key</button>
   <p class="meta" id="pd-cosign-status" data-enhance-only role="status"></p>
   <div class="notice bad" id="pd-cosign-error" data-enhance-only hidden></div>
 </div>
@@ -298,6 +321,7 @@ ${error ? badNotice(error) : ""}
     action: "cosign",
     csrf,
     challenge,
+    ...(confirmPhrase ? { confirmPhrase } : {}),
   })}</script>
 <script src="/assets/portal-cosign.js"></script>`;
 }

@@ -98,6 +98,7 @@ export default {
   "error.csrf": "Ese formulario caducó, así que no se cambió nada. Inténtalo de nuevo.",
   "error.confirm-name": "Ese no es el nombre de este teléfono, así que no se cambió nada.",
   "error.confirm-reset": "Ese no es el nombre de este teléfono, así que el teléfono no se restableció.",
+  "error.confirm-cosign": "Ese no es el nombre mostrado, así que no se firmó nada.",
   "error.confirm-family": "Ese no es el nombre de esta familia, así que no se eliminó nada.",
   "error.delete-forbidden": "Solo el propietario puede eliminar una familia, así que no se eliminó nada.",
   "error.delete-no-key":
@@ -575,6 +576,10 @@ export default {
   // ---------------------------------------------------------------------------
   // W12-02F: proof & integrity
   // ---------------------------------------------------------------------------
+  "cosign.sas.heading": "Compruebe estas seis palabras",
+  "cosign.sas.body": "Estas palabras provienen de los bytes exactos que está firmando. La pantalla del otro progenitor muestra las mismas seis palabras para la misma acción. Si alguna palabra es distinta, no firme.",
+  "cosign.confirm.label": "Escriba {name} para confirmar",
+  "cosign.confirm.hint": "El botón de la llave de hardware permanece apagado hasta que coincida exactamente.",
   "audit.title": "Prueba e integridad",
   "audit.lede": "Cada afirmación de esta página procede de los registros de esta familia, y esos mismos registros se pueden exportar como un solo archivo y comprobar en cualquier ordenador sin este servidor. Nada aquí le pide que confíe en la palabra del portal.",
   "audit.roleViewer": "Ha iniciado sesión como espectador. Todo lo que hay en esta página es también lo que ve un progenitor: la página es la misma para todos los miembros.",
@@ -610,7 +615,7 @@ export default {
   "audit.check.heading": "Compruébelo usted mismo",
   "audit.check.step1": "un archivo JSON con la cadena, la clave de cada teléfono y cada política firmada.",
   "audit.check.step2": "En cualquier ordenador con Node.js, ejecute:",
-  "audit.check.step2After": "Comprueba cinco eslabones: la cadena de registros, la cadena de eventos de cada teléfono, cada firma de dispositivo, las dos firmas de cada política y los puntos de control del testigo.",
+  "audit.check.step2After": "Comprueba seis eslabones: la cadena de registros, la cadena de eventos de cada teléfono, cada firma de dispositivo, las dos firmas de cada política, los puntos de control del testigo y la paridad del software en ejecución con el fijado.",
   "audit.check.step3": "Añada --write-pin pin.json la primera vez y --pin pin.json después, y guarde ese archivo donde este servidor no pueda escribir. Una historia reescrita no puede superar una marca con la que ya se midió.",
   "audit.limits.heading": "Lo que un paquete no puede demostrar por sí mismo",
   "audit.limits.body": "Un servidor que reescribiera todo y recalculara cada hash produciría un archivo que se verifica a sí mismo. Para eso sirve el archivo de marca, y por eso importan los puntos de control del testigo: se toman con regularidad y se guardan en otro lugar. La verificación es evidencia, no una garantía: hace que una manipulación silenciosa sea ruidosa, no imposible.",
