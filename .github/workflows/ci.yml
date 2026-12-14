@@ -34,6 +34,27 @@ jobs:
             package-lock.json
             portal/package-lock.json
 
+      # The licence promise, checked before anything expensive: GPL-3.0 applies to the
+      # whole distributed artifact, so one unclassified dependency or one proprietary
+      # transitive artifact breaks it while every other gate stays green. Runs here (and
+      # not in the Android job) because it reads the build files, the verification metadata
+      # and the lockfile as text — no SDK, no stack, a few seconds.
+      - name: Licence audit (GPL-3.0, attribution, no proprietary SDKs)
+        run: |
+          node tools/licensing/test_license_audit.mjs
+          node tools/licensing/license-audit.mjs
+
+      # The repository's own promises, in the same cheap window: a security policy that
+      # names its private channel and its severity tiers, contribution terms with the DCO,
+      # a privacy notice with no placeholder left in it, a storefront inside F-Droid's
+      # character limits, and a devcontainer pinned to the JDK and SDK the modules compile
+      # against. Reads text only — no SDK, no stack, no browser. The self-test runs first
+      # for the same reason the licence audit's does: a rule nothing can fail is decoration.
+      - name: Governance documents (security policy, contribution terms, storefront)
+        run: |
+          node tools/governance/check-docs.mjs --self-test
+          node tools/governance/check-docs.mjs
+
       # Install from the repository lockfile so CI exercises the same CLI as local gates.
       - name: Install the locked Supabase CLI
         run: npm ci --ignore-scripts
