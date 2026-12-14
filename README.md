@@ -150,6 +150,46 @@ limitations are documented in [docs/13-guard-hardening.md](docs/13-guard-hardeni
 - Destructive actions (data wipe, key rotation, deletion) name their consequence before the command.
 
 
+## Licence, contributions and security
+
+Phone Diary is free software under the **GNU General Public License, version 3 or
+later** ([LICENSE](LICENSE)): you may run it, study it, change it and share it, and a
+modified version you distribute must stay under the same terms. Each published APK
+names the tag its corresponding source is built from, and `tools/reproducible_build.py`
+rebuilds that APK from it. The project is also available from F-Droid, which builds and
+re-signs from the same tag.
+
+[NOTICE](NOTICE) carries the attribution the third-party licences require — AndroidX and
+Compose, Kotlin, the UnifiedPush connector, Bouncy Castle, and SQLCipher for Android
+(whose Community Edition licence asks for a user-accessible reproduction of its grant).
+The app ships that file verbatim as `assets/NOTICE.txt` and shows it from a
+**Licences and attribution** card on the child's home screen, so the attribution reaches
+the phone rather than only the repository. [CONTRIBUTING.md](CONTRIBUTING.md) has the dependency policy that keeps it
+honest: `node tools/licensing/license-audit.mjs` classifies every declared dependency,
+refuses a licence the policy does not allow, and refuses Google Play Services, Firebase,
+and advertising or attribution SDKs by coordinate — distribution is F-Droid plus direct
+APK, so none of them may be present at all. It runs in CI on every push.
+
+- **[SECURITY.md](SECURITY.md)** — how to report an enforcement bypass, a cross-family
+  read, or a crypto flaw privately (GitHub security advisories, never a public issue),
+  what counts as a vulnerability and what is a documented decision, the severity SLAs
+  (P0 within 24 hours, P1 within 7 days, P2 in the next minor), and the 90-day
+  coordinated-disclosure window with the F-Droid patch publication that ends it.
+- **[CONTRIBUTING.md](CONTRIBUTING.md)** — what this project will and will not merge
+  (no covert capture, no new collection category without a policy field), how to get a
+  working environment, the gates, commit and changelog conventions, migration
+  discipline, and the sign-off the GPL does not require but this project asks for.
+- **[CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md)** — the Contributor Covenant 2.1, with a
+  private reporting channel.
+- **[PRIVACY.md](PRIVACY.md)** — what the phone records, what it never records, who the
+  data controller is when the backend is self-hosted, how long each category is kept, and
+  how a family deletes it. The in-app *Licences and attribution* card shows the licence
+  notice; this is the privacy notice, and `docs/01` §1–§3 is the authority when the two
+  disagree.
+- **[docs/15-threat-model.md](docs/15-threat-model.md)** (§25) — the adversary-first
+  view: trust boundaries, adversaries, a bypass table that names what this build does
+  **not** defend, and the red-team suite that measures it.
+
 ## Changelog
 
 [CHANGELOG.md](CHANGELOG.md) — what changed, plain language first, technical detail after.

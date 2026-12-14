@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a security vulnerability (private)
+    url: https://github.com/freyajeffers/phone-diary/security/advisories/new
+    about: Enforcement bypasses, cross-family reads, crypto or auth flaws, stored injection. Never open a public issue for these — see SECURITY.md.
+  - name: How to build, test and contribute
+    url: https://github.com/freyajeffers/phone-diary/blob/master/CONTRIBUTING.md
+    about: Prerequisites, the gates, commit style, dependency and licence policy.
+  - name: What this build does not defend
+    url: https://github.com/freyajeffers/phone-diary/blob/master/docs/15-threat-model.md
+    about: The threat model's bypass table (§25.6) before reporting a known limitation as a new bug.

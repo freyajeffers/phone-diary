@@ -1,0 +1,79 @@
+name: OEM quirk (vendor-specific behaviour)
+description: A phone vendor does something the shipped OEM catalogue does not describe — the HIL bench's own regression matrix needs the data.
+title: "[oem] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The HIL bench compares a phone against `android/app/src/main/assets/oem-quirks.json`
+        (schema 1: `protected_packages`, `battery_settings`, `quirks` for each vendor).
+        A quirk the catalogue does not carry is a gap in what the bench can catch, so
+        this report is useful even when nothing is broken.
+
+        **A quirk you can turn into a bypass is a vulnerability.** Report that privately
+        in [SECURITY.md](https://github.com/freyajeffers/phone-diary/blob/master/SECURITY.md).
+
+  - type: input
+    id: vendor
+    attributes:
+      label: Manufacturer and brand
+      description: "`adb shell getprop ro.product.manufacturer` and `ro.product.brand`, because they disagree more often than you would expect."
+      placeholder: "motorola / motorola"
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Model and Android version
+      placeholder: "moto g stylus 5G (2025), Android 16, API 36"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: Management mode
+      options:
+        - Device Owner
+        - Accessibility service only
+        - Both
+        - Neither (observing a phone you do not manage)
+    validations:
+      required: true
+
+  - type: textarea
+    id: probe
+    attributes:
+      label: HIL bench output
+      description: "`tools/test-device-owner-hil.sh --capture /tmp/hil` writes `capture.txt`, `facts.json` and `report.md`; paste the report, or the probes that read `unknown`."
+      render: text
+    validations:
+      required: false
+
+  - type: textarea
+    id: quirk
+    attributes:
+      label: What the vendor does differently
+      description: The package they protect, the battery page they hide, the restriction they reset, the notification they suppress — and what the standard path assumed instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: catalogue
+    attributes:
+      label: Suggested catalogue entry
+      description: |
+        The `oem-quirks.json` shape for this vendor, if you have it. `tools/hil/oem_matrix.py --check`
+        validates the catalogue, so a copy of the entry you would add is directly testable.
+      render: json
+      placeholder: |
+        {
+          "manufacturer": "motorola",
+          "protected_packages": ["com.motorola.…"],
+          "battery_settings": "com.motorola.…BatterySaverSettings",
+          "quirks": ["…"]
+        }
+    validations:
+      required: false

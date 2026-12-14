@@ -1,0 +1,69 @@
+name: Feature request
+description: Propose a capability, a screen, or an operational improvement.
+title: "[feat] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Two questions decide whether a feature is possible here: **what does the child
+        see**, and **what is collected to make it work**. Answer both below. A feature
+        that needs the child to not notice it is out of scope, not under-specified —
+        see the safety boundary in [README.md](https://github.com/freyajeffers/phone-diary/blob/master/README.md)
+        and §1–§3 of [docs/01-product-and-scope.md](https://github.com/freyajeffers/phone-diary/blob/master/docs/01-product-and-scope.md).
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Surface
+      options:
+        - Android app (child's phone)
+        - Parent portal
+        - Backend / database
+        - Release, ops, or tooling
+        - Documentation
+    validations:
+      required: true
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: Whose problem is it — a parent, a co-parent, the child, or the person running the deployment — and what happens today instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you propose
+    validations:
+      required: true
+
+  - type: textarea
+    id: transparency
+    attributes:
+      label: What the child sees
+      description: The sentence or screen the child gets. "Nothing" is an answer that ends the discussion.
+    validations:
+      required: true
+
+  - type: textarea
+    id: data
+    attributes:
+      label: What it collects or stores
+      description: |
+        A new collection category needs a policy field (`rules.collection.required`), a
+        migration, pgTAP coverage, and a portal control — say which you expect. A new
+        sensor or interval belongs in `rules.capture`. "Nothing new" is a fine answer;
+        say how you know.
+    validations:
+      required: true
+
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: What can a family do today, and why is it not enough?
+    validations:
+      required: false

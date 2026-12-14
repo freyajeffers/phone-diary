@@ -1,0 +1,84 @@
+name: Enforcement problem that is not a security report
+description: The controls behave wrongly on a phone in a way you cannot make happen on purpose. If you can make it happen on purpose, it is a vulnerability — report it privately.
+title: "[enforcement] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        > **Stop and read this if you can reproduce a bypass deliberately.**
+        >
+        > A child disabling recording, a limit that does not apply, a bedtime that does
+        > not hold, a blocked app that opens, a policy that can be edited on the phone,
+        > or a diary readable without the parent: that is a vulnerability.
+        > Use the [private advisory form](https://github.com/freyajeffers/phone-diary/security/advisories/new),
+        > not an issue. A public report tells every child who reads this repository how
+        > to do it, and this project's whole argument is that the controls are visible
+        > *and* enforced.
+        >
+        > This form is for the opposite case: the controls misbehave in a way you did not
+        > cause and cannot cause on demand — a vendor's battery manager, an OEM that
+        > rewrites a restriction, a notice that fires when it should not.
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: versionName and versionCode from the app's About screen.
+      placeholder: "0.28.1 (2026121201)"
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Phone, Android version, and management mode
+      placeholder: "Xiaomi Redmi Note 13, Android 15, Device Owner: no, Accessibility: yes"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: control
+    attributes:
+      label: Which control misbehaved
+      options:
+        - Recording or the diary
+        - App limits or blocking
+        - Bedtime / downtime
+        - A parent's pause
+        - Notifications or alerts
+        - Sync or check-in
+        - Several of the above
+    validations:
+      required: true
+
+  - type: textarea
+    id: behaviour
+    attributes:
+      label: What the phone did
+      description: What the portal showed, what the phone did, and how long it lasted. Include whether a reboot, a charge cycle, or an app update came before it.
+    validations:
+      required: true
+
+  - type: textarea
+    id: evidence
+    attributes:
+      label: Evidence (redacted)
+      description: |
+        The HIL bench is the best evidence if you can run it:
+        `tools/test-device-owner-hil.sh` prints fifteen verdicts. Otherwise
+        `adb logcat -d | grep -i phonediary`, the portal's device page, and the app's
+        own notice are enough. Remove diary content, names and locations.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Confirmations
+      options:
+        - label: I cannot make this happen on purpose; if I could, I would have used the private advisory form.
+          required: true
+        - label: This report contains no diary content, screen text, names, or locations.
+          required: true
