@@ -255,6 +255,12 @@ for command in (
     "deploy/test_stack_firewall.py",
     "node --test tools/ops/test_worker_token.mjs",
     "bash tools/ops/test_status.sh",
+    # The v1.0.0 launch gate's definition check and its own negative controls: a dropped
+    # checklist row or a ledger that no longer parses must fail a pull request, not only
+    # the launch day.
+    "python3 tools/launch/test_launch_gate.py",
+    "python3 tools/launch/checklist.py verify-definition",
+    "python3 tools/launch/evidence.py --check",
 ):
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")
