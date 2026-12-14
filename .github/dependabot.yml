@@ -92,10 +92,16 @@ updates:
         update-types:
           - "minor"
           - "patch"
-      kotlin-and-kotlinx:
+      kotlin-compiler:
         patterns:
-          - "org.jetbrains.kotlin*"
-          - "org.jetbrains.kotlinx*"
+          - "org.jetbrains.kotlin:*"
+          - "org.jetbrains.kotlin.*"
+        update-types:
+          - "minor"
+          - "patch"
+      kotlinx-libraries:
+        patterns:
+          - "org.jetbrains.kotlinx:*"
         update-types:
           - "minor"
           - "patch"
@@ -106,6 +112,15 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    # Hold Kotlin 2.5.x until intentionally upgraded with both Maven Central and
+    # Gradle Plugin Portal marker POM digests pinned in verification-metadata.xml.
+    ignore:
+      - dependency-name: "org.jetbrains.kotlin:*"
+        versions:
+          - ">= 2.5.0"
+      - dependency-name: "org.jetbrains.kotlin.*"
+        versions:
+          - ">= 2.5.0"
 
   - package-ecosystem: "pip"
     directory: "/tools"
