@@ -20,6 +20,16 @@ data class BreakGlassState(
     val failures: Int = 0,
     /** Monotonic deadline (`elapsedRealtime`) while guessing is paused; 0 when it is not. */
     val lockedUntilElapsedMillis: Long = 0L,
+    /**
+     * The boot the deadline above was measured on, or -1 when no deadline was armed.
+     *
+     * `elapsedRealtime` restarts at every boot, so a deadline armed on one boot is a number
+     * about a clock that no longer exists. Without this field a phone that had been up for a
+     * day and then rebooted compared the old deadline against a few seconds of uptime and
+     * stayed locked for as long as the previous boot had lasted — a multi-day offline
+     * lockout, from a code the parent was still holding (R12-CR-07).
+     */
+    val lockedBootCount: Long = BreakGlass.UNKNOWN_BOOT,
 )
 
 /** The answer to one typed code. */
@@ -77,6 +87,9 @@ object BreakGlass {
     const val DIGITS = 8
     const val PERIOD_SECONDS = 30L
     const val INFO_PREFIX = "pd:bg:v1:"
+
+    /** A lockout with no boot on record. Matches nothing, so it is never honoured. */
+    const val UNKNOWN_BOOT = -1L
 
     /**
      * The scopes the phone is willing to redeem.
@@ -183,14 +196,16 @@ object BreakGlass {
         state: BreakGlassState,
         wallMillis: Long,
         nowElapsedMillis: Long,
+        nowBootCount: Long,
     ): BreakGlassVerdict {
-        val lockedUntil = state.lockedUntilElapsedMillis
-        if (lockedUntil > nowElapsedMillis) {
-            return BreakGlassVerdict.Locked(lockedUntil - nowElapsedMillis, state)
-        }
+        val locked = lockoutInForce(state, nowElapsedMillis, nowBootCount)
+        if (locked != null) return locked
+        // A deadline from another boot is dropped here, not in the answer above: the caller
+        // stores what it is given, so this is where a stale lockout stops existing.
+        val current = if (state.lockedUntilElapsedMillis > 0L) state.copy(lockedUntilElapsedMillis = 0L) else state
 
         val digits = digitsOnly(typed)
-        if (digits.length != DIGITS) return wrong(state, nowElapsedMillis)
+        if (digits.length != DIGITS) return wrong(current, nowElapsedMillis, nowBootCount)
 
         val currentStep = Math.floorDiv(wallMillis, PERIOD_SECONDS * 1000L)
         var replayed: String? = null
@@ -209,22 +224,47 @@ object BreakGlass {
                     scope = scope,
                     step = step,
                     state =
-                        state.copy(
-                            lastStepByScope = state.lastStepByScope + (scope to step),
+                        current.copy(
+                            lastStepByScope = current.lastStepByScope + (scope to step),
                             failures = 0,
                             lockedUntilElapsedMillis = 0L,
+                            lockedBootCount = nowBootCount,
                         ),
                 )
             }
         }
-        if (replayed != null) return BreakGlassVerdict.Replayed(replayed, state)
-        return wrong(state, nowElapsedMillis)
+        if (replayed != null) return BreakGlassVerdict.Replayed(replayed, current)
+        return wrong(current, nowElapsedMillis, nowBootCount)
+    }
+
+    /**
+     * The lockout that is still in force, or null.
+     *
+     * Two independent bounds, because one is not enough. The deadline only counts on the boot
+     * that armed it — `elapsedRealtime` restarts at every boot, so a deadline from an earlier
+     * one is a measurement of a clock that no longer exists (R12-CR-07). And the remaining
+     * time is clamped to the ladder's ceiling for the failures already on record, so even a
+     * phone whose boot identity cannot be read can never be locked for longer than its own
+     * failure count allows.
+     */
+    private fun lockoutInForce(
+        state: BreakGlassState,
+        nowElapsedMillis: Long,
+        nowBootCount: Long,
+    ): BreakGlassVerdict.Locked? {
+        val lockedUntil = state.lockedUntilElapsedMillis
+        if (lockedUntil <= nowElapsedMillis) return null
+        if (state.lockedBootCount < 0L || state.lockedBootCount != nowBootCount) return null
+        val ceiling = lockoutMillis(state.failures)
+        if (ceiling <= 0L) return null
+        return BreakGlassVerdict.Locked((lockedUntil - nowElapsedMillis).coerceAtMost(ceiling), state)
     }
 
     /** One failure, and the lockout if this failure is the one that arms it. */
     private fun wrong(
         state: BreakGlassState,
         nowElapsedMillis: Long,
+        nowBootCount: Long,
     ): BreakGlassVerdict {
         val failures = state.failures + 1
         val wait = lockoutMillis(failures)
@@ -232,6 +272,7 @@ object BreakGlass {
             state.copy(
                 failures = failures,
                 lockedUntilElapsedMillis = if (wait > 0) nowElapsedMillis + wait else 0L,
+                lockedBootCount = if (wait > 0) nowBootCount else state.lockedBootCount,
             ),
         )
     }

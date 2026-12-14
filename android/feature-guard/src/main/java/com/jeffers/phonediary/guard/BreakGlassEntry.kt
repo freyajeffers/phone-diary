@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.security.BootCount
 import com.jeffers.phonediary.security.BreakGlass
 import com.jeffers.phonediary.security.BreakGlassStore
 import com.jeffers.phonediary.security.BreakGlassVerdict
@@ -122,10 +123,21 @@ class BreakGlassEntry(
                 state = store.state(),
                 wallMillis = System.currentTimeMillis(),
                 nowElapsedMillis = SystemClock.elapsedRealtime(),
+                // The lockout is filed under the boot it was armed on: elapsedRealtime
+                // restarts at every reboot, so a deadline from an earlier boot says nothing
+                // about this one (R12-CR-07).
+                nowBootCount = BootCount.read(context),
             )
-        store.saveState(stateOf(verdict))
+        // The record lands before the effect. If this write fails the code is not spent here,
+        // so a crash cannot turn one accepted code into two accepted blocks (R12-CR-09).
+        val recorded = store.saveState(stateOf(verdict))
         return when (verdict) {
-            is BreakGlassVerdict.Accepted -> apply(verdict.scope, packageName)
+            is BreakGlassVerdict.Accepted ->
+                if (recorded) {
+                    apply(verdict.scope, packageName)
+                } else {
+                    Outcome(false, context.getString(R.string.break_glass_not_recorded))
+                }
             is BreakGlassVerdict.Replayed -> Outcome(false, context.getString(R.string.break_glass_replayed))
             is BreakGlassVerdict.WrongCode -> Outcome(false, context.getString(R.string.break_glass_wrong))
             is BreakGlassVerdict.Locked -> Outcome(false, lockedSentence(verdict.remainingMillis))

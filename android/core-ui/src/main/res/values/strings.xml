@@ -85,6 +85,7 @@
     <string name="break_glass_pause">This phone is paused for 15 minutes. Emergency calls still work.</string>
     <string name="break_glass_release">This app is open again.</string>
     <string name="break_glass_unenroll">That code belongs to the portal, not to this screen.</string>
+    <string name="break_glass_not_recorded">This phone could not record that code, so it has not been used. Try again in a moment.</string>
 
     <!-- A pause's deadline, in the words that surround a clock time. The time itself is
          formatted by the reader's own locale (java.time with Locale.getDefault()), so only

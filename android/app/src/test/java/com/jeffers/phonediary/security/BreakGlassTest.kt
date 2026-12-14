@@ -43,7 +43,18 @@ class BreakGlassTest {
         wallMillis: Long = insideStepMillis,
         nowElapsedMillis: Long = 1_000L,
         scopes: List<String> = BreakGlass.DEVICE_SCOPES,
-    ): BreakGlassVerdict = BreakGlass.verify(typed, seed(), deviceId(), scopes, state, wallMillis, nowElapsedMillis)
+        nowBootCount: Long = 7L,
+    ): BreakGlassVerdict =
+        BreakGlass.verify(
+            typed,
+            seed(),
+            deviceId(),
+            scopes,
+            state,
+            wallMillis,
+            nowElapsedMillis,
+            nowBootCount,
+        )
 
     @Test
     fun `HKDF matches RFC 5869 test case 1`() {
@@ -171,6 +182,67 @@ class BreakGlassTest {
         assertEquals("12345678", BreakGlass.digitsOnly("1234 5678"))
         assertEquals("12345678", BreakGlass.digitsOnly("1234-5678"))
         assertEquals(8, BreakGlass.digitsOnly("123456789012").length)
+    }
+
+    @Test
+    fun `a lockout does not survive a reboot`() {
+        // Eight wrong codes arm the thirty-minute rung on the boot that saw them. The clock
+        // advances past each rung so the ladder is climbed rather than met.
+        var state = BreakGlassState()
+        var elapsed = 1_000L
+        repeat(8) {
+            val verdict = accepted("00000000", state = state, nowElapsedMillis = elapsed, nowBootCount = 7L)
+            state = (verdict as BreakGlassVerdict.WrongCode).state
+            elapsed += 3_600_000L
+        }
+        assertEquals(1_800_000L, BreakGlass.lockoutMillis(state.failures))
+        assertEquals(7L, state.lockedBootCount)
+        assertEquals(elapsed - 3_600_000L + 1_800_000L, state.lockedUntilElapsedMillis)
+
+        // Same phone, one reboot later: elapsedRealtime restarted, so the deadline describes
+        // a clock that no longer exists. Before this, the old deadline was compared against
+        // the new uptime and the phone stayed locked for as long as it had been up (R12-CR-07).
+        val afterReboot = accepted("00000000", state = state, nowElapsedMillis = 2_000L, nowBootCount = 8L)
+        assertTrue("a reboot must not carry the lockout over: $afterReboot", afterReboot !is BreakGlassVerdict.Locked)
+        // The new verdict is a fresh failure on the new boot, not a remainder of the old one.
+        val fresh = (afterReboot as BreakGlassVerdict.WrongCode).state
+        assertEquals(8L, fresh.lockedBootCount)
+        assertEquals(2_000L + 1_800_000L, fresh.lockedUntilElapsedMillis)
+    }
+
+    @Test
+    fun `a lockout is clamped to the ceiling of its own failure count`() {
+        // A deadline that somehow points far into the future cannot outlast its own rung.
+        val state =
+            BreakGlassState(
+                failures = 3,
+                lockedUntilElapsedMillis = 9_000_000L,
+                lockedBootCount = 7L,
+            )
+        val blocked = accepted("00000000", state = state, nowElapsedMillis = 1_000L)
+        assertTrue(blocked is BreakGlassVerdict.Locked)
+        assertEquals(30_000L, (blocked as BreakGlassVerdict.Locked).remainingMillis)
+    }
+
+    @Test
+    fun `a lockout with no boot on record is never honoured`() {
+        // Written by a build that did not record the boot. Honouring it is exactly the
+        // multi-day lockout this field exists to prevent.
+        val state =
+            BreakGlassState(
+                failures = 3,
+                lockedUntilElapsedMillis = 31_000L,
+                lockedBootCount = BreakGlass.UNKNOWN_BOOT,
+            )
+        assertTrue(accepted("00000000", state = state) !is BreakGlassVerdict.Locked)
+    }
+
+    @Test
+    fun `a wrong code records which boot armed the lockout`() {
+        var state = BreakGlassState()
+        repeat(3) { state = (accepted("00000000", state = state, nowBootCount = 12L) as BreakGlassVerdict.WrongCode).state }
+        assertEquals(12L, state.lockedBootCount)
+        assertTrue(accepted("00000000", state = state, nowBootCount = 12L) is BreakGlassVerdict.Locked)
     }
 
     @Test
