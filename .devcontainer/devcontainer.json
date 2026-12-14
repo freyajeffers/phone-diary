@@ -1,0 +1,51 @@
+{
+  "name": "Phone Diary (Android + Supabase + portal)",
+  "build": {
+    "dockerfile": "Dockerfile"
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/node:1": {
+      "version": "22"
+    },
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {
+      "moby": false
+    },
+    "ghcr.io/devcontainers/features/github-cli:1": {}
+  },
+  "remoteUser": "vscode",
+  "containerEnv": {
+    "ANDROID_HOME": "/usr/local/android-sdk",
+    "ANDROID_SDK_ROOT": "/usr/local/android-sdk"
+  },
+  "mounts": [
+    "source=phone-diary-gradle,target=/home/vscode/.gradle,type=volume"
+  ],
+  "postCreateCommand": "tools/bootstrap-dev.sh --install && npm ci && ( cd portal && npm ci )",
+  "postStartCommand": "tools/bootstrap-dev.sh",
+  "hostRequirements": {
+    "cpus": 4,
+    "memory": "8gb",
+    "storage": "48gb"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "fwcd.kotlin",
+        "vscjava.vscode-java-pack",
+        "editorconfig.editorconfig"
+      ],
+      "settings": {
+        "java.configuration.runtimes": [
+          {
+            "name": "JavaSE-17",
+            "path": "/usr/local/sdkman/candidates/java/17",
+            "default": true
+          }
+        ],
+        "kotlin.compiler.jvmTarget": "17",
+        "files.eol": "\n"
+      }
+    }
+  },
+  "waitFor": "postCreateCommand"
+}
