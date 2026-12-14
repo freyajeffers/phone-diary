@@ -140,29 +140,30 @@ internal object SelfUpdateCache {
         pruneEmptyDirectories(directory)
     }
 
-    /**
-     * Removes the version directories a sweep emptied.
-     *
-     * `deleteRecursively` would take the whole tree — including a version another worker is
-     * staging into. Empty directories are the only thing a sweep may remove, and only after
-     * the files inside it were judged stale.
-     */
-    private fun pruneEmptyDirectories(directory: File) {
-        if (!directory.isDirectory) return
-        directory.listFiles()?.forEach { child ->
-            if (child.isDirectory) {
-                pruneEmptyDirectories(child)
-                if (child.listFiles()?.isEmpty() == true) child.delete()
-            }
+    private const val PARTIAL_SUFFIX = ".apk.part"
+}
+
+private const val UNKNOWN_PACKAGE = "unknown"
+
+/**
+ * Removes the version directories a sweep emptied.
+ *
+ * `deleteRecursively` would take the whole tree — including a version another worker is
+ * staging into. Empty directories are the only thing a sweep may remove, and only after
+ * the files inside it were judged stale.
+ */
+private fun pruneEmptyDirectories(directory: File) {
+    if (!directory.isDirectory) return
+    directory.listFiles()?.forEach { child ->
+        if (child.isDirectory) {
+            pruneEmptyDirectories(child)
+            if (child.listFiles()?.isEmpty() == true) child.delete()
         }
     }
+}
 
-    private fun packageSegment(packageName: String): String {
-        val cleaned = packageName.trim()
-        val safe = cleaned.all { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }
-        return if (cleaned.isNotEmpty() && safe && cleaned != "." && cleaned != "..") cleaned else UNKNOWN_PACKAGE
-    }
-
-    private const val PARTIAL_SUFFIX = ".apk.part"
-    private const val UNKNOWN_PACKAGE = "unknown"
+private fun packageSegment(packageName: String): String {
+    val cleaned = packageName.trim()
+    val safe = cleaned.all { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }
+    return if (cleaned.isNotEmpty() && safe && cleaned != "." && cleaned != "..") cleaned else UNKNOWN_PACKAGE
 }

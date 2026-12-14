@@ -49,9 +49,12 @@ object GuardExemptions {
         // unblockable.
         fun acceptable(pkg: String?): String? = pkg?.takeIf { it.isNotBlank() && it != SETTINGS }
 
-        runCatching {
-            app.packageManager.resolveActivity(home, 0)?.activityInfo?.packageName
-        }.getOrNull().let(::acceptable)?.let {
+        val resolved =
+            runCatching {
+                val activity = app.packageManager.resolveActivity(home, 0)
+                activity?.activityInfo?.packageName
+            }.getOrNull()
+        resolved.let(::acceptable)?.let {
             packages.add(it)
             homeResolved = true
         }

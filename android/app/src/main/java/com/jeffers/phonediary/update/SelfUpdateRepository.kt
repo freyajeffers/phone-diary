@@ -135,9 +135,7 @@ internal object SelfUpdateRepository {
         }
         return file
     }
-
 }
-
 
 private fun trustedRepositoryBaseUrl(repositoryBaseUrl: String): String {
     val normalized = repositoryBaseUrl.trim().trimEnd('/') + "/"
@@ -154,11 +152,13 @@ private fun fetchBytes(
     url: String,
     maxBytes: Long,
 ): ByteArray {
+    val acceptedTypes =
+        if (url.endsWith(".jar")) SelfUpdateTransport.ARCHIVE_TYPES else SelfUpdateTransport.INDEX_TYPES
     val connection =
         openHttps(
             url = url,
             accept = "application/java-archive, application/json",
-            acceptedTypes = if (url.endsWith(".jar")) SelfUpdateTransport.ARCHIVE_TYPES else SelfUpdateTransport.INDEX_TYPES,
+            acceptedTypes = acceptedTypes,
         )
     return try {
         readLimited(connection.inputStream, maxBytes)

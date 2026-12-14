@@ -4,7 +4,6 @@ import android.app.Application
 import com.jeffers.phonediary.admin.AdminDeviceOwnerActions
 import com.jeffers.phonediary.admin.PolicyDriftScheduler
 import com.jeffers.phonediary.admin.ZeroTouchHandoff
-import com.jeffers.phonediary.network.PrivateDnsManager
 import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.CaptureLog
@@ -19,6 +18,7 @@ import com.jeffers.phonediary.guard.SyncWake
 import com.jeffers.phonediary.guard.Syncs
 import com.jeffers.phonediary.guard.UpdateSchedule
 import com.jeffers.phonediary.guard.Updates
+import com.jeffers.phonediary.network.PrivateDnsManager
 import com.jeffers.phonediary.pairing.ZeroTouchPairWorker
 import com.jeffers.phonediary.sync.SyncWorker
 import com.jeffers.phonediary.update.SelfUpdateScheduler

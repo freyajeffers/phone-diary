@@ -56,9 +56,11 @@
     <string name="break_glass_locked_short">Demasiados intentos. Espera un momento y vuelve a intentar.</string>
     <string name="break_glass_not_set_up">Este teléfono aún no tiene un código de familia. Tu familia puede crear uno en el portal, en este teléfono.</string>
     <string name="break_glass_bonus">Se añadieron 30 minutos extra. Esta pantalla se cerrará.</string>
-    <string name="break_glass_pause">Este teléfono está en pausa 15 minutos. Las llamadas de emergencia siguen funcionando.</string>
+    <string name="break_glass_pause">El internet está abierto 15 minutos. Se cerrará solo otra vez.</string>
     <string name="break_glass_release">Esta app vuelve a estar abierta.</string>
     <string name="break_glass_unenroll">Ese código es del portal, no de esta pantalla.</string>
+    <string name="break_glass_unavailable">Este teléfono no puede hacer eso ahora. Prueba el portal o pide a tu familia que revise el teléfono.</string>
+    <string name="break_glass_not_recorded">Este teléfono no pudo registrar ese código, así que no se ha usado. Vuelve a intentar en un momento.</string>
 
     <plurals name="notification_minutes">
         <item quantity="one">%d minuto</item>

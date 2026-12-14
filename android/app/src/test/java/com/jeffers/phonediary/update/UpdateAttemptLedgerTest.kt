@@ -107,6 +107,7 @@ class UpdateAttemptLedgerTest {
         assertEquals("", UpdateStatusLedger.safeDetail(""))
         assertEquals("", UpdateStatusLedger.safeDetail("   "))
     }
+
     @Test
     fun `a curated result lands in the ledger the submit path reads`() {
         // R12-AN-06: the two call sites used to spell the scope by hand, and only one of them

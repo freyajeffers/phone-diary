@@ -910,7 +910,8 @@ class AppGuardService : AccessibilityService() {
 
     companion object {
         private const val TAG = "PD_GUARD"
-                /** Brief enough to win a launch race, long enough not to spin. */
+
+        /** Brief enough to win a launch race, long enough not to spin. */
         private const val LIMIT_EVENT_INTERVAL_MILLIS = 60_000L
 
         /** How often a content change may make the panes re-read the window list. */

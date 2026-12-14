@@ -20,7 +20,12 @@ class PauseBootIdentityTest {
 
     /** A phone that has been read once on boot 1, with no reboot to infer. */
     private fun seenOnceOnBootOne() {
-        prefs.edit().putLong("last_elapsed", 0L).putLong("boot", 1L).putLong("boot_count", 5L).apply()
+        prefs
+            .edit()
+            .putLong("last_elapsed", 0L)
+            .putLong("boot", 1L)
+            .putLong("boot_count", 5L)
+            .apply()
     }
 
     @Test
