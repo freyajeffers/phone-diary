@@ -231,6 +231,12 @@ fun PairedScreen(
         // family's rules come back as one. It sits after the backup card because it is the
         // narrower tool — a sync substitute, not a way to move to a new phone.
         SneakernetSection()
+
+        // Last, and always present: the licences the app owes attribution for. Bottom of the
+        // page because it is reference material, not something a child needs to act on — but
+        // on the page, because SQLCipher's Community Edition licence asks for a location the
+        // user can reach, and a file in a repository is not one.
+        LicenceCard()
     }
 }
 

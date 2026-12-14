@@ -1,0 +1,234 @@
+{
+  "@hono/node-server": {
+    "license": "MIT",
+    "ships": true
+  },
+  "@pa11y/html_codesniffer": {
+    "license": "BSD-3-Clause",
+    "ships": false
+  },
+  "@playwright/test": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "@puppeteer/browsers": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "@supabase/auth-js": {
+    "license": "MIT",
+    "ships": true
+  },
+  "@supabase/functions-js": {
+    "license": "MIT",
+    "ships": true
+  },
+  "@supabase/phoenix": {
+    "license": "MIT",
+    "ships": true
+  },
+  "@supabase/postgrest-js": {
+    "license": "MIT",
+    "ships": true
+  },
+  "@supabase/realtime-js": {
+    "license": "MIT",
+    "ships": true
+  },
+  "@supabase/storage-js": {
+    "license": "MIT",
+    "ships": true
+  },
+  "@supabase/supabase-js": {
+    "license": "MIT",
+    "ships": true
+  },
+  "ansi-regex": {
+    "license": "MIT",
+    "ships": false
+  },
+  "ansi-styles": {
+    "license": "MIT",
+    "ships": false
+  },
+  "axe-core": {
+    "license": "MPL-2.0",
+    "ships": false
+  },
+  "bfj": {
+    "license": "MIT",
+    "ships": false
+  },
+  "check-types": {
+    "license": "MIT",
+    "ships": false
+  },
+  "chromium-bidi": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "cliui": {
+    "license": "ISC",
+    "ships": false
+  },
+  "commander": {
+    "license": "MIT",
+    "ships": false
+  },
+  "define-data-property": {
+    "license": "MIT",
+    "ships": false
+  },
+  "devtools-protocol": {
+    "license": "BSD-3-Clause",
+    "ships": false
+  },
+  "emoji-regex": {
+    "license": "MIT",
+    "ships": false
+  },
+  "envinfo": {
+    "license": "MIT",
+    "ships": false
+  },
+  "es-define-property": {
+    "license": "MIT",
+    "ships": false
+  },
+  "es-errors": {
+    "license": "MIT",
+    "ships": false
+  },
+  "escalade": {
+    "license": "MIT",
+    "ships": false
+  },
+  "function-bind": {
+    "license": "MIT",
+    "ships": false
+  },
+  "get-caller-file": {
+    "license": "ISC",
+    "ships": false
+  },
+  "get-east-asian-width": {
+    "license": "MIT",
+    "ships": false
+  },
+  "gopd": {
+    "license": "MIT",
+    "ships": false
+  },
+  "hasown": {
+    "license": "MIT",
+    "ships": false
+  },
+  "hono": {
+    "license": "MIT",
+    "ships": true
+  },
+  "hoopy": {
+    "license": "MIT",
+    "ships": false
+  },
+  "iceberg-js": {
+    "license": "MIT",
+    "ships": true
+  },
+  "isarray": {
+    "license": "MIT",
+    "ships": false
+  },
+  "lilconfig": {
+    "license": "MIT",
+    "ships": false
+  },
+  "mitt": {
+    "license": "MIT",
+    "ships": false
+  },
+  "modern-tar": {
+    "license": "MIT",
+    "ships": false
+  },
+  "mustache": {
+    "license": "MIT",
+    "ships": false
+  },
+  "node.extend": {
+    "license": "MIT OR GPL-2.0",
+    "ships": false
+  },
+  "pa11y": {
+    "license": "LGPL-3.0-only",
+    "ships": false
+  },
+  "playwright": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "playwright-core": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "puppeteer": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "puppeteer-core": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "semver": {
+    "license": "ISC",
+    "ships": false
+  },
+  "string-width": {
+    "license": "MIT",
+    "ships": false
+  },
+  "strip-ansi": {
+    "license": "MIT",
+    "ships": false
+  },
+  "tryer": {
+    "license": "MIT",
+    "ships": false
+  },
+  "tslib": {
+    "license": "0BSD",
+    "ships": true
+  },
+  "typed-query-selector": {
+    "license": "MIT",
+    "ships": false
+  },
+  "webdriver-bidi-protocol": {
+    "license": "Apache-2.0",
+    "ships": false
+  },
+  "wrap-ansi": {
+    "license": "MIT",
+    "ships": false
+  },
+  "ws": {
+    "license": "MIT",
+    "ships": false
+  },
+  "y18n": {
+    "license": "ISC",
+    "ships": false
+  },
+  "yargs": {
+    "license": "MIT",
+    "ships": false
+  },
+  "yargs-parser": {
+    "license": "ISC",
+    "ships": false
+  },
+  "zod": {
+    "license": "MIT",
+    "ships": false
+  }
+}

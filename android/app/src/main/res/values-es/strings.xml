@@ -31,4 +31,10 @@
     <string name="user_admin_action">Preguntar antes de quitar</string>
     <string name="user_admin_later">Ahora no</string>
     <string name="user_admin_active_note">Cuando está activo, Android pregunta antes de que se pueda quitar o desactivar Phone Diary. Si se desactiva, el registro de este teléfono lo muestra.</string>
+    <string name="licence_title">Licencias y atribución</string>
+    <string name="licence_sentence">Phone Diary es software libre bajo la Licencia Pública General de GNU, versión 3 o posterior. AndroidX, Kotlin, Bouncy Castle y SQLCipher se incluyen con sus propias licencias, y aquí están sus avisos.</string>
+    <string name="licence_open">Leer las licencias</string>
+    <string name="licence_dialog_title">Licencias</string>
+    <string name="licence_close">Cerrar</string>
+    <string name="licence_unavailable">Esta versión no pudo leer su archivo de licencias. Los mismos avisos están en NOTICE, en el repositorio del código.</string>
 </resources>

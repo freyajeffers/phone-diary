@@ -2,6 +2,7 @@
   "name": "phone-diary-portal",
   "version": "0.29.1",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "description": "Self-hosted parent portal for Phone Diary (docs/04-parent-portal.md \u00a713.10)",
   "scripts": {

@@ -1,0 +1,98 @@
+name: Bug report
+description: Something in the app, the portal, or the database is wrong and it is not a security bypass.
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **A way around the controls is not a bug report.** If a child can switch off
+        recording, a family can read another family's diary, or a policy signature can
+        be forged, use the [private advisory form](https://github.com/freyajeffers/phone-diary/security/advisories/new).
+        Read [SECURITY.md](https://github.com/freyajeffers/phone-diary/blob/master/SECURITY.md) first.
+
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: The app's About screen shows versionName and versionCode; the portal shows both in the footer.
+      placeholder: "0.28.1 (2026121201)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: Where the build came from
+      options:
+        - F-Droid
+        - Direct APK from the release page
+        - Built from source
+        - Not applicable (portal only)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Which part
+      options:
+        - Android app (child's phone)
+        - Parent portal
+        - Backend / database
+        - Release or update
+        - Documentation
+    validations:
+      required: true
+
+  - type: input
+    id: device
+    attributes:
+      label: Device and Android version
+      description: For a phone issue — model, Android version, and whether the app is Device Owner. "Settings → About phone" is enough.
+      placeholder: "Samsung SM-F741U, Android 16, Device Owner: yes"
+    validations:
+      required: false
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you did, what you saw, and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. …
+        2. …
+        3. …
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots (redacted)
+      description: |
+        `adb logcat -d | grep -i phonediary` or the portal's journal output. Remove diary
+        content, screen text, names, and location before pasting — a stack trace never
+        needs them.
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: confirmations
+    attributes:
+      label: Before filing
+      options:
+        - label: This is reproducible on the newest published version, or I have said which version it is not reproducible on.
+          required: true
+        - label: This report contains no diary content, screen text, names, or locations.
+          required: true
+        - label: I searched the open issues and the threat model's bypass table (§25.6).
+          required: true

@@ -264,7 +264,14 @@ If the `gms` flavor ever ships publicly it must declare `NonFreeDep` and `NonFre
    from the tracked tree, identical unsigned APK, and the digest recorded for the
    release notes (§20.3). The `reproducible` CI job runs the same command with
    `--diffoscope require`;
-4. APK scan for GMS classes, analytics SDKs, and secrets;
+4. APK scan for GMS classes, analytics SDKs, and secrets, beside the dependency-level
+   licence audit — `node tools/licensing/license-audit.mjs` classifies every declared
+   Android coordinate and every locked portal package against
+   `tools/licensing/policy.json`, refuses Google Play Services, Firebase and advertising
+   SDKs by coordinate anywhere in `android/gradle/verification-metadata.xml`, and holds
+   `NOTICE` (and the copy the app ships as `assets/NOTICE.txt`) to the attribution the
+   distributed licences require. It runs on every push, before the APK exists, because a
+   GPL-3.0 promise is broken by the dependency graph and not only by the classes;
 5. versionCode monotonicity check against the published index;
 6. the red team, before every major tag and after any change to a security surface:
    `python3 tools/test_redteam.py` then `python3 tools/redteam/redteam.py`. A `BYPASSED`

@@ -100,6 +100,24 @@ run_values = [line.strip() for line in block_for_job("portal") if line.strip().s
 if any("supabase@latest" in value or "npm install --global supabase" in value for value in run_values):
     raise SystemExit("CI must not install a floating or global Supabase CLI")
 
+# The licence audit has to run on every push: a dependency change that breaks the GPL
+# promise is otherwise invisible until someone reads the lockfile. Both commands are
+# asserted, because the self-tests are what make the audit's PASS mean anything.
+licence_step = step_named("Licence audit (GPL-3.0, attribution, no proprietary SDKs)")
+licence_run = "\n".join(licence_step)
+for command in ("node tools/licensing/test_license_audit.mjs", "node tools/licensing/license-audit.mjs"):
+    if command not in licence_run:
+        raise SystemExit(f"licence audit step must run {command}")
+
+# The governance documents are asserted for the same reason: a security policy or a
+# storefront nobody validates on a pull request is a file that rots quietly. Both commands
+# are named, because the self-test is what makes the check's PASS mean anything.
+governance_step = step_named("Governance documents (security policy, contribution terms, storefront)")
+governance_run = "\n".join(governance_step)
+for command in ("node tools/governance/check-docs.mjs --self-test", "node tools/governance/check-docs.mjs"):
+    if command not in governance_run:
+        raise SystemExit(f"governance step must run {command}")
+
 # The internationalization gate. Phase 20's acceptance bullet names string completeness
 # and the punitive-copy blocklist as CI steps, and the right-to-left frame is only proved
 # by a browser; a step dropped from the workflow is a claim nobody checks any more. All

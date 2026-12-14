@@ -1,0 +1,58 @@
+Phone Diary shows a parent what happened on a child's phone, and lets the phone enforce
+the limits the parent sets. It is built to be seen rather than hidden: the phone appears
+in Android's settings, every limit produces a block screen that says why, and the child
+can read the policy that governs them.
+
+WHAT IT RECORDS
+
+Installs, updates and removals; app opens; screen on and off; unlocks; restarts;
+notification metadata (which app, when, how many). Only when enabled by consent:
+notification text, screen text, and location — rounded to roughly a kilometre on the
+device unless exact coordinates have been consented to.
+
+Consent is enforced by the server, not by the app's promise: without a consent record the
+field is removed before it is stored, whatever the app claims. Collection follows the
+signed policy exactly — the phone produces an event only for a category the policy lists,
+and keeps no count of what it withheld.
+
+WHAT IT DOES NOT DO
+
+No covert audio or video. No reading of passwords. No keylogging. No analytics, no
+advertising, no crash reporter, no Google Play Services and no Firebase — the build's
+licence audit refuses them by coordinate, so their absence is a test rather than a claim.
+Screen text skips password fields and any app on the parent's block list.
+
+HOW IT WORKS
+
+An Accessibility service enforces limits and, with consent, reads screen text. A
+notification listener records what was posted. A WorkManager job syncs batches to a
+Supabase backend, and a self-hosted portal is where the parent sets limits, answers a
+child's request for more time, and reads the diary. Policies are signed with Ed25519 and
+verified on the phone, so a compromised server cannot quietly change a child's limits.
+
+A child who has run out of time can ask for more from the block screen; the parent
+approves or denies it in the portal. Bedtime, per-app daily limits, and a parent's pause
+are enforced on the device, and end on the device's own clock, so a phone with no network
+still gets its time back when the pause expires.
+
+WHAT YOU NEED
+
+The app has no service of its own. It needs a Supabase backend and the parent portal from
+the same project, which someone runs — usually the parent. The published build talks to
+the author's instance so a family can try the product without hosting anything. Pairing
+is done with a one-use link or code from the portal.
+
+PRIVACY AND LICENCE
+
+The diary lives on your family's own server, not ours. The portal's operator is the data
+controller. The full privacy notice is PRIVACY.md in the source repository, and the
+in-app "Licences and attribution" card shows the notice the app owes.
+
+Phone Diary is free software under the GNU General Public License, version 3 or later.
+Each published APK names the source tag it was built from, and the build is reproducible:
+tools/reproducible_build.py rebuilds the unsigned APK to the same digest. F-Droid builds
+and re-signs from the same tag.
+
+Reporting a security problem: please use GitHub's private vulnerability reporting on the
+project's security page, never a public issue. SECURITY.md says what counts, what is a
+documented decision, and what happens next.

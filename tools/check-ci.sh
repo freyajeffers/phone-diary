@@ -129,6 +129,49 @@ else
 fi
 
 echo
+echo "########## licence, attribution and governance ##########"
+# GPL-3.0 is a promise about the whole distributed artifact, not about the files we wrote:
+# a dependency, a transitive artifact, or an unclassified licence breaks it while every
+# other gate stays green. The audit classifies every declared Android coordinate and every
+# locked portal package against tools/licensing/policy.json, refuses Google Play Services,
+# Firebase and advertising SDKs by coordinate anywhere in the verification metadata, and
+# holds NOTICE to the attribution the distributed licences require — including the copy the
+# app ships in assets/. The self-tests run first because a gate that cannot fail is
+# decoration, and they build their own deliberately broken repositories to prove it can.
+if node tools/licensing/test_license_audit.mjs >"${TMPDIR:-/tmp}/pd-licence-tests.log" 2>&1; then
+  echo "LICENCE AUDIT SELF-TESTS: PASS — $(grep -c '^ok ' "${TMPDIR:-/tmp}/pd-licence-tests.log" 2>/dev/null || echo 0) cases"
+else
+  echo "LICENCE AUDIT SELF-TESTS: FAIL" >&2
+  tail -40 "${TMPDIR:-/tmp}/pd-licence-tests.log" >&2
+  fail=1
+fi
+if node tools/licensing/license-audit.mjs; then
+  echo "LICENCE AUDIT: PASS"
+else
+  echo "LICENCE AUDIT: FAIL" >&2
+  fail=1
+fi
+
+# The other half of an open-source release: the documents a stranger needs, saying the
+# things that make them useful (a private channel, severity tiers, the DCO line), the
+# storefront inside F-Droid's character limits, and a devcontainer pinned to the JDK and
+# SDK the modules compile against. Same shape as the licence audit — self-tests first,
+# because each rule has a broken tree it is proved against.
+if node tools/governance/check-docs.mjs --self-test >"${TMPDIR:-/tmp}/pd-governance-tests.log" 2>&1; then
+  echo "GOVERNANCE SELF-TESTS: PASS — $(tail -1 "${TMPDIR:-/tmp}/pd-governance-tests.log" 2>/dev/null || echo 0)"
+else
+  echo "GOVERNANCE SELF-TESTS: FAIL" >&2
+  tail -40 "${TMPDIR:-/tmp}/pd-governance-tests.log" >&2
+  fail=1
+fi
+if node tools/governance/check-docs.mjs; then
+  echo "GOVERNANCE DOCUMENTS: PASS"
+else
+  echo "GOVERNANCE DOCUMENTS: FAIL" >&2
+  fail=1
+fi
+
+echo
 echo "########## internationalization ##########"
 # Phase 20's translation gate. Three portal layers, because each fails differently:
 #
@@ -366,6 +409,12 @@ python3 tools/backup/test_dr_drill.py || plumbing=1
 # The compiled-in policy signing pin (R12-A2-02): the value build-release.sh passes to
 # Gradle, and the refusals that stop a plausible-but-wrong one from dropping the pin.
 ./tools/test-pinned-signing-keys.sh || plumbing=1
+# The workflow itself, read as text: the licence and governance steps are asserted to be
+# there and to run both halves, and the Supabase CLI is asserted to come from the lockfile
+# rather than a floating install. Without this, "the audit runs in CI" is a sentence in a
+# changelog that the next workflow edit silently makes false.
+bash tools/test-ci-config.sh || plumbing=1
+
 # The Wave S0-2B cutover gate's operator handle: it reports the fleet verdict, records
 # nothing when the fleet is not ready, and never prints the connection string. The SQL
 # half (readiness, append-only record) is pgTAP 71.

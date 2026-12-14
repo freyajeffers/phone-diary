@@ -2,5 +2,6 @@
   "type": "module",
   "devDependencies": {
     "supabase": "^3.6.0"
-  }
+  },
+  "license": "GPL-3.0-or-later"
 }
