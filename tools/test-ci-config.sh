@@ -88,7 +88,11 @@ if "        run: npx supabase test db" not in pgtap_step:
 # The red team is the only gate whose "could not run" looks like a pass, so the workflow
 # has to run both halves: the suite's own tests (each attack proved able to fail) and the
 # attacks themselves, which exit 3 rather than 0 when something could not be executed.
-redteam_step = step_named("Red team (nine attacks, every one able to fail)")
+verify_step = step_named("Offline chain verification (family chain, five links)")
+if "node --test tools/verify-family-chain.test.mjs" not in "\n".join(verify_step):
+    raise SystemExit("CI must run the offline chain verifier's tests")
+
+redteam_step = step_named("Red team (thirteen attacks, every one able to fail)")
 redteam_runs = "\n".join(redteam_step)
 for command in ("python3 tools/test_redteam.py", "python3 tools/redteam/redteam.py"):
     if command not in redteam_runs:

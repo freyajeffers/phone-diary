@@ -1215,3 +1215,90 @@ watchdog's revocations), `PrivateDnsFallbackTest` (the ceiling and the reboot ca
 `TransportSecurityTest`, `ManifestAndTransportTest` (manifest and XML invariants),
 `DeviceOwnerScreenTest` (the graduation card and its sentences), and `ConsentAccessSectionTest`
 (the local stop). `./tools/check-android.sh` is the gate.
+
+### 17.14 Symmetric chain verification: the bundle, the offline verifier, and the pin (W12-02F)
+
+**Who can check it.** `GET /f/:familyId/audit/verify-bundle` returns one JSON file — the
+verification bundle — for any member of the household: owner, parent, **or viewer**. The
+route is a thin wrapper over `rpc_verification_bundle_v1(p_family, p_max_events, p_max_audit)`,
+which is `security definer`, asks `require_family_role(['owner','parent','viewer'])`, and
+answers `PT404 NOT_FOUND` to anybody else. The tables it reads (`audit_log`,
+`all_device_events`, `device_sync_proofs`, `policy_revisions`, `witness_checkpoints`,
+`signing_keys`, `family_parent_keys`) carry no `authenticated` grant at all, so the bundle is
+the only read path and there is exactly one place to audit it. A viewer is a first-class
+caller on purpose: a chain the child has to take on a parent's word is a chain that proves
+nothing about the parent.
+
+`GET /f/:familyId/audit` renders the same facts for a reader — the head of the chain, each
+phone's key fingerprint and attestation level, the signed policy revisions, the newest witness
+checkpoint, and the last twenty `READ_SENSITIVE_DATA` entries — with the same content for every
+role. `portal/test/audit-symmetry.test.mjs` pins that: the facts are identical across roles,
+there is no role gate in the route, and an RPC refusal is thrown rather than rendered as an
+empty chain.
+
+**Why the bundle carries rendered text.** Postgres hashed its *own* renderings:
+`detail::text`, `created_at::text`, `payload::text`. None of them is reproducible from JSON
+with confidence (jsonb key order is the server's business; a `timestamptz` prints in the
+session's `TimeZone`). The bundle therefore exports the rendered string beside the structured
+value, and `tools/verify-family-chain.mjs` recomputes every hash over exactly those bytes. The
+RPC pins `TimeZone` to UTC for the call, which is what the appending sessions used; `72_…`
+asserts that recomputing from the exported text reproduces `entry_hash` for every audit row and
+every device event.
+
+**The five links.** The verifier is zero-dependency Node (standard library only), makes no
+network calls, and needs no database:
+
+| Link | What it recomputes | Refuses with |
+|---|---|---|
+| 1 | `audit_log` chain: `sha256(prev | action | actor | target | detail_text | created_text)` from genesis to `family_chain.head_hash`, count against `seq` | `AUDIT_HASH_MISMATCH`, `AUDIT_TAIL_TRUNCATED`, `AUDIT_HEAD_MISMATCH`, `AUDIT_GENESIS_BROKEN` |
+| 2 | per-device event chains (live + archived): `sha256(prev | event_id | payload_text)`, linkage, `local_seq` order and gaps | `DEVICE_CHAIN_BROKEN`, `LOCAL_SEQ_GAP`, `LOCAL_SEQ_OUT_OF_ORDER`, `UNPROVEN_DEVICE_EVENT` |
+| 3 | every event that names a `device_sync_proofs` batch: same device, `local_seq` inside the batch window, event count, and the phone's Ed25519 signature over `batch_sha256` | `PROOF_MISSING`, `PROOF_SEQ_OUT_OF_RANGE`, `PROOF_COUNT_MISMATCH`, `PROOF_SIGNATURE_INVALID` |
+| 4 | every policy revision's server signature over the **stored signed payload** (`PD_POLICY_V1\0` + canonical envelope, base64 because a NUL cannot live in a Postgres string), its bindings to the row, and — when split custody is on — the other parent's co-signature (Ed25519 card, or a WebAuthn P-256 assertion with challenge, origin, rpIdHash, UP and UV) | `POLICY_SIGNATURE_INVALID`, `POLICY_ENVELOPE_BINDING`, `POLICY_COSIGNATURE_MISSING`, `POLICY_COSIGNATURE_CHALLENGE`, `POLICY_COSIGNATURE_INVALID` |
+| 5 | the witness checkpoint chain: `sha256(previous | catalog_canonical | stamp)` for each checkpoint, linked to its predecessor from genesis | `WITNESS_CHAIN_BROKEN`, `WITNESS_GENESIS_BROKEN` |
+
+Exit status: `0` every link verified; `1` a link failed; `2` `WITNESS_FORK_DETECTED` (the
+bundle contradicts a pin); `3` the bundle could not be verified at all — an unreadable file, an
+unknown format, a bundle with no `audit.entries` array. "We did not look" is never `0`.
+
+**The pin is the anti-gaslighting half.** A server that rewrites the whole database and
+recomputes every hash produces a bundle that verifies against itself; link 1 and link 2 cannot
+tell the difference, and the verifier says so rather than implying otherwise. `--write-pin
+pin.json` records the audit head at its sequence number, each device chain head, and the newest
+checkpoint hash; `--pin pin.json` on a later run fails with `WITNESS_FORK_DETECTED` (exit 2) if
+the chain before that point was rewritten, the tail was truncated, a device vanished, or the
+witness chain rolled back. Keep the pin where the server cannot write — a parent's own device, a
+printed sheet, another account. `tools/redteam/redteam.py` `RT-ADV7-01` executes both halves: the
+rescaled rewrite passes with no pin and exits 2 with it.
+
+**What link 5 does and does not cover.** Checkpoints are a chained digest of the *catalogue and
+code* that enforce the audit trail (`pd_catalog_digest()`: trigger definitions and enabled mode,
+function bodies, event triggers, cron jobs, schema audit log) plus the day's usage Merkle root.
+They do **not** name a family's audit head, so a checkpoint cannot by itself prove where a
+family chain stood; the pin does that. The usage root is stored beside the checkpoint but is not
+inside the hash that covers it, and the verifier reports exactly that
+(`WITNESS_USAGE_ROOT_UNBOUND`) instead of claiming it.
+
+**A defect this work found and fixed.** `device_events.entry_hash` is `sha256(prev | event_id |
+payload::text)`, but `device_events_chain` sorted *before* `device_events_consent`, so the hash
+was taken over the payload as it arrived and the redaction trigger then removed `title`, `text`,
+`big_text`, `sub_text` and `screen_text`. A redacted notification row could never be recomputed —
+the chain did not attest the bytes that were stored. `20261214200000_w12_02f_chain_after_redaction.sql`
+renames the redaction trigger to `device_events_apply_consent` so it fires first; `72_…` asserts a
+redacted row recomputes. Rows written before that migration may still fail link 2, and the
+verifier reports them: that is an accurate statement about data written by the buggy order, not a
+reason to rewrite a chain.
+
+**Verification.** `node --test tools/verify-family-chain.test.mjs` (ten tests over the honest
+bundle and one tampered bundle per refusal code, built with real keys
+by `tools/verify-chain-fixtures.mjs`); `supabase/tests/72_w12_02f_verification_bundle.sql`
+(29 assertions: role symmetry, genesis, per-row recomputation, no ingress metadata, ordering,
+truncation flag, empty household); `portal/test/audit-symmetry.test.mjs`; and the four new
+`RT-ADV7-01`/`RT-ADV7-02`/`RT-ADV8-01`/`RT-ADV9-01` attacks, each proved able to fail by
+`tools/test_redteam.py`.
+
+**What this does not prove.** It does not prove a phone signed a batch when the phone's build
+predates `sync_proof_id` stamping: proofs exist and the verifier says `PROOF_UNLINKED` rather
+than pretending the counts prove absence. It does not reach the hosted server's own storage, so
+a witness bucket that stopped being written is caught by the dead-man monitor (docs/16), not by
+this verifier. And it cannot make quiet tampering impossible; it makes it loud, and it makes a
+corroborated lie (a rewrite the parent has a pin for) impossible to sustain.
