@@ -38,6 +38,7 @@ const CONVERTED = Object.freeze([
   "errors.js",
   "frame.js",
   "live-refresh.js",
+  "pages-audit.js",
   "pages-merge.js",
   "pages-owner.js",
   "policy-fields.js",

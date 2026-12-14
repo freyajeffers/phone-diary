@@ -917,6 +917,27 @@ export async function deviceMediaArtifacts(client, deviceId) {
 }
 
 /**
+ * The verification bundle for a family (W12-02F).
+ *
+ * Any member may ask — owner, parent or viewer — because the bundle is the evidence both
+ * sides of a household check with the same offline verifier. The RPC is security definer
+ * and asks `require_family_role(['owner','parent','viewer'])`, so the RLS boundary stays
+ * where it is; the portal never reads the chain tables directly.
+ *
+ * `client.rpc()` resolves `{data, error}` and never rejects, so the error is thrown here
+ * rather than reported as an empty bundle — a page that rendered "0 entries" for a refusal
+ * would be lying.
+ *
+ * @param {any} client @param {string} familyId
+ */
+export async function verificationBundle(client, familyId) {
+  const { data, error } = await client.rpc("rpc_verification_bundle_v1", { p_family: familyId });
+  if (error) throw new Error(error.message ?? String(error));
+  if (!data || typeof data !== "object") throw new Error("verification bundle was empty");
+  return data;
+}
+
+/**
  * The last few rungs, newest first. The page shows the newest date beside the current level
  * and puts the rest behind a disclosure, so a phone with a long history does not push the
  * controls off the screen.
