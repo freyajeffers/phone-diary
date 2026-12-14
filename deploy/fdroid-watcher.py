@@ -60,7 +60,7 @@ SIGNATURE_SCHEME = "v3"
 # archives. Both are certificate digests; `public key SHA-256 digest` on the next line is a
 # different value and is not matched.
 SIGNER_DIGEST_LINE = re.compile(
-    r"^(?:Signer #\d+|V\d+(?:\.\d+)? Signer(?: #\d+)?): certificate SHA-256 digest:\s*"
+    r"^(?:Signer #\d+|V\d+(?:\.\d+)? Signer(?: #\d+)?):? certificate SHA-256 digest:\s*"
     r"([0-9a-fA-F:]+)",
     re.MULTILINE,
 )

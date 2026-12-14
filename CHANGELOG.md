@@ -2,6 +2,8 @@
 
 ### Fixed
 
+- **F-Droid watcher signer parsing:** accept the current `apksigner` certificate line format, which omits the colon after `Signer #N`, so verified v3 release APKs are not falsely refused.
+
 - **Reproducible Android builds:** resolve the pinned Roborazzi Gradle implementation
   module directly when the plugin marker is unavailable in an isolated CI cache; normal
   Gradle plugin resolution remains unchanged for every other plugin.
