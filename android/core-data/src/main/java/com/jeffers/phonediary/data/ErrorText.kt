@@ -42,6 +42,8 @@ object ErrorText {
                         "That wasn't a pairing code. They are 8 characters, like ABCD-EFGH."
                     ApiError.PAYLOAD_TOO_LARGE ->
                         "That was too long to be a pairing code."
+                    ApiError.AUTH_SESSION_INVALID ->
+                        "This phone received an incomplete sign-in response. Check the connection and try pairing again."
                     ApiError.UNAUTHENTICATED ->
                         "This phone couldn't be signed in. Check the connection and try again."
                     ApiError.FORBIDDEN ->
@@ -67,7 +69,7 @@ object ErrorText {
      */
     fun forExport(error: Throwable?): String =
         when ((error as? ApiException)?.error) {
-            ApiError.FORBIDDEN, ApiError.UNAUTHENTICATED ->
+            ApiError.FORBIDDEN, ApiError.AUTH_SESSION_INVALID, ApiError.UNAUTHENTICATED ->
                 "This phone's setup has expired, so the diary cannot be read. Pair this phone " +
                     "again, then save your copy."
             null -> "Could not save the file: ${error?.message ?: "unknown error"}"
@@ -111,6 +113,8 @@ object ErrorText {
                         "That wasn't a restore code. Ask a parent to read the whole code out again."
                     ApiError.FORBIDDEN ->
                         "That restore code isn't for this phone. Ask a parent to issue one for it."
+                    ApiError.AUTH_SESSION_INVALID ->
+                        "This phone received an incomplete sign-in response while restoring. Check the connection and try again."
                     ApiError.UNAUTHENTICATED ->
                         "This phone couldn't be signed in to restore. Check the connection and try again."
                     ApiError.RATE_LIMITED ->
@@ -172,6 +176,9 @@ object ErrorText {
             error is PersonFacing -> error.message ?: "The request didn't get through. Your limit still applies."
             error is ApiException ->
                 when (error.error) {
+                    ApiError.AUTH_SESSION_INVALID ->
+                        "This phone received an incomplete sign-in response, so the request could not be sent. " +
+                            "Your limit still applies — try pairing again."
                     ApiError.UNAUTHENTICATED ->
                         "This phone's sign-in has expired, so the request couldn't be sent. " +
                             "Your limit still applies — a parent can pair the phone again."

@@ -13,7 +13,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(9);
+select extensions.plan(10);
 
 insert into auth.users (id) values
   ('c1c1c1c1-c1c1-c1c1-c1c1-c1c1c1c1c1c1'),  -- the phone
@@ -79,6 +79,14 @@ select extensions.is(
   'Second Household',
   'the same installation can enrol into a second household');
 
+reset role;
+update public.devices
+   set policy_state = 'active'
+ where install_id = 'install-xyz-1';
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"c1c1c1c1-c1c1-c1c1-c1c1-c1c1c1c1c1c1","role":"authenticated"}';
+
 select extensions.is(
   (public.rpc_enroll_device_v1('THIRDCODE', 'Maya phone', (select body from pem), 'fp-install-xyz-0001', 'install-xyz-1')) ->> 'reused',
   'true',
@@ -105,6 +113,11 @@ select extensions.is(
   (select enrollment_state from public.devices where install_id = 'install-xyz-1'),
   'active',
   'the moved row is active, not revoked: it is the same phone, still working');
+
+select extensions.is(
+  (select policy_state from public.devices where install_id = 'install-xyz-1'),
+  'active',
+  'same-family recovery keeps the existing active policy');
 
 select extensions.is(
   (select count(*)::int from public.devices

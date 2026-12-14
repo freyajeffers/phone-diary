@@ -53,6 +53,7 @@ object EnrollmentService {
         session: Session? = null,
     ): Result<Enrollment> =
         runCatching {
+            val previous = DeviceStore(context).load()
             val api = PhoneDiaryApi(supabaseUrl, BuildConfig.SUPABASE_ANON_KEY)
             val signedIn = session?.also { api.restoreSession(it) } ?: api.signInAnonymously()
 
@@ -84,11 +85,17 @@ object EnrollmentService {
                     attestationToken = attestationToken,
                 )
 
+            val returnedDeviceId =
+                result["device_id"]?.jsonPrimitive?.content
+                    ?: error("server returned no device_id")
+            val reused = result["reused"]?.jsonPrimitive?.content?.toBoolean() ?: false
+            if (previous != null && (returnedDeviceId != previous.deviceId || !reused)) {
+                error("server did not reuse this installation's device")
+            }
+
             val enrollment =
                 Enrollment(
-                    deviceId =
-                        result["device_id"]?.jsonPrimitive?.content
-                            ?: error("server returned no device_id"),
+                    deviceId = returnedDeviceId,
                     familyId = result["family_id"]?.jsonPrimitive?.content ?: "",
                     familyName = result["family_name"]?.jsonPrimitive?.content ?: "",
                     deviceName = nickname,
@@ -115,12 +122,14 @@ object EnrollmentService {
             // After the save, never before: a pairing that fails part-way must leave the
             // previous enrollment whole, the same rule the v0.5.3 Keystore migration
             // follows when wrapping the private key temporarily throws.
-            PolicyStore(context).clear()
-            BonusStore(context).clear()
-            UsageLedger(context).clear()
-            PauseStore(context).clear()
-            EventStore(context).clear()
-            CaptureLog.forContext(context).clear()
+            if (previous == null || previous.deviceId != enrollment.deviceId) {
+                PolicyStore(context).clear()
+                BonusStore(context).clear()
+                UsageLedger(context).clear()
+                PauseStore(context).clear()
+                EventStore(context).clear()
+                CaptureLog.forContext(context).clear()
+            }
 
             // Registration is optional and now has a durable, already-cleaned enrollment
             // to authenticate with. It runs after the wipe because a push wake-up starts

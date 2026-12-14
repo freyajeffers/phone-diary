@@ -7,6 +7,7 @@ package com.jeffers.phonediary.data
  */
 enum class ApiError {
     UNAUTHENTICATED, // PT401
+    AUTH_SESSION_INVALID, // local auth response was unusable
     FORBIDDEN, // PT403
     NOT_FOUND, // PT404
     CONFLICT_STATE, // PT409
@@ -45,6 +46,7 @@ enum class SyncAction { RETRY_LATER, RETRY_NOW, RE_AUTHENTICATE, DROP_AND_REPORT
 
 fun ApiError.syncAction(): SyncAction =
     when (this) {
+        ApiError.AUTH_SESSION_INVALID -> SyncAction.RE_AUTHENTICATE
         ApiError.RATE_LIMITED -> SyncAction.RETRY_LATER
         ApiError.UNAUTHENTICATED -> SyncAction.RE_AUTHENTICATE
         // A conflict or a stale revision means this batch is no longer meaningful:

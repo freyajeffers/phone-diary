@@ -1,10 +1,16 @@
 package com.jeffers.phonediary.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.nio.file.Files
 import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicReference
 
 class DeviceStoreTest {
     private val legacyKey = Base64.getEncoder().encodeToString(byteArrayOf(1, 2, 3, 4))
@@ -51,6 +57,42 @@ class DeviceStoreTest {
             )
 
         assertEquals(legacy, preserved)
+    }
+
+    @Test
+    fun `atomic store readers never observe torn concurrent writes`() {
+        val directory = Files.createTempDirectory("device-store-").toFile()
+        val file = File(directory, "device.json")
+        val failure = AtomicReference<Throwable?>(null)
+        val start = CountDownLatch(1)
+        val done = CountDownLatch(4)
+        val executor = Executors.newFixedThreadPool(4)
+        try {
+            AtomicFileStore.writeText(file, "revision=0")
+            repeat(4) { worker ->
+                executor.execute {
+                    try {
+                        start.await()
+                        repeat(100) { revision ->
+                            AtomicFileStore.writeText(file, "revision=$worker-$revision")
+                            val value = AtomicFileStore.readText(file)
+                            check(value?.startsWith("revision=") == true)
+                        }
+                    } catch (error: Throwable) {
+                        failure.compareAndSet(null, error)
+                    } finally {
+                        done.countDown()
+                    }
+                }
+            }
+            start.countDown()
+            assertTrue(done.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            failure.get()?.let { throw AssertionError("atomic persistence exposed a torn value", it) }
+            assertNotNull(AtomicFileStore.readText(file))
+        } finally {
+            executor.shutdownNow()
+            directory.deleteRecursively()
+        }
     }
 
     private fun enrollment() =

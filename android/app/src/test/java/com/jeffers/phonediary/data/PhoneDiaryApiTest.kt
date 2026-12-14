@@ -15,6 +15,22 @@ import kotlin.concurrent.thread
 
 class PhoneDiaryApiTest {
     @Test
+    fun `anonymous sign-in rejects a session without a refresh token`() {
+        withHttpResponse(
+            status = 200,
+            body = """{"access_token":"access-only","user":{"id":"user-id"}}""",
+        ) { baseUrl ->
+            val exception =
+                runCatching {
+                    PhoneDiaryApi(baseUrl, "test-key", allowCleartext = true).signInAnonymously()
+                }.exceptionOrNull()
+            assertTrue(exception is ApiException)
+            assertEquals(ApiError.AUTH_SESSION_INVALID, (exception as ApiException).error)
+            assertEquals("missing_refresh_token", exception.rawCode)
+        }
+    }
+
+    @Test
     fun `auth 422 maps to unauthenticated and preserves GoTrue error code`() {
         withHttpResponse(
             status = 422,
