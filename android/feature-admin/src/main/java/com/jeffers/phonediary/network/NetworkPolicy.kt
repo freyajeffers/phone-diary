@@ -505,13 +505,30 @@ object AlwaysOnVpnCoordinator {
         vpnPackage: String?,
         lockdown: Boolean,
         configuredAllowlist: Set<String>,
+        /**
+         * The certificate digest the policy pins for [vpnPackage] (R12-AN-03).
+         *
+         * Required whenever a package is configured. A package name is not an identity, and
+         * lockdown hands the phone's whole network path to whatever is installed under that
+         * name — so an unpinned VPN is refused rather than activated.
+         */
+        expectedSignerSha256: String?,
     ): Boolean {
         if (!DeviceOwnerGuard.isOwner(context)) return false
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
         val admin = PhoneDiaryAdmin.component(context)
         if (vpnPackage != null) {
-            runCatching { context.packageManager.getPackageInfo(vpnPackage, 0) }
-                .getOrElse { throw IllegalArgumentException("VPN package is not installed") }
+            val installed =
+                runCatching { context.packageManager.getPackageInfo(vpnPackage, 0) }.isSuccess
+            val signers = if (installed) VpnSigner.signerDigests(context, vpnPackage) else emptyList()
+            val verdict = VpnSigner.verdict(expectedSignerSha256, signers)
+            if (!verdict.accepted) {
+                CaptureLog.forContext(context).record(
+                    "DO_VPN_POLICY_REFUSED",
+                    "Always-on VPN $vpnPackage not activated: ${verdict.reason}",
+                )
+                return false
+            }
         }
         val allowlist = effectiveLockdownAllowlist(configuredAllowlist, lockdown)
         manager.setAlwaysOnVpnPackage(admin, vpnPackage, lockdown, allowlist)

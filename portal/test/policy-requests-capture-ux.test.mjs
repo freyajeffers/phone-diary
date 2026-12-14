@@ -184,7 +184,12 @@ test("the device-owner block survives the refusal, with the choices she made", (
       lock_tethering: true,
       lock_factory_reset: true,
       focus_lock_task: { enabled: true, packages: ["com.example.study"], schedule: { start: "08:30", end: "10:15" } },
-      always_on_vpn: { package: "com.example.vpn", lockdown: true, allowlist: ["com.example.sync"] },
+      always_on_vpn: {
+        package: "com.example.vpn",
+        lockdown: true,
+        allowlist: ["com.example.sync"],
+        signer_sha256: "AB:CD:EF",
+      },
       frp_account_ids: ["parent@example.test"],
     },
   };

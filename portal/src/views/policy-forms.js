@@ -245,6 +245,9 @@ export function deviceOwnerFieldsHtml(body, device, family, { draft = null, prob
     <label class="block" for="device_owner_vpn_package"><span class="meta">${t("body.w11b.policy-forms.34")}</span>
       <input id="device_owner_vpn_package" name="device_owner_vpn_package" type="text" value="${escapeHtml(managed.vpn_package)}" placeholder="com.example.vpn" autocomplete="off">
     </label>
+    <label class="block" for="device_owner_vpn_signer_sha256"><span class="meta">${t("body.w11b.policy-forms.60")}</span>
+      <input id="device_owner_vpn_signer_sha256" name="device_owner_vpn_signer_sha256" type="text" value="${escapeHtml(managed.vpn_signer_sha256)}" placeholder="AA:BB:CC:…" autocomplete="off" spellcheck="false">
+    </label>
     <label class="check"><input type="checkbox" name="device_owner_vpn_lockdown" value="on" ${checked(managed.vpn_lockdown)}><span>${t("body.w11b.policy-forms.35")}</span></label>
     <label class="block" for="device_owner_vpn_allowlist"><span class="meta">${t("body.w11b.policy-forms.36")}</span>
       <textarea id="device_owner_vpn_allowlist" name="device_owner_vpn_allowlist" rows="3" placeholder="com.jeffers.phonediary">${text(managed.vpn_allowlist)}</textarea>

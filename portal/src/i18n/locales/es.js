@@ -526,6 +526,7 @@ export default {
   "body.w11b.policy-forms.57": "La ventana termina (reloj del teléfono)",
   "body.w11b.policy-forms.58": "Dime cuándo ha esperado un parche de seguridad (días,1–90)",
   "body.w11b.policy-forms.59": "Android valida los nombres de los paquetes, los nombres de host DNS, las direcciones de cuentas, la continuidad del firmante\n    y el estado de Device Owner antes de aplicar esta configuración. La baja restaura los controles antes de eliminar la propiedad.",
+  "body.w11b.policy-forms.60": "SHA-256 del certificado de firma de la VPN (lo imprime apksigner; el teléfono rechaza una VPN sin fijar)",
   "body.w11b.provisioning.1": "Código de configuración sin intervención",
   "body.w11b.provisioning.2": "En el teléfono nuevo: termina el restablecimiento de fábrica, toca la pantalla de bienvenida seis veces\n        y escanea este cuadrado. El teléfono descarga Phone Diary, se convierte en su Device Owner y se empareja\n        por sí mismo: no hay código que escribir ni cuenta que crear.",
   "body.w11b.provisioning.3": "Configurar un teléfono totalmente administrado",

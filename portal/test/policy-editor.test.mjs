@@ -83,7 +83,12 @@ test("managed-device defaults keep the policy block additive", () => {
       system_apps: { restore: false, hidden: ["com.example.bloat"] },
       focus_lock_task: { enabled: true, packages: ["com.example.study"], schedule: { start: "08:30", end: "10:15" } },
       bedtime: { start: "22:00", end: "07:00" },
-      always_on_vpn: { package: "com.example.vpn", lockdown: true, allowlist: ["com.example.sync"] },
+      always_on_vpn: {
+        package: "com.example.vpn",
+        lockdown: true,
+        allowlist: ["com.example.sync"],
+        signer_sha256: "AB:CD:EF",
+      },
       frp_account_ids: ["parent@example.test"],
     },
   };
@@ -99,6 +104,7 @@ test("managed-device defaults keep the policy block additive", () => {
   form.set("device_owner_enforcement_mode", "suspend");
   form.set("device_owner_private_dns_host", "family.example.test");
   form.set("device_owner_vpn_package", "com.example.vpn");
+  form.set("device_owner_vpn_signer_sha256", "AA:BB:CC");
   form.set("device_owner_update_repository_url", "https://fdroid.freyajeffers.rocks/repo/");
   form.set("device_owner_curated_update_packages", "com.jeffers.pantrycraft");
   form.set("device_owner_allowed_system_apps", "com.android.camera\ncom.android.dialer");
@@ -138,7 +144,12 @@ test("managed-device defaults keep the policy block additive", () => {
     focus_lock_task: { enabled: true, packages: ["com.example.study", "com.android.dialer"], schedule: { start: "08:30", end: "10:15" } },
     bedtime: { start: "22:00", end: "07:00" },
     private_dns_host: "family.example.test",
-    always_on_vpn: { package: "com.example.vpn", lockdown: true, allowlist: ["com.example.sync"] },
+    always_on_vpn: {
+      package: "com.example.vpn",
+      lockdown: true,
+      allowlist: ["com.example.sync"],
+      signer_sha256: "AA:BB:CC",
+    },
     frp_account_ids: ["parent@example.test"],
   });
   assert.deepEqual(updated.rules.apps, body.rules.apps);
@@ -173,7 +184,7 @@ test("managed-device defaults read the roadmap aliases without changing signed d
       enforcement_mode: "hybrid",
       system_apps: { allow: ["com.android.camera"], hide: ["com.example.bloat"] },
       focus_lock_task: { enabled: true, allow_packages: ["com.example.study"] },
-      always_on_vpn: { package: "com.example.vpn", lockdown: true, exempt: ["com.example.sync"] },
+      always_on_vpn: { package: "com.example.vpn", lockdown: true, exempt: ["com.example.sync"], signer_sha256: "AB:CD:EF" },
     },
   });
   assert.equal(defaults.auto_update, false);
@@ -184,6 +195,7 @@ test("managed-device defaults read the roadmap aliases without changing signed d
   assert.deepEqual(defaults.hidden_system_apps, ["com.example.bloat"]);
   assert.deepEqual(defaults.focus_packages, ["com.example.study"]);
   assert.deepEqual(defaults.vpn_allowlist, ["com.example.sync"]);
+  assert.equal(defaults.vpn_signer_sha256, "AB:CD:EF");
 });
 
 test("managed-device editor preserves hybrid enforcement as an explicit choice", () => {
@@ -726,4 +738,31 @@ test("a blank package is not an approval", () => {
   // And the package is trimmed, because the button's value arrives from a form.
   const decision = withApprovedPackage({ device_owner: {} }, "  com.example.chat  ");
   assert.deepEqual(decision.body.device_owner.quarantine.approved, ["com.example.chat"]);
+});
+
+test("the VPN signer pin round-trips and a blank field omits the key (R12-AN-03)", () => {
+  const form = new URLSearchParams([
+    ["managed_device_owner", "on"],
+    ["device_owner_vpn_package", "com.example.vpn"],
+  ]);
+  // Blank is omitted rather than written as "": the phone reads a missing signer as
+  // "refuse", and an empty string must not become a pin that matches nothing.
+  const unpinned = managedDevicePolicyFromEditorFields({}, form);
+  assert.equal(Object.hasOwn(unpinned.device_owner.always_on_vpn, "signer_sha256"), false);
+
+  form.set("device_owner_vpn_signer_sha256", "  AA:BB:CC  ");
+  const pinned = managedDevicePolicyFromEditorFields({}, form);
+  assert.equal(pinned.device_owner.always_on_vpn.signer_sha256, "AA:BB:CC");
+
+  // The editor draws the pin back into the field, so saving an unrelated change does not
+  // drop it and leave the phone refusing a policy the parent just re-published.
+  const html = advancedPolicyPage({
+    device,
+    policy: { current_revision: 1 },
+    revision: revision({ device_owner: { always_on_vpn: { package: "com.example.vpn", signer_sha256: "AB:CD" } } }),
+    family,
+    email: "parent@example.com",
+    csrf: "csrf",
+  });
+  assert.match(html, /name="device_owner_vpn_signer_sha256"[^>]*value="AB:CD"/);
 });
