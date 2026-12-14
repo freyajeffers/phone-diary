@@ -230,7 +230,7 @@ Planning is complete when every decision is either made or named as an external 
 | Licence | **GPL-3.0-or-later** | F-Droid compatible; copyleft matches a privacy claim that depends on verifiable source |
 | Product name | **Phone Diary** | matches the source macro package; no rename churn |
 | `applicationId` / `namespace` | **`com.jeffers.phonediary`** | consistent with `com.jeffers.notimindlite` and `com.jeffers.pantrycraft`; collision check clean |
-| Toolchain pin | **AGP 9.5.2, Kotlin 2.4.21, Gradle 9.9.2, JDK 17, compileSdk 37.2** | the set already compiling `compileSdk 37` on this host, updated to the newest stable releases |
+| Toolchain pin | **AGP 9.5.3, Kotlin 2.4.21, Gradle 9.9.4, JDK 17, compileSdk 37.2** | the set already compiling `compileSdk 37` on this host, updated to the newest stable releases |
 | `compileSdk` | **37** | `android-37.0` installed locally |
 | `targetSdk` | **36** | both existing projects target 36; 37 behavior changes are unexercised, and no Play deadline applies |
 | `minSdk` | **33** | the floor KB-S0-5A1 raised from 31 (R12-SC-08), see §19.7 |
@@ -295,7 +295,7 @@ Consequences:
 | 10 | PostgREST pagination is `limit`/`offset`/`Range`, not a cursor parameter | PostgREST pagination doc | verified |
 | 11 | SQLCipher: AES-256-CBC, 4096-byte pages, per-page HMAC-SHA512, PBKDF2-HMAC-SHA512 256k | Zetetic SQLCipher design doc | verified |
 | 12 | Android platform 37 present on this host | `$ANDROID_HOME/platforms` → `android-37.0` | verified |
-| 13 | AGP 9.5.2 + Gradle 9.9.2 + Kotlin 2.4.21 + JDK 17 builds `compileSdk 37.2` | this repo's own `:app:assembleDebug` and unit tests | **verified directly** |
+| 13 | AGP 9.5.3 + Gradle 9.9.4 + Kotlin 2.4.21 + JDK 17 builds `compileSdk 37.2` | this repo's own `:app:assembleDebug` and unit tests | **verified directly** |
 | 14 | `com.jeffers.phonediary` is unused | grep across projects; F-Droid metadata holds only notimindlite and pantrycraft | verified |
 | 15 | Internal cross-references resolve | scripted §-scan over all docs: 76 references, 0 dangling | verified |
 | 16 | Device ceiling on a 500 MB database | PostgreSQL 17 loaded with the shipping schema, 100 devices, `pg_total_relation_size` per table (`tools/capacity/run.sh`) | **measured**: 11.2 MB/device → ~47 devices; alarm at ~33. The earlier 19.1 MB/device figure predated `halfvec`, and the 2.97 MB/device before that counted a table that never existed and predated semantic search (§19.4) |
