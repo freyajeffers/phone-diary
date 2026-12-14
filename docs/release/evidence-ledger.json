@@ -1,0 +1,5 @@
+{
+  "schema": 1,
+  "note": "Measured evidence for the v1.0.0 Go/No-Go checklist items that cannot be executed on a build host. Read by tools/launch/checklist.py and tools/launch/sla.py. An absent record for a gate is NOT_RUN (No-Go), never a pass. See tools/launch/evidence.py for the record shape.",
+  "records": []
+}

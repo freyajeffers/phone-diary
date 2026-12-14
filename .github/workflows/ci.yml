@@ -454,6 +454,15 @@ jobs:
       - name: CI configuration
         run: bash tools/test-ci-config.sh
 
+      # The v1.0.0 launch gate's own definition and negative controls: the checklist must
+      # cover every plan bullet, the evidence ledger must parse, and every verdict rule
+      # must be proved able to say NO. Cheap, offline — no phone, portal or database.
+      - name: Launch gate (definition, evidence ledger, negative controls)
+        run: |
+          python3 tools/launch/test_launch_gate.py
+          python3 tools/launch/checklist.py verify-definition
+          python3 tools/launch/evidence.py --check
+
       - name: Watcher and mirror tests
         run: |
           python3 deploy/test_fdroid_watcher.py
