@@ -8,6 +8,7 @@ import android.os.Build
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReader
+import com.jeffers.phonediary.data.ApkDigest
 import java.util.Locale
 import java.util.TimeZone
 
@@ -62,6 +63,11 @@ object DeviceInfo {
             put("density_dpi", metrics.densityDpi.toString())
             put("abi", Build.SUPPORTED_ABIS.firstOrNull().orEmpty())
             put("app_version", BuildConfig.VERSION_NAME)
+            // The SHA-256 of the APK this process is actually running (W12-02G, link 6):
+            // the portal and offline verifiers compare it with the parent-pinned gate.
+            runCatching { java.io.File(context.applicationInfo.sourceDir) }.getOrNull()?.let { apk ->
+                ApkDigest.sha256(apk)?.let { put("apk_sha256", it) }
+            }
             // Whether this phone is managed by the app itself. Not content, and not a
             // capability claim: the portal needs it to tell a parent whether the switch
             // they are looking at can be put back by the app or only by a person.
