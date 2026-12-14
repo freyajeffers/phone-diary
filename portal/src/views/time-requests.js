@@ -1,6 +1,7 @@
 // @ts-check
 // A child's ask, and the buttons that answer it.
 
+import { t } from "../i18n/index.js";
 import { accessibleDuration, escapeHtml } from "../lib/format.js";
 import { humanPackage, timeElement } from "./primitives.js";
 
@@ -120,8 +121,7 @@ export function timeRequestTriage({ asks = [], devices, appLabels = new Map(), f
   const heading = asks.length === 1 ? "1 ask waiting for an answer" : `${asks.length} asks waiting for an answer`;
   return `<section class="card asks" aria-labelledby="asks-waiting">
 <h2 id="asks-waiting">${escapeHtml(heading)}</h2>
-<p class="meta">A yes adds the minutes on top of today's limit for that app, on that phone.
-The ask that has waited longest is first.</p>
+<p class="meta">${t("body.time-requests.1")}</p>
 <table class="table-cards">
   <thead><tr><th scope="col">Phone</th><th scope="col">App</th><th scope="col">Asked for</th><th scope="col">They said</th><th scope="col">When</th><th scope="col">Answer</th></tr></thead>
   <tbody>${rows}</tbody>
@@ -141,7 +141,7 @@ export function timeRequestSection(requests, device, family, csrf, readOnly = fa
   const rows = requests
     .map((r) => {
       const answer = readOnly
-        ? `<span class="meta">This phone is no longer active, so this request cannot be answered.</span>`
+        ? `<span class="meta">${t("body.time-requests.2")}</span>`
         : `<form method="post" action="/f/${family.id}/time-requests/${r.id}" class="row">
           <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
           <input type="hidden" name="return_to" value="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}">
@@ -160,8 +160,8 @@ export function timeRequestSection(requests, device, family, csrf, readOnly = fa
     .join("");
 
   return `
-<h2>Asks waiting for an answer</h2>
-<p class="meta">A yes adds the minutes on top of today's limit for that app.</p>
+<h2>${t("body.time-requests.3")}</h2>
+<p class="meta">${t("body.time-requests.4")}</p>
 <table class="table-cards">
   <thead><tr><th>App</th><th>Asked for</th><th>They said</th><th>Answer</th></tr></thead>
   <tbody>${rows}</tbody>

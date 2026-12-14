@@ -30,10 +30,17 @@ import javax.crypto.spec.SecretKeySpec
  *      years, on a new phone, at the moment it matters.
  *
  * Both are AES-256-GCM, so a modified file fails the same way a wrong key does.
+ *
+ * Version 2 (R10-ADV2-03) raises the passphrase work factor from 210,000 to 600,000
+ * iterations and authenticates the header by passing it as GCM associated data, so the mode,
+ * version, salt and IV cannot be rewritten without the tag failing. Version 1 files still
+ * open: a backup is the one artifact that has to survive an upgrade, because the phone it was
+ * taken from may be gone by the time it is read.
  */
 object BackupCrypto {
     private val MAGIC = byteArrayOf('P'.code.toByte(), 'D'.code.toByte(), 'B'.code.toByte(), 'K'.code.toByte())
-    private const val VERSION: Byte = 1
+    private const val VERSION: Byte = 2
+    private const val LEGACY_VERSION: Byte = 1
     private const val MODE_PASSPHRASE: Byte = 0
     private const val MODE_KEY: Byte = 1
 
@@ -77,8 +84,8 @@ object BackupCrypto {
             throw NotBackup("That file is not a Phone Diary backup.")
         }
         val version = container[MAGIC.size].toInt() and 0xFF
-        if (version != VERSION.toInt()) {
-            throw NotBackup("That backup uses format $version; this build reads format ${VERSION.toInt()}.")
+        if (version != VERSION.toInt() && version != LEGACY_VERSION.toInt()) {
+            throw NotBackup("That backup uses format $version; this build reads formats 1 and ${VERSION.toInt()}.")
         }
         val mode =
             when (container[MAGIC.size + 1]) {
@@ -92,7 +99,10 @@ object BackupCrypto {
     private const val SALT_BYTES = 16
     private const val IV_BYTES = 12
     private const val TAG_BITS = 128
-    private const val ITERATIONS = 210_000
+
+    /** Version 2: 600,000 iterations (R10-ADV2-03). Version 1 files were written at 210,000. */
+    private const val ITERATIONS = 600_000
+    private const val LEGACY_ITERATIONS = 210_000
     private const val KEY_BITS = 256
 
     /** Minimum passphrase length enforced by the UI and re-checked here. */
@@ -111,12 +121,14 @@ object BackupCrypto {
         val random = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val iv = ByteArray(IV_BYTES).also(random::nextBytes)
+        val header = MAGIC + byteArrayOf(VERSION, MODE_KEY) + salt + iv
 
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, keyFromMaterial(keyMaterial, salt), GCMParameterSpec(TAG_BITS, iv))
+        cipher.updateAAD(header)
         val sealed = cipher.doFinal(plaintext)
 
-        return MAGIC + byteArrayOf(VERSION, MODE_KEY) + salt + iv + sealed
+        return header + sealed
     }
 
     // AEAD decryption fails through several unrelated exception types; all of them mean
@@ -126,11 +138,13 @@ object BackupCrypto {
         container: ByteArray,
         keyMaterial: ByteArray,
     ): ByteArray {
-        val (salt, iv, body) = split(container, MODE_KEY)
+        val parts = split(container, MODE_KEY)
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, keyFromMaterial(keyMaterial, salt), GCMParameterSpec(TAG_BITS, iv))
-            cipher.doFinal(body)
+            val key = keyFromMaterial(keyMaterial, parts.salt)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, parts.iv))
+            if (parts.version == VERSION.toInt()) cipher.updateAAD(parts.header)
+            cipher.doFinal(parts.body)
         } catch (e: Exception) {
             // AEAD failure is the normal path for a wrong passphrase; the cause is kept
             // so a support case can tell a wrong passphrase from a corrupt file.
@@ -155,23 +169,35 @@ object BackupCrypto {
         return SecretKeySpec(digest.digest(), "AES")
     }
 
+    /** The parts of a container, with the header kept so it can be authenticated. */
+    private class Parts(
+        val version: Int,
+        val salt: ByteArray,
+        val iv: ByteArray,
+        val body: ByteArray,
+        val header: ByteArray,
+    )
+
     private fun split(
         container: ByteArray,
         mode: Byte,
-    ): Triple<ByteArray, ByteArray, ByteArray> {
-        val header = MAGIC.size + 2 + SALT_BYTES + IV_BYTES
-        if (container.size <= header) throw WrongPassphrase()
+    ): Parts {
+        val headerSize = MAGIC.size + 2 + SALT_BYTES + IV_BYTES
+        if (container.size <= headerSize) throw WrongPassphrase()
         if (!container.copyOfRange(0, MAGIC.size).contentEquals(MAGIC)) throw WrongPassphrase()
-        if (container[MAGIC.size] != VERSION) throw WrongPassphrase()
+        val version = container[MAGIC.size]
+        if (version != VERSION && version != LEGACY_VERSION) throw WrongPassphrase()
         if (container[MAGIC.size + 1] != mode) throw WrongPassphrase()
 
         val saltStart = MAGIC.size + 2
         val ivStart = saltStart + SALT_BYTES
         val bodyStart = ivStart + IV_BYTES
-        return Triple(
-            container.copyOfRange(saltStart, ivStart),
-            container.copyOfRange(ivStart, bodyStart),
-            container.copyOfRange(bodyStart, container.size),
+        return Parts(
+            version = version.toInt(),
+            salt = container.copyOfRange(saltStart, ivStart),
+            iv = container.copyOfRange(ivStart, bodyStart),
+            body = container.copyOfRange(bodyStart, container.size),
+            header = container.copyOfRange(0, headerSize),
         )
     }
 
@@ -187,12 +213,14 @@ object BackupCrypto {
         val random = SecureRandom()
         val salt = ByteArray(SALT_BYTES).also(random::nextBytes)
         val iv = ByteArray(IV_BYTES).also(random::nextBytes)
+        val header = MAGIC + byteArrayOf(VERSION, MODE_PASSPHRASE) + salt + iv
 
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, deriveKey(passphrase, salt), GCMParameterSpec(TAG_BITS, iv))
+        cipher.init(Cipher.ENCRYPT_MODE, deriveKey(passphrase, salt, ITERATIONS), GCMParameterSpec(TAG_BITS, iv))
+        cipher.updateAAD(header)
         val sealed = cipher.doFinal(plaintext)
 
-        return MAGIC + byteArrayOf(VERSION, MODE_PASSPHRASE) + salt + iv + sealed
+        return header + sealed
     }
 
     /**
@@ -207,11 +235,14 @@ object BackupCrypto {
         container: ByteArray,
         passphrase: CharArray,
     ): ByteArray {
-        val (salt, iv, body) = split(container, MODE_PASSPHRASE)
+        val parts = split(container, MODE_PASSPHRASE)
         return try {
+            val iterations = if (parts.version == VERSION.toInt()) ITERATIONS else LEGACY_ITERATIONS
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.DECRYPT_MODE, deriveKey(passphrase, salt), GCMParameterSpec(TAG_BITS, iv))
-            cipher.doFinal(body)
+            val key = deriveKey(passphrase, parts.salt, iterations)
+            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, parts.iv))
+            if (parts.version == VERSION.toInt()) cipher.updateAAD(parts.header)
+            cipher.doFinal(parts.body)
         } catch (e: Exception) {
             // AEAD failure is the normal path for a wrong passphrase; it must not look
             // like a crash, and it must not leak whether the file was even ours. The
@@ -220,14 +251,26 @@ object BackupCrypto {
         }
     }
 
+    /**
+     * The PBKDF2 key, zeroed after it has been handed to the cipher.
+     *
+     * `PBEKeySpec.clearPassword()` clears the characters this call allocated; the encoded key
+     * bytes are a second copy that the JVM leaves for the collector unless they are wiped here
+     * (R10-ADV2-03).
+     */
     private fun deriveKey(
         passphrase: CharArray,
         salt: ByteArray,
+        iterations: Int,
     ): SecretKeySpec {
-        val spec = PBEKeySpec(passphrase, salt, ITERATIONS, KEY_BITS)
+        val spec = PBEKeySpec(passphrase, salt, iterations, KEY_BITS)
         val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
-        val key = factory.generateSecret(spec).encoded
+        val encoded = factory.generateSecret(spec).encoded
         spec.clearPassword()
-        return SecretKeySpec(key, "AES")
+        try {
+            return SecretKeySpec(encoded, "AES")
+        } finally {
+            java.util.Arrays.fill(encoded, 0)
+        }
     }
 }

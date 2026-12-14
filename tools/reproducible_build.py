@@ -436,13 +436,14 @@ def diffoscope_command(mode: str) -> list[str] | None:
         return ["diffoscope"]
     if mode == "require":
         raise GateError(
-            "diffoscope is required but not on PATH; install it "
-            "(pip install diffoscope) or pass --diffoscope auto"
+            "diffoscope is required but not on PATH; install it from the distribution "
+            "(sudo apt-get install -y --no-install-recommends diffoscope) or pass "
+            "--diffoscope auto"
         )
-    if shutil.which("uv"):
-        # Convenience for a developer machine; CI installs diffoscope explicitly and
-        # runs with --diffoscope require so the version is the one it pinned.
-        return ["uv", "tool", "run", "--from", "diffoscope", "diffoscope"]
+    # `auto` uses a tool that is already installed and never fetches one. The old fallback
+    # was `uv tool run --from diffoscope`, which downloads whatever is newest at that
+    # moment: a reproducibility gate explained by an unpinned program is a gate whose
+    # explanation cannot be reproduced (R12-SC-01).
     return None
 
 

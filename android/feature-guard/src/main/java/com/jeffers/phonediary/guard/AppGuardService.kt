@@ -8,6 +8,8 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
 import com.jeffers.phonediary.data.CaptureBlocklist
+import com.jeffers.phonediary.data.CollectionGate
+import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.ManagedDevicePolicy
@@ -290,6 +292,7 @@ class AppGuardService : AccessibilityService() {
     private fun recordForeground(packageName: String) {
         // An app open is a usage event: without a usage requirement there is
         // nothing to record. Not recorded-and-counted — simply not collected.
+        if (!CollectionGateStore.isOpen(applicationContext)) return
         if ("usage" !in policy.requiredCategories()) return
         if (capturePolicy.isBlocked(packageName)) return
 
@@ -337,7 +340,14 @@ class AppGuardService : AccessibilityService() {
         packageName: String,
         event: AccessibilityEvent,
     ) {
+        // An emergency stop halts screen capture before the tree is walked (R9-SM-01).
+        if (!CollectionGateStore.isOpen(applicationContext)) return
         if ("screen_text" !in policy.requiredCategories()) return
+        // The policy asking is not the child agreeing. Screen text is Class D: it is the inside
+        // of whatever is on screen, and a signed document arriving over the network must not be
+        // able to switch it on by itself (R10-ADV8-02). Until the person holding the phone
+        // opts in, this returns before the window tree is touched at all.
+        if (!CollectionGate.allows("screen_text")) return
         if (ScreenText.isBlocked(packageName, captureBlocks())) return
 
         val now = System.currentTimeMillis()
@@ -951,8 +961,8 @@ class AppGuardService : AccessibilityService() {
  *
  * It also names the app the screen is about, because "our screen is up" and "this app is
  * being blocked" stopped being the same statement once a split screen could hold a second
- * managed app: suppressing enforcement for every package while our screen showed for one of
- * them left the other half unblocked.
+ * managed app: suppressing enforcement for every package while our screen showed for one
+ * of them left the other half unblocked.
  */
 object BlockState {
     @Volatile

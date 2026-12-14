@@ -22,8 +22,9 @@ Existing infrastructure to extend, not replace:
 ├── keystore.p12               # repo signing key  (mode 0600 — verify)
 ├── metadata/                  # per-app YAML: com.jeffers.<app>.yml
 ├── repo/                      # APKs + signed index-v2
+├── staging/                   # the hand-off: verified APKs + provenance (R10-SC-02)
 └── tmp/
-fdroid-watcher.service         # hard-links new APKs into repo/
+fdroid-watcher.service         # publishes from staging/ into repo/ after verifying the signer
 fdroid-repo.service            # serves /repo only, 127.0.0.1:8788
 ```
 
@@ -73,10 +74,11 @@ what a clone would have) into two independent directories, generates a throwaway
 key per run, and builds `:app:assembleRelease` in each with the same synthetic
 `versionCode`, `SOURCE_DATE_EPOCH`, `TZ=UTC`, no build cache and no configuration
 cache. Two fresh trees are the point: `org.gradle.caching=true` means a second build in
-the same directory could compare graded output with itself, and the release build writes
-into `app/build`, where the F-Droid watcher looks. The gate's trees live outside
-`~/Projects`, and the throwaway-key APK is moved out of `app/build/outputs/apk/release`
-as soon as it is built, so a gate run can never publish anything.
+the same directory could compare graded output with itself, and a release build writes
+into `app/build`, which the staging hand-off no longer watches. The gate's trees live
+outside `~/Projects`, and the throwaway-key APK is moved out of
+`app/build/outputs/apk/release` as soon as it is built, so a gate run can never publish
+anything.
 
 **What "reproducible" means for a signed APK.** The two *signed* APKs are not
 byte-identical, and that is expected: APK Signature Scheme v2 signs with RSASSA-PSS,
@@ -144,7 +146,7 @@ on the machine that generated it fails there.
 | SHA-256 | `4F:7B:DC:20:92:C4:85:6F:EC:46:5F:97:C3:6A:FE:70:3F:BE:A2:47:3D:63:28:E0:88:7E:50:A4:0B:8D:77:23` |
 | Location | `~/.config/phone-diary/release.p12`, mode 0600 |
 | Password | `~/.config/phone-diary/release.env`, mode 0600 - never in the repository |
-| Signature scheme | v2 (v1 disabled). This AGP emits either v2 or v3 when asked for both, and the repository's other APKs are v2; every supported device (minSdk 31) verifies v2 |
+| Signature scheme | v2 + v3 (v1 disabled). v3 is the scheme that carries the signing-certificate rotation lineage and is what the phone's own updater reads to refuse a downgrade; every supported device (`minSdk 33`) verifies it, and v2 is kept beside it so an older verifier outside Android still reads the APK |
 | Repo index key | `fdroid-repo-public/keystore.p12` - **separate**, as §20.4 requires |
 
 Losing the app key means every user must uninstall: that destroys local enforcement
@@ -183,7 +185,7 @@ enforces the seven facts a Device Owner capable build must carry:
 | DPC-03 | `GetProvisioningModeActivity` is exported under `BIND_DEVICE_ADMIN` and answers `android.app.action.GET_PROVISIONING_MODE` |
 | DPC-04 | `PolicyComplianceActivity` is exported under `BIND_DEVICE_ADMIN` and answers `android.app.action.ADMIN_POLICY_COMPLIANCE` |
 | DPC-05 | no `android:testOnly="true"` — such an APK is refused with `INSTALL_FAILED_TEST_ONLY` |
-| DPC-06 | minSdk 31, targetSdk 36 |
+| DPC-06 | minSdk 33, targetSdk 36 |
 | DPC-07 | signed by the pinned certificate and not debuggable |
 
 `tools/check-android.sh` and the Android CI job run it against the debug APK with
@@ -271,12 +273,18 @@ If the `gms` flavor ever ships publicly it must declare `NonFreeDep` and `NonFre
    distributed licences require. It runs on every push, before the APK exists, because a
    GPL-3.0 promise is broken by the dependency graph and not only by the classes;
 5. versionCode monotonicity check against the published index;
-6. `fdroid update` succeeds and the index signature verifies;
-7. the mirrors are synced and at least one verifies from outside the origin:
+6. the red team, before every major tag and after any change to a security surface:
+   `python3 tools/test_redteam.py` then `python3 tools/redteam/redteam.py`. A `BYPASSED`
+   verdict blocks the tag (P0 within 24 hours, P1 within 7 days, §25.7) and an `UNKNOWN`
+   is recorded in the release notes rather than omitted — see
+   [docs/15-threat-model.md](15-threat-model.md) §25.1 for why "could not run" is not a
+   pass;
+7. `fdroid update` succeeds and the index signature verifies;
+8. the mirrors are synced and at least one verifies from outside the origin:
    `python3 deploy/fdroid-mirror.py sync` then `... check` (§20.8);
-8. changelog entry and mapping file archived;
-9. install the built APK on the API 31 and API 37 devices and complete one enrollment;
-10. restart the portal unit and confirm `/health` reports the release commit, the
+9. changelog entry and mapping file archived;
+10. install the built APK on the API 31 and API 37 devices and complete one enrollment;
+11. restart the portal unit and confirm `/health` reports the release commit, the
     hosted target, and a reachable backend.
 
 ### 20.7a A release is not deployed until the unit says so
@@ -470,8 +478,23 @@ diary worth losing: install the release-key build first on any device that matte
 ## The F-Droid watcher
 
 `deploy/fdroid-watcher.py` (installed at `~/.local/bin/`, run by
-`fdroid-watcher.service`) hard-links new APKs into the repo and re-indexes. Two
-failures it now avoids:
+`fdroid-watcher.service`) publishes APKs into the repo and re-indexes. It watches one
+directory — the staging hand-off, `~/Projects/fdroid-repo-public/staging` by default,
+`FDROID_STAGING_DIR` to move it — and never the ambient build output, because the gap
+between "this APK exists" and "this APK was verified" is where a release pipeline
+publishes an artifact nobody checked (R10-SC-02, R12-SC-06). `tools/build-release.sh`
+stages an APK there only after the DPC manifest gate and the version-order check have
+passed, beside a `.provenance.json` carrying the digest, package, versionCode, signer
+and signature scheme it verified; `tools/verify-published.sh` compares what the
+repository serves against that record and fails closed when they disagree.
+
+Before anything is indexed, the watcher proves the artifact: `apksigner verify
+--print-certs` must report exactly one signer, the APK must be v3-signed, and a package
+named in `FDROID_PINNED_SIGNERS` (`package=sha256`, comma- or semicolon-separated) must
+match its pin. `FDROID_REQUIRE_SIGNER_PIN=1` makes an unpinned package a refusal too, so
+a host that owns its release key can turn the allowlist from advisory into mandatory.
+
+Three failures it avoids:
 
 - **Silence.** inotify can stop delivering without the process dying, and a watcher
   that logs nothing looks identical to a quiet week. It now runs a polling pass
@@ -479,7 +502,14 @@ failures it now avoids:
   is visible rather than invisible.
 - **Debug builds in the repo.** A debug APK has the release `applicationId` and a
   different signature, so anyone who installed it could never receive an update. The
-  watcher skips `*/debug/*` explicitly.
+  watcher skips `*/debug/*` explicitly, and an APK outside the staging directory is
+  refused rather than read.
+- **A same-version rebuild.** Publication is an atomic independent copy (never a
+  hardlink: the staged file is the release pipeline's, and the repo's must not change
+  under it) followed by `fdroid update --create-metadata --clean`, so a rebuilt APK
+  with the same versionCode is re-scanned instead of quietly skipped.
 
 Watching `/home/freya/Projects` wholesale also watched `node_modules` and `.git` lock
-files; excluding them dropped resident memory from 1.5 GB to about 60 MB.
+files; excluding them dropped resident memory from 1.5 GB to about 60 MB. The staging
+directory removes the problem at the root: the watcher now has exactly one directory to
+watch, and it is one the release pipeline owns.

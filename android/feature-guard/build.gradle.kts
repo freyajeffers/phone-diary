@@ -26,8 +26,15 @@ android {
     compileSdk = 37
     compileSdkMinor = 2
 
+    // The internationalization gate: hardcoded text, a missing content description, a
+    // physical direction, an undersized target and a drifted catalog fail the build rather
+    // than printing a warning (see lint.xml at the root for what each one holds).
+    lint {
+        lintConfig = rootProject.file("lint.xml")
+    }
+
     defaultConfig {
-        minSdk = 31
+        minSdk = 33
     }
 
     compileOptions {

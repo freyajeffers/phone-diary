@@ -172,6 +172,43 @@ else
 fi
 
 echo
+echo "########## internationalization ##########"
+# Phase 20's translation gate. Three portal layers, because each fails differently:
+#
+#   1. the catalogs   — parity with the English source (same keys, same placeholders, same
+#                       plural categories), a sentence for every notice and form-error
+#                       code, no key that nothing renders, and CLDR selecting the count.
+#   2. the ratchet    — how much English is still compiled into the renderers, per file,
+#                       allowed only to fall. A page that is not translated is counted
+#                       rather than described as finished.
+#   3. the browser    — a translated page at 320px in Spanish and mirrored, held to the
+#                       same WCAG 2.2 AA tags as the accessibility gate with the portal's
+#                       own script blocked. Its control pages run first.
+#
+# The Android half is the contract by name: the per-app locale declaration against the
+# catalogs, every format specifier and plural form across both languages, and no time mask
+# or physical side in the main sources. Both run here so a green local gate means the
+# workflow's steps have run too.
+if ( cd portal && node --test test/i18n.test.mjs test/i18n-coverage.test.mjs test/i18n/browser.test.mjs ); then
+  echo "I18N PORTAL (catalogs, coverage ratchet, RTL in a browser): PASS"
+else
+  echo "I18N PORTAL: FAIL" >&2
+  fail=1
+fi
+if (
+  # shellcheck source=android-env.sh
+  . "$here/android-env.sh" &&
+    cd "$here/../android" &&
+    ./gradlew --no-daemon --console=plain \
+      :app:testDebugUnitTest --tests 'com.jeffers.phonediary.i18n.I18nContractTest'
+); then
+  echo "I18N ANDROID (localeConfig, catalogs, plurals): PASS"
+else
+  echo "I18N ANDROID: FAIL" >&2
+  fail=1
+fi
+
+echo
 echo "########## schema discipline ##########"
 # Two static gates that cost seconds and cover the failures a green pgTAP run
 # cannot see: a migration that removes something an older APK still sends, and a
@@ -215,6 +252,34 @@ else
 fi
 
 echo
+echo "########## red team (the absence of a way past the product) ##########"
+# Every other section here proves a *feature*. This one proves the absence of a bypass,
+# and it is the only section whose pass can be wrong in a way nobody notices: an attack
+# that could not run looks exactly like one that was refused unless the tool says so.
+# Two steps, in this order:
+#
+#   1. the suite's own tests — each attack is run against this repository (must be
+#      BLOCKED) and against a copy whose defence was broken on purpose (must be
+#      BYPASSED), so a rule that stopped firing fails here rather than passing upstairs;
+#   2. the attacks themselves, after `check-ux` has left a database up. Exit 1 is a
+#      finding; exit 3 is an attack that could not be executed, which is a failure of
+#      this gate and not a pass. docs/15-threat-model.md §25.1 says why.
+if python3 tools/test_redteam.py >"${TMPDIR:-/tmp}/pd-redteam-tests.log" 2>&1; then
+  echo "RED TEAM TESTS (every attack proved able to fail): PASS"
+else
+  echo "RED TEAM TESTS: FAIL" >&2
+  python3 tools/test_redteam.py
+  fail=1
+fi
+if python3 tools/redteam/redteam.py --markdown "${TMPDIR:-/tmp}/pd-redteam.md"; then
+  echo "RED TEAM (9 attacks, all blocked): PASS"
+else
+  echo "RED TEAM: FAIL — a bypass, or an attack that could not be executed" >&2
+  cat "${TMPDIR:-/tmp}/pd-redteam.md" 2>/dev/null
+  fail=1
+fi
+
+echo
 echo "########## diary search retrieval ##########"
 # The plan's blocking retrieval SLAs, measured rather than asserted: MRR@5 >= 0.85,
 # Hit@1 >= 0.75, hybrid p95 < 250 ms, and `total` covering the rows beside it. The
@@ -252,6 +317,64 @@ else
 fi
 
 echo
+echo "########## witnessing and offline verification ##########"
+# The half of the integrity story that runs outside this host: a monitor a parent runs in her
+# own account, and two verifiers that check an export with no network. Five steps, because
+# they fail differently:
+#
+#   1. the monitor — every check, the state file, quiet hours, the object-lock and write-token
+#      posture, and the SigV4 signer against botocore's known answers;
+#   2. the Python verifier — the rule set, the eighteen fixture bundles and their expected
+#      findings, the PDF's own cross-reference table;
+#   3. the shipped page — the bytes in verify.html run in a `vm`, its CSP hashes recomputed, and
+#      every rule and every derived number compared with the Python half;
+#   4. the fixture file still matches its generator;
+#   5. verify.html still matches its sources and its CSP hashes.
+#
+# Neither verifier is the other's oracle: the expected findings and the derived statistics are
+# written by the generator, so an implementation that drifts fails on both sides.
+witnessing=0
+if python3 tools/witness/test_deadman_monitor.py >"${TMPDIR:-/tmp}/pd-witness-tests.log" 2>&1; then
+  echo "WITNESS MONITOR: PASS — $(grep -c '\.\.\. ok' "${TMPDIR:-/tmp}/pd-witness-tests.log" 2>/dev/null || echo 0) cases"
+else
+  echo "WITNESS MONITOR: FAIL" >&2
+  python3 tools/witness/test_deadman_monitor.py || true
+  witnessing=1
+fi
+if python3 tools/verify/test_verify_bundle.py >"${TMPDIR:-/tmp}/pd-verify-tests.log" 2>&1; then
+  echo "OFFLINE VERIFIER (python): PASS — $(sed -n 's/^Ran \([0-9][0-9]*\) tests.*/\1 tests/p' "${TMPDIR:-/tmp}/pd-verify-tests.log" 2>/dev/null | tail -1)"
+else
+  echo "OFFLINE VERIFIER (python): FAIL" >&2
+  python3 tools/verify/test_verify_bundle.py || true
+  witnessing=1
+fi
+if node --test tools/verify/test_verify_html.mjs >"${TMPDIR:-/tmp}/pd-verify-page.log" 2>&1; then
+  echo "OFFLINE VERIFIER (shipped page): PASS — $(sed -n 's/^# pass \([0-9]*\)$/\1 tests/p' "${TMPDIR:-/tmp}/pd-verify-page.log" 2>/dev/null | tail -1)"
+else
+  echo "OFFLINE VERIFIER (shipped page): FAIL" >&2
+  node --test tools/verify/test_verify_html.mjs || true
+  witnessing=1
+fi
+if python3 tools/verify/gen-fixtures.py --check; then
+  echo "VERIFY FIXTURES (generator drift): PASS"
+else
+  echo "VERIFY FIXTURES: FAIL" >&2
+  witnessing=1
+fi
+if python3 tools/verify/build_verify.py --check; then
+  echo "VERIFY PAGE (source drift, CSP hashes): PASS"
+else
+  echo "VERIFY PAGE: FAIL" >&2
+  witnessing=1
+fi
+if [ "$witnessing" -eq 0 ]; then
+  echo "WITNESSING: PASS"
+else
+  echo "WITNESSING: FAIL" >&2
+  fail=1
+fi
+
+echo
 echo "########## android ##########"
 if ./tools/check-android.sh; then
   :
@@ -269,6 +392,15 @@ plumbing=0
 python3 deploy/test_fdroid_watcher.py || plumbing=1
 python3 deploy/test_fdroid_mirror.py || plumbing=1
 python3 tools/test_reproducible_build.py || plumbing=1
+# The drill's artifact handling (digest-pinned image, SHA-256 before decryption, no
+# plaintext dump), the embedder's sandbox and credential, the stack firewall's DOCKER-USER
+# rules, and the ops status page's exit status: each one is a property that fails silently
+# in production, so each one is checked here and in the workflow (R12-SC-04..08).
+python3 tools/backup/test_verify_restore.py || plumbing=1
+python3 deploy/test_embed_worker.py || plumbing=1
+python3 deploy/test_stack_firewall.py || plumbing=1
+node --test tools/ops/test_worker_token.mjs || plumbing=1
+bash tools/ops/test_status.sh || plumbing=1
 # The backup unit and its completion sentinel: the one ops script whose failure is silent
 # by design, run against a fake pg_dump/age so both the published and failed paths are
 # exercised. /metrics and the SLO watchdog both read the file it writes.
@@ -282,6 +414,11 @@ python3 tools/backup/test_dr_drill.py || plumbing=1
 # rather than a floating install. Without this, "the audit runs in CI" is a sentence in a
 # changelog that the next workflow edit silently makes false.
 bash tools/test-ci-config.sh || plumbing=1
+
+# The Wave S0-2B cutover gate's operator handle: it reports the fleet verdict, records
+# nothing when the fleet is not ready, and never prints the connection string. The SQL
+# half (readiness, append-only record) is pgTAP 71.
+./tools/fleet/test-envelope-v2-cutover.sh || plumbing=1
 if [ "$plumbing" -eq 0 ]; then
   echo "RELEASE PLUMBING: PASS"
 else

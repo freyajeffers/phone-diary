@@ -12,6 +12,7 @@
 //     a viewer has no buttons at all — an absent control cannot fail, and a disabled one that
 //     only ever produces an error teaches a parent to distrust the page.
 
+import { t } from "../i18n/index.js";
 import { escapeHtml, isoDateTime, timeUntil } from "../lib/format.js";
 import { MEDIA_KINDS, PAUSE_CHOICES, canControlRelease, mediaStateLabel, missingSignoffs } from "../lib/release03.js";
 import { TRUST_LEVELS, trustLevel } from "../lib/trust-presets.js";
@@ -26,7 +27,7 @@ function gateNotice(gate) {
   const missing = missingSignoffs(gate);
   if (missing.length === 0) return "";
   return `<div class="notice warn" role="status">
-  <p><strong>These controls are switched off until two approvals are on file.</strong></p>
+  <p><strong>${t("body.pages-release03.1")}</strong></p>
   <p class="meta">Still missing: ${missing.map((item) => escapeHtml(item)).join("; ")}. Nothing here captures
   anything or pauses a phone while they are missing — the database refuses the request, and this page
   says so rather than showing a button that cannot work.</p>
@@ -47,14 +48,13 @@ export function familyPauseBar({ family, csrf, pause, canControl, now = Date.now
   // One link, drawn in every branch, so the way to the rest of Release 0.3 does not depend
   // on whether a pause happens to be running.
   const more = moreHref
-    ? `<p class="meta"><a href="${escapeHtml(moreHref)}">Ask for a photo, set a trust level, or hand the phone back</a></p>`
+    ? `<p class="meta"><a href="${escapeHtml(moreHref)}">${t("body.pages-release03.2")}</a></p>`
     : "";
 
   if (!enabled) {
     return `<section class="card" aria-labelledby="family-pause-heading">
   ${heading}
-  <p class="meta">Family pause is switched off until the Release 0.3 approvals are on file. No
-  form is shown, because a form the database would refuse is worse than none.</p>
+  <p class="meta">${t("body.pages-release03.3")}</p>
   ${more}
 </section>`;
   }
@@ -66,8 +66,7 @@ export function familyPauseBar({ family, csrf, pause, canControl, now = Date.now
     <p><strong>Paused.</strong> All ${pause.device_count === 1 ? "managed phone is" : `${escapeHtml(String(pause.device_count))} managed phones are`}
     paused until <time datetime="${escapeHtml(isoDateTime(pause.expires_at))}">${escapeHtml(timeUntil(pause.expires_at, now))}</time>.</p>
     ${pause.reason ? `<p class="meta">Reason: ${escapeHtml(pause.reason)}</p>` : ""}
-    <p class="meta">Each phone ends the pause on its own clock, so a phone that loses the network is
-    still free when the time you chose runs out.</p>
+    <p class="meta">${t("body.pages-release03.4")}</p>
   </div>
   ${canControl
       ? `<form method="post" action="/f/${escapeHtml(family.id)}/pause/end">
@@ -82,14 +81,14 @@ export function familyPauseBar({ family, csrf, pause, canControl, now = Date.now
   if (!canControl) {
     return `<section class="card" aria-labelledby="family-pause-heading">
   ${heading}
-  <p class="meta">No phone is paused. Only an owner or a parent can pause the family's phones.</p>
+  <p class="meta">${t("body.pages-release03.5")}</p>
   ${more}
 </section>`;
   }
 
   return `<section class="card" aria-labelledby="family-pause-heading">
   ${heading}
-  <p class="meta">One pause, every managed phone, in one step. Each phone ends it on its own clock.</p>
+  <p class="meta">${t("body.pages-release03.6")}</p>
   <form method="post" action="/f/${escapeHtml(family.id)}/pause" class="stack">
     <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
     <fieldset class="chips" id="pause-length">
@@ -124,7 +123,7 @@ function deviceMediaCard({ family, device, csrf, enabled, canControl, now = Date
 
   const pendingNotice = pending
     ? `<div class="notice warn"><p><strong>One ask is waiting.</strong> It lapses ${escapeHtml(timeUntil(pending.expires_at, now))}.</p>
-  <p class="meta">If the phone does not answer in time, the request expires. Silence never counts as a yes.</p></div>`
+  <p class="meta">${t("body.pages-release03.7")}</p></div>`
     : "";
 
   const askForm =
@@ -136,8 +135,7 @@ function deviceMediaCard({ family, device, csrf, enabled, canControl, now = Date
       ${MEDIA_KINDS.map((kind) => `<option value="${escapeHtml(kind.id)}">${escapeHtml(kind.label)} — ${escapeHtml(kind.sentence)}</option>`).join("\n      ")}
     </select>
     <button type="submit">Ask this phone</button>
-    <p class="meta">The phone shows your ask and the child taps to allow it. Nothing is captured if
-    the phone is asleep, if they say no, or if five minutes pass.</p>
+    <p class="meta">${t("body.pages-release03.8")}</p>
   </form>`
       : "";
 
@@ -152,12 +150,11 @@ function deviceMediaCard({ family, device, csrf, enabled, canControl, now = Date
     <span class="meta">deleted automatically ${escapeHtml(timeUntil(artifact.expires_at, now))}</span></li>`,
     )
     .join("\n    ")}</ul>
-  <p class="meta">A playback link lives sixty seconds and is recorded in the family's audit trail the
-  moment it is made.</p>`
+  <p class="meta">${t("body.pages-release03.9")}</p>`
       : "";
 
   const graduated = device.graduated
-    ? `<p class="meta">This phone has graduated. It is not asked for media and it is not paused.</p>`
+    ? `<p class="meta">${t("body.pages-release03.10")}</p>`
     : "";
 
   return `<article class="panel" aria-labelledby="${headingId}">
@@ -210,7 +207,7 @@ function trustCard({ family, device, csrf, canControl, now = Date.now() }) {
     ? `<p class="meta">Now: <strong>${escapeHtml(current.name)}</strong>.${
         last ? ` Recorded <time datetime="${escapeHtml(isoDateTime(last.recorded_at))}">${escapeHtml(isoDateTime(last.recorded_at).slice(0, 10))}</time>.` : ""
       }</p>`
-    : `<p class="meta">No level is recorded for this phone yet.</p>`;
+    : `<p class="meta">${t("body.pages-release03.11")}</p>`;
 
   const history =
     Array.isArray(device.history) && device.history.length > 0
@@ -228,8 +225,8 @@ function trustCard({ family, device, csrf, canControl, now = Date.now() }) {
   <h3 id="${headingId}">${escapeHtml(device.nickname)}</h3>
   ${currentLine}
   ${device.graduated
-      ? `<p class="meta">Graduation is final. The archive below is the record of what this phone was asked to do.</p>`
-      : `<p class="meta">Only an owner or a parent can change this.</p>`}
+      ? `<p class="meta">${t("body.pages-release03.12")}</p>`
+      : `<p class="meta">${t("body.pages-release03.13")}</p>`}
   ${history}
 </article>`;
   }
@@ -247,8 +244,7 @@ function trustCard({ family, device, csrf, canControl, now = Date.now() }) {
         }><span>${escapeHtml(level.name)}</span></label>`,
       ).join("\n      ")}
     </fieldset>
-    <p class="meta">Graduated ends the ladder: no more asks, no more family pauses, and the archive
-    below is the record. It cannot be undone from this page.</p>
+    <p class="meta">${t("body.pages-release03.14")}</p>
     <button type="submit" class="secondary">Record this level</button>
   </form>
   ${history}
@@ -278,12 +274,8 @@ export function release03Page({
   const list = Array.isArray(devices) ? devices : [];
 
   const mediaSection = `<section class="card" aria-labelledby="media-heading">
-  <h2 id="media-heading">Ask for a photo, a screen or a recording</h2>
-  <p class="meta">A capture happens only when the child agrees on the phone, with a visible
-  notification and the operating system's own recording indicator. It is at most thirty seconds,
-  it is stored privately for seventy-two hours and then deleted, and the phone deletes its own copy
-  as soon as the upload finishes. A request with no answer in five minutes expires; silence never
-  counts as a yes.</p>
+  <h2 id="media-heading">${t("body.pages-release03.15")}</h2>
+  <p class="meta">${t("body.w11b.pages-release03.1")}</p>
 </section>`;
 
   return `<h1>Pause and autonomy</h1>
@@ -298,17 +290,13 @@ ${mediaSection}
     .map((device) => deviceMediaCard({ family, device, csrf, enabled, canControl, now }))
     .join("\n  ")}</div>
 <section class="card" aria-labelledby="trust-heading">
-  <h2 id="trust-heading">How much each phone is managed</h2>
-  <p class="meta">The ladder is a promise about growing up: guided → balanced → autonomous →
-  graduated. A level is recorded here and shown to the child, so "when did this change" has an
-  answer.</p>
+  <h2 id="trust-heading">${t("body.pages-release03.16")}</h2>
+  <p class="meta">${t("body.w11b.pages-release03.2")}</p>
 </section>
 <div class="cards">${list.map((device) => trustCard({ family, device, csrf, canControl, now })).join("\n  ")}</div>
 <section class="card" aria-labelledby="graduation-heading">
-  <h2 id="graduation-heading">The archive a graduation hands over</h2>
-  <p class="meta">The policy history, the consent receipts and the unenrollment report, with a
-  manifest that hashes each one. It is built from what this portal already holds; downloading it
-  deletes nothing.</p>
+  <h2 id="graduation-heading">${t("body.pages-release03.17")}</h2>
+  <p class="meta">${t("body.w11b.pages-release03.3")}</p>
   <ul class="list-plain">${list
     .map(
       (device) => `<li><a href="/f/${escapeHtml(family.id)}/devices/${escapeHtml(device.id)}/graduation">${
@@ -316,8 +304,7 @@ ${mediaSection}
       } — graduation manifest (JSON)</a></li>`,
     )
     .join("\n    ")}</ul>
-  <p class="meta">Removing Device Owner is a separate step on the phone. This page never gives a
-  phone back on the family's behalf.</p>
+  <p class="meta">${t("body.w11b.pages-release03.4")}</p>
   <p class="sr-only">Signed in as ${escapeHtml(email)}.</p>
 </section>`;
 }

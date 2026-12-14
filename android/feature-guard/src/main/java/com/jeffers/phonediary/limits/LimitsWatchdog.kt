@@ -12,6 +12,8 @@ import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
+import com.jeffers.phonediary.data.ManagedDevicePolicy
+import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.DeviceOwner
 import com.jeffers.phonediary.ui.R
@@ -39,10 +41,17 @@ object LimitsWatchdog {
     }
 
     fun paused(context: Context): Boolean {
+        val policy = currentPolicy(context)
         val hasLimits = PolicyStore(context).rules().values.any { it != Int.MAX_VALUE }
         val resolver = context.contentResolver
         return pausedFrom(
-            hasLimits = hasLimits,
+            guardNeeded =
+                GuardAccess.guardNeeded(
+                    hasLimits = hasLimits,
+                    bedtime = policy?.bedtime != null,
+                    focus = policy?.focusLockTask == true || policy?.focusSchedule != null,
+                    pauseScopeAll = PolicyStore(context).pauseScope() == PauseScope.ALL,
+                ),
             services =
                 Settings.Secure.getString(
                     resolver,
@@ -55,16 +64,42 @@ object LimitsWatchdog {
     /**
      * The decision, without Android around it.
      *
-     * Two conditions, both of which can be wrong: a phone with no limits is not "paused"
-     * (there is nothing to enforce), and a phone whose service is on is not either. Kept
-     * pure because a watchdog that cried wolf on every phone without a policy would teach a
-     * family to ignore the one notice that matters.
+     * Two conditions, both of which can be wrong: a policy with nothing to enforce is not
+     * "paused" (there is nothing to apply), and a phone whose service is on is not either.
+     * Kept pure because a watchdog that cried wolf on every phone without a policy would teach
+     * a family to ignore the one notice that matters — and because a policy whose only rule is
+     * a bedtime *is* enforcement, which the old limits-only test got wrong (R10-ADV1-03).
      */
     fun pausedFrom(
-        hasLimits: Boolean,
+        guardNeeded: Boolean,
         services: String?,
         master: Int,
-    ): Boolean = hasLimits && !AccessibilityState.isOn(services, master)
+    ): Boolean = guardNeeded && !AccessibilityState.isOn(services, master)
+
+    /**
+     * The accesses this policy needs that are switched off right now.
+     *
+     * Separate from [paused] because they fail silently: a suspended app still blocks, an
+     * unscraped screen still looks like a diary with gaps, and the only way a family learns
+     * is a receipt that names the toggle (R10-ADV1-03).
+     */
+    fun revocations(context: Context): List<GuardAccess.Access> {
+        val policy = currentPolicy(context)
+        val required = runCatching { PolicyStore(context).requiredCategories() }.getOrDefault(emptySet())
+        val resolver = context.contentResolver
+        val accessibilityOn =
+            AccessibilityState.isOn(
+                Settings.Secure.getString(resolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES),
+                Settings.Secure.getInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0),
+            )
+        return GuardAccess.revocations(
+            accessibilityOn = accessibilityOn,
+            notificationAccessOn = GuardAccess.notificationAccessOn(context),
+            usageAccessOn = GuardAccess.usageAccessOn(context),
+            needsNotificationAccess = required.any { it.startsWith("notification") },
+            needsUsageAccess = "usage" in required || policy?.quarantine?.enabled != false,
+        )
+    }
 
     fun accessibilitySettingsAction(): String = Settings.ACTION_ACCESSIBILITY_SETTINGS
 
@@ -97,6 +132,10 @@ object LimitsWatchdog {
 
         val off = paused(context)
         recordTransition(context, off)
+        // The two accesses that go quiet rather than showing a block screen. Recorded once per
+        // change, not once per refresh, so the diary gets one entry per revocation instead of a
+        // line every fifteen minutes.
+        recordRevocations(context)
         if (!off) {
             clear(context)
             return
@@ -175,6 +214,40 @@ object LimitsWatchdog {
 
     private const val KEY_STATE = "last_state"
 
+    /**
+     * One receipt per newly-revoked access.
+     *
+     * The set is kept as a fingerprint string rather than a boolean per access: a phone whose
+     * notification access is turned off and back on must produce a second entry, and a phone
+     * that is simply still off must not produce one every fifteen minutes.
+     */
+    private fun recordRevocations(context: Context) {
+        val revoked = revocations(context).filter { it != GuardAccess.Access.ACCESSIBILITY }
+        val fingerprint = revoked.joinToString(",") { it.capability }
+        val prefs = context.getSharedPreferences("limits_watch", Context.MODE_PRIVATE)
+        if (prefs.getString(KEY_REVOKED, null) == fingerprint) return
+        prefs.edit().putString(KEY_REVOKED, fingerprint).apply()
+        revoked.forEach { access ->
+            runCatching {
+                val stamp = Instant.now().toString()
+                EventStore(context.applicationContext).append(
+                    DeviceEvent(
+                        eventId = UUID.randomUUID().toString(),
+                        eventType = "COLLECTION_ACCESS_REVOKED",
+                        observedAt = stamp,
+                        recordedAt = stamp,
+                        payload =
+                            buildJsonObject {
+                                put("capability", kotlinx.serialization.json.JsonPrimitive(access.capability))
+                            },
+                    ),
+                )
+            }
+        }
+    }
+
+    private const val KEY_REVOKED = "last_revoked"
+
     fun clear(context: Context) {
         runCatching {
             NotificationManagerCompat
@@ -183,3 +256,14 @@ object LimitsWatchdog {
         }
     }
 }
+
+/**
+ * The policy this phone is running, or null when it has none it can read.
+ *
+ * File-level rather than a member so the watchdog keeps its budget of members for the work it
+ * does; this is a two-line read of somebody else's store, not a decision of its own.
+ */
+private fun currentPolicy(context: Context): ManagedDevicePolicy? =
+    runCatching {
+        PolicyStore(context).load()?.let { ManagedDevicePolicy.fromBody(it.body) }
+    }.getOrNull()

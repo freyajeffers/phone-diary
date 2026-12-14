@@ -43,7 +43,7 @@ class EncryptedStorageTest {
                 // Receipt rows are real UUIDs and some of them begin with "e"; only the
                 // synthetic event ids this test appends are "e<index>". Matching the shape
                 // rather than the first character is what keeps this test honest.
-                .filter { it.matches(Regex("e[0-9]+")) }
+                .filter { EVENT_ID.matches(it) }
                 .map { it.removePrefix("e").toInt() }
         assertEquals((505 - appended.size until 505).toList(), appended)
         val receipts = kept.filter { it.eventType == QueueOverflow.EVENT_TYPE }
@@ -183,4 +183,15 @@ class EncryptedStorageTest {
             body = "{}",
             appliedAtEpochMillis = revision.toLong(),
         )
+
+    private companion object {
+        /**
+         * The ids this test appended, as opposed to a receipt's id.
+         *
+         * A `QUEUE_OVERFLOW` summary carries a bare UUID, and one UUID in sixteen starts with
+         * `e` — so `startsWith("e")` reads a receipt as an appended event roughly every
+         * sixteenth run and fails on `toInt()`.
+         */
+        val EVENT_ID = Regex("e\\d+")
+    }
 }

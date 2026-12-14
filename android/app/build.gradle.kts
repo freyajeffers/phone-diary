@@ -39,9 +39,16 @@ android {
     compileSdk = 37
     compileSdkMinor = 2
 
+    // The internationalization gate: hardcoded text, a missing content description, a
+    // physical direction, an undersized target and a drifted catalog fail the build rather
+    // than printing a warning (see lint.xml at the root for what each one holds).
+    lint {
+        lintConfig = rootProject.file("lint.xml")
+    }
+
     defaultConfig {
         applicationId = "com.jeffers.phonediary"
-        minSdk = 31
+        minSdk = 33
         targetSdk = 36
         // §20.5: YYYYMMDDNN, strictly increasing, never reused. A rollback is a
         // higher versionCode built from an older tag, never a lower one.
@@ -50,12 +57,15 @@ android {
         // backwards against published builds, which F-Droid treats as no update at all.
         //noinspection HighAppVersionCode
         versionCode = phoneDiaryVersionCode
-        versionName = "0.28.1"
+        versionName = "0.29.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Supplied at build time, never committed:
         //   ./gradlew assembleDebug -PpdSupabaseUrl=https://<ref>.supabase.co -PpdAnonKey=...
-        // The default is the emulator's loopback to the local stack.
+        // The default is the emulator's loopback to the local stack. A *release* build has no
+        // default: `tools/build-release.sh` must pass an https URL, and this file refuses a
+        // plaintext one at configuration time (R10-NET-01) rather than shipping a build whose
+        // diary crosses the network in the clear.
         buildConfigField(
             "String",
             "SUPABASE_URL",
@@ -103,12 +113,14 @@ android {
                 storePassword = System.getenv("PD_RELEASE_KEYSTORE_PASSWORD")
                 keyAlias = System.getenv("PD_RELEASE_KEY_ALIAS") ?: "phonediary"
                 keyPassword = System.getenv("PD_RELEASE_KEYSTORE_PASSWORD")
-                // §20.4: v2, never v1-only. This AGP emits either v2 or v3 when
-                // asked for both, and the rest of the repository's APKs are v2, so
-                // v2 it is — every device this app supports (minSdk 31) verifies it.
+                // §20.4: v2 and v3, never v1-only. v3 is the scheme that carries the
+                // signing-certificate rotation lineage, every supported phone is API 33+
+                // (minSdk 33) and therefore verifies it, and the phone's own updater
+                // reads the signing block to refuse a scheme downgrade (R9-UP-01). v2 is
+                // kept beside it so an older verifier outside Android still reads the APK.
                 enableV1Signing = false
                 enableV2Signing = true
-                enableV3Signing = false
+                enableV3Signing = true
             }
         }
     }
@@ -132,6 +144,19 @@ android {
         }
         release {
             isMinifyEnabled = false
+            // R10-NET-01: a release build talks only over TLS. The URL is supplied at build
+            // time; refusing it here is the one check that cannot be forgotten at runtime,
+            // because the APK does not exist until it passes.
+            val releaseBackend = (project.findProperty("pdSupabaseUrl") as String?)?.trim().orEmpty()
+            require(releaseBackend.isEmpty() || releaseBackend.startsWith("https://")) {
+                "pdSupabaseUrl must be an https:// URL for a release build; got '$releaseBackend'"
+            }
+            // And there is no emulator default here. `defaultConfig` points at the local stack
+            // because that is what a debug build talks to; a release build that inherited it
+            // would ship a plaintext loopback address as its backend, which TransportSecurity
+            // then refuses at runtime. An empty backend is refused too — but by a sentence that
+            // says "no backend is configured", which is the truth about the build.
+            buildConfigField("String", "SUPABASE_URL", "\"$releaseBackend\"")
             val storePath = System.getenv("PD_RELEASE_KEYSTORE")
             if (!storePath.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
@@ -209,9 +234,17 @@ dependencies {
     implementation("org.unifiedpush.android:connector:3.3.6")
 
     // Ed25519 verification below API 33. The platform provider only gained
-    // Ed25519 in Android 13, and minSdk stays 31, so the policy verifier needs
+    // Ed25519 in Android 13, and minSdk is 33, so the policy verifier needs
     // its own provider rather than a version check that silently fails.
     implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+
+    // Release 0.3 capture backends are injected into MediaCaptureController; these CameraX
+    // artifacts provide the production camera implementation without putting sensor access in
+    // the service lifecycle itself.
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-lifecycle:1.7.0")
+    implementation("androidx.camera:camera-video:1.7.0")
+    implementation("androidx.camera:camera-view:1.7.0")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("androidx.test:core:1.7.0")

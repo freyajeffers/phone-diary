@@ -210,8 +210,12 @@ class BackupServiceTest {
         val source = codeOnly(mainSource("java/com/jeffers/phonediary/backup/BackupService.kt"))
 
         assertFalse(source.contains("wrappedPrivateKey"))
-        assertFalse(source.contains("DeviceKeyVault"))
         assertFalse(source.contains("privateKeyPkcs8Base64"))
+        // The vault is reached in exactly one place, and that place destroys it: the wipe. A
+        // second mention would be a read, which is how the private key got into the container
+        // in the first place (R3-01).
+        val vaultUses = Regex("""DeviceKeyVault\s*\.\s*(\w+)""").findAll(source).map { it.groupValues[1] }.toSet()
+        assertEquals(setOf("destroy"), vaultUses)
     }
 
     // --- R9-SM-05: a restore never writes the phone's custody state ----------------------

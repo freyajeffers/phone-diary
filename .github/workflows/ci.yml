@@ -67,6 +67,19 @@ jobs:
       - name: pgTAP
         run: npx supabase test db
 
+      # The threat model as a gate: nine attacks, each run against this checkout and each
+      # proved able to fail by the suite's own tests. Exit 3 — an attack that could not be
+      # executed — fails the job, because "we did not look" is not a pass.
+      - name: Red team (nine attacks, every one able to fail)
+        run: |
+          python3 tools/test_redteam.py
+          python3 tools/redteam/redteam.py --markdown redteam.md
+
+      # A finding is worth reading even when the run failed, so the report is kept.
+      - name: Red-team report
+        if: always()
+        run: cat redteam.md 2>/dev/null || true
+
       # Retrieval quality and the search envelope, against the stack pgTAP just used. The
       # vectors are recorded in the fixture from the pinned local model, so this needs no
       # Ollama and gives the same answer twice; `--scale` seeds 2,000 filler events so the
@@ -85,6 +98,12 @@ jobs:
           python3 tools/migrate/portability.py --strict
           python3 tools/migrate/test_portability.py
 
+      # `--ignore-scripts`: no dependency's install hook runs here. The two browsers this
+      # job uses are installed by the explicit steps around it (the image's Google Chrome
+      # for the accessibility layers, Playwright's pinned Chromium below), so a postinstall
+      # script that downloaded something would only ever install a browser nothing drives —
+      # and it would be code from a dependency running with the job's credentials
+      # (R12-SC-02).
       - name: Portal dependencies
         working-directory: portal
         env:
@@ -92,12 +111,19 @@ jobs:
           # google-chrome); puppeteer's bundled download would be a second 150 MB browser
           # that `browser.mjs` never launches.
           PUPPETEER_SKIP_DOWNLOAD: "1"
-        run: npm ci
+          PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+        run: npm ci --ignore-scripts
 
       # The visual matrix drives Playwright's own Chromium rather than the distro's Chrome:
       # a pixel comparison across browser builds fails on text rasterisation, and the goldens
       # in `portal/test/visual/__screenshots__` were recorded against this pinned build. The
       # accessibility layers above and below keep using the image's Google Chrome.
+      #
+      # The browser build is pinned by the Playwright version, which `portal/package.json`
+      # holds exactly (no range): `playwright install` fetches the Chromium revision that
+      # version names and nothing else, so "pinned" is a property of the lockfile rather
+      # than of this line (R12-SC-02). Install the full browser pair because the default
+      # headless launcher uses the matching headless shell.
       - name: Install the pinned browser
         working-directory: portal
         run: npx playwright install --with-deps chromium
@@ -153,6 +179,19 @@ jobs:
         working-directory: portal
         run: node --test test/nojs/zero-js-parity.test.mjs
 
+      # The internationalization gate. Three questions, one step, because a passing
+      # translation gate is only believable as a whole: is every catalog complete against
+      # the English source (same keys, same placeholders, same plural categories, and no
+      # key nothing renders); is the count selected by CLDR rather than by an `s`; and does
+      # a translated page still pass WCAG 2.2 AA, at 320px, with the portal's own script
+      # blocked, in Spanish and in the right-to-left probe. The browser layer's control
+      # pages run first, so a green step means the rules actually bit.
+      - name: Internationalization (catalog, plurals, RTL frame)
+        working-directory: portal
+        run: >-
+          node --test test/i18n.test.mjs test/i18n-coverage.test.mjs
+          test/i18n/browser.test.mjs
+
       # The path a parent who has never used the product walks: sign in, choose, create
       # or join, get a pairing code. Needs no signing key.
       - name: First run
@@ -187,7 +226,26 @@ jobs:
           SDKMANAGER="$(dirname "$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")")/sdkmanager"
           yes | "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" >/dev/null
 
+      # Dependency verification is a file the build reads, so it is checked before the build
+      # runs: `verify-metadata` off, an artifact without a checksum, or a signature decision
+      # with no stated reason all look like a green build (R12-SC-08). No Gradle needed.
+      - name: Gradle dependency pins
+        run: |
+          python3 tools/check-gradle-pins.py
+          python3 tools/test_check_gradle_pins.py
+
+      # `validate-wrappers` makes setup-gradle refuse a checkout whose wrapper jar or
+      # properties were changed in the pull request — the wrapper is code that runs before
+      # any other gate, so a swapped jar is a way to run arbitrary code inside CI with the
+      # Gradle caches and any token the job holds (R10-SC-03, R12-SC-03).
+      #
+      # `cache-read-only` on anything but master: a pull request that writes to the shared
+      # Gradle cache can seed it for every later run, which is a supply-chain write that
+      # never appears in a diff.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          validate-wrappers: true
+          cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
       # Mirrors the local release gate: formatting, static analysis, Android lint, unit
       # tests, and a debug build. The signing properties default to the emulator host and
@@ -255,6 +313,29 @@ jobs:
           fi
           echo "Compose semantics contract: $(grep -c '<testcase' "$report") checks, 0 failed"
 
+      # The internationalization contract, by name and in its own filtered task for the same
+      # reason as the step above: the report has to be regenerated here or a renamed class
+      # would pass as "not run". It holds the per-app locale declaration against the
+      # catalogs, every format specifier and plural form across both languages, and the
+      # absence of a time mask or a physical direction in the main sources.
+      - name: Internationalization contract
+        working-directory: android
+        run: |
+          report=app/build/test-results/testDebugUnitTest/TEST-com.jeffers.phonediary.i18n.I18nContractTest.xml
+          rm -f "$report"
+          ./gradlew --no-daemon --console=plain \
+            :app:testDebugUnitTest --tests 'com.jeffers.phonediary.i18n.I18nContractTest'
+          if [ ! -s "$report" ]; then
+            echo "::error::I18nContractTest did not run" >&2
+            exit 1
+          fi
+          if grep -q '<failure' "$report"; then
+            echo "::error::I18nContractTest failed" >&2
+            grep -o 'message="[^"]*"' "$report" | head -20 >&2
+            exit 1
+          fi
+          echo "Internationalization contract: $(grep -c '<testcase' "$report") checks, 0 failed"
+
       - name: Test report
         if: failure()
         working-directory: android
@@ -268,6 +349,12 @@ jobs:
         run: |
           tools/test-version-order.sh
           tools/test-version-code.sh
+
+      # Wave S0-2B: the operator handle for the envelope cutover. The SQL gate runs in
+      # the pgTAP job; this proves the script reports the verdict, records nothing when
+      # the fleet is not ready, and never prints the connection string.
+      - name: Envelope-v2 cutover gate (fixtures)
+        run: tools/fleet/test-envelope-v2-cutover.sh
 
   # The claim "you can rebuild the APK we published" is only worth what a gate
   # proves, so the release build runs twice from two clean copies of the tracked tree
@@ -300,13 +387,32 @@ jobs:
           SDKMANAGER="$(dirname "$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")")/sdkmanager"
           yes | "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" >/dev/null
 
+      # `validate-wrappers` makes setup-gradle refuse a checkout whose wrapper jar or
+      # properties were changed in the pull request — the wrapper is code that runs before
+      # any other gate, so a swapped jar is a way to run arbitrary code inside CI with the
+      # Gradle caches and any token the job holds (R10-SC-03, R12-SC-03).
+      #
+      # `cache-read-only` on anything but master: a pull request that writes to the shared
+      # Gradle cache can seed it for every later run, which is a supply-chain write that
+      # never appears in a diff.
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          validate-wrappers: true
+          cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
       # The gate compares the two builds itself; diffoscope is what turns a difference
       # into a named one. Installed and required, so a green run proves the tool was
       # present and records the version that was used.
+      #
+      # From the distribution, not pip: `pip install diffoscope` resolves whatever is
+      # newest at run time, so the tool that explains a difference is a different program
+      # from one week to the next. The archive package is pinned by the runner image
+      # (ubuntu-24.04) and its version is recorded in reproducible-build.json (R12-SC-01).
       - name: Install diffoscope
-        run: python -m pip install --disable-pip-version-check diffoscope
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends diffoscope
+          diffoscope --version
 
       - name: Build twice and compare the unsigned APKs
         run: |
@@ -342,10 +448,26 @@ jobs:
       - name: Install rclone
         run: sudo apt-get update -qq && sudo apt-get install -y -qq rclone
 
+      # The workflow's own configuration: the pinned wrappers, the install flags, the
+      # suites below. A step removed from this file is a claim nobody checks any more, so
+      # the file is read back as text and each assertion has a reason (R12-SC-01..03).
+      - name: CI configuration
+        run: bash tools/test-ci-config.sh
+
       - name: Watcher and mirror tests
         run: |
           python3 deploy/test_fdroid_watcher.py
           python3 deploy/test_fdroid_mirror.py
+
+      # The release hand-off: the source rules that keep the keystore password out of the
+      # environment and the artifact out of a watcher's reach until it is verified, and the
+      # fail-closed check of what was actually published.
+      - name: Release pipeline gates
+        run: |
+          bash tools/test-release-guard.sh
+          bash tools/test-release-config.sh
+          python3 tools/release_audit.py
+          bash tools/test_verify_published.sh
 
       - name: Reproducibility comparer tests
         run: python3 tools/test_reproducible_build.py
@@ -360,6 +482,28 @@ jobs:
       - name: Restore-drill tests
         run: python3 tools/backup/test_dr_drill.py
 
+      # The drill's artifact handling, which is the part that runs against a decrypted copy
+      # of the diary: a digest-pinned image, the SHA-256 checked before anything is
+      # decrypted, and no plaintext dump on disk (R12-SC-04).
+      - name: Restore-drill artifact handling (pinned image, streaming decrypt)
+        run: |
+          python3 tools/backup/test_verify_restore.py
+          bash tools/ops/test_status.sh
+
+      # The embedding worker: a sandboxed system unit, a root-owned install path, and a
+      # `pd_embed_worker` token instead of the service-role key it used to demand
+      # (R12-SC-05).
+      - name: Embedding worker (unit sandbox, credential, installer)
+        run: |
+          python3 deploy/test_embed_worker.py
+          node --test tools/ops/test_worker_token.mjs
+
+      # The local stack's firewall edits DOCKER-USER as well as INPUT, in both backends and
+      # both address families, and is ordered after the docker daemon that creates those
+      # chains (R12-SC-07).
+      - name: Stack firewall rules (DOCKER-USER, IPv6, ordered after docker)
+        run: python3 deploy/test_stack_firewall.py
+
       # The hardware-in-the-loop bench, offline: the shipped OEM catalogue has to be
       # something the matrix can diff, and every verdict rule is replayed over fixtures
       # across API 31-36 with one negative control each. No device is attached here, which
@@ -369,3 +513,21 @@ jobs:
 
       - name: HIL bench (parsers, fixtures, negative controls, stub adb)
         run: python3 tools/test_hil_bench.py
+
+      # Witnessing, which is the half of the integrity story that runs outside this host: a
+      # parent's dead-man monitor, and two offline verifiers that share one rule set. The page
+      # test runs the bytes that ship in verify.html (never the source), and both verifiers are
+      # checked against one generated fixture file so neither is the other's oracle.
+      - name: Witness monitor (checks, state, object-lock and write-token posture, SigV4)
+        run: python3 tools/witness/test_deadman_monitor.py
+
+      - name: Offline verifier — rules, fixtures, cover sheet (Python)
+        run: python3 tools/verify/test_verify_bundle.py
+
+      - name: Offline verifier — the shipped page, its CSP and parity (Node)
+        run: node --test tools/verify/test_verify_html.mjs
+
+      - name: Verification fixtures and page are current
+        run: |
+          python3 tools/verify/gen-fixtures.py --check
+          python3 tools/verify/build_verify.py --check

@@ -1,6 +1,7 @@
 // @ts-check
 // Account, passkeys, sessions, and the browser label they print.
 
+import { t } from "../i18n/index.js";
 import { passkeyConfig } from "../auth.js";
 import { escapeHtml, relativeTime } from "../lib/format.js";
 import { statusBadge } from "./badges.js";
@@ -67,10 +68,9 @@ ${error ? `<div class="notice bad" role="alert">${escapeHtml(error)}</div>` : ""
 <h2>Passkeys</h2>
 <p><a href="/account/passkeys">Manage passkeys</a></p>
 
-<h2>Where you are signed in</h2>
+<h2>${t("body.w11b.pages-account.1")}</h2>
 <p>${statusBadge({ tone: "active", label: "Current session", icon: "key" })} ${currentBrowserLine}.</p>
-<p><a href="/account/sessions">Every browser signed in to this account</a>, and a way to end
-one you do not recognise.</p>`;
+<p><a href="/account/sessions">${t("body.w11b.pages-account.2")}</a>${t("body.w11b.pages-account.3")}</p>`;
 }
 
 /**
@@ -113,7 +113,7 @@ export function passkeysPage({
     })
     .join("");
   const content = unavailable
-    ? `<div class="notice bad" role="alert"><p><strong>Passkeys are temporarily unavailable.</strong></p><p>Reload this page to try again. Your existing sign-in methods are unchanged.</p></div>`
+    ? `<div class="notice bad" role="alert"><p><strong>${t("body.w11b.pages-account.4")}</strong></p><p>${t("body.w11b.pages-account.5")}</p></div>`
     : rows
       ? `<table><thead><tr><th>Name</th><th>Added</th></tr></thead><tbody>${rows}</tbody></table>`
       : `<p class="meta">No passkeys yet.</p>`;
@@ -123,20 +123,17 @@ export function passkeysPage({
   // existing credential rather than creating one.
   const enrolment = latched && stepUpSecondsLeft <= 0
     ? `<div id="passkey-panel" aria-busy="false">
-  <p class="meta">This household has confirmed that a new passkey must be added from a
-  device that already holds one. Confirm it is you with a passkey you already have, and the
-  button below will appear.</p>
+  <p class="meta">${t("body.w11b.pages-account.6")}</p>
   ${custodyChecked ? "" : `<p class="meta">We could not check your household's custody settings just now. Reload this page to try again.</p>`}
-  <button type="button" id="passkey-stepup">Confirm it's you with a passkey</button>
+  <button type="button" id="passkey-stepup">${t("body.w11b.pages-account.7")}</button>
   <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
   <div class="notice bad" id="passkey-error" data-enhance-only hidden></div>
 </div>`
     : `<div id="passkey-panel" aria-busy="false">
-  <p class="meta">A passkey lets you sign in without email, and cannot be reused on another site.</p>
+  <p class="meta">${t("body.w11b.pages-account.8")}</p>
   ${stepUpSecondsLeft > 0 ? `<p class="meta">Confirmed with a passkey. You can add one for the next ${Math.max(1, Math.round(stepUpSecondsLeft / 60))} minutes.</p>` : ""}
   <button type="button" id="passkey-register">Add a passkey</button>
-  <p class="meta">Your browser asks for your fingerprint, face, or screen lock. That check
-  happens on this device; the portal only receives the public half.</p>
+  <p class="meta">${t("body.w11b.pages-account.9")}</p>
   <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
   <div class="notice bad" id="passkey-error" data-enhance-only hidden></div>
 </div>`;
@@ -152,11 +149,8 @@ ${content}
 ${enrolment}
 <noscript>
   <div class="notice warn" role="status">
-    <p><strong>Adding a passkey needs JavaScript.</strong> Your browser runs the ceremony,
-    and this page cannot start it with scripts switched off — the button above will not
-    respond.</p>
-    <p>You can still sign in with an email link or your Google account, and a passkey you
-    already have keeps working.</p>
+    <p><strong>${t("body.w11b.pages-account.10")}</strong>${t("body.w11b.pages-account.11")}</p>
+    <p>${t("body.w11b.pages-account.12")}</p>
   </div>
 </noscript>
 <script src="/assets/supabase.js"></script>
@@ -229,10 +223,9 @@ export function sessionsPage({
   // there is something for it to end, and the count in its sentence is this same number,
   // so the button and the words beside it cannot disagree about how many it means.
   const others = sessions.filter((s) => s.id !== currentSessionId).length;
-  return `<h1>Where you are signed in</h1>
+  return `<h1>${t("body.w11b.pages-account.13")}</h1>
 ${accountSubNav("sessions")}
-<p class="lede">Each entry is a browser holding a working sign-in. Ending one here stops
-it on its next click.</p>
+<p class="lede">${t("body.w11b.pages-account.14")}</p>
 ${noticeSentence(notice)}
 ${error ? badNotice(error) : ""}
 ${
@@ -254,7 +247,7 @@ ${
 }
 <form method="post" action="/account/sessions/end-all">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
-  <button type="submit" class="secondary">Sign out everywhere, including here</button>
+  <button type="submit" class="secondary">${t("body.w11b.pages-account.15")}</button>
 </form>
 <p class="meta">Signed in as ${escapeHtml(email)}.</p>`;
 }

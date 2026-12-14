@@ -965,3 +965,55 @@ a sentence saying so instead of sending the parent to a URL that 404s.
 JSON attachment: the policy history, the consent receipts, the unenrollment report, a digest of
 each and a digest of the digests. Removing Device Owner is *not* performed here — the phone does
 that itself, and only after verifying the files it wrote (see `admin/GraduationArchive.kt`).
+## Language and direction
+
+The portal is written in English and shipped in Spanish, and every sentence the *shell*
+renders — the frame, the navigation, the theme switcher, the sign-out page, every redirect
+notice, every form refusal and every error page — comes out of a catalog rather than out of
+the source file. Two modules carry it:
+
+- `portal/src/i18n/locale.js` — which tags this build ships (`en`, `es`, plus the
+  `en-XA`/`ar-XB` verification pseudo-locales), how a tag is normalised and matched, how
+  `Accept-Language` is parsed, and which way a language reads. `Intl.Locale` is the
+  authority; the explicit right-to-left list is only a fallback for a runtime without it.
+- `portal/src/i18n/index.js` — `t(key, params)` and `tp(key, count, params)`. The request's
+  locale is chosen once by `resolveLocale` and carried in an `AsyncLocalStorage`, so a
+  renderer forty functions below the middleware does not have to be handed a language it
+  would forget. A key that is not in the catalog renders as `⟦key⟧` rather than as English:
+  a missing translation has to be visible in a screenshot, not silent.
+
+A language is chosen in this order: `?lang=` (the switcher and the verification probes),
+then the `pd_locale` cookie, then the browser's own preference. Only a shipped tag can win —
+a request for `fr` falls through to the next source rather than being remembered as a
+preference that does nothing, and a request for `ar` gets the English page because serving
+English words inside a mirrored frame is a worse answer than the one language this build
+speaks. `GET /language?set=es` stores the choice for a year and returns the reader to the
+page they were on (validated by the same same-origin helper the theme links use). The
+response carries `Content-Language` and `Vary: Accept-Language, Cookie`.
+
+**Plurals are selected, not substituted.** A counted entry is an object keyed by CLDR
+category and `Intl.PluralRules` picks the form, so `1 pendiente` and `3 pendientes` are two
+data points rather than a branch, and a language with a dual or a paucal needs no code.
+**Dates and numbers** go through `Intl.DateTimeFormat`/`Intl.NumberFormat` with an explicit
+locale and the family's time zone (`portal/src/i18n/datetime.js`); a run whose direction
+differs from the page's — a name, a clock time, a package id — can be isolated with the
+Unicode isolate pair so bidi cannot move punctuation around it.
+
+**Right to left** is a layout property, not a stylesheet rewrite: every margin, padding,
+border side and position in `portal/src/styles/*.js` is a logical property
+(`margin-inline-start`, `border-inline-start`, `inset-inline`), `layout()` writes
+`lang`/`dir` on `<html>`, and the two places where a physical value is unavoidable — the
+switch knob's `translateX` — carry an explicit `[dir="rtl"]` rule.
+`portal/test/i18n.test.mjs` fails on a physical property in the sheet.
+
+**The pseudo-locales are the proof, not a feature.** `?lang=en-XA` accents every sentence
+and pads it to 135% of its English length, so a button that clips or a row that wraps is
+caught before a translator produces a longer string than this one; `?lang=ar-XB` keeps the
+words, mirrors the bracket glyphs and flips the frame, so a margin written for one direction
+is visible. Neither is offered in the switcher: a parent who chose one would get accented
+English with no way to understand why.
+
+**What is translated today** includes the shell, redirects, and the page-body tranche landed in
+KB-W11-01B. `portal/test/i18n-coverage.test.mjs` measures the remaining renderer prose rather
+than leaving it to memory: converted files stay at zero, and every other file carries a budget
+that may only fall.

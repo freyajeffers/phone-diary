@@ -67,12 +67,17 @@ jobs:
           SDKMANAGER="$(dirname "$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")")/sdkmanager"
           yes | "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" >/dev/null
 
+      # Same wrapper validation as the CI workflow: this job also runs `./gradlew`, and the
+      # jar it runs is code that arrives with the pull request (R12-SC-03).
       - name: Set up Gradle
         if: matrix.language == 'java-kotlin'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          validate-wrappers: true
+          cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           languages: ${{ matrix.language }}
           build-mode: ${{ matrix.build-mode }}
@@ -88,6 +93,6 @@ jobs:
         run: ./gradlew clean :app:assembleDebug --no-daemon --no-build-cache --no-configuration-cache --console=plain
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           category: "/language:${{ matrix.language }}"

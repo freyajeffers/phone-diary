@@ -1,0 +1,53 @@
+{
+  "_comment": "A real Sigstore Public Good log entry (logIndex 148291044), fetched from https://rekor.sigstore.dev/api/v1/log/entries?logIndex=148291044 on 2026-12-13. Public data: it is a transparency log. Used to prove the offline verifier accepts a genuine Signed Entry Timestamp and refuses a tampered one.",
+  "entry": {
+    "body": "eyJhcGlWZXJzaW9uIjoiMC4wLjEiLCJraW5kIjoiaGFzaGVkcmVrb3JkIiwic3BlYyI6eyJkYXRhIjp7Imhhc2giOnsiYWxnb3JpdGhtIjoic2hhMjU2IiwidmFsdWUiOiJkYWIzZDZkODdhYThmYWM4YTlmZTYzYzNmYjYzYzNkMzg3MTkyZGM2MDllMzE1ZGI3YjEyNDU5MTg5MWIyYjdkIn19LCJzaWduYXR1cmUiOnsiY29udGVudCI6Ik1FVUNJQTl5QlRJSFA0dmpGS2tDb3pOYUJIQWJhYU9BK0FWZ05BUzZ2MkZHQ2ZlcEFpRUFxdVRsVXZnRlppbWs1Q2FHeTc1eUZJZTVWb2FYYUJEZ245dHJxU2lPc0lvPSIsInB1YmxpY0tleSI6eyJjb250ZW50IjoiTFMwdExTMUNSVWRKVGlCUVZVSk1TVU1nUzBWWkxTMHRMUzBLVFVacmQwVjNXVWhMYjFwSmVtb3dRMEZSV1VsTGIxcEplbW93UkVGUlkwUlJaMEZGUzFaUVRXNW9aaTlVVm5Fd1owVm5TbmRzUWpGMGEzZ3pja2RpY3dwUkwzRmxZeXRqYXpBeWVYaFViV05xV21wblR5dDRhbnBLUkZCRFNIZFphakJJWVhFeFowOURTVGh3V0dWV2IxcHNMMmRGWWtRNGFrOVJQVDBLTFMwdExTMUZUa1FnVUZWQ1RFbERJRXRGV1MwdExTMHRDZz09In19fX0=",
+    "integratedTime": 1731388260,
+    "logID": "c0d23d6ad406973f9559f3ba2d1ca01f84147d8ffc5b8445c224f98b9591801d",
+    "logIndex": 148291044,
+    "verification": {
+      "inclusionProof": {
+        "checkpoint": "rekor.sigstore.dev - 1193050959916656506\n4225160524\nKNaC1k5LZpnwRL2XGcnAKNMO2B8K4tJ/lEGRwshRJKw=\n\n\u2014 rekor.sigstore.dev wNI9ajBEAiB+7POs3RgEaRv6vy1nsvZwDbhbIjg+P5+kdOm+F+UotAIgJszVrqRq5DRor3K04Eih+72eshtxMAbM+UAs5AWDSdU=\n",
+        "hashes": [
+          "5e05ee97b8326920411c4deee5e143a9db99a55f373091e72a6945d28fb86fdd",
+          "07a4c1cf7402a451813675c76337275fb9b84074bcf95e64780aaac6b169d1d8",
+          "6fca81eace8e44444b6f72286342456420cffcfedcfadca33d797dc97f972b99",
+          "9fd7848ce2a926ed8be8686a4c83e0fd04e6372415d290e94798643fc362a674",
+          "341606c9fc2a46bb12205d1100d78509b400893ea01e9894f601f0b2df2d18d3",
+          "83624e84464ba17c781683ea695914e899d666a0e420c40481717fae96331d49",
+          "468644c8276ba4802ec0dd26a9f873fe833e48c0cf34a0dfb6d7a4e014e9235b",
+          "de6db4045129cc91085fa825f6e989dc57c2543cede4a3c5065ffab1998d39a3",
+          "32b7dcc8c275056fb1925325935a024be466042070449c4c243727c1db923030",
+          "ef0ec945948afdb8fb31597eb2c9c4c3ff42d347549317c5b32615747588c4e8",
+          "31f16f556df7d801c419117e64f87e8fc37f43821dcd77a81470ae03b4139833",
+          "eb69cb56bed134b8398f6f18a2cf16b19d0bda566e7bbf491831395eb14b01b0",
+          "5e96e51750e9bd093cdb4b8eacd65861024601e1633a671bc0279785e6b5ae61",
+          "67aa04dbbc337bff5494f5cbf46d6ab490f59e285327cef79b4e541a65daaa03",
+          "8f4b0589155e9a5cd61b22dbbdcad1dc8b5773660e138a98062af24c9a77f6b1",
+          "e8316fcec8c54c4c5ee7dbbaf7c4a79e9c66c590a45bb66090bc02a325698317",
+          "9c7264dcf4bd71a9df038e8f333b952a9e416c08ed12990137b6093b21bd078b",
+          "5f3879e751411580d8ae60bbc73f34a0df842826bb3e9c6a5f5deee31a258ec0",
+          "2b0c8f2ed3c73b95368fedcab1b9e772137c8bef7ff655b5794d07f018a895af",
+          "e6acedc152ffbc27c009d3e508cbd374d22452b5bae3490de4ba945b8b6939bb",
+          "a6ab4e4da2b8935eb7b64babe5319cf8792d35818018cee8f4c319937a06dd05",
+          "25cdd84c3623bc97273957ae44383a50c6727e1cd0e9533db4a2a19eef0784fb",
+          "f906ff87c5e155fb71f03006b842298bd05dec645949441f1ca57d9277636311",
+          "e25505d183aef579080d7297034c0c4b377a55e0d8dd3640826a0e796992dbe6",
+          "81ffbd9b9e760773e79169ced28e0a755be3713dd65472eb09b7f50e8558285c",
+          "7fd01978b7dc37510629689a8c7bc007b1a5ab848e2be362e61e852195601400",
+          "967a5bb0185d66647e15ca5e0798531cbb3133e8bdea1baf2d5035ed768034c0",
+          "906353f3bc653d8e5966373b0925f03ecdd0b0baf95039d510437789979b818c",
+          "fb866d618c5b54c4d1a22a6406a929c2679deaad30c837a029693c0b7a82c320",
+          "bcaca02bead28e49be411d68f36897e4684f7f3f8b58bfa5e04b9987be876dcc",
+          "20644fc0c7e8cb6e89113d7a74bf9ad9fb057b35856ddb6f3eff235c0f6a6dca",
+          "68814ed17261cb2493003838ddf9610608fb22500ad4639a9a18b845c4112227"
+        ],
+        "logIndex": 26386782,
+        "rootHash": "28d682d64e4b6699f044bd9719c9c028d30ed81f0ae2d27f944191c2c85124ac",
+        "treeSize": 4225160524
+      },
+      "signedEntryTimestamp": "MEUCIDUSjL7nwMxTEiZSaLcQ1VwNTojgSqJ27WbuRmyqrOKiAiEAvwWevwXo9Pe4AkoQBdJSvywnPU9kkSA9NLVyPIrNB2E="
+    }
+  },
+  "entry_id": "108e9186e8c5677a46937d4e826563bc0578ee19d0312cae01911844fa504751882e2a7f19cdb8ff"
+}

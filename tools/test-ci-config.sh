@@ -9,22 +9,26 @@ python3 - "$WORKFLOW" <<'PY'
 from pathlib import Path
 import sys
 
-workflow = Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
+WORKFLOW_PATH = Path(sys.argv[1])
+ROOT = WORKFLOW_PATH.resolve().parents[2]
+workflow = WORKFLOW_PATH.read_text(encoding="utf-8").splitlines()
+codeql = WORKFLOW_PATH.with_name("codeql.yml").read_text(encoding="utf-8").splitlines()
 
 
-def block_for_job(name: str) -> list[str]:
+def block_for_job(name: str, lines: list[str] | None = None) -> list[str]:
+    lines = workflow if lines is None else lines
     marker = f"  {name}:"
     try:
-        start = next(i for i, line in enumerate(workflow) if line == marker)
+        start = next(i for i, line in enumerate(lines) if line == marker)
     except StopIteration as exc:
         raise SystemExit(f"missing CI job: {name}") from exc
-    end = len(workflow)
-    for i in range(start + 1, len(workflow)):
-        line = workflow[i]
+    end = len(lines)
+    for i in range(start + 1, len(lines)):
+        line = lines[i]
         if line.startswith("  ") and not line.startswith("   "):
             end = i
             break
-    return workflow[start:end]
+    return lines[start:end]
 
 
 def steps_for_job(lines: list[str]) -> list[list[str]]:
@@ -81,6 +85,17 @@ pgtap_step = step_named("pgTAP")
 if "        run: npx supabase test db" not in pgtap_step:
     raise SystemExit("pgTAP must use the locked npx Supabase binary")
 
+# The red team is the only gate whose "could not run" looks like a pass, so the workflow
+# has to run both halves: the suite's own tests (each attack proved able to fail) and the
+# attacks themselves, which exit 3 rather than 0 when something could not be executed.
+redteam_step = step_named("Red team (nine attacks, every one able to fail)")
+redteam_runs = "\n".join(redteam_step)
+for command in ("python3 tools/test_redteam.py", "python3 tools/redteam/redteam.py"):
+    if command not in redteam_runs:
+        raise SystemExit(f"red-team step must run {command}")
+if "if: always()" not in "\n".join(step_named("Red-team report")):
+    raise SystemExit("the red-team report must be kept even when the run fails")
+
 run_values = [line.strip() for line in block_for_job("portal") if line.strip().startswith("run:")]
 if any("supabase@latest" in value or "npm install --global supabase" in value for value in run_values):
     raise SystemExit("CI must not install a floating or global Supabase CLI")
@@ -102,6 +117,23 @@ governance_run = "\n".join(governance_step)
 for command in ("node tools/governance/check-docs.mjs --self-test", "node tools/governance/check-docs.mjs"):
     if command not in governance_run:
         raise SystemExit(f"governance step must run {command}")
+
+# The internationalization gate. Phase 20's acceptance bullet names string completeness
+# and the punitive-copy blocklist as CI steps, and the right-to-left frame is only proved
+# by a browser; a step dropped from the workflow is a claim nobody checks any more. All
+# three portal suites are named because the browser layer alone would pass while the
+# catalogs drifted, and the catalogs alone would pass while a page overflowed 320px.
+i18n_step = step_named("Internationalization (catalog, plurals, RTL frame)")
+i18n_run = "\n".join(i18n_step)
+for suite in ("test/i18n.test.mjs", "test/i18n-coverage.test.mjs", "test/i18n/browser.test.mjs"):
+    if suite not in i18n_run:
+        raise SystemExit(f"the portal i18n step must run {suite}")
+
+# The Android half is a filtered task by name, for the same reason the Compose semantics
+# contract is: an unqualified unit-test step would not prove the contract still exists.
+android_runs = "\n".join(line for step in steps_for_job(block_for_job("android")) for line in step)
+if "com.jeffers.phonediary.i18n.I18nContractTest" not in android_runs:
+    raise SystemExit("the Android job must run the internationalization contract by name")
 
 # The reproducibility job is the only place the "you can rebuild this APK" claim is
 # proved. It has to run the gate with diffoscope required (an install step that
@@ -128,6 +160,102 @@ for command in (
 # neither needs a phone, so a workflow edit that drops them would leave the bench's rules
 # unexercised until someone happened to run them by hand.
 for command in ("tools/hil/oem_matrix.py --check", "tools/test_hil_bench.py"):
+    if command not in deploy_runs:
+        raise SystemExit(f"deploy job must run {command}")
+
+
+# --- supply chain: the workflow's own toolchain is pinned ------------------------------
+#
+# Every job that runs `./gradlew` executes code that arrives with the pull request. The
+# wrapper jar is the first thing that runs, before any gate in this repository, so
+# `validate-wrappers` is the one setting that makes a swapped wrapper a red build rather
+# than a compromised one (R10-SC-03, R12-SC-03). `cache-read-only` outside master is the
+# matching rule for the shared Gradle cache: a pull request that writes to it can seed
+# every later run (R12-SC-03).
+WANTED_GRADLE_OPTIONS = (
+    "          validate-wrappers: true",
+    "          cache-read-only: ${{ github.ref != 'refs/heads/master' }}",
+)
+
+
+def gradle_steps(lines: list[str], job: str) -> list[list[str]]:
+    return [
+        step
+        for step in steps_for_job(block_for_job(job, lines))
+        if any("uses: gradle/actions/setup-gradle@" in line for line in step)
+    ]
+
+
+gradle_jobs = {
+    ("ci.yml", "android"): gradle_steps(workflow, "android"),
+    ("ci.yml", "reproducible"): gradle_steps(workflow, "reproducible"),
+    ("codeql.yml", "analyze"): gradle_steps(codeql, "analyze"),
+}
+for (name, job), steps in gradle_jobs.items():
+    if len(steps) != 1:
+        raise SystemExit(f"{name}:{job} must have exactly one setup-gradle step, has {len(steps)}")
+    for option in WANTED_GRADLE_OPTIONS:
+        if option not in steps[0]:
+            raise SystemExit(f"{name}:{job} setup-gradle is missing {option.strip()}")
+
+portal_dependencies = step_named("Portal dependencies")
+portal_dependencies_text = "\n".join(portal_dependencies)
+if "run: npm ci --ignore-scripts" not in portal_dependencies_text:
+    raise SystemExit("the portal dependency install must pass --ignore-scripts")
+if "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" not in portal_dependencies_text:
+    raise SystemExit("the portal dependency install must refuse Playwright's postinstall download")
+
+browser_step = "\n".join(step_named("Install the pinned browser"))
+for token in ("--with-deps", "chromium"):
+    if token not in browser_step:
+        raise SystemExit(f"the pinned browser step must pass {token}")
+if "--no-shell" in browser_step:
+    raise SystemExit("the pinned browser step must install the default headless shell")
+
+# The browser build is chosen by the Playwright version, so the version is what is pinned.
+package_json = (ROOT / "portal" / "package.json").read_text(encoding="utf-8")
+for dependency in ("@playwright/test",):
+    marker = f'"{dependency}": "'
+    start = package_json.find(marker)
+    if start == -1:
+        raise SystemExit(f"portal/package.json does not declare {dependency}")
+    declared = package_json[start + len(marker) : package_json.index('"', start + len(marker))]
+    if declared[0] in "^~><*" or declared.endswith("x"):
+        raise SystemExit(f"{dependency} must be an exact version, got {declared!r}")
+
+# diffoscope explains a reproducibility failure; the gate compares the hashes itself. From
+# the distribution so the tool is the runner image's build rather than whatever pip has
+# published that morning (R12-SC-01).
+reproducible_commands = "\n".join(
+    line for line in reproducible if line.strip().startswith(("run:", "- run:"))
+)
+if "pip install" in reproducible_commands:
+    raise SystemExit("the reproducible job must not pip-install anything; diffoscope comes from apt")
+diffoscope_step = "\n".join(
+    "\n".join(step)
+    for step in steps_for_job(reproducible)
+    if "diffoscope" in "\n".join(step) and "apt-get" in "\n".join(step)
+)
+if "apt-get install" not in diffoscope_step:
+    raise SystemExit("the reproducible job must install diffoscope from the distribution")
+
+# The release-pipeline gates have to run where a workflow edit cannot drop them.
+for command in (
+    "tools/test-ci-config.sh",
+    "tools/test-release-guard.sh",
+    "tools/test-release-config.sh",
+    "tools/release_audit.py",
+    "tools/test_verify_published.sh",
+    # The three suites that hold S0-5's ops and systemd hardening: the restore drill's
+    # artifact handling (R12-SC-04), the embedding worker's sandbox and credential
+    # (R12-SC-05), and the stack firewall's DOCKER-USER/IPv6 rules (R12-SC-07). A step
+    # removed from the workflow is a claim nobody checks any more.
+    "tools/backup/test_verify_restore.py",
+    "deploy/test_embed_worker.py",
+    "deploy/test_stack_firewall.py",
+    "node --test tools/ops/test_worker_token.mjs",
+    "bash tools/ops/test_status.sh",
+):
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")
 

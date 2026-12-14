@@ -1,9 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  No management policies are requested. The one capability this app needs as Device Owner is
-  the ability to write Settings.Secure (setSecureSetting), which the owner role grants by
-  itself; asking for wipe or password policies as well would be a bigger claim than the job.
+  The management policies this app declares.
+
+  It declared none while the Device Owner role alone carried the work (setting
+  Settings.Secure, suspending a package, writing a restriction). Two policies are named now
+  because the app performs them: a parent can order the phone locked, and a parent can order it
+  wiped. Both actions are gated in code — a lock needs a signed command and refuses during a call
+  or after an emergency stop; a wipe runs a 24-hour countdown the child can cancel with the
+  phone's own lockscreen credential and is hard-blocked for 72 hours after
+  EMERGENCY_STOP_COLLECTION (R9-CR-03, R10-ADV8-04). Declaring them keeps the manifest honest
+  about what the app can do rather than leaving the capability implicit in the owner role.
 -->
 <device-admin xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-policies />
+    <uses-policies>
+        <force-lock />
+        <wipe-data />
+    </uses-policies>
 </device-admin>

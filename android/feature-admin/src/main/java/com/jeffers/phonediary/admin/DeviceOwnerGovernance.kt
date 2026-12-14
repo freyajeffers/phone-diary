@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.view.inputmethod.InputMethodManager
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.EmergencySafetyFloor
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.OverrideStore
 import com.jeffers.phonediary.data.PauseScope
@@ -52,6 +53,14 @@ object SystemAppController {
         return !failed
     }
 
+    /**
+     * Hides the packages a parent named — except the ones this phone must never lose.
+     *
+     * The filter used to keep only this app out, so a signed policy could hide the dialer,
+     * the in-call screen, the messaging app behind 988 and the lock-screen emergency dialer
+     * (R10-ADV8-01). [EmergencySafetyFloor] is asked first and its refusals are recorded, so
+     * a parent who tries sees that the phone declined rather than a silently ignored rule.
+     */
     fun applyHiddenPackages(
         context: Context,
         packages: Set<String>,
@@ -59,7 +68,14 @@ object SystemAppController {
         if (!DeviceOwnerGuard.isOwner(context)) return false
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
         val admin = PhoneDiaryAdmin.component(context)
-        val targets = packages.filter { it != context.packageName }.toSet()
+        val unblockable = EmergencySafetyFloor.refused(packages)
+        if (unblockable.isNotEmpty()) {
+            CaptureLog.forContext(context).record(
+                "SAFETY_FLOOR_REFUSED",
+                "${unblockable.size} emergency package(s) were not hidden",
+            )
+        }
+        val targets = EmergencySafetyFloor.permitted(packages).filter { it != context.packageName }.toSet()
         val before = DeviceOwnerStateLedger.read(context).packageBaselines.associateBy { it.packageName }
         if (!DeviceOwnerStateLedger.capturePackageBaselines(context, manager, admin, targets)) return false
         var failed = false
@@ -105,6 +121,9 @@ object DeviceOwnerPackageController {
         reason: String,
     ): Set<String> {
         if (!DeviceOwnerGuard.isOwner(context)) return emptySet()
+        // `safeTargets` already excludes what this device resolved as its dialer, launcher and
+        // keyboards. The floor is subtracted again here so a resolution that came back thin
+        // cannot suspend an emergency package (R10-ADV8-01).
         val targets =
             com.jeffers.phonediary.guard.PackageSuspensionController.safeTargets(
                 candidates,
@@ -113,7 +132,7 @@ object DeviceOwnerPackageController {
                 dialerPackages,
                 imePackages,
                 emergencyPackages,
-            )
+            ) - EmergencySafetyFloor.EMERGENCY_PACKAGES
         if (targets.isEmpty()) return emptySet()
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return emptySet()
         DeviceOwnerStateLedger.capturePackageBaselines(

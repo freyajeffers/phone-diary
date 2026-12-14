@@ -4,7 +4,7 @@
 #   - Root npm (locked Supabase CLI in package.json)
 #   - Portal npm (Hono, Supabase JS, accessibility & Playwright visual-matrix tooling)
 #   - Android Gradle (AGP, Kotlin, Compose, Roborazzi, Robolectric, ktlint, detekt)
-#   - Python pip (tools/requirements-device-owner-qr.txt)
+#   - Python pip (tools/requirements-qr.lock)
 #
 # Visual-regression pins (Playwright Chromium in portal/ and Roborazzi/Robolectric in
 # android/) are kept out of broad minor/patch groups so golden-image changes stay
@@ -92,10 +92,16 @@ updates:
         update-types:
           - "minor"
           - "patch"
-      kotlin-and-kotlinx:
+      kotlin-compiler:
         patterns:
-          - "org.jetbrains.kotlin*"
-          - "org.jetbrains.kotlinx*"
+          - "org.jetbrains.kotlin:*"
+          - "org.jetbrains.kotlin.*"
+        update-types:
+          - "minor"
+          - "patch"
+      kotlinx-libraries:
+        patterns:
+          - "org.jetbrains.kotlinx:*"
         update-types:
           - "minor"
           - "patch"
@@ -106,6 +112,18 @@ updates:
         update-types:
           - "minor"
           - "patch"
+    # Hold Kotlin 2.5.x (and Detekt 2.0.0-alpha.8+, which targets Kotlin 2.5.0)
+    # until intentionally upgraded with verification-metadata.xml pins refreshed.
+    ignore:
+      - dependency-name: "org.jetbrains.kotlin:*"
+        versions:
+          - ">= 2.5.0"
+      - dependency-name: "org.jetbrains.kotlin.*"
+        versions:
+          - ">= 2.5.0"
+      - dependency-name: "dev.detekt*"
+        versions:
+          - ">= 2.0.0-alpha.8"
 
   - package-ecosystem: "pip"
     directory: "/tools"

@@ -114,32 +114,63 @@ class ConsentAccessSectionTest {
     }
 
     @Test
-    fun `the collection screen offers no way to take consent back`() {
+    fun `a category can be stopped on the phone and the disclosure still cannot be taken back`() {
         val source = codeOnly(mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt"))
-        assertFalse(
-            "v0.5.6 consent is one-way: the screen must not offer a control that turns it off",
-            source.contains("Turn off"),
+        // The row was split out of the section, so the stop is wired in two places: the
+        // section hands the decision down, and the row renders it as the quiet action.
+        assertTrue(
+            "R10-ADV8-02: consent that cannot be withdrawn is not consent — the row offers a stop",
+            source.contains("onStop = { stopLocally(row.category) }"),
+        )
+        assertTrue(
+            "and the stop is drawn as a second, local action rather than the forward one",
+            source.contains("TextAction(label = LOCAL_STOP_LABEL, onClick = onStop)"),
+        )
+        assertTrue(
+            "the stop is offered through the pure decision, not a second inline condition",
+            source.contains("localStopOffered(row.optedIn)"),
         )
         assertFalse(
-            "the disclosure is stored as accepted or not at all from this screen",
+            "the disclosure itself is still accepted once: there is no un-accept",
             source.contains("setGlobalConsentAccepted(false"),
         )
         assertTrue(
-            "every category action comes from the forward-only list",
+            "the forward action still comes from the forward-only list",
             source.contains("consentActionLabels("),
         )
     }
 
     @Test
-    fun `the consent store cannot be asked to write a false`() {
+    fun `a local stop writes the opt-in off rather than only the server's record`() {
         val store =
             functionBody(
                 mainSource("java/com/jeffers/phonediary/consent/ConsentCoordinator.kt"),
                 "fun setCategoryOptedIn(",
             )
         assertTrue(
-            "setCategoryOptedIn writes true unconditionally; a parameter here would let a screen revoke",
-            store.contains("putBoolean(categoryKey(category), true)"),
+            "the local opt-in is what CollectionGate reads, so a stop has to write false there",
+            store.contains("putBoolean(categoryKey(category), optedIn)"),
+        )
+        val revoke =
+            functionBody(
+                mainSource("java/com/jeffers/phonediary/consent/ConsentCoordinator.kt"),
+                "fun revoke(",
+            )
+        assertTrue(
+            "a stop that skipped the local opt-in would leave the collectors reading",
+            revoke.contains("optedIn = false"),
+        )
+        assertTrue("and it leaves a receipt", revoke.contains("CONSENT_REVOKED"))
+    }
+
+    @Test
+    fun `a local stop is offered only where there is something to stop`() {
+        assertTrue(localStopOffered(optedIn = true))
+        assertFalse(localStopOffered(optedIn = false))
+        assertTrue(
+            "the notice says both halves: stopped here, unchanged on the family's record",
+            LOCAL_STOP_NOTICE.contains("stopped on this phone") &&
+                LOCAL_STOP_NOTICE.contains("family's record"),
         )
     }
 

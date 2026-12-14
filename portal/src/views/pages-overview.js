@@ -1,6 +1,7 @@
 // @ts-check
 // The family overview.
 
+import { t } from "../i18n/index.js";
 import { duration, escapeHtml, relativeTime } from "../lib/format.js";
 import { namedByPill, pillBadge, policyLabel, statusBadge } from "./badges.js";
 import { badNotice, familyStateNotice, noticeSentence } from "./copy.js";
@@ -163,7 +164,7 @@ ${release
 <p class="lede">${devices.length === 1 ? "1 device" : `${devices.length} devices`} · everything here is visible to the child too.</p>
 ${devices.length === 0
     ? `<section class="panel" id="pairing">
-  <h2>Set up your child's phone</h2>
+  <h2>${t("body.pages-overview.1")}</h2>
   ${pairingPanel({ csrf, familyId: family.id, code: pairingCode, expiresAt: pairingExpiresAt, error: pairingError })}
 </section>`
     : `<div class="cards dashboard-grid">${cards}</div>

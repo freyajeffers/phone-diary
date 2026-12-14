@@ -2,6 +2,7 @@
 // The phone page, its live fragment, and the Device Owner page.
 
 import { breakGlassErrorKey, breakGlassScope } from "../lib/breakglass.js";
+import { captureFromSignedRevision } from "../lib/capture-policy.js";
 import { deviceTimezone, todayInLocalZone } from "../lib/format.js";
 import { RESTORE_CODE_COOKIE, decodeRestoreCode, formErrorPath, restoreCodePath } from "../lib/portal-controls.js";
 import {
@@ -189,6 +190,7 @@ export async function getDevicePage(c) {
   ]);
 
   const usageBasis = await deviceUsage(client, device.id);
+  const renderedCapture = captureFromSignedRevision(revision, capture);
 
   // The marker and the script tag come from one value, so a page can never carry the
   // enhancement without opting in, or opt in without the script that honours it.
@@ -224,7 +226,7 @@ export async function getDevicePage(c) {
         collectionGapsUnavailable: collectionGapResult.unavailable,
         location,
         restoreCode,
-        capture,
+        capture: renderedCapture,
         installedApps,
         capabilities,
         required: collectionGapResult.data?.required ?? [],

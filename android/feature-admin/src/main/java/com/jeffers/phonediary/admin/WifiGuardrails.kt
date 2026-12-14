@@ -92,7 +92,9 @@ object WifiGuardrails {
         if (!DeviceOwnerGuard.isOwner(context)) return Outcome.FAILED
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return Outcome.FAILED
         // The API-level guard is the platform comparison itself, so lint and a reader see the
-        // same fact: every call below arrived in Android 13 and minSdk is 31.
+        // same fact: every call below arrived in Android 13, which is this build's floor
+        // (`minSdk` 33), so on a supported phone the branch is the platform's own answer
+        // rather than a compatibility path.
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             CaptureLog.forContext(context).record(
                 "DO_WIFI_GUARDRAILS_UNSUPPORTED",

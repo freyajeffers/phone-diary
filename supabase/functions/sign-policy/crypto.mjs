@@ -13,6 +13,11 @@ function arrayBufferToB64(buffer) {
   return btoa(output);
 }
 
+/** Encode the exact UTF-8 bytes signed by the edge function for a text column/RPC. */
+export function textToB64(text) {
+  return arrayBufferToB64(new TextEncoder().encode(text));
+}
+
 export async function signCanonical(pkcs8Base64, canonicalText, subtle = globalThis.crypto.subtle) {
   const key = await subtle.importKey(
     "pkcs8",

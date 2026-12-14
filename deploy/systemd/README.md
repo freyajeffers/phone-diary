@@ -4,29 +4,40 @@
 vector yet. Until it runs, an event is keyword-searchable but invisible to
 `mode:semantic` — and that is silent, so it must be scheduled.
 
-```sh
-mkdir -p ~/.config/phone-diary
-umask 077
-cat > ~/.config/phone-diary/embed.env <<ENV
-PD_SUPABASE_URL=http://127.0.0.1:54321
-SUPABASE_SERVICE_ROLE_KEY=...
-PD_EMBED_URL=http://127.0.0.1:11434
-PD_EMBED_MODEL=nomic-embed-text
-ENV
+It is a **system** unit, not a user one (R12-SC-05): the script and its environment file are
+root-owned, and the process runs under `DynamicUser=` with `ProtectSystem=strict` and
+loopback-only egress. It presents a `pd_embed_worker` token — a role that cannot bypass row
+level security and cannot read a single table — rather than the service-role key it used to
+demand. Mint that token first:
 
-cp deploy/systemd/pd-embed.{service,timer} ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now pd-embed.timer
+```sh
+# The project's JWT secret, from the deployment host's own environment file — never chat.
+sudo env SUPABASE_JWT_SECRET="$(…)" node /usr/local/lib/phone-diary/ops/worker-token.mjs \
+  mint --role pd_embed_worker
 ```
+
+```sh
+sudo deploy/systemd/install-embed-worker.sh --dry-run   # what it would install
+sudo deploy/systemd/install-embed-worker.sh             # install (idempotent)
+sudoedit /etc/phone-diary/embed.env                     # paste PD_EMBED_WORKER_TOKEN=…
+sudo systemctl enable --now pd-embed.timer
+```
+
+`/etc/phone-diary/embed.env` is written once, mode 0600, and never overwritten by a re-run —
+it holds the deployed token, which an install script cannot regenerate. The placeholder says
+how to mint one, and the worker refuses the service-role key by name if it ever finds it.
 
 Two things worth keeping:
 
-- `IPAddressAllow=localhost` / `IPAddressDeny=any`: the embedding model is on this
-  host, and this unit is one place where "no third party" can be enforced rather
-  than promised.
-- The service role key is the reason this is a separate unit and not the portal:
-  writing a vector is back-office work, and a client that can write one can forge
-  ranking.
+- `IPAddressAllow=localhost` / `IPAddressDeny=any`: the embedding model is on this host, and
+  this unit is one place where "no third party" is enforced by the cgroup rather than
+  promised by the script.
+- `DynamicUser=yes` with no writable path: the worker cannot edit the code it runs, and there
+  is no user account to keep, expire or audit.
+
+The old user unit (`cp deploy/systemd/pd-embed.* ~/.config/systemd/user/`) is no longer the
+deployment: `systemctl --user disable --now pd-embed.timer` and remove the copies before
+installing this one, or two timers will embed the same rows.
 
 # SLO watchdog
 

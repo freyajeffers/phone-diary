@@ -46,8 +46,13 @@ class NetworkPolicyTest {
     }
 
     @Test
-    fun `private DNS fallback duration is fixed at fifteen minutes`() {
-        assertEquals(15L * 60L * 1000L, PrivateDnsManager.FALLBACK_DELAY_MS)
+    fun `private DNS fallback expires inside a five to fifteen minute ceiling`() {
+        // R10-NET-02: the first restore attempt is ten minutes in, and the ceiling is fifteen.
+        // A window that the downgrade could extend is not a window, so both numbers are pinned:
+        // the delay inside the ceiling the audit asks for, and the ceiling itself.
+        assertEquals(10L * 60L * 1000L, PrivateDnsManager.FALLBACK_DELAY_MS)
+        assertEquals(15L * 60L * 1000L, PrivateDnsManager.CEILING_MS)
+        assertTrue(PrivateDnsManager.FALLBACK_DELAY_MS in 5L * 60L * 1000L..15L * 60L * 1000L)
     }
 
     @Test

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Transport policy for every connection this app makes (R10-NET-01).
+
+    - `cleartextTrafficPermitted="false"`: no plaintext HTTP, ever, not even to a host the
+      app thinks is local. A captive portal that answers a request with an HTML login page is
+      the most common way a diary ends up posted to a stranger's server.
+    - `src="system"` and nothing else: a user-installed CA is a certificate somebody typed a
+      PIN to install, which on a child's phone is the thing an attacker asks for first. Only
+      the platform trust store is accepted, which is what makes pinning a network meaningful.
+
+    The debug variant overrides this file to permit cleartext to the developer stack on
+    10.0.2.2 / 192.168.240.1; release builds have no override and no cleartext.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>

@@ -133,6 +133,8 @@ and the app reports what it actually holds.
 | Permission | Why it is there |
 | --- | --- |
 | `INTERNET`, `ACCESS_NETWORK_STATE` | talk to the family's server; no other network use |
+| `CAMERA`, `RECORD_AUDIO` | a photo, a video, or up to 30 seconds of audio — only for a capture request the child accepted, while the capture notification is on screen; Android asks for each sensor at the moment of use, and nothing records between requests |
+| `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_CAMERA`, `FOREGROUND_SERVICE_MICROPHONE`, `FOREGROUND_SERVICE_MEDIA_PROJECTION` | declaring a service type grants nothing by itself: it is what makes the visible capture notification legal on Android 14+, so a capture cannot run without something on screen saying it is running. A screenshot additionally needs Android's own screen-capture consent dialog, every time |
 | `POST_NOTIFICATIONS` | the watchdog says on the phone itself when limits are switched off |
 | `PACKAGE_USAGE_STATS` | app opens and foreground time, which is the diary's core |
 | `QUERY_ALL_PACKAGES` | Device Owner offboarding must find and restore stripped system packages; the manifest comment explains why the narrower `<queries>` scope does not cover it |

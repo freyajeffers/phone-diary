@@ -1,0 +1,321 @@
+{
+  "_comment": "RFC 8785 canonical JSON vectors. Every expected value here was produced by V8's own Number::toString and JSON.stringify for the scalars, and by UTF-16 code-unit key sorting composed in the generator (tools/verify/gen-fixtures.py --jcs), never by either implementation under test. Both tools/witness/canonical.py and tools/verify/verify_core.js are checked against this file.",
+  "documents": [
+    {
+      "name": "doc-0",
+      "input": "null",
+      "canonical": "null"
+    },
+    {
+      "name": "doc-1",
+      "input": "true",
+      "canonical": "true"
+    },
+    {
+      "name": "doc-2",
+      "input": "false",
+      "canonical": "false"
+    },
+    {
+      "name": "doc-3",
+      "input": "0",
+      "canonical": "0"
+    },
+    {
+      "name": "doc-4",
+      "input": "-0.0",
+      "canonical": "0"
+    },
+    {
+      "name": "doc-5",
+      "input": "1",
+      "canonical": "1"
+    },
+    {
+      "name": "doc-6",
+      "input": "-1",
+      "canonical": "-1"
+    },
+    {
+      "name": "doc-7",
+      "input": "1.5",
+      "canonical": "1.5"
+    },
+    {
+      "name": "doc-8",
+      "input": "-2.25",
+      "canonical": "-2.25"
+    },
+    {
+      "name": "doc-9",
+      "input": "1e-7",
+      "canonical": "1e-7"
+    },
+    {
+      "name": "doc-10",
+      "input": "1e-6",
+      "canonical": "0.000001"
+    },
+    {
+      "name": "doc-11",
+      "input": "0.0001",
+      "canonical": "0.0001"
+    },
+    {
+      "name": "doc-12",
+      "input": "1e21",
+      "canonical": "1e+21"
+    },
+    {
+      "name": "doc-13",
+      "input": "1e20",
+      "canonical": "100000000000000000000"
+    },
+    {
+      "name": "doc-14",
+      "input": "3.141592653589793",
+      "canonical": "3.141592653589793"
+    },
+    {
+      "name": "doc-15",
+      "input": "5e-324",
+      "canonical": "5e-324"
+    },
+    {
+      "name": "doc-16",
+      "input": "123456789.123456789",
+      "canonical": "123456789.12345679"
+    },
+    {
+      "name": "doc-17",
+      "input": "1.7976931348623157e308",
+      "canonical": "1.7976931348623157e+308"
+    },
+    {
+      "name": "doc-18",
+      "input": "-1e-7",
+      "canonical": "-1e-7"
+    },
+    {
+      "name": "doc-19",
+      "input": "0.000001234",
+      "canonical": "0.000001234"
+    },
+    {
+      "name": "doc-20",
+      "input": "\"\"",
+      "canonical": "\"\""
+    },
+    {
+      "name": "doc-21",
+      "input": "\"hello\"",
+      "canonical": "\"hello\""
+    },
+    {
+      "name": "doc-22",
+      "input": "\"he said \\\"hi\\\"\\n\"",
+      "canonical": "\"he said \\\"hi\\\"\\n\""
+    },
+    {
+      "name": "doc-23",
+      "input": "\"é\"",
+      "canonical": "\"é\""
+    },
+    {
+      "name": "doc-24",
+      "input": "\"😀\"",
+      "canonical": "\"😀\""
+    },
+    {
+      "name": "doc-25",
+      "input": "\"\\u0001\"",
+      "canonical": "\"\\u0001\""
+    },
+    {
+      "name": "doc-26",
+      "input": "\"\\u001f\"",
+      "canonical": "\"\\u001f\""
+    },
+    {
+      "name": "doc-27",
+      "input": "\"\\u007f\"",
+      "canonical": "\"\""
+    },
+    {
+      "name": "doc-28",
+      "input": "\"a\\tb\"",
+      "canonical": "\"a\\tb\""
+    },
+    {
+      "name": "doc-29",
+      "input": "\"\\\\\"",
+      "canonical": "\"\\\\\""
+    },
+    {
+      "name": "doc-30",
+      "input": "[]",
+      "canonical": "[]"
+    },
+    {
+      "name": "doc-31",
+      "input": "[1,2,3]",
+      "canonical": "[1,2,3]"
+    },
+    {
+      "name": "doc-32",
+      "input": "[[1],[2,[3]]]",
+      "canonical": "[[1],[2,[3]]]"
+    },
+    {
+      "name": "doc-33",
+      "input": "{}",
+      "canonical": "{}"
+    },
+    {
+      "name": "doc-34",
+      "input": "{\"b\":1,\"a\":2}",
+      "canonical": "{\"a\":2,\"b\":1}"
+    },
+    {
+      "name": "doc-35",
+      "input": "{\"a\":{\"z\":1,\"y\":[true,false,null]},\"b\":\"x\"}",
+      "canonical": "{\"a\":{\"y\":[true,false,null],\"z\":1},\"b\":\"x\"}"
+    },
+    {
+      "name": "doc-36",
+      "input": "{\"\\uffff\":1,\"😀\":2}",
+      "canonical": "{\"😀\":2,\"￿\":1}"
+    },
+    {
+      "name": "doc-37",
+      "input": "{\"events\":[{\"local_seq\":1,\"type\":\"app_usage\",\"observed_at\":\"2026-12-13T10:00:00Z\"}],\"v\":2}",
+      "canonical": "{\"events\":[{\"local_seq\":1,\"observed_at\":\"2026-12-13T10:00:00Z\",\"type\":\"app_usage\"}],\"v\":2}"
+    },
+    {
+      "name": "doc-38",
+      "input": "{\"latitude\":-119.1234567,\"longitude\":39.9876543,\"precision\":\"exact\"}",
+      "canonical": "{\"latitude\":-119.1234567,\"longitude\":39.9876543,\"precision\":\"exact\"}"
+    },
+    {
+      "name": "doc-39",
+      "input": "{\"n\":9007199254740991}",
+      "canonical": "{\"n\":9007199254740991}"
+    }
+  ],
+  "numbers": [
+    {
+      "input": "0",
+      "canonical": "0"
+    },
+    {
+      "input": "-0.0",
+      "canonical": "0"
+    },
+    {
+      "input": "1",
+      "canonical": "1"
+    },
+    {
+      "input": "-1",
+      "canonical": "-1"
+    },
+    {
+      "input": "1.5",
+      "canonical": "1.5"
+    },
+    {
+      "input": "-2.25",
+      "canonical": "-2.25"
+    },
+    {
+      "input": "1e-7",
+      "canonical": "1e-7"
+    },
+    {
+      "input": "1e-6",
+      "canonical": "0.000001"
+    },
+    {
+      "input": "0.0001",
+      "canonical": "0.0001"
+    },
+    {
+      "input": "1e21",
+      "canonical": "1e+21"
+    },
+    {
+      "input": "1e20",
+      "canonical": "100000000000000000000"
+    },
+    {
+      "input": "3.141592653589793",
+      "canonical": "3.141592653589793"
+    },
+    {
+      "input": "5e-324",
+      "canonical": "5e-324"
+    },
+    {
+      "input": "123456789.123456789",
+      "canonical": "123456789.12345679"
+    },
+    {
+      "input": "1.7976931348623157e308",
+      "canonical": "1.7976931348623157e+308"
+    },
+    {
+      "input": "-1e-7",
+      "canonical": "-1e-7"
+    },
+    {
+      "input": "0.000001234",
+      "canonical": "0.000001234"
+    }
+  ],
+  "strings": [
+    {
+      "input": "",
+      "canonical": "\"\""
+    },
+    {
+      "input": "hello",
+      "canonical": "\"hello\""
+    },
+    {
+      "input": "he said \"hi\"\n",
+      "canonical": "\"he said \\\"hi\\\"\\n\""
+    },
+    {
+      "input": "é",
+      "canonical": "\"é\""
+    },
+    {
+      "input": "😀",
+      "canonical": "\"😀\""
+    },
+    {
+      "input": "\u0001",
+      "canonical": "\"\\u0001\""
+    },
+    {
+      "input": "\u001f",
+      "canonical": "\"\\u001f\""
+    },
+    {
+      "input": "",
+      "canonical": "\"\""
+    },
+    {
+      "input": "a\tb",
+      "canonical": "\"a\\tb\""
+    },
+    {
+      "input": "\\",
+      "canonical": "\"\\\\\""
+    },
+    {
+      "input": "line\r\nbreak",
+      "canonical": "\"line\\r\\nbreak\""
+    }
+  ]
+}

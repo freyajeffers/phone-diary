@@ -2,6 +2,7 @@
 // Status badges and the states they name.
 
 import { escapeHtml } from "../lib/format.js";
+import { t, tp } from "../i18n/index.js";
 import { BADGE_SHAPES, iconSvg } from "../lib/icons.js";
 
 /**
@@ -126,8 +127,10 @@ export function requestsBadge(count) {
   // and rounding it into a badge would turn that bug into a plausible-looking figure.
   if (!Number.isInteger(n) || n < 1) return "";
   // The space before the pill separates the two visible parts; the spoken sentence
-  // follows the hidden digits directly, so the link is read "Requests (2 pending)".
-  return ` <span class="pill" aria-hidden="true">${n}</span><span class="sr-only">(${n} pending)</span>`;
+  // follows the hidden digits directly, so the link is read "Requests (2 pending)". The
+  // count goes through CLDR because a language with more than two forms would otherwise
+  // read the English `other` sentence beside a number that needs a different one.
+  return ` <span class="pill" aria-hidden="true">${n}</span><span class="sr-only">(${escapeHtml(tp("shell.pending", n))})</span>`;
 }
 
 /**
@@ -145,8 +148,8 @@ export function requestsBadge(count) {
 export function namedByPill(device) {
   if (device?.nickname_set_by !== "child") return "";
   return ` <details class="pill-note">
-  <summary><span class="pill warn">named by the phone</span></summary>
-  <p class="meta">The child renamed this phone. It is the name they chose, not one you set.</p>
+  <summary><span class="pill warn">${t("badge.namedByPhone")}</span></summary>
+  <p class="meta">${t("badge.namedByPhoneNote")}</p>
 </details>`;
 }
 

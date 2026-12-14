@@ -2,6 +2,7 @@
 // The policy editor: simple, advanced, and the POST that saves either.
 
 import { config } from "../env.js";
+import { capturePolicyEdit } from "../lib/capture-policy.js";
 import {
   BEDTIME_WINDOW,
   UPDATE_MODE_WINDOWED,
@@ -25,6 +26,8 @@ import { applyTrustPreset } from "../lib/trust-presets.js";
 import { envelopeVersionOf, publishRequest } from "../lib/policy-envelope.js";
 import { requestPolicySignature } from "../lib/policy-signing.js";
 import { coSignRequired, readCarriedBody, readCosignature } from "../lib/custody.js";
+import { formErrorPath } from "../lib/portal-controls.js";
+import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import {
   deviceApps,
   getDevice,
@@ -248,10 +251,22 @@ export async function postPolicy(c) {
    * @returns {Promise<{ok?: true, stale?: boolean, current?: number, error?: any}>}
    */
   const publishSigned = async ({ client: db, deviceId: target, body, expected, signed }) => {
-    // A v2 signature names the revision it was made for, so that is the revision
-    // to publish; a v1 signature covers the body text and can be reused on a
-    // revision that landed in between.
-    const request = publishRequest({ deviceId: target, expectedRevision: expected, body, signed, cosignature });
+    // The signature names the revision it was made for, so that is the revision to publish.
+    // Wave S0-2B left only that shape: a v1 answer means the signing function is older than
+    // this portal, and writing it would store a revision no phone applies. Say so on the page
+    // rather than throwing a 500 over a parent's publish.
+    let request;
+    try {
+      request = publishRequest({ deviceId: target, expectedRevision: expected, body, signed, cosignature });
+    } catch (error) {
+      console.error("portal: publish could not be built:", String(error));
+      return {
+        error: {
+          code: "PT500",
+          message: "The policy could not be signed in a form this portal understands, so nothing was published. The signing service may need updating.",
+        },
+      };
+    }
     const { error } = await db.rpc(request.rpc, request.args);
 
     if (!error) return { ok: true };
@@ -324,6 +339,10 @@ export async function postPolicy(c) {
   // from the portal at all: a co-parent's publish was silently overwritten. A form that
   // does not carry the field (an old bookmark, a harness) keeps the old behaviour.
   const expectedRevision = revisionNumber(formValue(c, "expected_revision"));
+  const captureAction = ["block", "unblock"].includes(String(formValue(c, "action") ?? ""))
+    ? /** @type {"block"|"unblock"} */ (String(formValue(c, "action")))
+    : null;
+  const captureBack = `/f/${family.id}/devices/${deviceId}`;
 
   // -------------------------------------------------------------------------
   // Split custody (W12-02B): is a second parent's key required, and is one here?
@@ -452,12 +471,15 @@ export async function postPolicy(c) {
   /** @type {any} */
   let parsed;
 
-  // A co-sign step echoes the body the parent already wrote. It wins over the editor
-  // fields because it is that same body, unchanged, coming back from the page that showed
-  // it — and re-deriving it from a form that is not the editor would publish a different
-  // policy than the one the parent co-signed.
   const carried = readCarriedBody(formValue(c, "pd_body"));
-  if (carried.ok) {
+  if (captureAction) {
+    const current = (await latestRevision(client, deviceId))?.body ?? {};
+    try {
+      parsed = capturePolicyEdit(current, captureAction, String(formValue(c, "package") ?? ""));
+    } catch {
+      return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
+    }
+  } else if (carried.ok) {
     parsed = carried.value;
   } else if (rawBody.length > 0) {
     try {
@@ -733,6 +755,11 @@ export async function postPolicy(c) {
   //    already has — which reads to a parent as "it did something" when nothing changed.
   const latest = await latestRevision(client, deviceId);
   if (latest?.body && stableStringify(latest.body) === stableStringify(parsed)) {
+    if (captureAction) {
+      const applied = await client.rpc("rpc_apply_capture_blocks_v1", { p_device: deviceId });
+      if (applied?.error) return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
+      return c.redirect(flashPath(captureBack, { notice: FLASH_KEYS.captureSaved }), 303);
+    }
     return c.redirect(`${pagePath}?ok=unchanged`, 303);
   }
 
@@ -795,6 +822,29 @@ export async function postPolicy(c) {
   let result = await publishSigned({ client, deviceId, body: parsed, expected, signed });
 
   if (result.stale) {
+    if (captureAction) {
+      // A capture click changes one policy field. If another parent published first, apply
+      // that same click to the revision that won rather than showing an editor for a form
+      // the parent never opened; the optimistic lock still prevents a silent overwrite.
+      const currentBody = (await revisionBody(client, deviceId, /** @type {number} */ (result.current))) ?? {};
+      parsed = capturePolicyEdit(currentBody, captureAction, String(formValue(c, "package") ?? ""));
+      const retrySign = await requestPolicySignature({
+        url: `${config.functionsUrl}/sign-policy`,
+        headers: {
+          apikey: config.anonKey,
+          Authorization: `Bearer ${session.access_token}`,
+        },
+        request: { device_id: deviceId, body: parsed },
+      });
+      if (!retrySign.ok) return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
+      result = await publishSigned({
+        client,
+        deviceId,
+        body: parsed,
+        expected: /** @type {number} */ (result.current),
+        signed: retrySign.signed,
+      });
+    } else {
     // Both edits survive: the page shows what collided and what was already merged, and
     // publishing from it makes the next revision. Re-rendering the editor instead (with a
     // sentence asking her to reload) would throw her work away, which is the defect this
@@ -828,6 +878,7 @@ export async function postPolicy(c) {
       expected: /** @type {number} */ (result.current),
       signed: retrySigned,
     });
+    }
   }
 
   if (result.error) {
@@ -837,8 +888,21 @@ export async function postPolicy(c) {
         : result.error.message;
     // The form comes back with her values: a rejected body is still the body she spent
     // ten minutes writing, and the sentence says which part the server refused.
-    return render({ error: friendly, draftBody: parsed, draft: form });
+    return captureAction
+      ? c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303)
+      : render({ error: friendly, draftBody: parsed, draft: form });
   }
 
+  if (captureAction) {
+    if (result.stale) {
+      return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
+    }
+    const applied = await client.rpc("rpc_apply_capture_blocks_v1", { p_device: deviceId });
+    if (applied?.error) {
+      console.error("portal: capture block projection failed:", applied.error.message);
+      return c.redirect(flashPath(captureBack, { error: FLASH_KEYS.captureFailed }), 303);
+    }
+    return c.redirect(flashPath(captureBack, { notice: FLASH_KEYS.captureSaved }), 303);
+  }
   return c.redirect(`${pagePath}?ok=published`, 303);
 }

@@ -379,8 +379,12 @@ private fun ExportClearDialog(
 ) {
     AlertDialog(
         onDismissRequest = onCancel,
+        properties = secureDialogProperties(),
         title = { Text("Export and clear this phone?") },
         text = {
+            // Inside this slot, not beside `AlertDialog`: LocalView here is the dialog's own
+            // decor view, which is what `DialogWindowProvider` needs to reach.
+            SecureDialogWindow()
             Text(
                 "The backup will be written and registered, then this phone's diary " +
                     "is erased and its pairing removed. If the export fails, nothing " +

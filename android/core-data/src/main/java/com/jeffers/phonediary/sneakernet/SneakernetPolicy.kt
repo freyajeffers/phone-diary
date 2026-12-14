@@ -67,6 +67,10 @@ object SneakernetPolicy {
                     ),
                 store = store,
                 harden = harden,
+                // A bundle written before the Wave S0-2B cutover still carries a v1 signature,
+                // and it is checked against the same pinned key, body hash and revision order as
+                // a network policy — so the offline path is the one caller allowed to verify it.
+                envelopePolicy = PolicyAcceptance.EnvelopePolicy.ALLOW_RETIRED_V1,
             )
 
         return when (outcome) {

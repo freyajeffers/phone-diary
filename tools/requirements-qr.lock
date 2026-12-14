@@ -1,0 +1,20 @@
+# Hash-pinned requirements for tools/generate_device_owner_qr.py (R10-SC-01).
+#
+# The QR generator is the one Python tool that runs during a release, in the same
+# process tree as the signing key. It therefore gets its own interpreter with its own
+# pinned dependency set, installed with `--require-hashes`: a wheel whose bytes do not
+# match one of the hashes below cannot be installed, so a compromised or substituted
+# index cannot put code next to the keystore.
+#
+# Both artifacts of 8.2 are listed (wheel and sdist) because the resolver picks
+# whichever suits the platform; every candidate it may choose has to be pinned.
+#
+# Install with (see tools/build-release.sh):
+#   uv pip install --require-hashes --no-deps -r tools/requirements-qr.lock
+#
+# qrcode 8.2 requires nothing at run time on Linux (`colorama` is a Windows-only
+# dependency and the SVG writer needs no Pillow/pypng), so this file is one requirement
+# and no transitive ones.
+qrcode==8.2 \
+    --hash=sha256:16e64e0716c14960108e85d853062c9e8bba5ca8252c0b4d0231b9df4060ff4f \
+    --hash=sha256:35c3f2a4172b33136ab9f6b3ef1c00260dd2f66f858f24d88418a015f446506c

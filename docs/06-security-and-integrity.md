@@ -37,6 +37,12 @@
 | Media request abuse | expiry, consent check, visible request, Android confirmation | request cancellation/denial tests |
 | Insider access | least privilege, break-glass approval, redacted logs | operator role tests |
 
+The adversary-first view of the same product — six trust boundaries, six adversary
+profiles, four tiers of STRIDE, the bypass taxonomy with its residual risk, and the
+red-team suite that executes those attacks — is §25 in
+[docs/15-threat-model.md](15-threat-model.md). Where the two disagree, §25 is the one with a
+gate behind it.
+
 #### Privacy classification
 
 - **Class A — operational:** app version, policy revision, health heartbeat, permission state, battery percentage (one number, used to decide whether a silence alert would be a false alarm). Short/medium retention.
@@ -440,13 +446,20 @@ part of any runtime's contract. It binds `device_id`, `family_id`,
 `policy_version`, `body_sha256`, `signing_key_id` and `issued_at`, which closes
 the gap where a revision number travelled in unsigned outer JSON.
 
-Version choice is a rollout property, not a preference. A phone that verifies
-only v1 must not receive v2 bytes: it would refuse the policy and stop applying
-limits, which is a silent outage for a child. `sign-policy` emits v2 only for a
-phone that advertised `envelope_v2` (or a family whose custody is latched), the
-database refuses to publish v2 for any other phone, and `ENFORCE_ENVELOPE_V2_ONLY`
-retires v1 only after the fleet reports the capability. A caller may not request
-a downgrade on a capable phone or an upgrade on an incapable one.
+Version choice is a rollout property, not a preference. Wave S0-2B retired v1:
+`sign-policy` emits v2 only, and the phone refuses a v1 policy fetched over HTTPS
+by name (`envelope_v1_retired`) — the one exception is a sneakernet bundle written
+before the cutover, which is still verifiable against the same pinned key, body
+hash and revision order, and is refused there too once the family has latched
+split custody. So the old version is not a fallback anyone can drift
+back to. That only became safe once every active phone advertised `envelope_v2`
+— a phone that verifies only v1 would refuse v2 bytes and stop applying limits,
+a silent outage for a child — so the cutover is gated by data rather than by
+intent: `fleet_envelope_v2_readiness()` answers whether the fleet is ready and
+`rpc_record_envelope_v2_cutover_v1()` refuses to record the cutover until it is,
+writing an append-only `fleet_cutover_events` row with the counts and the moment.
+A phone enrolled afterwards without the capability is a regression the same gate
+refuses to re-confirm.
 
 ## 18. Device-side data integrity
 
@@ -818,7 +831,7 @@ did not run on the phone.
 - **Force Stop and Clear Storage were only taken away on Android 14.** Every call site of
   `DevicePolicyManager.setUserControlDisabledPackages()` in `:feature-admin` carried an
   `UPSIDE_DOWN_CAKE` (API 34) guard for a method that has been public since API 30, so on
-  Android 13 — this build's `minSdk` floor is 31 — the call never ran. Clearing storage is a
+  Android 13 — this build's `minSdk` floor, 33 since KB-S0-5A1 — the call never ran. Clearing storage is a
   full local reset of the paired identity, the policy cache and the usage ledger. One
   wrapper, `UserControlSupport.available()`, now answers the question for all six sites, and
   a test scans the module so the constant cannot come back.
@@ -1008,3 +1021,197 @@ wrong-origin, wrong-rpId, missing-UV, DER-vs-raw, key mismatch, a v1 assertion r
 a signature), and `portal/test/parent-cosign.test.mjs` (15: the gates, the pages, the
 entry-point selection, and a signature made by the offline card verifying against the key
 the portal registered).
+
+### 18.16 An update channel that proves who published it, and three safety commands
+
+The self-updater trusted a document nobody had signed, and the two actions that hurt most — a
+lock, a wipe — were either unauthenticated or immediate. Six findings, one theme: a check that
+was described in the design and never performed by the phone.
+
+- **The index was trusted because it arrived over TLS** (`R9-UP-01`). `index-v2.json` carries no
+  signature, so any mirror, any mis-issued certificate and any host that answered with a
+  plausible document could name a version and a hash the phone would install. F-Droid's v2 format
+  already answers this: `entry.jar` is a signed JAR whose `entry.json` names the index file and
+  its SHA-256. The phone now fetches the JAR first, verifies it with `JarFile(file, true)` — which
+  checks each manifest digest as the entry is read, so the bytes parsed are the bytes signed —
+  and requires **exactly one** signer whose certificate SHA-256 is the compiled-in pin for the
+  repository key (`3dbe92…7b94`, `CN=vnic0`). A second signature block is a refusal: a co-signed
+  archive is a different binary than the one the repository published. The index bytes are then
+  checked against the claim's size, SHA-256 and filename, and against the newest entry this phone
+  has accepted, so yesterday's genuinely-signed index cannot be replayed as today's. Raw
+  `index-v2.json` is no longer fetched at all.
+- **The TOCTOU window before `commit()`** (`R9-UP-02`). The updater hashed a cached APK, closed
+  it, and reopened the same path to copy into the session — between the two opens the path is
+  just a name any process could rewrite. The digest is now computed from the buffer that is
+  written into `Session.openWrite()`, the length is counted as it is written, and both are
+  compared to the signed index before `commit()`; the staged archive is read back out of the
+  session and verified again, so the identity checks (`packageName`, `versionCode`, signer) run
+  against the bytes `PackageInstaller` will actually install. Cached archives get a unique name
+  per attempt and cleanup runs under the same monitor the staging holds. The signing block is
+  read directly (`APK Sig Block 42`, v2 `0x7109871a`, v3 `0xf05368c0`) because no
+  `PackageManager` API says which scheme produced a signature; a candidate may not be weaker than
+  what is already installed, so once a v3 build is on the phone a v2-only archive cannot replace
+  it.
+- **`package_release_gates`** (`R9-UP-03`). A Device Owner installs for the family, so the
+  repository's signature answers a narrower question than it looks: *the release key produced
+  this*, not *this family agreed to it*. A curated package now needs a `(package, version_code,
+  apk_sha256)` pin inside the signed policy, with an optional expiry; the app itself still
+  updates on the repository signature alone, which is what a single-custody family has always
+  relied on. An empty `curated_pkgs` used to authorise **every** package and now authorises none.
+  A refusal by policy is recorded as *waiting for a parent* and does not burn the two-strike retry
+  budget that exists for broken updates.
+- **Rekor remote actions** (`R9-CR-03`, `R10-03`). The verification key used to arrive as a
+  parameter, so a caller could pass its own key and sign its own proof; the signature was checked
+  by searching for a base64 substring; and there was no inclusion proof at all. All three are
+  closed. `RekorVerifier` pins the Sigstore Public Good instance's P-256 SPKI and its log id
+  (`c0d23d6a…51801d`) as constants whose agreement is itself checked, parses the SET,
+  re-canonicalises it (RFC 8785 via `JcsCanonical`) and requires the bytes to be **identical** to
+  the ones signed, verifies ECDSA over them, and then verifies an RFC 6962/9162 Merkle inclusion
+  proof (`Rfc6962`, leaf `0x00`, node `0x01`, the RFC 9162 §2.1.3.2 walk including the
+  last-leaf-level step). The entry is bound to the action by the `hashedrekord` digest the device
+  computes from `REMOTE_WIPE_ISSUED|<deviceId>|<commandId>`, so a proof for somebody else's wipe
+  does not verify. Entry age is bounded to an hour with five minutes of future skew, and every
+  replay-nonce write is `commit()`, not `apply()`. The production entry point takes no key
+  at all: the key and the log id are one `Pin` value whose two halves must hash to each other
+  (`rekor_pin_inconsistent` otherwise), and the fixture seam the test vectors need is a name
+  no `src/main` file is allowed to contain — `RekorPinContractTest` reads every one of them
+  and fails on a second reader.
+- **72-hour stop block and a 24-hour cancellable wipe** (`R10-ADV8-04`). A wipe is no longer an
+  act. A verified order schedules a 24-hour countdown, shows an ongoing notification, and is
+  cancellable by the person holding the phone with the phone's own lockscreen credential
+  (`WipeCancelActivity` → `KeyguardManager.createConfirmDeviceCredentialIntent`); an
+  `EMERGENCY_STOP_COLLECTION` both cancels a running countdown and hard-blocks new ones for 72
+  hours, checked again at execution time so a wipe scheduled before the stop cannot fire through
+  it. Factory Reset Protection is cleared immediately before the wipe so the child is not left
+  with a phone only a parent's account can set up again, and a failure there is a receipt rather
+  than a reason to abandon the wipe. `device_admin.xml` now declares `force-lock` and
+  `wipe-data`, the two policies the app actually performs.
+- **`EMERGENCY_STOP_COLLECTION` and `CollectionGate`** (`R9-SM-01`). There was no way to say
+  *stop recording, now*: a parent could narrow a policy and wait for the next sync, which is
+  slow, silent and reversible by anyone who can write a policy row. The stop is its own control —
+  immediate (every Class D collector reads `CollectionGateStore.isOpen()` before it reads a
+  field: notifications, screen text, usage, location), loud (a `CaptureLog` receipt plus an
+  `EMERGENCY_STOP_COLLECTION` event), and one-way against policy: only a later signed
+  `resume_collection` reopens it, because a stop that a routine sync could undo is a suggestion.
+  The first stop keeps the clock, and a resume issued before the stop cannot reopen the gate.
+  Four kinds (`emergency_stop_collection`, `resume_collection`, `remote_lock`, `remote_wipe`)
+  demand a signature **whatever the custody state is**, which is why `CommandApplier`'s gate now
+  returns a `CommandGate` verdict (`Signed`/`Unsigned`/`Refused`) rather than the absence of a
+  string.
+
+**Server half.** `20261212120000_s0_4a2b_restricted_commands.sql` extends the closed kind list and
+the `event_type_allowed` vocabulary (a receipt the server does not know makes it refuse the whole
+sync batch), rebuilds `rpc_issue_command_v1` from its newest definition with the restricted
+validator in front, and adds `pd_validate_restricted_command`: the three signature-bearing kinds
+require `payload.authorization` to be an object, and `remote_wipe` additionally requires a
+complete Rekor bundle and a TTL between 25 and 168 hours so the order outlives the countdown it
+starts.
+
+**What this does not do yet.** The inclusion proof is checked against the tree root carried in the
+bundle rather than against a separately signed tree head, so the property proved is "this entry is
+in the tree this bundle describes" — the SET itself, which is signed, is what makes the entry
+authentic. `package_release_gates` is read from the signed policy and has no editor yet
+(`W12-02D` owns the portal flow and the `release_gate` schema key). The countdown runs in
+WorkManager, so a phone that is off for the whole 24 hours wipes when it next wakes.
+
+**Verification:** `./tools/check-android.sh` (ktlint, detekt, lint across six modules, the DPC
+manifest gate, `:app:testDebugUnitTest`) with the new `FdroidEntryJarTest` (the positive case uses
+the live repository's signed `entry.jar` and the compiled pin), `SelfUpdatePackageInstallerTest`,
+`PackageReleaseGateTest`, `RekorVerifierTest`, `RemoteActionGuardTest`, `CollectionGateTest` and
+`RestrictedCommandsTest` (which scans the sources so every synced receipt is a word the server's
+vocabulary knows), plus pgTAP `68` (18 assertions).
+
+
+### 18.17 The sweep the audit found: ADV-1..4 and ADV-8 on the phone
+
+Four audit families, one shape: a rule written down and enforced somewhere other than where
+it mattered.
+
+**A second phone inside the phone.** `DISALLOW_ADD_PRIVATE_PROFILE` (API 35),
+`DISALLOW_ADD_CLONE_PROFILE` (API 34), `DISALLOW_USER_SWITCH` and
+`DISALLOW_ADD_MANAGED_PROFILE` are set on every managed profile — a clone or a private space
+is the same apps with none of this policy applied to them. The names a platform does not
+know are omitted rather than demanded (`DeviceOwnerDecision.secondaryProfileRestrictions`),
+because a read-back that insists on a restriction an old image cannot store fails the whole
+policy on that phone. `SecondaryProfileWatch` reports an extra user as
+`SECONDARY_PROFILE_DETECTED` and restates the restrictions, so detection is evidence even on
+an image that ignored the request.
+
+**Debugging, sideloading and credentials.** `DISALLOW_DEBUGGING_FEATURES`,
+`DISALLOW_INSTALL_UNKNOWN_SOURCES_GLOBALLY` and `DISALLOW_CONFIG_CREDENTIALS` are
+unconditional in `STANDARD` and `STRICT`. They used to hang off `lockDebugging` and
+`autoUpdate`, so a family that turned automatic updates off silently re-opened wireless ADB
+and sideloading.
+
+**The accessibility switch.** Android 13 ignores
+`setSecureSetting(ENABLED_ACCESSIBILITY_SERVICES)` for a Device Owner: the write returns
+normally and changes nothing. `DeviceOwnerGuard.rearm` no longer pretends; it re-asserts
+`setPermittedAccessibilityServices`, reports honestly that only a person can switch the
+service back on, and leaves one receipt per hour instead of one per refresh. The permitted
+set is this app plus every service already enabled plus every system service, because an
+accessibility lock that switches TalkBack off is worse than the bypass it closes.
+Keyboards (`setPermittedInputMethods`) and the launcher
+(`addPersistentPreferredActivity`) are pinned the same way, and every lock is released in
+`DeviceOwnerGuardrailRestorer` before `clearDeviceOwnerApp()` — a permitted list left behind
+after offboarding is a phone nobody can change any more.
+
+**The ways out.** `EmergencySafetyFloor` is the single list of packages a policy may never
+hide, suspend or pause: dialers and the in-call screen across AOSP and four OEMs, System UI
+(which draws the lock-screen emergency dialer), and the default messaging apps behind 988,
+741741 and Text-to-911. `SystemAppController.applyHiddenPackages` and
+`DeviceOwnerPackageController` ask it first and record `SAFETY_FLOOR_REFUSED` when a policy
+tries; `PauseScope.EMERGENCY_PACKAGES` is the same object, not a third copy. A dial handler
+is exempt from blocking only when it is the telecom default dialer or a system app
+(`DialerPackages.admittedHandlers`), because `ACTION_DIAL` is answered by any app that
+declares it.
+
+**Local consent for the private categories.** A signed policy is a parent's request, not a
+child's consent. `CollectionGate` answers "may this be read" for the categories that read
+the inside of a life — screen text, messages and call text, notification words, audio,
+camera, precise location — from a preference the person holding the phone set, default deny,
+with the resolver installed in `Application.onCreate` before any collector can run. While
+any of them is on, `ConsentEscalation` keeps an ongoing, non-dismissible notification in the
+shade naming the category. Opting in can be taken back from the same screen with no network
+call (`ConsentPreferences.revoke`, receipt `CONSENT_REVOKED`): collection stops on the next
+event whether or not the server has been told, and the sentence says so in both directions.
+
+**The session and the wipe.** `device.json` no longer holds a bearer token in the clear: the
+access and refresh tokens are AEAD-wrapped by the Keystore key with their own domain labels,
+so a ciphertext cannot be moved between slots, and an enrollment written before this is
+migrated on first read. `clearLocalState()` wipes `noBackupFilesDir`, `cacheDir` and
+`codeCacheDir` as well as the database, and calls `DeviceKeyVault.destroy()` — the
+difference between deleting files and destroying access. SQLCipher runs `secure_delete = ON`
+with `cipher_memory_security = ON`, the raw key bytes are zeroed, and `BackupCrypto` v2 uses
+600,000 PBKDF2 iterations with the header authenticated as AAD (v1 files still open, because
+a backup must survive the upgrade that reads it). The background KEK deliberately does
+**not** set `setUnlockedDeviceRequired(true)`: the guard, the sync worker and the collectors
+run while the phone is locked, and an earlier wave's version of that flag deadlocked them
+into `CORRUPTED_OR_WIPED`. An interactive-only secret gets its own key; the locked-screen
+boundary for everything else is file-based encryption.
+
+**The network.** `network_security_config.xml` permits no cleartext and trusts only the
+system store; the debug variant overrides it with a four-host domain list, never a blanket
+switch. A release build refuses a non-`https` `pdSupabaseUrl` at configuration time and has
+no emulator default to inherit. `PhoneDiaryApi` refuses a plaintext backend before opening a
+socket, refuses redirects, refuses a declared length over 2 MiB, stops a streamed body at
+the same cap, and refuses a `200 OK` that is not JSON — a captive portal's login page used to
+parse into an empty success. Private DNS's captive-portal downgrade is bounded by a monotonic
+ceiling (10-minute first attempt, 15-minute ceiling) evaluated by `fallbackAction`, restored
+through `registerDefaultNetworkCallback` on the *default* network, and picked up after a
+reboot by `resumePendingFallback` instead of staying downgraded forever.
+
+**The graduation date.** `graduation_at` is bound once, from the first signed policy the
+phone verifies (`GraduationGate.reconcile`), and can never be moved: a later date is
+`GRADUATION_EXTENSION_REFUSED`, a date beyond five years is refused outright. On the day,
+`DeviceOwnerUnenroller.unenrollSelf` runs the same teardown a signed offboarding does, with no
+parent co-signature — requiring one would turn an eighteen-year-old's autonomy into a request
+she can be refused. Before that day the device-management screen draws the control disabled
+and says who can do it.
+
+**Verification:** `AdvHardeningTest` (12: floor, dialer exemptions, accessibility permitting,
+secondary-profile count, graduation bindings, suspend default), `GuardAccessTest` (the
+watchdog's revocations), `PrivateDnsFallbackTest` (the ceiling and the reboot case),
+`DeviceStoreTokensTest`, `BackupCryptoHardeningTest` (600k, AAD, v1 acceptance),
+`TransportSecurityTest`, `ManifestAndTransportTest` (manifest and XML invariants),
+`DeviceOwnerScreenTest` (the graduation card and its sentences), and `ConsentAccessSectionTest`
+(the local stop). `./tools/check-android.sh` is the gate.

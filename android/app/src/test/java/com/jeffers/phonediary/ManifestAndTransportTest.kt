@@ -1,0 +1,116 @@
+package com.jeffers.phonediary
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+/**
+ * R10-NET-01, R10-ADV1-02 and R10-A4-02, checked where they are declared.
+ *
+ * The manifest and the transport policy are the two places this sweep's decisions become
+ * declarative: nothing at runtime can add `resizeableActivity="false"` to an activity, and a
+ * `network_security_config` that names a user CA is a decision made once, in XML. A JVM test is
+ * the only gate that reads them without a device — and `aapt2` on a built APK is the only thing
+ * that can prove the merger kept them (see `tools/` and the release notes).
+ */
+class ManifestAndTransportTest {
+    private fun manifest(): String = mainSource("AndroidManifest.xml")
+
+    private fun lineOf(
+        manifest: String,
+        name: String,
+    ): String {
+        val start = manifest.indexOf("android:name=\"$name\"")
+        require(start >= 0) { "the manifest declares no $name" }
+        val end = manifest.indexOf('>', start)
+        return manifest.substring(start, end)
+    }
+
+    @Test
+    fun `the app declares a transport policy`() {
+        assertTrue(
+            "without this attribute the platform applies its own default, which permits user CAs",
+            manifest().contains("android:networkSecurityConfig=\"@xml/network_security_config\""),
+        )
+    }
+
+    @Test
+    fun `the shipped transport policy is system-only and permits no cleartext`() {
+        val policy = mainSource("res/xml/network_security_config.xml")
+        assertTrue(policy.contains("cleartextTrafficPermitted=\"false\""))
+        assertTrue(policy.contains("<certificates src=\"system\" />"))
+        assertFalse("a user CA is a certificate somebody installed on this phone", policy.contains("src=\"user\""))
+    }
+
+    @Test
+    fun `only the debug variant permits cleartext, and only to the developer stack`() {
+        val debug = File("src/debug/res/xml/network_security_config.xml")
+        assertTrue("the debug override is what keeps the local stack usable", debug.isFile)
+        val policy = debug.readText()
+        // The base config stays strict; the exemption is a domain list, not a global switch.
+        assertTrue(policy.contains("<base-config cleartextTrafficPermitted=\"false\">"))
+        assertTrue(policy.contains("10.0.2.2"))
+        assertFalse(policy.contains("<base-config cleartextTrafficPermitted=\"true\">"))
+    }
+
+    @Test
+    fun `the two screens a child can be trapped on cannot be resized`() {
+        // A resizable block screen can be dragged out of the way on a foldable or in split
+        // screen; a resizable main screen can be shrunk to a strip (R10-ADV1-02).
+        listOf(".MainActivity", ".guard.BlockActivity").forEach { activity ->
+            val declaration = lineOf(manifest(), activity)
+            assertTrue("$activity must set resizeableActivity=false", declaration.contains("android:resizeableActivity=\"false\""))
+        }
+    }
+
+    @Test
+    fun `nothing writes the accessibility switch through a secure setting`() {
+        // R10-ADV1-03: Android 13 ignores `setSecureSetting(ENABLED_ACCESSIBILITY_SERVICES)`
+        // for a Device Owner. The write was tried, failed, and reported failure for months; the
+        // sanctioned control is `setPermittedAccessibilityServices`, which the policy controller
+        // applies and reads back.
+        val offenders =
+            allMainSources().filter { file ->
+                val code = codeOnly(file.readText())
+                code.contains("setSecureSetting(")
+            }
+        assertTrue("these files still write a secure setting: $offenders", offenders.isEmpty())
+
+        val controller = mainSource("java/com/jeffers/phonediary/admin/DeviceOwnerPolicyController.kt")
+        assertTrue(
+            "the controller has to ask for the locks, or the module that implements them is dead code",
+            controller.contains("SystemAccessLocks.applyAccessibility"),
+        )
+        assertTrue(controller.contains("SystemAccessLocks.applyInputMethods"))
+
+        val locks = codeOnly(mainSource("java/com/jeffers/phonediary/admin/SystemAccessLocks.kt"))
+        assertTrue(locks.contains("setPermittedAccessibilityServices"))
+        assertTrue(locks.contains("setPermittedInputMethods"))
+        // And the lock is not "ours alone": a permitted list that dropped TalkBack would be an
+        // accessibility control that switches accessibility off, so what is already enabled
+        // and what the image ships stay permitted.
+        assertTrue(locks.contains("setOf(ownPackage) + enabledPackages + systemPackages"))
+    }
+
+    @Test
+    fun `the sensitive windows ask not to appear in recents`() {
+        val secureWindow = mainSource("java/com/jeffers/phonediary/security/SecureWindow.kt")
+        assertTrue(secureWindow.contains("setRecentsScreenshotEnabled(false)"))
+        // And the dialogs inside those screens defend their own window, which the activity's
+        // decor view does not reach (R10-A4-02).
+        val dialogs = mainSource("java/com/jeffers/phonediary/screens/SecureDialogs.kt")
+        assertTrue(dialogs.contains("SecureFlagPolicy.SecureOn"))
+        assertTrue(dialogs.contains("SecureWindow.apply(window)"))
+    }
+
+    @Test
+    fun `the screen-text collector consults the local gate before the policy`() {
+        val guard = mainSource("java/com/jeffers/phonediary/guard/AppGuardService.kt")
+        val body = codeOnly(guard)
+        val gate = body.indexOf("CollectionGate.allows(\"screen_text\")")
+        val capture = body.indexOf("ScreenText.Gatherer()")
+        assertTrue("the guard must ask the gate", gate > 0)
+        assertTrue("the gate must be asked before anything is read", gate < capture)
+    }
+}

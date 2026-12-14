@@ -4,6 +4,26 @@
     "ships": true,
     "notice": "The Android Open Source Project"
   },
+  "androidx.camera:camera-camera2": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.camera:camera-lifecycle": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.camera:camera-video": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
+  "androidx.camera:camera-view": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "The Android Open Source Project"
+  },
   "androidx.compose.animation:animation": {
     "license": "Apache-2.0",
     "ships": true,

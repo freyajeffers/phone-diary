@@ -40,27 +40,39 @@ test("a signature without a version is a v1 signature", () => {
   assert.equal(envelopeVersionOf({ envelope_version: "2" }), 1);
 });
 
-test("a v1 publish sends the body and the caller's expected revision", () => {
-  const request = publishRequest({ deviceId: DEVICE, expectedRevision: 3, body: BODY, signed: v1Signed });
-  assert.equal(request.rpc, "rpc_publish_policy_v1");
-  assert.equal(request.boundRevision, null);
-  assert.deepEqual(request.args, {
-    p_device: DEVICE,
-    p_expected_revision: 3,
-    p_body: BODY,
-    p_signature: v1Signed.signature,
-    p_signing_key_id: v1Signed.key_id,
-  });
+test("a v1 signature is refused now that the signing function is v2 only", () => {
+  // The signature would otherwise be published as a v1 revision, which no phone applies
+  // any more — a publish that looks successful and freezes the child's limits.
+  assert.throws(
+    () => publishRequest({ deviceId: DEVICE, expectedRevision: 3, body: BODY, signed: v1Signed }),
+    /retired v1 envelope/,
+  );
+  assert.throws(
+    () =>
+      publishRequest({
+        deviceId: DEVICE,
+        expectedRevision: 3,
+        body: BODY,
+        signed: v1Signed,
+        cosignature: { parent_key_id: "k", scheme: "ed25519", signature_b64: "sig" },
+      }),
+    /retired v1 envelope/,
+  );
 });
 
-test("a v2 publish uses the revision the envelope named, not the form's", () => {
+test("a v2 publish sends the form revision while retaining the envelope binding", () => {
   const request = publishRequest({ deviceId: DEVICE, expectedRevision: 3, body: BODY, signed: v2Signed });
   assert.equal(request.rpc, "rpc_publish_policy_v2");
   assert.equal(request.boundRevision, 7);
-  assert.equal(request.args.p_expected_revision, 7);
+  assert.equal(request.args.p_expected_revision, 3);
   assert.equal(request.args.p_envelope_version, 2);
   assert.equal(request.args.p_signed_payload, v2Signed.signed_payload);
   assert.equal(request.args.p_signing_key_id, v2Signed.key_id);
+});
+
+test("a stale form reaches the optimistic lock instead of being silently rebased", () => {
+  const request = publishRequest({ deviceId: DEVICE, expectedRevision: 3, body: BODY, signed: v2Signed });
+  assert.notEqual(request.args.p_expected_revision, request.boundRevision);
 });
 
 test("a v2 signature that cannot say what it was bound to is refused", () => {
@@ -89,13 +101,8 @@ test("publishing without a signature or key id is refused before any call", () =
   );
 });
 
-test("a v1 authorization keeps its four fields", () => {
-  assert.deepEqual(unenrollAuthorization(v1Signed), {
-    key_id: v1Signed.key_id,
-    canonical: v1Signed.canonical,
-    signature: v1Signed.signature,
-    sha256: v1Signed.sha256,
-  });
+test("a v1 authorization is refused now that the signing function is v2 only", () => {
+  assert.throws(() => unenrollAuthorization(v1Signed), /retired v1 authorization/);
 });
 
 test("a v2 authorization names its domain and carries the signed bytes", () => {

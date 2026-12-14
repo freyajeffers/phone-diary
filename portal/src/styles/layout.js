@@ -16,7 +16,19 @@ export const LAYOUT_CSS = `
      screen rather than breaking a link in half. */
   header.bar nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
   header.bar nav a:hover, header.bar nav a[aria-current="page"] { color: var(--fg); }
-  header.bar .who { margin-left: auto; color: var(--muted); font-size: .85rem; }
+  header.bar .who { margin-inline-start: auto; color: var(--muted); font-size: .85rem; }
+  /* The language switcher is a toolbar control, like the theme links: one word of label,
+     a select the width of the longest language name, and a button that names the action.
+     A select whose visible label is only its own value is a control a screen-reader user
+     cannot tell from the theme; the label above is screen-reader-only, so it is announced and the
+     bar stays one line. */
+  header.bar .language { display: inline-flex; flex-wrap: wrap; align-items: center; gap: .25rem;
+    min-width: 0; font-size: var(--text-xs); }
+  header.bar .language select { min-height: 1.5rem; max-width: 100%; min-width: 0;
+    padding: 0 .2rem; font-size: var(--text-xs); }
+  header.bar .language button { min-height: 1.5rem; padding: .15rem .4rem; font-size: var(--text-xs);
+    background: transparent; border: 0; color: inherit; }
+  header.bar .language button:hover { color: var(--fg); background: var(--line); }
   .who { display: inline-flex; align-items: center; gap: .35rem; flex-wrap: wrap; }
   .theme-group { display: inline-flex; flex-wrap: wrap; gap: .15rem; }
   /* The signed-in address is one unbreakable token — an email has no spaces to wrap at — so

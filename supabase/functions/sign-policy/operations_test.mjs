@@ -22,6 +22,14 @@ test("a request that names no operation is a policy publish", () => {
   assert.equal(parsed.ok && parsed.value.operation, "publish_policy");
 });
 
+test("Postgres UUID fixtures without RFC version bits are accepted", () => {
+  const parsed = parseSignRequest({
+    device_id: "d0d0d0d0-0000-0000-0000-0000000000d1",
+    body: { revision: 1 },
+  });
+  assert.equal(parsed.ok, true);
+});
+
 test("an unknown operation is refused, not signed as a policy", () => {
   for (const operation of ["publish", "unenroll", "sign_anything", "", 7, {}]) {
     const parsed = parseSignRequest({ operation, device_id: DEVICE, body: { a: 1 } });

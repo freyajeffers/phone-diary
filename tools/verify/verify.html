@@ -1,0 +1,1923 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-wjzBJrfZoGAC3i7Fuj3vaXXcgjjVyZ3pLTi4q6YqgBw=' 'sha256-Gxj7LCeTg94wiS19PDLC6ol9oaHn7DvGjaYXK4GSwxk=' 'sha256-QSwOKJpHlWLLrXIbh7n0eI7xPhZtY5ft1bzC5JU3Cu0='; style-src 'sha256-ZXFWS5uEEZ+WpDPNt+7RZ8j5nFPkzfPMYIZQJjFJg4k='; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<title>Phone Diary — offline integrity verifier</title>
+<style>:root { color-scheme: light dark; }
+* { box-sizing: border-box; }
+body {
+  font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  margin: 0 auto; padding: 1.5rem 1.25rem 4rem; max-width: 52rem; color: #16171a; background: #fbfaf8;
+}
+h1 { font-size: 1.5rem; margin: 0 0 .25rem; }
+h2 { font-size: 1.15rem; margin: 1.75rem 0 .5rem; }
+h3 { font-size: 1rem; margin: 1.25rem 0 .4rem; }
+p { margin: .5rem 0; }
+.meta { color: #52525b; font-size: .85rem; }
+.verdict { font-size: 1.1rem; font-weight: 600; margin-top: 1rem; }
+.verdict.ok { color: #0b5f33; }
+.verdict.bad { color: #a4161a; }
+table { border-collapse: collapse; width: 100%; margin: .4rem 0 1rem; }
+td, th { border-bottom: 1px solid #d9d9d9; padding: .35rem .4rem; text-align: left; }
+th { font-weight: 600; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+ul.findings { padding-left: 1.2rem; }
+#pd-drop {
+  border: 2px dashed #b7b3a9; border-radius: .6rem; padding: 1.5rem 1rem; text-align: center;
+  margin: 1rem 0; background: #f4f1ea;
+}
+#pd-drop.over { border-color: #0b5f33; background: #eef5ef; }
+label.pd-pick {
+  display: inline-block; min-height: 48px; line-height: 48px; padding: 0 1.1rem; border-radius: .4rem;
+  background: #16171a; color: #fbfaf8; font-weight: 600; cursor: pointer;
+}
+label.pd-pick:focus-within { outline: 3px solid #0b5f33; outline-offset: 2px; }
+input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+button {
+  min-height: 48px; padding: 0 1.1rem; border-radius: .4rem; border: 1px solid #16171a;
+  background: transparent; font: inherit; cursor: pointer;
+}
+.qr { margin: 1rem 0; }
+.qr svg { width: 9rem; height: 9rem; }
+details { margin: .75rem 0; }
+summary { cursor: pointer; font-weight: 600; }
+@media (prefers-color-scheme: dark) {
+  body { color: #f2efe9; background: #16171a; }
+  .meta { color: #a8a8b3; }
+  td, th { border-bottom-color: #3a3a42; }
+  #pd-drop { background: #1f2024; border-color: #4a4a55; }
+  label.pd-pick { background: #f2efe9; color: #16171a; }
+  button { border-color: #f2efe9; color: inherit; }
+}
+@media print {
+  body { background: #fff; color: #000; max-width: none; }
+  #pd-drop, label.pd-pick, #pd-print, details { display: none; }
+}
+</style>
+</head>
+<body>
+<main>
+<h1>Phone Diary — offline integrity verifier</h1>
+<p class="meta">This page checks a <code>verify-bundle.json</code> export. It runs entirely on
+this computer: no network requests, no analytics, no upload. The transparency-log key it uses
+is written into this file, not fetched.</p>
+
+<div id="pd-drop">
+  <p><strong>Drop the bundle here</strong>, or choose the file.</p>
+  <p><label class="pd-pick" for="pd-file">Choose the bundle file</label>
+  <input type="file" id="pd-file" accept="application/json,.json"></p>
+  <p class="meta">Nothing leaves this page. Opening this file from a folder is enough.</p>
+</div>
+
+<p id="pd-status" role="status" aria-live="polite"></p>
+<div id="pd-result"></div>
+<p><button type="button" id="pd-print">Print this sheet</button></p>
+
+<details>
+  <summary>What this verification proves</summary>
+  <ul>
+    <li>Each checkpoint's contents hash to the digest it records, and each links to the one before it.</li>
+    <li>The chain has a defined beginning: the first checkpoint points at sixty-four zeroes.</li>
+    <li>Every anchor verifies offline against a Sigstore key compiled into this page, and names
+        this checkpoint's digest.</li>
+    <li>Every event row hashes to the value a watched checkpoint recorded for its batch, so a
+        row cannot be added, edited, reordered or dropped without this page failing.</li>
+    <li>Per-day row counts agree with the counts the witness recorded, so filtering a day out of
+        the export fails rather than passing quietly.</li>
+  </ul>
+</details>
+<details>
+  <summary>What it cannot prove</summary>
+  <ul>
+    <li>That the phone recorded an accurate event. A signature proves origin, not truth.</li>
+    <li>That nothing was deleted before it was witnessed. A host that stops writing checkpoints
+        is the watchdog's job, not this file's.</li>
+    <li>Who was holding the phone; that comes from enrollment, not from these rows.</li>
+    <li>That entries beyond the days covered are complete. The daily counts are the guard, and
+        they count days, not individual entries.</li>
+  </ul>
+</details>
+
+<p class="meta">A terminal equivalent ships in the same release:
+<code>python3 tools/verify/verify_bundle.py verify-bundle.json</code>, which also prints a
+one-page PDF cover sheet. Both verifiers apply the same rules to the same fixture file.</p>
+</main>
+<script>/*
+ * The verification core of the offline bundle verifier, in one classic script.
+ *
+ * This file is not served and it is not imported: `tools/verify/build_verify.py` copies it,
+ * byte for byte, into `verify.html`. It is a classic script (no modules) on purpose — a
+ * `type="module"` script on a `file://` URL is refused by Chrome's CORS rules, and a
+ * verifier that has to be served by a web server is a verifier that needs the host it is
+ * supposed to be independent of.
+ *
+ * Everything here is dependency-free and runs identically in a browser and in Node:
+ *
+ *   - RFC 8785 canonical JSON (`jcs`) — the same bytes `tools/witness/canonical.py` produces.
+ *   - SHA-256, written out rather than taken from `crypto.subtle`, because `crypto.subtle`
+ *     is absent in some non-secure contexts and a verifier that throws on the parent's old
+ *     laptop is worse than useless. A second implementation also means the Python half is
+ *     checked against something rather than against itself.
+ *   - ECDSA P-256 verification over `BigInt`, for Sigstore's Signed Entry Timestamp. Same
+ *     reasoning: no `crypto.subtle` dependency, and the arithmetic is short enough to read.
+ *
+ * What it proves is written down in `docs/16-witnessing-and-verification.md`; the short
+ * version is that every number the court sheet prints is recomputed from the rows that were
+ * verified, never read out of the bundle's own `summary`.
+ */
+(function (root) {
+  "use strict";
+
+  var MAX_SAFE_INTEGER = 9007199254740991;
+
+  /* ------------------------------------------------------------------ canonical JSON */
+
+  function jcsString(value) {
+    var out = '"';
+    for (var index = 0; index < value.length; index += 1) {
+      var code = value.charCodeAt(index);
+      var character = value[index];
+      if (character === '"') out += '\\"';
+      else if (character === "\\") out += "\\\\";
+      else if (character === "\b") out += "\\b";
+      else if (character === "\f") out += "\\f";
+      else if (character === "\n") out += "\\n";
+      else if (character === "\r") out += "\\r";
+      else if (character === "\t") out += "\\t";
+      else if (code < 0x20) out += "\\u" + code.toString(16).padStart(4, "0");
+      else out += character;
+    }
+    return out + '"';
+  }
+
+  function jcsNumber(value) {
+    if (!Number.isFinite(value)) throw new Error("NaN and infinities have no JSON spelling");
+    if (value === 0) return "0"; // covers -0
+    // An integer-valued number is formatted by `String`, which is ECMAScript's own
+    // Number::toString and therefore what RFC 8785 pins. Values past 2^53 have already lost
+    // precision by the time they arrive through JSON.parse, so `String` is the best available
+    // spelling; the Python half refuses an authored integer that large, and this half cannot
+    // tell the difference — so the fixture pins the values both can agree on.
+    if (Number.isInteger(value)) return String(value);
+    // `String(Number)` is ECMAScript's own Number::toString, which is what RFC 8785 pins.
+    return String(value);
+  }
+
+  function jcs(value) {
+    if (value === null || value === undefined) return "null";
+    var type = typeof value;
+    if (type === "boolean") return value ? "true" : "false";
+    if (type === "string") return jcsString(value);
+    if (type === "number") return jcsNumber(value);
+    if (Array.isArray(value)) {
+      var items = value.map(jcs);
+      return "[" + items.join(",") + "]";
+    }
+    if (type === "object") {
+      var keys = Object.keys(value).sort(function (left, right) {
+        // RFC 8785 sorts by UTF-16 code units, which is exactly what `<` does on strings.
+        return left < right ? -1 : left > right ? 1 : 0;
+      });
+      var pairs = keys.map(function (key) {
+        return jcsString(key) + ":" + jcs(value[key]);
+      });
+      return "{" + pairs.join(",") + "}";
+    }
+    throw new Error(type + " has no canonical JSON spelling");
+  }
+
+  /* ------------------------------------------------------------------ sha-256 */
+
+  var K256 = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ];
+
+  function sha256Bytes(bytes) {
+    var h = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19];
+    var length = bytes.length;
+    var padding = (length % 64 < 56 ? 56 : 120) - (length % 64);
+    var total = length + padding + 8;
+    var buffer = new Uint8Array(total);
+    buffer.set(bytes, 0);
+    buffer[length] = 0x80;
+    var bitLengthHigh = Math.floor(length / 0x20000000);
+    var bitLengthLow = (length * 8) >>> 0;
+    buffer[total - 8] = (bitLengthHigh >>> 24) & 0xff;
+    buffer[total - 7] = (bitLengthHigh >>> 16) & 0xff;
+    buffer[total - 6] = (bitLengthHigh >>> 8) & 0xff;
+    buffer[total - 5] = bitLengthHigh & 0xff;
+    buffer[total - 4] = (bitLengthLow >>> 24) & 0xff;
+    buffer[total - 3] = (bitLengthLow >>> 16) & 0xff;
+    buffer[total - 2] = (bitLengthLow >>> 8) & 0xff;
+    buffer[total - 1] = bitLengthLow & 0xff;
+
+    var w = new Array(64);
+    for (var offset = 0; offset < total; offset += 64) {
+      for (var i = 0; i < 16; i += 1) {
+        var j = offset + i * 4;
+        w[i] = ((buffer[j] << 24) | (buffer[j + 1] << 16) | (buffer[j + 2] << 8) | buffer[j + 3]) >>> 0;
+      }
+      for (var t = 16; t < 64; t += 1) {
+        var s0 = rotr(w[t - 15], 7) ^ rotr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+        var s1 = rotr(w[t - 2], 17) ^ rotr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+        w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0;
+      }
+      var a = h[0], b = h[1], c = h[2], d = h[3], e = h[4], f = h[5], g = h[6], hh = h[7];
+      for (var round = 0; round < 64; round += 1) {
+        var S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+        var choose = (e & f) ^ (~e & g);
+        var temp1 = (hh + S1 + choose + K256[round] + w[round]) >>> 0;
+        var S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+        var majority = (a & b) ^ (a & c) ^ (b & c);
+        var temp2 = (S0 + majority) >>> 0;
+        hh = g; g = f; f = e; e = (d + temp1) >>> 0;
+        d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+      }
+      h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0;
+      h[4] = (h[4] + e) >>> 0; h[5] = (h[5] + f) >>> 0; h[6] = (h[6] + g) >>> 0; h[7] = (h[7] + hh) >>> 0;
+    }
+    var out = "";
+    for (var index = 0; index < 8; index += 1) out += h[index].toString(16).padStart(8, "0");
+    return out;
+  }
+
+  function rotr(value, bits) {
+    return ((value >>> bits) | (value << (32 - bits))) >>> 0;
+  }
+
+  function utf8Bytes(text) {
+    if (typeof TextEncoder !== "undefined") return new TextEncoder().encode(text);
+    var escaped = unescape(encodeURIComponent(text));
+    var out = new Uint8Array(escaped.length);
+    for (var i = 0; i < escaped.length; i += 1) out[i] = escaped.charCodeAt(i);
+    return out;
+  }
+
+  function sha256Hex(text) {
+    return sha256Bytes(utf8Bytes(text));
+  }
+
+  function canonicalSha256(value) {
+    return sha256Hex(jcs(value));
+  }
+
+  /* ------------------------------------------------------------------ base64, hex */
+
+  function b64ToBytes(value) {
+    var text = String(value).replace(/[\r\n\s]/g, "");
+    if (typeof atob === "function") {
+      var binary = atob(text);
+      var out = new Uint8Array(binary.length);
+      for (var i = 0; i < binary.length; i += 1) out[i] = binary.charCodeAt(i);
+      return out;
+    }
+    var buffer = Buffer.from(text, "base64");
+    return new Uint8Array(buffer);
+  }
+
+  function hexToBytes(hex) {
+    var out = new Uint8Array(hex.length / 2);
+    for (var i = 0; i < out.length; i += 1) out[i] = parseInt(hex.substr(i * 2, 2), 16);
+    return out;
+  }
+
+  function isSha256Hex(value) {
+    return typeof value === "string" && /^[0-9a-f]{64}$/.test(value);
+  }
+
+  var ZERO_HASH = new Array(65).join("0");
+
+  /* ------------------------------------------------------------------ DER + P-256 */
+
+  var P256 = {
+    p: 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn,
+    // a is p - 3, derived rather than pasted: a mistyped nibble here is invisible until a
+    // signature that should verify does not, which is the worst way to find it.
+    a: 0xffffffff00000001000000000000000000000000ffffffffffffffffffffffffn - 3n,
+    b: 0x5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604bn,
+    n: 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551n,
+    gx: 0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296n,
+    gy: 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5n
+  };
+
+  function readTlv(bytes, offset) {
+    if (offset + 2 > bytes.length) throw new Error("truncated DER");
+    var tag = bytes[offset];
+    var length = bytes[offset + 1];
+    var cursor = offset + 2;
+    if (length & 0x80) {
+      var count = length & 0x7f;
+      if (count === 0 || count > 3 || cursor + count > bytes.length) throw new Error("bad DER length");
+      length = 0;
+      for (var i = 0; i < count; i += 1) length = (length << 8) | bytes[cursor + i];
+      cursor += count;
+    }
+    if (cursor + length > bytes.length) throw new Error("truncated DER value");
+    return { tag: tag, value: bytes.subarray(cursor, cursor + length), next: cursor + length };
+  }
+
+  function bytesToBigInt(bytes) {
+    var hex = "";
+    for (var i = 0; i < bytes.length; i += 1) hex += bytes[i].toString(16).padStart(2, "0");
+    return hex === "" ? 0n : BigInt("0x" + hex);
+  }
+
+  function mod(value, modulus) {
+    var result = value % modulus;
+    return result >= 0n ? result : result + modulus;
+  }
+
+  function modPow(base, exponent, modulus) {
+    var result = 1n;
+    var factor = mod(base, modulus);
+    var power = exponent;
+    while (power > 0n) {
+      if (power & 1n) result = (result * factor) % modulus;
+      factor = (factor * factor) % modulus;
+      power >>= 1n;
+    }
+    return result;
+  }
+
+  function modInverse(value, modulus) {
+    var old_r = mod(value, modulus), r = modulus;
+    var old_s = 1n, s = 0n;
+    while (r !== 0n) {
+      var quotient = old_r / r;
+      var next_r = old_r - quotient * r;
+      old_r = r; r = next_r;
+      var next_s = old_s - quotient * s;
+      old_s = s; s = next_s;
+    }
+    if (old_r !== 1n) throw new Error("not invertible");
+    return mod(old_s, modulus);
+  }
+
+  function pointAdd(left, right) {
+    if (left === null) return right;
+    if (right === null) return left;
+    if (left.x === right.x && mod(left.y + right.y, P256.p) === 0n) return null;
+    var slope;
+    if (left.x === right.x && left.y === right.y) {
+      slope = mod((3n * left.x * left.x + P256.a) * modInverse(2n * left.y, P256.p), P256.p);
+    } else {
+      slope = mod((right.y - left.y) * modInverse(right.x - left.x, P256.p), P256.p);
+    }
+    var x = mod(slope * slope - left.x - right.x, P256.p);
+    return { x: x, y: mod(slope * (left.x - x) - left.y, P256.p) };
+  }
+
+  function pointMul(scalar, point) {
+    var result = null;
+    var addend = point;
+    var k = scalar;
+    while (k > 0n) {
+      if (k & 1n) result = pointAdd(result, addend);
+      addend = pointAdd(addend, addend);
+      k >>= 1n;
+    }
+    return result;
+  }
+
+  function parseSpki(bytes) {
+    var outer = readTlv(bytes, 0);
+    if (outer.tag !== 0x30) throw new Error("SPKI is not a SEQUENCE");
+    var algorithm = readTlv(outer.value, 0);
+    if (algorithm.tag !== 0x30) throw new Error("AlgorithmIdentifier is not a SEQUENCE");
+    var oid = readTlv(algorithm.value, 0);
+    var oidHex = bytesToBigInt(oid.value).toString(16);
+    if (oidHex !== "2a8648ce3d0201") throw new Error("not an EC public key");
+    var curve = readTlv(algorithm.value, oid.next);
+    if (bytesToBigInt(curve.value).toString(16) !== "2a8648ce3d030107") throw new Error("not P-256");
+    var bits = readTlv(outer.value, algorithm.next);
+    if (bits.tag !== 0x03 || bits.value[0] !== 0x00) throw new Error("bad BIT STRING");
+    var point = bits.value.subarray(1);
+    if (point.length !== 65 || point[0] !== 0x04) throw new Error("unsupported point encoding");
+    var x = bytesToBigInt(point.subarray(1, 33));
+    var y = bytesToBigInt(point.subarray(33, 65));
+    var lhs = mod(y * y, P256.p);
+    var rhs = mod(x * x * x + P256.a * x + P256.b, P256.p);
+    if (lhs !== rhs) throw new Error("point is not on P-256");
+    return { x: x, y: y };
+  }
+
+  function pemToBytes(pem) {
+    var body = String(pem)
+      .split("\n")
+      .filter(function (line) {
+        return line && line.indexOf("-----") !== 0;
+      })
+      .join("");
+    return b64ToBytes(body);
+  }
+
+  function ecdsaVerify(publicKey, message, derSignature) {
+    try {
+      var sequence = readTlv(derSignature, 0);
+      if (sequence.tag !== 0x30) return false;
+      var r = readTlv(sequence.value, 0);
+      var s = readTlv(sequence.value, r.next);
+      if (r.tag !== 0x02 || s.tag !== 0x02) return false;
+      var rValue = bytesToBigInt(r.value);
+      var sValue = bytesToBigInt(s.value);
+      if (rValue <= 0n || rValue >= P256.n || sValue <= 0n || sValue >= P256.n) return false;
+      var digest = BigInt("0x" + sha256Bytes(message));
+      var w = modInverse(sValue, P256.n);
+      var u1 = mod(digest * w, P256.n);
+      var u2 = mod(rValue * w, P256.n);
+      var point = pointAdd(
+        pointMul(u1, { x: P256.gx, y: P256.gy }),
+        pointMul(u2, publicKey)
+      );
+      if (point === null) return false;
+      return mod(point.x, P256.n) === rValue;
+    } catch (error) {
+      return false;
+    }
+  }
+
+  /* ------------------------------------------------------------------ Rekor */
+
+  var PINNED_LOGS = [
+    {
+      label: "sigstore-public-good",
+      pem:
+        "-----BEGIN PUBLIC KEY-----\n" +
+        "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2G2Y+2tabdTV5BcGiBIx0a9fAFwr\n" +
+        "kBbmLSGtks4L3qX6yYY0zufBnhC8Ur/iy55GhWP/9A/bY2LhC30M9+RYtw==\n" +
+        "-----END PUBLIC KEY-----\n"
+    }
+  ];
+
+  function pinnedLogs(overrides) {
+    var source = Array.isArray(overrides) && overrides.length ? overrides : PINNED_LOGS;
+    return source.map(function (log) {
+      if (log.logId) return log;
+      return {
+        label: log.label,
+        pem: log.pem,
+        // Rekor derives logID as sha256(SPKI DER); recomputed here so a mistyped constant
+        // cannot pin the wrong log.
+        logId: sha256Bytes(pemToBytes(log.pem))
+      };
+    });
+  }
+
+  function verifyEntrySet(entry, logs) {
+    if (!entry || typeof entry !== "object") return { ok: false, reason: "rekor_entry_missing" };
+    var logId = entry.logID;
+    if (!isSha256Hex(logId)) return { ok: false, reason: "rekor_log_id_malformed" };
+    var pinned = pinnedLogs(logs).filter(function (log) {
+      return log.logId === logId;
+    })[0];
+    if (!pinned) return { ok: false, reason: "rekor_log_not_pinned" };
+    var signatureB64 = entry.verification && entry.verification.signedEntryTimestamp;
+    if (!signatureB64) return { ok: false, reason: "rekor_set_missing" };
+    var payload = jcs({
+      body: entry.body,
+      integratedTime: entry.integratedTime,
+      logID: entry.logID,
+      logIndex: entry.logIndex
+    });
+    var verified = ecdsaVerify(parseSpki(pemToBytes(pinned.pem)), utf8Bytes(payload), b64ToBytes(signatureB64));
+    return verified ? { ok: true, reason: "ok", logLabel: pinned.label } : { ok: false, reason: "rekor_set_invalid" };
+  }
+
+  function entryBody(entry) {
+    var decoded = b64ToBytes(entry.body);
+    var text;
+    if (typeof TextDecoder !== "undefined") {
+      text = new TextDecoder("utf-8").decode(decoded);
+    } else {
+      var binary = "";
+      for (var i = 0; i < decoded.length; i += 1) binary += String.fromCharCode(decoded[i]);
+      text = decodeURIComponent(escape(binary));
+    }
+    return JSON.parse(text);
+  }
+
+  function artifactDigest(entry) {
+    var body = entryBody(entry);
+    if (body.kind !== "hashedrekord") throw new Error("unsupported rekor kind " + body.kind);
+    var value = body.spec && body.spec.data && body.spec.data.hash && body.spec.data.hash.value;
+    if (!isSha256Hex(String(value).toLowerCase())) throw new Error("artifact digest malformed");
+    return String(value).toLowerCase();
+  }
+
+  function largestPowerOfTwoBelow(value) {
+    var power = 1;
+    while (power * 2 < value) power *= 2;
+    return power;
+  }
+
+  function inclusionRoot(leafBytes, index, size, proof) {
+    if (index < 0 || size <= 0 || index >= size) return null;
+    var hashes = proof.map(function (item) {
+      return hexToBytes(item);
+    });
+    var cursor = { at: 0 };
+    function rebuild(leafIndex, treeSize) {
+      if (treeSize === 1) return leafHash(leafBytes);
+      if (cursor.at >= hashes.length) return null;
+      var split = largestPowerOfTwoBelow(treeSize);
+      if (leafIndex < split) {
+        var left = rebuild(leafIndex, split);
+        if (!left || cursor.at >= hashes.length) return null;
+        var right = hashes[cursor.at];
+        cursor.at += 1;
+        return nodeHash(left, right);
+      }
+      var rightSide = rebuild(leafIndex - split, treeSize - split);
+      if (!rightSide || cursor.at >= hashes.length) return null;
+      var leftSide = hashes[cursor.at];
+      cursor.at += 1;
+      return nodeHash(leftSide, rightSide);
+    }
+    var root = rebuild(index, size);
+    if (!root) return null;
+    return Array.from(root)
+      .map(function (byte) {
+        return byte.toString(16).padStart(2, "0");
+      })
+      .join("");
+  }
+
+  function nodeHash(left, right) {
+    var combined = new Uint8Array(1 + left.length + right.length);
+    combined[0] = 0x01;
+    combined.set(left, 1);
+    combined.set(right, 1 + left.length);
+    return hexToBytes(sha256Bytes(combined));
+  }
+
+  function leafHash(bytes) {
+    var combined = new Uint8Array(1 + bytes.length);
+    combined[0] = 0x00;
+    combined.set(bytes, 1);
+    return hexToBytes(sha256Bytes(combined));
+  }
+
+  /* ------------------------------------------------------------------ bundle */
+
+  /* ------------------------------------------------------------------ findings */
+
+  // The same sentences the Python verifier prints, so a finding reads identically in a
+  // terminal, in a browser and on a printed cover sheet. A code with no sentence is a code
+  // nobody wrote a sentence for, and the test fails on it rather than rendering "undefined".
+  var SENTENCES = {
+    bundle_unreadable: "The file is not a verification bundle.",
+    bundle_version_unsupported: "This verifier does not understand that bundle version.",
+    empty_witness_checkpoints: "The bundle contains no witness checkpoints, so it proves nothing.",
+    empty_devices: "The bundle names no devices.",
+    device_unreadable: "A device entry cannot be read.",
+    checkpoint_unreadable: "A checkpoint entry cannot be read.",
+    checkpoint_digest_mismatch: "A checkpoint's contents do not hash to the digest it claims.",
+    checkpoint_seq_mismatch: "A checkpoint's object and its index disagree.",
+    checkpoint_gap: "A checkpoint is missing from the chain.",
+    checkpoint_fork: "A checkpoint does not link to the one before it.",
+    genesis_mismatch: "The first checkpoint does not point at sixty-four zeroes.",
+    audit_fork: "The audit log history was rewritten or truncated.",
+    truncated_chain: "The bundle starts part-way through the chain with nothing to floor it.",
+    unexplained_truncation: "The bundle starts later than the out-of-band floor explains.",
+    below_floor: "The bundle is older than the floor it was checked against.",
+    unanchored_bundle: "No checkpoint in the bundle is anchored in the public transparency log.",
+    stale_bundle: "The newest public timestamp is more than three hours old.",
+    rekor_set_invalid: "A transparency-log proof does not verify against the pinned Sigstore key.",
+    rekor_digest_mismatch: "A transparency-log entry is about a different checkpoint.",
+    rekor_entry_unreadable: "A transparency-log entry cannot be read.",
+    rekor_index_not_monotonic: "Transparency-log entries are not in log order.",
+    rekor_anchor_unknown_checkpoint: "A transparency-log entry names a checkpoint the bundle does not contain.",
+    proof_unreadable: "A sync proof entry cannot be read.",
+    proof_without_rows: "A sync proof has no rows in the bundle.",
+    proof_row_count_mismatch: "A sync proof's row count disagrees with its events.",
+    proof_row_range_mismatch: "A sync proof's local_seq range disagrees with its events.",
+    proof_rows_mismatch: "A sync proof's rows do not hash to the digest it claims.",
+    local_seq_gap: "A device's event stream has a gap.",
+    row_device_mismatch: "A row belongs to a different device than its proof.",
+    batch_head_unwitnessed: "A checkpoint names a device position that no proof in the bundle covers.",
+    batch_head_mismatch: "A device's rows do not hash to the value the witness recorded.",
+    device_rollback: "A device's stream went backwards between checkpoints.",
+    device_fork: "Two different batches claim the same position in a device's stream.",
+    daily_count_mismatch: "The rows in the bundle disagree with the daily count the witness recorded."
+  };
+
+  function find(findings, code, detail) {
+    findings.push({ code: code, detail: detail || "", sentence: SENTENCES[code] || "" });
+  }
+
+  function parseInstant(value) {
+    if (typeof value !== "string" || !value) return null;
+    var normalised = value.replace("Z", "+00:00");
+    var parsed = Date.parse(normalised);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  function groupBy(items, key) {
+    var out = {};
+    items.forEach(function (item) {
+      var bucket = String(item[key]);
+      if (!out[bucket]) out[bucket] = [];
+      out[bucket].push(item);
+    });
+    return out;
+  }
+
+  /**
+   * Verify a bundle and derive every number a cover sheet may print.
+   *
+   * `options.now` is milliseconds since the epoch (defaults to the wall clock),
+   * `options.minCheckpointSeq` is the out-of-band floor, `options.maxAgeMs` defaults to 3h.
+   * Findings are the whole answer: an empty list means every rule passed.
+   */
+  function verifyBundle(bundle, options) {
+    var settings = options || {};
+    var now = typeof settings.now === "number" ? settings.now : Date.now();
+    var maxAgeMs = typeof settings.maxAgeMs === "number" ? settings.maxAgeMs : 3 * 60 * 60 * 1000;
+    var findings = [];
+    var derived = {
+      checkpoints: 0,
+      devices: 0,
+      proofs: 0,
+      events: 0,
+      first_observed_at: "",
+      last_observed_at: "",
+      lowest_checkpoint_seq: 0,
+      highest_checkpoint_seq: 0,
+      daily_event_counts: {},
+      per_device_event_counts: {},
+      evicted_events: 0,
+      unanchored_clock_events: 0,
+      anchored_checkpoints: 0,
+      rekor_log_indexes: []
+    };
+
+    if (!bundle || typeof bundle !== "object") {
+      find(findings, "bundle_unreadable");
+      return { ok: false, findings: findings, derived: derived };
+    }
+    if (bundle.bundle_version !== 1) find(findings, "bundle_version_unsupported", String(bundle.bundle_version));
+
+    var checkpoints = Array.isArray(bundle.witness_checkpoints) ? bundle.witness_checkpoints.slice() : [];
+    var devices = Array.isArray(bundle.devices) ? bundle.devices : [];
+    var proofs = Array.isArray(bundle.device_sync_proofs) ? bundle.device_sync_proofs : [];
+    var events = Array.isArray(bundle.events) ? bundle.events : [];
+
+    if (!checkpoints.length) find(findings, "empty_witness_checkpoints");
+    if (!devices.length) find(findings, "empty_devices");
+
+    var deviceDigests = {};
+    devices.forEach(function (device, index) {
+      if (!device || typeof device.device_id_sha256 !== "string") {
+        find(findings, "device_unreadable", String(index));
+        return;
+      }
+      deviceDigests[device.device_id_sha256] = device;
+    });
+    derived.devices = Object.keys(deviceDigests).length;
+
+    /* -- checkpoints: digest, chain, audit monotonicity ------------------ */
+    checkpoints.sort(function (left, right) {
+      return (left.checkpoint_seq || 0) - (right.checkpoint_seq || 0);
+    });
+    var previous = null;
+    var anchoredIndexes = [];
+    var digests = {};
+    checkpoints.forEach(function (record) {
+      if (!record || typeof record !== "object" || !record.object) {
+        find(findings, "checkpoint_unreadable");
+        return;
+      }
+      var body = record.object;
+      var computed = canonicalSha256(body);
+      if (record.checkpoint_sha256 !== computed) {
+        find(findings, "checkpoint_digest_mismatch", String(record.checkpoint_seq));
+      }
+      if (record.checkpoint_seq !== body.checkpoint_seq) {
+        find(findings, "checkpoint_seq_mismatch", String(record.checkpoint_seq));
+      }
+      if (previous) {
+        if (body.checkpoint_seq !== previous.body.checkpoint_seq + 1) {
+          find(findings, "checkpoint_gap", previous.body.checkpoint_seq + " -> " + body.checkpoint_seq);
+        }
+        if (body.prev_checkpoint_sha256 !== previous.digest) {
+          find(findings, "checkpoint_fork", String(body.checkpoint_seq));
+        }
+        if (body.audit_seq < previous.body.audit_seq) {
+          find(findings, "audit_fork", "audit_seq went backwards");
+        } else if (body.audit_seq === previous.body.audit_seq && body.audit_head_hash !== previous.body.audit_head_hash) {
+          find(findings, "audit_fork", "audit head changed without growth");
+        }
+      } else if (body.checkpoint_seq === 1 && body.prev_checkpoint_sha256 !== ZERO_HASH) {
+        find(findings, "genesis_mismatch", "first checkpoint does not point at 64 zeroes");
+      }
+      digests[Number(body.checkpoint_seq)] = computed;
+      previous = { body: body, digest: computed };
+    });
+
+    // Anchors sit at the bundle level: an entry names the checkpoint's digest, so it can only
+    // exist once that digest does. Inside the body it would be a hash of itself.
+    (Array.isArray(bundle.rekor_anchors) ? bundle.rekor_anchors : []).forEach(function (anchor) {
+      if (!anchor || typeof anchor !== "object" || !anchor.entry) {
+        find(findings, "rekor_entry_unreadable", "anchor unreadable");
+        return;
+      }
+      var sequence = anchor.checkpoint_seq;
+      var verdict = verifyEntrySet(anchor.entry, settings.logs);
+      if (!verdict.ok) {
+        find(findings, "rekor_set_invalid", verdict.reason + " at " + sequence);
+        return;
+      }
+      var anchored;
+      try {
+        anchored = artifactDigest(anchor.entry);
+      } catch (error) {
+        find(findings, "rekor_entry_unreadable", String(error.message));
+        return;
+      }
+      var expected = Object.prototype.hasOwnProperty.call(digests, String(sequence)) ? digests[sequence] : null;
+      if (expected === null) {
+        find(findings, "rekor_anchor_unknown_checkpoint", String(sequence));
+      } else if (anchored !== expected) {
+        find(findings, "rekor_digest_mismatch", String(sequence));
+      }
+      if (typeof anchor.entry.logIndex === "number") anchoredIndexes.push(anchor.entry.logIndex);
+      derived.anchored_checkpoints += 1;
+    });
+
+    if (anchoredIndexes.length > 1) {
+      for (var index = 1; index < anchoredIndexes.length; index += 1) {
+        if (!(anchoredIndexes[index] > anchoredIndexes[index - 1])) {
+          find(findings, "rekor_index_not_monotonic", String(anchoredIndexes[index]));
+          break;
+        }
+      }
+    }
+    derived.rekor_log_indexes = anchoredIndexes;
+    derived.checkpoints = checkpoints.length;
+
+    /* -- out-of-band floor and truncation ------------------------------- */
+    var floor = typeof settings.minCheckpointSeq === "number" ? settings.minCheckpointSeq : null;
+    if (checkpoints.length) {
+      var highest = checkpoints[checkpoints.length - 1].checkpoint_seq;
+      var lowest = checkpoints[0].checkpoint_seq;
+      derived.highest_checkpoint_seq = highest;
+      derived.lowest_checkpoint_seq = lowest;
+      if (floor !== null && typeof highest === "number" && highest < floor) {
+        find(findings, "below_floor", "highest " + highest + " < floor " + floor);
+      }
+      if (lowest > 1) {
+        if (floor === null) {
+          find(findings, "truncated_chain", "bundle starts at " + lowest + " with no out-of-band floor");
+        } else if (lowest > floor + 1) {
+          find(findings, "unexplained_truncation", "starts at " + lowest + " but floor is " + floor);
+        }
+      }
+      // Staleness is measured from the transparency log's own clock, never from a field the
+      // server wrote: `anchored_at` is under the control of the host being verified.
+      var newestAnchored = null;
+      (Array.isArray(bundle.rekor_anchors) ? bundle.rekor_anchors : []).forEach(function (anchor) {
+        var entry = anchor && anchor.entry;
+        if (entry && Number.isFinite(entry.integratedTime)) {
+          newestAnchored = Math.max(newestAnchored === null ? 0 : newestAnchored, entry.integratedTime * 1000);
+        }
+      });
+      if (newestAnchored === null) {
+        find(findings, "unanchored_bundle");
+      } else if (now - newestAnchored > maxAgeMs) {
+        find(findings, "stale_bundle", Math.round((now - newestAnchored) / 3600000) + "h old");
+      }
+    }
+
+    /* -- rows, proofs and the witnessed batch heads --------------------- */
+    var rowsByProof = groupBy(events, "sync_proof_id");
+    var proofByDevice = {};
+    proofs.forEach(function (proof) {
+      if (!proof || typeof proof !== "object") {
+        find(findings, "proof_unreadable");
+        return;
+      }
+      derived.proofs += 1;
+      var rows = (rowsByProof[String(proof.proof_id)] || []).slice();
+      rows.sort(function (left, right) {
+        return (left.local_seq || 0) - (right.local_seq || 0);
+      });
+      if (!rows.length) {
+        find(findings, "proof_without_rows", String(proof.proof_id));
+        return;
+      }
+      if (rows.length !== proof.event_count) {
+        find(findings, "proof_row_count_mismatch", String(proof.proof_id));
+      }
+      if (rows[0].local_seq !== proof.local_seq_from || rows[rows.length - 1].local_seq !== proof.local_seq_to) {
+        find(findings, "proof_row_range_mismatch", String(proof.proof_id));
+      }
+      for (var step = 1; step < rows.length; step += 1) {
+        if (rows[step].local_seq !== rows[step - 1].local_seq + 1) {
+          find(findings, "local_seq_gap", String(proof.proof_id) + " at " + rows[step].local_seq);
+          break;
+        }
+      }
+      rows.forEach(function (row) {
+        if (row.device_id_sha256 !== proof.device_id_sha256) {
+          find(findings, "row_device_mismatch", String(proof.proof_id));
+        }
+      });
+      var rowsDigest = canonicalSha256(rows);
+      if (rowsDigest !== proof.rows_sha256) {
+        find(findings, "proof_rows_mismatch", String(proof.proof_id));
+      }
+      if (!proofByDevice[proof.device_id_sha256]) proofByDevice[proof.device_id_sha256] = [];
+      proofByDevice[proof.device_id_sha256].push({
+        proof: proof,
+        rowsDigest: rowsDigest,
+        lastSeq: proof.local_seq_to
+      });
+    });
+
+    var newestBody = checkpoints.length ? checkpoints[checkpoints.length - 1].object : null;
+    if (newestBody && Array.isArray(newestBody.device_batch_heads)) {
+      newestBody.device_batch_heads.forEach(function (head) {
+        var candidates = (proofByDevice[head.device_id_sha256] || []).filter(function (item) {
+          return item.lastSeq === head.last_sync_seq;
+        });
+        if (!candidates.length) {
+          find(findings, "batch_head_unwitnessed", String(head.device_id_sha256).slice(0, 12) + "…");
+          return;
+        }
+        var matched = candidates.some(function (item) {
+          return item.rowsDigest === head.last_batch_sha256;
+        });
+        if (!matched) {
+          find(findings, "batch_head_mismatch", String(head.device_id_sha256).slice(0, 12) + "…");
+        }
+      });
+    }
+
+    /* -- per-device progression across checkpoints ---------------------- */
+    var lastHeads = {};
+    checkpoints.forEach(function (record) {
+      var heads = record.object && record.object.device_batch_heads;
+      if (!Array.isArray(heads)) return;
+      heads.forEach(function (head) {
+        var known = lastHeads[head.device_id_sha256];
+        if (known) {
+          if (head.last_sync_seq < known.last_sync_seq) {
+            find(findings, "device_rollback", String(head.device_id_sha256).slice(0, 12) + "…");
+          } else if (
+            head.last_sync_seq === known.last_sync_seq &&
+            head.last_batch_sha256 !== known.last_batch_sha256
+          ) {
+            find(findings, "device_fork", String(head.device_id_sha256).slice(0, 12) + "…");
+          }
+        }
+        lastHeads[head.device_id_sha256] = head;
+      });
+    });
+
+    /* -- daily counts, derived from rows and compared with the witness --- */
+    var derivedDaily = {};
+    events.forEach(function (event) {
+      derived.events += 1;
+      var day = typeof event.observed_at === "string" ? event.observed_at.slice(0, 10) : "";
+      if (day) derivedDaily[day] = (derivedDaily[day] || 0) + 1;
+      derived.per_device_event_counts[event.device_id_sha256] =
+        (derived.per_device_event_counts[event.device_id_sha256] || 0) + 1;
+      if (event.evicted === true) derived.evicted_events += 1;
+      if (event.clock_state && event.clock_state !== "trusted") derived.unanchored_clock_events += 1;
+      var observed = parseInstant(event.observed_at);
+      if (observed !== null) {
+        if (!derived.first_observed_at || observed < Date.parse(derived.first_observed_at)) {
+          derived.first_observed_at = new Date(observed).toISOString().replace(".000Z", "Z");
+        }
+        if (!derived.last_observed_at || observed > Date.parse(derived.last_observed_at)) {
+          derived.last_observed_at = new Date(observed).toISOString().replace(".000Z", "Z");
+        }
+      }
+    });
+    derived.daily_event_counts = derivedDaily;
+
+    var witnessed = {};
+    checkpoints.forEach(function (record) {
+      var counts = record.object && record.object.daily_counts;
+      if (!Array.isArray(counts)) return;
+      counts.forEach(function (entry) {
+        if (!entry || typeof entry.day !== "string") return;
+        witnessed[entry.day] = entry.events;
+      });
+    });
+    // Only whole days are compared: a bundle exported mid-day legitimately holds fewer rows
+    // for today than the checkpoint that counts it, and a verifier that flagged that would
+    // be wrong every afternoon.
+    var exportDay = typeof bundle.exported_at === "string" ? bundle.exported_at.slice(0, 10) : "";
+    Object.keys(witnessed).forEach(function (day) {
+      if (exportDay && day >= exportDay) return;
+      if ((derivedDaily[day] || 0) !== witnessed[day]) {
+        find(
+          findings,
+          "daily_count_mismatch",
+          day + ": rows " + (derivedDaily[day] || 0) + " vs witness " + witnessed[day]
+        );
+      }
+    });
+
+    return { ok: findings.length === 0, findings: findings, derived: derived };
+  }
+
+  root.PDVerify = {
+    SENTENCES: SENTENCES,
+    jcs: jcs,
+    sha256Hex: sha256Hex,
+    canonicalSha256: canonicalSha256,
+    ecdsaVerifyP256: ecdsaVerify,
+    parseSpki: parseSpki,
+    pemToBytes: pemToBytes,
+    b64ToBytes: b64ToBytes,
+    verifyEntrySet: verifyEntrySet,
+    artifactDigest: artifactDigest,
+    inclusionRoot: inclusionRoot,
+    leafHash: leafHash,
+    pinnedLogs: pinnedLogs,
+    verifyBundle: verifyBundle,
+    ZERO_HASH: ZERO_HASH
+  };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+<script>/**
+ * A QR code, encoded here rather than fetched from someone else's image service.
+ *
+ * A pairing code is the one secret a parent reads off the portal and types into a phone
+ * she is holding in one hand. A QR turns that transcription into a photograph, so it has
+ * to be *here*: an image fetched from a QR API would hand the code to a third party, need
+ * a network round trip to render, and force an `img-src https:` exception into a CSP whose
+ * whole point is that nothing leaves the host.
+ *
+ * So this is ISO/IEC 18004, versions 1-30, error-correction level M — every symbol whose
+ * payload is up to 1,373 bytes. Versions 1-4 are the pairing link (`phonediary://pair?code=…`
+ * is 31 bytes); versions 5-13 cover the zero-touch bundle on its own; and versions 14-30
+ * exist because the *document* that goes in a provisioning square is far bigger than the
+ * bundle inside it — it repeats Android's own `android.app.extra.PROVISIONING_*` keys, which
+ * are named in full, so a real square is 600-750 bytes and lands around version 18-22. An
+ * encoder that stopped at 13 could not draw a real one at all, which is how a page can
+ * render "the square could not be drawn" in production while every unit test passes on the
+ * small bundle. [qrMatrix] still refuses rather than quietly emitting a symbol that will not
+ * scan.
+ *
+ * Level M because this code's enemy is a phone camera at an angle and a screen whose
+ * brightness a child has turned down. Level L would fit a payload in a smaller symbol, but
+ * smaller means denser, and a denser grid is the same damage from the other direction; Q
+ * and H buy damage tolerance by taking modules away from the data, for scratches this
+ * symbol is never going to collect behind a sheet of glass.
+ *
+ * The output is one `<path>` with every dark module as a subpath, over one white
+ * rectangle. One path rather than one `<rect>` per module: far fewer bytes, no hairline
+ * seams between adjacent modules at fractional zoom levels, and exactly two objects for a
+ * renderer to composite.
+ */
+
+/** The quiet zone, in modules. The standard says four; scanners forgive less, phones do not. */
+const QUIET_ZONE = 4;
+
+/**
+ * The characters a pairing code can contain, and the same order the app uses. A code is
+ * only ever these; [pairingUri] refuses anything else rather than encoding a link that
+ * will be rejected by the phone.
+ */
+const PAIRING_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+
+/** A pairing code is eight characters: see `PairingCode.kt` and `rpc_create_pairing_code_v1`. */
+const PAIRING_CODE_LENGTH = 8;
+
+/**
+ * QR alphanumeric mode's own character set (ISO/IEC 18004 table 5). Mode is chosen, not
+ * assumed: a link full of lowercase letters has to be byte mode, but a module that only
+ * ever emitted byte mode would make the alphanumeric path untested and wrong by the time
+ * someone used it.
+ */
+const ALPHANUMERIC = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ $%*+-./:";
+
+/**
+ * Symbol geometry and error-correction layout for version-M symbols 1-13.
+ *
+ * `blocks` is `[dataCodewords, count]` per group, in the order the standard interleaves
+ * them (shorter groups first); `ecPerBlock` is the Reed-Solomon length for every block in
+ * that version. `alignment` is the alignment-pattern centres without the corner 6, which
+ * [buildGrid] adds back. The totals are checked in the tests against the standard's
+ * capacity table, because a transposed digit here produces a symbol that is the right size
+ * and does not scan.
+ *
+ * Versions 7 and up also carry a 18-bit version field — the symbol's own size, printed on
+ * it — which is why [buildGrid] has a second function pattern to place.
+ *
+ * @type {Record<number, { ecPerBlock: number, blocks: number[][], alignment: number[] }>}
+ */
+const VERSIONS = Object.freeze({
+  1: { ecPerBlock: 10, blocks: [[16, 1]], alignment: [] },
+  2: { ecPerBlock: 16, blocks: [[28, 1]], alignment: [18] },
+  3: { ecPerBlock: 26, blocks: [[44, 1]], alignment: [22] },
+  4: { ecPerBlock: 18, blocks: [[32, 2]], alignment: [26] },
+  5: { ecPerBlock: 24, blocks: [[43, 2]], alignment: [30] },
+  6: { ecPerBlock: 16, blocks: [[27, 4]], alignment: [34] },
+  7: { ecPerBlock: 18, blocks: [[31, 4]], alignment: [22, 38] },
+  8: { ecPerBlock: 22, blocks: [[38, 2], [39, 2]], alignment: [24, 42] },
+  9: { ecPerBlock: 22, blocks: [[36, 3], [37, 2]], alignment: [26, 46] },
+  10: { ecPerBlock: 26, blocks: [[43, 4], [44, 1]], alignment: [28, 50] },
+  11: { ecPerBlock: 30, blocks: [[50, 1], [51, 4]], alignment: [30, 54] },
+  12: { ecPerBlock: 22, blocks: [[36, 6], [37, 2]], alignment: [32, 58] },
+  13: { ecPerBlock: 22, blocks: [[37, 8], [38, 1]], alignment: [34, 62] },
+  14: { ecPerBlock: 24, blocks: [[40, 4], [41, 5]], alignment: [26, 46, 66] },
+  15: { ecPerBlock: 24, blocks: [[41, 5], [42, 5]], alignment: [26, 48, 70] },
+  16: { ecPerBlock: 28, blocks: [[45, 7], [46, 3]], alignment: [26, 50, 74] },
+  17: { ecPerBlock: 28, blocks: [[46, 10], [47, 1]], alignment: [30, 54, 78] },
+  18: { ecPerBlock: 26, blocks: [[43, 9], [44, 4]], alignment: [30, 56, 82] },
+  19: { ecPerBlock: 26, blocks: [[44, 3], [45, 11]], alignment: [30, 58, 86] },
+  20: { ecPerBlock: 26, blocks: [[41, 3], [42, 13]], alignment: [34, 62, 90] },
+  21: { ecPerBlock: 26, blocks: [[42, 17]], alignment: [28, 50, 72, 94] },
+  22: { ecPerBlock: 28, blocks: [[46, 17]], alignment: [26, 50, 74, 98] },
+  23: { ecPerBlock: 28, blocks: [[47, 4], [48, 14]], alignment: [30, 54, 78, 102] },
+  24: { ecPerBlock: 28, blocks: [[45, 6], [46, 14]], alignment: [28, 54, 80, 106] },
+  25: { ecPerBlock: 28, blocks: [[47, 8], [48, 13]], alignment: [32, 58, 84, 110] },
+  26: { ecPerBlock: 28, blocks: [[46, 19], [47, 4]], alignment: [30, 58, 86, 114] },
+  27: { ecPerBlock: 28, blocks: [[45, 22], [46, 3]], alignment: [34, 62, 90, 118] },
+  28: { ecPerBlock: 28, blocks: [[45, 3], [46, 23]], alignment: [26, 50, 74, 98, 122] },
+  29: { ecPerBlock: 28, blocks: [[45, 21], [46, 7]], alignment: [30, 54, 78, 102, 126] },
+  30: { ecPerBlock: 28, blocks: [[47, 19], [48, 10]], alignment: [26, 52, 78, 104, 130] },
+});
+
+const MAX_VERSION = 30;
+
+// --- GF(256), as QR defines it: 0x11d, with 2 as the primitive element --------------
+
+const EXP = new Uint8Array(512);
+const LOG = new Uint8Array(256);
+{
+  let x = 1;
+  for (let i = 0; i < 255; i += 1) {
+    EXP[i] = x;
+    LOG[x] = i;
+    x <<= 1;
+    if (x & 0x100) x ^= 0x11d;
+  }
+  for (let i = 255; i < 512; i += 1) EXP[i] = EXP[i - 255];
+}
+
+/** @param {number} a @param {number} b */
+function multiply(a, b) {
+  return a === 0 || b === 0 ? 0 : EXP[LOG[a] + LOG[b]];
+}
+
+/**
+ * The generator polynomial of the given degree: (x - a^0)(x - a^1)…(x - a^(degree-1)).
+ * Coefficients highest power first, so `coefficients[0]` is always 1.
+ *
+ * @param {number} degree
+ * @returns {number[]}
+ */
+function generatorPolynomial(degree) {
+  /** @type {number[]} */
+  let poly = [1];
+  for (let i = 0; i < degree; i += 1) {
+    const root = EXP[i];
+    /** @type {number[]} */
+    const next = new Array(poly.length + 1).fill(0);
+    for (let j = 0; j < poly.length; j += 1) {
+      next[j] ^= poly[j];
+      next[j + 1] ^= multiply(poly[j], root);
+    }
+    poly = next;
+  }
+  return poly;
+}
+
+/**
+ * The Reed-Solomon remainder of `data` divided by `generator` — the error-correction
+ * codewords that follow it in the symbol.
+ *
+ * @param {number[]} data
+ * @param {number[]} generator
+ * @returns {number[]}
+ */
+function remainder(data, generator) {
+  const degree = generator.length - 1;
+  /** @type {number[]} */
+  const rest = new Array(degree).fill(0);
+  for (const byte of data) {
+    const factor = byte ^ /** @type {number} */ (rest[0]);
+    rest.shift();
+    rest.push(0);
+    for (let i = 0; i < degree; i += 1) rest[i] ^= multiply(generator[i + 1], factor);
+  }
+  return rest;
+}
+
+// --- The data stream ----------------------------------------------------------------
+
+/**
+ * How many bits a version can hold once its error-correction overhead is taken out.
+ *
+ * @param {number} version
+ */
+function capacityBits(version) {
+  const spec = VERSIONS[version];
+  const dataCodewords = spec.blocks.reduce((sum, [len, count]) => sum + len * count, 0);
+  return dataCodewords * 8;
+}
+
+/**
+ * Appends the low `count` bits of `value`, most significant first.
+ *
+ * @param {number[]} bits
+ * @param {number} value
+ * @param {number} count
+ */
+function appendBits(bits, value, count) {
+  for (let i = count - 1; i >= 0; i -= 1) bits.push((value >>> i) & 1);
+}
+
+/**
+ * The data codewords for `text` at `version`, or null when they do not fit.
+ *
+ * @param {string} text
+ * @param {number} version
+ * @returns {number[]|null}
+ */
+function dataCodewords(text, version) {
+  const bytes = new TextEncoder().encode(text);
+  const alphanumeric = text.length > 0 && [...text].every((char) => ALPHANUMERIC.includes(char));
+  // The character-count field widens at version 10: byte mode counts bytes in 8 bits for
+  // versions 1-9 and 16 bits above that, alphanumeric characters in 9 and then 11. Getting
+  // this wrong is invisible below version 10 and produces a symbol that does not decode
+  // above it, which is exactly where the provisioning bundle lives.
+  const wide = version >= 10;
+  const countBits = alphanumeric ? (wide ? 11 : 9) : (wide ? 16 : 8);
+  const characters = alphanumeric ? [...text] : [...bytes];
+
+  /** @type {number[]} */
+  const bits = [];
+  appendBits(bits, alphanumeric ? 0b0010 : 0b0100, 4);
+  if (characters.length >= 2 ** countBits) return null;
+  appendBits(bits, characters.length, countBits);
+
+  if (alphanumeric) {
+    const chars = /** @type {string[]} */ (characters);
+    for (let i = 0; i < chars.length; i += 2) {
+      const first = ALPHANUMERIC.indexOf(chars[i]);
+      if (i + 1 < chars.length) {
+        appendBits(bits, first * 45 + ALPHANUMERIC.indexOf(chars[i + 1]), 11);
+      } else {
+        appendBits(bits, first, 6);
+      }
+    }
+  } else {
+    for (const byte of /** @type {number[]} */ (characters)) appendBits(bits, byte, 8);
+  }
+
+  const capacity = capacityBits(version);
+  if (bits.length > capacity) return null;
+
+  // Terminator, then the byte boundary, then the two pad bytes alternating forever. A
+  // symbol shorter than its capacity is not a smaller symbol; it is the same symbol with
+  // filler, and 0xec/0x11 is the filler the standard names so a decoder can tell.
+  appendBits(bits, 0, Math.min(4, capacity - bits.length));
+  while (bits.length % 8 !== 0) bits.push(0);
+  /** @type {number[]} */
+  const codewords = [];
+  for (let i = 0; i < bits.length; i += 8) {
+    let byte = 0;
+    for (let j = 0; j < 8; j += 1) byte = (byte << 1) | bits[i + j];
+    codewords.push(byte);
+  }
+  for (let pad = 0; codewords.length * 8 < capacity; pad += 1) {
+    codewords.push(pad % 2 === 0 ? 0xec : 0x11);
+  }
+  return codewords;
+}
+
+/**
+ * Splits the data codewords into blocks, appends each block's error correction, and
+ * interleaves them the way the standard requires: the first codeword of every block,
+ * then the second of every block, and so on, with the shorter blocks' tails last.
+ *
+ * @param {number} version
+ * @param {number[]} data
+ * @returns {number[]}
+ */
+function interleave(version, data) {
+  const spec = VERSIONS[version];
+  const generator = generatorPolynomial(spec.ecPerBlock);
+
+  /** @type {number[][]} */
+  const dataBlocks = [];
+  /** @type {number[][]} */
+  const ecBlocks = [];
+  let at = 0;
+  for (const [length, count] of spec.blocks) {
+    for (let i = 0; i < count; i += 1) {
+      const block = data.slice(at, at + length);
+      at += length;
+      dataBlocks.push(block);
+      ecBlocks.push(remainder(block, generator));
+    }
+  }
+
+  /** @type {number[]} */
+  const out = [];
+  const longest = Math.max(...dataBlocks.map((block) => block.length));
+  for (let i = 0; i < longest; i += 1) {
+    for (const block of dataBlocks) {
+      if (i < block.length) out.push(block[i]);
+    }
+  }
+  for (let i = 0; i < spec.ecPerBlock; i += 1) {
+    for (const block of ecBlocks) out.push(block[i]);
+  }
+  return out;
+}
+
+// --- The symbol ---------------------------------------------------------------------
+
+/**
+ * The 15-bit format information for error-correction level M and `mask`: 5 data bits
+ * (level, then mask) followed by their BCH(15,5) check, then XORed with the pattern that
+ * keeps it from being all zeros.
+ *
+ * @param {number} mask
+ */
+function formatInformation(mask) {
+  const data = mask; // level M is 0b00, so the five data bits are just the mask
+  let rest = data;
+  for (let i = 0; i < 10; i += 1) rest = (rest << 1) ^ ((rest >>> 9) * 0x537);
+  return ((data << 10) | rest) ^ 0x5412;
+}
+
+/**
+ * @param {number} mask
+ * @param {number} row
+ * @param {number} column
+ */
+function maskApplies(mask, row, column) {
+  switch (mask) {
+    case 0: return (row + column) % 2 === 0;
+    case 1: return row % 2 === 0;
+    case 2: return column % 3 === 0;
+    case 3: return (row + column) % 3 === 0;
+    case 4: return (Math.floor(row / 2) + Math.floor(column / 3)) % 2 === 0;
+    case 5: return ((row * column) % 2) + ((row * column) % 3) === 0;
+    case 6: return (((row * column) % 2) + ((row * column) % 3)) % 2 === 0;
+    default: return (((row + column) % 2) + ((row * column) % 3)) % 2 === 0;
+  }
+}
+
+/**
+ * The four penalty rules of ISO/IEC 18004 §8.8.2, summed. Every mask produces a
+ * decodable symbol; this is how the encoder picks the one least likely to confuse a
+ * camera: long runs, blocks that look like a finder, and an unbalanced light/dark mix
+ * are all things a poor scan starts from.
+ *
+ * @param {boolean[][]} grid
+ */
+function penalty(grid) {
+  const size = grid.length;
+  let score = 0;
+
+  // 1:1:3:1:1 with four light modules on one side is a finder's own signature; the
+  // standard penalises both orientations of it.
+  const finder = [true, false, true, true, true, false, true, false, false, false, false];
+  const reversedFinder = [...finder].reverse();
+
+  /** @param {boolean[]} line */
+  function lineScore(line) {
+    let sum = 0;
+    let run = 1;
+    for (let i = 1; i <= line.length; i += 1) {
+      if (i < line.length && line[i] === line[i - 1]) {
+        run += 1;
+        continue;
+      }
+      if (run >= 5) sum += 3 + (run - 5);
+      run = 1;
+    }
+    for (let i = 0; i + 11 <= line.length; i += 1) {
+      const window = line.slice(i, i + 11);
+      const same = /** @type {(pattern: boolean[]) => boolean} */ ((pattern) =>
+        pattern.every((value, at) => value === window[at]));
+      if (same(finder) || same(reversedFinder)) sum += 40;
+    }
+    return sum;
+  }
+
+  for (let i = 0; i < size; i += 1) {
+    score += lineScore(grid[i]);
+    score += lineScore(grid.map((row) => row[i]));
+  }
+
+  for (let row = 0; row < size - 1; row += 1) {
+    for (let column = 0; column < size - 1; column += 1) {
+      const value = grid[row][column];
+      if (value === grid[row][column + 1] && value === grid[row + 1][column] && value === grid[row + 1][column + 1]) {
+        score += 3;
+      }
+    }
+  }
+
+  let dark = 0;
+  for (const row of grid) for (const value of row) if (value) dark += 1;
+  const percent = (dark * 100) / (size * size);
+  score += Math.floor(Math.abs(percent - 50) / 5) * 10;
+  return score;
+}
+
+/**
+ * The 18-bit version information for a symbol of `version`: 6 bits of version followed by
+ * their BCH(18,6) check, generator polynomial 0x1f25. Unlike the format field it is not
+ * masked — there is nothing to hide, and a decoder needs it before it trusts anything else.
+ *
+ * @param {number} version
+ */
+function versionInformation(version) {
+  let rest = version;
+  for (let i = 0; i < 12; i += 1) rest = (rest << 1) ^ ((rest >>> 11) * 0x1f25);
+  return (version << 12) | rest;
+}
+
+/**
+ * The module grid for `version` and `codewords`, unmasked and without format
+ * information: function patterns first, then the data bits zig-zagging up and down the
+ * two free columns on the right.
+ *
+ * @param {number} version
+ * @param {number[]} codewords
+ * @returns {{ size: number, modules: boolean[][], reserved: boolean[][] }}
+ */
+function buildGrid(version, codewords) {
+  const size = 17 + 4 * version;
+  /** @type {boolean[][]} */
+  const modules = Array.from({ length: size }, () => new Array(size).fill(false));
+  /** @type {boolean[][]} */
+  const reserved = Array.from({ length: size }, () => new Array(size).fill(false));
+
+  /**
+   * @param {number} row
+   * @param {number} column
+   * @param {boolean} dark
+   */
+  function setFunction(row, column, dark) {
+    modules[row][column] = dark;
+    reserved[row][column] = true;
+  }
+
+  /**
+   * A finder is a 3-module dark ring, a 1-module light ring and a 3x3 dark core. Its
+   * separator is the light ring outside it, which is why the loop runs from -1.
+   *
+   * @param {number} row
+   * @param {number} column
+   */
+  function finder(row, column) {
+    for (let dr = -1; dr <= 7; dr += 1) {
+      for (let dc = -1; dc <= 7; dc += 1) {
+        const r = row + dr;
+        const c = column + dc;
+        if (r < 0 || r >= size || c < 0 || c >= size) continue;
+        const inside = dr >= 0 && dr <= 6 && dc >= 0 && dc <= 6;
+        const edge = dr === 0 || dr === 6 || dc === 0 || dc === 6;
+        const core = dr >= 2 && dr <= 4 && dc >= 2 && dc <= 4;
+        setFunction(r, c, inside && (edge || core));
+      }
+    }
+  }
+  finder(0, 0);
+  finder(0, size - 7);
+  finder(size - 7, 0);
+
+  // Alignment: the same 5x5 shape in the middle of the symbol, for versions 2 and up.
+  //
+  // Before the timing pattern, not after, because from version 7 the grid has three or more
+  // alignment centres and two of the resulting patterns sit *on* the timing row and column.
+  // Python's encoder and the standard both draw them first and let the timing line run
+  // around them; drawing timing first makes those two patterns look "already taken" and
+  // silently drops 40 modules — a symbol that is the right size, encodes the right bytes
+  // and does not scan.
+  const alignment = VERSIONS[version].alignment;
+  for (const row of [6, ...alignment]) {
+    for (const column of [6, ...alignment]) {
+      if (reserved[row][column]) continue; // the three finder corners have no alignment
+      for (let dr = -2; dr <= 2; dr += 1) {
+        for (let dc = -2; dc <= 2; dc += 1) {
+          setFunction(row + dr, column + dc, Math.max(Math.abs(dr), Math.abs(dc)) !== 1);
+        }
+      }
+    }
+  }
+
+  // Timing: the alternating row and column between the finders, which is what tells a
+  // scanner how big a module is before it has decoded anything. Only where an alignment
+  // pattern does not already own the cell.
+  for (let i = 8; i < size - 8; i += 1) {
+    if (!reserved[6][i]) setFunction(6, i, i % 2 === 0);
+    if (!reserved[i][6]) setFunction(i, 6, i % 2 === 0);
+  }
+
+  // Format information lives in two copies, so a symbol with a thumb over one of them
+  // still scans. Reserved here, written once the mask is chosen.
+  /** @type {[number, number][]} */
+  const formatCells = [];
+  for (let i = 0; i <= 5; i += 1) formatCells.push([i, 8]);
+  formatCells.push([7, 8], [8, 8], [8, 7]);
+  for (let i = 9; i < 15; i += 1) formatCells.push([8, 14 - i]);
+  for (let i = 0; i < 8; i += 1) formatCells.push([8, size - 1 - i]);
+  for (let i = 8; i < 15; i += 1) formatCells.push([size - 15 + i, 8]);
+  formatCells.push([size - 8, 8]); // the dark module, always set
+  for (const [row, column] of formatCells) reserved[row][column] = true;
+
+  // Version information: the symbol's own size in 18 bits (6 of version, 12 of BCH(18,6)
+  // check), printed twice — under the top-right finder and beside the bottom-left one — so
+  // a decoder that has inferred a size from the timing pattern can confirm it. Versions 1-6
+  // have none, which is why this is conditional rather than a table of zeros: a version-6
+  // symbol with a version block in it is a symbol no scanner will accept.
+  if (version >= 7) {
+    const bits = versionInformation(version);
+    for (let i = 0; i < 18; i += 1) {
+      const dark = ((bits >>> i) & 1) === 1;
+      const first = size - 11 + (i % 3);
+      const second = Math.floor(i / 3);
+      setFunction(first, second, dark);
+      setFunction(second, first, dark);
+    }
+  }
+
+  // Data: two columns at a time, from the bottom right, alternating upwards and
+  // downwards, skipping the vertical timing column entirely.
+  let bit = 0;
+  let upward = true;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let step = 0; step < size; step += 1) {
+      const row = upward ? size - 1 - step : step;
+      for (let column = right; column > right - 2; column -= 1) {
+        if (reserved[row][column]) continue;
+        modules[row][column] = bit < codewords.length * 8
+          ? ((codewords[bit >> 3] >>> (7 - (bit & 7))) & 1) === 1
+          : false; // remainder bits pad a version whose capacity is not a multiple of 8
+        bit += 1;
+      }
+    }
+    upward = !upward;
+  }
+
+  return { size, modules, reserved };
+}
+
+/**
+ * Writes the format information for `mask` into a copy of the grid.
+ *
+ * @param {boolean[][]} modules
+ * @param {number} mask
+ */
+function withFormat(modules, mask) {
+  const size = modules.length;
+  const bits = formatInformation(mask);
+  /** @param {number} row @param {number} column @param {number} index */
+  const write = (row, column, index) => {
+    modules[row][column] = ((bits >>> index) & 1) === 1;
+  };
+
+  for (let i = 0; i <= 5; i += 1) write(i, 8, i);
+  write(7, 8, 6);
+  write(8, 8, 7);
+  write(8, 7, 8);
+  for (let i = 9; i < 15; i += 1) write(8, 14 - i, i);
+
+  for (let i = 0; i < 8; i += 1) write(8, size - 1 - i, i);
+  for (let i = 8; i < 15; i += 1) write(size - 15 + i, 8, i);
+  modules[size - 8][8] = true;
+}
+
+/**
+ * A copy of the grid with `mask` applied and its format information written.
+ *
+ * @param {{ size: number, modules: boolean[][], reserved: boolean[][] }} base
+ * @param {number} mask
+ * @returns {boolean[][]}
+ */
+function maskedGrid(base, mask) {
+  const grid = base.modules.map((row) => [...row]);
+  for (let row = 0; row < base.size; row += 1) {
+    for (let column = 0; column < base.size; column += 1) {
+      if (!base.reserved[row][column] && maskApplies(mask, row, column)) {
+        grid[row][column] = !grid[row][column];
+      }
+    }
+  }
+  withFormat(grid, mask);
+  return grid;
+}
+
+/**
+ * Encode `text` as a QR symbol.
+ *
+ * `version` is chosen as the smallest symbol that holds the text, unless a caller names
+ * one (the tests do, to pin the geometry). `mask` is chosen by penalty score unless a
+ * caller names one. Both are returned, so a caller can assert on them and a decoder can
+ * read the symbol back.
+ *
+ * @param {string} text
+ * @param {{ version?: number, mask?: number }} [options]
+ * @returns {{ version: number, mask: number, size: number, modules: boolean[][], penalty: number }}
+ * @throws {RangeError} when the text does not fit a version 1-4 symbol at level M
+ */
+function qrMatrix(text, options = {}) {
+  if (typeof text !== "string" || text.length === 0) {
+    throw new RangeError("a QR symbol needs something to say");
+  }
+  if (options.version !== undefined && (options.version < 1 || options.version > MAX_VERSION)) {
+    throw new RangeError(`this encoder knows versions 1-${MAX_VERSION}, not ${options.version}`);
+  }
+
+  let version = options.version ?? 0;
+  /** @type {number[]|null} */
+  let data = null;
+  if (version) {
+    data = dataCodewords(text, version);
+    if (!data) throw new RangeError(`"${text}" does not fit a version ${version} symbol at level M`);
+  } else {
+    for (let candidate = 1; candidate <= MAX_VERSION; candidate += 1) {
+      data = dataCodewords(text, candidate);
+      if (data) {
+        version = candidate;
+        break;
+      }
+    }
+    if (!data) {
+      throw new RangeError(
+        `"${text}" is too long for a version 1-${MAX_VERSION} QR symbol at level M (1,373 bytes at version 30)`,
+      );
+    }
+  }
+
+  const codewords = interleave(version, /** @type {number[]} */ (data));
+  const base = buildGrid(version, codewords);
+
+  if (options.mask !== undefined) {
+    const grid = maskedGrid(base, options.mask);
+    return { version, mask: options.mask, size: base.size, modules: grid, penalty: penalty(grid) };
+  }
+
+  // No mask named: encode eight times and keep the square that scored best. Every one of
+  // them decodes; this is about which one a camera is least likely to misread, and the
+  // score is taken with the format bits already drawn because they are part of the
+  // symbol §8.8.2 asks about.
+  let mask = 0;
+  let bestScore = Infinity;
+  /** @type {boolean[][]} */
+  let best = [];
+  for (let candidate = 0; candidate < 8; candidate += 1) {
+    const grid = maskedGrid(base, candidate);
+    const score = penalty(grid);
+    if (score < bestScore) {
+      bestScore = score;
+      best = grid;
+      mask = candidate;
+    }
+  }
+
+  return { version, mask, size: base.size, modules: best, penalty: bestScore };
+}
+
+// --- The two things this module is for -----------------------------------------------
+
+/**
+ * The link the app opens: `phonediary://pair?code=XXXXXXXX`.
+ *
+ * The code is normalised the way `PairingCode.normalize` does it — case, spaces and
+ * dashes fall away — because a code pasted from a page that grouped it `ABCD-EFGH` is
+ * the same code. It returns null rather than a link the phone will refuse when the
+ * result is not eight characters of the alphabet: a QR that scans into "invalid code"
+ * is worse than no QR, because the parent has no way to tell which half lied.
+ *
+ * @param {unknown} code
+ * @returns {string|null}
+ */
+function pairingUri(code) {
+  const normalised = String(code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+  if (normalised.length !== PAIRING_CODE_LENGTH) return null;
+  if (![...normalised].every((char) => PAIRING_ALPHABET.includes(char))) return null;
+  return `phonediary://pair?code=${normalised}`;
+}
+
+/**
+ * `A B C D E F G H`, the way a person would read a code down a phone line.
+ *
+ * @param {string} code
+ * @returns {string}
+ */
+function spokenCode(code) {
+  return String(code ?? "").toUpperCase().replace(/[^A-Z0-9]/g, "").split("").join(" ");
+}
+
+/**
+ * @param {string} value
+ * @returns {string}
+ */
+function escapeAttr(value) {
+  return String(value)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/**
+ * The symbol as one inline `<svg>`: a white quiet zone, then every dark module as a
+ * subpath of a single `<path>`.
+ *
+ * `shape-rendering="crispEdges"` is not decoration. A QR is a grid of squares, and a
+ * renderer with anti-aliasing on will average the two colours across every module
+ * boundary, which is exactly the blur a camera's binariser has to undo. The quiet zone
+ * is a real `<rect>` rather than padding in the stylesheet so it survives a dark theme,
+ * a print stylesheet and a screenshot: the white square around the code is part of the
+ * code.
+ *
+ * The SVG is sized by CSS (`.pair-qr svg`), not by width/height attributes, so it stays
+ * sharp at any zoom and prints at the page's own scale.
+ *
+ * @param {string} text
+ * @param {{ label?: string }} [options] `label` is what a screen reader hears instead of
+ *   the squares, so a caller should say what the code is *for*, not that it is a QR code.
+ * @returns {string}
+ */
+function qrSvg(text, options = {}) {
+  const { size, modules } = qrMatrix(text);
+  const span = size + QUIET_ZONE * 2;
+  /** @type {string[]} */
+  const runs = [];
+  for (let row = 0; row < size; row += 1) {
+    let column = 0;
+    while (column < size) {
+      if (!modules[row][column]) {
+        column += 1;
+        continue;
+      }
+      const start = column;
+      while (column < size && modules[row][column]) column += 1;
+      const width = column - start;
+      runs.push(`M${start + QUIET_ZONE} ${row + QUIET_ZONE}h${width}v1h-${width}z`);
+    }
+  }
+
+  const label = escapeAttr(options.label ?? "QR code");
+  // `role="img"` with a `<title>` is the drawing's name in SVG's own terms, and the
+  // `aria-label` beside it is the same sentence stated in ARIA — the attribute wins where
+  // both are supported, so the square is announced once, as what it is for. The `<title>`
+  // is also what makes the symbol a named image to a consumer that reads markup rather
+  // than the accessibility tree (the portal's offline audit is one).
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${span} ${span}" role="img" aria-label="${label}" shape-rendering="crispEdges"><title>${label}</title><rect width="${span}" height="${span}" fill="#ffffff"/><path fill="#000000" d="${runs.join("")}"/></svg>`;
+}
+
+/**
+ * The pairing QR for `code`, or "" when the code cannot be turned into a link. The
+ * caller keeps its typed instructions either way, so "" degrades to the screen that
+ * existed before this module did.
+ *
+ * @param {unknown} code
+ * @param {{ label?: string }} [options]
+ * @returns {string}
+ */
+function pairingQrSvg(code, options = {}) {
+  const uri = pairingUri(code);
+  if (!uri) return "";
+  return qrSvg(uri, {
+    label: options.label ?? "Pairing QR code: the same code as the letters beside it, as a link the Phone Diary app can scan.",
+  });
+}
+
+globalThis.PDQr = { qrMatrix: qrMatrix, QUIET_ZONE: QUIET_ZONE };
+</script>
+<script>/*
+ * The page half of `verify.html`: read a bundle the parent dropped on it, hand it to
+ * `PDVerify`, and render the result with `textContent` and nothing else.
+ *
+ * Deliberately dumb. Every rule lives in `verify_core.js`, which the Node test runs directly
+ * against the same fixture file this page runs in a browser — so a rendering change cannot
+ * quietly change a verdict, and a verdict change cannot hide in the DOM code.
+ *
+ * There is no `innerHTML` here, and a test asserts that: a bundle is untrusted input, and a
+ * verifier that builds markup out of it is a verifier that can be made to run an attacker's
+ * script on the parent's machine while telling the parent the record is intact.
+ */
+(function (root) {
+  "use strict";
+
+  function el(tag, className, text) {
+    var node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined && text !== null) node.textContent = String(text);
+    return node;
+  }
+
+  function formatDerived(derived) {
+    var rows = [
+      ["Witness checkpoints verified", derived.checkpoints + " (#" + derived.lowest_checkpoint_seq + "–#" + derived.highest_checkpoint_seq + ")"],
+      ["Anchored in the public transparency log", derived.anchored_checkpoints],
+      ["Devices", derived.devices],
+      ["Sync proofs verified", derived.proofs],
+      ["Event rows verified", derived.events],
+      ["First observed (UTC)", derived.first_observed_at || "—"],
+      ["Last observed (UTC)", derived.last_observed_at || "—"],
+      ["Events dropped for queue overflow", derived.evicted_events],
+      ["Events with an unanchored clock", derived.unanchored_clock_events]
+    ];
+    return rows;
+  }
+
+  function renderQr(container, url) {
+    if (!root.PDQr || !url) return;
+    var matrix;
+    try {
+      matrix = root.PDQr.qrMatrix(url);
+    } catch (error) {
+      container.textContent = "The public log entry could not be drawn as a square: " + url;
+      return;
+    }
+    var span = matrix.size + root.PDQr.QUIET_ZONE * 2;
+    var svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 " + span + " " + span);
+    svg.setAttribute("role", "img");
+    svg.setAttribute("aria-label", "QR square for the public log entry at index " + matrix.size);
+    var path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    var runs = [];
+    for (var row = 0; row < matrix.size; row += 1) {
+      var column = 0;
+      while (column < matrix.size) {
+        if (!matrix.modules[row][column]) {
+          column += 1;
+          continue;
+        }
+        var start = column;
+        while (column < matrix.size && matrix.modules[row][column]) column += 1;
+        var width = column - start;
+        // The quiet zone is part of the symbol: a scanner needs the pale margin to find it.
+        runs.push("M" + (start + root.PDQr.QUIET_ZONE) + " " + (row + root.PDQr.QUIET_ZONE) + "h" + width + "v1h-" + width + "z");
+      }
+    }
+    path.setAttribute("d", runs.join(""));
+    svg.appendChild(path);
+    container.replaceChildren(svg);
+    var link = el("p", "meta", url);
+    container.appendChild(link);
+  }
+
+  function render(documentRoot, result, sourceName) {
+    var derived = result.derived;
+    var verdict = el(
+      "p",
+      "verdict " + (result.ok ? "ok" : "bad"),
+      result.ok ? "VERIFIED — this record has not been altered since it was captured." : "NOT VERIFIED"
+    );
+    documentRoot.replaceChildren();
+
+    documentRoot.appendChild(el("h2", null, sourceName));
+    documentRoot.appendChild(verdict);
+    documentRoot.appendChild(
+      el(
+        "p",
+        "meta",
+        result.ok
+          ? "Every check passed: the chain links, the public log entries verify offline, and " +
+            "every row hashes to the value the witness recorded."
+          : "One or more checks failed. The findings below name which ones; the record should not be " +
+            "relied on until they are explained."
+      )
+    );
+
+    var findingList = el("ul", "findings");
+    if (result.findings.length) {
+      result.findings.forEach(function (finding) {
+        var item = el("li");
+        item.appendChild(el("strong", null, finding.code));
+        item.appendChild(document.createTextNode(" — " + (finding.sentence || finding.code)));
+        if (finding.detail) item.appendChild(el("span", "meta", " " + finding.detail));
+        findingList.appendChild(item);
+      });
+    } else {
+      findingList.appendChild(el("li", null, "No findings."));
+    }
+    documentRoot.appendChild(findingList);
+
+    var table = el("table");
+    var head = el("tr");
+    head.appendChild(el("th", null, "Measure"));
+    head.appendChild(el("th", "num", "Value"));
+    table.appendChild(head);
+    formatDerived(derived).forEach(function (pair) {
+      var row = el("tr");
+      row.appendChild(el("td", null, pair[0]));
+      row.appendChild(el("td", "num", pair[1]));
+      table.appendChild(row);
+    });
+    documentRoot.appendChild(el("h3", null, "What the record contains"));
+    documentRoot.appendChild(table);
+
+    var days = Object.keys(derived.daily_event_counts).sort();
+    if (days.length) {
+      documentRoot.appendChild(el("h3", null, "Rows per day (recounted from the exported rows)"));
+      var dayTable = el("table");
+      days.forEach(function (day) {
+        var row = el("tr");
+        row.appendChild(el("td", null, day));
+        row.appendChild(el("td", "num", derived.daily_event_counts[day]));
+        dayTable.appendChild(row);
+      });
+      documentRoot.appendChild(dayTable);
+    }
+
+    var qr = el("div", "qr");
+    if (derived.rekor_log_indexes && derived.rekor_log_indexes.length) {
+      var newest = Math.max.apply(null, derived.rekor_log_indexes);
+      renderQr(qr, "https://search.sigstore.dev/?logIndex=" + newest);
+    }
+    documentRoot.appendChild(qr);
+  }
+
+  function wire() {
+    if (typeof document === "undefined") return;
+    var target = document.getElementById("pd-result");
+    var status = document.getElementById("pd-status");
+    var input = document.getElementById("pd-file");
+    var drop = document.getElementById("pd-drop");
+    if (!target || !input) return;
+
+    function handleFile(file) {
+      if (!file) return;
+      status.textContent = "Reading " + file.name + "…";
+      var reader = new FileReader();
+      reader.onerror = function () {
+        status.textContent = "That file could not be read.";
+      };
+      reader.onload = function () {
+        var data;
+        try {
+          data = JSON.parse(String(reader.result));
+        } catch (error) {
+          status.textContent = "That file is not a verification bundle (it is not JSON).";
+          target.replaceChildren();
+          return;
+        }
+        var result = root.PDVerify.verifyBundle(data, {});
+        status.textContent = "";
+        render(target, result, file.name);
+      };
+      reader.readAsText(file);
+    }
+
+    input.addEventListener("change", function () {
+      handleFile(input.files && input.files[0]);
+    });
+    var printButton = document.getElementById("pd-print");
+    if (printButton) {
+      printButton.addEventListener("click", function () {
+        root.print();
+      });
+    }
+    if (drop) {
+      ["dragenter", "dragover"].forEach(function (name) {
+        drop.addEventListener(name, function (event) {
+          event.preventDefault();
+          drop.classList.add("over");
+        });
+      });
+      ["dragleave", "drop"].forEach(function (name) {
+        drop.addEventListener(name, function (event) {
+          event.preventDefault();
+          drop.classList.remove("over");
+        });
+      });
+      drop.addEventListener("drop", function (event) {
+        var transfer = event.dataTransfer;
+        if (transfer && transfer.files && transfer.files.length) handleFile(transfer.files[0]);
+      });
+    }
+  }
+
+  if (typeof document !== "undefined") {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", wire);
+    } else {
+      wire();
+    }
+  }
+
+  root.PDVerifyPage = { render: render, formatDerived: formatDerived };
+})(typeof globalThis !== "undefined" ? globalThis : this);
+</script>
+</body>
+</html>

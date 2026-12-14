@@ -1,6 +1,7 @@
 // @ts-check
 // The live device summary and the fragment that replaces it every 15 seconds.
 
+import { t } from "../i18n/index.js";
 import {
   absoluteTime,
   deviceTimezone,
@@ -247,13 +248,11 @@ export function deviceLiveFragment({
 
   let usageState;
   if (usageStatus === "unavailable") {
-    usageState = `<div class="notice bad" role="alert"><strong>Usage data is temporarily unavailable.</strong>
-  Reload this page to try again. The portal is not treating this failure as zero activity.</div>`;
+    usageState = `<div class="notice bad" role="alert"><strong>${t("body.w11b.device-summary.1")}</strong>${t("body.w11b.device-summary.2")}</div>`;
   } else if (usageStatus === "failed") {
-    usageState = `<div class="notice bad" role="alert"><strong>Usage data could not be refreshed.</strong>
-  Reload this page to try again. Existing data is not being replaced with an empty report.</div>`;
+    usageState = `<div class="notice bad" role="alert"><strong>${t("body.w11b.device-summary.3")}</strong>${t("body.w11b.device-summary.4")}</div>`;
   } else if (usageStatus === "empty") {
-    usageState = `<p class="meta">No usage reported for today yet.</p>`;
+    usageState = `<p class="meta">${t("body.w11b.device-summary.5")}</p>`;
   } else {
     usageState = `${!usageIsToday ? `<p class="meta">This phone has not reported since ${escapeHtml(dayLabel(usageDate))}, so these are that day's numbers.</p>` : ""}${usageTable}`;
   }
@@ -283,7 +282,7 @@ export function deviceLiveFragment({
     })
     .join("")}</tbody>
 </table>`
-    : `<p class="meta">No commands issued yet.</p>`;
+    : `<p class="meta">${t("body.w11b.device-summary.6")}</p>`;
 
   return `${deviceSummarySection({
     device,
