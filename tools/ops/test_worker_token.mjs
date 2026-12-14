@@ -10,6 +10,11 @@ import {
   signatureMatches,
 } from "./worker-token.mjs";
 import { REQUIRED_ROLE, TOKEN_VARIABLE, embedToken } from "./embed-credential.mjs";
+import {
+  REQUIRED_ROLE as WITNESS_ROLE,
+  TOKEN_VARIABLE as WITNESS_TOKEN_VARIABLE,
+  witnessToken,
+} from "./witness-credential.mjs";
 
 const SECRET = "s".repeat(MINIMUM_SECRET_LENGTH);
 
@@ -99,5 +104,21 @@ test("a token that is not a JWT is refused before it is sent", () => {
   assert.throws(
     () => embedToken({ [TOKEN_VARIABLE]: "not-a-jwt" }),
     /three dot-separated parts/,
+  );
+});
+
+
+// --- the anchoring daemon's own check (KB-W12-02E) -----------------------------------
+test("the witness daemon presents a pd_witness_worker token and nothing else", () => {
+  const token = mint({ role: WITNESS_ROLE, secret: SECRET });
+  assert.equal(witnessToken({ [WITNESS_TOKEN_VARIABLE]: token }), token);
+  assert.throws(
+    () => witnessToken({ SUPABASE_SERVICE_ROLE_KEY: "service-role-key" }),
+    /no longer presents a key that bypasses row level security/,
+  );
+  const embed = mint({ role: "pd_embed_worker", secret: SECRET });
+  assert.throws(
+    () => witnessToken({ [WITNESS_TOKEN_VARIABLE]: embed }),
+    /names role pd_embed_worker/,
   );
 });

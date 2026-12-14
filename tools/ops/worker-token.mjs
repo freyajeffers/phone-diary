@@ -25,7 +25,11 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 
 /** The roles a host timer may hold. Anything else is a refusal, not a default. */
-export const ALLOWED_ROLES = Object.freeze(["pd_embed_worker", "pd_push_worker"]);
+export const ALLOWED_ROLES = Object.freeze([
+  "pd_embed_worker",
+  "pd_push_worker",
+  "pd_witness_worker",
+]);
 
 /** HS256 needs a real secret; a short one is a secret an attacker can brute-force offline. */
 export const MINIMUM_SECRET_LENGTH = 32;
