@@ -117,6 +117,7 @@ export const FORM_ERROR_CODES = Object.freeze([
   "breakglass-forbidden",
   "breakglass-rate-limited",
   "breakglass-failed",
+  "breakglass-scope-retired",
   "bundle-passphrase",
   "bundle-no-policy",
   "bundle-not-bundle",

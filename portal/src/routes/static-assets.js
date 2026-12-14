@@ -12,6 +12,18 @@ export const SUPABASE_UMD = readFileSync(
   "utf8",
 );
 
+// The zero-install standalone verifier (W12-02G) is the one shipped file in
+// `tools/verify-standalone/verify.html`. Serving those exact bytes — not a copy — means the
+// page a parent downloads from the portal is the page the tests drive, and its strict CSP
+// (inline script/style by hash only) is sent as the response header too, replacing the
+// portal's own header for this one document.
+const STANDALONE_VERIFIER = readFileSync(
+  new URL("../../../tools/verify-standalone/verify.html", import.meta.url),
+  "utf8",
+);
+const STANDALONE_CSP =
+  (STANDALONE_VERIFIER.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)"/) ?? [null, ""])[1];
+
 /** @param {string} name */
 export const publicFile = (name) => readFileSync(new URL(`../../public/${name}`, import.meta.url));
 
@@ -77,4 +89,12 @@ export function getSupabaseJs(c) {
   c.header("content-type", "text/javascript; charset=utf-8");
   c.header("cache-control", "public, max-age=3600");
   return c.body(SUPABASE_UMD);
+}
+
+/** The standalone browser verifier, byte-identical to `tools/verify-standalone/verify.html`. */
+export function getStandaloneVerifier(c) {
+  c.header("content-type", "text/html; charset=utf-8");
+  c.header("content-security-policy", STANDALONE_CSP);
+  c.header("cache-control", "no-store");
+  return c.body(STANDALONE_VERIFIER);
 }
