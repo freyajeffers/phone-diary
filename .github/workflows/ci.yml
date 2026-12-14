@@ -101,11 +101,11 @@ jobs:
       # The browser build is pinned by the Playwright version, which `portal/package.json`
       # holds exactly (no range): `playwright install` fetches the Chromium revision that
       # version names and nothing else, so "pinned" is a property of the lockfile rather
-      # than of this line (R12-SC-02). `--no-shell` keeps it to the full browser the matrix
-      # launches; the headless shell is a second download with different screenshot output.
+      # than of this line (R12-SC-02). Install the full browser pair because the default
+      # headless launcher uses the matching headless shell.
       - name: Install the pinned browser
         working-directory: portal
-        run: npx playwright install --with-deps --no-shell chromium
+        run: npx playwright install --with-deps chromium
 
       # The small renderers whose output is a claim ("24h 60m" was real).
       - name: Portal units

@@ -188,9 +188,11 @@ if "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD" not in portal_dependencies_text:
     raise SystemExit("the portal dependency install must refuse Playwright's postinstall download")
 
 browser_step = "\n".join(step_named("Install the pinned browser"))
-for token in ("--with-deps", "--no-shell", "chromium"):
+for token in ("--with-deps", "chromium"):
     if token not in browser_step:
         raise SystemExit(f"the pinned browser step must pass {token}")
+if "--no-shell" in browser_step:
+    raise SystemExit("the pinned browser step must install the default headless shell")
 
 # The browser build is chosen by the Playwright version, so the version is what is pinned.
 package_json = (ROOT / "portal" / "package.json").read_text(encoding="utf-8")
