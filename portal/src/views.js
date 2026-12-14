@@ -27,6 +27,7 @@ export {
   signInPage,
   startPage,
 } from "./views/pages-auth.js";
+export { integrityPage } from "./views/pages-audit.js";
 export { schoolCalendarPage } from "./views/pages-calendar.js";
 export { devicePage } from "./views/pages-device.js";
 export { householdPage } from "./views/pages-household.js";
