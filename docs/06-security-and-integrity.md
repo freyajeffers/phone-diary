@@ -1245,7 +1245,7 @@ RPC pins `TimeZone` to UTC for the call, which is what the appending sessions us
 asserts that recomputing from the exported text reproduces `entry_hash` for every audit row and
 every device event.
 
-**The five links.** The verifier is zero-dependency Node (standard library only), makes no
+**The six links.** The verifier is zero-dependency Node (standard library only), makes no
 network calls, and needs no database:
 
 | Link | What it recomputes | Refuses with |
@@ -1255,6 +1255,13 @@ network calls, and needs no database:
 | 3 | every event that names a `device_sync_proofs` batch: same device, `local_seq` inside the batch window, event count, and the phone's Ed25519 signature over `batch_sha256` | `PROOF_MISSING`, `PROOF_SEQ_OUT_OF_RANGE`, `PROOF_COUNT_MISMATCH`, `PROOF_SIGNATURE_INVALID` |
 | 4 | every policy revision's server signature over the **stored signed payload** (`PD_POLICY_V1\0` + canonical envelope, base64 because a NUL cannot live in a Postgres string), its bindings to the row, and — when split custody is on — the other parent's co-signature (Ed25519 card, or a WebAuthn P-256 assertion with challenge, origin, rpIdHash, UP and UV) | `POLICY_SIGNATURE_INVALID`, `POLICY_ENVELOPE_BINDING`, `POLICY_COSIGNATURE_MISSING`, `POLICY_COSIGNATURE_CHALLENGE`, `POLICY_COSIGNATURE_INVALID` |
 | 5 | the witness checkpoint chain: `sha256(previous | catalog_canonical | stamp)` for each checkpoint, linked to its predecessor from genesis | `WITNESS_CHAIN_BROKEN`, `WITNESS_GENESIS_BROKEN` |
+| 6 | running-vs-pinned software parity: each phone's reported `apk_sha256` against the release-gate hashes (`apk_sha256` / `allowed_apk_sha256`, array or keyed-object gate) of its latest signed policy revision; either side missing is reported, not passed | `APK_HASH_MISMATCH`, `APK_HASH_UNVERIFIED`, `RELEASE_UNREPORTED` |
+
+The same six links can be checked with no install and no terminal: `tools/verify-standalone/verify.html` is one unminified HTML page under 500 lines that uses WebCrypto only (`SHA-256`, Ed25519, ECDSA P-256, PBKDF2), refuses every network request through a strict hash-pinned CSP, and is served by the portal at `/verify.html` (W12-02G). It reads the same bundle, renders the six verdicts and the Operation SAS of every co-signed policy, and is held to the CLI fixtures by a Playwright run in real Chromium (`portal/test/verify/verify-standalone.spec.mjs`) plus structural tests (`tools/verify-standalone/verify-standalone.test.mjs`). Neither verifier offers synthetic tamper buttons.
+
+**The Operation SAS (`W12-02G`, `R9-PT-06`).** Every co-sign page shows six numbered words (`14 · amber`) derived from the exact canonical bytes with PBKDF2-HMAC-SHA256 (200,000 iterations) over `PD_COSIGN_V1|<operation>|sha256(canonical)`. The portal imports `supabase/functions/sign-policy/operation-sas.mjs`, the offline card tool (`tools/signing/cosign-offline.mjs sas` / `sign --op`) prints the same words, and `tools/verify-standalone/verify.html` and `tools/verify-family-chain.mjs` are held to `tools/signing/operation-sas-vectors.json`. Destructive co-signs (`DELETE_FAMILY`, `UNENROLL_DEVICE_OWNER`) additionally require the typed household name or device nickname and a consequence sentence before the passkey prompt opens.
+
+**Custody closures shipped with it.** Under split custody the server-held `unenroll` break-glass code is refused (`PT403 SCOPE_RETIRED`); a deletion request writes an immediate `FAMILY_DELETION_SCHEDULED` audit entry with a witness-receipt digest and every member (including a viewer) can read the 72-hour cooling-off notice; `rpc_update_device_info_v1` accepts a 64-hex `apk_sha256`; `rpc_device_proof_summary_v1` serves the child's own phone the facts its Proof & Privacy card shows; and `tools/backup/run-backup.sh` refuses any `AGE-SECRET-KEY-` in its config or environment.
 
 Exit status: `0` every link verified; `1` a link failed; `2` `WITNESS_FORK_DETECTED` (the
 bundle contradicts a pin); `3` the bundle could not be verified at all — an unreadable file, an

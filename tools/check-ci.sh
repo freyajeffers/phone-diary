@@ -252,14 +252,28 @@ else
 fi
 
 echo
-echo "########## offline chain verification (W12-02F) ##########"
+echo "########## offline chain verification (W12-02F / W12-02G) ##########"
 # The verifier a parent or a child runs on an exported bundle. Zero dependencies, Node
 # standard library only; its own test suite builds real Ed25519/P-256 signed fixtures and
-# tampers with each of the five links in turn.
+# tampers with each of the six links in turn.
 if node --test "$here/../tools/verify-family-chain.test.mjs"; then
-  echo "OFFLINE CHAIN VERIFIER (five links, tamper-refusing): PASS"
+  echo "OFFLINE CHAIN VERIFIER (six links, tamper-refusing): PASS"
 else
   echo "OFFLINE CHAIN VERIFIER: FAIL" >&2
+  fail=1
+fi
+# The zero-install browser verifier: CSP hashes sealed, wordlist parity, under the line
+# budget, then the shipped page driven in Chromium over the same fixtures.
+if node tools/verify-standalone/seal.mjs --check && node --test tools/verify-standalone/verify-standalone.test.mjs; then
+  echo "STANDALONE VERIFIER (structure, CSP, wordlist parity): PASS"
+else
+  echo "STANDALONE VERIFIER: FAIL" >&2
+  fail=1
+fi
+if ( cd portal && npx playwright test --config playwright.verify.config.mjs ); then
+  echo "STANDALONE VERIFIER IN CHROMIUM (six links, tamper-refusing): PASS"
+else
+  echo "STANDALONE VERIFIER IN CHROMIUM: FAIL" >&2
   fail=1
 fi
 
