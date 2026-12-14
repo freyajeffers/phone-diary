@@ -32,7 +32,8 @@ class UserSpaceAdmin : DeviceAdminReceiver() {
         context: Context,
         intent: Intent,
     ) {
-        report(context, ADMIN_ACTIVATED, "Device admin was switched on")
+        // A receipt, not an event: see [receipt].
+        receipt(context, ADMIN_ACTIVATED, "Device admin was switched on")
     }
 
     override fun onDisableRequested(
@@ -62,8 +63,26 @@ class UserSpaceAdmin : DeviceAdminReceiver() {
         type: String,
         label: String,
     ) {
-        runCatching { CaptureLog.forContext(context).record(type, label) }
+        receipt(context, type, label)
         runCatching { AdminReceipts.record(context, type) }
+    }
+
+    /**
+     * The phone's own receipt only.
+     *
+     * `ADMIN_ACTIVATED` is deliberately not queued. The server's event vocabulary is closed
+     * (`event_type_allowed`), and the two types a family can act on — the request and the
+     * completed removal — are the two it names. An event type the server refuses is not a
+     * harmless extra: it is a poison pill, so the whole batch behind it is refused, the row is
+     * quarantined, and a parent reading the diary gets a `QUEUE_QUARANTINED` line instead of the
+     * guard-off receipt this exists to deliver.
+     */
+    private fun receipt(
+        context: Context,
+        type: String,
+        label: String,
+    ) {
+        runCatching { CaptureLog.forContext(context).record(type, label) }
     }
 
     companion object {
