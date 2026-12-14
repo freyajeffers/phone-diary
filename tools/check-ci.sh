@@ -386,6 +386,17 @@ else
   fail=1
 fi
 
+# The server side of witnessing: the anchoring daemon that builds zero-PII checkpoints,
+# speaks RFC 3161 and Rekor hashedrekord, signs S3/R2 PUTs by hand and appends to the
+# parent's bucket. No network, no bucket, no signing key leaves the fixtures.
+if node --test tools/witness/anchor-chains.test.mjs >"${TMPDIR:-/tmp}/pd-anchor-tests.log" 2>&1; then
+  echo "WITNESS ANCHORING: PASS — $(sed -n 's/^# pass \([0-9]*\)$/\1 tests/p' "${TMPDIR:-/tmp}/pd-anchor-tests.log" 2>/dev/null | tail -1)"
+else
+  echo "WITNESS ANCHORING: FAIL" >&2
+  node --test tools/witness/anchor-chains.test.mjs || true
+  fail=1
+fi
+
 echo
 echo "########## android ##########"
 if ./tools/check-android.sh; then
