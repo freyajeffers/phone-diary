@@ -38,5 +38,15 @@
     <string name="user_admin_sentence">You can make Android ask before this app is removed or switched off. It does not change what is recorded, and it does not stop you using the phone.</string>
     <string name="user_admin_action">Ask before removing</string>
     <string name="user_admin_later">Not now</string>
+    <!-- The attribution the third-party licences require (v7 W13-01). The copy names the
+         licence and the one fact a reader needs: the full notice is one tap away, offline,
+         and nothing in this app is proprietary. -->
+    <string name="licence_title">Licences and attribution</string>
+    <string name="licence_sentence">Phone Diary is free software under the GNU General Public License, version 3 or later. AndroidX, Kotlin, Bouncy Castle and SQLCipher are included under their own licences, and this is where their notices are.</string>
+    <string name="licence_open">Read the licences</string>
+    <string name="licence_dialog_title">Licences</string>
+    <string name="licence_close">Close</string>
+    <string name="licence_unavailable">This build could not read its licence file. The same notices are in NOTICE in the source repository.</string>
+
     <string name="user_admin_active_note">Once it is on, Android asks before Phone Diary can be removed or switched off. If it is turned off, the receipt on this phone shows it.</string>
 </resources>
