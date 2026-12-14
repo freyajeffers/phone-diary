@@ -91,6 +91,35 @@ parent's "who looked at this" and the portal line that served it are joinable.
 journalctl -u phone-diary-portal -o cat | jq -r 'select(.request_id=="0190…")'
 ```
 
+## RB-05 — Parent-authenticated recovery of an existing phone
+
+Use this for a reinstall, lost device session, or a debug/release switch where the parent
+wants to keep the existing phone's identity and history. Do **not** use the pairing-code
+flow, mint a parent session from an agent, or choose **Start over** unless a destructive
+reset was explicitly intended.
+
+1. Sign in to the portal as the parent and open the exact family and phone page. Confirm the
+   full device id, nickname, and model shown on the page; never select a phone by
+   `install_id` alone.
+2. Open **Recover this existing phone** and choose **Issue a recovery code**. The RPC
+   checks the parent role and exact family/device row, returns a single-use code for 15
+   minutes, and records `CREATE_DEVICE_RECOVERY_CODE` in the audit chain. Repeating the
+   action re-displays the still-valid code instead of minting another one.
+3. Read the target nickname/model, expiry and device id to the person holding that phone.
+   If the code was exposed or the target must change, choose **Revoke it and issue a new
+   code**; the old authorization is revoked and linked to its successor.
+4. On the phone, choose existing-device recovery and enter the code. The phone presents
+   its unchanged install identifier. The server consumes the code only when that identifier
+   matches the selected device; a duplicate or cross-family identifier is refused. The
+   server updates only the session/key binding and records `RECOVER_DEVICE`.
+5. Verify the device returns with the same `device_id`, family, policy revision/history and
+   acknowledgements. Recovery does not clear app data or replace the device row. A failed,
+   expired, revoked or already-consumed code is safe to retry only by issuing a new code.
+
+If the phone no longer has its original install identifier, this workflow intentionally
+stops. Use the separately documented parent-approved transfer/reset process; do not adopt
+an ambiguous identifier or delete the device row as a workaround.
+
 ---
 
 ## RB-01 — The backend is down, paused, or full

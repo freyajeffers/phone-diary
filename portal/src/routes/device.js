@@ -3,7 +3,13 @@
 
 import { breakGlassErrorKey, breakGlassScope } from "../lib/breakglass.js";
 import { deviceTimezone, todayInLocalZone } from "../lib/format.js";
-import { RESTORE_CODE_COOKIE, decodeRestoreCode, formErrorPath, restoreCodePath } from "../lib/portal-controls.js";
+import {
+  DEVICE_RECOVERY_CODE_COOKIE,
+  RESTORE_CODE_COOKIE,
+  decodeRestoreCode,
+  formErrorPath,
+  restoreCodePath,
+} from "../lib/portal-controls.js";
 import {
   breakglassStatus,
   capturePolicy,
@@ -152,6 +158,17 @@ export async function getDevicePage(c) {
     return decodeRestoreCode(raw);
   })();
 
+  const recoveryCode = (() => {
+    const raw = getCookie(c, DEVICE_RECOVERY_CODE_COOKIE);
+    if (!raw) return null;
+    deleteCookie(c, DEVICE_RECOVERY_CODE_COOKIE, { path: `/f/${family.id}/devices/${device.id}` });
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  })();
+
   // "Today" means today where the phone is, not where the server is. A phone that has
   // not synced since its midnight has nothing for today; show its last reported day and
   // say which day it is, rather than an empty table that reads as "nothing happened".
@@ -224,6 +241,7 @@ export async function getDevicePage(c) {
         collectionGapsUnavailable: collectionGapResult.unavailable,
         location,
         restoreCode,
+        recoveryCode,
         capture,
         installedApps,
         capabilities,

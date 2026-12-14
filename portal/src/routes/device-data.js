@@ -7,12 +7,14 @@ import { buildManifest, exportFileName, toCsvFile, toJson } from "../lib/export.
 import { deviceTimezone, parsePageParam, reportDates } from "../lib/format.js";
 import {
   CONTROL_COOKIE_TTL_SECONDS,
+  DEVICE_RECOVERY_CODE_COOKIE,
   RESTORE_CODE_COOKIE,
   encodeRestoreCode,
   restoreCodePath,
 } from "../lib/portal-controls.js";
 import {
   activityFeed,
+  createDeviceRecoveryCode,
   createRestoreCode,
   deviceApps,
   deviceStats,
@@ -424,5 +426,29 @@ export async function postDeviceRestoreCode(c) {
     return c.redirect(`/f/${family.id}/devices/${device.id}`, 303);
   } catch (err) {
     return c.redirect(`/f/${family.id}/devices/${device.id}?error=${encodeURIComponent(String(err.message).slice(0, 80))}`, 303);
+  }
+}
+
+/** @param {any} c */
+/** Issue or reuse a code bound to one existing device; never creates or replaces a device row. */
+export async function postDeviceRecoveryCode(c) {
+  const client = c.get("client");
+  /** @type {any} */
+  const family = c.get("family");
+  const device = await deviceInFamily(client, family, c.req.param("deviceId"));
+  if (!device) return c.notFound();
+  const replace = String(formValue(c, "replace") ?? "") === "1";
+  try {
+    const issued = await createDeviceRecoveryCode(client, family.id, device.id, replace);
+    setCookie(c, DEVICE_RECOVERY_CODE_COOKIE, JSON.stringify(issued), {
+      httpOnly: true,
+      sameSite: "Lax",
+      path: `/f/${family.id}/devices/${device.id}`,
+      secure: config.secureCookies,
+      maxAge: CONTROL_COOKIE_TTL_SECONDS,
+    });
+    return c.redirect(`/f/${family.id}/devices/${device.id}`, 303);
+  } catch {
+    return c.redirect(`/f/${family.id}/devices/${device.id}?error=recovery-failed`, 303);
   }
 }

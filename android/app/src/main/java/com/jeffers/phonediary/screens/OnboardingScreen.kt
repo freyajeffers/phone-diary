@@ -60,6 +60,7 @@ import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.PairingCode
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.RecoveryCode
 import com.jeffers.phonediary.defaultDeviceName
 import com.jeffers.phonediary.device.CapabilityReporter
 import com.jeffers.phonediary.pairing.EnrollmentService
@@ -158,6 +159,10 @@ fun OnboardingScreen(
     }
     val diagnosis = PairingCode.diagnose(code)
     val sendable = diagnosis.code
+    val recoveryCode = RecoveryCode.toSendable(code)
+    val recoveryMode = recoveryCode != null
+    val codeLabel =
+        if (recoveryMode) "Recovery code from the parent" else "Pairing code from the parent"
     val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
     // The block list is shown here because it is a rule about this phone's
@@ -256,13 +261,13 @@ fun OnboardingScreen(
             }
         }
 
-        PdCard(title = "Pair this phone") {
+        PdCard(title = if (recoveryMode) "Recover this phone" else "Pair this phone") {
             Box(
                 modifier =
                     Modifier
                         .fillMaxWidth()
                         .semantics(mergeDescendants = true) {
-                            contentDescription = "Pairing code from the parent"
+                            contentDescription = codeLabel
                         },
             ) {
                 OutlinedTextField(
@@ -270,15 +275,23 @@ fun OnboardingScreen(
                     // Room for a whole invite link: truncating one to twelve characters would
                     // turn "you pasted the link" into a code that is silently wrong.
                     onValueChange = { code = it.take(MAX_TYPED_CHARS) },
-                    label = { Text("Pairing code from the parent") },
+                    label = { Text(codeLabel) },
                     singleLine = true,
-                    isError = diagnosis.isProblem,
+                    isError = !recoveryMode && diagnosis.isProblem,
                     supportingText = {
                         // Once something is wrong the sentence says which character to look
                         // at; before anything is typed it says what a code looks like,
                         // because "pairing code" does not tell a parent that it is eight
                         // characters with no I, O, 0 or 1 in it.
-                        Text(if (diagnosis.sentence.isNotEmpty()) diagnosis.sentence else PairingCode.hint)
+                        Text(
+                            if (recoveryMode) {
+                                "This is an existing-device recovery code. It keeps this phone's identity and local diary."
+                            } else if (diagnosis.sentence.isNotEmpty()) {
+                                diagnosis.sentence
+                            } else {
+                                PairingCode.hint
+                            },
+                        )
                     },
                     keyboardOptions =
                         KeyboardOptions(
@@ -294,14 +307,21 @@ fun OnboardingScreen(
             // so at 200% font scale the spinner cannot wrap away from the label it belongs to.
             PdActionFlow {
                 PdPrimaryButton(
-                    label = "Pair this phone",
-                    enabled = consented && sendable != null && configured,
+                    label = if (recoveryMode) "Recover this phone" else "Pair this phone",
+                    enabled = consented && (sendable != null || recoveryMode) && configured,
                     loading = state is PairState.Working,
                     onClick = {
-                        val toSend = sendable ?: return@PdPrimaryButton
+                        val toSend = sendable ?: recoveryCode ?: return@PdPrimaryButton
                         state = PairState.Working
                         scope.launch {
-                            val result = withContext(Dispatchers.IO) { pairDevice(context, toSend, consented) }
+                            val result =
+                                withContext(Dispatchers.IO) {
+                                    if (recoveryMode) {
+                                        recoverDevice(context, toSend, consented)
+                                    } else {
+                                        pairDevice(context, toSend, consented)
+                                    }
+                                }
                             state = result
                             // Switch screens immediately; waiting for the next launch is what
                             // made a successful pairing look like a failure.
@@ -395,6 +415,31 @@ private fun pairDevice(
                     error.message ?: error.javaClass.simpleName
                 }
             android.util.Log.w("PD_PAIR", "pairing failed: $detail", error)
+            PairState.Failed(ErrorText.forPairing(error))
+        },
+    )
+
+private fun recoverDevice(
+    context: Context,
+    code: String,
+    globalConsentAccepted: Boolean,
+): PairState =
+    EnrollmentService.recover(context, code, defaultDeviceName()).fold(
+        onSuccess = { enrollment ->
+            // Recovery keeps the local policy, diary, usage and receipt stores intact. Only
+            // the server session/key binding changes, so do not run the pairing wipe or clear
+            // the inventory fingerprint here.
+            ConsentPreferences(context).setGlobalConsentAccepted(globalConsentAccepted)
+            runCatching {
+                val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+                api.restoreSession(enrollment.toSession())
+                CapabilityReporter.report(api, context)
+            }
+            SyncScheduler.ensurePeriodic(context)
+            SyncScheduler.syncNow(context)
+            PairState.Done(enrollment)
+        },
+        onFailure = { error ->
             PairState.Failed(ErrorText.forPairing(error))
         },
     )

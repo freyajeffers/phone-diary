@@ -327,6 +327,17 @@ export async function requestManualSync(client, deviceId) {
 }
 
 /** @param {any} client @param {string} familyId @param {string} deviceId */
+export async function createDeviceRecoveryCode(client, familyId, deviceId, replace = false) {
+  const { data, error } = await client.rpc("rpc_create_device_recovery_code_v1", {
+    p_family: familyId,
+    p_device: deviceId,
+    p_minutes: 15,
+    p_replace: replace,
+  });
+  if (error) throw error;
+  return data ?? {};
+}
+
 export async function createRestoreCode(client, familyId, deviceId) {
   const { data, error } = await client.rpc("rpc_create_restore_code_v1", {
     p_family: familyId,

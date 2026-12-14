@@ -138,6 +138,24 @@ Device enrollment sequence:
    recording `attestation_level` when the token verifies.
 6. Device stores the refresh token in encrypted storage; the session is the device identity.
 
+#### 15.2a Existing-device recovery
+
+Recovery is a separate parent-authenticated path for a reinstall or lost device session;
+it is not first-time pairing and it is not the destructive **Start over** action. On the
+device, enter the short-lived code shown by the parent portal's **Recover this existing
+phone** section. `rpc_consume_device_recovery_v1` binds the code to the existing
+`family_id`, `device_id`, model/nickname target, and the device's unchanged `install_id`.
+It replaces only the device session/key material needed to reconnect. It never inserts or
+deletes a `devices` row and does not clear Room state, policy, acknowledgements, usage,
+pause, bonus, diary, or receipt data. If the install identifier is missing, duplicated, or
+belongs to another family, recovery refuses rather than adopting a row by identifier.
+
+The parent action is idempotent: pressing it again returns the existing valid unconsumed
+code. **Revoke it and issue a new code** is the explicit replacement path; the old row is
+revoked and linked to its successor. A consumed, revoked, or expired code is unusable.
+The parent should read the target nickname/model and expiry aloud before the child enters
+the code. Recovery requires no service-role credential or agent-minted parent session.
+
 Idempotency: the device sends `p_install_id`, a random per-installation value. Pairing
 is keyed on it, not on the account, because every pairing attempt signs in a *fresh*
 anonymous user — so an account-keyed guard can never catch a second tap, and the result

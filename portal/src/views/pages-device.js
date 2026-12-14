@@ -8,7 +8,7 @@ import { namedByPill, pillBadge } from "./badges.js";
 import { capabilityWarnings, collectionSection } from "./capabilities.js";
 import { ackNotice, noticeSentence } from "./copy.js";
 import { breakGlassSection } from "./breakglass.js";
-import { dangerZone, restoreSection } from "./device-danger.js";
+import { dangerZone, recoverySection, restoreSection } from "./device-danger.js";
 import { sneakernetSection } from "./sneakernet.js";
 import { captureSection, deviceIdentitySection, locationSection } from "./device-sections.js";
 import { deviceSummarySection, unenrollCommandStatus } from "./device-summary.js";
@@ -54,6 +54,7 @@ export function devicePage({
   collectionGapsUnavailable = false,
   location = null,
   restoreCode = null,
+  recoveryCode = null,
   capture = null,
   installedApps = [],
   capabilities = [],
@@ -291,6 +292,9 @@ ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
 <details class="panel">
   <summary>${t("body.w11b.pages-device.12")}</summary>
   ${viewReadOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
+</details>
+<details class="panel" id="device-recovery">
+  ${viewReadOnly ? `<p class="meta">${t("body.w11b.pages-device.13")}</p>` : recoverySection(device, recoveryCode, family.id, csrf)}
 </details>
 ${breakglass ? breakGlassSection({ device, family, csrf, status: breakglass, error: breakglassError, readOnly: viewReadOnly }) : ""}
 
