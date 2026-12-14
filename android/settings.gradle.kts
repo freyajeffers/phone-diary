@@ -13,7 +13,13 @@ pluginManagement {
     repositories {
         google()
         mavenCentral()
-        gradlePluginPortal()
+        gradlePluginPortal {
+            content {
+                // Kotlin plugin marker POMs differ byte-for-byte between Maven Central
+                // and the Gradle Plugin Portal; resolve Kotlin strictly from mavenCentral().
+                excludeGroupAndSubgroups("org.jetbrains.kotlin")
+            }
+        }
     }
 }
 
