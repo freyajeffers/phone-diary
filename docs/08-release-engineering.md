@@ -494,6 +494,16 @@ named in `FDROID_PINNED_SIGNERS` (`package=sha256`, comma- or semicolon-separate
 match its pin. `FDROID_REQUIRE_SIGNER_PIN=1` makes an unpinned package a refusal too, so
 a host that owns its release key can turn the allowlist from advisory into mandatory.
 
+With `PD_ENV=production` the watcher is a release gate rather than a convenience
+watcher: it refuses to start or publish from a local developer tree (`/home/*/Projects`,
+`/Users/*/Projects`) or a Gradle `build/outputs` directory, requires `FDROID_PINNED_SIGNERS`
+so every package is pinned, and refuses an APK that lacks a matching
+`release-evidence-vX.Y.Z.txt` beside it. The evidence file is a closed `key: value` record
+declaring `schema: pd-release-evidence-v1`, the package, versionName, versionCode, APK and
+signer SHA-256 hashes, the 40-hex commit, `source: clean-ci`, `reproducible: verified`, a
+GitHub Actions `runUrl` and a UTC `builtAt`; every field must agree with what the watcher
+derived from the APK. Production publishes clean-CI reproducible artifacts only.
+
 Three failures it avoids:
 
 - **Silence.** inotify can stop delivering without the process dying, and a watcher

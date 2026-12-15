@@ -164,6 +164,8 @@ class PackageReplacedWorker(
             val context = applicationContext
             try {
                 SelfUpdateCache.clearUpdateCache(context)
+                // Before anything else: did we wake up on the binary we were told to run?
+                runCatching { InstalledBinaryReport.check(context) }
                 if (!DeviceOwnerGuard.isOwner(context)) return@withContext Result.success()
 
                 CaptureLog.forContext(context).record(

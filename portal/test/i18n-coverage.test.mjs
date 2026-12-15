@@ -74,6 +74,7 @@ const BUDGETS = Object.freeze({
   "provisioning.js": 1,
   "reports-detail.js": 3,
   "trust-presets.js": 1,
+  "pages-updates.js": 17,
 
 });
 

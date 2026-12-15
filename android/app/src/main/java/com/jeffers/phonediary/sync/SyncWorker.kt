@@ -39,6 +39,9 @@ import com.jeffers.phonediary.location.LocationCollector
 import com.jeffers.phonediary.notifications.ConsentStore
 import com.jeffers.phonediary.sync.CommandApplier
 import com.jeffers.phonediary.sync.PolicyApplier
+import com.jeffers.phonediary.update.InstalledBinaryReport
+import com.jeffers.phonediary.update.UpdateClockAnchor
+import com.jeffers.phonediary.update.UpdateClockAnchorStore
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -180,6 +183,11 @@ private suspend fun performSyncOnce(
     // notices a distributor that dropped the registration without telling us.
     com.jeffers.phonediary.push.PushRegistrationReconciler
         .reconcileIfDue(context)
+
+    // A sync is also the phone's heartbeat: ask whether the binary that is running is the one
+    // a parent pinned, so a swap made outside the updater is reported here as well as on
+    // MY_PACKAGE_REPLACED (KB-W12-02D, RG-14). Best-effort; a sync must not fail for it.
+    runCatching { InstalledBinaryReport.check(context) }
 
     reportCapabilities(api, context)
     uploadInventory(api, context)
@@ -486,6 +494,14 @@ private suspend fun uploadAndApply(
     try {
         val result = api.sync(envelope)
         PolicyRollbackCoordinator.recordSuccess(context)
+        // The server's own time, remembered against this boot. The release gate's expiry is
+        // compared against this rather than the wall clock, because a clock the child can set
+        // is not a deadline (KB-W12-02D). Best effort: a phone that cannot record it keeps the
+        // previous anchor, and failing to parse simply leaves the gate unanchored.
+        runCatching {
+            UpdateClockAnchorStore(context)
+                .record(UpdateClockAnchor.epochMillis(result["server_time"]?.jsonPrimitive?.contentOrNull))
+        }
         // 0 means the server has no policy for this device yet; it is not an error, it
         // is the state a newly paired phone is in until the parent saves settings.
         val policyRevision =

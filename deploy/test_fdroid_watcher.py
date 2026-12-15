@@ -277,6 +277,216 @@ class StagedApkTest(unittest.TestCase):
             watcher.pinned_signers()
 
 
+class ProductionReleaseGateTest(unittest.TestCase):
+    """`PD_ENV=production` publishing: no developer trees, clean-CI evidence only (KB-W12-02D)."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="pd-watcher-prod-"))
+        self.staging = self.tmp / "staging"
+        self.staging.mkdir()
+        self.repo = self.tmp / "repo"
+        self.apk = self.staging / "com.jeffers.phonediary_2026121301.apk"
+        self.apk.write_bytes(b"release-bytes")
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.patches = [
+            mock.patch.object(watcher, "STAGING_DIR", self.staging),
+            mock.patch.object(watcher, "REPO_DIR", self.repo),
+            mock.patch.object(watcher, "MIN_STABLE_SECONDS", 0),
+            mock.patch.object(watcher, "index_repo", return_value=True),
+            mock.patch.object(watcher, "mirror_repo", return_value=True),
+        ]
+        for patch in self.patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.environment = mock.patch.dict(
+            os.environ,
+            {"PD_ENV": "production", "FDROID_PINNED_SIGNERS": f"com.jeffers.phonediary={SIGNER}"},
+        )
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+        os.environ.pop("FDROID_REQUIRE_SIGNER_PIN", None)
+
+    def provenance(self) -> None:
+        data = {
+            "package": "com.jeffers.phonediary",
+            "versionCode": 2026121301,
+            "versionName": "0.29.0",
+            "sha256": watcher.sha256_file(self.apk),
+            "signerSha256": SIGNER,
+            "signatureScheme": "v3",
+            "signers": 1,
+            "builtFrom": "0" * 40,
+            "tool": "tools/build-release.sh",
+        }
+        watcher.provenance_path(self.apk).write_text(json.dumps(data), encoding="utf-8")
+
+    def evidence_fields(self) -> dict[str, str]:
+        return {
+            "schema": "pd-release-evidence-v1",
+            "package": "com.jeffers.phonediary",
+            "versionName": "0.29.0",
+            "versionCode": "2026121301",
+            "apkSha256": watcher.sha256_file(self.apk),
+            "signerSha256": SIGNER,
+            "commit": "1" * 40,
+            "source": "clean-ci",
+            "reproducible": "verified",
+            "runUrl": "https://github.com/freyajeffers/phone-diary/actions/runs/123456789",
+            "builtAt": "2026-12-14T18:00:00Z",
+        }
+
+    def write_evidence(self, text: str | None = None, **overrides: str) -> Path:
+        fields = self.evidence_fields()
+        fields.update(overrides)
+        body = text if text is not None else "\n".join(f"{k}: {v}" for k, v in fields.items()) + "\n"
+        path = self.staging / "release-evidence-v0.29.0.txt"
+        path.write_text(body, encoding="utf-8")
+        return path
+
+    def with_tools(self) -> None:
+        bin_dir = stub_tools(self.tmp)
+        os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+
+    def test_production_publishes_a_verified_clean_ci_artifact_with_evidence(self) -> None:
+        self.provenance()
+        self.write_evidence()
+        self.with_tools()
+        self.assertTrue(watcher.handle_apk(self.apk))
+        self.assertTrue((self.repo / "com.jeffers.phonediary_2026121301.apk").is_file())
+
+    def test_production_refuses_an_artifact_with_no_release_evidence(self) -> None:
+        self.provenance()
+        self.with_tools()
+        self.assertFalse(watcher.handle_apk(self.apk))
+        self.assertFalse(self.repo.exists())
+
+    def test_production_refuses_a_symlinked_evidence_file(self) -> None:
+        self.provenance()
+        target = self.tmp / "real-evidence.txt"
+        target.write_text(
+            "\n".join(f"{k}: {v}" for k, v in self.evidence_fields().items()) + "\n",
+            encoding="utf-8",
+        )
+        (self.staging / "release-evidence-v0.29.0.txt").symlink_to(target)
+        self.with_tools()
+        self.assertFalse(watcher.handle_apk(self.apk))
+
+    def test_production_refuses_evidence_that_disagrees_with_the_artifact(self) -> None:
+        self.provenance()
+        self.with_tools()
+        cases = [
+            {"schema": "other-schema"},
+            {"package": "com.jeffers.other"},
+            {"versionName": "0.29.1"},
+            {"versionCode": "2026121302"},
+            {"apkSha256": "cd" * 32},
+            {"signerSha256": OTHER_SIGNER},
+            {"commit": "not-a-sha"},
+            {"source": "local-tree"},
+            {"reproducible": "unchecked"},
+            {"runUrl": "https://example.test/actions/runs/1"},
+            {"builtAt": "2026-12-14 18:00:00"},
+        ]
+        for overrides in cases:
+            with self.subTest(overrides=overrides):
+                self.write_evidence(**overrides)
+                self.assertFalse(watcher.handle_apk(self.apk))
+                self.assertFalse(self.repo.exists())
+
+    def test_production_refuses_evidence_with_unknown_repeated_or_malformed_lines(self) -> None:
+        self.provenance()
+        self.with_tools()
+        fields = self.evidence_fields()
+        body = "\n".join(f"{k}: {v}" for k, v in fields.items())
+        for name, text in {
+            "unknown field": body + "\nnote: trust me\n",
+            "repeated field": body + f"\ncommit: {'2' * 40}\n",
+            "malformed line": body + "\nthis is not key value\n",
+            "missing field": "\n".join(
+                f"{k}: {v}" for k, v in fields.items() if k != "reproducible"
+            )
+            + "\n",
+        }.items():
+            with self.subTest(case=name):
+                self.write_evidence(text=text)
+                self.assertFalse(watcher.handle_apk(self.apk))
+                self.assertFalse(self.repo.exists())
+
+    def test_production_refuses_an_unpinned_package_without_the_flag(self) -> None:
+        os.environ.pop("FDROID_PINNED_SIGNERS", None)
+        self.provenance()
+        self.write_evidence()
+        self.with_tools()
+        self.assertTrue(watcher.require_signer_pin())
+        self.assertFalse(watcher.handle_apk(self.apk))
+
+    def test_production_refuses_a_pin_naming_another_signer(self) -> None:
+        os.environ["FDROID_PINNED_SIGNERS"] = f"com.jeffers.phonediary={OTHER_SIGNER}"
+        self.provenance()
+        self.write_evidence()
+        self.with_tools()
+        self.assertFalse(watcher.handle_apk(self.apk))
+
+    def test_local_developer_trees_are_identified_in_production(self) -> None:
+        self.assertTrue(watcher.local_watch_root_problem(Path("/home/alice/Projects/fdroid-repo-public")))
+        self.assertTrue(watcher.local_watch_root_problem(Path("/home/alice/Projects/app/staging")))
+        self.assertTrue(watcher.local_watch_root_problem(Path("/Users/alice/Projects/app")))
+        self.assertTrue(
+            watcher.local_watch_root_problem(
+                Path("/home/alice/Projects/app/android/app/build/outputs/apk/release")
+            )
+        )
+        self.assertIsNone(watcher.local_watch_root_problem(Path("/var/lib/fdroid-repo")))
+        self.assertIsNone(watcher.local_watch_root_problem(self.staging))
+
+    def test_production_startup_refuses_a_local_tree_watch_root(self) -> None:
+        local_root = Path("/home/alice/Projects/fdroid-repo-public")
+        with mock.patch.object(watcher, "FDROID_ROOT", local_root), mock.patch.object(
+            watcher, "STAGING_DIR", local_root / "staging"
+        ):
+            self.assertIsNotNone(watcher.production_root_problem(local_root, local_root / "staging"))
+            with self.assertRaises(SystemExit):
+                watcher.main()
+
+    def test_dev_mode_keeps_the_local_tree_usable(self) -> None:
+        os.environ.pop("PD_ENV", None)
+        self.assertIsNone(
+            watcher.production_root_problem(
+                Path("/home/alice/Projects/fdroid-repo-public"),
+                Path("/home/alice/Projects/fdroid-repo-public/staging"),
+            )
+        )
+        self.assertFalse(watcher.require_signer_pin())
+
+    def test_production_startup_requires_pinned_signers(self) -> None:
+        os.environ.pop("FDROID_PINNED_SIGNERS", None)
+        with mock.patch.object(watcher, "FDROID_ROOT", self.tmp / "root"), mock.patch.object(
+            watcher, "STAGING_DIR", self.tmp / "root" / "staging"
+        ):
+            with self.assertRaises(SystemExit):
+                watcher.main()
+
+    def test_production_artifact_outside_a_safe_staging_dir_is_refused_even_when_staged(self) -> None:
+        # A runtime patch of STAGING_DIR must not bypass the lockout: the artifact's own
+        # path is checked again before evidence is considered.
+        dev_staging = self.tmp / "home" / "alice" / "Projects" / "staging"
+        dev_staging.mkdir(parents=True)
+        dev_apk = dev_staging / self.apk.name
+        dev_apk.write_bytes(self.apk.read_bytes())
+        self.provenance()
+        with mock.patch.object(watcher, "STAGING_DIR", dev_staging):
+            watcher.provenance_path(dev_apk).write_text(
+                watcher.provenance_path(self.apk).read_text(encoding="utf-8"), encoding="utf-8"
+            )
+            self.write_evidence()
+            (dev_staging / "release-evidence-v0.29.0.txt").write_text(
+                (self.staging / "release-evidence-v0.29.0.txt").read_text(encoding="utf-8"),
+                encoding="utf-8",
+            )
+            self.with_tools()
+            self.assertFalse(watcher.handle_apk(dev_apk))
+
+
 class FdroidWatcherMirrorTest(unittest.TestCase):
     """After a successful index update the watcher has to publish the mirrors.
 
