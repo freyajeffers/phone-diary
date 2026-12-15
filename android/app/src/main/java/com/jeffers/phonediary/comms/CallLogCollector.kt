@@ -8,9 +8,12 @@ import android.os.HandlerThread
 import android.provider.CallLog
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.consent.ConsentPreferences
+import com.jeffers.phonediary.data.CollectionGateStore
+import com.jeffers.phonediary.data.CommsWatermarkStore
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.advanceCommsWatermark
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
@@ -25,9 +28,8 @@ import java.util.UUID
  * - Silently drops calls to emergency and crisis hotlines (911, 988, NDVH, Childhelp, RAINN).
  */
 object CallLogCollector {
-    private const val PREFS = "pd_comms_watermark"
-    private const val KEY_LAST_CALL_DATE_MS = "last_call_date_ms"
-    private const val KEY_LAST_CALL_ID = "last_call_id"
+    private const val KEY_LAST_CALL_DATE_MS = "comms.call.last_date_ms"
+    private const val KEY_LAST_CALL_ID = "comms.call.last_id"
     private const val MAX_BATCH = 100
     private val lock = Any()
 
@@ -46,9 +48,10 @@ object CallLogCollector {
                 return 0
             }
 
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val lastDateMs = prefs.getLong(KEY_LAST_CALL_DATE_MS, System.currentTimeMillis() - 15 * 60 * 1000L)
-            val lastId = prefs.getLong(KEY_LAST_CALL_ID, -1L)
+            val watermarks = CommsWatermarkStore.forContext(context)
+            val lastDateMs =
+                cursorValue(watermarks, KEY_LAST_CALL_DATE_MS, System.currentTimeMillis() - 15 * 60 * 1000L)
+            val lastId = cursorValue(watermarks, KEY_LAST_CALL_ID, -1L)
             var maxDateMs = lastDateMs
             var maxId = lastId
             var count = 0
@@ -82,10 +85,9 @@ object CallLogCollector {
                         val dateMs = cursor.getLong(idxDate)
                         val number = cursor.getString(idxNumber).orEmpty()
 
-                        if (dateMs > maxDateMs || (dateMs == maxDateMs && rowId > maxId)) {
-                            maxDateMs = dateMs
-                            maxId = rowId
-                        }
+                        val advanced = advanceCommsWatermark(maxDateMs, maxId, dateMs, rowId)
+                        maxDateMs = advanced.first
+                        maxId = advanced.second
                         if (SmsLogCollector.isCrisisAddress(number)) continue
 
                         val callType =
@@ -118,25 +120,50 @@ object CallLogCollector {
                 }
 
             if (maxDateMs != lastDateMs || maxId != lastId) {
-                prefs
-                    .edit()
-                    .putLong(KEY_LAST_CALL_DATE_MS, maxDateMs)
-                    .putLong(KEY_LAST_CALL_ID, maxId)
-                    .commit()
+                watermarks.put(
+                    mapOf(
+                        KEY_LAST_CALL_DATE_MS to maxDateMs.toString(),
+                        KEY_LAST_CALL_ID to maxId.toString(),
+                    ),
+                )
             }
             count
         }
 
-    fun registerObserver(context: Context): Pair<android.database.ContentObserver, HandlerThread> {
+    private fun cursorValue(
+        store: CommsWatermarkStore,
+        key: String,
+        fallback: Long,
+    ): Long = store.value(key)?.toLongOrNull() ?: fallback
+
+    data class ObserverHandle(
+        val observer: android.database.ContentObserver,
+        val thread: HandlerThread,
+    )
+
+    /** Registers the call-log observer when READ_CALL_LOG is held; null otherwise. */
+    fun registerObserver(context: Context): ObserverHandle? {
         val appCtx = context.applicationContext
+        if (ContextCompat.checkSelfPermission(appCtx, Manifest.permission.READ_CALL_LOG) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
         val thread = HandlerThread("pd-calllog-observer").apply { start() }
         val observer =
             object : android.database.ContentObserver(Handler(thread.looper)) {
                 override fun onChange(selfChange: Boolean) {
-                    runCatching { collect(appCtx) }
+                    runCatching {
+                        collect(appCtx, emergencyStopActive = !CollectionGateStore.isOpen(appCtx))
+                    }
                 }
             }
-        appCtx.contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, observer)
-        return observer to thread
+        return runCatching {
+            appCtx.contentResolver.registerContentObserver(CallLog.Calls.CONTENT_URI, true, observer)
+            ObserverHandle(observer, thread)
+        }.getOrElse {
+            thread.quitSafely()
+            null
+        }
     }
 }

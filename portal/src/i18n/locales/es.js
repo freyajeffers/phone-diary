@@ -99,6 +99,8 @@ export default {
   "error.confirm-name": "Ese no es el nombre de este teléfono, así que no se cambió nada.",
   "error.confirm-reset": "Ese no es el nombre de este teléfono, así que el teléfono no se restableció.",
   "error.confirm-cosign": "Ese no es el nombre mostrado, así que no se firmó nada.",
+  "error.second-parent-required":
+    "Este hogar está en custodia compartida, así que quitar un teléfono necesita primero la aprobación de ambos padres.",
   "error.confirm-family": "Ese no es el nombre de esta familia, así que no se eliminó nada.",
   "error.delete-forbidden": "Solo el propietario puede eliminar una familia, así que no se eliminó nada.",
   "error.delete-no-key":

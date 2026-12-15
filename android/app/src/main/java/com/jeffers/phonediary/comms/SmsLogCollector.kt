@@ -8,9 +8,12 @@ import android.os.HandlerThread
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.consent.ConsentPreferences
+import com.jeffers.phonediary.data.CollectionGateStore
+import com.jeffers.phonediary.data.CommsWatermarkStore
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.advanceCommsWatermark
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import java.time.Instant
@@ -26,9 +29,8 @@ import java.util.UUID
  * - Broadened bidirectional OTP redaction (both "code 123456" and "123456 is your code").
  */
 object SmsLogCollector {
-    private const val PREFS = "pd_comms_watermark"
-    private const val KEY_LAST_SMS_DATE_MS = "last_sms_date_ms"
-    private const val KEY_LAST_SMS_ID = "last_sms_id"
+    private const val KEY_LAST_SMS_DATE_MS = "comms.sms.last_date_ms"
+    private const val KEY_LAST_SMS_ID = "comms.sms.last_id"
     private const val MAX_BATCH = 100
     private val lock = Any()
 
@@ -81,9 +83,10 @@ object SmsLogCollector {
                 return 0
             }
 
-            val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            val lastDateMs = prefs.getLong(KEY_LAST_SMS_DATE_MS, System.currentTimeMillis() - 15 * 60 * 1000L)
-            val lastId = prefs.getLong(KEY_LAST_SMS_ID, -1L)
+            val watermarks = CommsWatermarkStore.forContext(context)
+            val lastDateMs =
+                cursorValue(watermarks, KEY_LAST_SMS_DATE_MS, System.currentTimeMillis() - 15 * 60 * 1000L)
+            val lastId = cursorValue(watermarks, KEY_LAST_SMS_ID, -1L)
             var maxDateMs = lastDateMs
             var maxId = lastId
             var count = 0
@@ -118,10 +121,9 @@ object SmsLogCollector {
                         val address = cursor.getString(idxAddress).orEmpty()
 
                         // Advance composite watermark even on silently-dropped crisis lines (zero tip-off marker).
-                        if (dateMs > maxDateMs || (dateMs == maxDateMs && rowId > maxId)) {
-                            maxDateMs = dateMs
-                            maxId = rowId
-                        }
+                        val advanced = advanceCommsWatermark(maxDateMs, maxId, dateMs, rowId)
+                        maxDateMs = advanced.first
+                        maxId = advanced.second
                         if (isCrisisAddress(address)) continue
 
                         val direction =
@@ -152,14 +154,21 @@ object SmsLogCollector {
                 }
 
             if (maxDateMs != lastDateMs || maxId != lastId) {
-                prefs
-                    .edit()
-                    .putLong(KEY_LAST_SMS_DATE_MS, maxDateMs)
-                    .putLong(KEY_LAST_SMS_ID, maxId)
-                    .commit()
+                watermarks.put(
+                    mapOf(
+                        KEY_LAST_SMS_DATE_MS to maxDateMs.toString(),
+                        KEY_LAST_SMS_ID to maxId.toString(),
+                    ),
+                )
             }
             count
         }
+
+    private fun cursorValue(
+        store: CommsWatermarkStore,
+        key: String,
+        fallback: Long,
+    ): Long = store.value(key)?.toLongOrNull() ?: fallback
 
     internal fun isCrisisAddress(raw: String): Boolean {
         val digits = raw.filter { it.isDigit() }
@@ -169,16 +178,41 @@ object SmsLogCollector {
     internal fun redactOtp(text: String): String =
         OTP_REVERSE.replace(OTP_FORWARD.replace(text, "[REDACTED_VERIFICATION_CODE]"), "[REDACTED_VERIFICATION_CODE]")
 
-    fun registerObserver(context: Context): Pair<android.database.ContentObserver, HandlerThread> {
+    /** One live observer and the thread it posts on, so the caller can unregister both. */
+    data class ObserverHandle(
+        val observer: android.database.ContentObserver,
+        val thread: HandlerThread,
+    )
+
+    /**
+     * Registers the SMS observer when READ_SMS is held; null otherwise.
+     *
+     * A missing permission is a capability gap, not a crash: the sync-path collector still
+     * runs each cycle, and the guard retries this registration on its next tick after the
+     * permission is granted (R7-06).
+     */
+    fun registerObserver(context: Context): ObserverHandle? {
         val appCtx = context.applicationContext
+        if (ContextCompat.checkSelfPermission(appCtx, Manifest.permission.READ_SMS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            return null
+        }
         val thread = HandlerThread("pd-sms-observer").apply { start() }
         val observer =
             object : android.database.ContentObserver(Handler(thread.looper)) {
                 override fun onChange(selfChange: Boolean) {
-                    runCatching { collect(appCtx) }
+                    runCatching {
+                        collect(appCtx, emergencyStopActive = !CollectionGateStore.isOpen(appCtx))
+                    }
                 }
             }
-        appCtx.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
-        return observer to thread
+        return runCatching {
+            appCtx.contentResolver.registerContentObserver(Telephony.Sms.CONTENT_URI, true, observer)
+            ObserverHandle(observer, thread)
+        }.getOrElse {
+            thread.quitSafely()
+            null
+        }
     }
 }

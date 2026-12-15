@@ -150,6 +150,14 @@ class Checkpoint:
     def emergency_stop_devices(self) -> tuple[str, ...]:
         return tuple(str(item) for item in self.body.get("emergency_stop_devices") or [])
 
+    @property
+    def unembedded_event_count(self) -> int:
+        """How far behind the derived vector index was when this checkpoint was taken."""
+        value = self.body.get("unembedded_event_count", 0)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise CheckpointError("unembedded_event_count must be a non-negative integer")
+        return value
+
 
 def key_for(family_hash: str, seq: int) -> str:
     """`checkpoints/<family>/chk_<012d>.json` — the only key shape this tree writes."""

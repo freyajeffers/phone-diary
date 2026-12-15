@@ -6,7 +6,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(9);
+select extensions.plan(10);
 
 insert into auth.users (id) values
   ('11111111-1111-1111-1111-111111111111'),
@@ -110,9 +110,9 @@ select extensions.is(
      p_query => 'homework',
      p_mode => 'hybrid',
      p_embedding => (select ('[' || string_agg(case when g = 2 then '1' else '0' end, ',') || ']')::vector
-                     from generate_series(1, 768) g))) #>> '{results,0,title}',
+                     from generate_series(1, 768) g))) #>> '{results,1,title}',
   'Mum',
-  'hybrid honours the word that matched, not just the nearest vector');
+  'hybrid keeps the word match beside the nearest vector instead of replacing either');
 
 -- The regression that mattered: "school assignment" appears in no event, and
 -- semantic search must still return the homework one.
@@ -133,8 +133,20 @@ select extensions.is(
      p_mode => 'hybrid',
      p_embedding => (select ('[' || string_agg(case when g = 2 then '1' else '0' end, ',') || ']')::vector
                      from generate_series(1, 768) g))) ->> 'total',
-  '1',
-  'hybrid narrows to rows that match the words and have a vector');
+  '2',
+  'hybrid unions the lexical match and the embedded rows, and counts what it returns');
+
+-- R7-05: a lexical match without a vector still comes back in hybrid mode, so a missing
+-- or tampered embedding table cannot make an event vanish from search.
+select extensions.is(
+  (public.rpc_search_events_v2(
+     p_device => 'dddddddd-0000-0000-0000-0000000000c1',
+     p_query => 'dentist',
+     p_mode => 'hybrid',
+     p_embedding => (select ('[' || string_agg(case when g = 2 then '1' else '0' end, ',') || ']')::vector
+                     from generate_series(1, 768) g))) ->> 'total',
+  '3',
+  'hybrid keeps a word-matching row whose embedding is absent, beside embedded rows');
 
 select extensions.throws_ok(
   $$select public.rpc_search_events_v2(

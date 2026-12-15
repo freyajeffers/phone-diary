@@ -60,6 +60,9 @@ data class UsageBucket(
 data class Heartbeat(
     @SerialName("app_version") val appVersion: String,
     @SerialName("os_version") val osVersion: String? = null,
+    // R7-04: only a heartbeat travelling with a signed device proof may move the server's
+    // `devices.timezone`; the unsigned device-info bag no longer carries this field.
+    @SerialName("timezone") val timezone: String? = null,
 )
 
 @Serializable

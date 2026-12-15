@@ -182,19 +182,26 @@ function diaryUnavailable(c, family, device, session) {
  * means for the page.
  */
 async function searchDiary(client, device, { parsed, rawQuery, page }) {
-  // Semantic search needs the query embedded, locally. If the model is not answering, fall
-  // back to keywords and say so — a dead embedder must not look like "nothing matched".
-  const wantsSemantic = parsed.mode === "semantic" || parsed.mode === "hybrid";
+  // R7-05: search runs lexical and semantic together rather than asking the parent to pick
+  // one. Semantic needs the query embedded locally; if the model is not answering, fall
+  // back to keywords and say so — a dead embedder must not look like "nothing matched",
+  // and a tampered vector table must never hide a row the lexical index still matches.
+  const explicitMode = parsed.mode;
+  const wantsSemantic =
+    explicitMode === "all" || explicitMode === "semantic" || explicitMode === "hybrid";
   let embedding = null;
   let degraded = false;
 
   if (wantsSemantic) {
     const vector = await embed(parsed.terms.join(" ") || rawQuery);
     if (vector) embedding = toVectorLiteral(vector);
-    else degraded = true;
+    else degraded = explicitMode === "semantic" || explicitMode === "hybrid";
   }
 
-  const mode = wantsSemantic && embedding ? parsed.mode : parsed.mode === "semantic" ? "all" : parsed.mode;
+  // A default or semantic query becomes true hybrid; lexical-only modes (any, fuzzy) stay
+  // lexical, and a missing embedder falls back to the words without failing the page.
+  let mode = explicitMode;
+  if (wantsSemantic) mode = embedding ? "hybrid" : "all";
 
   const found = await searchEvents(client, device.id, {
     query: parsed.terms.join(" ").trim() || null,

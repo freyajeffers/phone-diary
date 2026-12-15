@@ -91,7 +91,7 @@ select extensions.is(
      p_mode => 'hybrid',
      p_embedding => (select embedding::vector from public.event_embeddings
                       where event_row_id = 'e6500000-0000-0000-0000-000000000001')) ->> 'total')::int,
-  1, 'hybrid still means the words AND a vector, so one row is both returned and counted');
+  3, 'hybrid unions lexical and embedded rows, and the count still matches the returned page');
 
 select * from extensions.finish();
 rollback;
