@@ -85,9 +85,46 @@ class PoisonPillTest {
         val isolation =
             PoisonPill.isolate(batch, maxProbes = 3) { PoisonPill.Answer.REJECTED }
 
-        assertTrue(isolation.halted)
+        // Running out of budget is not "no verdict": the probes that did run refused the rows
+        // they carried, so the search knows something. [PoisonPill.Isolation.halted] stays
+        // false and the answer is a partial quarantine rather than an endless retry.
+        assertTrue(isolation.exhausted)
+        assertFalse(isolation.halted)
         assertTrue(isolation.rejected.isEmpty())
         assertEquals(3, isolation.probes)
+    }
+
+    @Test
+    fun `a budget that runs out after naming a row still names it`() {
+        val batch = (1..64).map { event("e$it") }
+        // Only the last row is bad, so the search walks the whole batch before it finds it —
+        // and a budget of eleven stops it in the middle of that walk.
+        val isolation =
+            PoisonPill.isolate(batch, maxProbes = 11) { part ->
+                if (part.any { it.eventId == "e64" }) PoisonPill.Answer.REJECTED else PoisonPill.Answer.ACCEPTED
+            }
+
+        assertTrue(isolation.exhausted)
+        assertEquals(11, isolation.probes)
+        // Whatever it settled stays settled: the rows it proved acceptable are not re-sent.
+        assertTrue("accepted rows are kept", isolation.accepted.isNotEmpty())
+    }
+
+    @Test
+    fun `ninety-six probes is enough to name nine refused rows in a full queue`() {
+        // The batch ceiling is 500 and a search costs about log2(batch) probes per bad row, so
+        // the old ceiling of 32 could not converge on five — which is the stall R12-A1-05
+        // describes. This pins the budget to the workload it has to cover.
+        val batch = (1..500).map { event("e$it") }
+        val bad = setOf("e40", "e41", "e120", "e121", "e300", "e301", "e480", "e481", "e499")
+        val isolation =
+            PoisonPill.isolate(batch) { part ->
+                if (part.any { it.eventId in bad }) PoisonPill.Answer.REJECTED else PoisonPill.Answer.ACCEPTED
+            }
+
+        assertFalse(isolation.exhausted)
+        assertFalse(isolation.halted)
+        assertEquals(bad.sorted(), isolation.rejected.map { it.eventId }.sorted())
     }
 
     @Test

@@ -2,12 +2,14 @@ package com.jeffers.phonediary.sneakernet
 
 import com.jeffers.phonediary.data.PolicyAcceptance
 import com.jeffers.phonediary.data.PolicyStore
+import com.jeffers.phonediary.data.SplitCustodyStore
 import com.jeffers.phonediary.data.StorageRule
 import com.jeffers.phonediary.security.Ed25519
 import com.jeffers.phonediary.sneakernet.SneakernetBundle.PolicyPayload
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,6 +32,11 @@ class SneakernetPolicyTest {
     val storage = StorageRule()
 
     private val canonical = """{"rules":{"apps":[{"package":"com.example.chat","daily_budget_seconds":3600}]}}"""
+
+    @Before
+    fun resetCustodySeams() {
+        SplitCustodyStore.reset()
+    }
 
     @Test
     fun `a correctly signed bundle is applied and stored`() {
@@ -57,6 +64,64 @@ class SneakernetPolicyTest {
 
         assertEquals(SneakernetPolicy.Outcome.Refused(SneakernetPolicy.OTHER_FAMILY), outcome)
         assertNull(PolicyStore(storage.database).load())
+    }
+
+    @Test
+    fun `a bundle written for a sibling phone is refused`() {
+        // R12-A2-05: the signature is valid, the family matches, and the file is simply for the
+        // other child in the house. Without the device check it applied silently.
+        val keys = Ed25519.keyPairGenerator().generateKeyPair()
+
+        val outcome =
+            SneakernetPolicy.install(
+                payload(7, keys),
+                PolicyStore(storage.database),
+                expectedFamilyId = "family-a",
+                bundleFamilyId = "family-a",
+                expectedDeviceId = "device-one",
+                bundleDeviceId = "device-two",
+            )
+
+        assertEquals(SneakernetPolicy.Outcome.Refused(SneakernetPolicy.OTHER_DEVICE), outcome)
+        assertNull(PolicyStore(storage.database).load())
+    }
+
+    @Test
+    fun `a bundle that names no phone is refused by an enrolled phone`() {
+        // The old check was skipped when either side was null, so a file with no ids at all was
+        // accepted everywhere. An enrolled phone knows who it is and refuses to guess.
+        val keys = Ed25519.keyPairGenerator().generateKeyPair()
+
+        val outcome =
+            SneakernetPolicy.install(
+                payload(7, keys),
+                PolicyStore(storage.database),
+                expectedFamilyId = "family-a",
+                bundleFamilyId = "family-a",
+                expectedDeviceId = "device-one",
+                bundleDeviceId = null,
+            )
+
+        assertEquals(SneakernetPolicy.Outcome.Refused(SneakernetPolicy.NO_IDENTITY), outcome)
+        assertNull(PolicyStore(storage.database).load())
+    }
+
+    @Test
+    fun `a bundle for this phone in this family is applied`() {
+        val keys = Ed25519.keyPairGenerator().generateKeyPair()
+
+        val outcome =
+            SneakernetPolicy.install(
+                payload(7, keys),
+                PolicyStore(storage.database),
+                expectedFamilyId = "family-a",
+                bundleFamilyId = "family-a",
+                expectedDeviceId = "device-one",
+                bundleDeviceId = "device-one",
+                harden = { _, _ -> null },
+            )
+
+        assertEquals(SneakernetPolicy.Outcome.Applied(7), outcome)
     }
 
     @Test

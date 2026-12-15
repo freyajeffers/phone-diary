@@ -2,6 +2,7 @@ package com.jeffers.phonediary.data
 
 import android.content.Context
 import android.util.Log
+import com.jeffers.phonediary.db.DeadLetterRow
 import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.db.MetaRow
 import com.jeffers.phonediary.db.PhoneDiaryDatabase
@@ -235,39 +236,142 @@ class EventStore private constructor(
     }
 
     /**
-     * Removes events the server will never accept, and says so on the phone's own receipt.
+     * Sets aside events the server will never accept, and says so on the queue and on the
+     * phone's own receipt.
      *
-     * A dropped event is the one loss the queue cannot hide, so it is recorded where the
-     * child can read it: the receipt names the kind of event and the time, never its
-     * content. Holding a row the server refuses forever is worse than saying it was
-     * lost — that is how one bad row stops a whole diary.
+     * A dropped event is the one loss the queue cannot hide. Two records are written instead of
+     * a silent delete (R12-A1-05): the row moves to the bounded `dead_letters` shelf, so what
+     * the server refused is still on the child's own device, and a signed [QueueQuarantine]
+     * summary enters the queue, so the gap has a line in it and a parent can read what
+     * happened. The summary is written *before* the rows leave, because a crash between the two
+     * would otherwise leave rows deleted with nothing to show for them — the exact failure this
+     * path exists to prevent.
      *
      * @return how many rows were actually removed
      */
     fun quarantine(events: List<DeviceEvent>): Int {
         if (events.isEmpty()) return 0
+        val letters = QueueQuarantine.letters(events)
         val removed =
             runCatching {
-                requireDatabase().events().deleteByEventIds(events.map { it.eventId })
-            }.getOrDefault(0)
-        if (removed > 0) {
-            val context = appContext
-            if (context != null) {
-                val log = CaptureLog.forContext(context)
-                events.forEach { event ->
-                    runCatching {
-                        // The type says what happened to it; the label is the same
-                        // content-free app or category every other receipt carries.
-                        log.record(DROPPED, CaptureLog.labelFor(event, context))
+                val db = requireDatabase()
+                var deleted = 0
+                db.runInTransaction {
+                    val before = db.events().count()
+                    val lettersDao = db.deadLetters()
+                    val quarantinedAt = System.currentTimeMillis()
+                    events.forEach { event ->
+                        lettersDao.insert(
+                            DeadLetterRow(
+                                eventId = event.eventId,
+                                eventType = event.eventType,
+                                observedAt = event.observedAt,
+                                localSeq = event.localSeq,
+                                quarantinedAt = quarantinedAt,
+                                security = if (event.eventType in QueueQuarantine.PROTECTED_TYPES) 1 else 0,
+                                payload = event.encoded,
+                            ),
+                        )
                     }
+                    lettersDao.trim(QueueQuarantine.MAX_LETTERS)
+                    writeQuarantine(
+                        db = db,
+                        eventId = UUID.randomUUID().toString(),
+                        observedAt = Instant.now().toString(),
+                        localSeq = allocateLocalSeq(db),
+                        letters = letters,
+                        kept = (before - letters.size).coerceAtLeast(0),
+                    )
+                    deleted = db.events().deleteByEventIds(events.map { it.eventId })
                 }
-            }
-        }
+                deleted
+            }.getOrDefault(0)
+        if (removed > 0) recordQuarantineReceipt(letters)
         return removed
     }
 
+    /**
+     * Removes events a probe already uploaded to the server.
+     *
+     * The poison-pill search is made of real syncs, so half the batch may be stored by the time
+     * the culprit is found. Leaving those rows queued means the next pass re-sends what the
+     * server already has; settling them here is what makes each search pass shrink the queue
+     * instead of merely reordering it (R12-A1-05).
+     *
+     * @return how many rows went
+     */
+    fun settle(eventIds: List<String>): Int {
+        if (eventIds.isEmpty()) return 0
+        return runCatching { requireDatabase().events().deleteByEventIds(eventIds) }.getOrDefault(0)
+    }
+
+    private fun writeQuarantine(
+        db: PhoneDiaryDatabase,
+        eventId: String,
+        observedAt: String,
+        localSeq: Long,
+        letters: List<QueueQuarantine.Letter>,
+        kept: Int,
+    ) {
+        val signature =
+            signer?.sign(
+                QueueQuarantine.signedText(
+                    eventId = eventId,
+                    observedAt = observedAt,
+                    localSeq = localSeq,
+                    letters = letters,
+                    kept = kept,
+                ),
+            )
+        val summary =
+            DeviceEvent(
+                eventId = eventId,
+                eventType = QueueQuarantine.EVENT_TYPE,
+                observedAt = observedAt,
+                payload =
+                    QueueQuarantine.payload(
+                        eventId = eventId,
+                        observedAt = observedAt,
+                        localSeq = localSeq,
+                        letters = letters,
+                        kept = kept,
+                        signatureBase64 = signature?.second,
+                        keyFingerprint = signature?.first,
+                    ),
+                localSeq = localSeq,
+            )
+        db.events().insert(summary.toRow())
+        Log.w(TAG, "queue quarantine: ${letters.size} event(s) set aside, $kept kept")
+    }
+
+    private fun recordQuarantineReceipt(letters: List<QueueQuarantine.Letter>) {
+        val context = appContext ?: return
+        runCatching {
+            val log = CaptureLog.forContext(context)
+            // The type says what happened; the label is the same content-free app or category
+            // every other receipt carries.
+            letters.forEach { letter ->
+                log.record(
+                    QueueQuarantine.EVENT_TYPE,
+                    if (letter.security) letter.eventType else letter.eventType.lowercase(),
+                )
+            }
+        }
+    }
+
+    /**
+     * Empties the queue and the shelf of what the server refused.
+     *
+     * Both go together: a dead letter is evidence about *this* identity's history, and a
+     * re-pair starts a new one.
+     */
     fun clear() {
-        runCatching { requireDatabase().events().clear() }
+        runCatching {
+            requireDatabase().runInTransaction {
+                requireDatabase().deadLetters().clear()
+                requireDatabase().events().clear()
+            }
+        }
     }
 
     private fun requireDatabase(): PhoneDiaryDatabase =
@@ -275,9 +379,6 @@ class EventStore private constructor(
 
     private companion object {
         const val TAG = "PD_EVENTS"
-
-        /** The receipt's type string for an event the server would never accept. */
-        const val DROPPED = "SYNC_EVENT_DROPPED"
 
         /** The one monotonic counter this phone allocates `local_seq` from. */
         const val LOCAL_SEQ = "event_local_seq"

@@ -36,10 +36,20 @@ object SneakernetPolicy {
     /** Why a bundle was refused before any signature was looked at. */
     const val OTHER_FAMILY: String = "other_family"
 
+    /** The bundle names another phone: a sibling's policy is not this phone's policy. */
+    const val OTHER_DEVICE: String = "other_device"
+
+    /** The bundle names neither, and this phone is enrolled — so the file proves nothing. */
+    const val NO_IDENTITY: String = "no_identity"
+
     /**
      * @param expectedFamilyId the family this phone belongs to; a bundle naming another
      *   one is refused rather than applied, because a limit written for a different child
      *   is not a limit this phone should enforce.
+     * @param expectedDeviceId this phone's own id. A bundle written for a sibling carries the
+     *   same family and a valid signature, so the family check alone cannot tell them apart:
+     *   swapping the file between two phones in one family handed one child the other's
+     *   limits (R12-A2-05).
      * @param harden device-owner hardening, which the caller supplies because it needs a
      *   `Context`; a failure reason is a refusal.
      */
@@ -48,10 +58,20 @@ object SneakernetPolicy {
         store: PolicyStore,
         expectedFamilyId: String? = null,
         bundleFamilyId: String? = null,
+        expectedDeviceId: String? = null,
+        bundleDeviceId: String? = null,
         harden: ((ManagedDevicePolicy, Set<String>) -> String?)? = null,
     ): Outcome {
-        if (expectedFamilyId != null && bundleFamilyId != null && expectedFamilyId != bundleFamilyId) {
+        // An enrolled phone knows who it is, so a bundle that will not say is a bundle that
+        // cannot be checked. The check used to be skipped whenever either side was null, which
+        // meant a file with no ids at all was accepted by every phone.
+        if (expectedFamilyId != null && bundleFamilyId.isNullOrBlank()) return Outcome.Refused(NO_IDENTITY)
+        if (expectedDeviceId != null && bundleDeviceId.isNullOrBlank()) return Outcome.Refused(NO_IDENTITY)
+        if (expectedFamilyId != null && bundleFamilyId != expectedFamilyId) {
             return Outcome.Refused(OTHER_FAMILY)
+        }
+        if (expectedDeviceId != null && bundleDeviceId != expectedDeviceId) {
+            return Outcome.Refused(OTHER_DEVICE)
         }
 
         val outcome =

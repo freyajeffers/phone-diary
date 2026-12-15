@@ -32,7 +32,14 @@ class PoisonPillRecoveryTest {
         rejected: List<DeviceEvent> = emptyList(),
         probes: Int = 1,
         halted: Boolean = false,
-    ) = PoisonPill.Isolation(accepted = accepted, rejected = rejected, probes = probes, halted = halted)
+        exhausted: Boolean = false,
+    ) = PoisonPill.Isolation(
+        accepted = accepted,
+        rejected = rejected,
+        probes = probes,
+        halted = halted,
+        exhausted = exhausted,
+    )
 
     @Test
     fun `a probe without a verdict retries and names nothing`() {
@@ -67,10 +74,44 @@ class PoisonPillRecoveryTest {
 
         assertTrue(recovery is PoisonPill.Recovery.Quarantine)
         assertEquals(bad, (recovery as PoisonPill.Recovery.Quarantine).rejected)
+        assertTrue("a search that finished is not partial", !recovery.partial)
     }
 
     @Test
     fun `an empty batch has no verdict and no culprit`() {
         assertEquals(PoisonPill.Recovery.RetryNoBlame, PoisonPill.recoveryFor(isolation()))
+    }
+
+    @Test
+    fun `a search that runs out of probes after naming a row still sets that row aside`() {
+        // R12-A1-05: the old ceiling turned "more bad rows than the budget covers" into an
+        // endless retry of the same batch. A partial answer is still an answer, and each pass
+        // that sets one row aside gets the queue closer to moving.
+        val recovery =
+            PoisonPill.recoveryFor(
+                isolation(rejected = listOf(event("bad")), probes = 96, exhausted = true),
+            )
+
+        assertTrue(recovery is PoisonPill.Recovery.Quarantine)
+        assertEquals(listOf("bad"), (recovery as PoisonPill.Recovery.Quarantine).rejected.map { it.eventId })
+        assertTrue("the caller is told the search stopped early", recovery.partial)
+    }
+
+    @Test
+    fun `a search that runs out of probes without naming anything drops nothing`() {
+        assertEquals(
+            PoisonPill.Recovery.RetryUnresolved,
+            PoisonPill.recoveryFor(isolation(accepted = listOf(event("ok")), probes = 96, exhausted = true)),
+        )
+    }
+
+    @Test
+    fun `an inconclusive probe still outranks a partially named search`() {
+        assertEquals(
+            PoisonPill.Recovery.RetryInconclusive,
+            PoisonPill.recoveryFor(
+                isolation(rejected = listOf(event("bad")), probes = 96, halted = true, exhausted = true),
+            ),
+        )
     }
 }

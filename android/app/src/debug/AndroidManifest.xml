@@ -9,8 +9,11 @@
   DebugPairReceiver: lets device tests enrol and sync by broadcast instead of
   driving tap coordinates, and calls the same EnrollmentService the UI does.
 -->
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application android:usesCleartextTraffic="true">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <application
+        android:usesCleartextTraffic="true"
+        tools:replace="android:usesCleartextTraffic">
         <receiver
             android:name=".debug.DebugPairReceiver"
             android:exported="true">

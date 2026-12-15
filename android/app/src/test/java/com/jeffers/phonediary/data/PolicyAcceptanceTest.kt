@@ -1,10 +1,13 @@
 package com.jeffers.phonediary.data
 
 import com.jeffers.phonediary.security.Ed25519
+import com.jeffers.phonediary.security.ParentCosignature
+import com.jeffers.phonediary.security.PinnedParentKey
 import com.jeffers.phonediary.security.PolicyEnvelope
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -36,7 +39,12 @@ class PolicyAcceptanceTest {
     @After
     fun clearPins() {
         PinnedSigningKeys.install(emptyMap())
-        CustodyLatch.reset()
+        SplitCustodyStore.reset()
+    }
+
+    @Before
+    fun resetCustodySeams() {
+        SplitCustodyStore.reset()
     }
 
     @Test
@@ -315,14 +323,33 @@ class PolicyAcceptanceTest {
     }
 
     @Test
-    fun `a latched phone still accepts a v2 envelope`() {
+    fun `a latched phone still accepts a v2 envelope with the other parent's signature`() {
+        // W12-02C: after the latch one signature is not enough. The same delivery verifies when
+        // the parent's half is present and is refused when it is not.
         val ours = freshKeyPair()
+        val parent = freshKeyPair()
         PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
         CustodyLatch.install { true }
+        PinnedParentKeys.install {
+            listOf(
+                PinnedParentKey(
+                    parentKeyId = "parent-1",
+                    scheme = PinnedParentKey.SCHEME_ED25519,
+                    publicKeyPem = pem(parent.public),
+                ),
+            )
+        }
+
+        val delivery = v2Delivery(2, "pinned-1", ours)
+        val coSigned = delivery.copy(parentCosignature = parentCosignature(parent, delivery.canonical))
 
         assertEquals(
+            PolicyAcceptance.Outcome.Refused(2, PolicyAcceptance.PARENT_COSIGNATURE_REFUSED),
+            PolicyAcceptance.apply(delivery, store(), binding = BINDING),
+        )
+        assertEquals(
             PolicyAcceptance.Outcome.Applied(2),
-            PolicyAcceptance.apply(v2Delivery(2, "pinned-1", ours), store(), binding = BINDING),
+            PolicyAcceptance.apply(coSigned, store(), binding = BINDING),
         )
     }
 
@@ -400,6 +427,23 @@ class PolicyAcceptanceTest {
     }
 
     private fun freshKeyPair(): KeyPair = Ed25519.keyPairGenerator().generateKeyPair()
+
+    private fun parentCosignature(
+        parent: KeyPair,
+        canonical: String,
+    ): ParentCosignature {
+        val bytes = canonical.toByteArray()
+        return ParentCosignature(
+            parentKeyId = "parent-1",
+            scheme = PinnedParentKey.SCHEME_ED25519,
+            signatureB64 = Base64.getEncoder().encodeToString(sign(parent, bytes)),
+            challengeB64Url =
+                Base64
+                    .getUrlEncoder()
+                    .withoutPadding()
+                    .encodeToString(MessageDigest.getInstance("SHA-256").digest(bytes)),
+        )
+    }
 
     private fun sign(
         keyPair: KeyPair,

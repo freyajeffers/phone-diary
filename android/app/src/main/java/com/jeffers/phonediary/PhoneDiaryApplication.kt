@@ -10,12 +10,16 @@ import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.DiaryEnvironment
 import com.jeffers.phonediary.data.PinnedSigningKeys
+import com.jeffers.phonediary.data.SplitCustodyStore
 import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.guard.DeviceOwner
+import com.jeffers.phonediary.guard.DnsPause
+import com.jeffers.phonediary.guard.ParentDnsPause
 import com.jeffers.phonediary.guard.SyncWake
 import com.jeffers.phonediary.guard.Syncs
 import com.jeffers.phonediary.guard.UpdateSchedule
 import com.jeffers.phonediary.guard.Updates
+import com.jeffers.phonediary.network.PrivateDnsManager
 import com.jeffers.phonediary.pairing.ZeroTouchPairWorker
 import com.jeffers.phonediary.sync.SyncWorker
 import com.jeffers.phonediary.update.SelfUpdateScheduler
@@ -52,6 +56,9 @@ class PhoneDiaryApplication : Application() {
         // key, and a policy verified through the trust-on-first-use fallback because this
         // ran late would have taught the phone the wrong key for good (R12-A2-02).
         PinnedSigningKeys.install(PinnedSigningKeys.parse(BuildConfig.PINNED_SIGNING_KEYS))
+        // W12-02C: the one-way custody latch and the parent keys it pins come from the
+        // SQLCipher store, read lazily so installing them does not open the database here.
+        SplitCustodyStore.install(this)
         // And before any collector can run: Class D collection is allowed only where the
         // person holding this phone has opted in, whatever the signed policy asks for
         // (R10-ADV8-02). Until this line runs, `CollectionGate` answers no.
@@ -64,6 +71,9 @@ class PhoneDiaryApplication : Application() {
         DeviceOwner.install(AdminDeviceOwnerActions)
         Syncs.install(SyncWake { context -> SyncWorker.runNow(context) })
         Updates.install(UpdateSchedule { context -> SelfUpdateScheduler.ensurePeriodic(context) })
+        // The DNS half of an offline break-glass code: the write is a Device Owner call, so it
+        // lives in :feature-admin and arrives here as one function (R12-A8-07).
+        DnsPause.install(ParentDnsPause { minutes -> PrivateDnsManager.pauseForBreakGlass(this, minutes) })
         // A scanned provisioning QR is staged by :feature-admin and spent by the worker; the
         // bridge is installed here because pairing needs this module's enrollment path.
         ZeroTouchHandoff.install(ZeroTouchPairWorker.handoff)

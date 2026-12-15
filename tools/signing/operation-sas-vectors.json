@@ -1,0 +1,102 @@
+{
+  "v": 1,
+  "kind": "phone-diary-operation-sas",
+  "iterations": 200000,
+  "salt": "PD_COSIGN_SAS_V1",
+  "word_count": 256,
+  "words_checksum_sha256": "88de857cee7e3fb2e3381c94f078be93800c5b8c55ff350db8bb9a3dd76bf794",
+  "cases": [
+    {
+      "operation": "delete_family",
+      "canonical": "{\"action\":\"delete_family\",\"challenge_id\":\"c0de0000-0000-4000-8000-000000000001\",\"expires_at\":\"2026-12-15T09:00:00+00:00\",\"family_id\":\"f0000000-0000-4000-8000-0000000000f1\",\"requested_by\":\"a0000000-0000-4000-8000-000000000001\",\"subject_sha256\":\"1111111111111111111111111111111111111111111111111111111111111111\",\"target_device\":null}",
+      "canonical_sha256": "09a65ab1d55cb66835fb5da1a1bdb7a1c45cd1d4e901d44862b782a963a2716c",
+      "challenge_text": "PD_COSIGN_V1|delete_family|09a65ab1d55cb66835fb5da1a1bdb7a1c45cd1d4e901d44862b782a963a2716c",
+      "challenge_sha256": "2a1d1399ed5f77ebbab8fa5db7b686a9bd0b3dcbc92bd4741273d75ea04ab93b",
+      "sas": [
+        "163 · meteor",
+        "58 · drum",
+        "146 · lion",
+        "157 · marble",
+        "195 · orbit",
+        "217 · pigeon"
+      ],
+      "indices": [
+        163,
+        58,
+        146,
+        157,
+        195,
+        217
+      ]
+    },
+    {
+      "operation": "reset_device",
+      "canonical": "{\"action\":\"reset_device\",\"challenge_id\":\"c0de0000-0000-4000-8000-000000000002\",\"expires_at\":\"2026-12-15T09:05:00+00:00\",\"family_id\":\"f0000000-0000-4000-8000-0000000000f1\",\"requested_by\":\"a0000000-0000-4000-8000-000000000001\",\"subject_sha256\":\"2222222222222222222222222222222222222222222222222222222222222222\",\"target_device\":\"d0000000-0000-4000-8000-0000000000d1\"}",
+      "canonical_sha256": "c2344a97bedcf29a84fc653a26ef321abff63fdb92a19e10416ccd901c643bf8",
+      "challenge_text": "PD_COSIGN_V1|reset_device|c2344a97bedcf29a84fc653a26ef321abff63fdb92a19e10416ccd901c643bf8",
+      "challenge_sha256": "3b79225cc818f392be177724f078d6638fd1996b7bf2482911952bc2b00055d7",
+      "sas": [
+        "133 · lake",
+        "236 · radar",
+        "223 · polar",
+        "209 · peach",
+        "137 · lavender",
+        "99 · guitar"
+      ],
+      "indices": [
+        133,
+        236,
+        223,
+        209,
+        137,
+        99
+      ]
+    },
+    {
+      "operation": "publish_policy",
+      "canonical": "{\"rules\":{}}",
+      "canonical_sha256": "b62ef528699f71d3972869cf01849f62c596ee92f37083eb82c11385f6b2c352",
+      "challenge_text": "PD_COSIGN_V1|publish_policy|b62ef528699f71d3972869cf01849f62c596ee92f37083eb82c11385f6b2c352",
+      "challenge_sha256": "707e5271b9a2f916e552b0a25c9a502c3dc6f690448aff2660ca87163cc89c82",
+      "sas": [
+        "21 · cabin",
+        "56 · dragon",
+        "233 · quartz",
+        "140 · lentil",
+        "106 · heather",
+        "255 · seal"
+      ],
+      "indices": [
+        21,
+        56,
+        233,
+        140,
+        106,
+        255
+      ]
+    },
+    {
+      "operation": "unenroll_device_owner",
+      "canonical": "{\"device_id\":\"d0000000-0000-4000-8000-0000000000d1\",\"family_id\":\"f0000000-0000-4000-8000-0000000000f1\",\"kind\":\"unenroll_device_owner\",\"ttl_seconds\":3600}",
+      "canonical_sha256": "23234a2835918ec989f0572fd36ff80916603c5a9a686bed345c4bba790acb47",
+      "challenge_text": "PD_COSIGN_V1|unenroll_device_owner|23234a2835918ec989f0572fd36ff80916603c5a9a686bed345c4bba790acb47",
+      "challenge_sha256": "476ad5eba2193961707c4d089d4a2fddf1dc6d8b23611008b353ea585209908f",
+      "sas": [
+        "03 · atlas",
+        "74 · finger",
+        "60 · eagle",
+        "22 · camel",
+        "40 · comet",
+        "149 · locker"
+      ],
+      "indices": [
+        3,
+        74,
+        60,
+        22,
+        40,
+        149
+      ]
+    }
+  ]
+}

@@ -3,11 +3,16 @@ package com.jeffers.phonediary.admin
 import android.app.admin.DevicePolicyManager
 import android.content.Context
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.CustodyLatch
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.PinnedParentKeys
 import com.jeffers.phonediary.data.PolicyEnvelopeV2
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.StoredPolicy
+import com.jeffers.phonediary.guard.PauseStore
+import com.jeffers.phonediary.security.PinnedParentKey
 import com.jeffers.phonediary.security.PolicyEnvelopeCheck
+import com.jeffers.phonediary.security.TrustedClock
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -40,6 +45,18 @@ object PolicyEnvelopeVersion {
     const val V1: Int = 1
     const val V2: Int = 2
 }
+
+/**
+ * The custody facts an offboarding check asks about (W12-02C).
+ *
+ * A class rather than a bare boolean so the lookup is part of the same value: a caller that
+ * says "latched" must also say which keys may co-sign, and production's answer is the set
+ * pinned in the encrypted store — never a key from the command.
+ */
+class CustodyCheck(
+    val latched: Boolean,
+    val pinnedKey: (String) -> PinnedParentKey? = PinnedParentKeys::lookup,
+)
 
 /** Result of an attempted clean Device Owner teardown. */
 data class UnenrollReport(
@@ -86,14 +103,31 @@ object DeviceOwnerUnenroller {
      *
      * Two questions rather than one nested `when`: the header is what must be right before a
      * signature is worth checking, and the signed part is what the signature has to bind.
+     *
+     * @param clock when supplied, the only time source allowed (W12-02C): an unanchored clock
+     *   cannot tell whether the command is still fresh, so the command is refused rather than
+     *   judged against a wall clock the child can move.
+     * @param custody when the family has latched split custody, the command also needs the other
+     *   parent's signature over the same canonical bytes, verified against a locally pinned key.
      */
+    @Suppress("LongParameterList")
     fun remoteAuthorizationError(
         command: JsonObject,
         binding: RemoteAuthorizationBinding,
         nowEpochSeconds: Long = Instant.now().epochSecond,
+        clock: TrustedClock? = null,
+        custody: CustodyCheck? = null,
     ): String? {
-        val header = headerRefusal(command, binding.deviceId, nowEpochSeconds)
-        return header ?: authorizationRefusal(command, binding)
+        if (clock != null && !clock.isAnchored()) return TRUSTED_CLOCK_UNAVAILABLE
+        val nowSeconds = clock?.nowMillis()?.div(1000) ?: nowEpochSeconds
+        val header = headerRefusal(command, binding.deviceId, nowSeconds)
+        val structural = header ?: authorizationRefusal(command, binding)
+        if (structural != null) return structural
+        return if (custody?.latched == true) {
+            ParentUnenrollAuthorization.refusal(command, custody.pinnedKey)
+        } else {
+            null
+        }
     }
 
     /** True only when the parent portal can issue a bound, signed offboarding command. */
@@ -139,7 +173,17 @@ object DeviceOwnerUnenroller {
                 policyKeyId = stored.keyId,
                 familyId = enrollment.familyId,
             )
-        val authorizationError = remoteAuthorizationError(command, binding)
+        val clock = runCatching { PauseStore(context).clock() }.getOrNull()
+        if (clock == null) {
+            return UnenrollReport(false, false, 0, listOf(TRUSTED_CLOCK_UNAVAILABLE))
+        }
+        val authorizationError =
+            remoteAuthorizationError(
+                command = command,
+                binding = binding,
+                clock = clock,
+                custody = CustodyCheck(latched = CustodyLatch.latched(), pinnedKey = PinnedParentKeys::lookup),
+            )
         if (authorizationError != null) {
             return UnenrollReport(false, false, 0, listOf(authorizationError))
         }
@@ -274,6 +318,9 @@ object DeviceOwnerUnenroller {
         runCatching(block).onFailure { errors += "$name:${it.message ?: "failed"}" }
     }
 }
+
+/** A clock that cannot prove the time may not judge whether a command has expired. */
+private const val TRUSTED_CLOCK_UNAVAILABLE = "trusted_clock_unavailable"
 
 /** The types a remote offboarding command may claim; anything else is not an unenroll. */
 private val REMOTE_UNENROLL_KINDS = setOf("unenroll_device_owner", "UNENROLL_DEVICE_OWNER")

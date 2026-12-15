@@ -3,29 +3,51 @@ package com.jeffers.phonediary.update
 import android.content.pm.PackageInstaller
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
-import java.net.URL
 import java.nio.file.Files
 
 class DeviceOwnerAutoUpdateTest {
     @Test
-    fun `verifiedApkFile ends with apk extension required by Android PackageManager`() {
+    fun `a staged archive is named after the digest that was verified`() {
         val dir = Files.createTempDirectory("pd-upd-test").toFile()
         try {
-            val first = SelfUpdateCache.verifiedApkFile(dir, 2026120102)
-            val second = SelfUpdateCache.verifiedApkFile(dir, 2026120102)
+            val digest = "9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08"
+            val first = SelfUpdateCache.verifiedApkFile(dir, digest)
+            val second = SelfUpdateCache.verifiedApkFile(dir, digest.lowercase())
             assertTrue(first.name.endsWith(".apk"))
-            assertTrue(first.name.startsWith("update-2026120102-"))
-            // Two attempts at one version must not share a path: a shared name is how the file
-            // that was hashed and the file that was copied become different files (R9-UP-02).
-            assertTrue(first.name != second.name)
+            assertEquals(
+                "the same archive is the same file, whatever case the digest arrived in",
+                first,
+                second,
+            )
+            // Different bytes are a different file, so a half-finished download for one
+            // version can never be staged as another's archive (R12-AN-04).
+            assertTrue(first.name != SelfUpdateCache.verifiedApkFile(dir, digest.reversed()).name)
         } finally {
             dir.deleteRecursively()
         }
+    }
+
+    @Test
+    fun `a versionCode is not an identity, so the directory carries the package too`() {
+        // F-Droid versionCodes are YYYYMMDDNN across the whole repository: two apps published
+        // on the same day collide on the number alone (R12-AN-04).
+        val base = File("/tmp/pd-updates")
+        val ours = SelfUpdateCache.updateDirectory(base, "com.jeffers.phonediary", 2026120102)
+        val theirs = SelfUpdateCache.updateDirectory(base, "com.example.other", 2026120102)
+        assertTrue(ours.path != theirs.path)
+        assertEquals("/tmp/pd-updates/com.jeffers.phonediary/2026120102", ours.path)
+    }
+
+    @Test
+    fun `a package name cannot climb out of the update tree`() {
+        val escaped = SelfUpdateCache.updateDirectory(File("/tmp/pd-updates"), "../../etc", 2026120102)
+        assertEquals("/tmp/pd-updates/unknown/2026120102", escaped.path)
+        val blank = SelfUpdateCache.updateDirectory(File("/tmp/pd-updates"), "", 1)
+        assertEquals("/tmp/pd-updates/unknown/1", blank.path)
     }
 
     @Test
@@ -85,8 +107,8 @@ class DeviceOwnerAutoUpdateTest {
     fun `promoteVerifiedApk renames part file to apk and removes part file`() {
         val dir = Files.createTempDirectory("pd-upd-promote").toFile()
         try {
-            val part = File(dir, "update-123.apk.part").apply { writeText("apk-bytes") }
-            val target = SelfUpdateCache.verifiedApkFile(dir, 2026120102)
+            val part = File(dir, "partial-8291.apk.part").apply { writeText("apk-bytes") }
+            val target = SelfUpdateCache.verifiedApkFile(dir, "3a94e1f0c2b4d8a7c1d2e3f4a5b6c7d8")
             val promoted = SelfUpdateCache.promoteVerifiedApk(part, target)
             assertEquals(target, promoted)
             assertTrue(promoted.isFile)
@@ -98,17 +120,43 @@ class DeviceOwnerAutoUpdateTest {
     }
 
     @Test
-    fun `resolveSafeRedirect allows same-host HTTPS and blocks downgrades or foreign hosts`() {
-        val base = URL("https://fdroid.freyajeffers.rocks/repo/index-v2.json")
-        val sameHost = SelfUpdateRepository.resolveSafeRedirect(base, "/repo/v2/index-v2.json")
-        assertNotNull(sameHost)
-        assertEquals("https://fdroid.freyajeffers.rocks/repo/v2/index-v2.json", sameHost.toString())
+    fun `no redirect is followed, even within the repository host`() {
+        // R12-AN-05: a redirect is a different URL answering the question, and following one
+        // means the archive arrives from an address this build never named.
+        for (status in listOf(301, 302, 303, 307, 308)) {
+            val verdict = SelfUpdateTransport.verdict(status, "application/json", SelfUpdateTransport.INDEX_TYPES)
+            assertTrue("HTTP $status must be refused: $verdict", verdict is SelfUpdateTransport.Verdict.Refuse)
+        }
+    }
 
-        assertNull(SelfUpdateRepository.resolveSafeRedirect(base, "http://fdroid.freyajeffers.rocks/repo/a.apk"))
-        assertNull(SelfUpdateRepository.resolveSafeRedirect(base, "https://fdroid.freyajeffers.rocks:8443/repo/a.apk"))
-        assertNull(SelfUpdateRepository.resolveSafeRedirect(base, "https://evil.example.com/a.apk"))
-        assertNull(SelfUpdateRepository.resolveSafeRedirect(base, ""))
-        assertNull(SelfUpdateRepository.resolveSafeRedirect(base, null))
+    @Test
+    fun `only a plain 200 with the expected type is read`() {
+        fun verdict(
+            status: Int,
+            type: String?,
+        ) = SelfUpdateTransport.verdict(status, type, SelfUpdateTransport.APK_TYPES)
+
+        assertEquals(SelfUpdateTransport.Verdict.Accept, verdict(200, "application/vnd.android.package-archive"))
+        assertEquals(SelfUpdateTransport.Verdict.Accept, verdict(200, "application/octet-stream"))
+        // A range is not the archive, and an empty body is not one either.
+        assertTrue(verdict(206, "application/vnd.android.package-archive") is SelfUpdateTransport.Verdict.Refuse)
+        assertTrue(verdict(204, null) is SelfUpdateTransport.Verdict.Refuse)
+        // A 200 that is an error page is the case a later hash check would misreport.
+        assertTrue(verdict(200, "text/html") is SelfUpdateTransport.Verdict.Refuse)
+        assertTrue(verdict(200, null) is SelfUpdateTransport.Verdict.Refuse)
+        assertTrue(verdict(404, "application/json") is SelfUpdateTransport.Verdict.Refuse)
+    }
+
+    @Test
+    fun `a content type with parameters is read as its media type`() {
+        assertEquals(
+            SelfUpdateTransport.Verdict.Accept,
+            SelfUpdateTransport.verdict(200, "application/json; charset=utf-8", SelfUpdateTransport.INDEX_TYPES),
+        )
+        assertEquals(
+            SelfUpdateTransport.Verdict.Accept,
+            SelfUpdateTransport.verdict(200, " Application/JSON ", SelfUpdateTransport.INDEX_TYPES),
+        )
     }
 
     @Test

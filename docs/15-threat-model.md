@@ -159,7 +159,7 @@ the truth.
 **When.** Before every major tag, and in CI on every push: the suite is cheap (seconds for
 the source attacks, one database round-trip for the sweep) and the release is expensive.
 
-**What runs.** The nine attacks below. Each is written from the attacker's side and reads the
+**What runs.** The thirteen attacks below. Each is written from the attacker's side and reads the
 defence from the artifact that owns it — the sweep from the migration set, the mirror attack
 from the mirror's own verifier and fixture builder, the tapjacking attack from the shipped
 Kotlin. None of them restates a mitigation as a check; each one *executes* the attack against
@@ -176,6 +176,18 @@ the real code.
 | `RT-AND-01` | draw an overlay over a screen that shows a code | Android | ADV-4 | EoP, Tampering | P0 | `SecureWindow` |
 | `RT-POR-01` | get a mutating portal route outside the CSRF decision | portal | ADV-1, ADV-3 | Tampering, Spoofing | P1 | one global CSRF guard |
 | `RT-POR-02` | store a script in a phone name and a formula in a diary row | portal | ADV-1 | Tampering, EoP | P1 | escaping + CSV neutralisation |
+| `RT-ADV7-01` | rewrite the audit chain and recompute every hash | offline verify bundle | ADV-7 | Tampering, Repudiation | P0 | out-of-band pin (`--pin`) + witness checkpoints (link 5) |
+| `RT-ADV7-02` | publish or unenroll on the server key alone, or push an unpinned package | verify bundle + Android | ADV-7 | Spoofing, Tampering, EoP | P0 | link 4 parent co-signature + `PackageReleaseGate` |
+| `RT-ADV8-01` | inject a diary row, or read the diary where the child cannot see it | verify bundle + portal | ADV-8 | Tampering, I-D | P0 | link 3 batch proofs + child-visible `READ_SENSITIVE_DATA` |
+| `RT-ADV9-01` | repudiate a batch the phone signed | verify bundle | ADV-9 | Repudiation | P1 | link 3 Ed25519 batch signature |
+
+The last four are the ADV-7/8/9 class the W12-02 split-custody work exists for. Each one
+executes `tools/verify-family-chain.mjs` on a bundle built by
+`tools/verify-chain-fixtures.mjs` with real keys: the attack is a tampered bundle, and the
+verdict is the exit status a parent would get. `RT-ADV7-01` states its own limit in the same
+breath — a resealed rewrite *verifies alone* (exit 0); only the pin an out-of-band reader kept
+turns it into `WITNESS_FORK_DETECTED` (exit 2). That is why docs/06 §17.11 tells readers to
+keep the pin somewhere the server cannot write.
 
 **Priority and SLA.** Follows the plan's scale, because a finding is only useful if it has a
 deadline:

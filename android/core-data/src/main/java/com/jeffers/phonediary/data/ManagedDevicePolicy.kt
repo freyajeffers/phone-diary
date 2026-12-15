@@ -42,6 +42,14 @@ data class ManagedDevicePolicy(
     val vpnPackage: String? = null,
     val vpnLockdown: Boolean = false,
     val vpnAllowlist: Set<String> = emptySet(),
+    /**
+     * The SHA-256 of the certificate the always-on VPN package has to be signed by.
+     *
+     * Kept as the policy wrote it (any of the shapes a tool prints a digest in); the
+     * comparison normalises both sides, so a colon cannot decide whether a phone activates
+     * its VPN (R12-AN-03).
+     */
+    val vpnSignerSha256: String? = null,
     val frpAccountIds: List<String> = emptyList(),
     val browserPolicy: ManagedDevicePolicyGuardrails.BrowserPolicy? = null,
     val networkGuardrails: ManagedDevicePolicyGuardrails.NetworkGuardrails? = null,
@@ -187,6 +195,7 @@ data class ManagedDevicePolicy(
                 vpnPackage = vpn?.string("package")?.takeIf(::validPackage),
                 vpnLockdown = vpn?.boolean("lockdown") ?: false,
                 vpnAllowlist = vpnAllowlist,
+                vpnSignerSha256 = vpn?.string("signer_sha256")?.takeIf { it.isNotBlank() },
                 frpAccountIds =
                     owner
                         .strings("frp_account_ids")

@@ -246,6 +246,7 @@ object DeviceOwnerPolicyController {
                     policy.vpnPackage,
                     policy.vpnLockdown,
                     policy.vpnAllowlist,
+                    policy.vpnSignerSha256,
                 ),
             ) { "vpn_apply_failed" }
         } else {

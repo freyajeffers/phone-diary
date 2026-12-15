@@ -505,7 +505,24 @@ export const PORTAL_COSIGN_JS = `
     cosign: () => {
       const button = document.getElementById("pd-cosign-button");
       if (!button) return;
+      const confirmInput = document.getElementById("cosign_confirm");
+      const fold = (value) => String(value || "").normalize("NFKC").replace(/\\s+/g, " ").trim().toLowerCase();
+      const matchesConfirm = (typed, expected) => {
+        const want = fold(expected);
+        return want !== "" && fold(typed) === want;
+      };
+      if (confirmInput && cfg.confirmPhrase) {
+        const sync = () => {
+          button.disabled = !matchesConfirm(confirmInput.value, cfg.confirmPhrase);
+        };
+        confirmInput.addEventListener("input", sync);
+        sync();
+      }
       button.addEventListener("click", async () => {
+        if (cfg.confirmPhrase && confirmInput && !matchesConfirm(confirmInput.value, cfg.confirmPhrase)) {
+          showError("Type the name exactly as shown before signing.");
+          return;
+        }
         const keyField = document.getElementById("pd-cosign-key");
         const keyId = keyField ? keyField.value : "";
         if (!keyId) { showError("Choose which of your keys to sign with."); return; }

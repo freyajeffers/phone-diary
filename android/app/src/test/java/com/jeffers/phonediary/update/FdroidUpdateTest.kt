@@ -238,9 +238,12 @@ class FdroidUpdateTest {
 
     @Test
     fun `interrupted partial downloads are classified as stale by age`() {
-        assertTrue(SelfUpdateCache.isStalePartialDownload("update-old.apk.part", 86_401_000, 86_400_000))
-        assertFalse(SelfUpdateCache.isStalePartialDownload("update-new.apk.part", 86_399_000, 86_400_000))
-        assertFalse(SelfUpdateCache.isStalePartialDownload("update-old.apk", 86_401_000, 86_400_000))
+        assertTrue(SelfUpdateCache.isStalePartialDownload("partial-8291.apk.part", 86_401_000, 86_400_000))
+        assertFalse(SelfUpdateCache.isStalePartialDownload("partial-8291.apk.part", 86_399_000, 86_400_000))
+        assertFalse(
+            "a verified archive is not a partial, whatever its age",
+            SelfUpdateCache.isStalePartialDownload("3a94e1f0c2b4d8a7.apk", 86_401_000, 86_400_000),
+        )
     }
 
     @Test

@@ -175,6 +175,10 @@ fun PairedScreen(
         // 6. What is recorded, and the child's own copy of it.
         DiaryCopyCard(enrollment)
 
+        // 7. What this phone can prove about itself (W12-02G): its hardware key, the approved
+        // build it is running, who has opened its records, and a one-tap proof export.
+        ProofAndPrivacyCard(enrollment)
+
         // The surfaces below the six cards are their own thing and own their own drawing:
         // device management is a status list, consent is a section of consent cards, and the
         // backup/transfer flow arrives from `W02-26`.

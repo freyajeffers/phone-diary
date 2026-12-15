@@ -41,9 +41,13 @@ internal suspend fun restoreBackup(
     clearExisting: Boolean,
 ): BackupService.Result =
     withContext(Dispatchers.IO) {
+        // Read with the cap enforced *during* the read, not after it: the size check in
+        // RestoreFlow runs on the array it is given, and `readBytes()` would already have grown
+        // that array to whatever the file claimed to be (R12-A2-03).
         val bytes =
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                ?: error("could not read that file")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                BoundedRead.read(input, RestoreFlow.MAX_BACKUP_BYTES)
+            } ?: error("could not read that file")
         val service = BackupService(context)
         RestoreFlow(
             digest = BackupService::sha256Hex,

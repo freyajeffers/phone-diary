@@ -47,18 +47,22 @@ class TrustedClock(
      * A pause is enforced against monotonic elapsed time while its saved boot is
      * still this boot; a pause from an earlier boot must fall back to its wall
      * deadline, because elapsedRealtime was reset and cannot be compared.
+     *
+     * The boot check is the **only** thing that decides which clock is used. The
+     * anchors in this class answer a different question — whether wall time *now*
+     * can be trusted — and they were being asked here as well: a phone with no
+     * usable anchor (a fresh install, or a Keystore-backed anchor that failed to
+     * read) measured a same-boot pause on the wall clock, which is the one clock a
+     * child can move. Two readings from one monotonic clock need no anchor to be
+     * compared to each other; a deadline of zero is not a deadline, and falls back
+     * to the wall instant the parent asked for (R12-CR-09).
      */
     fun pauseActive(
         untilElapsed: Long,
         untilWall: Long,
         savedBoot: Long,
     ): Boolean {
-        val currentBoot = boot()
-        val anchorE = anchorElapsed
-        val anchorW = anchorWall
-        if (savedBoot == currentBoot && anchorE != null && anchorW != null && anchorBoot == currentBoot) {
-            return elapsed() < untilElapsed
-        }
+        if (savedBoot == boot() && untilElapsed > 0L) return elapsed() < untilElapsed
         return wall() < untilWall
     }
 }

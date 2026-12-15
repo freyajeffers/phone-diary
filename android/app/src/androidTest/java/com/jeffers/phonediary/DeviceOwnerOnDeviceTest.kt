@@ -21,6 +21,7 @@ import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.StoredPolicy
 import com.jeffers.phonediary.network.AlwaysOnVpnCoordinator
 import com.jeffers.phonediary.network.PrivateDnsManager
+import com.jeffers.phonediary.network.VpnSigner
 import com.jeffers.phonediary.security.Ed25519
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -219,13 +220,40 @@ class DeviceOwnerOnDeviceTest {
             }
             assertTrue("private DNS manager could not apply", PrivateDnsManager.apply(context, "dns.google"))
             assertTrue("private DNS policy was not applied", dpm.getGlobalPrivateDnsHost(admin) == "dns.google")
+            // The pin is this build's own signer: the test installs a VPN service inside the
+            // app under test, so the certificate that has to match is the one that signed
+            // this APK. An unpinned or mis-pinned VPN must be refused (R12-AN-03).
+            val ownSigner = VpnSigner.signerDigests(context, vpnPackage).singleOrNull()
+            assertNotNull("the test APK must have exactly one signer", ownSigner)
+            val allowlist = setOf(context.packageName)
+            assertFalse(
+                "an unpinned VPN must not be locked down",
+                AlwaysOnVpnCoordinator.apply(
+                    context,
+                    vpnPackage,
+                    lockdown = true,
+                    configuredAllowlist = allowlist,
+                    expectedSignerSha256 = null,
+                ),
+            )
+            assertFalse(
+                "a VPN signed by a key the policy did not name must not be locked down",
+                AlwaysOnVpnCoordinator.apply(
+                    context,
+                    vpnPackage,
+                    lockdown = true,
+                    configuredAllowlist = allowlist,
+                    expectedSignerSha256 = "0".repeat(64),
+                ),
+            )
             assertTrue(
                 "always-on VPN manager could not apply",
                 AlwaysOnVpnCoordinator.apply(
                     context,
                     vpnPackage,
                     lockdown = true,
-                    configuredAllowlist = setOf(context.packageName),
+                    configuredAllowlist = allowlist,
+                    expectedSignerSha256 = ownSigner,
                 ),
             )
             assertEquals(vpnPackage, dpm.getAlwaysOnVpnPackage(admin))

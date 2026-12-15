@@ -116,5 +116,34 @@ export function unenrollAuthorization(signed) {
     envelope_version: 2,
     domain: signed.domain,
     signed_payload: signed.signed_payload,
+    // W12-02C: the exact prepared canonical the parent co-signed, when the signing
+    // function returned it. The v2 envelope normalises `expires_at` to milliseconds,
+    // so the phone cannot rebuild the microsecond text from the envelope and would
+    // fail closed on a co-signed offboarding without these bytes.
+    ...(typeof signed.prepared_canonical === "string" && signed.prepared_canonical.length > 0
+      ? { prepared_canonical: signed.prepared_canonical }
+      : {}),
   };
+}
+
+/**
+ * The digest a queued command carries as `payload.sha256` (W12-02C).
+ *
+ * The queue trigger compares that field against the parent co-signature's
+ * `challenge_b64url`, which is `base64url(sha256(prepared canonical))` — the bytes a
+ * parent's key actually signed. For a v2 unenrollment the authorization's own `sha256`
+ * is the hash of the tagged envelope instead, and the envelope normalises `expires_at`
+ * to milliseconds, so that value can never equal the challenge. Preferring the signing
+ * function's `body_sha256` is what keeps a co-signed offboarding from being refused as
+ * "made for a different command"; a v1 (or single-custody) response has no separate body
+ * digest, so the authorization's own hash stands.
+ *
+ * @param {{bodySha256?: unknown, authorization?: {sha256?: unknown} | null} | null | undefined} signed
+ * @returns {string}
+ */
+export function queueDigest(signed) {
+  const body = signed?.bodySha256;
+  if (typeof body === "string" && body.length > 0) return body;
+  const authorization = signed?.authorization?.sha256;
+  return typeof authorization === "string" ? authorization : "";
 }

@@ -938,12 +938,14 @@ actually verifies, not what the design says it verifies.
   `BuildConfig.PINNED_SIGNING_KEYS`; a `signing_keys` row the APK does not carry is refused
   as `key_not_pinned` even when its id matches.
 
-**What this does not do yet.** Two seams are declared and un-installed, both owned by
-`W12-02C`: `CustodyLatch.install` (the reader is `false` until the vault-backed store exists,
-and reads as *latched* if its reader throws) and the export co-signature flow. Until then a
-v1 envelope is accepted on a phone whose family has not latched, an unsigned command applies
-while unlatched, and no export is ever authorised — each the safe end of its trade, and each
-recorded here so the next audit does not have to rediscover which end it is on.
+**What this does not do yet.** One seam is still declared and un-installed: the export
+co-signature flow (`ExportGate` refuses a latched export; the co-signature that would
+authorise one is not built). `CustodyLatch.install` is now installed by `SplitCustodyStore`
+(§18.18), so a latched family's phone refuses v1, unsigned commands and unlatched policies.
+Until a family latches, a v1 envelope is accepted on a phone whose family has not latched, an
+unsigned command applies while unlatched, and no export is ever authorised — each the safe end
+of its trade, and each recorded here so the next audit does not have to rediscover which end
+it is on.
 
 **Verification:** `./tools/check-android.sh` (ktlint, detekt, lint across all six modules, the
 DPC manifest gate, `:app:testDebugUnitTest`) with the new `CommandEnvelopeTest`,
@@ -1215,3 +1217,369 @@ watchdog's revocations), `PrivateDnsFallbackTest` (the ceiling and the reboot ca
 `TransportSecurityTest`, `ManifestAndTransportTest` (manifest and XML invariants),
 `DeviceOwnerScreenTest` (the graduation card and its sentences), and `ConsentAccessSectionTest`
 (the local stop). `./tools/check-android.sh` is the gate.
+
+
+### 18.18 The P1 sweep: a diff instead of a window, a slot per secret, and a file that admits what it dropped
+
+Seven findings from the Round-12 consolidation, each one a control that existed and was
+enforced in a shape that cost something else.
+
+- **Suspension was reconciled by clearing and re-applying** (`R12-A1-04`). `reconcile()` lifted
+  every suspension and set it again, which is an unlock window one `setPackagesSuspended` call
+  wide — a child who opens a blocked app in that window keeps it open — and it re-suspended
+  hundreds of unchanged packages on every watchdog tick. `PackageSuspension.plan` now computes
+  a `SuspensionDelta` (what to suspend, what to release) and `applyDesired` reads the platform's
+  current state per package before acting, applies only the difference, and never releases a
+  package the phone must keep (dialer, in-call screen, launcher, keyboard, emergency dialer) or
+  one it could not read — an unreadable package is protected on both sides, because releasing
+  something blocked is the failure that matters. The inventory behind a "pause everything" or a
+  bedtime is now the launcher's own (`PausablePackages`): every package that answers a launcher
+  intent plus every non-system package, so an OEM's own Chrome, YouTube or Photos is covered
+  where "the packages the user installed" left the browser wide open, and the set is recomputed
+  from the platform on each pass rather than stored, so an OS update that adds or renames a
+  preload is picked up instead of pinned.
+- **A poison row was deleted, silently** (`R12-A1-05`). A row the server refuses forever
+  (`PT400`/`PT422`) blocks every batch behind it, so it cannot stay in the queue; deleting it
+  left a gap in the diary with nothing to say a limit had been reached. It now moves to the
+  phone's own `dead_letters` table (schema v2, bounded at 200 rows, trimmed oldest-first) and one
+  signed `QUEUE_QUARANTINED` summary is written into the queue *before* the row leaves, naming
+  the count, the kinds, the first twenty event ids and a digest over every row, under
+  `PD_QUEUE_QUARANTINED_V1` domain separation so the signature cannot be replayed as an overflow
+  receipt. The summary is in the queue's reserved lane and in `event_type_allowed`, so a parent
+  can read it. A queue whose probe budget runs out mid-batch still sets aside what it named
+  (`PoisonPillRecovery`), and a probe that already uploaded rows settles them rather than
+  quarantining them.
+- **The device-admin tier's two moments died with the admin** (`R12-A1-06`). Android asks before
+  the app is removed while a device administrator is active, and both that request and the
+  completed deactivation were written only to the phone's own receipt — which the uninstall that
+  follows the deactivation erases, so the one event worth having vanished with the guard.
+  `AdminReceipts` queues `ADMIN_DEACTIVATE_REQUESTED` and `ADMIN_DEACTIVATED` as ordinary synced
+  events and runs one expedited sync inside the broadcast's ten-second leash (`goAsync`, six
+  seconds of flush), so the row is usually already on the server before the app is uninstalled.
+  `ADMIN_ACTIVATED` is deliberately **not** queued: it is not in the server's closed
+  `event_type_allowed` vocabulary, and an unknown type makes the server refuse the whole batch —
+  the receipt would have quarantined itself and pushed a `QUEUE_QUARANTINED` line into the diary
+  in place of the deactivation it exists to deliver.
+- **A restore trusted the file it was handed** (`R12-A2-03`). `authorization.backupVerified` was
+  set by the server and never read, so a container the server did not recognise was one decrypt
+  away from being applied; it is now required before the key is used. The size limit ran on an
+  array `readBytes()` had already grown to the file's size, so it never prevented the allocation
+  it described: `BoundedRead` reads in 64 KiB chunks and refuses the moment a 64 MiB cap is
+  crossed, and a payload's preference files (64), preferences (4,096) and extras (512) are
+  counted before `apply()` walks them. A zip bomb, or simply the wrong file, is now a refusal on
+  the screen where a child is trying to get their diary back.
+- **One Keystore key wrapped eight secrets with no slot name** (`R12-A2-04`). Any ciphertext
+  could be pasted into any other field — the session token into the field holding the signing
+  key, the break-glass seed into the push endpoint — because the wrapping key was the only thing
+  that had to match. `DeviceKeyVault.seal` now writes `pdkv1:<slot>:<base64(iv||ct)>` and binds
+  the slot as the AEAD's associated data, `openTagged` refuses a value that names another slot
+  **before** it decodes or decrypts, and every store has its own label from `VaultDomains`
+  (`device_state/private_key`, `device_state/access_token`, `device_state/refresh_token`,
+  `database_key`, `breakglass_seed`, `zerotouch_token`, `push_endpoint`, `push_cleanup`). A value
+  written before slots existed still opens, with the empty label it was written with, and is
+  re-sealed under its own slot on that first read. `VaultDomains` records why the plan's
+  `policy_cache` and `sync_cursor` are not slots — both live inside the SQLCipher database and
+  are opened by the database key, not by the wrapping key — and why the push endpoint and pending
+  cleanup, which the plan did not name, are: leaving them unbound would have left the transplant
+  hole open in the two places an attacker would try next.
+- **A bundle was bound to a family, not to a phone** (`R12-A2-05`). `SneakernetPolicy.install`
+  compared the family id and nothing else, so swapping two files between siblings in one family
+  handed one child the other's limits — the file carried the same `family_id` and a valid
+  signature. It now requires the bundle to name this device (`OTHER_DEVICE`) and refuses a bundle
+  that names neither id when this phone is enrolled (`NO_IDENTITY`); the check that used to be
+  skipped whenever either side was null was the hole. The PBKDF2 count a file declares is
+  authenticated only *after* the key is derived with it, so a bundle declaring `Int.MAX_VALUE`
+  was a CPU denial of service on the child's phone and one declaring `1` was barely stretched at
+  all: `requireAcceptableIterations` refuses anything outside 100,000..600,000 by name, and
+  derivation clamps to the same band as a second line (`clampIterations`).
+- **`device.json` was rewritten in place and unlinked on reset** (`R12-A2-06`). Every write now
+  goes through `AtomicFileStore` (staged sibling, `fd.sync()`, rename), so a torn write leaves
+  the previous enrollment rather than half of a new one; a save that replaces a *different*
+  phone's enrollment — a re-pair — goes through `replaceErasingOld`, which stages the new
+  document, erases the old file's blocks with `SecureErase` and only then renames, because a
+  plain rename leaves the previous family's wrapped signing key and session tokens in released
+  blocks on a phone that is now somebody else's. `DeviceStore.clear()` erases instead of
+  deleting on every unenroll, re-pair and export path, and the transient backup key and decrypted
+  payload are zeroed in `finally` blocks. What neither can promise is physical erasure on flash;
+  the Keystore key is destroyed on the same paths, which is what makes the leftover ciphertext
+  worthless.
+
+**What these do not do.** The subscription sweep's P2 items (overlay suppression on every modal
+dialog, the VPN signer pin, update scratch namespacing, break-glass scoping, boot-count
+anchoring) are `KB-S0-4B2`, and the deferred-exit paths they cover are unchanged here. The
+device-admin tier still cannot stop a determined removal — it adds one dialog — and that is the
+tier's whole claim.
+
+**Verification:** `PackageSuspensionTest` (the delta is empty when nothing changed, a protected
+package is never released, an unreadable one is neither), `QueueQuarantineTest` (a refused row is
+kept, so is the receipt, and the table trims to 200), `PoisonPillTest` / `PoisonPillRecoveryTest`
+(dead-letter path, quarantine after the probe ceiling, settle-after-upload), `AdminReceiptsTest`
+(the two queued types are the two the server's vocabulary holds, activation never leaves the
+phone, the flush fits the leash), `RestoreBoundsTest` (a restore without `backupVerified` is
+refused, a stream longer than the cap never allocates it, entry counts are bounded),
+`VaultDomainsTest` (every slot distinct, a foreign slot refused before any key work, no main
+source writes an unlabelled secret or a literal slot label), `DatabaseKeyVaultTest` (a legacy
+value re-sealed exactly once), `SneakernetFormatTest` (iteration band, both refusals),
+`SneakernetPolicyTest` (other device, no identity), `PreviousEnrollmentWipeTest` (a re-pair
+leaves zeroed blocks where the previous family's record was, an ordinary save does not pay for
+the erase). `./tools/check-android.sh` is the gate.
+### 18.19 The remaining Round-12 P1/P2 Android sweep (KB-S0-4B2)
+
+The P0s above were the findings that turned a control off. This pass is the ones that
+left a control weaker than designed — a dialog that was a second unprotected window, a VPN
+pinned by name and not by key, an updater that trusted its transport, a break-glass scope
+whose name did not match its effect, two clocks that outlived their boot, and five smaller
+lifecycle edges.
+
+**Dialogs are windows too (R12-AN-02).** A Material `AlertDialog` renders in a
+window of its own, so `SecureWindow.apply` on the activity's decor view never reached it:
+an overlay could sit over a destructive confirm or a consent button on a screen that had
+already been defended. `SecureDialogs.kt` carries the two halves — `secureDialogProperties()`
+sets `SecureFlagPolicy.SecureOn`, and `SecureDialogWindow()` finds the dialog's window
+through `DialogWindowProvider` and applies overlay hiding and `filterTouchesWhenObscured`.
+`ManifestAndTransportTest` scans every `AlertDialog` in the app and fails if one omits
+either, so a new dialog cannot quietly reopen the hole.
+
+**A VPN is a signer, not a package name (R12-AN-03).** `AlwaysOnVpnCoordinator.apply` used to
+check only that a package with the configured name was installed, then hand Android a
+lockdown against it — and lockdown makes that app the phone's only route to the network.
+`VpnSigner` compares the SHA-256 of the installed package's signing certificate against the
+policy's `device_owner.always_on_vpn.signer_sha256`, refusing an unpinned VPN
+(`vpn_signer_not_pinned`), a different key (`vpn_signer_mismatch`), or more than one signer
+(`vpn_signer_not_single`), and records `DO_VPN_POLICY_REFUSED`. Both sides normalise the
+digest the way `apksigner` and `keytool` print it (colons, spaces, case), so punctuation is
+never the reason a phone loses its VPN. The portal's policy linter blocks publish with
+`VPN_SIGNER_MISSING` when a VPN is named with no valid digest, the editor carries the field
+so an unrelated edit cannot drop it, and `contracts/policy.schema.json` declares it.
+
+**The updater trusts a direct 200 and its own directory (R12-AN-04/05).** `versionCode` is
+`YYYYMMDDNN` across every app in an F-Droid repository, so `update-<versionCode>.apk` was one
+filename shared by apps published on the same day. Every scratch file now lives under
+`noBackupFilesDir/updates/<package>/<versionCode>/<sha256 prefix>.apk`, and the old
+`cacheDir` tree is swept. The transport refuses redirects outright (require a direct HTTP
+200), refuses 204/206 and any declared type that is not an archive, and makes that verdict a
+pure value (`SelfUpdateTransport`) so each rule is tested without a socket.
+
+**A refused curated install is an attempt, not an infinite loop (R12-AN-06).** The submit
+path consulted `UpdateAttemptLedger` and the result receiver never wrote to it, so an async
+platform rejection left the failure count at zero and the next sync re-submitted the same
+package forever. Both sites now go through one ledger call.
+
+**Break-glass says what it does (R12-A8-07).** `dns_pause_15m` paused *apps* instead of
+opening the internet, so typing the code on the block screen blocked the child in more apps
+than before. It now temporarily releases Private DNS for fifteen minutes through the same
+bounded downgrade path a captive portal uses (monotonic start, restore worker, ceiling), and
+`unenroll` — which the phone deliberately never performs — is recognised and refused with
+the sentence that sends the owner to the portal instead of "that code did not match". Every
+redemption writes a `BREAKGLASS_REDEEMED` receipt, refusals included.
+
+**Two deadlines that outlived their boot (R12-CR-07/09).** `elapsedRealtime` restarts at
+zero on reboot, so a break-glass lockout armed on a day-long uptime became a multi-day
+lockout after a restart. The lockout now persists the `BOOT_COUNT` it was measured on
+(`BootCount`), drops the deadline when that boot is not this one, and clamps the remainder to
+the failure-count ceiling even when the count is unreadable. `PauseStore` stops requiring a
+usable trusted-clock anchor for a pause already measured on this boot's `elapsedRealtime` (the
+one clock a child cannot move), and treats either a changed `BOOT_COUNT` or an
+`elapsedRealtime` smaller than the stored reading as a new boot. The TOTP `last_used_step` is
+written with `commit()` before the action is applied and the redemption is refused if the
+write fails, so a spent step cannot be replayed after a crash.
+
+**One exemption question, per-app debounce, a real focus release (R12-A1-07).**
+`GuardExemptions` is the single answer for both the accessibility guard and the block
+screen — the screen used to pass two empty sets, so a pause over every app left it standing
+over the in-call UI the guard had exempted. The 1.2-second relaunch debounce is per package
+(`BlockDebounce`) instead of one scalar for the whole phone. `exit_focus` now writes a
+bounded `FocusRelease` (trusted clock, 1–120 minutes) which `DeviceOwnerScheduleCoordinator`
+reads at the lifecycle point that can call `stopLockTask()` — the block screen cannot.
+
+**The device proof of encryption now looks at the WAL (R12-A2-08).**
+`EncryptedDatabaseOnDeviceTest` asserts `cipher_memory_security` and `secure_delete` read
+back ON, that `journal_mode` is `wal`, that neither the database nor the `-wal` file carries
+plaintext while a row with a marker payload is committed and uncheckpointed, and that
+`DatabaseKeyVault` fails closed (no fresh key) when the wrapped key is missing beside a
+database or cannot be unwrapped by the device Keystore.
+
+**Push endpoints are public hosts (R12-AN-08).** `PushRegistrationMapper` refuses a literal
+IP address (IPv4 or IPv6), `localhost`, and any port other than the default HTTPS port, so a
+local UnifiedPush distributor cannot register an endpoint that points the relay at the
+phone's loopback or LAN.
+
+**The boot receiver is not exported (R12-AN-09).** `ScreenStateReceiver` declared
+`exported="true"` although its manifest filter carries only the protected `BOOT_COMPLETED`
+broadcast; it is now `exported="false"` (screen events arrive through the guard's own
+runtime registration). The two activities a child can be trapped on already declare
+`resizeableActivity="false"`.
+
+**Verification:** `VpnSignerTest`, `AlwaysOnVpnCoordinator` on-device path in
+`DeviceOwnerOnDeviceTest`, `DeviceOwnerAutoUpdateTest`/`FdroidUpdateTest` (namespacing,
+transport verdict), `UpdateAttemptLedgerTest`, `BreakGlassRedeemerTest`,
+`BreakGlassFocusReleaseTest`, `BreakGlassTest`, `BreakGlassLedgerContractTest`,
+`PauseBootIdentityTest`, `PauseDeadlineTest`, `TrustedClockTest`, `BlockDebounceTest`,
+`BlockScreenExemptionContractTest`, `PushRegistrationMapperTest`, `ManifestAndTransportTest`,
+`EncryptedDatabaseOnDeviceTest` (instrumentation), `portal/test/policy-linter.test.mjs`,
+`policy-editor.test.mjs`, `policy-contract.test.mjs`, plus `./tools/check-android.sh` and
+the portal unit suite.
+### 17.14 Symmetric chain verification: the bundle, the offline verifier, and the pin (W12-02F)
+
+**Who can check it.** `GET /f/:familyId/audit/verify-bundle` returns one JSON file — the
+verification bundle — for any member of the household: owner, parent, **or viewer**. The
+route is a thin wrapper over `rpc_verification_bundle_v1(p_family, p_max_events, p_max_audit)`,
+which is `security definer`, asks `require_family_role(['owner','parent','viewer'])`, and
+answers `PT404 NOT_FOUND` to anybody else. The tables it reads (`audit_log`,
+`all_device_events`, `device_sync_proofs`, `policy_revisions`, `witness_checkpoints`,
+`signing_keys`, `family_parent_keys`) carry no `authenticated` grant at all, so the bundle is
+the only read path and there is exactly one place to audit it. A viewer is a first-class
+caller on purpose: a chain the child has to take on a parent's word is a chain that proves
+nothing about the parent.
+
+`GET /f/:familyId/audit` renders the same facts for a reader — the head of the chain, each
+phone's key fingerprint and attestation level, the signed policy revisions, the newest witness
+checkpoint, and the last twenty `READ_SENSITIVE_DATA` entries — with the same content for every
+role. `portal/test/audit-symmetry.test.mjs` pins that: the facts are identical across roles,
+there is no role gate in the route, and an RPC refusal is thrown rather than rendered as an
+empty chain.
+
+**Why the bundle carries rendered text.** Postgres hashed its *own* renderings:
+`detail::text`, `created_at::text`, `payload::text`. None of them is reproducible from JSON
+with confidence (jsonb key order is the server's business; a `timestamptz` prints in the
+session's `TimeZone`). The bundle therefore exports the rendered string beside the structured
+value, and `tools/verify-family-chain.mjs` recomputes every hash over exactly those bytes. The
+RPC pins `TimeZone` to UTC for the call, which is what the appending sessions used; `72_…`
+asserts that recomputing from the exported text reproduces `entry_hash` for every audit row and
+every device event.
+
+**The six links.** The verifier is zero-dependency Node (standard library only), makes no
+network calls, and needs no database:
+
+| Link | What it recomputes | Refuses with |
+|---|---|---|
+| 1 | `audit_log` chain: `sha256(prev | action | actor | target | detail_text | created_text)` from genesis to `family_chain.head_hash`, count against `seq` | `AUDIT_HASH_MISMATCH`, `AUDIT_TAIL_TRUNCATED`, `AUDIT_HEAD_MISMATCH`, `AUDIT_GENESIS_BROKEN` |
+| 2 | per-device event chains (live + archived): `sha256(prev | event_id | payload_text)`, linkage, `local_seq` order and gaps | `DEVICE_CHAIN_BROKEN`, `LOCAL_SEQ_GAP`, `LOCAL_SEQ_OUT_OF_ORDER`, `UNPROVEN_DEVICE_EVENT` |
+| 3 | every event that names a `device_sync_proofs` batch: same device, `local_seq` inside the batch window, event count, and the phone's Ed25519 signature over `batch_sha256` | `PROOF_MISSING`, `PROOF_SEQ_OUT_OF_RANGE`, `PROOF_COUNT_MISMATCH`, `PROOF_SIGNATURE_INVALID` |
+| 4 | every policy revision's server signature over the **stored signed payload** (`PD_POLICY_V1\0` + canonical envelope, base64 because a NUL cannot live in a Postgres string), its bindings to the row, and — when split custody is on — the other parent's co-signature (Ed25519 card, or a WebAuthn P-256 assertion with challenge, origin, rpIdHash, UP and UV) | `POLICY_SIGNATURE_INVALID`, `POLICY_ENVELOPE_BINDING`, `POLICY_COSIGNATURE_MISSING`, `POLICY_COSIGNATURE_CHALLENGE`, `POLICY_COSIGNATURE_INVALID` |
+| 5 | the witness checkpoint chain: `sha256(previous | catalog_canonical | stamp)` for each checkpoint, linked to its predecessor from genesis | `WITNESS_CHAIN_BROKEN`, `WITNESS_GENESIS_BROKEN` |
+| 6 | running-vs-pinned software parity: each phone's reported `apk_sha256` against the release-gate hashes (`apk_sha256` / `allowed_apk_sha256`, array or keyed-object gate) of its latest signed policy revision; either side missing is reported, not passed | `APK_HASH_MISMATCH`, `APK_HASH_UNVERIFIED`, `RELEASE_UNREPORTED` |
+
+The same six links can be checked with no install and no terminal: `tools/verify-standalone/verify.html` is one unminified HTML page under 500 lines that uses WebCrypto only (`SHA-256`, Ed25519, ECDSA P-256, PBKDF2), refuses every network request through a strict hash-pinned CSP, and is served by the portal at `/verify.html` (W12-02G). It reads the same bundle, renders the six verdicts and the Operation SAS of every co-signed policy, and is held to the CLI fixtures by a Playwright run in real Chromium (`portal/test/verify/verify-standalone.spec.mjs`) plus structural tests (`tools/verify-standalone/verify-standalone.test.mjs`). Neither verifier offers synthetic tamper buttons.
+
+**The Operation SAS (`W12-02G`, `R9-PT-06`).** Every co-sign page shows six numbered words (`14 · amber`) derived from the exact canonical bytes with PBKDF2-HMAC-SHA256 (200,000 iterations) over `PD_COSIGN_V1|<operation>|sha256(canonical)`. The portal imports `supabase/functions/sign-policy/operation-sas.mjs`, the offline card tool (`tools/signing/cosign-offline.mjs sas` / `sign --op`) prints the same words, and `tools/verify-standalone/verify.html` and `tools/verify-family-chain.mjs` are held to `tools/signing/operation-sas-vectors.json`. Destructive co-signs (`DELETE_FAMILY`, `UNENROLL_DEVICE_OWNER`) additionally require the typed household name or device nickname and a consequence sentence before the passkey prompt opens.
+
+**Custody closures shipped with it.** Under split custody the server-held `unenroll` break-glass code is refused (`PT403 SCOPE_RETIRED`); a deletion request writes an immediate `FAMILY_DELETION_SCHEDULED` audit entry with a witness-receipt digest and every member (including a viewer) can read the 72-hour cooling-off notice; `rpc_update_device_info_v1` accepts a 64-hex `apk_sha256`; `rpc_device_proof_summary_v1` serves the child's own phone the facts its Proof & Privacy card shows; and `tools/backup/run-backup.sh` refuses any `AGE-SECRET-KEY-` in its config or environment.
+
+Exit status: `0` every link verified; `1` a link failed; `2` `WITNESS_FORK_DETECTED` (the
+bundle contradicts a pin); `3` the bundle could not be verified at all — an unreadable file, an
+unknown format, a bundle with no `audit.entries` array. "We did not look" is never `0`.
+
+**The pin is the anti-gaslighting half.** A server that rewrites the whole database and
+recomputes every hash produces a bundle that verifies against itself; link 1 and link 2 cannot
+tell the difference, and the verifier says so rather than implying otherwise. `--write-pin
+pin.json` records the audit head at its sequence number, each device chain head, and the newest
+checkpoint hash; `--pin pin.json` on a later run fails with `WITNESS_FORK_DETECTED` (exit 2) if
+the chain before that point was rewritten, the tail was truncated, a device vanished, or the
+witness chain rolled back. Keep the pin where the server cannot write — a parent's own device, a
+printed sheet, another account. `tools/redteam/redteam.py` `RT-ADV7-01` executes both halves: the
+rescaled rewrite passes with no pin and exits 2 with it.
+
+**What link 5 does and does not cover.** Checkpoints are a chained digest of the *catalogue and
+code* that enforce the audit trail (`pd_catalog_digest()`: trigger definitions and enabled mode,
+function bodies, event triggers, cron jobs, schema audit log) plus the day's usage Merkle root.
+They do **not** name a family's audit head, so a checkpoint cannot by itself prove where a
+family chain stood; the pin does that. The usage root is stored beside the checkpoint but is not
+inside the hash that covers it, and the verifier reports exactly that
+(`WITNESS_USAGE_ROOT_UNBOUND`) instead of claiming it.
+
+**A defect this work found and fixed.** `device_events.entry_hash` is `sha256(prev | event_id |
+payload::text)`, but `device_events_chain` sorted *before* `device_events_consent`, so the hash
+was taken over the payload as it arrived and the redaction trigger then removed `title`, `text`,
+`big_text`, `sub_text` and `screen_text`. A redacted notification row could never be recomputed —
+the chain did not attest the bytes that were stored. `20261214200000_w12_02f_chain_after_redaction.sql`
+renames the redaction trigger to `device_events_apply_consent` so it fires first; `72_…` asserts a
+redacted row recomputes. Rows written before that migration may still fail link 2, and the
+verifier reports them: that is an accurate statement about data written by the buggy order, not a
+reason to rewrite a chain.
+
+**Verification.** `node --test tools/verify-family-chain.test.mjs` (ten tests over the honest
+bundle and one tampered bundle per refusal code, built with real keys
+by `tools/verify-chain-fixtures.mjs`); `supabase/tests/72_w12_02f_verification_bundle.sql`
+(29 assertions: role symmetry, genesis, per-row recomputation, no ingress metadata, ordering,
+truncation flag, empty household); `portal/test/audit-symmetry.test.mjs`; and the four new
+`RT-ADV7-01`/`RT-ADV7-02`/`RT-ADV8-01`/`RT-ADV9-01` attacks, each proved able to fail by
+`tools/test_redteam.py`.
+
+**What this does not prove.** It does not prove a phone signed a batch when the phone's build
+predates `sync_proof_id` stamping: proofs exist and the verifier says `PROOF_UNLINKED` rather
+than pretending the counts prove absence. It does not reach the hosted server's own storage, so
+a witness bucket that stopped being written is caught by the dead-man monitor (docs/16), not by
+this verifier. And it cannot make quiet tampering impossible; it makes it loud, and it makes a
+corroborated lie (a rewrite the parent has a pin for) impossible to sustain.
+
+### 18.20 Split custody on the phone: a one-way latch, pinned parent keys, and two signatures (W12-02C)
+
+`KB-W12-02B` put the registry, the co-signature checks and the prepared-action binding in
+Postgres, `sign-policy` and the portal. None of that survives a compromised server: the phone
+is the enforcement point, and this is the half that makes "two parents must agree" a fact the
+server cannot undo.
+
+**The latch and the keys live in SQLCipher.** `SplitCustodyStore` keeps `split_custody_latched`
+and `pinned_parent_keys` as two `meta` rows in the SQLCipher store the `DatabaseKeyVault` key
+opens — the same ciphertext the queue and the signed policy live in, and deliberately not in
+`device.json` or a backup, so a restore cannot roll custody back (`BackupService.neverRestoredKeys`
+refuses both names). `Application.onCreate` installs three lazy readers from it: `CustodyLatch`
+(reads as latched when the store throws), `PinnedParentKeys` (an unreadable store answers no
+keys, so no co-signature can verify), and `CustodyCommit` (where a verified policy's block is
+written). `latch()` is provisioning's entry point: it writes once and refuses a second ceremony
+with a different key list. Nothing anywhere writes `latched = false`.
+
+**A policy is not accepted on one signature after the latch.** `PolicyAcceptance.apply` keeps
+the server-signature and envelope order unchanged and then asks `custodyRefusal`: a custody
+block it cannot parse is refused; a latched phone requires a parent co-signature over the exact
+body canonical from a key in `pinned_parent_keys` — never a PEM that travelled with the
+delivery; a body that says `split_custody.latched = false` is refused even when validly signed;
+and a different key list is committed only after a signature by a key that was already pinned,
+so a server-only rotation cannot happen. The latch itself is written only after hardening
+accepts the policy (`commitCustody`), so a policy refused later does not leave the phone
+latched against a body it never stored. `PolicyEnvelopeCheck.verify`/`verifyTagged` carry the
+same `ParentCustodyCheck` for any other caller, and `PolicyApplier` records a
+`POLICY_COSIGN_REJECTED` receipt and keeps the last-known-good policy when custody is the
+reason. `PolicyApplier` reads `parent_cosignature` from `rpc_fetch_policy_v1`, which §17.13
+already returns beside the server's signature.
+
+**The second scheme is verified on the phone, not described.** `ParentCosignVerifier` checks
+`ed25519` (raw 64-byte signature over the UTF-8 canonical) and `webauthn_es256` (`clientDataJSON`
+type `webauthn.get`, challenge equal to `base64url(sha256(canonical))`, `rpIdHash` equal to the
+pinned `rp_id`, UP and UV both set, ECDSA-P256 over `authenticatorData || sha256(clientDataJSON)`
+with DER or raw `r||s` accepted). `ClientDataJson` is a small strict parser rather than
+`org.json`, so the JVM gate verifies the real bytes and a duplicated `challenge` key is refused.
+
+**Unenrollment needs both halves and an anchored clock.**
+`DeviceOwnerUnenroller.remoteAuthorizationError` keeps the command header and every binding
+check, then asks `ParentUnenrollAuthorization` when the phone is latched: the parent signature
+must verify over the prepared canonical (rebuilt from the v2 envelope's fields, or the exact
+`prepared_canonical` when the authorization carries it, bound to the same command, device, key
+and instant) against a pinned key. `unenrollRemote` reads `TrustedClock` from `PauseStore` and
+refuses (`trusted_clock_unavailable`) when it is not anchored, because an unanchored clock
+cannot judge `expires_at`. Any refusal returns `invalid_parent_cosignature` or
+`trusted_clock_unavailable` with `authorized = false` and leaves every Device Owner restriction
+in place.
+
+**The prepared canonical travels with the command.** A v2 envelope normalises `expires_at`
+to milliseconds while the parent signs the microsecond-rendered canonical from
+`rpc_prepare_unenroll_v1`, so the phone cannot rebuild those bytes from the envelope's fields.
+`sign-policy` now returns the exact `prepared_canonical` it verified the parent's signature
+over; `unenrollAuthorization` carries it inside the command's `authorization` object; the queue
+payload's `sha256` is the prepared canonical's digest (the same digest the co-signature's
+challenge names) while `authorization.sha256` stays the tagged-envelope hash the queue RPC
+checks; and the phone verifies the carried canonical names the same command, device, key,
+fingerprint, revision and expiry instant before checking the second signature over it. A
+co-signed offboarding therefore reaches the device rather than being refused as unrebuildable
+bytes, and any mismatch is still `invalid_parent_cosignature` with Device Owner retained.
+
+**Verification:** `ParentCosignVerifierTest` (server-only bypass attempts, wrong challenge,
+wrong rpId, missing UP/UV, key and scheme mismatch, real WebAuthn assertion),
+`SplitCustodyStoreTest` (one-way latch, signed first latch, rotation authorised only by an
+existing key, unreadable store), `PolicyCosignVerificationTest` (missing, forged and
+unpinned-key signatures, unlatch refusal, key rotation, hardening refusal), and
+`DeviceOwnerUnenrollerCosignTest` (latched and unlatched v1 and v2, other-command signatures,
+unanchored clock, anchored expiry, exact prepared canonical). The existing `PolicyAcceptanceTest`,
+`PolicyApplierTest`, `SneakernetPolicyTest` and `DeviceOwnerUnenrollerTest` keep passing for
+unlatched devices. `./tools/check-android.sh` is the gate.

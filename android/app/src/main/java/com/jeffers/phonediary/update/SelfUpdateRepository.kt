@@ -13,9 +13,6 @@ import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermission
 import javax.net.ssl.HttpsURLConnection
 
-private fun effectiveHttpsPort(url: URL): Int =
-    url.port.takeIf { it >= 0 } ?: if (url.protocol.equals("https", ignoreCase = true)) 443 else -1
-
 private fun checkContentLength(
     actualSize: Long,
     expectedSize: Long,
@@ -29,7 +26,6 @@ private fun checkContentLength(
 private const val INDEX_MAX_BYTES = 10L * 1024 * 1024
 private const val APK_MAX_BYTES = FdroidIndexVerifier.MAX_APK_BYTES
 private const val NETWORK_TIMEOUT_MS = 20_000
-private const val MAX_REDIRECTS = 2
 
 internal object SelfUpdateRepository {
     const val INDEX_URL = SelfUpdatePolicy.DEFAULT_REPOSITORY_BASE_URL + "index-v2.json"
@@ -73,12 +69,16 @@ internal object SelfUpdateRepository {
     ): File {
         require(release.size <= APK_MAX_BYTES) { "advertised APK is too large" }
         SelfUpdateCache.clearStalePartialDownloads(context)
-        val directory = File(context.cacheDir, "fdroid_updates")
+        // `<package>/<versionCode>/<sha256 prefix>.apk`: a versionCode is not an identity in an
+        // F-Droid repository — every app published on a day shares the `YYYYMMDDNN` prefix —
+        // and the digest in the name is what makes the file that was hashed the file that is
+        // installed (R12-AN-04).
+        val directory = SelfUpdateCache.updateDirectory(context, context.packageName, release.versionCode)
         if (!directory.exists() && !directory.mkdirs() && !directory.isDirectory) {
             throw IOException("could not create update cache")
         }
-        val temporary = File.createTempFile("update-", ".apk.part", directory)
-        val target = SelfUpdateCache.verifiedApkFile(directory, release.versionCode)
+        val temporary = SelfUpdateCache.newPartialFile(directory)
+        val target = SelfUpdateCache.verifiedApkFile(directory, release.sha256)
         var verified = false
         try {
             restrictToOwner(temporary)
@@ -86,6 +86,7 @@ internal object SelfUpdateRepository {
                 openHttps(
                     url = apkUrl(repositoryBaseUrl, release.fileName),
                     accept = "application/vnd.android.package-archive",
+                    acceptedTypes = SelfUpdateTransport.APK_TYPES,
                 )
             try {
                 checkContentLength(connection.contentLengthLong, release.size)
@@ -134,23 +135,6 @@ internal object SelfUpdateRepository {
         }
         return file
     }
-
-    /**
-     * Allows bounded HTTPS redirects strictly within the same repository host, rejecting
-     * protocol downgrades and cross-host redirects.
-     */
-    internal fun resolveSafeRedirect(
-        currentUrl: URL,
-        location: String?,
-    ): URL? {
-        val trimmed = location?.trim().orEmpty()
-        if (trimmed.isEmpty()) return null
-        val next = runCatching { URL(currentUrl, trimmed) }.getOrNull() ?: return null
-        val isHttps = next.protocol.equals("https", ignoreCase = true)
-        val sameHost = next.host.equals(currentUrl.host, ignoreCase = true)
-        val samePort = effectiveHttpsPort(next) == effectiveHttpsPort(currentUrl)
-        return if (isHttps && sameHost && samePort) next else null
-    }
 }
 
 private fun trustedRepositoryBaseUrl(repositoryBaseUrl: String): String {
@@ -168,7 +152,14 @@ private fun fetchBytes(
     url: String,
     maxBytes: Long,
 ): ByteArray {
-    val connection = openHttps(url, "application/octet-stream")
+    val acceptedTypes =
+        if (url.endsWith(".jar")) SelfUpdateTransport.ARCHIVE_TYPES else SelfUpdateTransport.INDEX_TYPES
+    val connection =
+        openHttps(
+            url = url,
+            accept = "application/java-archive, application/json",
+            acceptedTypes = acceptedTypes,
+        )
     return try {
         readLimited(connection.inputStream, maxBytes)
     } finally {
@@ -200,39 +191,37 @@ private fun spoolEntryJar(
 }
 
 /**
- * Allows bounded HTTPS redirects strictly within the same repository host, rejecting
- * protocol downgrades and cross-host redirects.
+ * Fetches one URL and refuses anything that is not a direct `200` of the expected type.
+ *
+ * A redirect is not followed at all (R12-AN-05). Following one means the archive arrives
+ * from a URL this build never named, and the only thing standing between that and an
+ * install is the signature inside the archive — which is a fine last line and a poor first
+ * one, because the redirect is decided by whoever answers the request. The pinned repository
+ * base is already an exact string, so a `302` is either a misconfiguration or an attempt, and
+ * both are answered the same way.
  */
 private fun openHttps(
     url: String,
     accept: String,
+    acceptedTypes: Set<String>,
 ): HttpsURLConnection {
-    var current = URL(url)
-    repeat(MAX_REDIRECTS + 1) { attempt ->
-        val connection =
-            (current.openConnection() as? HttpsURLConnection)
-                ?: throw IOException("repository URL is not HTTPS")
-        connection.instanceFollowRedirects = false
-        connection.connectTimeout = NETWORK_TIMEOUT_MS
-        connection.readTimeout = NETWORK_TIMEOUT_MS
-        connection.requestMethod = "GET"
-        connection.useCaches = false
-        connection.setRequestProperty("Accept", accept)
-        connection.setRequestProperty("User-Agent", "PhoneDiary/${BuildConfig.VERSION_NAME}")
-        val status = connection.responseCode
-        if (status in 200..299) return connection
-        val location = connection.getHeaderField("Location")
+    val connection =
+        (URL(url).openConnection() as? HttpsURLConnection)
+            ?: throw IOException("repository URL is not HTTPS")
+    connection.instanceFollowRedirects = false
+    connection.connectTimeout = NETWORK_TIMEOUT_MS
+    connection.readTimeout = NETWORK_TIMEOUT_MS
+    connection.requestMethod = "GET"
+    connection.useCaches = false
+    connection.setRequestProperty("Accept", accept)
+    connection.setRequestProperty("User-Agent", "PhoneDiary/${BuildConfig.VERSION_NAME}")
+    val status = connection.responseCode
+    val verdict = SelfUpdateTransport.verdict(status, connection.contentType, acceptedTypes)
+    if (verdict is SelfUpdateTransport.Verdict.Refuse) {
         connection.disconnect()
-        val isRedirect = status == 301 || status == 302 || status == 307 || status == 308
-        if (isRedirect && attempt < MAX_REDIRECTS) {
-            current =
-                SelfUpdateRepository.resolveSafeRedirect(current, location)
-                    ?: throw IOException("repository redirect refused (HTTP $status)")
-        } else {
-            throw IOException("repository returned HTTP $status")
-        }
+        throw IOException(verdict.reason)
     }
-    throw IOException("repository exceeded maximum redirects")
+    return connection
 }
 
 private fun readLimited(

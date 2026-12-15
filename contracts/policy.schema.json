@@ -270,6 +270,11 @@
                   "items": {
                     "$ref": "#/$defs/packageName"
                   }
+                },
+                "signer_sha256": {
+                  "type": "string",
+                  "description": "SHA-256 of the certificate that signs the always-on VPN package (colon-, space-separated or bare hex); the phone refuses to activate an unpinned VPN (R12-AN-03).",
+                  "pattern": "^[0-9A-Fa-f]{64}$|^([0-9A-Fa-f]{2}:){31}[0-9A-Fa-f]{2}$|^([0-9A-Fa-f]{2} ){31}[0-9A-Fa-f]{2}$|^([0-9A-Fa-f]{2}-){31}[0-9A-Fa-f]{2}$"
                 }
               }
             }

@@ -11,6 +11,7 @@ import test from "node:test";
 import {
   envelopeVersionOf,
   publishRequest,
+  queueDigest,
   unenrollAuthorization,
 } from "../src/lib/policy-envelope.js";
 
@@ -120,6 +121,42 @@ test("a v2 authorization names its domain and carries the signed bytes", () => {
     domain: "PD_UNENROLL_V1",
     signed_payload: signed.signed_payload,
   });
+});
+
+test("a v2 authorization carries the prepared canonical the parent signed when the function supplies it", () => {
+  const prepared = '{"command_id":"c","expires_at":"2026-12-01T20:00:00.123456+00:00"}';
+  const signed = {
+    ...v2Signed,
+    domain: "PD_UNENROLL_V1",
+    signed_payload: "UERfVU5FTlJPTExfVjEA",
+    prepared_canonical: prepared,
+  };
+  assert.equal(unenrollAuthorization(signed).prepared_canonical, prepared);
+  assert.equal(
+    "prepared_canonical" in unenrollAuthorization({ ...signed, prepared_canonical: "" }),
+    false,
+    "an absent or empty field is not carried as one",
+  );
+});
+
+test("the queued digest is the prepared canonical's, which is what the parent signed", () => {
+  const preparedDigest = "e".repeat(64);
+  const signed = {
+    authorization: { sha256: "f".repeat(64) },
+    bodySha256: preparedDigest,
+  };
+  assert.equal(
+    queueDigest(signed),
+    preparedDigest,
+    "the queue trigger compares this against base64url(sha256(prepared canonical))",
+  );
+  assert.equal(
+    queueDigest({ authorization: { sha256: "f".repeat(64) } }),
+    "f".repeat(64),
+    "a response with no separate body digest falls back to the authorization's own hash",
+  );
+  assert.equal(queueDigest({ authorization: {} }), "", "and an absent digest is empty, never undefined");
+  assert.equal(queueDigest(null), "", "a missing response does not throw");
 });
 
 test("a v2 authorization in the wrong domain, or without bytes, is refused", () => {

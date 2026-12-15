@@ -55,26 +55,46 @@ function orderedCounts(counts) {
 }
 
 /**
+ * The 72-hour cooling-off notice, visible to every member (W12-02G).
+ *
+ * A child whose family is being deleted should know it was scheduled and when — without the
+ * owner's receipt code or any ability to cancel. The deadline and the witness receipt are
+ * public family facts; the same digest the chain recorded at request time is printed here so
+ * both halves can check it against the audit entry.
+ *
+ * @param {{status?: any}|null} input
+ */
+export function deletionScheduleBanner({ status = null } = {}) {
+  if (!status || String(status.state ?? "") !== "pending_deletion") return "";
+  const executeAfter = status.execute_after ? isoDateTime(status.execute_after) : "";
+  const when = executeAfter
+    ? `<time datetime="${executeAfter}">${escapeHtml(absoluteTime(status.execute_after))}</time>`
+    : t("deletion.cooling.whenExpires");
+  const until = executeAfter ? timeUntil(status.execute_after) : "";
+  const digest = String(status.witness_digest ?? "");
+  const witness = /^[0-9a-f]{64}$/.test(digest)
+    ? ` <span class="meta">${escapeHtml(t("deletion.cooling.witness", { digest: digest.slice(0, 16) }))}</span>`
+    : "";
+  return `<section class="panel" id="deletion-cooling" aria-live="polite">
+  <h2>${t("deletion.cooling.title")}</h2>
+  <p>${t("deletion.cooling.before", { when, until })}${witness}</p>
+</section>`;
+}
+
+/**
  * Deleting the family itself.
  *
  * This is the only control in the product that erases the portal's copy of everything, so
  * it is last on the page, closed by default, and confirmed by typing the family's name —
  * not a word, because two households can be told apart only by the name they chose.
  *
- * It is honest about what it does and does not do. The portal's rows go; the diary on the
- * phone is that phone's own encrypted copy and stays there until the phone is cleared, so
- * the panel says so rather than letting a parent believe a deletion she cannot see
- * happened on the device too.
- *
  * Owner-only: a parent can run the household, but a deletion no other parent can undo is
  * the owner's decision. The server enforces the same rule; hiding the form is what keeps
  * the page from offering a button that would be refused.
  *
  * Since KB-S0-1B1 a deletion is a 72-hour notice rather than an erasure, so the panel has
- * three shapes instead of two: the form that starts one, the notice itself (deadline, how
- * many parents have agreed, a way to cancel, a way for the other parent to agree), and the
- * receipt once it has run. A parent who is not the owner sees the notice — they are the
- * second signature it may be waiting for — but never the form.
+ * three shapes instead of two: the form that starts one, the notice itself, and the receipt
+ * once it has run.
  *
  * @param {{
  *   family: any,
@@ -127,6 +147,10 @@ export function familyDeletionPanel({
     const receipt = code
       ? `<p class="meta">Your receipt address: <code>/deletion-receipt/${escapeHtml(code)}</code>${t("body.w11b.pages-deletion.4")}</p>`
       : "";
+    const witnessDigest = String(status?.witness_digest ?? "");
+    const witnessLine = /^[0-9a-f]{64}$/.test(witnessDigest)
+      ? `<p class="meta">${escapeHtml(t("deletion.cooling.witness", { digest: witnessDigest.slice(0, 16) }))}</p>`
+      : "";
 
     return `<section class="panel" id="delete-family" aria-labelledby="delete-family-heading">
   <h2 id="delete-family-heading">${t("body.w11b.pages-deletion.5")}</h2>
@@ -134,6 +158,7 @@ export function familyDeletionPanel({
   leaves everything as it was.</p>
   <p class="meta">${approvals} of ${required} ${required === 1 ? "parent has" : "parents have"} agreed.</p>
   ${receipt}
+  ${witnessLine}
   ${approve}
   ${cancel}
 </section>`;

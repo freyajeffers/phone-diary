@@ -448,8 +448,8 @@ select extensions.throws_ok(
 
 select extensions.throws_ok(
   $$select public.rpc_derive_breakglass_code_v1('c3000000-0000-0000-0000-000000000001', 'unenroll')$$,
-  'PT403', 'SECOND_PARENT_REQUIRED',
-  'and the scope that removes management entirely needs both custody keys');
+  'PT403', 'SCOPE_RETIRED',
+  'and under split custody the server no longer mints the code that removes management at all (W12-02G)');
 
 select extensions.is(
   (public.rpc_derive_breakglass_code_v1('c3000000-0000-0000-0000-000000000001', 'dns_pause_15m')) ->> 'scope',
