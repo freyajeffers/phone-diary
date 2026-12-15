@@ -5,7 +5,7 @@
          asking for a Spanish spelling of it. -->
     <string name="app_name" translatable="false">Phone Diary</string>
     <string name="accessibility_service_label">Phone Diary time limits</string>
-    <string name="accessibility_service_description">Lets Phone Diary close an app when its daily time limit is reached. It sees which app is open; when your family\'s rules ask for screen text and you agreed, it records up to 2,000 characters of what is on that screen. Nothing is recorded without your consent.</string>
+    <string name="accessibility_service_description">Lets Phone Diary close an app when its daily time limit is reached. It sees which app is open; when your family\'s rules ask for screen text and you agreed, it records up to 2,000 characters of what is on that screen and basic non-password screen layout boxes. Nothing is recorded without your consent.</string>
     <!-- The guard's own state. Enforcement runs in the accessibility service, so a published
          limit stops nothing until it is switched on — the one thing on the child's screen
          that is worth interrupting a screen reader for. The notification permission is a
