@@ -162,13 +162,18 @@ class DeviceStore(
      * is a file that still holds a plaintext secret (a legacy key, or a token from before
      * wrapping existed) or a ciphertext that does not name its slot.
      */
-    private fun needsSealing(stored: Enrollment): Boolean =
-        (stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null) ||
+    private fun needsSealing(stored: Enrollment): Boolean {
+        val hasHardwareKey =
+            stored.hardwareKeyAlias.isNotBlank() &&
+                stored.privateKeyPkcs8Base64 == null &&
+                stored.wrappedPrivateKey.isBlank()
+        return (stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null) ||
             stored.accessToken.isNotBlank() ||
             !stored.refreshToken.isNullOrBlank() ||
-            !isSealed(stored.wrappedPrivateKey) ||
+            (!hasHardwareKey && !isSealed(stored.wrappedPrivateKey)) ||
             (stored.wrappedAccessToken.isNotBlank() && !isSealed(stored.wrappedAccessToken)) ||
             (stored.wrappedRefreshToken.isNotBlank() && !isSealed(stored.wrappedRefreshToken))
+    }
 
     private fun canWrapKey(stored: Enrollment): Boolean =
         stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null && DeviceKeyVault.isAvailable()
@@ -181,40 +186,64 @@ class DeviceStore(
         file.parentFile?.mkdirs()
         val stored = sealed(enrollment)
         val document = json.encodeToString(Enrollment.serializer(), stored)
-        // Preserve the last valid document for crash/restore recovery before replacing it.
-        AtomicFileStore.readTextLocked(file)?.let { previous ->
-            runCatching { json.decodeFromString(Enrollment.serializer(), previous) }
-                .onSuccess { AtomicFileStore.writeTextLocked(backupFile, previous) }
-        }
-        // A re-pair replaces another phone's secrets; erase those blocks before the atomic write.
-        // Ordinary token/sync updates retain the previous record until the replacement is ready.
-        if (replacesAnotherPhone(enrollment.deviceId)) {
+        val replacesOther = replacesAnotherPhone(enrollment)
+        // A re-pair replaces another phone's or family's secrets: destroy both the primary file
+        // and any backup rather than copying the outgoing household's credentials into .bak.
+        if (replacesOther) {
             AtomicFileStore.replaceErasingOld(file, document)
+            SecureErase.erase(backupFile)
         } else {
+            updateBackupLocked()
             AtomicFileStore.writeTextLocked(file, document)
         }
-        runCatching {
-            file.setReadable(false, false)
-            file.setReadable(true, true)
-            file.setWritable(true, true)
+        restrictPermissions(file)
+        if (backupFile.exists()) {
+            restrictPermissions(backupFile)
         }
     }
 
     /**
-     * True when what is on disk belongs to some other phone (R12-A2-06).
+     * Keeps the last known-good sealed document in [backupFile] for crash recovery, without ever
+     * copying a legacy plaintext key or unsealed session token into the backup.
+     */
+    private fun updateBackupLocked() {
+        val previousText = AtomicFileStore.readTextLocked(file) ?: return
+        val previous =
+            runCatching { json.decodeFromString(Enrollment.serializer(), previousText) }.getOrNull()
+        if (previous == null || needsSealing(previous)) {
+            SecureErase.erase(backupFile)
+        } else {
+            AtomicFileStore.writeTextLocked(backupFile, previousText)
+        }
+    }
+
+    private fun restrictPermissions(target: File) {
+        runCatching {
+            target.setReadable(false, false)
+            target.setReadable(true, true)
+            target.setWritable(true, true)
+        }
+    }
+
+    /**
+     * True when what is on disk belongs to some other phone or household (R12-A2-06).
      *
      * Both answers that mean "not this device" lead here: a readable enrollment naming a
-     * different `device_id`, and a file that cannot be decoded at all — [load] already treats the
-     * second as "not paired", so the bytes are of no use to this install and may be a previous
-     * family's.
+     * different `device_id` or `family_id`, and a file that cannot be decoded at all — [load]
+     * already treats the second as "not paired", so the bytes are of no use to this install and
+     * may be a previous family's.
      */
-    private fun replacesAnotherPhone(incomingDeviceId: String): Boolean {
+    private fun replacesAnotherPhone(incoming: Enrollment): Boolean {
         if (!file.exists()) return false
         val previous =
-            AtomicFileStore.readText(file)?.let { text ->
-                runCatching { json.decodeFromString(Enrollment.serializer(), text).deviceId }.getOrNull()
-            }
-        return previous != incomingDeviceId
+            AtomicFileStore.readTextLocked(file)?.let { text ->
+                runCatching { json.decodeFromString(Enrollment.serializer(), text) }.getOrNull()
+            } ?: return true
+        val familyChanged =
+            previous.familyId.isNotBlank() &&
+                incoming.familyId.isNotBlank() &&
+                previous.familyId != incoming.familyId
+        return previous.deviceId != incoming.deviceId || familyChanged
     }
 
     /**
@@ -294,8 +323,13 @@ class DeviceStore(
     ) {
         AtomicFileStore.withLock(file) {
             val current = loadLocked() ?: return@withLock
-            // Do not allow an older refresh response to overwrite a newer rotated token.
-            if (current.accessToken == accessToken && current.refreshToken == refreshToken) return@withLock
+            // Do not allow an older or identical refresh response to overwrite a newer rotated token.
+            val identical = current.accessToken == accessToken && current.refreshToken == refreshToken
+            val stale =
+                current.expiresAtEpochSeconds > 0L &&
+                    expiresAt > 0L &&
+                    expiresAt < current.expiresAtEpochSeconds
+            if (identical || stale) return@withLock
             saveLocked(
                 current.copy(
                     accessToken = accessToken,
@@ -315,10 +349,12 @@ class DeviceStore(
      */
     fun bindGraduationAtOnce(graduationAt: String): Boolean {
         if (graduationAt.isBlank()) return false
-        val current = load() ?: return false
-        if (current.graduationAt.isNotBlank()) return false
-        save(current.copy(graduationAt = graduationAt))
-        return true
+        return AtomicFileStore.withLock(file) {
+            val current = loadLocked() ?: return@withLock false
+            if (current.graduationAt.isNotBlank()) return@withLock false
+            saveLocked(current.copy(graduationAt = graduationAt))
+            true
+        }
     }
 
     /**

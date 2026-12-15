@@ -258,12 +258,12 @@ jobs:
       # any other gate, so a swapped jar is a way to run arbitrary code inside CI with the
       # Gradle caches and any token the job holds (R10-SC-03, R12-SC-03).
       #
-      # `cache-read-only` on anything but master: a pull request that writes to the shared
-      # Gradle cache can seed it for every later run, which is a supply-chain write that
-      # never appears in a diff.
+      # `cache-read-only` on anything but master: master populates the shared Gradle
+      # dependency cache; pull requests read it read-only, preventing supply-chain writes.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           validate-wrappers: true
+          cache-disabled: false
           cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
       # Mirrors the local release gate: formatting, static analysis, Android lint, unit
@@ -411,12 +411,12 @@ jobs:
       # any other gate, so a swapped jar is a way to run arbitrary code inside CI with the
       # Gradle caches and any token the job holds (R10-SC-03, R12-SC-03).
       #
-      # `cache-read-only` on anything but master: a pull request that writes to the shared
-      # Gradle cache can seed it for every later run, which is a supply-chain write that
-      # never appears in a diff.
+      # `cache-read-only` on anything but master: master populates the shared Gradle
+      # dependency cache; pull requests read it read-only, preventing supply-chain writes.
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           validate-wrappers: true
+          cache-disabled: false
           cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
       # The gate compares the two builds itself; diffoscope is what turns a difference

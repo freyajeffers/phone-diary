@@ -124,7 +124,7 @@ object EnrollmentService {
             // After the save, never before: a pairing that fails part-way must leave the
             // previous enrollment whole, the same rule the v0.5.3 Keystore migration
             // follows when wrapping the private key temporarily throws.
-            if (previous == null || previous.deviceId != enrollment.deviceId) {
+            if (shouldClearFamilyStores(previous, enrollment)) {
                 PolicyStore(context).clear()
                 BonusStore(context).clear()
                 UsageLedger(context).clear()
@@ -203,4 +203,16 @@ object EnrollmentService {
         val encoded = enrollment.encodedPrivateKey() ?: error("enrollment carries no private key")
         return Ed25519.keyFactory().generatePrivate(PKCS8EncodedKeySpec(encoded))
     }
+
+    /**
+     * Family-scoped stores survive only a same-device, same-family recovery pairing. Any transfer
+     * to a different device or different household must wipe the previous household's state.
+     */
+    internal fun shouldClearFamilyStores(
+        previous: Enrollment?,
+        incoming: Enrollment,
+    ): Boolean =
+        previous == null ||
+            previous.deviceId != incoming.deviceId ||
+            previous.familyId != incoming.familyId
 }
