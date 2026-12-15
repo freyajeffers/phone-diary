@@ -4,6 +4,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -150,9 +151,81 @@ class SyncEnvelopeTest {
     }
 
     @Test
+    fun `a 500 event three kilobyte backlog makes ordered byte bounded slices`() {
+        val events = (1..SyncLimits.MAX_EVENTS).map { sequence -> largeEvent(sequence) }
+        val slices = mutableListOf<List<DeviceEvent>>()
+        var remaining = events
+        while (remaining.isNotEmpty()) {
+            val slice = remaining.takeWithinByteBudget()
+            assertTrue("slicing must make progress", slice.isNotEmpty())
+            assertTrue(slice.size <= SyncLimits.MAX_EVENTS)
+            assertTrue(encodedEventBytes(slice) <= SyncLimits.SAFE_EVENTS_BYTES)
+            slices += slice
+            remaining = remaining.drop(slice.size)
+        }
+
+        assertTrue("a 3 KB x 500 backlog must be split", slices.size > 1)
+        assertEquals(events, slices.flatten())
+        assertTrue(
+            slices
+                .flatten()
+                .mapNotNull { it.localSeq }
+                .zipWithNext()
+                .all { (a, b) -> b > a },
+        )
+    }
+
+    @Test
+    fun `an oversized first event is retained once and cannot produce an empty loop`() {
+        val oversized = largeEvent(1, payloadBytes = SyncLimits.SAFE_EVENTS_BYTES + 10_000)
+        val following = largeEvent(2)
+        val remaining = listOf(oversized, following)
+
+        val first = remaining.takeWithinByteBudget()
+        val afterFirst = remaining.drop(first.size).takeWithinByteBudget()
+
+        assertEquals(listOf(oversized), first)
+        assertEquals(listOf(following), afterFirst)
+        assertTrue(first.isNotEmpty())
+    }
+
+    @Test
+    fun `the unsliced 500 event backlog is rejected only for its envelope byte size`() {
+        val events = (1..SyncLimits.MAX_EVENTS).map { sequence -> largeEvent(sequence) }
+        val problems = SyncEnvelope(cycleId = "c", events = events).validate()
+
+        assertEquals(1, problems.size)
+        assertEquals("envelope", problems.single().field)
+        assertTrue(problems.single().message.contains("bytes exceeds ${SyncLimits.MAX_ENVELOPE_BYTES}"))
+    }
+
+    @Test
     fun `an empty envelope is valid and produces no chunks`() {
         assertTrue(SyncEnvelope(cycleId = "c").validate().isEmpty())
         assertTrue(emptyList<DeviceEvent>().chunkedForUpload().isEmpty())
         assertFalse(SyncEnvelope(cycleId = "c").validate().any { it.field == "events" })
     }
+
+    private fun largeEvent(
+        sequence: Int,
+        payloadBytes: Int = 3_000,
+    ): DeviceEvent =
+        DeviceEvent(
+            eventId = "id-$sequence",
+            eventType = "SCREEN_ON",
+            observedAt = "2026-11-22T10:00:00Z",
+            payload =
+                kotlinx.serialization.json.buildJsonObject {
+                    put("body", "x".repeat(payloadBytes))
+                },
+            localSeq = sequence.toLong(),
+        )
+
+    private fun encodedEventBytes(events: List<DeviceEvent>): Int =
+        SyncJson
+            .encodeToString(
+                kotlinx.serialization.builtins.ListSerializer(DeviceEvent.serializer()),
+                events,
+            ).toByteArray(Charsets.UTF_8)
+            .size
 }
