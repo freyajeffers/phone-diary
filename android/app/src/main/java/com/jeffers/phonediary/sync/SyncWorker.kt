@@ -211,17 +211,20 @@ private suspend fun performSyncOnce(
     appendCellularUsage(context, pending)
 
     val envelope =
-        SyncEnvelope(
-            cycleId = UUID.randomUUID().toString(),
-            // Events (foreground transitions, screen on/off) arrive with the
-            // notification/accessibility collectors; usage is what exists now.
-            events = pending,
-            usage = usage,
-            heartbeat =
-                Heartbeat(
-                    appVersion = BuildConfig.VERSION_NAME,
-                    osVersion = android.os.Build.VERSION.RELEASE,
-                ),
+        attachDeviceProof(
+            SyncEnvelope(
+                cycleId = UUID.randomUUID().toString(),
+                // Events (foreground transitions, screen on/off) arrive with the
+                // notification/accessibility collectors; usage is what exists now.
+                events = pending,
+                usage = usage,
+                heartbeat =
+                    Heartbeat(
+                        appVersion = BuildConfig.VERSION_NAME,
+                        osVersion = android.os.Build.VERSION.RELEASE,
+                    ),
+            ),
+            store,
         )
 
     return uploadAndApply(context, api, store, events, queued.size, pending, envelope, isolated)

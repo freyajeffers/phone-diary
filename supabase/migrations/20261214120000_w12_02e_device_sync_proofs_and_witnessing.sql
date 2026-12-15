@@ -237,7 +237,11 @@ begin
   v_envelope_version := case when v_signature is not null then 2 else 1 end;
 
   if jsonb_typeof(v_events) = 'array' and jsonb_array_length(v_events) > 0 then
-    v_batch_sha := encode(extensions.digest(coalesce(v_events, '[]'::jsonb)::text, 'sha256'), 'hex');
+    v_batch_sha := coalesce(nullif(v_proof ->> 'batch_sha256', ''), encode(extensions.digest(coalesce(v_events, '[]'::jsonb)::text, 'sha256'), 'hex'));
+    if v_batch_sha !~ '^[0-9a-f]{64}$' then
+      raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+        detail = 'proof batch_sha256 must be a lowercase SHA-256 hex digest';
+    end if;
 
     select min(case when (e ->> 'local_seq') ~ '^[0-9]+$' then (e ->> 'local_seq')::bigint end),
            max(case when (e ->> 'local_seq') ~ '^[0-9]+$' then (e ->> 'local_seq')::bigint end)

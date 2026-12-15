@@ -564,7 +564,12 @@ function verifyProofs(bundle, findings) {
         if (!keyOk) {
           add(findings, 3, "PROOF_KEY_FINGERPRINT", "fail", `batch ${proof.id} was signed with key ${proof.key_fingerprint}, not this device's`);
         }
-        const valid = verifyEd25519(device.public_key_pem, String(proof.batch_sha256), proof.proof_signature);
+        const key = publicKeyFromPem(device.public_key_pem);
+        const sig = b64urlBytes(proof.proof_signature);
+        const valid =
+          (proof.algorithm === "ECDSA-P256" || key?.asymmetricKeyType === "ec") && sig
+            ? verifyP256(device.public_key_pem, Buffer.from(String(proof.batch_sha256), "utf8"), sig)
+            : verifyEd25519(device.public_key_pem, String(proof.batch_sha256), proof.proof_signature);
         if (valid) signedBatches += 1;
         else {
           signedFailures += 1;

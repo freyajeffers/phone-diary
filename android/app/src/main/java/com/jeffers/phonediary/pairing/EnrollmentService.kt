@@ -16,10 +16,8 @@ import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
-import com.jeffers.phonediary.security.DeviceKeyVault
-import com.jeffers.phonediary.security.DeviceKeys
 import com.jeffers.phonediary.security.Ed25519
-import com.jeffers.phonediary.security.VaultDomains
+import com.jeffers.phonediary.security.HardwareDeviceKeys
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
@@ -57,9 +55,12 @@ object EnrollmentService {
             val api = PhoneDiaryApi(supabaseUrl, BuildConfig.SUPABASE_ANON_KEY)
             val signedIn = session?.also { api.restoreSession(it) } ?: api.signInAnonymously()
 
-            val keys = DeviceKeys.generate()
-            val publicPem = DeviceKeys.publicKeyPem(keys)
-            val fingerprint = DeviceKeys.fingerprint(keys)
+            val hardware =
+                HardwareDeviceKeys.create(
+                    "pd_device_${InstallId.of(context).replace(Regex("[^A-Za-z0-9._-]"), "_")}",
+                )
+            val publicPem = HardwareDeviceKeys.publicKeyPem(hardware.publicKey)
+            val fingerprint = HardwareDeviceKeys.fingerprint(hardware.publicKey)
 
             // Attestation is evidence, not a precondition: a phone that cannot produce a
             // chain (an emulator, a vendor without keymaster attestation, no portal URL in
@@ -101,10 +102,11 @@ object EnrollmentService {
                     deviceName = nickname,
                     keyFingerprint = fingerprint,
                     publicKeyPem = publicPem,
+                    hardwareKeyAlias = hardware.alias,
                     // The private key never touches storage in the clear: it is wrapped
                     // by a non-exportable Keystore key before the file is written.
                     wrappedPrivateKey =
-                        DeviceKeyVault.seal(keys.private.encoded, VaultDomains.DEVICE_PRIVATE_KEY),
+                        "",
                     accessToken = signedIn.accessToken,
                     refreshToken = signedIn.refreshToken,
                     expiresAtEpochSeconds = signedIn.expiresAtEpochSeconds,
@@ -154,9 +156,12 @@ object EnrollmentService {
         runCatching {
             val api = PhoneDiaryApi(supabaseUrl, BuildConfig.SUPABASE_ANON_KEY)
             val signedIn = session?.also { api.restoreSession(it) } ?: api.signInAnonymously()
-            val keys = DeviceKeys.generate()
-            val publicPem = DeviceKeys.publicKeyPem(keys)
-            val fingerprint = DeviceKeys.fingerprint(keys)
+            val hardware =
+                HardwareDeviceKeys.create(
+                    "pd_device_${InstallId.of(context).replace(Regex("[^A-Za-z0-9._-]"), "_")}",
+                )
+            val publicPem = HardwareDeviceKeys.publicKeyPem(hardware.publicKey)
+            val fingerprint = HardwareDeviceKeys.fingerprint(hardware.publicKey)
             val result =
                 api.rpc(
                     "rpc_consume_device_recovery_v1",
@@ -178,8 +183,9 @@ object EnrollmentService {
                     deviceName = nickname,
                     keyFingerprint = fingerprint,
                     publicKeyPem = publicPem,
+                    hardwareKeyAlias = hardware.alias,
                     wrappedPrivateKey =
-                        DeviceKeyVault.seal(keys.private.encoded, VaultDomains.DEVICE_PRIVATE_KEY),
+                        "",
                     accessToken = signedIn.accessToken,
                     refreshToken = signedIn.refreshToken,
                     expiresAtEpochSeconds = signedIn.expiresAtEpochSeconds,

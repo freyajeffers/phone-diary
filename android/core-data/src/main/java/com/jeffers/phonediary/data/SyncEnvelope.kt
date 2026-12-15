@@ -76,6 +76,14 @@ data class PolicyAck(
 )
 
 @Serializable
+data class DeviceProof(
+    @SerialName("device_key_fingerprint") val deviceKeyFingerprint: String,
+    @SerialName("batch_sha256") val batchSha256: String,
+    @SerialName("proof_signature") val proofSignature: String,
+    val algorithm: String = "ECDSA-P256",
+)
+
+@Serializable
 data class SyncEnvelope(
     @SerialName("cycle_id") val cycleId: String,
     val events: List<DeviceEvent> = emptyList(),
@@ -83,6 +91,7 @@ data class SyncEnvelope(
     val heartbeat: Heartbeat? = null,
     @SerialName("command_acks") val commandAcks: List<CommandAck> = emptyList(),
     @SerialName("policy_ack") val policyAck: PolicyAck? = null,
+    val proof: DeviceProof? = null,
 )
 
 /** Server-side caps (§16.4). Exceeding one is a `PT413`, so the client checks first. */

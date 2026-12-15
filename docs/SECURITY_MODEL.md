@@ -14,7 +14,7 @@ design:
 
 | Actor | Capability | What stops them |
 | --- | --- | --- |
-| A compromised or hostile host (**ADV-7**) | Reads the database, rewrites rows, serves a different web page | Two-parent custody keys held outside the host; per-device signing keys sealed by the phone's Keystore (wrapped Ed25519 identity plus a hardware-attested EC key — see the note in `docs/HONEST_LIMITS.md` on R3-07); hourly witness checkpoints; offline verification with an out-of-band pin |
+| A compromised or hostile host (**ADV-7**) | Reads the database, rewrites rows, serves a different web page | Two-parent custody keys held outside the host; per-device ECDSA P-256 signing keys held in the phone's Android Keystore (legacy Ed25519 keys remain dual-accepted during refresh); hourly witness checkpoints; offline verification with an out-of-band pin |
 | A parent acting behind the other parent's back (**ADV-8**) | Uses a session to read or act alone | Every sensitive read is written to the hash-chained audit log the child can read; destructive actions require both parents' keys when split custody is enforced |
 | The child (**ADV-9**) | Wants to hide activity or deny what was recorded | Every event carries a capture-time monotonic `local_seq`, and deleting local rows does not erase the batches already accepted server-side or the signed `QUEUE_OVERFLOW` receipt for what was evicted |
 
@@ -25,12 +25,7 @@ family's own copies of the record disappear.
 
 ## The keys
 
-- **Device key (`K_device`)**: an Ed25519 identity generated on the child's phone at
-  enrollment whose private half is stored wrapped by a non-exportable Keystore AES-GCM key
-  (StrongBox or TEE where available) and never leaves the phone; the server stores only its
-  public half and fingerprint. Hardware key attestation is a separate EC P-256 key created
-  inside the Keystore per challenge. The sync batches do not yet carry a `K_device` signature
-  over the batch digest; `docs/HONEST_LIMITS.md` records that gap (R3-07).
+- **Device key (`K_device`)**: new enrollments create a non-exportable ECDSA P-256 identity inside Android Keystore (StrongBox first, TEE fallback); the server stores its SPKI and fingerprint, and sync proofs sign the batch digest. Existing Ed25519 devices remain dual-accepted during key refresh and are identified by their recorded algorithm. The Ed25519 provider is retained only in `:core-security` for policy and legacy-key verification.
 - **Server policy key (`K_server`)**: signs policy revisions (Ed25519). The public key is
   pinned in the app (`PolicyApplier` accepts only the pinned key id and PEM).
 - **Parent custody keys (`K_parent`)**: one per parent, created either by a passkey in the

@@ -57,15 +57,7 @@ claim as marketing.
 - The transparency log (`Rekor`) integration for family checkpoints is not wired into the
   bundle export yet: the verifier shows a link when a bundle carries a log index and says
   "none attached" otherwise.
-- **Hardware-held device identity (R3-07).** The phone's `K_device` is an Ed25519 key whose
-  private half is stored wrapped by a non-exportable Keystore AES-GCM key (StrongBox or TEE
-  where available); the separate hardware-attested key is an EC P-256 key created inside the
-  Keystore per attestation challenge. The sync batches themselves do not yet carry a device
-  signature, so link 3 checks batch counts, digests and the per-device sequence chain and
-  reports the number of verified signatures as `0` rather than claiming the phone signed.
-  Moving `K_device` to a non-exportable StrongBox/TEE ECDSA-P256 key and dropping the
-  BouncyCastle software Ed25519 provider (the API 33+ floor makes that possible) is
-  outstanding.
+- **Hardware-held device identity (R3-07).** New enrollments create `K_device` as a non-exportable ECDSA P-256 key inside Android Keystore (StrongBox first, TEE fallback), register its SPKI and attestation binding, and sign sync-batch digests. Existing Ed25519 enrollments remain accepted during the refresh window; their proof algorithm is recorded explicitly. The offline verifiers validate either algorithm against the enrolled public key. The Ed25519 provider remains only in `:core-security` for policy and legacy-key verification.
 - The area of "who else can read this" beyond the host's database (for example, a cloud
   provider's control plane or a subpoena against the host) is outside this document's scope;
   the parent-owned WORM bucket and the pin file are the out-of-band copies that help.
