@@ -2,6 +2,8 @@
 
 ### Fixed
 
+- **Co-signed v2 Device Owner unenrollment now carries the exact prepared canonical through signing and queueing.** The portal preserves the parent-signed microsecond timestamp, and queues the prepared-canonical digest required by the custody challenge while retaining the tagged envelope hash for device verification.
+
 - **Family deletion now drains witness-anchor requests before removing the family.** This preserves the append-only guard's authorization when PostgreSQL applies the family foreign-key cascade.
 
 ### Added
