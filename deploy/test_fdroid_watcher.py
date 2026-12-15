@@ -109,19 +109,69 @@ class FdroidWatcherPublicationTest(unittest.TestCase):
             assert destination is not None
             self.assertEqual(source.read_bytes(), destination.read_bytes())
             self.assertNotEqual(source.stat().st_ino, destination.stat().st_ino)
+            self.assertEqual(sorted(p.name for p in repo.iterdir()), ["com.example_1.apk"])
+
+    def test_a_published_version_code_is_immutable(self):
+        """A second artifact under the same published name is refused, not swapped in (R3-06).
+
+        Replacing a published file is how a release changes under clients that already
+        pinned its hash, so the watcher refuses and the fix is a versionCode bump.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "build.apk"
+            repo = root / "repo"
+            source.write_bytes(b"first-release")
+            destination, _ = watcher.publish_apk(source, repo, "com.example_1.apk")
+            assert destination is not None
 
             source.write_bytes(b"rebuilt-release")
-            destination, changed = watcher.publish_apk(source, repo, "com.example_1.apk")
+            with mock.patch.object(watcher, "log") as logged:
+                refused, changed = watcher.publish_apk(source, repo, "com.example_1.apk")
 
-            self.assertTrue(changed)
-            assert destination is not None
-            self.assertEqual(b"rebuilt-release", destination.read_bytes())
-            self.assertNotEqual(source.stat().st_ino, destination.stat().st_ino)
-
-            destination, changed = watcher.publish_apk(source, repo, "com.example_1.apk")
+            self.assertIsNone(refused, "a differing hash must not be published over the other")
             self.assertFalse(changed)
+            self.assertEqual(b"first-release", destination.read_bytes(), "the published file stands")
+            self.assertTrue(
+                any("REFUSED-OVERWRITE" in str(call.args[0]) for call in logged.call_args_list),
+                logged.call_args_list,
+            )
+            self.assertEqual(
+                sorted(p.name for p in repo.iterdir()),
+                ["com.example_1.apk"],
+                "a refused publish must not leave a temporary file behind",
+            )
+
+    def test_republishing_identical_bytes_is_a_no_op(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "build.apk"
+            repo = root / "repo"
+            source.write_bytes(b"first-release")
+            destination, _ = watcher.publish_apk(source, repo, "com.example_1.apk")
             assert destination is not None
-            self.assertNotEqual(source.stat().st_ino, destination.stat().st_ino)
+            published_inode = destination.stat().st_ino
+
+            same, changed = watcher.publish_apk(source, repo, "com.example_1.apk")
+
+            self.assertIsNotNone(same)
+            self.assertFalse(changed, "the same bytes are already published; nothing re-indexes")
+            self.assertEqual(published_inode, destination.stat().st_ino)
+
+    def test_a_hard_link_to_the_published_file_is_a_no_op(self):
+        """The real ingest path hard-links the artifact; that must not read as a new file."""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "build.apk"
+            repo = root / "repo"
+            repo.mkdir()
+            source.write_bytes(b"first-release")
+            os.link(source, repo / "com.example_1.apk")
+
+            destination, changed = watcher.publish_apk(source, repo, "com.example_1.apk")
+
+            self.assertIsNotNone(destination)
+            self.assertFalse(changed)
 
 
 class RealApksignerOutputTest(unittest.TestCase):
