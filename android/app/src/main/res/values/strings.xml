@@ -52,4 +52,30 @@
     <string name="licence_unavailable">This build could not read its licence file. The same notices are in NOTICE in the source repository.</string>
 
     <string name="user_admin_active_note">Once it is on, Android asks before Phone Diary can be removed or switched off. If it is turned off, the receipt on this phone shows it.</string>
+
+    <!-- Child-owned screen previews. Snapshot contents stay in the API response; these resources
+         contain only labels, states, and accessibility descriptions. -->
+    <string name="screen_previews_action">View screen previews</string>
+    <string name="screen_previews_title">Screen previews</string>
+    <string name="screen_previews_heading">Recent screen previews</string>
+    <string name="screen_previews_loading">Loading screen previews…</string>
+    <string name="screen_previews_empty">No screen previews are available.</string>
+    <string name="screen_previews_error">Screen previews are unavailable right now.</string>
+    <string name="screen_preview_title">Screen preview</string>
+    <string name="screen_preview_loading">Loading screen preview…</string>
+    <string name="screen_preview_error">Could not load this screen preview.</string>
+    <string name="screen_preview_unavailable">This screen preview is no longer available.</string>
+    <string name="screen_preview_expired">This screen preview has expired.</string>
+    <string name="screen_preview_schematic">Schematic</string>
+    <string name="screen_preview_raw_data">Raw data</string>
+    <string name="screen_preview_schematic_description">Show a visual layout preview</string>
+    <string name="screen_preview_raw_data_description">Show the captured data as raw JSON</string>
+    <string name="screen_preview_app_label">App</string>
+    <string name="screen_preview_timestamp_label">Captured</string>
+    <string name="screen_preview_expires_label">Expires</string>
+    <string name="screen_preview_no_text">No screen text was captured.</string>
+    <string name="screen_preview_text_truncated">Screen text was truncated.</string>
+    <string name="screen_preview_unknown_app">Unknown app</string>
+    <string name="screen_preview_canvas_description">Schematic preview of the captured screen</string>
+    <string name="screen_preview_raw_description">Raw screen preview data</string>
 </resources>
