@@ -17,7 +17,13 @@ pluginManagement {
         maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
         maven { url = uri("https://maven-central-eu.storage-download.googleapis.com/maven2") }
         mavenCentral()
-        gradlePluginPortal()
+        gradlePluginPortal {
+            content {
+                // Kotlin plugin marker POMs differ byte-for-byte between Maven Central
+                // and the Gradle Plugin Portal; resolve Kotlin strictly from mavenCentral().
+                excludeGroupAndSubgroups("org.jetbrains.kotlin")
+            }
+        }
     }
 }
 

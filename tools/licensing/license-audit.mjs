@@ -261,20 +261,63 @@ function auditDeclarations(policy) {
  * ------------------------------------------------------------------------- */
 
 const SHIPPED_KINDS = new Set(["implementation", "api", "runtimeOnly"]);
-const DECLARATION = /^\s*(implementation|api|runtimeOnly|compileOnly|ksp|testImplementation|androidTestImplementation|detektPlugins)\(\s*"([^"]+)"\s*\)/;
+const DEPENDENCY_KINDS = "implementation|api|runtimeOnly|compileOnly|ksp|testImplementation|androidTestImplementation|detektPlugins";
+const DECLARATION = new RegExp(`^\\s*(${DEPENDENCY_KINDS})\\(\\s*\"([^\"]+)\"\\s*\\)`);
+const CATALOG_DECLARATION = new RegExp(`^\\s*(${DEPENDENCY_KINDS})\\(\\s*libs\\.([A-Za-z0-9_.-]+)\\s*\\)`);
+
+function catalogKey(value) {
+  return value.replace(/[._-]/g, "").toLowerCase();
+}
+
+/** Resolve the subset of Gradle TOML needed by dependency declarations. */
+function androidVersionCatalog() {
+  const path = join(root, "android/gradle/libs.versions.toml");
+  if (!existsSync(path)) return new Map();
+  const versions = new Map();
+  const libraries = new Map();
+  let section = "";
+  for (const rawLine of readText(path).split("\n")) {
+    const line = rawLine.replace(/#.*/, "").trim();
+    const sectionMatch = /^\[([^\]]+)\]$/.exec(line);
+    if (sectionMatch) {
+      section = sectionMatch[1];
+      continue;
+    }
+    if (section === "versions") {
+      const match = /^([A-Za-z0-9_-]+)\s*=\s*"([^"]+)"$/.exec(line);
+      if (match) versions.set(match[1], match[2]);
+      continue;
+    }
+    if (section !== "libraries") continue;
+    const match = /^([A-Za-z0-9_-]+)\s*=\s*\{(.*)\}$/.exec(line);
+    if (!match) continue;
+    const module = /\bmodule\s*=\s*"([^"]+)"/.exec(match[2])?.[1];
+    const versionRef = /\bversion\.ref\s*=\s*"([^"]+)"/.exec(match[2])?.[1];
+    const version = /\bversion\s*=\s*"([^"]+)"/.exec(match[2])?.[1] ?? versions.get(versionRef);
+    if (module && version) libraries.set(catalogKey(match[1]), `${module}:${version}`);
+  }
+  return libraries;
+}
 
 function declaredDependencies() {
   const androidDir = join(root, "android");
   if (!existsSync(androidDir)) return new Map();
+  const catalog = androidVersionCatalog();
   const declared = new Map(); // "group:artifact" -> {version, kind, file}
   for (const entry of readdirSync(androidDir, { withFileTypes: true })) {
     if (!entry.isDirectory()) continue;
     const buildFile = join(androidDir, entry.name, "build.gradle.kts");
     if (!existsSync(buildFile)) continue;
     for (const line of readText(buildFile).split("\n")) {
-      const match = DECLARATION.exec(line);
-      if (!match) continue;
-      const [, kind, coordinate] = match;
+      const direct = DECLARATION.exec(line);
+      const alias = CATALOG_DECLARATION.exec(line);
+      if (!direct && !alias) continue;
+      const kind = direct?.[1] ?? alias[1];
+      const coordinate = direct?.[2] ?? catalog.get(catalogKey(alias[2]));
+      if (!coordinate) {
+        fail("android-catalog-alias-unresolved", `${relative(root, buildFile)}: libs.${alias[2]} is absent or incomplete in android/gradle/libs.versions.toml`);
+        continue;
+      }
       const parts = coordinate.split(":");
       if (parts.length < 3) {
         fail("android-coordinate-malformed", `${relative(root, buildFile)}: "${coordinate}" is not group:artifact:version`);
