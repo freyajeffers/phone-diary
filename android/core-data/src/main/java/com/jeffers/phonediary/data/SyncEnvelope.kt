@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import java.nio.charset.StandardCharsets
 
 /**
  * The upload envelope (§16). One envelope per sync cycle; the server accepts
@@ -100,6 +101,7 @@ data class SyncEnvelope(
 /** Server-side caps (§16.4). Exceeding one is a `PT413`, so the client checks first. */
 object SyncLimits {
     const val MAX_EVENTS = 500
+    const val SAFE_EVENTS_BYTES = 900_000
     const val MAX_USAGE_BUCKETS = 200
     const val MAX_COMMAND_ACKS = 50
     const val MAX_ENVELOPE_BYTES = 1_048_576
@@ -154,3 +156,46 @@ fun SyncEnvelope.validate(): List<EnvelopeProblem> {
 /** Splits a backlog into envelopes the server will accept. */
 fun List<DeviceEvent>.chunkedForUpload(size: Int = SyncLimits.MAX_EVENTS): List<List<DeviceEvent>> =
     if (isEmpty()) emptyList() else chunked(size)
+
+/**
+ * Takes the largest ordered prefix that fits the event payload budget.
+ *
+ * The byte count mirrors the hardware batch proof's input: an encoded JSON array of
+ * [DeviceEvent] values using [SyncJson], including the array brackets and commas.
+ * An oversized first event is retained so the caller can isolate it as a poison
+ * pill rather than repeatedly making no progress.
+ */
+fun List<DeviceEvent>.takeWithinByteBudget(
+    maxBytes: Int = SyncLimits.SAFE_EVENTS_BYTES,
+    maxCount: Int = SyncLimits.MAX_EVENTS,
+): List<DeviceEvent> {
+    if (isEmpty() || maxCount <= 0) return emptyList()
+
+    val selected = ArrayList<DeviceEvent>(minOf(size, maxCount))
+    var encodedBytes = 2 // '[' and ']'
+    for (event in this) {
+        if (selected.size >= maxCount) break
+
+        // DeviceEvent.serializer() is the element representation used by the
+        // ListSerializer in HardwareBatchProof; count its UTF-8 bytes directly.
+        val eventBytes =
+            SyncJson
+                .encodeToString(DeviceEvent.serializer(), event)
+                .toByteArray(StandardCharsets.UTF_8)
+                .size
+        val separatorBytes = if (selected.isEmpty()) 0 else 1
+        val nextBytes = encodedBytes + separatorBytes + eventBytes
+
+        // Always retain the first event, even when it cannot fit by itself, so
+        // PoisonPillRecovery receives it and can quarantine the offending row.
+        if (selected.isNotEmpty() && nextBytes > maxBytes) break
+
+        selected += event
+        encodedBytes = nextBytes
+
+        // No later event can fit after an oversized first event; stopping here
+        // also guarantees the returned list remains a single poison-pill item.
+        if (selected.size == 1 && nextBytes > maxBytes) break
+    }
+    return selected
+}
