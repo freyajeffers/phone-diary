@@ -1112,8 +1112,7 @@ starts.
 **What this does not do yet.** The inclusion proof is checked against the tree root carried in the
 bundle rather than against a separately signed tree head, so the property proved is "this entry is
 in the tree this bundle describes" — the SET itself, which is signed, is what makes the entry
-authentic. `package_release_gates` is read from the signed policy and has no editor yet
-(`W12-02D` owns the portal flow and the `release_gate` schema key). The countdown runs in
+authentic. `package_release_gates` covers curated packages and has no editor yet; `KB-W12-02D`'s `release_gate` pins the phone's own updater from the portal. The countdown runs in
 WorkManager, so a phone that is off for the whole 24 hours wipes when it next wakes.
 
 **Verification:** `./tools/check-android.sh` (ktlint, detekt, lint across six modules, the DPC
@@ -1583,3 +1582,25 @@ unpinned-key signatures, unlatch refusal, key rotation, hardening refusal), and
 unanchored clock, anchored expiry, exact prepared canonical). The existing `PolicyAcceptanceTest`,
 `PolicyApplierTest`, `SneakernetPolicyTest` and `DeviceOwnerUnenrollerTest` keep passing for
 unlatched devices. `./tools/check-android.sh` is the gate.
+
+### 18.21 The phone's own updater pinned by its parents (W12-02D)
+
+A Device Owner installs on a family's behalf, so the repository signature answers *the
+maintainer's release key produced these bytes* and never *this family agreed to run them*.
+When a household splits custody, `device_owner.auto_update.release_gate` is the missing
+statement: one `parent_pinned` archive named by `allowed_apk_sha256`,
+`allowed_version_code` and `allowed_signer_sha256`, with an `expires_at` deadline, inside
+the policy the parents co-signed. The phone fails closed on a gate it cannot read, refuses
+to go backwards even if a pin names an older version, and refuses a pin whose signer is not
+the compiled allowlist or whose expiry is compared against an unanchored clock. Without a pin
+a latched phone records `AWAITING_PARENT_PIN` and waits rather than burning its two-strike
+retry budget; after download it re-hashes the file and re-reads the archive's signing
+certificates before the install session commits. `MY_PACKAGE_REPLACED` and every sync
+heartbeat report `UNAPPROVED_BINARY_DETECTED` when the running APK is not the pinned one.
+The portal `/updates` page writes the pin through the 2-of-2 co-sign flow, and the
+production F-Droid watcher refuses local trees and requires clean-CI release evidence.
+
+**Verification:** `SelfUpdateReleaseGateTest` (the 14-case matrix), `SelfUpdatePinParseTest`,
+`SelfUpdateGateNoticeTest`, `PolicyAcceptanceTest`, pgTAP `72`, and
+`portal/test/updates-release-gate.test.mjs`. `python3 -m unittest deploy/test_fdroid_watcher.py`
+covers the production lockout and evidence gate.
