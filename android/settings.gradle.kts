@@ -12,6 +12,10 @@ pluginManagement {
     }
     repositories {
         google()
+        // Mirrors avoid Maven Central 429s on shared CI runners; verification-metadata.xml
+        // still enforces SHA-256 checksums for every artifact.
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
+        maven { url = uri("https://maven-central-eu.storage-download.googleapis.com/maven2") }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -21,6 +25,8 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2") }
+        maven { url = uri("https://maven-central-eu.storage-download.googleapis.com/maven2") }
         mavenCentral()
     }
 }
