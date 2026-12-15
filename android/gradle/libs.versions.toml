@@ -1,0 +1,105 @@
+# Centralized Gradle version catalog for Phone Diary.
+# Kotlin compiler plugins share the single `kotlin` key; every `org.jetbrains.kotlinx:*`
+# runtime/test library keeps its own independent version key, and KSP 2.3.x tracks its
+# own release line independently of the Kotlin compiler version.
+
+[versions]
+# Android Gradle Plugin & Kotlin toolchain
+agp = "9.5.3"
+kotlin = "2.4.21"
+ksp = "2.3.15"
+
+# Quality & visual-regression tooling
+detekt = "2.0.0-alpha.7"
+ktlint = "15.0.1"
+roborazzi = "1.81.0"
+robolectric = "4.18.1"
+
+# Independent kotlinx libraries (never share the `kotlin` key)
+kotlinxCoroutines = "1.11.0"
+kotlinxSerializationJson = "1.13.0"
+
+# AndroidX & Jetpack Compose
+androidxActivityCompose = "1.13.0"
+androidxCamera = "1.7.0"
+androidxCompose = "1.13.0"
+androidxComposeMaterial3 = "1.5.0"
+androidxCoreKtx = "1.19.1"
+androidxLifecycle = "2.11.1"
+androidxRoom = "2.8.5"
+androidxWindow = "1.5.0"
+androidxWork = "2.12.0"
+
+# Security, storage & push
+bouncycastle = "1.87"
+sqlcipherAndroid = "4.21.0"
+unifiedpushConnector = "3.3.6"
+
+# Testing
+androidxTestCore = "1.7.0"
+androidxTestExtJunit = "1.3.0"
+androidxTestRunner = "1.7.0"
+androidxTestUiautomator = "2.4.1"
+junit4 = "4.13.2"
+
+[libraries]
+# AndroidX core, lifecycle, background work & posture
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "androidxActivityCompose" }
+androidx-core-ktx = { module = "androidx.core:core-ktx", version.ref = "androidxCoreKtx" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "androidxLifecycle" }
+androidx-lifecycle-runtime-ktx = { module = "androidx.lifecycle:lifecycle-runtime-ktx", version.ref = "androidxLifecycle" }
+androidx-window = { module = "androidx.window:window", version.ref = "androidxWindow" }
+androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "androidxWork" }
+
+# CameraX
+androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.ref = "androidxCamera" }
+androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "androidxCamera" }
+androidx-camera-video = { module = "androidx.camera:camera-video", version.ref = "androidxCamera" }
+androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "androidxCamera" }
+
+# Jetpack Compose
+androidx-compose-animation = { module = "androidx.compose.animation:animation", version.ref = "androidxCompose" }
+androidx-compose-foundation = { module = "androidx.compose.foundation:foundation", version.ref = "androidxCompose" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3", version.ref = "androidxComposeMaterial3" }
+androidx-compose-runtime = { module = "androidx.compose.runtime:runtime", version.ref = "androidxCompose" }
+androidx-compose-ui = { module = "androidx.compose.ui:ui", version.ref = "androidxCompose" }
+androidx-compose-ui-test-junit4 = { module = "androidx.compose.ui:ui-test-junit4", version.ref = "androidxCompose" }
+androidx-compose-ui-test-manifest = { module = "androidx.compose.ui:ui-test-manifest", version.ref = "androidxCompose" }
+androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview", version.ref = "androidxCompose" }
+
+# Room & SQLCipher
+androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref = "androidxRoom" }
+androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "androidxRoom" }
+sqlcipher-android = { module = "net.zetetic:sqlcipher-android", version.ref = "sqlcipherAndroid" }
+
+# Independent kotlinx runtime & test libraries
+kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "kotlinxCoroutines" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test", version.ref = "kotlinxCoroutines" }
+kotlinx-serialization-json = { module = "org.jetbrains.kotlinx:kotlinx-serialization-json", version.ref = "kotlinxSerializationJson" }
+
+# Security & push
+bouncycastle-bcprov = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncycastle" }
+unifiedpush-connector = { module = "org.unifiedpush.android:connector", version.ref = "unifiedpushConnector" }
+
+# Testing & visual regression
+androidx-test-core = { module = "androidx.test:core", version.ref = "androidxTestCore" }
+androidx-test-ext-junit = { module = "androidx.test.ext:junit", version.ref = "androidxTestExtJunit" }
+androidx-test-runner = { module = "androidx.test:runner", version.ref = "androidxTestRunner" }
+androidx-test-uiautomator = { module = "androidx.test.uiautomator:uiautomator", version.ref = "androidxTestUiautomator" }
+junit = { module = "junit:junit", version.ref = "junit4" }
+robolectric = { module = "org.robolectric:robolectric", version.ref = "robolectric" }
+roborazzi-compose = { module = "io.github.takahirom.roborazzi:roborazzi-compose", version.ref = "roborazzi" }
+roborazzi-core = { module = "io.github.takahirom.roborazzi:roborazzi", version.ref = "roborazzi" }
+
+[plugins]
+# `com.android.library` stays unversioned (`id("com.android.library")`) in library
+# subprojects because AGP is loaded onto the root classpath via `com.android.application`,
+# and `com.android.library.gradle.plugin` has no separate marker entry in
+# `android/gradle/verification-metadata.xml`.
+android-application = { id = "com.android.application", version.ref = "agp" }
+detekt = { id = "dev.detekt", version.ref = "detekt" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
+kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
+ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint" }
+roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }

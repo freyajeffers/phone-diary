@@ -15,7 +15,7 @@ export ANDROID_HOME=/home/freya/Android/Sdk
 
 `local.properties` must point at the SDK (`sdk.dir=...`); it is gitignored.
 
-Toolchain: AGP 9.5.2, Kotlin 2.4.21, Gradle 9.9.2, JDK 17, compileSdk 37 with
+Toolchain: AGP 9.5.3, Kotlin 2.4.21, Gradle 9.9.4, JDK 17, compileSdk 37 with
 `compileSdkMinor = 2` (android-37.2, required by Compose 1.13), targetSdk 36,
 **minSdk 33** (raised from 31 by KB-S0-5A1: every control the audit trail asks for —
 the v3 signature schemes the updater reads, the API 33 permission and notification

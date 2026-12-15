@@ -1,10 +1,10 @@
 plugins {
-    id("com.android.application")
-    id("org.jetbrains.kotlin.plugin.compose")
-    id("org.jetbrains.kotlin.plugin.serialization")
-    id("org.jlleitschuh.gradle.ktlint")
-    id("dev.detekt")
-    id("io.github.takahirom.roborazzi")
+    alias(libs.plugins.android.application)
+    alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ktlint)
+    alias(libs.plugins.detekt)
+    alias(libs.plugins.roborazzi)
 }
 
 apply(from = rootProject.file("versioning.gradle.kts"))
@@ -215,23 +215,23 @@ dependencies {
     implementation(project(":feature-guard"))
     implementation(project(":feature-admin"))
 
-    implementation("androidx.core:core-ktx:1.19.1")
-    implementation("androidx.activity:activity-compose:1.13.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.11.1")
-    implementation("androidx.work:work-runtime-ktx:2.12.0")
-    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
+    implementation(libs.androidx.core.ktx)
+    implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.lifecycle.runtime.compose)
+    implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.lifecycle.runtime.ktx)
     // Already on the app's runtime classpath (activity-compose pulls it), declared here
     // because the fold-posture reporter is the first thing to name it directly. A
     // transitive dependency used as an API is a dependency nobody declared, and Gradle's
     // dependency verification hashes the artifact either way.
-    implementation("androidx.window:window:1.5.0")
-    implementation("androidx.compose.ui:ui:1.13.0")
-    implementation("androidx.compose.ui:ui-tooling-preview:1.13.0")
-    implementation("androidx.compose.material3:material3:1.5.0")
+    implementation(libs.androidx.window)
+    implementation(libs.androidx.compose.ui)
+    implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.compose.material3)
 
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
-    implementation("org.unifiedpush.android:connector:3.3.6")
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.unifiedpush.connector)
 
     // Ed25519 policy verification is provided by :core-security; the app does not
     // carry a second copy of its provider dependency.
@@ -239,22 +239,22 @@ dependencies {
     // Release 0.3 capture backends are injected into MediaCaptureController; these CameraX
     // artifacts provide the production camera implementation without putting sensor access in
     // the service lifecycle itself.
-    implementation("androidx.camera:camera-camera2:1.7.0")
-    implementation("androidx.camera:camera-lifecycle:1.7.0")
-    implementation("androidx.camera:camera-video:1.7.0")
-    implementation("androidx.camera:camera-view:1.7.0")
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.androidx.camera.video)
+    implementation(libs.androidx.camera.view)
 
-    testImplementation("junit:junit:4.13.2")
+    testImplementation(libs.junit)
     // Robolectric's BOM asks for BC 1.86 in unit tests; keep the test classpath on the
     // verified provider used by :core-security without shipping a second app provider.
-    testImplementation("org.bouncycastle:bcprov-jdk18on:1.87")
-    testImplementation("androidx.test:core:1.7.0")
+    testImplementation(libs.bouncycastle.bcprov)
+    testImplementation(libs.androidx.test.core)
     // Instrumentation: the setup screen's rendering is the thing that crashed in the
     // field, and a preference-shape unit test cannot prove the screen survives it.
-    androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    androidTestImplementation("androidx.test:runner:1.7.0")
-    androidTestImplementation("androidx.test.uiautomator:uiautomator:2.4.1")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0")
+    androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.uiautomator)
+    testImplementation(libs.kotlinx.coroutines.test)
 
     // The visual matrix (W02-34). This is the repository's only Compose *runtime* test:
     // every other UI contract is a source-level assertion because the host was thought to
@@ -262,11 +262,11 @@ dependencies {
     // runtime for linux-aarch64 as well as x86_64, so the matrix records and verifies on
     // the same machine the other gates run on, and in CI. The versions are the ones this
     // AGP/Kotlin/Compose triple was built against: Robolectric's own SDK jars include API 37.
-    testImplementation("org.robolectric:robolectric:4.18.1")
-    testImplementation("androidx.compose.ui:ui-test-junit4:1.13.0")
-    debugImplementation("androidx.compose.ui:ui-test-manifest:1.13.0")
-    testImplementation("io.github.takahirom.roborazzi:roborazzi:1.81.0")
-    testImplementation("io.github.takahirom.roborazzi:roborazzi-compose:1.81.0")
+    testImplementation(libs.robolectric)
+    testImplementation(libs.androidx.compose.ui.test.junit4)
+    debugImplementation(libs.androidx.compose.ui.test.manifest)
+    testImplementation(libs.roborazzi.core)
+    testImplementation(libs.roborazzi.compose)
 }
 
 // Detekt judges the code that ships. Test sources carry fixture literals and long

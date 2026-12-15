@@ -49,7 +49,9 @@ class ModuleGraphTest {
     fun `only the app module is an application`() {
         MODULES.forEach { module ->
             val buildFile = File("../${module.dir}/build.gradle.kts").readText()
-            val application = buildFile.contains("id(\"com.android.application\")")
+            val application =
+                buildFile.contains("id(\"com.android.application\")") ||
+                    buildFile.contains("alias(libs.plugins.android.application)")
             val library = buildFile.contains("id(\"com.android.library\")")
             assertTrue(
                 "${module.path} must be either an application or a library, not both or neither",

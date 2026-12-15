@@ -37,6 +37,7 @@
 
 ### Fixed
 
+- **Licence audit with Gradle version catalogs:** resolve `libs.*` dependency aliases through `android/gradle/libs.versions.toml`, so the Android licence gate continues to classify and verify dependencies after the catalog migration.
 - **Visual release-gate baselines:** refreshed the ten compact/phone device-page 200% type screenshots to include the intentionally added existing-device recovery panel; the 100% and other page/theme baselines remain unchanged.
 
 - **Release-gate fixture correctness:** the existing-device recovery pgTAP file now declares

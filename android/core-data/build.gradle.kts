@@ -1,9 +1,9 @@
 plugins {
     id("com.android.library")
-    id("org.jetbrains.kotlin.plugin.serialization")
-    id("org.jlleitschuh.gradle.ktlint")
-    id("dev.detekt")
-    id("com.google.devtools.ksp")
+    alias(libs.plugins.kotlin.serialization)
+    alias(libs.plugins.ktlint)
+    alias(libs.plugins.detekt)
+    alias(libs.plugins.ksp)
 }
 
 /*
@@ -77,10 +77,10 @@ dependencies {
     // `api`, not `implementation`: [DiaryDatabase] hands out a `RoomDatabase` subtype and
     // `open` takes a `SupportSQLiteOpenHelper.Factory`, so both types are part of this
     // module's surface and a consumer that names a database needs them to compile.
-    api("androidx.room:room-runtime:2.8.5")
-    ksp("androidx.room:room-compiler:2.8.5")
-    implementation("net.zetetic:sqlcipher-android:4.21.0")
+    api(libs.androidx.room.runtime)
+    ksp(libs.androidx.room.compiler)
+    implementation(libs.sqlcipher.android)
 
-    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+    implementation(libs.kotlinx.serialization.json)
+    implementation(libs.kotlinx.coroutines.android)
 }

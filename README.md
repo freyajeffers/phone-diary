@@ -18,7 +18,7 @@ A privacy-first Android family-safety product: preventive parental controls comp
 | 6 | Android: `minSdk 33`, `compileSdk 37.2`, `targetSdk 36`, JDK 17. | §19.7, §21.1 |
 | 7 | Attestation verified on the portal host (`POST /attest`), not in SQL. | §19.8 |
 | 8 | Licence GPL-3.0-or-later; `applicationId` `com.jeffers.phonediary`. | §21.1 |
-| 9 | Toolchain: AGP 9.5.2, Kotlin 2.4.21, Gradle 9.9.2. | §21.1 |
+| 9 | Toolchain: AGP 9.5.3, Kotlin 2.4.21, Gradle 9.9.4. | §21.1 |
 
 ## Document map
 
