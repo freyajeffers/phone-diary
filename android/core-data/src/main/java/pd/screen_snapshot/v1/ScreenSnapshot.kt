@@ -1,4 +1,10 @@
-@file:Suppress("PackageNaming", "ktlint:standard:package-name")
+@file:Suppress(
+    "PackageNaming",
+    "ktlint:standard:package-name",
+    "TooManyFunctions",
+    "LongMethod",
+    "CyclomaticComplexMethod",
+)
 
 package pd.screen_snapshot.v1
 
@@ -45,6 +51,7 @@ data class Rect(
 /** Bit flags carried by a raw node. Values are part of the v1 schema. */
 object FLAGS {
     const val PW: Int = 1 shl 7
+    const val CL: Int = 1 shl 10
 }
 
 /** Window types represented in the v1 wire schema. */
@@ -69,6 +76,10 @@ data class RawNode(
     val drawingOrder: Int = 0,
     val visibleToUser: Boolean = true,
     val children: List<RawNode> = emptyList(),
+    /** Optional effective clip supplied by a platform adapter or a fixture. */
+    val clipBounds: Rect? = null,
+    /** Conservative clipping/visibility marker; bit 10 is the compact-layout flag. */
+    val cl: Int = 0,
 ) {
     init {
         require(children.none { it === this }) { "RawNode cannot contain itself" }
@@ -232,4 +243,290 @@ private fun isPassword(node: AccessibilityNodeInfo): Boolean {
         0x80, 0xE0, 0x90, 0x10 -> true
         else -> false
     }
+}
+
+/**
+ * Applies the wire-format pruning pipeline.  This is deliberately a pure operation: callers
+ * may retain the bounded raw copy for diagnostics without allowing it into the payload.
+ */
+fun pruneSnapshot(
+    snapshot: ScreenSnapshot,
+    dp: Float = 1f,
+): ScreenSnapshot {
+    val windows =
+        snapshot.windows.map { window ->
+            val root = window.root ?: return@map window
+            val unwrapped = unwrapWindowRoot(root, window.b, dp)
+            val kept = pruneNode(unwrapped, window.b, dp, 0)
+            window.copy(root = kept.firstOrNull())
+        }
+    return snapshot.copy(windows = windows)
+}
+
+/** Alias used by capture code that treats pruning as extraction's final phase. */
+fun extractSnapshot(
+    snapshot: ScreenSnapshot,
+    dp: Float = 1f,
+): ScreenSnapshot = pruneSnapshot(snapshot, dp)
+
+private fun pruneNode(
+    node: RawNode,
+    windowBounds: Rect,
+    dp: Float,
+    depth: Int,
+    parentClip: Rect? = null,
+): List<RawNode> {
+    if (!node.visibleToUser || node.bounds.area <= 0L) return emptyList()
+    val clip = node.clipBounds ?: parentClip
+    if (clip != null && !intersects(node.bounds, clip)) return emptyList()
+
+    val children =
+        orderedChildren(node.children)
+            .flatMap { pruneNode(it, windowBounds, dp, depth + 1, clip) }
+            .let { mergeRoleShadows(it) }
+    val marked =
+        node.copy(
+            cl = node.cl or compactLayout(node, windowBounds, dp),
+            children = children,
+        )
+    if (isEmptyNonSemantic(marked)) return children
+    if (isPassThrough(marked, dp)) return children
+    return listOf(marked)
+}
+
+private fun orderedChildren(children: List<RawNode>): List<RawNode> {
+    if (children.isEmpty()) return children
+    if (children.any { it.drawingOrder != 0 }) {
+        return children
+            .withIndex()
+            .sortedWith(compareBy<IndexedValue<RawNode>> { it.value.drawingOrder }.thenBy { it.index })
+            .map { it.value }
+    }
+    val chromeFirst =
+        children.withIndex().sortedWith(
+            compareBy<IndexedValue<RawNode>> { chromePriority(it.value) }
+                .thenComparator { a, b ->
+                    if (a.value.drawingOrder != 0 || b.value.drawingOrder != 0) {
+                        compareValuesBy(a, b, { it.value.drawingOrder }, { it.index })
+                    } else {
+                        a.index.compareTo(b.index)
+                    }
+                },
+        )
+    return chromeFirst.map { it.value }
+}
+
+private fun chromePriority(node: RawNode): Int {
+    val value = "${node.packageName.orEmpty()} ${node.className.orEmpty()}".lowercase()
+    return when {
+        "chrome" in value -> 0
+        isContentRole(node) -> 2
+        else -> 1
+    }
+}
+
+private fun mergeRoleShadows(nodes: List<RawNode>): List<RawNode> {
+    if (nodes.size < 2) return nodes
+    return nodes.filterIndexed { index, candidate ->
+        if (!isComposeRoleShadow(candidate)) return@filterIndexed true
+        val sibling = nodes.firstOrNull { it !== candidate && it.bounds == candidate.bounds }
+        sibling == null || candidate.text.isNullOrEmpty() || candidate.text == sibling.text
+    }
+}
+
+private fun isComposeRoleShadow(node: RawNode): Boolean {
+    val value = "${node.className.orEmpty()} ${node.resourceId.orEmpty()}".lowercase()
+    val role = listOf("btn", "fab", "chk", "sw", "rad").any { value.contains(it) }
+    val shadow = value.contains("shadow") || value.contains("compose")
+    return role && shadow
+}
+
+private fun isEmptyNonSemantic(node: RawNode): Boolean {
+    if (node.text != null || node.contentDesc != null || node.hint != null || node.error != null) return false
+    if (node.children.any(::isEditNode)) return false
+    val value = node.className.orEmpty().lowercase()
+    if ("divider" in value || "separator" in value) return false
+    return isBox(node)
+}
+
+private fun isPassThrough(
+    node: RawNode,
+    dp: Float,
+): Boolean {
+    if (node.children.size != 1 || !isBox(node)) return false
+    val child = node.children.single()
+    val web = isWebNode(node) || isWebNode(child)
+    val tolerance = if (web) kotlin.math.ceil(dp.toDouble()).toInt() else 0
+    return closeBounds(node.bounds, child.bounds, tolerance)
+}
+
+private fun isBox(node: RawNode): Boolean {
+    val value = node.className.orEmpty().lowercase()
+    return value.isEmpty() ||
+        value.endsWith("view") ||
+        value.contains("layout") ||
+        value.contains("box") ||
+        value.contains("group") ||
+        value.contains("container") ||
+        value.contains("compose")
+}
+
+private fun isEditNode(node: RawNode): Boolean {
+    val value = node.className.orEmpty().lowercase()
+    return value.contains("edittext") || value.contains("textfield") || value.contains("editor")
+}
+
+private fun isWebNode(node: RawNode): Boolean =
+    node.className
+        .orEmpty()
+        .lowercase()
+        .contains("webview") ||
+        node.packageName
+            .orEmpty()
+            .lowercase()
+            .contains("web")
+
+private fun isContentRole(node: RawNode): Boolean {
+    val value = node.className.orEmpty().lowercase()
+    return value.contains("scr") || value.contains("list") || value.contains("webview")
+}
+
+private fun unwrapWindowRoot(
+    root: RawNode,
+    window: Rect,
+    dp: Float,
+): RawNode {
+    if (root.bounds != window || root.children.size != 1) return root
+    val child = root.children.single()
+    return if (isContentRole(child)) child else root
+}
+
+private fun compactLayout(
+    node: RawNode,
+    window: Rect,
+    dp: Float,
+): Int {
+    val visibilityDiffers = node.clipBounds != null && node.clipBounds != node.bounds
+    val childNearEdge =
+        node.children.any { child ->
+            if (!isContentRole(child)) return@any false
+            val inset =
+                minOf(
+                    child.bounds.left - window.left,
+                    child.bounds.top - window.top,
+                    window.right - child.bounds.right,
+                    window.bottom - child.bounds.bottom,
+                )
+            val nearEdge =
+                listOf(
+                    child.bounds.left - window.left,
+                    child.bounds.top - window.top,
+                    window.right - child.bounds.right,
+                    window.bottom - child.bounds.bottom,
+                ).any { kotlin.math.abs(it.toFloat()) <= 1.5f }
+            nearEdge && inset < 7.5f * dp
+        }
+    return if (!node.visibleToUser || visibilityDiffers || childNearEdge) FLAGS.CL else 0
+}
+
+private fun intersects(
+    a: Rect,
+    b: Rect,
+): Boolean = a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top
+
+private fun closeBounds(
+    a: Rect,
+    b: Rect,
+    tolerance: Int,
+): Boolean =
+    kotlin.math.abs(a.left - b.left) <= tolerance &&
+        kotlin.math.abs(a.top - b.top) <= tolerance &&
+        kotlin.math.abs(a.right - b.right) <= tolerance &&
+        kotlin.math.abs(a.bottom - b.bottom) <= tolerance
+
+/** Stable, allocation-light canonical JSON for pd.screen_snapshot.v1. */
+fun ScreenSnapshot.toCanonicalJson(): String {
+    val out = StringBuilder()
+    out.append('{').field("schema", schema).append(",\"windows\":[")
+    windows.forEachIndexed { index, window ->
+        if (index > 0) out.append(',')
+        out
+            .append('{')
+            .field("t", window.t)
+            .append(",\"l\":")
+            .append(window.l)
+            .append(",\"b\":")
+            .rect(window.b)
+            .append(",\"root\":")
+        if (window.root == null) out.append("null") else out.node(window.root)
+        out.append('}')
+    }
+    return out.append("]}").toString()
+}
+
+fun canonicalJson(snapshot: ScreenSnapshot): String = snapshot.toCanonicalJson()
+
+private fun StringBuilder.node(node: RawNode) {
+    append('{').append("\"b\":").rect(node.bounds)
+    fieldNullable("class", node.className)
+    fieldNullable("pkg", node.packageName)
+    fieldNullable("text", node.text)
+    fieldNullable("desc", node.contentDesc)
+    fieldNullable("hint", node.hint)
+    fieldNullable("err", node.error)
+    fieldNullable("res", node.resourceId)
+    append(",\"f\":").append(node.flags).append(",\"cl\":").append(node.cl)
+    append(",\"children\":[")
+    node.children.forEachIndexed { index, child ->
+        if (index > 0) append(',')
+        node(child)
+    }
+    append("]}")
+}
+
+private fun StringBuilder.rect(rect: Rect): StringBuilder =
+    append('{')
+        .append("\"l\":")
+        .append(rect.left)
+        .append(",\"t\":")
+        .append(rect.top)
+        .append(",\"r\":")
+        .append(rect.right)
+        .append(",\"b\":")
+        .append(rect.bottom)
+        .append('}')
+
+private fun StringBuilder.field(
+    name: String,
+    value: String,
+): StringBuilder = append('"').append(name).append("\":").quoted(value)
+
+private fun StringBuilder.fieldNullable(
+    name: String,
+    value: String?,
+): StringBuilder {
+    append(",\"'").delete(length - 1, length)
+    append(name).append("\":")
+    return if (value == null) append("null") else quoted(value)
+}
+
+private fun StringBuilder.quoted(value: String): StringBuilder {
+    append('"')
+    value.forEach { ch ->
+        when (ch) {
+            '\\' -> append("\\\\")
+            '"' -> append("\\\"")
+            '\n' -> append("\\n")
+            '\r' -> append("\\r")
+            '\t' -> append("\\t")
+            else -> {
+                if (ch.code < 0x20) {
+                    append("\\u%04x".format(ch.code))
+                } else {
+                    append(ch)
+                }
+            }
+        }
+    }
+    return append('"')
 }
