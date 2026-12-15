@@ -55,6 +55,7 @@
          Window.setHideOverlayWindows(true) so another app cannot draw a touch-stealing
          overlay across a code field or a consent button. Normal permission: declaring it is
          the whole grant, and the window flag is what actually asks for the hide. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
     <!-- Android 11+ hides other packages unless they are declared: without
@@ -173,6 +174,11 @@
             android:name=".media.MediaCaptureForegroundService"
             android:exported="false"
             android:foregroundServiceType="camera|microphone|mediaProjection" />
+
+        <service
+            android:name=".media.VoiceCheckInService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- The guard sees foreground package changes only; window content is
              disabled in res/xml/accessibility_service_config.xml. -->
