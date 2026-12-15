@@ -91,11 +91,11 @@ object ScreenText {
      * valid UTF-16 at all. Losing one character at the boundary is invisible; half an
      * emoji is a corrupt capture.
      */
-    private fun cutAt(
+    fun cutAt(
         text: String,
         limit: Int,
     ): String {
-        if (limit <= 0) return ""
+        if (limit <= 0 || text.length <= limit) return text
         val end = if (Character.isHighSurrogate(text[limit - 1])) limit - 1 else limit
         return text.substring(0, end)
     }

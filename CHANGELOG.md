@@ -1,5 +1,7 @@
 ## [0.29.3] — 2026-12-15
 
+- Added the bounded, password-safe `pd.screen_snapshot.v1` accessibility model and adapter foundation.
+
 - Fixed enrollment-store persistence, cross-family wipe, and pair-again regressions.
 - Updated Android dependency/catalog wiring and release CI configuration.
 
