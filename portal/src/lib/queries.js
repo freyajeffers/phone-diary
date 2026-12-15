@@ -270,6 +270,26 @@ export async function readDiary(client, deviceId, limit = 100) {
   return Array.isArray(data) ? data : [];
 }
 
+/**
+ * Read one consented structural screen snapshot for a device event.
+ *
+ * The RPC performs the family-role check and sensitive-read audit before returning the
+ * snapshot. Do not turn an RPC refusal into an empty payload: the route must be able to
+ * distinguish an unavailable snapshot from a successful empty response.
+ *
+ * @param {any} client
+ * @param {string} deviceId
+ * @param {string} eventId
+ */
+export async function readScreenSnapshot(client, deviceId, eventId) {
+  const { data, error } = await client.rpc("rpc_read_screen_snapshot_v1", {
+    p_device: deviceId,
+    p_event: eventId,
+  });
+  if (error) throw rpcFailure(error);
+  return data ?? null;
+}
+
 /** The most recent position sample, or {available:false}. */
 /** @param {any} client @param {string} deviceId */
 /**
