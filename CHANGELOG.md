@@ -1,3 +1,5 @@
+## [0.29.2] — 2026-12-15
+
 ## Unreleased — Rounds 7–8 state-machine and non-event closure (KB-W12-02J)
 
 - Fixed filter-only hybrid diary queries to retain rows without embeddings; `type:` and `in:` filters no longer become empty searches when the local embedder answers.
