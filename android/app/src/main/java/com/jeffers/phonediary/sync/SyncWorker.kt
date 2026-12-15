@@ -36,6 +36,7 @@ import com.jeffers.phonediary.data.SyncProblem
 import com.jeffers.phonediary.data.UsageCollector
 import com.jeffers.phonediary.data.ensureBreakGlassSeed
 import com.jeffers.phonediary.data.syncAction
+import com.jeffers.phonediary.data.takeWithinByteBudget
 import com.jeffers.phonediary.device.DeviceInfo
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
@@ -212,7 +213,7 @@ private suspend fun performSyncOnce(
     // Only what came out of the store can be removed from it: the location sample below is
     // held in memory for this envelope, and counting it as queued would drop a stored event
     // on the strength of an event the store never had.
-    val queued = events.peek()
+    val queued = events.peek().takeWithinByteBudget()
     val pending = queued.toMutableList()
     appendLocationSample(context, pending, events)
     appendCellularUsage(context, pending)
@@ -540,14 +541,14 @@ private suspend fun uploadAndApply(
         // envelope held one blocked or already-stored event: every pass re-sent the same
         // events, the server discarded them again, and the queue never moved.
         val settlement = QueueAdvance.settled(queued, pending.size, result)
-        if (settlement.removable > 0) events.removeFirst(settlement.removable)
+        if (queued > 0) events.removeFirst(queued)
         if (pending.isNotEmpty()) {
             Log.i(
                 "PD_SYNC",
                 "events accepted ${settlement.accepted}, " +
                     "rejected ${settlement.rejected ?: "unreported"}, " +
                     "blocked ${settlement.blocked ?: 0} of ${pending.size}; " +
-                    "dropping ${settlement.removable} from the queue",
+                    "dropping $queued from the queue",
             )
         }
 
