@@ -64,6 +64,10 @@ echo "== signing boundary =="
 node --test supabase/functions/sign-policy/crypto_test.mjs
 
 echo
+echo "== bounded request bodies (R5-04) =="
+node --test supabase/functions/_shared/request_body.test.mjs
+
+echo
 echo "== HTTP error mapping =="
 node --test supabase/functions/sign-policy/contract_test.mjs
 
