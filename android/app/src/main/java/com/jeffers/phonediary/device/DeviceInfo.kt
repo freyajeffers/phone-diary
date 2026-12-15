@@ -93,6 +93,14 @@ object DeviceInfo {
             // later. Absent when the platform will not say, which is "no reason to
             // stay quiet" — never a manufactured 100.
             batteryPercent(context)?.let { put("battery_pct", it) }
+            // R4-02: why a phone can be silent without being dead. `UNKNOWN` is omitted rather
+            // than reported as `false`, because "Android may stop us" is a claim the platform
+            // has not made.
+            val standing = BatteryOptimization.read(context)
+            if (standing != BatteryStanding.UNKNOWN) {
+                put("battery_unrestricted", (standing == BatteryStanding.UNRESTRICTED).toString())
+            }
+            put("standby_bucket", BatteryOptimization.readStandbyBucket(context))
         }.filterValues { it.isNotBlank() }
     }
 

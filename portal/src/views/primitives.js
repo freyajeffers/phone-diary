@@ -6,12 +6,25 @@ import { absoluteTime, escapeHtml, isoDateTime, relativeTime } from "../lib/form
 /**
  * JSON for a <script type="application/json"> block.
  *
- * Escapes "<" only. HTML-escaping the quotes (the obvious choice) makes
- * JSON.parse throw in the browser, which fails silently: the page renders and the
- * script never runs. Kept in one place so that mistake cannot come back.
+ * Escapes the five characters that can end a script block or split a JavaScript string
+ * literal early (R4-06): `<` (closing tag), `>` (comment delimiters in legacy parsers),
+ * `&` (HTML entity decoding before the JSON is read), U+2028 and U+2029 (line
+ * terminators in pre-ES2019 JavaScript). Each becomes a `\uXXXX` escape that JSON.parse
+ * restores, so the bytes the script reads are the original value and the HTML parser
+ * never sees a tag boundary. Escaping quotes instead would make JSON.parse throw in the
+ * browser, which fails silently: the page renders and the script never runs. Kept in one
+ * place so that mistake cannot come back.
  */
+const JSON_ESCAPES = {
+  "<": "\\u003c",
+  ">": "\\u003e",
+  "&": "\\u0026",
+  "\u2028": "\\u2028",
+  "\u2029": "\\u2029",
+};
+
 export function jsonBlock(value) {
-  return JSON.stringify(value).replace(/</g, "\\u003c");
+  return JSON.stringify(value).replace(/[<>&\u2028\u2029]/g, (ch) => JSON_ESCAPES[ch]);
 }
 
 /**

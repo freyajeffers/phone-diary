@@ -354,6 +354,43 @@ class PolicyAcceptanceTest {
     }
 
     @Test
+    fun `rejects release_gate carried by a policy that failed 2-of-2 parent cosignature verification`() {
+        // RG-11 (KB-W12-02D). A `release_gate` is only worth anything if it arrives inside a
+        // policy the phone actually accepted with both signatures. A compromised server can sign
+        // a trojan pin with K_server alone; the latched phone must refuse the whole delivery and
+        // keep the last good revision, so the updater never sees the forged pin at all.
+        val ours = freshKeyPair()
+        val parent = freshKeyPair()
+        PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
+        CustodyLatch.install { true }
+        PinnedParentKeys.install {
+            listOf(
+                PinnedParentKey(
+                    parentKeyId = "parent-1",
+                    scheme = PinnedParentKey.SCHEME_ED25519,
+                    publicKeyPem = pem(parent.public),
+                ),
+            )
+        }
+        val forgedBody =
+            """{"rules":{"apps":[]},"revision":2,"device_owner":{"auto_update":""" +
+                """{"release_gate":{"mode":"parent_pinned",""" +
+                """"allowed_apk_sha256":"${"ef".repeat(32)}",""" +
+                """"allowed_version_code":2026120801,""" +
+                """"allowed_signer_sha256":"${"00".repeat(32)}",""" +
+                """"expires_at":"2026-12-21T16:00:00Z"}}}}"""
+        val forged = v2Delivery(2, "pinned-1", ours, canonicalBody = forgedBody)
+
+        val outcome = PolicyAcceptance.apply(forged, store(), binding = BINDING)
+
+        assertEquals(
+            PolicyAcceptance.Outcome.Refused(2, PolicyAcceptance.PARENT_COSIGNATURE_REFUSED),
+            outcome,
+        )
+        assertEquals(null, store().load())
+    }
+
+    @Test
     fun `an envelope version this build does not know is refused`() {
         val ours = freshKeyPair()
         PinnedSigningKeys.install(mapOf("pinned-1" to pem(ours.public)))
@@ -373,8 +410,9 @@ class PolicyAcceptanceTest {
         familyId: String = BINDING.familyId,
         envelopeRevision: Int = revision,
         canonicalEnvelope: String? = null,
+        canonicalBody: String? = null,
     ): PolicyDelivery {
-        val body = BODY.replace("REVISION", revision.toString())
+        val body = canonicalBody ?: BODY.replace("REVISION", revision.toString())
         val built =
             PolicyEnvelope.Policy(
                 deviceId = deviceId,

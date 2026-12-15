@@ -18,6 +18,16 @@ data class ManagedDevicePolicy(
     val updateRepositoryUrl: String? = null,
     val curatedUpdatePackages: Set<String> = emptySet(),
     val packageReleaseGates: Map<String, ReleaseGate> = emptyMap(),
+    /**
+     * The archive a latched household approved for this phone's own updater (KB-W12-02D).
+     *
+     * Null is a real state with two readings, and the installer tells them apart: a household
+     * in single custody has simply not pinned anything, and keeps updating on the repository's
+     * signature alone; a latched household with no pin installs nothing until a parent approves
+     * a build. Keeping the reading in one place ([SelfUpdatePin]) is what stops the policy and
+     * the updater disagreeing about which case a phone is in.
+     */
+    val selfUpdatePin: SelfUpdatePin? = null,
     val hardeningProfile: HardeningProfile = HardeningProfile.STANDARD,
     val lockDebugging: Boolean = false,
     val lockFactoryReset: Boolean = false,
@@ -159,6 +169,7 @@ data class ManagedDevicePolicy(
                         ?.toSet()
                         .orEmpty(),
                 packageReleaseGates = PackageReleaseGates.parse(update),
+                selfUpdatePin = SelfUpdateReleaseGates.parse(update),
                 hardeningProfile =
                     owner
                         .string("hardening_profile")

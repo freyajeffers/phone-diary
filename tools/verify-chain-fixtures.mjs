@@ -43,6 +43,13 @@ function b64url(value) {
  * @param {string} prev @param {Record<string, any>} row
  */
 function auditHash(prev, row) {
+  // Two formulas, chosen by the row's own tag (R6-06). The fixture set carries both so a
+  // verifier that hard-codes either one fails here rather than in a parent's inbox.
+  if (Number(row.hash_version ?? 1) >= 2) {
+    return sha256Hex(
+      `v2|${prev}|${row.actor_type ?? ""}|${row.actor_id ?? ""}|${row.action}|${row.target_type ?? ""}|${row.target_id ?? ""}|${row.detail_text}|${row.created_text}`,
+    );
+  }
   return sha256Hex(`${prev}|${row.action}|${row.actor_id ?? ""}|${row.target_id ?? ""}|${row.detail_text}|${row.created_text}`);
 }
 
@@ -107,7 +114,7 @@ export function buildFixtureSet(options = {}) {
   ];
   let prev = GENESIS;
   const auditEntries = auditRows.map((row, index) => {
-    const entry_hash = auditHash(prev, row);
+    /** @type {Record<string, any>} */
     const entry = {
       id: `e0000000-0000-4000-8000-00000000000${index}`,
       action: row.action,
@@ -120,9 +127,13 @@ export function buildFixtureSet(options = {}) {
       created_at: row.created_text.replace(" ", "T").replace("+00", "Z"),
       request_id_present: false,
       prev_hash: prev,
-      entry_hash,
+      // The current server writes version 2; the fixture set proves both are verifiable.
+      hash_version: 2,
     };
-    prev = entry_hash;
+    // Hashed from the finished row, not from the input: a formula that disagrees with the
+    // fields the verifier will read is a fixture that proves nothing.
+    entry.entry_hash = auditHash(prev, entry);
+    prev = entry.entry_hash;
     return entry;
   });
 
@@ -458,6 +469,33 @@ export function variants() {
       codes: ["APK_HASH_MISMATCH"],
       exit: 1,
       why: "the running APK digest is not any pinned release hash",
+    };
+  }
+
+  // R6-06: a household whose entries predate the version tag must still verify. Its entries
+  // carry `hash_version: 1` and the historical payload, which omitted actor_type/target_type.
+  {
+    const bundle = clone(valid);
+    for (const entry of bundle.audit.entries) entry.hash_version = 1;
+    resealAudit(bundle);
+    out["audit-legacy-v1"] = {
+      bundle,
+      codes: [],
+      exit: 0,
+      why: "version-1 entries verify with the formula they were written with",
+    };
+  }
+
+  // R6-06 / tamper: a version-2 entry retargeted from one device to another. Under the old
+  // formula this is invisible; under v2 it is a broken link.
+  {
+    const bundle = clone(valid);
+    bundle.audit.entries[1].target_id = "d0000000-0000-4000-8000-0000000000ff";
+    out["audit-v2-retargeted"] = {
+      bundle,
+      codes: ["AUDIT_HASH_MISMATCH"],
+      exit: 1,
+      why: "a v2 entry whose target was rewritten no longer recomputes",
     };
   }
 

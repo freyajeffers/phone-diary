@@ -14,9 +14,9 @@ design:
 
 | Actor | Capability | What stops them |
 | --- | --- | --- |
-| A compromised or hostile host (**ADV-7**) | Reads the database, rewrites rows, serves a different web page | Two-parent custody keys held outside the host; per-device signing keys that never leave hardware; hourly witness checkpoints; offline verification with an out-of-band pin |
+| A compromised or hostile host (**ADV-7**) | Reads the database, rewrites rows, serves a different web page | Two-parent custody keys held outside the host; per-device ECDSA P-256 signing keys held in the phone's Android Keystore (legacy Ed25519 keys remain dual-accepted during refresh); hourly witness checkpoints; offline verification with an out-of-band pin |
 | A parent acting behind the other parent's back (**ADV-8**) | Uses a session to read or act alone | Every sensitive read is written to the hash-chained audit log the child can read; destructive actions require both parents' keys when split custody is enforced |
-| The child (**ADV-9**) | Wants to hide activity or deny what was recorded | Every event batch is signed by the phone's hardware-bound key; deleting local rows does not erase the signed batches already accepted |
+| The child (**ADV-9**) | Wants to hide activity or deny what was recorded | Every event carries a capture-time monotonic `local_seq`, and deleting local rows does not erase the batches already accepted server-side or the signed `QUEUE_OVERFLOW` receipt for what was evicted |
 
 Useful limits that are *not* attackers: a parent who is given the child's unlocked phone can
 do what an unlocked phone allows; a child who reflashes the device leaves the managed state
@@ -25,9 +25,7 @@ family's own copies of the record disappear.
 
 ## The keys
 
-- **Device key (`K_device`)**: generated on the child's phone in StrongBox or the TEE where
-  available, and attested. Every sync batch is signed with it. The server stores only the
-  public half; the private half is non-exportable.
+- **Device key (`K_device`)**: new enrollments create a non-exportable ECDSA P-256 identity inside Android Keystore (StrongBox first, TEE fallback); the server stores its SPKI and fingerprint, and sync proofs sign the batch digest. Existing Ed25519 devices remain dual-accepted during key refresh and are identified by their recorded algorithm. The Ed25519 provider is retained only in `:core-security` for policy and legacy-key verification.
 - **Server policy key (`K_server`)**: signs policy revisions (Ed25519). The public key is
   pinned in the app (`PolicyApplier` accepts only the pinned key id and PEM).
 - **Parent custody keys (`K_parent`)**: one per parent, created either by a passkey in the
@@ -94,7 +92,10 @@ The six links are:
 
 1. the family's audit chain, from genesis to its head;
 2. each phone's event chain (live and archived);
-3. each signed upload batch, against the phone's attested key;
+3. each upload batch: the server-recorded batch digest, event count and per-device
+   `local_seq` window, plus the phone's signature over the batch digest when the bundle
+   carries one (a bundle with no device signatures reports `0 with a verified device
+   signature`, never a pass on the phone's behalf);
 4. each policy revision: the server's signature, and the second parent's co-signature when
    custody is enforced;
 5. the witness checkpoint chain;
@@ -113,3 +114,13 @@ the portal.
 people using it. Where a control is enforced by a database constraint or a signature the
 server cannot forge, the document says so; where a claim depends on the host behaving (a
 checkpoint being taken on time, a UI reporting a value) it says that too.
+
+## Package visibility: why `QUERY_ALL_PACKAGES` is declared (R4-07)
+
+`QUERY_ALL_PACKAGES` is requested for one job: the Device Owner offboarding path must
+enumerate installed packages to find and restore system packages the policy stripped or
+suspended, and package-visibility filtering would hide them. Every other reader — the
+launcher query that lets a parent pick an app to limit — asks for launcher-visible
+packages through an intent filter and does not depend on this permission. The manifest
+comment beside each declaration says the same thing, and `tools/verify-dpc-manifest.sh`
+is the gate that checks the compiled manifest keeps the Device Owner components.

@@ -288,6 +288,41 @@ class DeviceOwnerPolicyTest {
     }
 
     @Test
+    fun `location settings are refused unless the policy needs them`() {
+        // R5-05. The STRICT profile used to leave `DISALLOW_CONFIG_LOCATION` unset, so a child
+        // could switch the sensor off and the diary's location line simply stopped while the
+        // policy still looked enforced. The mirror image is just as wrong: taking the settings
+        // screen away from a phone whose only fix lives in those settings makes the guard
+        // unfixable by the person holding the phone.
+        val strictWithoutLocation =
+            DeviceOwnerDecision.restrictions(HardeningProfile.STRICT, false, false, locationRequired = false)
+        assertTrue(strictWithoutLocation.contains(DeviceOwnerRestrictions.CONFIG_LOCATION))
+
+        val strictWithLocation =
+            DeviceOwnerDecision.restrictions(HardeningProfile.STRICT, false, false, locationRequired = true)
+        assertFalse(strictWithLocation.contains(DeviceOwnerRestrictions.CONFIG_LOCATION))
+
+        // STANDARD does not take the settings screen at all, whatever the categories are.
+        listOf(false, true).forEach { required ->
+            val standard =
+                DeviceOwnerDecision.restrictions(HardeningProfile.STANDARD, false, false, locationRequired = required)
+            assertFalse(standard.contains(DeviceOwnerRestrictions.CONFIG_LOCATION))
+        }
+    }
+
+    @Test
+    fun `background location counts as requiring location`() {
+        // The permission grant and the restriction read the same predicate; the background
+        // category has to be in it or a phone asked only for background fixes would lose the
+        // settings screen that can restore them.
+        assertTrue(DeviceOwnerDecision.requiresLocation(setOf("location")))
+        assertTrue(DeviceOwnerDecision.requiresLocation(setOf("location_precise")))
+        assertTrue(DeviceOwnerDecision.requiresLocation(setOf("location_background")))
+        assertFalse(DeviceOwnerDecision.requiresLocation(setOf("notification_text", "comms")))
+        assertFalse(DeviceOwnerDecision.requiresLocation(emptySet()))
+    }
+
+    @Test
     fun `required mutation aggregation fails closed on any failed control`() {
         assertTrue(DeviceOwnerPolicyController.allRequiredMutationsApplied(listOf(true, true, true)))
         assertFalse(DeviceOwnerPolicyController.allRequiredMutationsApplied(listOf(true, false, true)))

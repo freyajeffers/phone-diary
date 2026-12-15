@@ -1,5 +1,7 @@
 package com.jeffers.phonediary.update
 
+import com.jeffers.phonediary.data.SelfUpdatePin
+
 /**
  * Trust policy for the F-Droid-compatible repository.
  *
@@ -75,4 +77,37 @@ object FdroidIndexVerifier {
             FdroidUpdateVerifier.matchesShape(release.sha256) &&
             verifySigner(packageName, release.signerDigests) &&
             verifySigner(packageName, certificateDigests)
+
+    /**
+     * The parent-pinned release gate over an index candidate (KB-W12-02D).
+     *
+     * `verifyRelease` asks whether this build's own key signed the archive; this asks the
+     * narrower question a latched household needs answered — whether the parents pinned these
+     * exact bytes, version, signer and deadline. The decision itself lives in
+     * [SelfUpdateReleaseGate] so every path and test shares one statement of it; this is the
+     * verifier-shaped entry point, with the package's compiled signer allowlist supplied from
+     * the single [trustedSigner] map rather than by the caller.
+     */
+    fun verifyReleaseGate(
+        release: FdroidRelease,
+        packageName: String,
+        installedVersionCode: Long,
+        gate: SelfUpdatePin?,
+        latched: Boolean,
+        clock: SelfUpdateReleaseGate.Clock,
+        certificateDigests: Set<String> = release.signerDigests,
+    ): SelfUpdateReleaseGate.Verdict =
+        SelfUpdateReleaseGate.decide(
+            pin = gate,
+            latched = latched,
+            candidate =
+                SelfUpdateReleaseGate.Candidate(
+                    versionCode = release.versionCode,
+                    sha256 = release.sha256,
+                    signerDigests = certificateDigests,
+                    installedVersionCode = installedVersionCode,
+                ),
+            clock = clock,
+            trustedSigner = trustedSigner(packageName),
+        )
 }

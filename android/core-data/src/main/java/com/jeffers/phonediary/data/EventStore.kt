@@ -38,16 +38,35 @@ class EventStore private constructor(
      * the queue's storage is a detail, the sequence is the contract.
      */
     private val signer: OverflowSigner? = null,
+    /**
+     * Where the capture-time monotonic reading comes from (R6-07). Null in a test that has no
+     * device clock, so the stamp appears on the phone and never is invented by a test.
+     */
+    private val monotonic: (() -> MonotonicReading)? = null,
 ) {
     /** Production: the app-wide encrypted store, opened on first use. */
     constructor(context: Context) : this(
         null,
         context.applicationContext,
         DeviceOverflowSigner(context.applicationContext),
+        { MonotonicStamp.fromContext(context.applicationContext) },
     )
 
     /** Tests and callers that already hold the store. */
     constructor(database: PhoneDiaryDatabase) : this(database, null, null)
+
+    /** A test that supplies a fixed monotonic reading. */
+    constructor(database: PhoneDiaryDatabase, monotonic: () -> MonotonicReading) : this(
+        database,
+        null,
+        null,
+        monotonic,
+    )
+
+    private fun stamp(event: DeviceEvent): DeviceEvent {
+        val reading = monotonic ?: return event
+        return MonotonicStamp.attach(event, reading())
+    }
 
     fun append(event: DeviceEvent) {
         runCatching {
@@ -56,7 +75,7 @@ class EventStore private constructor(
                 // Stamped before it is stored, so what the queue holds and what the wire
                 // carries are the same number — a batch that had to renumber would prove
                 // nothing about the order the phone recorded things in.
-                val stamped = event.copy(localSeq = allocateLocalSeq(db))
+                val stamped = stamp(event).copy(localSeq = allocateLocalSeq(db))
                 db.events().insert(stamped.toRow())
                 makeRoom(db)
             }
@@ -88,6 +107,11 @@ class EventStore private constructor(
      * platform's notification key; [contentHash] decides whether the update is
      * actually different, so an app re-posting an unchanged notification is not
      * recorded twice.
+     *
+     * Once the child has consented to `notification_text`, replacing the row would delete
+     * words they agreed to share, so the queue keeps one row per distinct message instead
+     * (R6-05). The rule itself lives in [ThreadAppend], which is pure and asserted on the
+     * JVM; this function is only the transaction that applies it.
      */
     fun appendOrReplace(
         notificationKey: String,
@@ -96,24 +120,34 @@ class EventStore private constructor(
         val changed =
             runCatching {
                 val db = requireDatabase()
-                var replaced = false
+                var wrote = false
                 db.runInTransaction {
                     val events = db.events()
-                    val existing = events.rowForKey(notificationKey)
-                    if (existing == null) {
-                        events.insert(event.copy(localSeq = allocateLocalSeq(db)).toRow())
-                        makeRoom(db)
-                        replaced = true
-                    } else {
-                        val previous = existing.contentHash
-                        val fresh = event.contentHash()
-                        if (previous == null || previous != fresh) {
-                            events.replace(existing.seq, event.eventType, fresh, event.encoded)
-                            replaced = true
+                    val threads = db.threads()
+                    val rows = threads.rowsForKey(notificationKey)
+                    val stamped = stamp(event)
+                    val plan =
+                        ThreadAppend.plan(
+                            existingHashes = rows.map { it.contentHash },
+                            freshHash = stamped.contentHash(),
+                            textConsented = CollectionGate.allows("notification_text"),
+                        )
+                    when (plan.action) {
+                        ThreadAppend.Action.UNCHANGED -> Unit
+                        ThreadAppend.Action.REPLACE_OLDEST -> {
+                            val existing = rows.first()
+                            events.replace(existing.seq, stamped.eventType, stamped.contentHash(), stamped.encoded)
+                            wrote = true
+                        }
+                        ThreadAppend.Action.APPEND -> {
+                            events.insert(stamped.copy(localSeq = allocateLocalSeq(db)).toRow())
+                            if (plan.evict > 0) threads.deleteOldestForKey(notificationKey, plan.evict)
+                            makeRoom(db)
+                            wrote = true
                         }
                     }
                 }
-                replaced
+                wrote
             }.getOrDefault(false)
         if (changed) recordReceipt(event)
     }

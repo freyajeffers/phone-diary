@@ -269,9 +269,19 @@ function verifyAudit(bundle, findings) {
   let broken = 0;
   let brokenExample = "";
   for (const entry of entries) {
-    const expect = sha256Hex(
-      `${prev}|${entry.action}|${entry.actor_id ?? ""}|${entry.target_id ?? ""}|${entry.detail_text}|${entry.created_text}`,
-    );
+    // The row says which formula wrote its hash (R6-06). Version 1 is the historical payload,
+    // which omitted `actor_type` and `target_type`; version 2 covers them behind a tag. A
+    // verifier that assumed one formula would report either its own history or every new entry
+    // as broken — and "the chain is broken" is the worst possible false positive here.
+    const version = Number(entry.hash_version ?? 1);
+    const expect =
+      version >= 2
+        ? sha256Hex(
+            `v2|${prev}|${entry.actor_type ?? ""}|${entry.actor_id ?? ""}|${entry.action}|${entry.target_type ?? ""}|${entry.target_id ?? ""}|${entry.detail_text}|${entry.created_text}`,
+          )
+        : sha256Hex(
+            `${prev}|${entry.action}|${entry.actor_id ?? ""}|${entry.target_id ?? ""}|${entry.detail_text}|${entry.created_text}`,
+          );
     if (entry.prev_hash !== prev || entry.entry_hash !== expect) {
       broken += 1;
       if (!brokenExample) {
@@ -554,7 +564,12 @@ function verifyProofs(bundle, findings) {
         if (!keyOk) {
           add(findings, 3, "PROOF_KEY_FINGERPRINT", "fail", `batch ${proof.id} was signed with key ${proof.key_fingerprint}, not this device's`);
         }
-        const valid = verifyEd25519(device.public_key_pem, String(proof.batch_sha256), proof.proof_signature);
+        const key = publicKeyFromPem(device.public_key_pem);
+        const sig = b64urlBytes(proof.proof_signature);
+        const valid =
+          (proof.algorithm === "ECDSA-P256" || key?.asymmetricKeyType === "ec") && sig
+            ? verifyP256(device.public_key_pem, Buffer.from(String(proof.batch_sha256), "utf8"), sig)
+            : verifyEd25519(device.public_key_pem, String(proof.batch_sha256), proof.proof_signature);
         if (valid) signedBatches += 1;
         else {
           signedFailures += 1;

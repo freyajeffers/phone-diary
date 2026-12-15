@@ -70,6 +70,7 @@ class MediaCaptureControllerTest {
         runBlocking {
             val workDir = Files.createTempDirectory("media-controller-kill").toFile()
             var aborted = false
+            var captureStarted = false
             var uploads = 0
             val result =
                 MediaCaptureController(
@@ -81,6 +82,7 @@ class MediaCaptureControllerTest {
                                 projectionConsent: android.content.Intent?,
                                 deadlineMillis: Long,
                             ) {
+                                captureStarted = true
                                 while (!aborted) delay(5)
                             }
 
@@ -102,7 +104,11 @@ class MediaCaptureControllerTest {
                 ).capture(
                     request,
                     collectionConsented = true,
-                    killSwitchOn = { System.currentTimeMillis() - request.requestedAtMillis > 10 },
+                    // The switch turns on once capture is running. Comparing wall-clock
+                    // milliseconds against the request's creation time flaked whenever
+                    // more than 10 ms passed before decide(): the guard refused before the
+                    // backend ever started, so abort() was never called.
+                    killSwitchOn = { captureStarted },
                     workDir = workDir,
                 )
 

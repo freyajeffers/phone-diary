@@ -16,14 +16,18 @@ import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.apps.AppInventory
 import com.jeffers.phonediary.apps.AppLabelCache
 import com.jeffers.phonediary.apps.QuarantineController
+import com.jeffers.phonediary.comms.CallLogCollector
+import com.jeffers.phonediary.comms.SmsLogCollector
 import com.jeffers.phonediary.data.ApiException
 import com.jeffers.phonediary.data.CollectionGate
+import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.ContextSnapshotCollector
 import com.jeffers.phonediary.data.ContextSnapshotDecision
 import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.Heartbeat
+import com.jeffers.phonediary.data.MonotonicStamp
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.SyncAction
@@ -39,6 +43,9 @@ import com.jeffers.phonediary.location.LocationCollector
 import com.jeffers.phonediary.notifications.ConsentStore
 import com.jeffers.phonediary.sync.CommandApplier
 import com.jeffers.phonediary.sync.PolicyApplier
+import com.jeffers.phonediary.update.InstalledBinaryReport
+import com.jeffers.phonediary.update.UpdateClockAnchor
+import com.jeffers.phonediary.update.UpdateClockAnchorStore
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
@@ -181,7 +188,16 @@ private suspend fun performSyncOnce(
     com.jeffers.phonediary.push.PushRegistrationReconciler
         .reconcileIfDue(context)
 
+    // A sync is also the phone's heartbeat: ask whether the binary that is running is the one
+    // a parent pinned, so a swap made outside the updater is reported here as well as on
+    // MY_PACKAGE_REPLACED (KB-W12-02D, RG-14). Best-effort; a sync must not fail for it.
+    runCatching { InstalledBinaryReport.check(context) }
+
     reportCapabilities(api, context)
+    // Communication collectors are invoked only from policy/consent-gated paths; they
+    // advance composite watermarks even when crisis records are silently excluded.
+    runCatching { SmsLogCollector.collect(context, emergencyStopActive = !CollectionGateStore.isOpen(context)) }
+    runCatching { CallLogCollector.collect(context, emergencyStopActive = !CollectionGateStore.isOpen(context)) }
     uploadInventory(api, context)
     rememberCapturePolicy(api, context)
     reportContextSnapshot(api, context)
@@ -202,17 +218,20 @@ private suspend fun performSyncOnce(
     appendCellularUsage(context, pending)
 
     val envelope =
-        SyncEnvelope(
-            cycleId = UUID.randomUUID().toString(),
-            // Events (foreground transitions, screen on/off) arrive with the
-            // notification/accessibility collectors; usage is what exists now.
-            events = pending,
-            usage = usage,
-            heartbeat =
-                Heartbeat(
-                    appVersion = BuildConfig.VERSION_NAME,
-                    osVersion = android.os.Build.VERSION.RELEASE,
-                ),
+        attachDeviceProof(
+            SyncEnvelope(
+                cycleId = UUID.randomUUID().toString(),
+                // Events (foreground transitions, screen on/off) arrive with the
+                // notification/accessibility collectors; usage is what exists now.
+                events = pending,
+                usage = usage,
+                heartbeat =
+                    Heartbeat(
+                        appVersion = BuildConfig.VERSION_NAME,
+                        osVersion = android.os.Build.VERSION.RELEASE,
+                    ),
+            ),
+            store,
         )
 
     return uploadAndApply(context, api, store, events, queued.size, pending, envelope, isolated)
@@ -409,26 +428,29 @@ private fun appendLocationSample(
 
     val sample = LocationCollector(context).currentSample(precise, capture.locationProviders) ?: return
     samplePrefs.edit().putLong("last_sample_ms", nowMillis).apply()
-    pending.add(
-        DeviceEvent(
-            eventId = UUID.randomUUID().toString(),
-            eventType = "LOCATION_SAMPLE",
-            // The fix's own instant, not the upload's. A position replayed from hours
-            // ago must land in the hour it belongs to.
-            observedAt =
-                LocationCollector.observedAtIso(
-                    sample.fixTimeMillis,
-                    System.currentTimeMillis(),
-                ),
-            source = "location_manager",
-            consentCategory = if (precise) "location_precise" else "location",
-            payload = LocationCollector.payloadOf(sample),
-            // This event is sent without being queued, so it takes its number from the same
-            // counter the queue does — otherwise the one event a parent is most likely to
-            // ask about would be the one with no position in the sequence (R6-01).
-            localSeq = events.reserveLocalSeq(),
-        ),
-    )
+    val stampedLocation =
+        MonotonicStamp.attach(
+            DeviceEvent(
+                eventId = UUID.randomUUID().toString(),
+                eventType = "LOCATION_SAMPLE",
+                // The fix's own instant, not the upload's. A position replayed from hours
+                // ago must land in the hour it belongs to.
+                observedAt =
+                    LocationCollector.observedAtIso(
+                        sample.fixTimeMillis,
+                        System.currentTimeMillis(),
+                    ),
+                source = "location_manager",
+                consentCategory = if (precise) "location_precise" else "location",
+                payload = LocationCollector.payloadOf(sample),
+                // This event is sent without being queued, so it takes its number from the same
+                // counter the queue does — otherwise the one event a parent is most likely to
+                // ask about would be the one with no position in the sequence (R6-01).
+                localSeq = events.reserveLocalSeq(),
+            ),
+            MonotonicStamp.fromContext(context),
+        )
+    pending.add(stampedLocation)
 }
 
 private fun appendCellularUsage(
@@ -443,19 +465,23 @@ private fun appendCellularUsage(
             now - 24L * 60 * 60 * 1000,
             now,
         )
+    val reading = MonotonicStamp.fromContext(context)
     reports.forEach { report ->
         pending +=
-            DeviceEvent(
-                eventId = UUID.randomUUID().toString(),
-                eventType = "CELLULAR_USAGE",
-                observedAt = report.observedAt,
-                source = "network_stats",
-                payload =
-                    buildJsonObject {
-                        put("package", report.packageName)
-                        put("status", report.status)
-                        put("bytes", report.bytes)
-                    },
+            MonotonicStamp.attach(
+                DeviceEvent(
+                    eventId = UUID.randomUUID().toString(),
+                    eventType = "CELLULAR_USAGE",
+                    observedAt = report.observedAt,
+                    source = "network_stats",
+                    payload =
+                        buildJsonObject {
+                            put("package", report.packageName)
+                            put("status", report.status)
+                            put("bytes", report.bytes)
+                        },
+                ),
+                reading,
             )
     }
 }
@@ -486,6 +512,14 @@ private suspend fun uploadAndApply(
     try {
         val result = api.sync(envelope)
         PolicyRollbackCoordinator.recordSuccess(context)
+        // The server's own time, remembered against this boot. The release gate's expiry is
+        // compared against this rather than the wall clock, because a clock the child can set
+        // is not a deadline (KB-W12-02D). Best effort: a phone that cannot record it keeps the
+        // previous anchor, and failing to parse simply leaves the gate unanchored.
+        runCatching {
+            UpdateClockAnchorStore(context)
+                .record(UpdateClockAnchor.epochMillis(result["server_time"]?.jsonPrimitive?.contentOrNull))
+        }
         // 0 means the server has no policy for this device yet; it is not an error, it
         // is the state a newly paired phone is in until the parent saves settings.
         val policyRevision =
