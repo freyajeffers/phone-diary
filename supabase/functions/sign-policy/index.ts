@@ -284,6 +284,11 @@ Deno.serve(async (req: Request): Promise<Response> => {
   let canonicalText: string;
   let signedText: string;
   let bodySha256: string;
+  // The bytes a parent signs before the server constructs its v2 envelope. Kept so the
+  // device receives the exact text its co-signature covers (W12-02C): the envelope
+  // normalises `expires_at` to milliseconds, while the prepared canonical keeps the
+  // microseconds Postgres rendered, so the envelope alone cannot rebuild it.
+  let preparedCanonical: string | null = null;
   let domain: string | null = null;
   let expectedRevision: number | null = null;
   // The bytes a parent's key signs. Always the *body* canonical, in both envelope
@@ -376,6 +381,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
     }
 
     canonicalText = authorization.canonical;
+    preparedCanonical = authorization.canonical;
     bodySha256 = String(authorization.sha256 ?? "");
 
     // An unenrollment tears Device Owner off a phone. In split custody that is exactly the
@@ -439,5 +445,6 @@ Deno.serve(async (req: Request): Promise<Response> => {
     // not in split custody, which is what keeps a single-parent publish backward
     // compatible.
     parent_cosignature: parentCosignature,
+    prepared_canonical: preparedCanonical,
   });
 });
