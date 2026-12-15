@@ -27,6 +27,7 @@ import { postDeviceCommands, postDeviceSync, postTimeRequest } from "./routes/co
 import { postAttest, postAttestChallenge } from "./routes/attest.js";
 import {
   getDeviceDiary,
+  getDeviceScreenSnapshot,
   getDeviceExport,
   getDeviceStats,
   postDeviceCapture,
@@ -280,6 +281,7 @@ app.get("/f/:familyId/devices/:deviceId", getDevicePage);
 // ---------------------------------------------------------------------------
 app.get("/f/:familyId/devices/:deviceId/owner", getDeviceOwner);
 app.get("/f/:familyId/devices/:deviceId/diary", getDeviceDiary);
+app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot", getDeviceScreenSnapshot);
 // ---------------------------------------------------------------------------
 // Retention and capture blocks
 // ---------------------------------------------------------------------------
