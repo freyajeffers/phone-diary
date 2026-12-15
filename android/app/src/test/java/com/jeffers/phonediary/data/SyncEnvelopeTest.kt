@@ -54,7 +54,10 @@ class SyncEnvelopeTest {
     fun `top level keys match rpc_sync_v1`() {
         val json = strictJson.encodeToString(SyncEnvelope.serializer(), sample())
         val obj = Json.parseToJsonElement(json).jsonObject
-        assertEquals(setOf("cycle_id", "events", "usage", "heartbeat", "command_acks", "policy_ack"), obj.keys)
+        assertEquals(
+            setOf("cycle_id", "events", "usage", "heartbeat", "command_acks", "policy_ack", "proof"),
+            obj.keys,
+        )
     }
 
     @Test
