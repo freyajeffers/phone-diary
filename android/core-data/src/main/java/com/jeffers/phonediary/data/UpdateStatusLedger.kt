@@ -8,6 +8,16 @@ enum class UpdateStatusOutcome {
     NO_UPDATE,
     AVAILABLE,
     AWAITING_PARENT,
+
+    /**
+     * A latched household has not pinned this build yet (KB-W12-02D).
+     *
+     * Its own outcome rather than another spelling of [AWAITING_PARENT], because the two ask
+     * the parent for different things: `AWAITING_PARENT` is "approve this curated app", and
+     * this is "pin the phone's own next build". The status screen, the receipt and the portal
+     * all say which one a phone is waiting on.
+     */
+    AWAITING_PARENT_PIN,
     SUBMITTED,
     USER_ACTION_REQUIRED,
     INSTALLED,
