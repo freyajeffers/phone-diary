@@ -104,6 +104,12 @@ export function buildCheckpointBody(input, anchoredAt, rekorStatus = 'pending_re
     }
   }
   const emergency = (input.emergency_stop_devices ?? []).map(String).sort();
+  // R7-05: the derived vector index is regenerable, so a checkpoint reports how far behind
+  // the embedder was. It is a count, never text, and defaults to 0 for older inputs.
+  const unembedded = Number(input.unembedded_event_count ?? 0);
+  if (!Number.isInteger(unembedded) || unembedded < 0) {
+    throw new Error('unembedded_event_count must be a non-negative integer');
+  }
   return {
     v: CHECKPOINT_VERSION,
     family_id_sha256: input.family_id_sha256,
@@ -114,6 +120,7 @@ export function buildCheckpointBody(input, anchoredAt, rekorStatus = 'pending_re
     device_chains_merkle_root: input.device_chains_merkle_root,
     device_batch_heads: heads,
     latest_policy_sha256: input.latest_policy_sha256,
+    unembedded_event_count: unembedded,
     rekor_status: rekorStatus,
     anchored_at: anchoredAt,
     daily_counts: dailyCounts,

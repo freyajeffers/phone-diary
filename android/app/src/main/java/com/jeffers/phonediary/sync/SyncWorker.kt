@@ -217,6 +217,7 @@ private suspend fun performSyncOnce(
     appendLocationSample(context, pending, events)
     appendCellularUsage(context, pending)
 
+    val timezone = java.util.TimeZone.getDefault()
     val envelope =
         attachDeviceProof(
             SyncEnvelope(
@@ -229,6 +230,7 @@ private suspend fun performSyncOnce(
                     Heartbeat(
                         appVersion = BuildConfig.VERSION_NAME,
                         osVersion = android.os.Build.VERSION.RELEASE,
+                        timezone = timezone.id,
                     ),
             ),
             store,

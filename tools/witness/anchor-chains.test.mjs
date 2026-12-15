@@ -42,6 +42,7 @@ function input(overrides = {}) {
       { device_id_sha256: DEVICE_HASH, last_sync_seq: 891, last_batch_sha256: "3".repeat(64) },
     ],
     latest_policy_sha256: "4".repeat(64),
+    unembedded_event_count: 3,
     daily_counts: [{ day: "2026-12-12", events: 214 }],
     membership_set_sha256: "5".repeat(64),
     emergency_stop_devices: [],
@@ -78,8 +79,14 @@ test("checkpoint body carries only hashes and counts, and no raw identifiers", (
     "membership_set_sha256",
     "prev_checkpoint_sha256",
     "rekor_status",
+    "unembedded_event_count",
     "v",
   ]);
+  assert.equal(body.unembedded_event_count, 3);
+  assert.throws(
+    () => buildCheckpointBody(input({ unembedded_event_count: -1 }), "2026-12-14T12:00:00.000Z"),
+    /non-negative integer/,
+  );
   const serialised = canonicalJson(body);
   assert.ok(!serialised.includes(FAMILY_ID), "raw family id must never leave the host");
   assert.ok(!serialised.includes(DEVICE_ID), "raw device id must never leave the host");

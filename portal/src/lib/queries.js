@@ -3,6 +3,8 @@
 // the only thing deciding what comes back; the portal never filters for
 // security, only for presentation.
 
+import { packageDisplayLabel } from "./usage.js";
+
 /** @param {any} client */
 export async function listFamilies(client) {
   const { data, error } = await client
@@ -390,7 +392,12 @@ export async function deriveBreakglassCode(client, deviceId, scope) {
 export async function deviceApps(client, deviceId) {
   const { data, error } = await client.rpc("rpc_device_apps_v1", { p_device: deviceId });
   if (error) return [];
-  return Array.isArray(data) ? data : [];
+  // R7-02: KNOWN_PACKAGES overrides a reported label, so the device's mutable inventory row
+  // cannot rename an app in the diary filter or the policy page.
+  return (Array.isArray(data) ? data : []).map((app) => ({
+    ...app,
+    label: packageDisplayLabel(app.package ?? app.package_name, app.label),
+  }));
 }
 
 /** Apps opened, installed, or removed in the last N days. */

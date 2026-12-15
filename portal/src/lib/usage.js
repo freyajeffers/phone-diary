@@ -142,6 +142,31 @@ export const KNOWN_PACKAGES = Object.freeze([
 
 const KNOWN = new Map(KNOWN_PACKAGES);
 
+/**
+ * A package's trusted label, or null when this bundle id is not one we know.
+ * R7-02: the device's `device_apps.label` is a field a device-signed snapshot can change,
+ * so a known package's name comes from this compiled table and never from the DB row.
+ * @param {string | null | undefined} pkg
+ */
+export function knownLabel(pkg) {
+  return KNOWN.get(String(pkg ?? "")) ?? null;
+}
+
+/**
+ * The name a parent reads for one app: known bundle first, then the reported label,
+ * then the readable tail of the package id. One function so search, policy and stats
+ * cannot disagree about what "in:chat" resolves to.
+ * @param {string | null | undefined} pkg
+ * @param {string | null | undefined} [reported]
+ */
+export function packageDisplayLabel(pkg, reported) {
+  const known = knownLabel(pkg);
+  if (known) return known;
+  const label = reported === null || reported === undefined ? "" : String(reported).trim();
+  if (label) return label;
+  return prettifyPackage(pkg);
+}
+
 // Reverse-DNS prefixes are the app's address, not its name: "com.", "org.", "net.",
 // "io." and "android." say where the developer registered, and none of it belongs in a
 // label a parent reads. Stripped explicitly rather than left to "take the last segment",
