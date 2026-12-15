@@ -76,6 +76,26 @@ class TrustedClockTest {
     }
 
     @Test
+    fun `an unanchored pause on this boot is still measured monotonically`() {
+        // No anchor: this class cannot vouch for wall time. It can still compare two
+        // readings of one monotonic clock, which is all a same-boot pause needs — and the
+        // wall clock below says the pause is over while only one second has passed.
+        // Falling back to it here was the hole R12-CR-09 names.
+        val c = TrustedClock(elapsed = { 2_000L }, wall = { 99_999_999L }, boot = { 1L })
+        assertFalse(c.isAnchored())
+        assertTrue(c.pauseActive(untilElapsed = 60_000L, untilWall = 10_000L, savedBoot = 1L))
+    }
+
+    @Test
+    fun `a pause with no elapsed deadline falls back to the wall instant`() {
+        // Written by a build that stored only the wall deadline. A zero is not a deadline;
+        // treating it as one would end every such pause the moment this build ran.
+        val c = TrustedClock(elapsed = { 2_000L }, wall = { 5_000L }, boot = { 1L })
+        assertTrue(c.pauseActive(untilElapsed = 0L, untilWall = 10_000L, savedBoot = 1L))
+        assertFalse(c.pauseActive(untilElapsed = 0L, untilWall = 1_000L, savedBoot = 1L))
+    }
+
+    @Test
     fun `a pause from before a reboot falls back to its wall deadline`() {
         val c = clock(elapsed = 2_000L, wall = 15_000L, boot = 2L)
         assertTrue(c.pauseActive(untilElapsed = 11_000L, untilWall = 20_000L, savedBoot = 1L))

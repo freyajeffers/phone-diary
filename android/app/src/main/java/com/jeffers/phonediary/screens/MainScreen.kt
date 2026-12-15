@@ -32,9 +32,6 @@ import androidx.compose.ui.platform.LocalContext
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.admin.DeviceOwnerPairing
 import com.jeffers.phonediary.data.DeviceStore
-import com.jeffers.phonediary.data.PolicyStore
-import com.jeffers.phonediary.guard.BonusStore
-import com.jeffers.phonediary.guard.UsageLedger
 import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.update.SelfUpdatePrompt
@@ -107,10 +104,8 @@ fun MainScreen(prefillCode: String?) {
                                 if (!PushEndpointCleanup.prepareForIdentityClear(appContext, previousEnrollment)) {
                                     return@launch
                                 }
-                                DeviceStore(appContext).clear()
-                                PolicyStore(appContext).clear()
-                                BonusStore(appContext).clear()
-                                UsageLedger(appContext).clear()
+                                // Keep device.json and InstallId. EnrollmentService requires the
+                                // server to return the same device_id during recovery.
                                 withContext(Dispatchers.Main) { enrollment = null }
                             }
                         }

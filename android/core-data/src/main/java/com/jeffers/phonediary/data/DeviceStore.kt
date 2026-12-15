@@ -102,20 +102,29 @@ class DeviceStore(
     private val isSealed: (String) -> Boolean = DeviceKeyVault::isDomainBound,
 ) {
     private val file = File(context.noBackupFilesDir, "device.json")
+    private val backupFile = File(context.noBackupFilesDir, "device.json.bak")
     private val json =
         Json {
             ignoreUnknownKeys = true
             prettyPrint = false
         }
 
-    fun load(): Enrollment? {
-        if (!file.exists()) return null
+    fun load(): Enrollment? = AtomicFileStore.withLock(file) { loadLocked() }
+
+    private fun loadLocked(): Enrollment? {
+        val raw =
+            listOf(file, backupFile)
+                .asSequence()
+                .mapNotNull(AtomicFileStore::readTextLocked)
+                .firstNotNullOfOrNull { candidate ->
+                    runCatching { json.decodeFromString(Enrollment.serializer(), candidate) }.getOrNull()
+                } ?: return null
         return runCatching {
-            val stored = json.decodeFromString(Enrollment.serializer(), file.readText())
+            val stored = raw
             val migrated = migrate(stored)
-            if (needsSealing(stored)) {
-                runCatching { save(migrated) }.onFailure {
-                    Log.e(DEVICE_STORE_TAG, "Could not persist the wrapped enrollment", it)
+            if (migrated !== stored || needsSealing(stored)) {
+                runCatching { saveLocked(migrated) }.onFailure {
+                    Log.e(DEVICE_STORE_TAG, "Could not persist the migrated enrollment", it)
                 }
             }
             migrated
@@ -163,23 +172,24 @@ class DeviceStore(
         stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null && DeviceKeyVault.isAvailable()
 
     fun save(enrollment: Enrollment) {
+        AtomicFileStore.withLock(file) { saveLocked(enrollment) }
+    }
+
+    private fun saveLocked(enrollment: Enrollment) {
         file.parentFile?.mkdirs()
         val stored = sealed(enrollment)
         val document = json.encodeToString(Enrollment.serializer(), stored)
-        // A save that replaces a *different* phone's enrollment is a re-pair, and the document it
-        // replaces carries another family's wrapped signing key and session tokens. A rename
-        // would release those blocks without touching them, so this one path destroys them first.
-        // Every other save (a token rotation, a graduation date, a sync stamp) replaces the same
-        // record and keeps the cheap atomic rename.
+        // Preserve the last valid document for crash/restore recovery before replacing it.
+        AtomicFileStore.readTextLocked(file)?.let { previous ->
+            runCatching { json.decodeFromString(Enrollment.serializer(), previous) }
+                .onSuccess { AtomicFileStore.writeTextLocked(backupFile, previous) }
+        }
+        // A re-pair replaces another phone's secrets; erase those blocks before the atomic write.
+        // Ordinary token/sync updates retain the previous record until the replacement is ready.
         if (replacesAnotherPhone(enrollment.deviceId)) {
             AtomicFileStore.replaceErasingOld(file, document)
         } else {
-            // AtomicFileStore writes a sibling temporary file, flushes it to disk and renames it
-            // over the old one, so a crash mid-write leaves the previous enrollment rather than
-            // half of a new one. A torn `device.json` used to read back as "this phone is not
-            // paired" — the difference between a phone that needs a sync and a phone that needs
-            // a parent.
-            AtomicFileStore.writeText(file, document)
+            AtomicFileStore.writeTextLocked(file, document)
         }
         runCatching {
             file.setReadable(false, false)
@@ -244,18 +254,20 @@ class DeviceStore(
         epochMillis: Long,
         policyRevision: Int,
     ) {
-        val current = load() ?: return
-        // A successful sync is the only proof that a previous problem is over. The
-        // revision comes from the same response, so "set up" and "recording" can be
-        // told apart on the next launch without asking the server again.
-        save(
-            current.copy(
-                lastSyncAtEpochMillis = epochMillis,
-                policyRevision = policyRevision,
-                syncProblem = "",
-                syncProblemAtEpochMillis = 0,
-            ),
-        )
+        AtomicFileStore.withLock(file) {
+            val current = loadLocked() ?: return@withLock
+            // A successful sync is the only proof that a previous problem is over. The
+            // revision comes from the same response, so "set up" and "recording" can be
+            // told apart on the next launch without asking the server again.
+            saveLocked(
+                current.copy(
+                    lastSyncAtEpochMillis = epochMillis,
+                    policyRevision = policyRevision,
+                    syncProblem = "",
+                    syncProblemAtEpochMillis = 0,
+                ),
+            )
+        }
     }
 
     /**
@@ -267,8 +279,10 @@ class DeviceStore(
         problem: String,
         epochMillis: Long = System.currentTimeMillis(),
     ) {
-        val current = load() ?: return
-        save(current.copy(syncProblem = problem, syncProblemAtEpochMillis = epochMillis))
+        AtomicFileStore.withLock(file) {
+            val current = loadLocked() ?: return@withLock
+            saveLocked(current.copy(syncProblem = problem, syncProblemAtEpochMillis = epochMillis))
+        }
     }
 
     fun updateSession(
@@ -276,8 +290,18 @@ class DeviceStore(
         refreshToken: String?,
         expiresAt: Long,
     ) {
-        val current = load() ?: return
-        save(current.copy(accessToken = accessToken, refreshToken = refreshToken, expiresAtEpochSeconds = expiresAt))
+        AtomicFileStore.withLock(file) {
+            val current = loadLocked() ?: return@withLock
+            // Do not allow an older refresh response to overwrite a newer rotated token.
+            if (current.accessToken == accessToken && current.refreshToken == refreshToken) return@withLock
+            saveLocked(
+                current.copy(
+                    accessToken = accessToken,
+                    refreshToken = refreshToken,
+                    expiresAtEpochSeconds = expiresAt,
+                ),
+            )
+        }
     }
 
     /**
@@ -306,7 +330,10 @@ class DeviceStore(
      * the Keystore key is destroyed on the same paths (R12-A2-06).
      */
     fun clear() {
-        SecureErase.erase(file)
+        AtomicFileStore.withLock(file) {
+            SecureErase.erase(file)
+            SecureErase.erase(backupFile)
+        }
     }
 
     fun isEnrolled(): Boolean = load() != null

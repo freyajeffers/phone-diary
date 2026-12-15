@@ -1,0 +1,42 @@
+[Unit]
+Description=Phone Diary — anchor witness checkpoints (hourly and on high-stakes audit actions)
+Documentation=file:/usr/local/lib/phone-diary/anchor-chains.mjs
+# An unconfigured host has nothing to anchor with; without this the timer would fail every
+# five minutes and fill the journal with the same sentence.
+ConditionPathExists=/etc/phone-diary/witness.env
+
+[Service]
+Type=oneshot
+# The script and its environment file are root-owned (/usr/local/lib/phone-diary,
+# /etc/phone-diary), so the worker cannot rewrite itself between runs. It needs no writable
+# path: the checkpoint goes to the parent's WORM bucket and the receipts to Postgres.
+User=phone-diary
+Group=phone-diary
+EnvironmentFile=/etc/phone-diary/witness.env
+ExecStart=/usr/bin/node /usr/local/lib/phone-diary/anchor-chains.mjs --due-minutes 60
+TimeoutStartSec=180
+UMask=0077
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectProc=invisible
+ProcSubset=pid
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RemoveIPC=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+# The sinks are external (Rekor, TSA, the parent's S3/R2 bucket), so unlike the embedder this
+# unit cannot be restricted to loopback. It still cannot open an abstract socket or netlink.
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX

@@ -60,6 +60,18 @@ object PushRegistrationMapper {
             "push endpoint must be an HTTPS URL without embedded credentials"
         }
 
+        // R12-AN-08: an endpoint is an address a server has to fetch, not a way into the
+        // phone's own network. A local distributor could otherwise register a literal
+        // loopback, RFC1918 or link-local address, and the push relay would be asked to
+        // call into a private network on the family's behalf. Only a DNS name on the
+        // default HTTPS port is an endpoint.
+        require(!isLocalLiteral(uri.host) && !isLocalhost(uri.host)) {
+            "push endpoint must name a public host, not a literal IP address"
+        }
+        require(uri.port == -1 || uri.port == 443) {
+            "push endpoint must use the standard HTTPS port"
+        }
+
         require((p256dh == null) == (auth == null)) {
             "WebPush keys must be supplied together"
         }
@@ -81,4 +93,19 @@ object PushRegistrationMapper {
             registrationId = UUID.randomUUID().toString(),
         )
     }
+
+    /** A host that is a literal IP address (IPv4 dotted-quad or bracketed IPv6). */
+    private fun isLocalLiteral(host: String): Boolean {
+        val bracketedOrIpv6 = host.startsWith("[") || host.contains(":")
+        return bracketedOrIpv6 || IPV4_LITERAL.matches(host)
+    }
+
+    /** Loopback by name, which is the one hostname that is always the phone itself. */
+    private fun isLocalhost(host: String): Boolean = host.equals("localhost", ignoreCase = true)
+
+    private val IPV4_LITERAL =
+        Regex(
+            "^(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])" +
+                "(\\.(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])){3}$",
+        )
 }

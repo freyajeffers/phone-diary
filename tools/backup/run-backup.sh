@@ -27,6 +27,7 @@ BYTES=0
 DIGEST=""
 PUBLISHED=""
 tmp=""
+manifest_tmp=""
 
 # Atomic replace: a reader either sees the previous status or the new one, never a
 # half-written document. Failure to write is reported but does not change the exit
@@ -59,6 +60,7 @@ on_exit() {
   EXIT_CODE=$?
   if [ "$EXIT_CODE" -eq 0 ]; then STATUS="ok"; fi
   [ -n "$tmp" ] && rm -f -- "$tmp"
+  [ -n "$manifest_tmp" ] && rm -f -- "$manifest_tmp"
   write_status
 }
 trap on_exit EXIT
@@ -165,8 +167,76 @@ PUBLISHED="$final"
 BYTES="$(stat -c %s -- "$final")"
 DIGEST="$(sha256sum -- "$final" | awk '{print $1}')"
 
-# Prune only after a successful, non-empty new artifact exists. Failures above
-# leave older backups alone so a broken run never destroys recovery options.
+# The sidecar is the recorded digest the restore drill trusts first. The old script left it to
+# the status file, which is overwritten by the next run.
+printf '%s  %s\n' "$DIGEST" "$(basename -- "$final")" >"$final.sha256"
+chmod 600 -- "$final.sha256"
+
+# Off-host WORM copy (KB-W12-02E): the encrypted dump, its SHA-256 and a zero-PII manifest
+# carrying the aggregate family_chain head digest go to the parent-owned Object Lock bucket
+# before local pruning. A failure here fails the run and leaves every local backup alone,
+# which is the safe direction: off-host shipping is a gate, not a best effort.
+WORM_CONFIGURED=0
+if [[ -n "${BACKUP_WORM_ENDPOINT:-}" || -n "${BACKUP_WORM_LOCAL_DIR:-}" ]]; then
+  WORM_CONFIGURED=1
+fi
+
+if [[ "$WORM_CONFIGURED" == "1" ]]; then
+  worm_put="${BACKUP_WORM_PUT_SCRIPT:-/usr/local/lib/phone-diary/worm_put.mjs}"
+  [[ -r "$worm_put" ]] || { echo "backup: WORM helper $worm_put is not readable" >&2; exit 1; }
+  command -v node >/dev/null || { echo "backup: node is required for off-host WORM shipping" >&2; exit 1; }
+
+  if [[ -n "${BACKUP_WORM_LOCAL_DIR:-}" ]]; then
+    export PD_WORM_LOCAL_DIR="$BACKUP_WORM_LOCAL_DIR"
+    unset PD_WORM_ENDPOINT PD_WORM_BUCKET PD_WORM_REGION PD_WORM_ACCESS_KEY PD_WORM_SECRET_KEY || true
+  else
+    export PD_WORM_ENDPOINT="$BACKUP_WORM_ENDPOINT"
+    export PD_WORM_BUCKET="${BACKUP_WORM_BUCKET:?BACKUP_WORM_BUCKET must be set for WORM shipping}"
+    export PD_WORM_REGION="${BACKUP_WORM_REGION:-auto}"
+    export PD_WORM_ACCESS_KEY="${BACKUP_WORM_ACCESS_KEY:?BACKUP_WORM_ACCESS_KEY must be set for WORM shipping}"
+    export PD_WORM_SECRET_KEY="${BACKUP_WORM_SECRET_KEY:?BACKUP_WORM_SECRET_KEY must be set for WORM shipping}"
+  fi
+
+  # Aggregate the audit-chain heads into one digest. Per-family UUIDs stay out of a manifest
+  # that lands in a bucket a court could subpoena; the aggregate still witnesses every head.
+  chain_sql="select count(*) || ',' || coalesce(max(seq), 0) || ',' ||
+    coalesce(encode(extensions.digest(coalesce(string_agg(family_id::text || ':' || seq || ':' || head_hash, '|' order by family_id), ''), 'sha256'), 'hex'), '')
+    from public.family_chain;"
+  if [[ -n "${DB_CONTAINER:-}" ]]; then
+    chain_row="$(docker exec -e PGUSER -e PGPASSWORD -e PGDATABASE "$DB_CONTAINER" \
+      psql -X -q -tA -d "$PGDATABASE" -c "$chain_sql")"
+  else
+    command -v psql >/dev/null || { echo "backup: psql not found for the family_chain manifest" >&2; exit 1; }
+    chain_row="$(psql -X -q -tA -d "$PGDATABASE" -c "$chain_sql")"
+  fi
+  IFS=, read -r chain_families chain_seq chain_digest <<<"$chain_row"
+  [[ -n "${chain_digest:-}" && ${#chain_digest} -eq 64 ]] || { echo "backup: could not read the family_chain head digest" >&2; exit 1; }
+
+  manifest_tmp="${final}.manifest.json.tmp.$$"
+  {
+    printf '{\n'
+    printf '  "v": 1,\n'
+    printf '  "kind": "phone-diary-backup",\n'
+    printf '  "artifact": "%s",\n' "$(basename -- "$final")"
+    printf '  "bytes": %s,\n' "$BYTES"
+    printf '  "sha256": "%s",\n' "$DIGEST"
+    printf '  "created_at": "%s",\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+    printf '  "family_chain": { "families": %s, "max_seq": %s, "head_digest": "%s" }\n' "$chain_families" "$chain_seq" "$chain_digest"
+    printf '}\n'
+  } >"$manifest_tmp"
+  chmod 600 -- "$manifest_tmp"
+
+  node "$worm_put" --key "backups/$(basename -- "$final")" --file "$final" --content-type application/octet-stream >/dev/null
+  printf '%s  %s\n' "$DIGEST" "$(basename -- "$final")" |
+    node "$worm_put" --key "backups/$(basename -- "$final").sha256" --stdin --content-type text/plain >/dev/null
+  node "$worm_put" --key "backups/$(basename -- "$final").manifest.json" --file "$manifest_tmp" --content-type application/json >/dev/null
+  rm -f -- "$manifest_tmp"
+  manifest_tmp=""
+fi
+
+# Prune only after a successful, non-empty new artifact exists (and, when configured, after
+# the off-host copy succeeded). Failures above leave older backups alone so a broken run
+# never destroys recovery options.
 find "$BACKUP_DIR" -maxdepth 1 -type f -name '*.dump.age' -mtime +30 -delete
 
 echo "backup: wrote $final"

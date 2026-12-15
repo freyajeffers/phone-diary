@@ -473,6 +473,15 @@ jobs:
       - name: CI configuration
         run: bash tools/test-ci-config.sh
 
+      # The v1.0.0 launch gate's own definition and negative controls: the checklist must
+      # cover every plan bullet, the evidence ledger must parse, and every verdict rule
+      # must be proved able to say NO. Cheap, offline — no phone, portal or database.
+      - name: Launch gate (definition, evidence ledger, negative controls)
+        run: |
+          python3 tools/launch/test_launch_gate.py
+          python3 tools/launch/checklist.py verify-definition
+          python3 tools/launch/evidence.py --check
+
       - name: Watcher and mirror tests
         run: |
           python3 deploy/test_fdroid_watcher.py
@@ -539,6 +548,12 @@ jobs:
       # checked against one generated fixture file so neither is the other's oracle.
       - name: Witness monitor (checks, state, object-lock and write-token posture, SigV4)
         run: python3 tools/witness/test_deadman_monitor.py
+
+      # The server half: the anchoring daemon that builds zero-PII checkpoints, speaks RFC
+      # 3161 and Rekor hashedrekord, signs SigV4 PUTs and records receipts. Fails locally if
+      # the chain/jcs/signature/sink contracts drift.
+      - name: Witness anchoring daemon (checkpoint chain, Rekor/TSA, WORM PUT)
+        run: node --test tools/witness/anchor-chains.test.mjs
 
       - name: Offline verifier — rules, fixtures, cover sheet (Python)
         run: python3 tools/verify/test_verify_bundle.py

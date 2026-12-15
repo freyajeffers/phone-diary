@@ -400,11 +400,49 @@ else
   fail=1
 fi
 
+# The server side of witnessing: the anchoring daemon that builds zero-PII checkpoints,
+# speaks RFC 3161 and Rekor hashedrekord, signs S3/R2 PUTs by hand and appends to the
+# parent's bucket. No network, no bucket, no signing key leaves the fixtures.
+if node --test tools/witness/anchor-chains.test.mjs >"${TMPDIR:-/tmp}/pd-anchor-tests.log" 2>&1; then
+  echo "WITNESS ANCHORING: PASS — $(sed -n 's/^# pass \([0-9]*\)$/\1 tests/p' "${TMPDIR:-/tmp}/pd-anchor-tests.log" 2>/dev/null | tail -1)"
+else
+  echo "WITNESS ANCHORING: FAIL" >&2
+  node --test tools/witness/anchor-chains.test.mjs || true
+  fail=1
+fi
+
 echo
 echo "########## android ##########"
 if ./tools/check-android.sh; then
   :
 else
+  fail=1
+fi
+
+echo
+echo "########## launch gate: definition, ledger and negative controls ##########"
+# The v1.0.0 launch gate (tools/release-gate.sh) is only as good as the checklist that
+# defines it: a dropped row, a renamed script or a ledger that no longer parses would
+# otherwise surface on launch day. These three checks are cheap and offline — the gate
+# itself, which needs the portal, the stack and eventually a handset, stays a deliberate
+# run (tools/release-gate.sh), not a step in this mirror.
+if python3 tools/launch/test_launch_gate.py >"${TMPDIR:-/tmp}/pd-launch-gate-tests.log" 2>&1; then
+  echo "LAUNCH GATE NEGATIVE CONTROLS: PASS — $(grep -c '^test_' "${TMPDIR:-/tmp}/pd-launch-gate-tests.log" 2>/dev/null || echo 0) cases"
+else
+  echo "LAUNCH GATE NEGATIVE CONTROLS: FAIL" >&2
+  tail -40 "${TMPDIR:-/tmp}/pd-launch-gate-tests.log" >&2
+  fail=1
+fi
+if python3 tools/launch/checklist.py verify-definition; then
+  echo "LAUNCH GATE DEFINITION (every plan bullet covered): PASS"
+else
+  echo "LAUNCH GATE DEFINITION: FAIL" >&2
+  fail=1
+fi
+if python3 tools/launch/evidence.py --check; then
+  echo "LAUNCH GATE EVIDENCE LEDGER: PASS"
+else
+  echo "LAUNCH GATE EVIDENCE LEDGER: FAIL" >&2
   fail=1
 fi
 

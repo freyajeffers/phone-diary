@@ -3,6 +3,7 @@ package com.jeffers.phonediary.guard
 import android.content.Context
 import android.content.SharedPreferences
 import android.os.SystemClock
+import com.jeffers.phonediary.security.BootCount
 import com.jeffers.phonediary.security.TrustedClock
 
 /**
@@ -23,21 +24,43 @@ import com.jeffers.phonediary.security.TrustedClock
  */
 class PauseStore(
     private val prefs: SharedPreferences,
+    /**
+     * Which boot this is, as the platform counts them; [BootCount.UNKNOWN] when unreadable.
+     *
+     * Injected for the same reason the clock is: a store's rule about boots has to be
+     * testable without a device, and a JVM test has no `Settings.Global`.
+     */
+    private val bootCount: () -> Long = { BootCount.UNKNOWN },
 ) {
     constructor(context: Context) : this(
-        context.getSharedPreferences("pause_state", Context.MODE_PRIVATE),
+        context.applicationContext.getSharedPreferences("pause_state", Context.MODE_PRIVATE),
+        { BootCount.read(context.applicationContext) },
     )
 
-    /** A new boot is inferred when elapsedRealtime goes backwards. */
+    /**
+     * Which boot this is, as a pause deadline understands it.
+     *
+     * Two signals, because either alone is wrong. `elapsedRealtime` going backwards is a
+     * reboot the phone cannot miss — except when the new reading is taken inside the first
+     * seconds after the restart, when it can still be larger than the stored one. And the
+     * platform's `BOOT_COUNT` names the boot exactly, but its settings provider can refuse
+     * to answer. Either signal alone would leave a pause from an earlier boot deciding on
+     * this one's monotonic clock; together they close both (R12-CR-09).
+     */
     private fun bootEpoch(): Long {
         val elapsed = SystemClock.elapsedRealtime()
         val previous = prefs.getLong(KEY_LAST_ELAPSED, -1L)
+        val counted = bootCount()
+        val storedCount = prefs.getLong(KEY_BOOT_COUNT, BootCount.UNKNOWN)
         var boot = prefs.getLong(KEY_BOOT, 1L)
-        if (previous >= 0L && elapsed < previous) boot += 1
+        val restarted = previous >= 0L && elapsed < previous
+        val countedChanged = counted >= 0L && storedCount >= 0L && counted != storedCount
+        if (restarted || countedChanged) boot += 1
         prefs
             .edit()
             .putLong(KEY_LAST_ELAPSED, elapsed)
             .putLong(KEY_BOOT, boot)
+            .putLong(KEY_BOOT_COUNT, counted)
             .apply()
         return boot
     }
@@ -147,6 +170,7 @@ class PauseStore(
         const val KEY_BOOT_WHEN_PAUSED = "paused_boot"
         const val KEY_LAST_ELAPSED = "last_elapsed"
         const val KEY_BOOT = "boot"
+        const val KEY_BOOT_COUNT = "boot_count"
         const val KEY_ANCHOR_ELAPSED = "anchor_elapsed"
         const val KEY_ANCHOR_WALL = "anchor_wall"
         const val KEY_ANCHOR_BOOT = "anchor_boot"

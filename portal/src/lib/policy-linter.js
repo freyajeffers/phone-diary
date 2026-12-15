@@ -76,6 +76,21 @@ function strings(value) {
 }
 
 /**
+ * A certificate SHA-256 in any of the shapes a tool prints it, as 64 lower-case hex digits.
+ *
+ * The Android side normalises the same way, and for the same reason: a parent pasting what
+ * `apksigner` or the portal showed them must not be contradicted by a colon (R12-AN-03).
+ *
+ * @param {unknown} value
+ * @returns {string | null}
+ */
+export function normaliseDigest(value) {
+  if (typeof value !== "string") return null;
+  const stripped = value.replace(/[:\s-]/g, "").toLowerCase();
+  return /^[0-9a-f]{64}$/.test(stripped) ? stripped : null;
+}
+
+/**
  * The device_owner block, wherever this document version keeps it.
  *
  * Policies written before the `rules` wrapper keep the block at the root. Reading both is
@@ -197,6 +212,20 @@ export function lintPolicy(body) {
       code: "VPN_LOCKDOWN_WITHOUT_VPN",
       path: "device_owner.always_on_vpn.lockdown",
       sentence: "Lockdown needs a VPN app to carry the traffic; without one the phone has no network at all.",
+    });
+  }
+
+  // A VPN with no signing key named is a policy the phone refuses (R12-AN-03): a package
+  // name is not a publisher, and lockdown hands the phone's whole network path to whatever
+  // is installed under that name. Blocking it here means the parent finds out at publish
+  // time instead of at the next sync, when the phone keeps its previous VPN and says so.
+  if (typeof vpn.package === "string" && vpn.package.trim() !== "" && normaliseDigest(vpn.signer_sha256) === null) {
+    findings.push({
+      severity: "block",
+      code: "VPN_SIGNER_MISSING",
+      path: "device_owner.always_on_vpn.signer_sha256",
+      sentence:
+        "Name the SHA-256 of the certificate that signs the VPN app, or the phone will not lock itself into it.",
     });
   }
 

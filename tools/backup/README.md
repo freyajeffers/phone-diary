@@ -48,6 +48,22 @@ least these variables (values deliberately not shown):
 | `RTO_SECONDS` | optional: recovery objective for the drill, default 1800 |
 | `DRILL_SECRETS_DIR` | optional: read the vault directly instead of decrypting the newest keys archive |
 | `DRILL_PORTAL` | optional: `1` makes the drill boot the portal (needs `DRILL_SUPABASE_URL`, or `DRILL_START_API=1` to have the drill start PostgREST against the restored database) |
+| `BACKUP_WORM_ENDPOINT` / `BACKUP_WORM_BUCKET` | optional: parent-owned S3/R2 bucket with Object Lock Compliance mode; setting the endpoint (or `BACKUP_WORM_LOCAL_DIR`) enables off-host shipping |
+| `BACKUP_WORM_REGION` | optional: `auto` for R2, the real region for S3 |
+| `BACKUP_WORM_ACCESS_KEY` / `BACKUP_WORM_SECRET_KEY` | write-only (`s3:PutObject` only) credentials for the WORM bucket |
+| `BACKUP_WORM_LOCAL_DIR` | local mirror for tests / a parent's own mirror; not Object Lock |
+| `BACKUP_WORM_PUT_SCRIPT` | optional: path to `worm_put.mjs`, default `/usr/local/lib/phone-diary/worm_put.mjs` |
+
+When WORM shipping is configured, every successful backup uploads `backups/pd-<stamp>.dump.age`,
+its `.sha256` sidecar and a `backups/pd-<stamp>.dump.age.manifest.json` carrying the aggregate
+`family_chain` head digest (families, max seq, one zero-PII digest over every head) **before**
+the 30-day local prune. A failed upload fails the run and leaves all local backups untouched.
+The local `.sha256` sidecar is also written for `verify-restore.sh`. Install the helper beside
+the script:
+
+```sh
+install -m 0640 tools/witness/worm_put.mjs /usr/local/lib/phone-diary/worm_put.mjs
+```
 
 If `BACKUP_DIR` differs from `/var/backups/phone-diary`, update `ReadWritePaths`
 in the unit too — `ProtectSystem=strict` will otherwise block writes.

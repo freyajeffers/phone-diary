@@ -76,4 +76,7 @@ test("policy contract declares every managed-device field used by all clients", 
   const vpn = owner.properties.always_on_vpn.oneOf.find((entry) => entry.type === "object");
   assert.ok(vpn, "always-on VPN object is not in the contract");
   assert.equal(vpn.properties.allowlist.type, "array");
+  // The signing certificate the phone checks before it hands the network to the VPN
+  // (R12-AN-03), in the shapes apksigner/keytool print it.
+  assert.equal(typeof vpn.properties.signer_sha256.pattern, "string");
 });

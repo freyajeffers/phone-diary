@@ -96,10 +96,13 @@ class SilentUpdaterWorker(
         const val IMMEDIATE_WORK = "pd_silent_update_now"
 
         fun enqueuePeriodic(context: Context) {
+            // W14-01 §2: zero background APK downloads on metered networks. The daily
+            // update check is the only background consumer of an APK, and it waits for an
+            // unmetered network rather than spending a prepaid plan.
             val constraints =
                 Constraints
                     .Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiredNetworkType(NetworkType.UNMETERED)
                     .setRequiresStorageNotLow(true)
                     .build()
             val request =
@@ -115,10 +118,12 @@ class SilentUpdaterWorker(
         }
 
         fun enqueueNow(context: Context) {
+            // Parent-triggered "check for updates now" is still a background download: it
+            // waits for an unmetered network like the daily check.
             val constraints =
                 Constraints
                     .Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
+                    .setRequiredNetworkType(NetworkType.UNMETERED)
                     .setRequiresStorageNotLow(true)
                     .build()
             val request =

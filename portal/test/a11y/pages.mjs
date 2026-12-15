@@ -79,6 +79,7 @@ const policyBody = {
       bedtime_end: "07:00",
       private_dns_host: "dns.example.test",
       vpn_package: "com.example.vpn",
+      vpn_signer_sha256: "AA:BB:CC:DD",
       vpn_lockdown: true,
       vpn_allowlist: ["com.jeffers.phonediary"],
       frp_account_ids: ["parent@example.test"],

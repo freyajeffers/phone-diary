@@ -42,6 +42,9 @@ function codes(body) {
   return lintPolicy(body).map((finding) => finding.code);
 }
 
+/** A SHA-256 in the bare-hex shape `apksigner` can print. */
+const VPN_SIGNER = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
+
 test("a calm policy produces no findings at all", () => {
   assert.deepEqual(lintPolicy(safeOwner()), []);
   assert.equal(lintSummarySentence([]), "");
@@ -93,14 +96,48 @@ test("lockdown without a VPN, or with the VPN hidden, blocks the publish", () =>
 
   assert.deepEqual(
     codes(safeOwner({
-      always_on_vpn: { package: "com.example.vpn", lockdown: true },
+      always_on_vpn: { package: "com.example.vpn", lockdown: true, signer_sha256: VPN_SIGNER },
       system_apps: { hidden: ["com.example.vpn"] },
     })),
     ["VPN_LOCKDOWN_HIDING_VPN"],
   );
 
-  // A VPN that is configured but not in lockdown is an ordinary choice.
-  assert.deepEqual(codes(safeOwner({ always_on_vpn: { package: "com.example.vpn", lockdown: false } })), []);
+  // A VPN that is configured, pinned and not in lockdown is an ordinary choice.
+  assert.deepEqual(
+    codes(safeOwner({ always_on_vpn: { package: "com.example.vpn", lockdown: false, signer_sha256: VPN_SIGNER } })),
+    [],
+  );
+});
+
+test("a VPN with no pinned signing certificate blocks the publish (R12-AN-03)", () => {
+  // A package name is not an identity: the phone refuses to activate an unpinned VPN, so
+  // the parent has to hear it at publish time rather than at the next sync.
+  assert.deepEqual(
+    codes(safeOwner({ always_on_vpn: { package: "com.example.vpn", lockdown: false } })),
+    ["VPN_SIGNER_MISSING"],
+  );
+  // Indifferent to the shape apksigner, keytool or the portal prints the digest in.
+  const pairs = VPN_SIGNER.match(/.{2}/g) ?? [];
+  for (const shape of [
+    VPN_SIGNER,
+    VPN_SIGNER.toUpperCase(),
+    pairs.join(":"),
+    pairs.join(" "),
+  ]) {
+    assert.deepEqual(
+      codes(safeOwner({ always_on_vpn: { package: "com.example.vpn", signer_sha256: shape } })),
+      [],
+      shape,
+    );
+  }
+  // Junk is not a digest: it blocks exactly like an empty field.
+  for (const junk of ["", "not-a-digest", VPN_SIGNER.slice(0, 63), "z".repeat(64)]) {
+    assert.deepEqual(
+      codes(safeOwner({ always_on_vpn: { package: "com.example.vpn", signer_sha256: junk } })),
+      ["VPN_SIGNER_MISSING"],
+      junk,
+    );
+  }
 });
 
 test("an update window Android cannot express blocks the publish", () => {

@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import com.jeffers.phonediary.data.CaptureLog
+import com.jeffers.phonediary.data.FocusReleaseStore
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.guard.DayPlan
@@ -216,6 +217,11 @@ private fun focusNow(
     policy: ManagedDevicePolicy,
     now: ZonedDateTime,
 ): Boolean {
+    // A break-glass release outranks the schedule for its window. It is a parent saying
+    // "not now", and without this check the flag was written and read by nobody: the
+    // schedule kept re-entering Lock Task on the next boundary, so an `exit_focus` code
+    // released nothing at all (R12-A1-07).
+    if (FocusReleaseStore(context).active(PauseStore(context).clock().nowMillis())) return false
     val state = ProfileState(context)
     return DeviceOwnerRuntimePolicy.focusIsActive(now, policy, state.placeIn(policy), state.override(now.toLocalDate()))
 }

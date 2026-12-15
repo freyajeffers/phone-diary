@@ -48,6 +48,7 @@ object ZeroTouchPairing {
             ApiError.PAYLOAD_TOO_LARGE,
             ApiError.POLICY_INVALID,
             ApiError.STALE_REVISION,
+            ApiError.AUTH_SESSION_INVALID,
             -> ZeroTouchStep.ABANDON
 
             // An expired session is recoverable: this worker signs in anonymously at the
