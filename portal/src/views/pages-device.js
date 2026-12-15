@@ -3,6 +3,7 @@
 
 import { t } from "../i18n/index.js";
 import { duration, escapeHtml, relativeTime } from "../lib/format.js";
+import { packageDisplayLabel } from "../lib/usage.js";
 import { PAUSE_PRESETS } from "../lib/portal-controls.js";
 import { namedByPill, pillBadge } from "./badges.js";
 import { capabilityWarnings, collectionSection } from "./capabilities.js";
@@ -119,7 +120,10 @@ export function devicePage({
   // A column of em dashes is noise, but dropping the column would lose the data on the
   // day a phone starts reporting categories. Show it when there is something to show.
   const hasCategory = usageRows.some((r) => r.category);
-  const appLabels = new Map((installedApps ?? []).map((/** @type {any} */ a) => [a.package_name, a.label]));
+  const appLabels = new Map((installedApps ?? []).map((/** @type {any} */ a) => [
+    a.package ?? a.package_name,
+    packageDisplayLabel(a.package ?? a.package_name, a.label),
+  ]));
   const prettyName = (pkg) => appLabels.get(pkg) || humanPackage(pkg);
 
   const usageTable = usageRows.length

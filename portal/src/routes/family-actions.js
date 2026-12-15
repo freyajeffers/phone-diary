@@ -154,7 +154,14 @@ export async function postDeviceRemove(c) {
   const { error } = await client.rpc("rpc_revoke_device_v1", { p_device: deviceId });
   if (error) {
     const code = String(error.code ?? "");
-    const message = code === "PT409" ? "already" : code === "PT404" ? "missing" : "failed";
+    const message =
+      code === "PT409"
+        ? "already"
+        : code === "PT404"
+          ? "missing"
+          : code === "PT403" && String(error.message ?? "").includes("SECOND_PARENT_REQUIRED")
+            ? "second-parent-required"
+            : "failed";
     return c.redirect(`/f/${family.id}/devices/${deviceId}?error=${message}`, 303);
   }
 

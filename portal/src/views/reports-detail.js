@@ -132,6 +132,7 @@ export function summariesTable({ family, devices, summaries, dates }) {
  */
 export const ALERT_SENTENCES = Object.freeze({
   DEVICE_SILENT: "This phone stopped checking in",
+  DEVICE_REVOKED: "This phone was removed from the family",
   GUARD_DISABLED_BURST: "The time-limit switch was turned off more than once",
   USAGE_SPIKE: "A day far above this phone's usual",
 });
@@ -164,6 +165,12 @@ export function alertDetail(alert) {
       if (threshold !== null) parts.push(`the alert starts at ${duration(threshold)}`);
       if (evidence.last_seen_at) parts.push(`last heard ${relativeTime(evidence.last_seen_at)}`);
       return parts.length ? `${parts.join("; ")}.` : "The phone has not checked in.";
+    }
+    case "DEVICE_REVOKED": {
+      const when = evidence.revoked_at ? relativeTime(evidence.revoked_at) : null;
+      const name = evidence.nickname ? ` ${String(evidence.nickname)}` : "";
+      if (when) return `The phone${name} was removed ${when}; it no longer reports, and its row is kept for the diary.`;
+      return `The phone${name} was removed from the family; it no longer reports, and its row is kept for the diary.`;
     }
     case "GUARD_DISABLED_BURST": {
       const count = num(evidence.event_count);
