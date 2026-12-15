@@ -81,12 +81,16 @@ object BatteryOptimization {
      */
     fun standbyBucketName(bucket: Int): String =
         when (bucket) {
-            UsageStatsManager.STANDBY_BUCKET_EXEMPTED, UsageStatsManager.STANDBY_BUCKET_ACTIVE -> "active"
+            // 5 is STANDBY_BUCKET_EXEMPTED, which is @SystemApi: the literal is the value the
+            // platform stores, and an exempted app is by definition not being parked.
+            5, UsageStatsManager.STANDBY_BUCKET_ACTIVE -> "active"
             UsageStatsManager.STANDBY_BUCKET_WORKING_SET -> "working_set"
             UsageStatsManager.STANDBY_BUCKET_FREQUENT -> "frequent"
             UsageStatsManager.STANDBY_BUCKET_RARE -> "rare"
             UsageStatsManager.STANDBY_BUCKET_RESTRICTED -> "restricted"
-            UsageStatsManager.STANDBY_BUCKET_NEVER -> "never"
+            // 50 is STANDBY_BUCKET_NEVER, also @SystemApi: the app has been told it will not
+            // be exempted, which is exactly what a parent needs to see.
+            50 -> "never"
             else -> "unknown"
         }
 
