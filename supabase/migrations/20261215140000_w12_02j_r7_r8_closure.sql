@@ -822,8 +822,9 @@ begin
           and (
             case
               when v_hybrid
-                then e.embedding is not null
-                     or (v_tsq is not null and e.search_vector @@ v_tsq)
+                then v_tsq is null
+                     or e.embedding is not null
+                     or (e.search_vector @@ v_tsq)
               when v_semantic
                 then e.embedding is not null
               when v_tsq is not null then e.search_vector @@ v_tsq
@@ -856,8 +857,9 @@ begin
         -- embedding table is tampered with; a row with a vector is ranked semantically even
         -- if the words do not appear. Result list and total share this predicate.
         when v_hybrid
-          then e.embedding is not null
-               or (v_tsq is not null and e.search_vector @@ v_tsq)
+          then v_tsq is null
+               or e.embedding is not null
+               or (e.search_vector @@ v_tsq)
         when v_semantic
           then e.embedding is not null
         when v_tsq is not null then e.search_vector @@ v_tsq
