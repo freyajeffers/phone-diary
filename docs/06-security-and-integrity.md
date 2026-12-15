@@ -949,12 +949,14 @@ actually verifies, not what the design says it verifies.
   `BuildConfig.PINNED_SIGNING_KEYS`; a `signing_keys` row the APK does not carry is refused
   as `key_not_pinned` even when its id matches.
 
-**What this does not do yet.** Two seams are declared and un-installed, both owned by
-`W12-02C`: `CustodyLatch.install` (the reader is `false` until the vault-backed store exists,
-and reads as *latched* if its reader throws) and the export co-signature flow. Until then a
-v1 envelope is accepted on a phone whose family has not latched, an unsigned command applies
-while unlatched, and no export is ever authorised — each the safe end of its trade, and each
-recorded here so the next audit does not have to rediscover which end it is on.
+**What this does not do yet.** One seam is still declared and un-installed: the export
+co-signature flow (`ExportGate` refuses a latched export; the co-signature that would
+authorise one is not built). `CustodyLatch.install` is now installed by `SplitCustodyStore`
+(§18.18), so a latched family's phone refuses v1, unsigned commands and unlatched policies.
+Until a family latches, a v1 envelope is accepted on a phone whose family has not latched, an
+unsigned command applies while unlatched, and no export is ever authorised — each the safe end
+of its trade, and each recorded here so the next audit does not have to rediscover which end
+it is on.
 
 **Verification:** `./tools/check-android.sh` (ktlint, detekt, lint across all six modules, the
 DPC manifest gate, `:app:testDebugUnitTest`) with the new `CommandEnvelopeTest`,
@@ -1121,8 +1123,7 @@ starts.
 **What this does not do yet.** The inclusion proof is checked against the tree root carried in the
 bundle rather than against a separately signed tree head, so the property proved is "this entry is
 in the tree this bundle describes" — the SET itself, which is signed, is what makes the entry
-authentic. `package_release_gates` is read from the signed policy and has no editor yet
-(`W12-02D` owns the portal flow and the `release_gate` schema key). The countdown runs in
+authentic. `package_release_gates` covers curated packages and has no editor yet; `KB-W12-02D`'s `release_gate` pins the phone's own updater from the portal. The countdown runs in
 WorkManager, so a phone that is off for the whole 24 hours wipes when it next wakes.
 
 **Verification:** `./tools/check-android.sh` (ktlint, detekt, lint across six modules, the DPC
@@ -1521,3 +1522,96 @@ than pretending the counts prove absence. It does not reach the hosted server's 
 a witness bucket that stopped being written is caught by the dead-man monitor (docs/16), not by
 this verifier. And it cannot make quiet tampering impossible; it makes it loud, and it makes a
 corroborated lie (a rewrite the parent has a pin for) impossible to sustain.
+
+### 18.20 Split custody on the phone: a one-way latch, pinned parent keys, and two signatures (W12-02C)
+
+`KB-W12-02B` put the registry, the co-signature checks and the prepared-action binding in
+Postgres, `sign-policy` and the portal. None of that survives a compromised server: the phone
+is the enforcement point, and this is the half that makes "two parents must agree" a fact the
+server cannot undo.
+
+**The latch and the keys live in SQLCipher.** `SplitCustodyStore` keeps `split_custody_latched`
+and `pinned_parent_keys` as two `meta` rows in the SQLCipher store the `DatabaseKeyVault` key
+opens — the same ciphertext the queue and the signed policy live in, and deliberately not in
+`device.json` or a backup, so a restore cannot roll custody back (`BackupService.neverRestoredKeys`
+refuses both names). `Application.onCreate` installs three lazy readers from it: `CustodyLatch`
+(reads as latched when the store throws), `PinnedParentKeys` (an unreadable store answers no
+keys, so no co-signature can verify), and `CustodyCommit` (where a verified policy's block is
+written). `latch()` is provisioning's entry point: it writes once and refuses a second ceremony
+with a different key list. Nothing anywhere writes `latched = false`.
+
+**A policy is not accepted on one signature after the latch.** `PolicyAcceptance.apply` keeps
+the server-signature and envelope order unchanged and then asks `custodyRefusal`: a custody
+block it cannot parse is refused; a latched phone requires a parent co-signature over the exact
+body canonical from a key in `pinned_parent_keys` — never a PEM that travelled with the
+delivery; a body that says `split_custody.latched = false` is refused even when validly signed;
+and a different key list is committed only after a signature by a key that was already pinned,
+so a server-only rotation cannot happen. The latch itself is written only after hardening
+accepts the policy (`commitCustody`), so a policy refused later does not leave the phone
+latched against a body it never stored. `PolicyEnvelopeCheck.verify`/`verifyTagged` carry the
+same `ParentCustodyCheck` for any other caller, and `PolicyApplier` records a
+`POLICY_COSIGN_REJECTED` receipt and keeps the last-known-good policy when custody is the
+reason. `PolicyApplier` reads `parent_cosignature` from `rpc_fetch_policy_v1`, which §17.13
+already returns beside the server's signature.
+
+**The second scheme is verified on the phone, not described.** `ParentCosignVerifier` checks
+`ed25519` (raw 64-byte signature over the UTF-8 canonical) and `webauthn_es256` (`clientDataJSON`
+type `webauthn.get`, challenge equal to `base64url(sha256(canonical))`, `rpIdHash` equal to the
+pinned `rp_id`, UP and UV both set, ECDSA-P256 over `authenticatorData || sha256(clientDataJSON)`
+with DER or raw `r||s` accepted). `ClientDataJson` is a small strict parser rather than
+`org.json`, so the JVM gate verifies the real bytes and a duplicated `challenge` key is refused.
+
+**Unenrollment needs both halves and an anchored clock.**
+`DeviceOwnerUnenroller.remoteAuthorizationError` keeps the command header and every binding
+check, then asks `ParentUnenrollAuthorization` when the phone is latched: the parent signature
+must verify over the prepared canonical (rebuilt from the v2 envelope's fields, or the exact
+`prepared_canonical` when the authorization carries it, bound to the same command, device, key
+and instant) against a pinned key. `unenrollRemote` reads `TrustedClock` from `PauseStore` and
+refuses (`trusted_clock_unavailable`) when it is not anchored, because an unanchored clock
+cannot judge `expires_at`. Any refusal returns `invalid_parent_cosignature` or
+`trusted_clock_unavailable` with `authorized = false` and leaves every Device Owner restriction
+in place.
+
+**The prepared canonical travels with the command.** A v2 envelope normalises `expires_at`
+to milliseconds while the parent signs the microsecond-rendered canonical from
+`rpc_prepare_unenroll_v1`, so the phone cannot rebuild those bytes from the envelope's fields.
+`sign-policy` now returns the exact `prepared_canonical` it verified the parent's signature
+over; `unenrollAuthorization` carries it inside the command's `authorization` object; the queue
+payload's `sha256` is the prepared canonical's digest (the same digest the co-signature's
+challenge names) while `authorization.sha256` stays the tagged-envelope hash the queue RPC
+checks; and the phone verifies the carried canonical names the same command, device, key,
+fingerprint, revision and expiry instant before checking the second signature over it. A
+co-signed offboarding therefore reaches the device rather than being refused as unrebuildable
+bytes, and any mismatch is still `invalid_parent_cosignature` with Device Owner retained.
+
+**Verification:** `ParentCosignVerifierTest` (server-only bypass attempts, wrong challenge,
+wrong rpId, missing UP/UV, key and scheme mismatch, real WebAuthn assertion),
+`SplitCustodyStoreTest` (one-way latch, signed first latch, rotation authorised only by an
+existing key, unreadable store), `PolicyCosignVerificationTest` (missing, forged and
+unpinned-key signatures, unlatch refusal, key rotation, hardening refusal), and
+`DeviceOwnerUnenrollerCosignTest` (latched and unlatched v1 and v2, other-command signatures,
+unanchored clock, anchored expiry, exact prepared canonical). The existing `PolicyAcceptanceTest`,
+`PolicyApplierTest`, `SneakernetPolicyTest` and `DeviceOwnerUnenrollerTest` keep passing for
+unlatched devices. `./tools/check-android.sh` is the gate.
+
+### 18.21 The phone's own updater pinned by its parents (W12-02D)
+
+A Device Owner installs on a family's behalf, so the repository signature answers *the
+maintainer's release key produced these bytes* and never *this family agreed to run them*.
+When a household splits custody, `device_owner.auto_update.release_gate` is the missing
+statement: one `parent_pinned` archive named by `allowed_apk_sha256`,
+`allowed_version_code` and `allowed_signer_sha256`, with an `expires_at` deadline, inside
+the policy the parents co-signed. The phone fails closed on a gate it cannot read, refuses
+to go backwards even if a pin names an older version, and refuses a pin whose signer is not
+the compiled allowlist or whose expiry is compared against an unanchored clock. Without a pin
+a latched phone records `AWAITING_PARENT_PIN` and waits rather than burning its two-strike
+retry budget; after download it re-hashes the file and re-reads the archive's signing
+certificates before the install session commits. `MY_PACKAGE_REPLACED` and every sync
+heartbeat report `UNAPPROVED_BINARY_DETECTED` when the running APK is not the pinned one.
+The portal `/updates` page writes the pin through the 2-of-2 co-sign flow, and the
+production F-Droid watcher refuses local trees and requires clean-CI release evidence.
+
+**Verification:** `SelfUpdateReleaseGateTest` (the 14-case matrix), `SelfUpdatePinParseTest`,
+`SelfUpdateGateNoticeTest`, `PolicyAcceptanceTest`, pgTAP `72`, and
+`portal/test/updates-release-gate.test.mjs`. `python3 -m unittest deploy/test_fdroid_watcher.py`
+covers the production lockout and evidence gate.

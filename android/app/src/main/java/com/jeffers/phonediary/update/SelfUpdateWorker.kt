@@ -51,4 +51,18 @@ class SelfUpdateWorker(
         }
 }
 
-enum class UpdateAttempt { AWAITING_PARENT, SKIPPED, NO_UPDATE, SUBMITTED, USER_ACTION_REQUIRED }
+/**
+ * What one update attempt did.
+ *
+ * [AWAITING_PARENT] is "approve this curated app the phone installs on your behalf". A
+ * candidate waiting for the phone's own release pin (KB-W12-02D) is recorded as its status
+ * outcome and returns [SKIPPED] from the installer, so it is "not yet" rather than "broken"
+ * and spends no part of the two-strike budget that exists for genuinely failing installs.
+ */
+enum class UpdateAttempt {
+    AWAITING_PARENT,
+    SKIPPED,
+    NO_UPDATE,
+    SUBMITTED,
+    USER_ACTION_REQUIRED,
+}

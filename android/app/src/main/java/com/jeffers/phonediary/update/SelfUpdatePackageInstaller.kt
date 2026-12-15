@@ -248,4 +248,21 @@ internal object SelfUpdatePackageInstaller {
     }
 
     internal fun installCallbackRequestCode(sessionId: Int): Int = sessionId
+
+    /**
+     * The signing certificates the archive on disk actually carries.
+     *
+     * Read from the file rather than from the index, because the question the release gate asks
+     * after the download is "what did we get", not "what were we promised". `getPackageArchiveInfo`
+     * is the same reader Android uses to decide whether an update may replace an installed
+     * package, so a disagreement here is one the platform would honour.
+     */
+    @Suppress("DEPRECATION")
+    internal fun archiveSignerDigests(
+        context: Context,
+        apk: File,
+    ): Set<String>? =
+        runCatching {
+            context.packageManager.getPackageArchiveInfo(apk.path, PackageManager.GET_SIGNING_CERTIFICATES)
+        }.getOrNull()?.let(::signingCertificateDigests)
 }

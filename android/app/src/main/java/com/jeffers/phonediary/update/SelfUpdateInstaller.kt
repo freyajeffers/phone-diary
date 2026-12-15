@@ -65,6 +65,17 @@ internal object SelfUpdateInstaller {
         val result =
             try {
                 installRelease(context, release)
+            } catch (pending: ParentPinPending) {
+                // "Not yet" rather than "broken": nothing is downloaded, nothing is
+                // recorded against the candidate's two-strike budget, and the status screen
+                // says which parent action the phone is waiting on (KB-W12-02D, RG-03).
+                Log.i(TAG, "candidate ${release.versionCode} is waiting for a parent pin: ${pending.reason}")
+                statusStore.recordOutcome(
+                    checkedAtEpochMillis = System.currentTimeMillis(),
+                    outcome = UpdateStatusOutcome.AWAITING_PARENT_PIN,
+                    candidateVersionCode = release.versionCode,
+                )
+                return UpdateAttempt.SKIPPED
             } catch (error: IOException) {
                 recordInstallFailure(statusStore, release, error)
             } catch (error: SecurityException) {
@@ -204,10 +215,33 @@ internal object SelfUpdateInstaller {
             }
         }
 
+        // The phone's own release gate (KB-W12-02D). Unlike the curated check above this runs
+        // for every install, Device Owner or not: a latched household's phone must not be
+        // handed a build the parents never pinned, whichever install path reaches it.
+        val pin = managedPolicy.selfUpdatePin
+        val pinRefusal =
+            SelfUpdatePinGate.refusal(
+                context = context,
+                pin = pin,
+                release = release,
+                installedVersionCode = installed.longVersionCode,
+            )
+        if (pinRefusal != null) {
+            Log.w(TAG, "candidate ${release.versionCode} is not parent-pinned: $pinRefusal")
+            runCatching {
+                CaptureLog.forContext(context).record(
+                    "DO_SILENT_UPDATE_AWAITING_PARENT_PIN",
+                    "version=${release.versionCode} reason=$pinRefusal",
+                )
+            }
+            throw ParentPinPending(pinRefusal)
+        }
+
         val apk = SelfUpdateRepository.downloadAndVerify(context, release, repositoryBaseUrl)
         var submitted = false
         try {
             SelfUpdatePackageInstaller.verifyArchiveIdentity(context, apk, release)
+            SelfUpdatePinGate.verifyDownloaded(context, pin, apk, release)
             val isOwner = DeviceOwnerGuard.isOwner(context)
             SelfUpdatePackageInstaller.submit(context, release, apk)
             submitted = true

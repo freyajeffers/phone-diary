@@ -122,6 +122,8 @@ Every function is `security definer`, pins `search_path`, is revoked from `publi
 | `job_storage_circuit_breaker_v1()` | `pg_cron` | watch `pg_database_size` at 75/85/95% and shed archived history under pressure |
 | `job_check_job_liveness_v1()` | `pg_cron` | alert when a scheduled job is three cadences past its last success |
 
+`rpc_validate_policy_v1` validates the additive `device_owner.auto_update.release_gate` block (mode `parent_pinned`, lowercase SHA-256 digests, positive platform `versionCode`, UTC `expires_at`, optional `git_tag`/`rekor_log_index`, and no unknown fields) through `policy_device_owner_issues`; a bare boolean `auto_update` remains valid. The same contract now states the `device_owner.split_custody` block the phone reads (`latched` and `parent_keys` of `parent_key_id`/`scheme`/`public_key_pem`/`rp_id`).
+
 Function rules:
 
 1. First statement resolves the caller: `auth.uid()` must map to an active membership or an active device; otherwise raise `PT403`.
