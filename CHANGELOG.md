@@ -2,6 +2,7 @@
 
 - Fixed enrollment-store persistence, cross-family wipe, and pair-again regressions.
 - Updated Android dependency/catalog wiring and release CI configuration.
+- Added bounded screen-snapshot capture output, WebView degradation, and stable native/WebView content hashes.
 
 ## [0.29.2] — 2026-12-15
 

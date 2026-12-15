@@ -10,6 +10,8 @@ package pd.screen_snapshot.v1
 
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import java.security.MessageDigest
+import kotlin.math.floor
 import android.graphics.Rect as AndroidRect
 
 /** Stable wire schema for accessibility-derived screen snapshots. */
@@ -23,6 +25,8 @@ const val MAX_TEXT: Int = 500
 const val MAX_DESCRIPTION: Int = 160
 const val MAX_HINT: Int = 160
 const val MAX_ERROR: Int = 160
+const val MAX_WEBVIEW_NODES: Int = 160
+const val MAX_WEBVIEW_BYTES: Int = 16_384
 
 /** A device-independent rectangle used by the pure pruning and hashing stages. */
 data class Rect(
@@ -106,19 +110,25 @@ data class CaptureEnv(
     val maxRawVisit: Int = MAX_RAW_VISIT,
     val maxDepth: Int = MAX_DEPTH,
     val maxNodes: Int = MAX_NODES,
+    val dp: Float = 1f,
+    val packageName: String? = null,
+    val screenText: String? = null,
 ) {
     init {
         require(maxRawVisit > 0) { "maxRawVisit must be positive" }
         require(maxDepth >= 0) { "maxDepth must not be negative" }
         require(maxNodes > 0) { "maxNodes must be positive" }
+        require(dp > 0f) { "dp must be positive" }
     }
 }
 
 /** Capture-facing result; serialization and hashing are intentionally later-stage concerns. */
 data class CaptureBundle(
     val screenText: String,
-    val snapshot: ScreenSnapshot? = null,
+    val snapshotJson: String? = null,
     val contentHash: String? = null,
+    /** In-memory form retained for callers that need to inspect the accepted candidate. */
+    val snapshot: ScreenSnapshot? = null,
 )
 
 /** Compatibility names for callers that use the wire vocabulary. */
@@ -268,6 +278,231 @@ fun extractSnapshot(
     snapshot: ScreenSnapshot,
     dp: Float = 1f,
 ): ScreenSnapshot = pruneSnapshot(snapshot, dp)
+
+/**
+ * Produces the event-facing capture.  Web content is progressively degraded rather than
+ * byte-truncated: every candidate is serialized in full before it is accepted.
+ */
+fun capture(
+    rawWindows: List<RawWindow>,
+    env: CaptureEnv = CaptureEnv(),
+): CaptureBundle {
+    val rawSnapshot = ScreenSnapshot(windows = rawWindows)
+    val screenText = env.screenText ?: screenText(rawWindows)
+    val pruned = pruneSnapshot(rawSnapshot, env.dp)
+    val web = pruned.windows.any { it.root?.containsWebNode() == true }
+    val candidate = if (web) degradeWeb(pruned, env.dp) else listOf(pruned)
+    val accepted =
+        if (!web) {
+            pruned
+        } else {
+            candidate.firstOrNull {
+                it.toCanonicalJson().toByteArray(Charsets.UTF_8).size <= MAX_WEBVIEW_BYTES
+            }
+        }
+    val json = accepted?.toCanonicalJson()
+    val hash =
+        when {
+            web -> webDedupeHash(pruned, screenText, env.dp, env.packageName)
+            json != null -> sha256(json)
+            else -> null
+        }
+    return CaptureBundle(screenText, json, hash, accepted)
+}
+
+private fun screenText(windows: List<RawWindow>): String =
+    windows
+        .asSequence()
+        .flatMap { it.root?.allNodes()?.asSequence() ?: emptySequence() }
+        .flatMap { sequenceOf(it.text, it.contentDesc).filterNotNull() }
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .joinToString(" ")
+
+private fun RawNode.allNodes(): List<RawNode> =
+    buildList {
+        add(this@allNodes)
+        children.forEach { addAll(it.allNodes()) }
+    }
+
+private fun RawNode.containsWebNode(): Boolean = isWebNode(this) || children.any { it.containsWebNode() }
+
+private fun degradeWeb(
+    snapshot: ScreenSnapshot,
+    dp: Float,
+): List<ScreenSnapshot> {
+    val compact = snapshot.mapWebRoots { compactWeb(it, dp) }
+    val interactive = snapshot.mapWebRoots { compactWeb(it, dp).interactiveOnly() }
+    val bare = snapshot.mapWebRoots { webLeaf(it) }
+    return listOf(compact, interactive, bare)
+}
+
+private fun ScreenSnapshot.mapWebRoots(transform: (RawNode) -> RawNode): ScreenSnapshot =
+    copy(windows = windows.map { window -> window.copy(root = window.root?.mapWebRoots(transform)) })
+
+private fun RawNode.mapWebRoots(transform: (RawNode) -> RawNode): RawNode {
+    val mapped = copy(children = children.map { it.mapWebRoots(transform) })
+    return if (isWebNode(mapped)) transform(mapped) else mapped
+}
+
+private fun compactWeb(
+    node: RawNode,
+    dp: Float,
+): RawNode {
+    val kept =
+        node.children
+            .map { compactWeb(it, dp) }
+            .filter { !isTinyEmpty(it, dp) }
+    val coalesced = coalesceText(kept, dp)
+    return limitWebNodes(node.copy(children = coalesced))
+}
+
+private fun limitWebNodes(
+    node: RawNode,
+    remaining: Int = MAX_WEBVIEW_NODES,
+): RawNode {
+    if (remaining <= 1) return node.copy(children = emptyList())
+    val kept = ArrayList<RawNode>()
+    var slots = remaining - 1
+    for (child in node.children) {
+        if (slots <= 0) break
+        val bounded = limitWebNodes(child, slots)
+        val used = bounded.allNodes().size
+        kept += bounded
+        slots -= used
+    }
+    return node.copy(children = kept)
+}
+
+private fun isTinyEmpty(
+    node: RawNode,
+    dp: Float,
+): Boolean {
+    val empty =
+        node.text.isNullOrBlank() &&
+            node.contentDesc.isNullOrBlank() &&
+            node.hint.isNullOrBlank() &&
+            node.error.isNullOrBlank() &&
+            node.children.isEmpty()
+    val threshold = kotlin.math.ceil(4f * dp).toInt()
+    return empty && (node.bounds.width < threshold || node.bounds.height < threshold)
+}
+
+private fun coalesceText(
+    nodes: List<RawNode>,
+    dp: Float,
+): List<RawNode> {
+    if (nodes.size < 2) return nodes
+    val result = ArrayList<RawNode>(nodes.size)
+    nodes.forEach { node ->
+        val previous = result.lastOrNull()
+        if (previous != null && canCoalesce(previous, node, dp)) {
+            val text = listOfNotNull(previous.text, node.text).joinToString(" ")
+            result[result.lastIndex] =
+                previous.copy(
+                    bounds =
+                        Rect(
+                            minOf(previous.bounds.left, node.bounds.left),
+                            minOf(previous.bounds.top, node.bounds.top),
+                            maxOf(previous.bounds.right, node.bounds.right),
+                            maxOf(previous.bounds.bottom, node.bounds.bottom),
+                        ),
+                    text = text,
+                )
+        } else {
+            result += node
+        }
+    }
+    return result
+}
+
+private fun canCoalesce(
+    a: RawNode,
+    b: RawNode,
+    dp: Float,
+): Boolean {
+    if (a.text.isNullOrBlank() || b.text.isNullOrBlank() || a.flags != b.flags) return false
+    val ay = (a.bounds.top + a.bounds.bottom) / 2f
+    val by = (b.bounds.top + b.bounds.bottom) / 2f
+    val gap = maxOf(0, maxOf(a.bounds.left, b.bounds.left) - minOf(a.bounds.right, b.bounds.right))
+    return kotlin.math.abs(ay - by) <= 4f * dp && gap <= 8f * dp
+}
+
+private fun RawNode.interactiveOnly(): RawNode =
+    copy(
+        children =
+            children
+                .mapNotNull { child ->
+                    val reduced = child.interactiveOnly()
+                    if (
+                        isInteractive(reduced) ||
+                        hasMeaningfulText(reduced) ||
+                        reduced.children.isNotEmpty()
+                    ) {
+                        reduced
+                    } else {
+                        null
+                    }
+                }.take(MAX_WEBVIEW_NODES - 1),
+    )
+
+private fun isInteractive(node: RawNode): Boolean {
+    val value = "${node.className.orEmpty()} ${node.resourceId.orEmpty()}".lowercase()
+    return listOf("button", "checkbox", "radio", "switch", "edittext", "textfield", "link", "clickable")
+        .any { value.contains(it) }
+}
+
+private fun hasMeaningfulText(node: RawNode): Boolean =
+    !node.text.isNullOrBlank() || !node.contentDesc.isNullOrBlank() || !node.hint.isNullOrBlank()
+
+private fun webLeaf(node: RawNode): RawNode =
+    node.copy(
+        className = "WEBVIEW",
+        text = null,
+        contentDesc = null,
+        hint = null,
+        error = null,
+        children = emptyList(),
+        cl = node.cl or FLAGS.CL,
+    )
+
+private fun webDedupeHash(
+    snapshot: ScreenSnapshot,
+    screenText: String,
+    dp: Float,
+    packageName: String?,
+): String {
+    val roots =
+        snapshot.windows
+            .asSequence()
+            .flatMap { it.root?.allNodes()?.asSequence() ?: emptySequence() }
+            .filter(::isWebNode)
+            .toList()
+    val rows =
+        roots
+            .asSequence()
+            .flatMap { it.allNodes().asSequence() }
+            .filter(::isInteractive)
+            .map { node ->
+                val q = 8f * dp
+                val b = node.bounds
+                listOf(
+                    floor(b.left / q).toInt(),
+                    floor(b.top / q).toInt(),
+                    floor(b.right / q).toInt(),
+                    floor(b.bottom / q).toInt(),
+                ).joinToString(",")
+            }.sorted()
+            .joinToString(";")
+    val stablePackage = packageName ?: roots.firstOrNull()?.packageName.orEmpty()
+    return sha256(listOf(stablePackage, screenText, rows).joinToString("\u001f"))
+}
+
+private fun sha256(value: String): String =
+    MessageDigest
+        .getInstance("SHA-256")
+        .digest(value.toByteArray(Charsets.UTF_8))
+        .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
 
 private fun pruneNode(
     node: RawNode,
