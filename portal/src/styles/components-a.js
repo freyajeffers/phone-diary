@@ -237,4 +237,144 @@ export const COMPONENTS_A_CSS = `
   @media screen {
     .timeline blockquote { max-height: 14rem; overflow: auto; }
   }
+
+  /* --- Structural screen previews -------------------------------------------------
+     The phone sends a schematic, never a screenshot. Keep its paint in this external
+     sheet so the SVG remains safe under style-src 'self' and can inherit the portal's
+     selected appearance without putting style attributes in the event data. The
+     screen-preview-* values are deliberately separate aliases: a preview can carry a
+     captured phone palette while the surrounding page uses a different theme. */
+  .screen-preview-svg {
+    --screen-preview-palette: var(--card);
+    --screen-preview-stroke: var(--rule);
+    --screen-preview-hatch: var(--line);
+    --screen-preview-muted-text: var(--muted);
+    --screen-preview-halo: var(--accent-soft);
+    --screen-preview-scroll-track: var(--line);
+    --screen-preview-truncation-footer: var(--muted);
+    --screen-preview-webview: var(--sunken);
+    --screen-preview-web-tag: var(--muted);
+    --screen-preview-overlap: var(--card);
+    --screen-preview-text: var(--fg);
+    display: block;
+    max-width: 100%;
+    height: auto;
+    background: var(--screen-preview-palette);
+    color: var(--screen-preview-text);
+  }
+  /* Snapshot appearance wins over the portal page appearance. The high-contrast aliases
+     keep the monochrome diagram legible when the parent has selected an accessibility mode. */
+  .screen-preview-svg.screen-preview-light {
+    --screen-preview-palette: #fff;
+    --screen-preview-stroke: #6f6a60;
+    --screen-preview-hatch: #e2ded7;
+    --screen-preview-muted-text: #5c574e;
+    --screen-preview-halo: #d9e7e0;
+    --screen-preview-scroll-track: #b4afa5;
+    --screen-preview-truncation-footer: #5c574e;
+    --screen-preview-webview: #f2efe8;
+    --screen-preview-web-tag: #5c574e;
+    --screen-preview-overlap: #fff;
+    --screen-preview-text: #1c1b18;
+  }
+  .screen-preview-svg.screen-preview-dark,
+  .screen-preview-svg.screen-preview-oled,
+  .screen-preview-svg.screen-preview-hc-dark {
+    --screen-preview-palette: #16171a;
+    --screen-preview-stroke: #8c8578;
+    --screen-preview-hatch: #2b2d31;
+    --screen-preview-muted-text: #9a978f;
+    --screen-preview-halo: #23372f;
+    --screen-preview-scroll-track: #56585d;
+    --screen-preview-truncation-footer: #9a978f;
+    --screen-preview-webview: #101114;
+    --screen-preview-web-tag: #9a978f;
+    --screen-preview-overlap: #1d1f23;
+    --screen-preview-text: #ecebee;
+  }
+  .screen-preview-svg.screen-preview-hc-light {
+    --screen-preview-palette: #fff;
+    --screen-preview-stroke: #3a3a3a;
+    --screen-preview-hatch: #767676;
+    --screen-preview-muted-text: #2e2e2e;
+    --screen-preview-halo: #d5ede3;
+    --screen-preview-scroll-track: #767676;
+    --screen-preview-truncation-footer: #2e2e2e;
+    --screen-preview-webview: #f2f2f2;
+    --screen-preview-web-tag: #2e2e2e;
+    --screen-preview-overlap: #fff;
+    --screen-preview-text: #000;
+  }
+  .screen-preview-svg.screen-preview-dark,
+  .screen-preview-svg.screen-preview-oled,
+  .screen-preview-svg.screen-preview-hc-dark,
+  .screen-preview-svg.screen-preview-light,
+  .screen-preview-svg.screen-preview-hc-light {
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  .screen-preview-svg .screen-preview-node {
+    fill: var(--screen-preview-palette);
+    stroke: var(--screen-preview-stroke);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+  .screen-preview-svg .screen-preview-control,
+  .screen-preview-svg .screen-preview-clickable-card {
+    fill: var(--screen-preview-palette);
+    stroke: var(--screen-preview-stroke);
+    stroke-width: 1.25;
+  }
+  .screen-preview-svg .screen-preview-overlap-fill {
+    fill: var(--screen-preview-overlap);
+    fill-opacity: 1;
+    stroke: var(--screen-preview-stroke);
+    stroke-width: 1;
+    vector-effect: non-scaling-stroke;
+  }
+  .screen-preview-svg .screen-preview-canvas-halo {
+    fill: none;
+    stroke: var(--screen-preview-halo);
+    stroke-width: 3;
+    vector-effect: non-scaling-stroke;
+  }
+  .screen-preview-svg .screen-preview-text,
+  .screen-preview-svg .screen-preview-web-text {
+    fill: var(--screen-preview-muted-text);
+    font-family: var(--font-sans);
+    font-size: 12px;
+  }
+  .screen-preview-svg .screen-preview-font-floor { font-size: max(10px, .85em); }
+  .screen-preview-svg .screen-preview-scroll-track {
+    fill: none;
+    stroke: var(--screen-preview-scroll-track);
+    stroke-width: 2;
+    opacity: .8;
+    vector-effect: non-scaling-stroke;
+  }
+  .screen-preview-svg .screen-preview-truncation-footer,
+  .screen-preview-svg .screen-preview-chat-gap {
+    fill: none;
+    stroke: var(--screen-preview-truncation-footer);
+    stroke-width: 1.25;
+    stroke-dasharray: 4 3;
+    vector-effect: non-scaling-stroke;
+  }
+  .screen-preview-svg .screen-preview-hatch-line {
+    fill: none;
+    stroke: var(--screen-preview-hatch);
+    stroke-width: 1;
+  }
+  .screen-preview-svg .screen-preview-webview { fill: var(--screen-preview-webview); }
+  .screen-preview-svg .screen-preview-webview-placeholder {
+    stroke: var(--screen-preview-stroke);
+    stroke-width: 1;
+  }
+  .screen-preview-svg .screen-preview-web-tag {
+    fill: var(--screen-preview-web-tag);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: .08em;
+  }
 `;
