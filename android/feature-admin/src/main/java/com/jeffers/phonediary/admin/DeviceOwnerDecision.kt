@@ -108,6 +108,7 @@ object DeviceOwnerDecision {
         privateDnsEnabled: Boolean = false,
         vpnEnabled: Boolean = false,
         tetheringLocked: Boolean = false,
+        locationRequired: Boolean = false,
         sdkInt: Int = Build.VERSION.SDK_INT,
     ): Set<String> {
         val result = linkedSetOf(DeviceOwnerRestrictions.CONFIG_DATE_TIME)
@@ -137,6 +138,16 @@ object DeviceOwnerDecision {
         if (privateDnsEnabled) result += DeviceOwnerRestrictions.CONFIG_PRIVATE_DNS
         if (vpnEnabled) result += DeviceOwnerRestrictions.CONFIG_VPN
         if (tetheringLocked) result += DeviceOwnerRestrictions.CONFIG_TETHERING
+        // Location settings, refused only where the guard needs them (R5-05). The audit found
+        // the mirror-image gap: a STRICT profile that requires location left
+        // `DISALLOW_CONFIG_LOCATION` unset, so the child could switch the sensor off and the
+        // diary's location line would simply stop — a policy that looks enforced from the
+        // parent's side and is off from the phone's. Where the policy does need location, the
+        // restriction is withheld instead: taking the settings screen away from a phone whose
+        // only fix is *in* those settings is how a guard becomes unfixable by its owner.
+        if (profile == HardeningProfile.STRICT && !locationRequired) {
+            result += DeviceOwnerRestrictions.CONFIG_LOCATION
+        }
         return result
     }
 
@@ -153,4 +164,17 @@ object DeviceOwnerDecision {
         }
 
     fun userControlDisabledPackages(phoneDiaryPackage: String): Set<String> = setOf(phoneDiaryPackage)
+
+    /**
+     * Whether this policy actually asks the phone to place itself (R5-05).
+     *
+     * The three categories are the same names `applyPermissionGrants` reads, and they are read
+     * in one place so a restriction that depends on the answer cannot disagree with the
+     * permission it is protecting. `location_background` implies the foreground grant: a phone
+     * asked only for background location still has to render the diary's map.
+     */
+    fun requiresLocation(requiredCategories: Set<String>): Boolean =
+        requiredCategories.any {
+            it == "location" || it == "location_precise" || it == "location_background"
+        }
 }

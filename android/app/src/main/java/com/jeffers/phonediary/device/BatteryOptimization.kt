@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.device
 
+import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -66,6 +67,41 @@ object BatteryOptimization {
                 standing(manager.isIgnoringBatteryOptimizations(context.packageName))
             }
         }.getOrDefault(BatteryStanding.UNKNOWN)
+
+    /**
+     * The platform's own name for how hard Android is allowed to park this app (R4-02).
+     *
+     * A standby bucket is the other half of the battery question: `isIgnoringBatteryOptimizations`
+     * says whether the app was exempted on request, while the bucket is where the platform has
+     * actually put it — a Samsung or Xiaomi phone can leave the exemption in place and still
+     * push the app into `rare`, at which point the overnight sync does not run and the silence
+     * watchdog sees a dead phone that is not dead. Reported in the same closed vocabulary the
+     * server validates, so an unknown bucket is `unknown` rather than a word the dashboard has
+     * to guess at.
+     */
+    fun standbyBucketName(bucket: Int): String =
+        when (bucket) {
+            UsageStatsManager.STANDBY_BUCKET_EXEMPTED, UsageStatsManager.STANDBY_BUCKET_ACTIVE -> "active"
+            UsageStatsManager.STANDBY_BUCKET_WORKING_SET -> "working_set"
+            UsageStatsManager.STANDBY_BUCKET_FREQUENT -> "frequent"
+            UsageStatsManager.STANDBY_BUCKET_RARE -> "rare"
+            UsageStatsManager.STANDBY_BUCKET_RESTRICTED -> "restricted"
+            UsageStatsManager.STANDBY_BUCKET_NEVER -> "never"
+            else -> "unknown"
+        }
+
+    /**
+     * This app's current bucket, or `unknown` when the platform will not say.
+     *
+     * `getAppStandbyBucket()` answers for the calling app without usage access; a failure is
+     * reported as `unknown` rather than as a comfortable `active`, because the point of the
+     * field is to explain silence, and a guess explains nothing.
+     */
+    fun readStandbyBucket(context: Context): String =
+        runCatching {
+            val manager = context.getSystemService(UsageStatsManager::class.java)
+            if (manager == null) "unknown" else standbyBucketName(manager.appStandbyBucket)
+        }.getOrDefault("unknown")
 
     fun requestIntent(context: Context): Intent {
         val direct =

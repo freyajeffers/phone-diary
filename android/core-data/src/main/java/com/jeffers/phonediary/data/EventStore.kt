@@ -88,6 +88,11 @@ class EventStore private constructor(
      * platform's notification key; [contentHash] decides whether the update is
      * actually different, so an app re-posting an unchanged notification is not
      * recorded twice.
+     *
+     * Once the child has consented to `notification_text`, replacing the row would delete
+     * words they agreed to share, so the queue keeps one row per distinct message instead
+     * (R6-05). The rule itself lives in [ThreadAppend], which is pure and asserted on the
+     * JVM; this function is only the transaction that applies it.
      */
     fun appendOrReplace(
         notificationKey: String,
@@ -96,24 +101,33 @@ class EventStore private constructor(
         val changed =
             runCatching {
                 val db = requireDatabase()
-                var replaced = false
+                var wrote = false
                 db.runInTransaction {
                     val events = db.events()
-                    val existing = events.rowForKey(notificationKey)
-                    if (existing == null) {
-                        events.insert(event.copy(localSeq = allocateLocalSeq(db)).toRow())
-                        makeRoom(db)
-                        replaced = true
-                    } else {
-                        val previous = existing.contentHash
-                        val fresh = event.contentHash()
-                        if (previous == null || previous != fresh) {
-                            events.replace(existing.seq, event.eventType, fresh, event.encoded)
-                            replaced = true
+                    val threads = db.threads()
+                    val rows = threads.rowsForKey(notificationKey)
+                    val plan =
+                        ThreadAppend.plan(
+                            existingHashes = rows.map { it.contentHash },
+                            freshHash = event.contentHash(),
+                            textConsented = CollectionGate.allows("notification_text"),
+                        )
+                    when (plan.action) {
+                        ThreadAppend.Action.UNCHANGED -> Unit
+                        ThreadAppend.Action.REPLACE_OLDEST -> {
+                            val existing = rows.first()
+                            events.replace(existing.seq, event.eventType, event.contentHash(), event.encoded)
+                            wrote = true
+                        }
+                        ThreadAppend.Action.APPEND -> {
+                            events.insert(event.copy(localSeq = allocateLocalSeq(db)).toRow())
+                            if (plan.evict > 0) threads.deleteOldestForKey(notificationKey, plan.evict)
+                            makeRoom(db)
+                            wrote = true
                         }
                     }
                 }
-                replaced
+                wrote
             }.getOrDefault(false)
         if (changed) recordReceipt(event)
     }
