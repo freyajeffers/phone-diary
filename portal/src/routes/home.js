@@ -74,9 +74,9 @@ export async function getFamilyPage(c) {
   // A parent who is not the owner sees the notice while a deletion is pending — they are
   // the second signature it may be waiting for — and never the form that starts one.
   const isParent = isOwner || role === "parent";
-  const deletion = isParent
-    ? await familyDeletionStatus(client, family.id).catch(() => null)
-    : null;
+  // Every member can read the notice (W12-02G): a child whose family is scheduled for
+  // deletion sees the same 72-hour cooling-off banner, without the receipt code.
+  const deletion = await familyDeletionStatus(client, family.id).catch(() => null);
 
   /** @type {any[]} */
   const devices = await listDevices(client, family.id);

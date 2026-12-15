@@ -5,6 +5,9 @@ packages first" is where a watchdog goes to die.
 
 | File | What it is |
 | :--- | :--- |
+| `anchor-chains.mjs` | Server-side anchoring daemon: builds zero-PII checkpoints, anchors Rekor/TSA, appends to the parent WORM bucket, records receipts. |
+| `jcs.mjs` | RFC 8785 canonical JSON for the daemon, checked against the same vectors as the Python/browser halves. |
+| `worm_put.mjs` | Append-only PutObject client (SigV4 + local mirror), shared by the anchoring daemon and backup shipping. |
 | `deadman_monitor.py` | The monitor: reads the bucket, runs the checks, keeps state, writes `last_ok.json`, alerts by exit code and webhook. |
 | `worm_store.py` | The bucket: a local directory mirror, or S3/R2 read over `urllib` with SigV4 signed by hand. Also the write-token scope check. |
 | `checkpoint.py` | The `chk_<012d>.json` object contract: keys, fields, validation, canonical digest. |
@@ -15,7 +18,8 @@ packages first" is where a watchdog goes to die.
 | `fixtures/sigv4-vectors.json` | Known answers from botocore, so a hand-rolled signer is checked against the reference implementation. |
 
 ```bash
-python3 tools/witness/test_deadman_monitor.py      # the whole suite, no network, no bucket
+python3 tools/witness/test_deadman_monitor.py      # the parent's monitor, no network
+node --test tools/witness/anchor-chains.test.mjs   # the server's anchoring daemon, no network
 ```
 
 Design notes, the check table, severities, the state file and the deployment options are in

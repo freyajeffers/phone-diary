@@ -56,6 +56,10 @@ echo "== 2-of-2 parent co-signatures (WebAuthn ES256 and offline Ed25519) =="
 node --test supabase/functions/sign-policy/cosign_test.mjs
 
 echo
+echo "== the six-word slow-KDF Operation SAS (W12-02G) =="
+node --test supabase/functions/sign-policy/operation_sas_test.mjs
+
+echo
 echo "== signing boundary =="
 node --test supabase/functions/sign-policy/crypto_test.mjs
 

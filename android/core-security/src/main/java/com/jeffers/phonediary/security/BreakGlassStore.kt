@@ -98,18 +98,31 @@ class BreakGlassStore(
             lastStepByScope = steps,
             failures = prefs.getInt(KEY_FAILURES, 0),
             lockedUntilElapsedMillis = prefs.getLong(KEY_LOCKED_UNTIL, 0L),
+            lockedBootCount = prefs.getLong(KEY_LOCKED_BOOT, BreakGlass.UNKNOWN_BOOT),
         )
     }
 
-    fun saveState(state: BreakGlassState) {
+    /**
+     * Writes a verdict's state, and answers whether the phone actually has it.
+     *
+     * `commit()`, not `apply()`, and the caller applies the action only after this returns
+     * true. An accepted code spends a step; if the step were still in memory when the app
+     * died, the same eight digits would open a second block after the restart — the replay
+     * rule is only a rule if the record of it is durable *before* the effect (R12-CR-09).
+     */
+    fun saveState(state: BreakGlassState): Boolean {
         val editor = prefs.edit()
         for ((scope, step) in state.lastStepByScope) {
             editor.putLong(stepKey(scope), step)
         }
-        editor
-            .putInt(KEY_FAILURES, state.failures)
-            .putLong(KEY_LOCKED_UNTIL, state.lockedUntilElapsedMillis)
-            .apply()
+        val written =
+            editor
+                .putInt(KEY_FAILURES, state.failures)
+                .putLong(KEY_LOCKED_UNTIL, state.lockedUntilElapsedMillis)
+                .putLong(KEY_LOCKED_BOOT, state.lockedBootCount)
+                .commit()
+        if (!written) Log.w(TAG, "break-glass attempt could not be recorded")
+        return written
     }
 
     /** Removes the seed and every attempt counter. Used when a phone is unpaired. */
@@ -126,6 +139,7 @@ class BreakGlassStore(
         const val KEY_LAST_ATTEMPT = "last_attempt_millis"
         const val KEY_FAILURES = "failures"
         const val KEY_LOCKED_UNTIL = "locked_until_elapsed"
+        const val KEY_LOCKED_BOOT = "locked_boot_count"
         const val RETRY_AFTER_MILLIS = 60 * 60_000L
     }
 }

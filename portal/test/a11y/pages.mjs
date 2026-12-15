@@ -79,6 +79,7 @@ const policyBody = {
       bedtime_end: "07:00",
       private_dns_host: "dns.example.test",
       vpn_package: "com.example.vpn",
+      vpn_signer_sha256: "AA:BB:CC:DD",
       vpn_lockdown: true,
       vpn_allowlist: ["com.jeffers.phonediary"],
       frp_account_ids: ["parent@example.test"],
@@ -292,6 +293,45 @@ const frame = (body, options = {}) =>
  * entry per branch: the empty family and the populated one, the applied revision and the
  * refused one, a search that matched and one that did not.
  */
+// A verification bundle shaped like `rpc_verification_bundle_v1`'s answer, so the
+// "Proof & integrity" page is rendered from the same facts a real export carries.
+const verificationBundle = {
+  v: 1,
+  kind: "phone-diary-verification-bundle",
+  family: { id: family.id, name: family.name, deletion_state: "active" },
+  role: "viewer",
+  audit: {
+    chain: { seq: 412, head_hash: "a1".repeat(32) },
+    total_entries: 412,
+    truncated: false,
+    entries: [],
+    sensitive_reads: [
+      { id: "r1", action: "READ_SENSITIVE_DATA", actor_id: "u1", target_id: device.id, detail: { category: "diary", rows: 3 }, created_at: NOW },
+      { id: "r2", action: "READ_SENSITIVE_DATA", actor_id: "u1", target_id: device.id, detail: { category: "location", rows: 12 }, created_at: EARLIER },
+    ],
+  },
+  devices: [
+    {
+      id: device.id,
+      nickname: device.nickname,
+      key_fingerprint: "sha256:0123456789abcdef",
+      public_key_pem: "-----BEGIN PUBLIC KEY-----",
+      attestation_level: "strongbox",
+      enrollment_state: "active",
+      created_at: EARLIER,
+    },
+  ],
+  device_chains: [],
+  sync_proofs: [],
+  policies: [
+    { device_id: device.id, revision: 11, signing_key_id: "local-dev-1", parent_cosignature: null },
+    { device_id: device.id, revision: 12, signing_key_id: "local-dev-1", parent_cosignature: { scheme: "ed25519" } },
+  ],
+  parent_keys: [],
+  custody: { enforced: true },
+  witness: { checkpoints: [{ seq: 7, checkpoint_sha256: "b2".repeat(32), created_text: NOW }] },
+};
+
 export const RENDERS = [
   { source: "signInPage", name: "sign-in", html: frame(views.signInPage({ csrf })) },
   {
@@ -1271,5 +1311,10 @@ export const RENDERS = [
       }),
       { current: "overview" },
     ),
+  },
+  {
+    source: "integrityPage",
+    name: "proof and integrity",
+    html: frame(views.integrityPage({ family, role: "viewer", bundle: verificationBundle }), { current: "integrity" }),
   },
 ];

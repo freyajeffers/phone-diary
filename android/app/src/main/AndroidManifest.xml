@@ -94,6 +94,8 @@
         android:name=".PhoneDiaryApplication"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
+        android:fullBackupContent="false"
+        android:usesCleartextTraffic="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:localeConfig="@xml/locales_config"
@@ -304,10 +306,13 @@
             android:enabled="true"
             android:exported="false" />
 
+        <!-- Only BOOT_COMPLETED is declared here; it is a protected broadcast the system
+             delivers to non-exported receivers, so nothing outside the system needs to
+             reach this receiver (R12-AN-09). -->
         <receiver
             android:name=".guard.ScreenStateReceiver"
             android:enabled="true"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>

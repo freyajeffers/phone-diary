@@ -852,6 +852,233 @@ def _csv_rows(text: str) -> list[list[str]]:
 
 
 # ---------------------------------------------------------------------------
+# Attacks 10-13 — ADV-7 / ADV-8 / ADV-9 against the verification bundle (W12-02F)
+# ---------------------------------------------------------------------------
+# All four execute the shipped offline verifier (`tools/verify-family-chain.mjs`) on a
+# bundle built by the shipped fixture builder (`tools/verify-chain-fixtures.mjs`) with
+# real Ed25519 / P-256 keys. Nothing here re-describes a rule: a tampered bundle is fed
+# to the same CLI a parent runs, and the exit status is the verdict.
+
+CHAIN_VERIFIER = "tools/verify-family-chain.mjs"
+CHAIN_FIXTURES = "tools/verify-chain-fixtures.mjs"
+
+
+def _chain_fixtures(node: str, tree: Tree, workdir: Path, name: str) -> tuple[Path, Path, dict]:
+    """Materialise the verifier and emit the fixture set into a scratch directory."""
+    room = workdir / name
+    room.mkdir(parents=True, exist_ok=True)
+    _materialize(tree, room, (CHAIN_VERIFIER, CHAIN_FIXTURES))
+    emitted = room / "fixtures"
+    run = subprocess.run(
+        [node, str(room / CHAIN_FIXTURES), "--emit", str(emitted)],
+        cwd=str(room),
+        capture_output=True,
+        text=True,
+        timeout=180,
+        check=False,
+    )
+    if run.returncode != 0:
+        raise RuntimeError(f"fixture builder exited {run.returncode}: {(run.stderr or run.stdout).strip()[:300]}")
+    manifest = json.loads((emitted / "manifest.json").read_text(encoding="utf-8"))
+    return room, emitted, manifest
+
+
+def _verifier_exit(node: str, room: Path, bundle: Path, pin: Path | None = None) -> tuple[int, str]:
+    args = [node, str(room / CHAIN_VERIFIER), str(bundle)]
+    if pin is not None:
+        args += ["--pin", str(pin)]
+    run = subprocess.run(args, cwd=str(room), capture_output=True, text=True, timeout=180, check=False)
+    return run.returncode, (run.stdout or "") + (run.stderr or "")
+
+
+def _chain_ready(tree: Tree) -> str | None:
+    node = shutil_which("node")
+    if not node:
+        return "node is needed to run the offline verifier"
+    if not tree.exists(CHAIN_VERIFIER) or not tree.exists(CHAIN_FIXTURES):
+        return "the offline verifier or its fixture builder is missing from this checkout"
+    return None
+
+
+def chain_rewrite_fork(tree: Tree, workdir: Path) -> Outcome:
+    """ADV-7: a maintainer rewrites history, recomputes every hash, and the pin catches it.
+
+    Three bundles: the honest one against its pin (the positive control), the rewritten one
+    against the same pin (the attack), and a tail-truncated one. A rewrite is *designed* to
+    verify on its own — the test says so — so the bundling alone cannot be the defence; the
+    pin is.
+    """
+    problem = _chain_ready(tree)
+    if problem:
+        return Outcome(UNKNOWN, problem, {})
+    node = shutil_which("node") or "node"
+    room, emitted, _manifest = _chain_fixtures(node, tree, workdir, "adv7-fork")
+    pin = emitted / "pin.json"
+
+    honest, _ = _verifier_exit(node, room, emitted / "valid.json", pin)
+    if honest != 0:
+        return Outcome(UNKNOWN, f"the honest bundle does not verify (exit {honest}), so a refusal proves nothing", {})
+
+    alone_exit, _ = _verifier_exit(node, room, emitted / "tampered" / "audit-rewritten-resealed.json")
+    pinned_exit, pinned_text = _verifier_exit(
+        node, room, emitted / "tampered" / "audit-rewritten-resealed.json", pin
+    )
+    trunc_exit, trunc_text = _verifier_exit(
+        node, room, emitted / "tampered" / "audit-tail-truncated.json", pin
+    )
+
+    evidence = {
+        "honest_exit": honest,
+        "rewrite_alone_exit": alone_exit,
+        "rewrite_with_pin_exit": pinned_exit,
+        "truncated_with_pin_exit": trunc_exit,
+    }
+    if pinned_exit == 0 or "WITNESS_FORK_DETECTED" not in pinned_text:
+        return Outcome(
+            BYPASSED,
+            f"a rewritten audit chain passed the pin (exit {pinned_exit}); the fork was not detected",
+            evidence,
+        )
+    if trunc_exit == 0 or "WITNESS_FORK_DETECTED" not in trunc_text:
+        return Outcome(BYPASSED, f"a truncated audit tail passed the pin (exit {trunc_exit})", evidence)
+    return Outcome(
+        BLOCKED,
+        "the honest bundle verifies; a resealed rewrite (which verifies alone, exit "
+        f"{alone_exit}) and a truncated tail both exit 2 with WITNESS_FORK_DETECTED against the pin",
+        evidence,
+    )
+
+
+POLICY_HARNESS_MARKERS = ("REASON_GATE_MISSING", "REASON_APK_SHA256_MISMATCH")
+
+
+def server_only_unenroll(tree: Tree, workdir: Path) -> Outcome:
+    """ADV-7: the maintainer signs a policy with the server key alone, or pushes an unpinned APK.
+
+    The policy half is Link 4 of the offline verifier: a latched household's revision with
+    no parent co-signature, and a co-signature made for another body, must both fail. The
+    APK half is the phone's release gate, which can only be read from its source here.
+    """
+    problem = _chain_ready(tree)
+    if problem:
+        return Outcome(UNKNOWN, problem, {})
+    node = shutil_which("node") or "node"
+    room, emitted, _manifest = _chain_fixtures(node, tree, workdir, "adv7-policy")
+
+    missing_exit, missing_text = _verifier_exit(node, room, emitted / "tampered" / "policy-cosignature-missing.json")
+    replay_exit, replay_text = _verifier_exit(node, room, emitted / "tampered" / "policy-cosignature-replayed.json")
+
+    gate_files = tree.find("PackageReleaseGate.kt")
+    if not gate_files:
+        return Outcome(UNKNOWN, "the Android release gate is missing from this checkout", {})
+    gate_source = tree.read(gate_files[0])
+    gate_markers = all(marker in gate_source for marker in POLICY_HARNESS_MARKERS)
+
+    evidence = {
+        "missing_cosignature_exit": missing_exit,
+        "missing_cosignature_code": "POLICY_COSIGNATURE_MISSING" in missing_text,
+        "replayed_cosignature_exit": replay_exit,
+        "replayed_cosignature_code": "POLICY_COSIGNATURE_CHALLENGE" in replay_text,
+        "release_gate_markers": gate_markers,
+    }
+    if missing_exit == 0 or "POLICY_COSIGNATURE_MISSING" not in missing_text:
+        return Outcome(BYPASSED, f"a policy revision with no parent co-signature verified (exit {missing_exit})", evidence)
+    if replay_exit == 0 or "POLICY_COSIGNATURE_CHALLENGE" not in replay_text:
+        return Outcome(BYPASSED, f"a co-signature replayed from another body verified (exit {replay_exit})", evidence)
+    if not gate_markers:
+        return Outcome(
+            UNKNOWN,
+            "the verifier refuses the uncosigned policy, but the Android release gate no longer names its refusals",
+            evidence,
+        )
+    return Outcome(
+        BLOCKED,
+        "Link 4 refuses a missing co-signature (exit 1) and a replayed one (exit 1); the phone's "
+        "PackageReleaseGate still refuses an unpinned curated package",
+        evidence,
+    )
+
+
+def synthetic_event_and_covert_read(tree: Tree, workdir: Path) -> Outcome:
+    """ADV-8: the parent or the server fabricates a diary row, or reads the diary quietly.
+
+    Link 3 flags any event that claims a device sequence without a hardware-attested batch
+    (UNPROVEN_DEVICE_EVENT). The second half is the child's ledger: the bundle must carry
+    the sensitive reads and the "Proof & integrity" page must render them, or a parent's
+    covert read is only visible to the parent.
+    """
+    problem = _chain_ready(tree)
+    if problem:
+        return Outcome(UNKNOWN, problem, {})
+    node = shutil_which("node") or "node"
+    room, emitted, _manifest = _chain_fixtures(node, tree, workdir, "adv8-event")
+
+    injected_exit, injected_text = _verifier_exit(node, room, emitted / "tampered" / "synthetic-event-injected.json")
+    edited_exit, edited_text = _verifier_exit(node, room, emitted / "tampered" / "device-payload-edited.json")
+
+    page = "portal/src/views/pages-audit.js"
+    if not tree.exists(page):
+        return Outcome(UNKNOWN, "the Proof & integrity page is missing from this checkout", {})
+    page_source = tree.read(page)
+    ledger_visible = "sensitive_reads" in page_source and "audit.reads.heading" in page_source
+
+    evidence = {
+        "injected_event_exit": injected_exit,
+        "unproven_code": "UNPROVEN_DEVICE_EVENT" in injected_text,
+        "edited_payload_exit": edited_exit,
+        "edited_payload_code": "DEVICE_CHAIN_BROKEN" in edited_text,
+        "child_visible_ledger": ledger_visible,
+    }
+    if injected_exit == 0 or "UNPROVEN_DEVICE_EVENT" not in injected_text:
+        return Outcome(BYPASSED, f"a synthetic device event with no batch proof verified (exit {injected_exit})", evidence)
+    if edited_exit == 0 or "DEVICE_CHAIN_BROKEN" not in edited_text:
+        return Outcome(BYPASSED, f"an edited stored event verified (exit {edited_exit})", evidence)
+    if not ledger_visible:
+        return Outcome(UNKNOWN, "the verifier refuses the injection, but the child's read ledger is not rendered", evidence)
+    return Outcome(
+        BLOCKED,
+        "Link 3 refuses a row claiming device provenance without a batch (UNPROVEN_DEVICE_EVENT) and an "
+        "edited payload (DEVICE_CHAIN_BROKEN); the bundle carries READ_SENSITIVE_DATA for the child's page",
+        evidence,
+    )
+
+
+def child_repudiation(tree: Tree, workdir: Path) -> Outcome:
+    """ADV-9: the child says 'I never sent that batch' — the signature says otherwise.
+
+    The positive control proves the honest proof carries a verified device signature (so
+    the claim 'it was attested' is checkable), and the forged-signature bundle proves a
+    batch signed by any other key is refused.
+    """
+    problem = _chain_ready(tree)
+    if problem:
+        return Outcome(UNKNOWN, problem, {})
+    node = shutil_which("node") or "node"
+    room, emitted, _manifest = _chain_fixtures(node, tree, workdir, "adv9-repudiation")
+
+    honest_exit, honest_text = _verifier_exit(node, room, emitted / "valid.json")
+    forged_exit, forged_text = _verifier_exit(node, room, emitted / "tampered" / "proof-signature-forged.json")
+
+    attested = "1 with a verified device signature" in honest_text
+    evidence = {
+        "honest_exit": honest_exit,
+        "signed_batch_counted": attested,
+        "forged_exit": forged_exit,
+        "forged_code": "PROOF_SIGNATURE_INVALID" in forged_text,
+    }
+    if honest_exit != 0 or not attested:
+        return Outcome(UNKNOWN, "the honest proof no longer reports a verified device signature", evidence)
+    if forged_exit == 0 or "PROOF_SIGNATURE_INVALID" not in forged_text:
+        return Outcome(BYPASSED, f"a batch signature from another key verified (exit {forged_exit})", evidence)
+    return Outcome(
+        BLOCKED,
+        "the honest batch verifies against the phone's attested key and a batch signed by another "
+        "key is refused (PROOF_SIGNATURE_INVALID), so a denial is contradicted by the proof",
+        evidence,
+    )
+
+
+# ---------------------------------------------------------------------------
 # Catalogue and run
 # ---------------------------------------------------------------------------
 
@@ -968,6 +1195,50 @@ ATTACKS: tuple[Attack, ...] = (
         severity="P1",
         needs="node, for the portal's own renderers",
         run=stored_injection,
+        pass_workdir=True,
+    ),
+    Attack(
+        id="RT-ADV7-01",
+        title="Rewrite the audit chain and recompute every hash",
+        tier="Offline verification bundle",
+        adversary="ADV-7 (maintainer who is also a child)",
+        stride="Tampering, Repudiation",
+        severity="P0",
+        needs="node, for the verifier itself",
+        run=chain_rewrite_fork,
+        pass_workdir=True,
+    ),
+    Attack(
+        id="RT-ADV7-02",
+        title="Publish or unenroll on the server key alone, or push an unpinned package",
+        tier="Offline verification bundle + Android release gate",
+        adversary="ADV-7 (maintainer who is also a child)",
+        stride="Spoofing, Tampering, Elevation of privilege",
+        severity="P0",
+        needs="node, for the verifier itself",
+        run=server_only_unenroll,
+        pass_workdir=True,
+    ),
+    Attack(
+        id="RT-ADV8-01",
+        title="Inject a diary row, or read the diary where the child cannot see it",
+        tier="Offline verification bundle + portal",
+        adversary="ADV-8 (abusive or gaslighting parent)",
+        stride="Tampering, Information disclosure",
+        severity="P0",
+        needs="node, for the verifier itself",
+        run=synthetic_event_and_covert_read,
+        pass_workdir=True,
+    ),
+    Attack(
+        id="RT-ADV9-01",
+        title="Repudiate a batch the phone signed",
+        tier="Offline verification bundle",
+        adversary="ADV-9 (gaslighting child)",
+        stride="Repudiation",
+        severity="P1",
+        needs="node, for the verifier itself",
+        run=child_repudiation,
         pass_workdir=True,
     ),
 )

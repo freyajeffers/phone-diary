@@ -244,9 +244,22 @@ class BlockActivity : ComponentActivity() {
             val store = PolicyStore(applicationContext)
             val rules = store.rules()
             when (cause) {
-                BlockCause.PARENT_PAUSE ->
+                BlockCause.PARENT_PAUSE -> {
+                    // The same two sets the guard used to decide to block, resolved the same
+                    // way. They used to be `emptySet()` here, which meant the guard exempted a
+                    // phone call and this screen did not: a pause that covered every app left
+                    // the block screen standing over the in-call UI, because the screen is
+                    // what the child can see (R12-A1-07).
+                    val exemptions = GuardExemptions.resolve(applicationContext)
                     PauseStore(applicationContext).activeDeadline() != null &&
-                        PauseScope.shouldBlock(pkg, store.pauseScope(), rules.keys, emptySet(), emptySet())
+                        PauseScope.shouldBlock(
+                            pkg,
+                            store.pauseScope(),
+                            rules.keys,
+                            exemptions.packages,
+                            exemptions.dialers,
+                        )
+                }
                 BlockCause.BEDTIME_DOWNTIME ->
                     BlockCause.bedtimeEndMillis(ZonedDateTime.now(), store.bedtimeWindow()) != null
                 BlockCause.ALWAYS_BLOCKED -> true

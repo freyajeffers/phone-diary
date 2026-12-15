@@ -68,6 +68,7 @@ const DEFAULT_MANAGED_DEVICE = Object.freeze({
   vpn_package: "",
   vpn_lockdown: false,
   vpn_allowlist: [],
+  vpn_signer_sha256: "",
   frp_account_ids: [],
   browser_enabled: false,
   browser_packages: [],
@@ -154,6 +155,10 @@ export function managedDevicePolicyDefaults(body = {}) {
     focus_end: typeof focus.schedule?.end === "string" ? focus.schedule.end : "",
     private_dns_host: typeof owner?.private_dns_host === "string" ? owner.private_dns_host : "",
     vpn_package: typeof vpn.package === "string" ? vpn.package : "",
+    // The certificate the phone checks before it locks itself into the VPN (R12-AN-03).
+    // Carried through verbatim: the phone normalises the digest, so a colon a tool printed
+    // must not be the reason a parent has to retype it.
+    vpn_signer_sha256: typeof vpn.signer_sha256 === "string" ? vpn.signer_sha256 : "",
     vpn_lockdown: vpn.lockdown === true,
     vpn_allowlist: Array.isArray(vpn.allowlist)
       ? [...vpn.allowlist]
@@ -279,6 +284,10 @@ export function managedDevicePolicyFromEditorFields(body = {}, form) {
       package: get("device_owner_vpn_package"),
       lockdown: form.has("device_owner_vpn_lockdown"),
       allowlist: lines(form.get("device_owner_vpn_allowlist")),
+      // Omitted rather than written as an empty string when the field is blank: a policy
+      // that names a VPN and no signer is refused by the phone, and an empty string would
+      // read as "pinned to nothing" instead of "not pinned" (R12-AN-03).
+      ...(get("device_owner_vpn_signer_sha256") ? { signer_sha256: get("device_owner_vpn_signer_sha256") } : {}),
     },
     frp_account_ids: lines(form.get("device_owner_frp_accounts")),
     ...(quarantine !== undefined && quarantine !== null ? { quarantine } : {}),

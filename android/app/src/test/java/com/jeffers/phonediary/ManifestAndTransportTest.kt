@@ -105,6 +105,46 @@ class ManifestAndTransportTest {
     }
 
     @Test
+    fun `every dialog in the app defends its own window (R12-AN-02)`() {
+        // A Material dialog is a second window: FLAG_SECURE, hide-overlay and
+        // filterTouchesWhenObscured on the activity's decor view do not reach it. Each
+        // AlertDialog therefore has to carry the dialog properties and apply the window
+        // defences inside its own composition — and a new dialog that forgets them fails
+        // here rather than in a red-team report.
+        val dialogs =
+            allMainSources().filter { file ->
+                Regex("\\bAlertDialog\\s*[({]").containsMatchIn(codeOnly(file.readText()))
+            }
+        assertTrue("the app must have at least one dialog for this test to mean anything", dialogs.isNotEmpty())
+        dialogs.forEach { file ->
+            val code = codeOnly(file.readText())
+            val properties = Regex("\\bsecureDialogProperties\\s*\\(").findAll(code).count()
+            val windows = Regex("\\bSecureDialogWindow\\s*\\(").findAll(code).count()
+            val declared = Regex("\\bAlertDialog\\s*\\(").findAll(code).count()
+            assertTrue(
+                "${file.name}: $declared AlertDialog(s) need properties = secureDialogProperties()",
+                properties >= declared,
+            )
+            assertTrue(
+                "${file.name}: $declared AlertDialog(s) need SecureDialogWindow() inside the dialog",
+                windows >= declared,
+            )
+        }
+    }
+
+    @Test
+    fun `the boot receiver is not exported to other apps (R12-AN-09)`() {
+        // BOOT_COMPLETED is a protected broadcast: the system delivers it to a non-exported
+        // receiver, so exporting the component would only make it reachable by anything
+        // else that knows its name.
+        val receiver = lineOf(manifest(), ".guard.ScreenStateReceiver")
+        assertTrue(
+            "ScreenStateReceiver must not be exported: $receiver",
+            receiver.contains("android:exported=\"false\""),
+        )
+    }
+
+    @Test
     fun `the screen-text collector consults the local gate before the policy`() {
         val guard = mainSource("java/com/jeffers/phonediary/guard/AppGuardService.kt")
         val body = codeOnly(guard)

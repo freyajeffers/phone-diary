@@ -11,7 +11,8 @@
     "test": "node --test test/*.test.mjs",
     "test:a11y": "node --test test/a11y/axe.test.mjs test/a11y/pa11y.test.mjs",
     "test:nojs": "node --test test/nojs/zero-js-parity.test.mjs",
-    "test:visual": "playwright test"
+    "test:visual": "playwright test",
+    "test:verify": "playwright test --config playwright.verify.config.mjs"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

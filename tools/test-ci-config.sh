@@ -88,7 +88,24 @@ if "        run: npx supabase test db" not in pgtap_step:
 # The red team is the only gate whose "could not run" looks like a pass, so the workflow
 # has to run both halves: the suite's own tests (each attack proved able to fail) and the
 # attacks themselves, which exit 3 rather than 0 when something could not be executed.
-redteam_step = step_named("Red team (nine attacks, every one able to fail)")
+verify_step = step_named("Offline chain verification (family chain, six links)")
+if "node --test tools/verify-family-chain.test.mjs" not in "\n".join(verify_step):
+    raise SystemExit("CI must run the offline chain verifier's tests")
+
+standalone_step = step_named("Standalone verifier (structural and SAS parity)")
+standalone_runs = "\n".join(standalone_step)
+for command in (
+    "node tools/verify-standalone/seal.mjs --check",
+    "node --test tools/verify-standalone/verify-standalone.test.mjs",
+):
+    if command not in standalone_runs:
+        raise SystemExit(f"standalone verifier step must run {command}")
+
+browser_verify_step = step_named("Standalone verifier in Chromium")
+if "npx playwright test --config playwright.verify.config.mjs" not in "\n".join(browser_verify_step):
+    raise SystemExit("CI must drive the standalone verifier in Chromium")
+
+redteam_step = step_named("Red team (thirteen attacks, every one able to fail)")
 redteam_runs = "\n".join(redteam_step)
 for command in ("python3 tools/test_redteam.py", "python3 tools/redteam/redteam.py"):
     if command not in redteam_runs:
@@ -254,7 +271,14 @@ for command in (
     "deploy/test_embed_worker.py",
     "deploy/test_stack_firewall.py",
     "node --test tools/ops/test_worker_token.mjs",
+    "node --test tools/witness/anchor-chains.test.mjs",
     "bash tools/ops/test_status.sh",
+    # The v1.0.0 launch gate's definition check and its own negative controls: a dropped
+    # checklist row or a ledger that no longer parses must fail a pull request, not only
+    # the launch day.
+    "python3 tools/launch/test_launch_gate.py",
+    "python3 tools/launch/checklist.py verify-definition",
+    "python3 tools/launch/evidence.py --check",
 ):
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")

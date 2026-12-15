@@ -19,7 +19,13 @@ import {
   typedConfirmationMatches,
 } from "../lib/portal-controls.js";
 import { requestManualSync, latestRevision, parentKeys } from "../lib/queries.js";
-import { coSignRequired, readCosignature } from "../lib/custody.js";
+import {
+  coSignRequired,
+  cosignConsequence,
+  cosignConfirmPhrase,
+  operationSas,
+  readCosignature,
+} from "../lib/custody.js";
 import { queueDigest, unenrollAuthorization } from "../lib/policy-envelope.js";
 import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "../lib/ux-helpers.js";
 import { coSignPage, errorPage } from "../views.js";
@@ -285,6 +291,8 @@ export async function postDeviceCommands(c) {
         const mine = (custody.keys ?? []).filter(
           (/** @type {any} */ key) => key.mine === true && key.status === "active",
         );
+        const canonical = String(prepared.data.canonical ?? "");
+        const confirmPhrase = cosignConfirmPhrase(kind, family, String(device.nickname ?? ""));
         return html(
           c,
           familyLayout(c, {
@@ -299,12 +307,15 @@ export async function postDeviceCommands(c) {
               summary: "Taking Device Owner off this phone needs the other parent's key as well as the request.",
               challenge: String(prepared.data.challenge_b64url ?? ""),
               sha256: String(prepared.data.sha256 ?? ""),
-              offline: String(prepared.data.canonical ?? ""),
+              offline: canonical,
               keys: mine,
               returnPath: back,
               // The same route that drew this page finishes the command: it re-verifies the
               // UNENROLL confirmation from the carried field and signs with both keys.
               postPath: `${back}/commands`,
+              sas: await operationSas("unenroll_device_owner", canonical),
+              confirmPhrase,
+              consequence: cosignConsequence("unenroll_device_owner"),
               intent: {
                 kind,
                 confirmation: UNENROLL_CONFIRMATION,
@@ -314,6 +325,11 @@ export async function postDeviceCommands(c) {
             }),
           }),
         );
+      }
+      // Typed device nickname before the hardware-key signature (W12-02G): the offline
+      // key card path posts the same field, and both arrive here on the next request.
+      if (!typedConfirmationMatches(formValue(c, "cosign_confirm"), String(device.nickname ?? ""))) {
+        return c.redirect(formErrorPath(back, "confirm-cosign"), 303);
       }
     }
   }

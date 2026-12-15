@@ -1,0 +1,14 @@
+[Unit]
+Description=Phone Diary — anchor witness checkpoints every five minutes (hourly due + event queue)
+
+[Timer]
+OnBootSec=2min
+# The daemon is the event-triggered half: a family with a pending PUBLISH_POLICY /
+# UNENROLL_DEVICE_OWNER / CONSENT_GRANTED / deletion request anchors on the next tick instead
+# of waiting up to an hour. Families with nothing pending anchor when an hour has passed.
+OnUnitActiveSec=5min
+AccuracySec=15s
+Unit=pd-witness.service
+
+[Install]
+WantedBy=timers.target

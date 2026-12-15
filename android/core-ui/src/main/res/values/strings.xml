@@ -82,9 +82,11 @@
     <string name="break_glass_locked_short">Too many tries. Wait a moment, then try again.</string>
     <string name="break_glass_not_set_up">No parent code is set up on this phone yet. A parent can make one in the portal, under this phone.</string>
     <string name="break_glass_bonus">30 extra minutes added. This screen will close.</string>
-    <string name="break_glass_pause">This phone is paused for 15 minutes. Emergency calls still work.</string>
+    <string name="break_glass_pause">The internet is open for 15 minutes. It closes again on its own.</string>
     <string name="break_glass_release">This app is open again.</string>
     <string name="break_glass_unenroll">That code belongs to the portal, not to this screen.</string>
+    <string name="break_glass_unavailable">This phone cannot do that one right now. Try the portal, or ask your parent to check the phone.</string>
+    <string name="break_glass_not_recorded">This phone could not record that code, so it has not been used. Try again in a moment.</string>
 
     <!-- A pause's deadline, in the words that surround a clock time. The time itself is
          formatted by the reader's own locale (java.time with Locale.getDefault()), so only

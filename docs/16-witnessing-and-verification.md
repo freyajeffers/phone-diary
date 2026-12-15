@@ -12,7 +12,7 @@ Two audiences, two halves:
 | Half | Run by | Lives in | Answers |
 | :--- | :--- | :--- | :--- |
 | Dead-man monitor | the parent (cron, Worker or Action) | `tools/witness/` | "is the record still arriving, and is it still the same record?" |
-| Offline verifiers | a parent, a mediator, a court | `tools/verify/` | "does this bundle hold up, and what exactly does it prove?" |
+| Offline verifiers | a parent, a mediator, a court | `tools/verify/`, `tools/verify-standalone/`, `tools/verify-family-chain.mjs` | "does this bundle hold up, and what exactly does it prove?" |
 
 Threat model references: `ADV-7` (child-maintainer blackhole / witness suppression),
 `R6-03` (split-view: the portal filters rows while Postgres and Rekor stay green), `R9-WO-01..03`
@@ -73,6 +73,65 @@ silences with one bad write.
 can only exist after that digest does; recording it in the body would make the body depend on
 its own hash. Anchors therefore travel beside the checkpoints (`rekor_anchors[]` in the bundle,
 `rekor_log_index` on the body only as a pointer for the pending-retry streak).
+
+---
+
+## 1a. Server-side anchoring (KB-W12-02E)
+
+The parent's monitor only sees what the server appends, so the server has a daemon that
+appends it: `tools/witness/anchor-chains.mjs`, run by `deploy/systemd/pd-witness.timer` every
+five minutes. Each tick:
+
+1. Calls `job_witness_checkpoint_inputs_v1()` as the narrow `pd_witness_worker` role
+   (`tools/ops/worker-token.mjs mint --role pd_witness_worker` → `PD_WITNESS_WORKER_TOKEN`).
+   The database returns per-family salted hashes, chain heads, per-device batch heads, UTC
+   daily event counts, membership and emergency-stop digests. `families.id` is returned for
+   the host to record the anchor; it is never copied into the checkpoint body.
+2. Anchors a family when it is due: every 60 minutes, or immediately when
+   `witness_anchor_requests` holds a pending action (an `AFTER INSERT` trigger on `audit_log`
+   queues `PUBLISH_POLICY`, `UNENROLL_DEVICE_OWNER`, `CONSENT_GRANTED`, `DELETE_FAMILY` and
+   `FAMILY_DELETION_REQUESTED`).
+3. Builds the version-2 checkpoint body from an explicit allow-list, hashes the RFC 8785
+   canonical bytes, submits the digest to Rekor (`hashedrekord`, Ed25519 key at
+   `PD_WITNESS_SIGNING_KEY`) and/or an RFC 3161 TSA (`PD_TSA_URL`; a real DER TimeStampReq),
+   appends the exact bytes to `checkpoints/<family_id_sha256>/chk_<012d>.json` with
+   `If-None-Match: *`, then records the receipts through `job_record_witness_anchor_v1()`.
+
+Failure behaviour is deliberate:
+
+* a public sink refusal still writes the WORM object with `rekor_status: "pending_retry"`,
+  records the checkpoint, logs a JSON alert and exits non-zero — the monitor's pending-retry
+  streak sees it; nothing in the daemon touches `audit_log`;
+* a WORM append failure records nothing, so the next tick retries the same sequence;
+* the database refuses a sequence gap, a wrong predecessor, a body naming another family
+  hash, or a receipt without a WORM entry (`PT409`/`PT400`).
+
+`device_sync_proofs` rows now come from `rpc_sync_v1` as well as the sneakernet path: each
+accepted sync envelope records its `cycle_id`, the device key fingerprint, an optional
+`proof.device_signature` and a per-device `sync_seq`/`prev_batch_sha256` chain. The new
+columns are `sync_seq`, `prev_batch_sha256`, `cycle_id`; the existing `key_fingerprint` and
+`proof_signature` hold the device material. `device_batch_heads[].last_batch_sha256` is the
+proof's `batch_sha256` for now; the rows digest that `W12-02F` exports is computed by the
+exporter (see §3).
+
+Install on the deployment host:
+
+```sh
+install -d -o root -g phone-diary -m 0750 /usr/local/lib/phone-diary
+install -m 0640 tools/witness/anchor-chains.mjs /usr/local/lib/phone-diary/
+install -m 0640 tools/witness/jcs.mjs /usr/local/lib/phone-diary/
+install -m 0640 tools/witness/worm_put.mjs /usr/local/lib/phone-diary/
+install -m 0640 tools/ops/witness-credential.mjs /usr/local/lib/phone-diary/ops/
+install -m 0640 tools/ops/worker-token.mjs /usr/local/lib/phone-diary/ops/
+install -m 0644 deploy/systemd/pd-witness.service deploy/systemd/pd-witness.timer /etc/systemd/system/
+systemctl daemon-reload && systemctl enable --now pd-witness.timer
+```
+
+`/etc/phone-diary/witness.env` (0600) carries `PD_SUPABASE_URL`,
+`PD_WITNESS_WORKER_TOKEN`, `PD_REKOR_URL` + `PD_WITNESS_SIGNING_KEY` and/or `PD_TSA_URL`,
+`PD_WORM_ENDPOINT`, `PD_WORM_BUCKET`, `PD_WORM_REGION` and the write-only
+`PD_WORM_ACCESS_KEY`/`PD_WORM_SECRET_KEY`. A service-role key in this file is refused by
+name.
 
 ---
 

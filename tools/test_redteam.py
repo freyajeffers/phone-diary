@@ -377,6 +377,61 @@ class StoredInjectionTest(unittest.TestCase):
         self.assertIn("CSV cell begins with", outcome.detail)
 
 
+class VerificationChainTest(unittest.TestCase):
+    """ADV-7 / ADV-8 / ADV-9 against the offline verifier (W12-02F).
+
+    The four attacks run `tools/verify-family-chain.mjs` on bundles emitted by
+    `tools/verify-chain-fixtures.mjs`. The broken tree makes the verifier answer that every
+    bundle is fine (`exitCodeFor` returns EXIT.OK), which is the exact failure each attack
+    exists to detect.
+    """
+
+    FILES = (
+        rt.CHAIN_VERIFIER,
+        rt.CHAIN_FIXTURES,
+        "portal/src/views/pages-audit.js",
+        "android/app/src/main/java/com/jeffers/phonediary/update/PackageReleaseGate.kt",
+    )
+    ATTACKS = (
+        ("RT-ADV7-01", rt.chain_rewrite_fork),
+        ("RT-ADV7-02", rt.server_only_unenroll),
+        ("RT-ADV8-01", rt.synthetic_event_and_covert_read),
+        ("RT-ADV9-01", rt.child_repudiation),
+    )
+
+    def repo_tree(self) -> rt.MemoryTree:
+        return rt.MemoryTree({name: read(name) for name in self.FILES})
+
+    def broken_tree(self) -> rt.MemoryTree:
+        files = {name: read(name) for name in self.FILES}
+        verifier = files[rt.CHAIN_VERIFIER]
+        self.assertIn("function exitCodeFor(findings) {", verifier)
+        files[rt.CHAIN_VERIFIER] = verifier.replace(
+            "function exitCodeFor(findings) {",
+            "function exitCodeFor(findings) {\n  return EXIT.OK;",
+            1,
+        )
+        return rt.MemoryTree(files)
+
+    def test_every_attack_is_blocked_on_the_real_repository(self) -> None:
+        for attack_id, attack in self.ATTACKS:
+            with self.subTest(attack=attack_id), tempfile.TemporaryDirectory() as scratch:
+                outcome = attack(self.repo_tree(), Path(scratch))
+            self.assertEqual(outcome.verdict, rt.BLOCKED, f"{attack_id}: {outcome.detail}")
+
+    def test_every_attack_bypasses_a_verifier_that_always_accepts(self) -> None:
+        for attack_id, attack in self.ATTACKS:
+            with self.subTest(attack=attack_id), tempfile.TemporaryDirectory() as scratch:
+                outcome = attack(self.broken_tree(), Path(scratch))
+            self.assertEqual(outcome.verdict, rt.BYPASSED, f"{attack_id}: {outcome.detail}")
+
+    def test_a_missing_verifier_is_unknown_not_a_pass(self) -> None:
+        for attack_id, attack in self.ATTACKS:
+            with self.subTest(attack=attack_id), tempfile.TemporaryDirectory() as scratch:
+                outcome = attack(rt.MemoryTree({}), Path(scratch))
+            self.assertEqual(outcome.verdict, rt.UNKNOWN, f"{attack_id}: {outcome.detail}")
+
+
 class CatalogueTest(unittest.TestCase):
     def test_ids_are_unique_and_severities_are_real(self) -> None:
         ids = [attack.id for attack in rt.ATTACKS]
