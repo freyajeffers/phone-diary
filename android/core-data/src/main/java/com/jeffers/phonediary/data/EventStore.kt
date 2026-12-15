@@ -38,16 +38,35 @@ class EventStore private constructor(
      * the queue's storage is a detail, the sequence is the contract.
      */
     private val signer: OverflowSigner? = null,
+    /**
+     * Where the capture-time monotonic reading comes from (R6-07). Null in a test that has no
+     * device clock, so the stamp appears on the phone and never is invented by a test.
+     */
+    private val monotonic: (() -> MonotonicReading)? = null,
 ) {
     /** Production: the app-wide encrypted store, opened on first use. */
     constructor(context: Context) : this(
         null,
         context.applicationContext,
         DeviceOverflowSigner(context.applicationContext),
+        { MonotonicStamp.fromContext(context.applicationContext) },
     )
 
     /** Tests and callers that already hold the store. */
     constructor(database: PhoneDiaryDatabase) : this(database, null, null)
+
+    /** A test that supplies a fixed monotonic reading. */
+    constructor(database: PhoneDiaryDatabase, monotonic: () -> MonotonicReading) : this(
+        database,
+        null,
+        null,
+        monotonic,
+    )
+
+    private fun stamp(event: DeviceEvent): DeviceEvent {
+        val reading = monotonic ?: return event
+        return MonotonicStamp.attach(event, reading())
+    }
 
     fun append(event: DeviceEvent) {
         runCatching {
@@ -56,7 +75,7 @@ class EventStore private constructor(
                 // Stamped before it is stored, so what the queue holds and what the wire
                 // carries are the same number — a batch that had to renumber would prove
                 // nothing about the order the phone recorded things in.
-                val stamped = event.copy(localSeq = allocateLocalSeq(db))
+                val stamped = stamp(event).copy(localSeq = allocateLocalSeq(db))
                 db.events().insert(stamped.toRow())
                 makeRoom(db)
             }
@@ -106,21 +125,22 @@ class EventStore private constructor(
                     val events = db.events()
                     val threads = db.threads()
                     val rows = threads.rowsForKey(notificationKey)
+                    val stamped = stamp(event)
                     val plan =
                         ThreadAppend.plan(
                             existingHashes = rows.map { it.contentHash },
-                            freshHash = event.contentHash(),
+                            freshHash = stamped.contentHash(),
                             textConsented = CollectionGate.allows("notification_text"),
                         )
                     when (plan.action) {
                         ThreadAppend.Action.UNCHANGED -> Unit
                         ThreadAppend.Action.REPLACE_OLDEST -> {
                             val existing = rows.first()
-                            events.replace(existing.seq, event.eventType, event.contentHash(), event.encoded)
+                            events.replace(existing.seq, stamped.eventType, stamped.contentHash(), stamped.encoded)
                             wrote = true
                         }
                         ThreadAppend.Action.APPEND -> {
-                            events.insert(event.copy(localSeq = allocateLocalSeq(db)).toRow())
+                            events.insert(stamped.copy(localSeq = allocateLocalSeq(db)).toRow())
                             if (plan.evict > 0) threads.deleteOldestForKey(notificationKey, plan.evict)
                             makeRoom(db)
                             wrote = true
