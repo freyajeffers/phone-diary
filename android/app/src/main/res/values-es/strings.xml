@@ -37,4 +37,30 @@
     <string name="licence_dialog_title">Licencias</string>
     <string name="licence_close">Cerrar</string>
     <string name="licence_unavailable">Esta versión no pudo leer su archivo de licencias. Los mismos avisos están en NOTICE, en el repositorio del código.</string>
+
+    <!-- Previsualizaciones de pantalla propias del menor. El contenido de la captura permanece en
+         la respuesta de la API; estos recursos solo contienen etiquetas, estados y descripciones. -->
+    <string name="screen_previews_action">Ver previsualizaciones de pantalla</string>
+    <string name="screen_previews_title">Previsualizaciones de pantalla</string>
+    <string name="screen_previews_heading">Previsualizaciones de pantalla recientes</string>
+    <string name="screen_previews_loading">Cargando previsualizaciones de pantalla…</string>
+    <string name="screen_previews_empty">No hay previsualizaciones de pantalla disponibles.</string>
+    <string name="screen_previews_error">Las previsualizaciones de pantalla no están disponibles ahora.</string>
+    <string name="screen_preview_title">Previsualización de pantalla</string>
+    <string name="screen_preview_loading">Cargando la previsualización de pantalla…</string>
+    <string name="screen_preview_error">No se pudo cargar esta previsualización de pantalla.</string>
+    <string name="screen_preview_unavailable">Esta previsualización de pantalla ya no está disponible.</string>
+    <string name="screen_preview_expired">Esta previsualización de pantalla ha caducado.</string>
+    <string name="screen_preview_schematic">Esquema</string>
+    <string name="screen_preview_raw_data">Datos sin procesar</string>
+    <string name="screen_preview_schematic_description">Mostrar una previsualización visual del diseño</string>
+    <string name="screen_preview_raw_data_description">Mostrar los datos capturados como JSON sin procesar</string>
+    <string name="screen_preview_app_label">App</string>
+    <string name="screen_preview_timestamp_label">Capturada</string>
+    <string name="screen_preview_expires_label">Caduca</string>
+    <string name="screen_preview_no_text">No se capturó texto de pantalla.</string>
+    <string name="screen_preview_text_truncated">El texto de pantalla se recortó.</string>
+    <string name="screen_preview_unknown_app">App desconocida</string>
+    <string name="screen_preview_canvas_description">Previsualización esquemática de la pantalla capturada</string>
+    <string name="screen_preview_raw_description">Datos sin procesar de la previsualización de pantalla</string>
 </resources>
