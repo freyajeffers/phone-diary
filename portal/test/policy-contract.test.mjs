@@ -80,3 +80,62 @@ test("policy contract declares every managed-device field used by all clients", 
   // (R12-AN-03), in the shapes apksigner/keytool print it.
   assert.equal(typeof vpn.properties.signer_sha256.pattern, "string");
 });
+
+test("policy contract carries the parent-pinned release gate additively and closed", () => {
+  const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+  assert.deepEqual(schema.$defs.sha256Hex, {
+    type: "string",
+    pattern: "^[0-9a-f]{64}$",
+  });
+  const gate = schema.$defs.releaseGate;
+  assert.equal(gate.type, "object");
+  assert.equal(gate.additionalProperties, false);
+  assert.deepEqual(gate.required, [
+    "mode",
+    "allowed_apk_sha256",
+    "allowed_version_code",
+    "allowed_signer_sha256",
+    "expires_at",
+  ]);
+  assert.deepEqual(gate.properties.mode.enum, ["parent_pinned"]);
+  assert.equal(gate.properties.allowed_apk_sha256.$ref, "#/$defs/sha256Hex");
+  assert.equal(gate.properties.allowed_signer_sha256.$ref, "#/$defs/sha256Hex");
+  assert.equal(gate.properties.allowed_version_code.type, "integer");
+  assert.equal(gate.properties.allowed_version_code.minimum, 1);
+  assert.equal(gate.properties.git_tag.pattern, "^v[0-9]+\\.[0-9]+\\.[0-9]+$");
+  assert.equal(gate.properties.rekor_log_index.type, "integer");
+  assert.equal(gate.properties.rekor_log_index.minimum, 0);
+  assert.equal(gate.properties.expires_at.format, "date-time");
+  assert.equal(gate.properties.expires_at.pattern, "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$");
+
+  const autoUpdate = schema.$defs.deviceOwner.properties.auto_update;
+  assert.equal(autoUpdate.oneOf[0].type, "boolean");
+  const objectBranch = autoUpdate.oneOf.find((entry) => entry.type === "object");
+  assert.ok(objectBranch, "auto_update object branch is missing");
+  assert.equal(objectBranch.additionalProperties, false);
+  assert.equal(objectBranch.properties.release_gate.$ref, "#/$defs/releaseGate");
+  assert.deepEqual(Object.keys(objectBranch.properties).sort(), [
+    "curated_pkgs",
+    "enabled",
+    "release_gate",
+    "repo_url",
+  ]);
+});
+
+test("policy contract states the split-custody block the phone reads", () => {
+  const schema = JSON.parse(fs.readFileSync(schemaPath, "utf8"));
+  const custody = schema.$defs.splitCustody;
+  assert.equal(custody.type, "object");
+  assert.equal(custody.additionalProperties, false);
+  assert.equal(custody.properties.latched.type, "boolean");
+  const keys = custody.properties.parent_keys;
+  assert.equal(keys.type, "array");
+  assert.equal(keys.items.type, "object");
+  assert.equal(keys.items.additionalProperties, false);
+  assert.deepEqual(keys.items.required, ["parent_key_id", "scheme", "public_key_pem"]);
+  assert.deepEqual(keys.items.properties.scheme.enum, ["ed25519", "webauthn_es256"]);
+  assert.equal(keys.items.properties.rp_id.type, "string");
+
+  const deviceOwner = schema.$defs.deviceOwner;
+  assert.equal(deviceOwner.properties.split_custody.$ref, "#/$defs/splitCustody");
+});
