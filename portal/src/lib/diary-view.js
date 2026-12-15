@@ -20,7 +20,7 @@
 
 import { accessibleDuration, absoluteTime, escapeHtml, relativeTime } from "./format.js";
 import { timeElement } from "../views/primitives.js";
-import { currentLocale } from "../i18n/index.js";
+import { t } from "../i18n/index.js";
 import { renderScreenPreviewSvg } from "./screen-preview-svg.js";
 import { emptyState } from "./empty-state.js";
 
@@ -274,8 +274,9 @@ export function durationSpan(seconds) {
  * 149 seconds, which overstates a session and turns a full hour into "60 min".
  *
  * @param {any[]|null|undefined} activity
+ * @param {{familyId?: string, deviceId?: string}} [opts]
  */
-export function activityTimeline(activity) {
+export function activityTimeline(activity, { familyId = "", deviceId = "" } = {}) {
   if (!activity || activity.length === 0) {
     return emptyState({
       illustration: "waiting_sync",
@@ -295,8 +296,15 @@ export function activityTimeline(activity) {
         e.event_type === "SCREEN_TEXT" && e.text
           ? `<blockquote class="screen-text">${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
           : "";
+      const snapshot = e.event_type === "SCREEN_TEXT" && e.event_id
+        ? e.has_snapshot
+          ? ` <a href="${escapeHtml(`/f/${familyId}/devices/${deviceId}/diary/${e.event_id}/snapshot`)}">${escapeHtml(t("diary.snapshot.viewPreview"))}</a>`
+          : e.had_snapshot
+            ? ` <span class="meta">${escapeHtml(t("diary.snapshot.expired"))}</span>`
+            : ""
+        : "";
       return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
-        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${length}${quote}</li>`;
+        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${length}${quote}${snapshot}</li>`;
     })
     .join("");
 
@@ -326,36 +334,20 @@ export function timeZoneBadge(timeZone) {
  * @param {{device: any, snapshot: any, backHref: string, snapshotHref: string, mode?: string}} opts
  */
 export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, mode = "schematic" }) {
-  const spanish = currentLocale().toLowerCase().startsWith("es");
-  const copy = spanish
-    ? {
-        back: "Volver al diario",
-        title: "Instantánea de pantalla",
-        captured: "Capturada",
-        expires: "Caduca",
-        schematic: "Esquema sencillo",
-        bounds: "Límites",
-        preview: "Vista estructural de la pantalla",
-        details: "Detalles registrados",
-        text: "Texto de pantalla",
-        layout: "Diseño de pantalla (JSON)",
-        unavailable: "No se registró texto de pantalla.",
-        zone: "La hora es la del teléfono.",
-      }
-    : {
-        back: "Back to diary",
-        title: "Screen snapshot",
-        captured: "Captured",
-        expires: "Expires",
-        schematic: "Plain schematic",
-        bounds: "Bounds",
-        preview: "Structural screen preview",
-        details: "Recorded details",
-        text: "Screen text",
-        layout: "Screen layout (JSON)",
-        unavailable: "No screen text was recorded.",
-        zone: "The time is the phone's own.",
-      };
+  const copy = {
+    back: t("diary.snapshot.back"),
+    title: t("diary.snapshot.title"),
+    captured: t("diary.snapshot.captured"),
+    expires: t("diary.snapshot.expires"),
+    schematic: t("diary.snapshot.schematic"),
+    bounds: t("diary.snapshot.bounds"),
+    preview: t("diary.snapshot.preview"),
+    details: t("diary.snapshot.details"),
+    text: t("diary.snapshot.text"),
+    layout: t("diary.snapshot.layout"),
+    unavailable: t("diary.snapshot.unavailable"),
+    zone: t("diary.snapshot.zone"),
+  };
   const observed = snapshot.observed_at ?? snapshot.captured_at ?? snapshot.timestamp;
   const expires = snapshot.expires_at ?? snapshot.expiry;
   const zone = String(device.timezone ?? "UTC").trim() || "UTC";
