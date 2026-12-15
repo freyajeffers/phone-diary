@@ -18,14 +18,36 @@ export function textToB64(text) {
   return arrayBufferToB64(new TextEncoder().encode(text));
 }
 
+// The signing key is imported once per isolate, not once per request (R5-04). The
+// material is the deployment's one Ed25519 private key, so the cache is keyed by both the
+// subtle implementation and the PKCS#8 text: a test that passes its own subtle never sees a
+// key imported with another one.
+const SIGNING_KEYS = new WeakMap();
+
+async function importSigningKey(pkcs8Base64, subtle) {
+  let byMaterial = SIGNING_KEYS.get(subtle);
+  if (!byMaterial) {
+    byMaterial = new Map();
+    SIGNING_KEYS.set(subtle, byMaterial);
+  }
+  let pending = byMaterial.get(pkcs8Base64);
+  if (!pending) {
+    pending = subtle.importKey(
+      "pkcs8",
+      b64ToArrayBuffer(pkcs8Base64),
+      { name: "Ed25519" },
+      false,
+      ["sign"],
+    );
+    byMaterial.set(pkcs8Base64, pending);
+    // A failed import must not poison the cache forever.
+    pending.catch(() => byMaterial.delete(pkcs8Base64));
+  }
+  return pending;
+}
+
 export async function signCanonical(pkcs8Base64, canonicalText, subtle = globalThis.crypto.subtle) {
-  const key = await subtle.importKey(
-    "pkcs8",
-    b64ToArrayBuffer(pkcs8Base64),
-    { name: "Ed25519" },
-    false,
-    ["sign"],
-  );
+  const key = await importSigningKey(pkcs8Base64, subtle);
   const signature = await subtle.sign(
     { name: "Ed25519" },
     key,

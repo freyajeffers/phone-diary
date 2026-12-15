@@ -317,17 +317,39 @@ def read_release_evidence(
 
 
 def publish_apk(src: Path, dest_dir: Path, dest_name: str) -> tuple[Path | None, bool]:
-    """Publish an APK as an independently owned file using an atomic replacement."""
+    """Publish an APK as an independently owned file using an atomic replacement.
+
+    A published `<package>_<versionCode>.apk` is immutable (R3-06): if a file already
+    exists under that name with a DIFFERENT hash, this refuses rather than overwriting
+    it. A rebuild of the same release may legitimately differ (signature salt), but
+    replacing a published artifact in place is how a release silently changes under
+    clients that already pinned its hash; the fix is a monotonic versionCode bump, not an
+    overwrite. The same hash is still a no-op.
+    """
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / dest_name
     src_hash = sha256_file(src)
     if dest.exists():
         try:
-            if sha256_file(dest) == src_hash and dest.stat().st_ino != src.stat().st_ino:
+            existing = sha256_file(dest)
+        except FileNotFoundError:
+            existing = None
+        if existing == src_hash:
+            if dest.stat().st_ino == src.stat().st_ino:
+                # The source is already the published file itself (a hard link); nothing
+                # to copy, and the caller should not re-index it.
                 log("ALREADY-CURRENT", dest)
                 return dest, False
-        except FileNotFoundError:
-            pass
+            log("ALREADY-CURRENT", dest)
+            return dest, False
+        if existing is not None:
+            log(
+                "REFUSED-OVERWRITE",
+                f"{dest} already exists with sha256={existing[:12]} and the new artifact "
+                f"hashes to {src_hash[:12]}; a published versionCode is immutable — bump "
+                "the versionCode instead of replacing it",
+            )
+            return None, False
 
     temporary = dest_dir / f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:

@@ -31,6 +31,7 @@
 //     a host timer whose logs are less protected than this function.
 
 import { corsHeaders, handleCors } from "../_shared/cors.js";
+import { readBoundedBody } from "../_shared/request-body.js";
 import { deliverWake } from "../_shared/deliver.js";
 import { createRestClient } from "../_shared/postgrest.js";
 import { pushCallerAllowed } from "./auth.js";
@@ -69,10 +70,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json(req, { error: "unauthorized" }, 401);
   }
 
+  const read = await readBoundedBody(req);
+  if (!read.ok) return json(req, { error: read.error }, read.status);
+
   let body: { device_ids?: unknown } = {};
   try {
-    const text = await req.text();
-    if (text.trim().length > 0) body = JSON.parse(text);
+    if (read.text.trim().length > 0) body = JSON.parse(read.text);
   } catch {
     return json(req, { error: "invalid_json" }, 400);
   }

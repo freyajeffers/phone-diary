@@ -190,23 +190,44 @@ select extensions.is(
   (select head_hash from public.family_chain where family_id = 'e2000000-0000-4000-8000-0000000000f1'),
   'the last exported entry is family_chain.head_hash');
 
+-- The bundle names the formula each entry was written with (R6-06): version 1 is the
+-- historical payload, version 2 also covers actor_type and target_type. Recomputed here the way
+-- an offline verifier does it — from the exported text, honouring the tag.
 select extensions.is(
   (select encode(extensions.digest(
-            (e->>'prev_hash') || '|' || (e->>'action') || '|' || coalesce(e->>'actor_id', '')
-            || '|' || coalesce(e->>'target_id', '') || '|' || (e->>'detail_text')
-            || '|' || (e->>'created_text'), 'sha256'), 'hex')
+            case
+              when coalesce((e->>'hash_version')::int, 1) >= 2 then
+                'v2|' || (e->>'prev_hash') || '|' || coalesce(e->>'actor_type', '')
+                || '|' || coalesce(e->>'actor_id', '') || '|' || (e->>'action')
+                || '|' || coalesce(e->>'target_type', '')
+                || '|' || coalesce(e->>'target_id', '') || '|' || (e->>'detail_text')
+                || '|' || (e->>'created_text')
+              else
+                (e->>'prev_hash') || '|' || (e->>'action') || '|' || coalesce(e->>'actor_id', '')
+                || '|' || coalesce(e->>'target_id', '') || '|' || (e->>'detail_text')
+                || '|' || (e->>'created_text')
+            end, 'sha256'), 'hex')
    from owner_bundle, jsonb_array_elements(b #> '{audit,entries}') e
    order by (e->>'created_text') desc
    limit 1),
   (select b #>> '{audit,entries,-1,entry_hash}' from owner_bundle),
-  'recomputing the newest entry from the exported detail_text/created_text reproduces entry_hash');
+  'recomputing the newest entry from the exported text reproduces entry_hash');
 
 select extensions.is(
   (select count(*)::int from owner_bundle, jsonb_array_elements(b #> '{audit,entries}') e
     where e->>'entry_hash' <> encode(extensions.digest(
-      (e->>'prev_hash') || '|' || (e->>'action') || '|' || coalesce(e->>'actor_id', '')
-      || '|' || coalesce(e->>'target_id', '') || '|' || (e->>'detail_text')
-      || '|' || (e->>'created_text'), 'sha256'), 'hex')),
+      case
+        when coalesce((e->>'hash_version')::int, 1) >= 2 then
+          'v2|' || (e->>'prev_hash') || '|' || coalesce(e->>'actor_type', '')
+          || '|' || coalesce(e->>'actor_id', '') || '|' || (e->>'action')
+          || '|' || coalesce(e->>'target_type', '')
+          || '|' || coalesce(e->>'target_id', '') || '|' || (e->>'detail_text')
+          || '|' || (e->>'created_text')
+        else
+          (e->>'prev_hash') || '|' || (e->>'action') || '|' || coalesce(e->>'actor_id', '')
+          || '|' || coalesce(e->>'target_id', '') || '|' || (e->>'detail_text')
+          || '|' || (e->>'created_text')
+      end, 'sha256'), 'hex')),
   0, 'every exported audit entry recomputes from its exported text');
 
 select extensions.is(

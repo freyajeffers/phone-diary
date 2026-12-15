@@ -24,6 +24,7 @@ import com.jeffers.phonediary.data.DeviceEvent
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.EventStore
 import com.jeffers.phonediary.data.Heartbeat
+import com.jeffers.phonediary.data.MonotonicStamp
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.SyncAction
@@ -417,26 +418,29 @@ private fun appendLocationSample(
 
     val sample = LocationCollector(context).currentSample(precise, capture.locationProviders) ?: return
     samplePrefs.edit().putLong("last_sample_ms", nowMillis).apply()
-    pending.add(
-        DeviceEvent(
-            eventId = UUID.randomUUID().toString(),
-            eventType = "LOCATION_SAMPLE",
-            // The fix's own instant, not the upload's. A position replayed from hours
-            // ago must land in the hour it belongs to.
-            observedAt =
-                LocationCollector.observedAtIso(
-                    sample.fixTimeMillis,
-                    System.currentTimeMillis(),
-                ),
-            source = "location_manager",
-            consentCategory = if (precise) "location_precise" else "location",
-            payload = LocationCollector.payloadOf(sample),
-            // This event is sent without being queued, so it takes its number from the same
-            // counter the queue does — otherwise the one event a parent is most likely to
-            // ask about would be the one with no position in the sequence (R6-01).
-            localSeq = events.reserveLocalSeq(),
-        ),
-    )
+    val stampedLocation =
+        MonotonicStamp.attach(
+            DeviceEvent(
+                eventId = UUID.randomUUID().toString(),
+                eventType = "LOCATION_SAMPLE",
+                // The fix's own instant, not the upload's. A position replayed from hours
+                // ago must land in the hour it belongs to.
+                observedAt =
+                    LocationCollector.observedAtIso(
+                        sample.fixTimeMillis,
+                        System.currentTimeMillis(),
+                    ),
+                source = "location_manager",
+                consentCategory = if (precise) "location_precise" else "location",
+                payload = LocationCollector.payloadOf(sample),
+                // This event is sent without being queued, so it takes its number from the same
+                // counter the queue does — otherwise the one event a parent is most likely to
+                // ask about would be the one with no position in the sequence (R6-01).
+                localSeq = events.reserveLocalSeq(),
+            ),
+            MonotonicStamp.fromContext(context),
+        )
+    pending.add(stampedLocation)
 }
 
 private fun appendCellularUsage(
@@ -451,19 +455,23 @@ private fun appendCellularUsage(
             now - 24L * 60 * 60 * 1000,
             now,
         )
+    val reading = MonotonicStamp.fromContext(context)
     reports.forEach { report ->
         pending +=
-            DeviceEvent(
-                eventId = UUID.randomUUID().toString(),
-                eventType = "CELLULAR_USAGE",
-                observedAt = report.observedAt,
-                source = "network_stats",
-                payload =
-                    buildJsonObject {
-                        put("package", report.packageName)
-                        put("status", report.status)
-                        put("bytes", report.bytes)
-                    },
+            MonotonicStamp.attach(
+                DeviceEvent(
+                    eventId = UUID.randomUUID().toString(),
+                    eventType = "CELLULAR_USAGE",
+                    observedAt = report.observedAt,
+                    source = "network_stats",
+                    payload =
+                        buildJsonObject {
+                            put("package", report.packageName)
+                            put("status", report.status)
+                            put("bytes", report.bytes)
+                        },
+                ),
+                reading,
             )
     }
 }

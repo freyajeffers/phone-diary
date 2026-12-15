@@ -25,16 +25,6 @@ interface EventDao {
     @Query("SELECT * FROM events ORDER BY seq ASC LIMIT :max")
     fun oldest(max: Int): List<EventRow>
 
-    /**
-     * The row a repeated notification would replace: the oldest event with this key.
-     *
-     * One query rather than the seq followed by its hash, because the two were only ever
-     * asked together inside the same transaction — reading the row once says the same thing
-     * and cannot answer about a row that changed in between.
-     */
-    @Query("SELECT * FROM events WHERE notification_key = :key ORDER BY seq ASC LIMIT 1")
-    fun rowForKey(key: String): EventRow?
-
     @Query(
         "UPDATE events SET payload = :payload, event_type = :eventType, content_hash = :contentHash " +
             "WHERE seq = :seq",

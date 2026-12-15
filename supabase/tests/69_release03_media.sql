@@ -323,12 +323,18 @@ set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000001","r
 -- 6. RLS: rows stay inside the household and inside the phone
 -- ---------------------------------------------------------------------------
 reset role;
+-- `requested_at` defaults to clock_timestamp() and the window check is inclusive, so an insert
+-- that calls clock_timestamp() twice violates `expires_at <= requested_at + 5 minutes` whenever
+-- the two calls land in different microseconds. One stamp, used twice: the fixture is about RLS,
+-- not about how fast the machine is.
+with stamp as (select clock_timestamp() as ts)
 insert into public.media_requests
-  (family_id, device_id, requested_by, kind, state, expires_at)
-values
-  ('c2000000-0000-0000-0000-000000000002', 'c3000000-0000-0000-0000-000000000003',
-   'c1000000-0000-0000-0000-000000000003', 'photo', 'pending',
-   clock_timestamp() + interval '5 minutes');
+  (family_id, device_id, requested_by, kind, state, requested_at, expires_at)
+select
+  'c2000000-0000-0000-0000-000000000002', 'c3000000-0000-0000-0000-000000000003',
+  'c1000000-0000-0000-0000-000000000003', 'photo', 'pending',
+  stamp.ts, stamp.ts + interval '5 minutes'
+from stamp;
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"c1000000-0000-0000-0000-000000000001","role":"authenticated"}';

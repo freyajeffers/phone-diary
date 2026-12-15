@@ -542,6 +542,17 @@ create index on device_attestations (device_id, observed_at desc);
 
 Attestation verdicts are recorded, not trusted blindly. A `software` security level is a signal that the device cannot meaningfully attest (and, since R12-CR-02, a refusal); the parent sees that on the device card.
 
+**As built (R3-07 open).** The device's identity today is an Ed25519 keypair generated at
+enrollment (`DeviceKeys.generate`, BouncyCastle's provider), stored wrapped by a
+non-exportable Keystore AES-GCM key with StrongBox preferred and TEE fallback
+(`DeviceKeyVault`); the hardware attestation of §19.3 is a separate per-challenge EC P-256
+Keystore key (`KeyAttestation`). The sync envelope does not yet carry a device signature —
+`rpc_sync_v1` records the batch digest, count and key fingerprint and stores
+`proof_signature` only when a proof supplies one — so the statement above that every envelope
+is signed with a Keystore key describes the target, not the build. Moving `K_device` to a
+non-exportable StrongBox/TEE ECDSA-P256 key and dropping BouncyCastle is outstanding and
+listed in `docs/HONEST_LIMITS.md`.
+
 **As built.** `POST /attest/challenge` on the portal mints 32 random bytes and returns them
 with an HMAC token that expires in ten minutes; the phone creates an EC P-256 key inside
 its Keystore with that challenge (StrongBox first, TEE fallback) and posts the resulting

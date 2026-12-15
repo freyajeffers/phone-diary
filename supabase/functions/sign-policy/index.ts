@@ -37,6 +37,7 @@
 
 import { corsHeaders, handleCors } from "../_shared/cors.js";
 import { createRestClient } from "../_shared/postgrest.js";
+import { readBoundedBody } from "../_shared/request-body.js";
 import { classifyCanonicalError } from "./contract.js";
 import { cosignatureForStorage, verifyParentCosignature } from "./cosign.mjs";
 import { signCanonical, textToB64 } from "./crypto.mjs";
@@ -170,9 +171,12 @@ Deno.serve(async (req: Request): Promise<Response> => {
     return json(req, { error: "signing_key_unavailable" }, 503);
   }
 
+  const read = await readBoundedBody(req);
+  if (!read.ok) return json(req, { error: read.error }, read.status);
+
   let payload: unknown;
   try {
-    payload = await req.json();
+    payload = JSON.parse(read.text);
   } catch {
     return json(req, { error: "invalid_json" }, 400);
   }

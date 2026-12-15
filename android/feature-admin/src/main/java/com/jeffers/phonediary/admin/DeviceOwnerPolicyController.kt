@@ -16,8 +16,6 @@ import com.jeffers.phonediary.network.PrivateDnsManager
 
 /** Serialized Device Owner application with explicit downgrade symmetry. */
 object DeviceOwnerPolicyController {
-    private val applyLock = Any()
-
     /**
      * Every restriction this build can ask for, at its newest API.
      *
@@ -46,8 +44,13 @@ object DeviceOwnerPolicyController {
         policy: ManagedDevicePolicy,
         requiredCategories: Set<String> = emptySet(),
     ): Outcome =
-        synchronized(applyLock) {
-            if (!DeviceOwnerGuard.isOwner(context)) return@synchronized Outcome.NotOwner
+        // One lock for every Device Owner mutation (R5-03). This used to take a private
+        // `applyLock`, so `harden()` here could interleave with a `teardown()` that only held
+        // the coordinator's lock: the two then applied and removed restrictions in whatever
+        // order the threads happened to run. Every writer now shares the coordinator's lock,
+        // which is what makes "offboarding either finished or did not start" true.
+        DeviceOwnerLifecycleCoordinator.withLock {
+            if (!DeviceOwnerGuard.isOwner(context)) return@withLock Outcome.NotOwner
             runCatching { applyManagedPolicy(context, policy, requiredCategories) }
                 .getOrElse { error ->
                     CaptureLog.forContext(context).record(
@@ -99,6 +102,10 @@ object DeviceOwnerPolicyController {
                 privateDnsEnabled = policy.privateDnsHost != null,
                 vpnEnabled = policy.vpnPackage != null,
                 tetheringLocked = policy.lockTethering,
+                // R5-05: whether the policy asks for location decides whether the settings
+                // screen may be taken away, so the answer has to come from the same source the
+                // permission grants use.
+                locationRequired = DeviceOwnerDecision.requiresLocation(requiredCategories),
             )
         val guardrailRestrictions = WifiGuardrails.restrictions(policy.networkGuardrails)
         check(
@@ -331,6 +338,16 @@ object DeviceOwnerPolicyController {
                     add(Manifest.permission.ACCESS_COARSE_LOCATION)
                     if ("location_precise" in requiredCategories && CollectionGate.allows("location_precise")) {
                         add(Manifest.permission.ACCESS_FINE_LOCATION)
+                    }
+                    // R5-05: a phone that is not being looked at still needs to place itself
+                    // for the diary, and a Device Owner may grant the background permission
+                    // directly — there is no runtime prompt for it. Granted only when the
+                    // policy asked for background location AND the child consented, so the
+                    // permission never arrives ahead of the agreement it depends on.
+                    if ("location_background" in requiredCategories &&
+                        CollectionGate.allows("location_background")
+                    ) {
+                        add(Manifest.permission.ACCESS_BACKGROUND_LOCATION)
                     }
                 }
             }
