@@ -21,6 +21,8 @@ import androidx.room.RoomDatabase
 abstract class PhoneDiaryDatabase : RoomDatabase() {
     abstract fun events(): EventDao
 
+    abstract fun threads(): ThreadDao
+
     abstract fun policy(): PolicyDao
 
     abstract fun captures(): LedgerDao

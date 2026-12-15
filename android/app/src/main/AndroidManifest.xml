@@ -55,6 +55,7 @@
          Window.setHideOverlayWindows(true) so another app cannot draw a touch-stealing
          overlay across a code field or a consent button. Normal permission: declaring it is
          the whole grant, and the window flag is what actually asks for the hide. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
     <!-- Android 11+ hides other packages unless they are declared: without
@@ -68,10 +69,12 @@
         <intent>
             <action android:name="android.view.InputMethod" />
         </intent>
-        <!-- Without this, getInstalledPackages returns only two packages: since
-             API 30 visibility filters the query, and the app list a parent picks
-             from would be empty. Launchable apps are the ones a limit can be
-             written against, so this is the right scope — not QUERY_ALL_PACKAGES. -->
+        <!-- Launchable apps only: since API 30 visibility filters queries, and the app
+             list a parent picks from is the launcher's own. QUERY_ALL_PACKAGES is
+             declared above for the Device Owner offboarding path (finding stripped
+             system packages and restoring them); it is not what this launcher query
+             relies on, and it is stripped to launcher-visible packages everywhere else
+             (R4-07). -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -171,6 +174,11 @@
             android:name=".media.MediaCaptureForegroundService"
             android:exported="false"
             android:foregroundServiceType="camera|microphone|mediaProjection" />
+
+        <service
+            android:name=".media.VoiceCheckInService"
+            android:exported="false"
+            android:foregroundServiceType="microphone" />
 
         <!-- The guard sees foreground package changes only; window content is
              disabled in res/xml/accessibility_service_config.xml. -->

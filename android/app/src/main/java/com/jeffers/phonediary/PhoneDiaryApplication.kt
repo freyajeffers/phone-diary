@@ -5,6 +5,7 @@ import com.jeffers.phonediary.admin.AdminDeviceOwnerActions
 import com.jeffers.phonediary.admin.PolicyDriftScheduler
 import com.jeffers.phonediary.admin.ZeroTouchHandoff
 import com.jeffers.phonediary.apps.QuarantineController
+import com.jeffers.phonediary.comms.AndroidCommsObservers
 import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CollectionGate
@@ -12,6 +13,7 @@ import com.jeffers.phonediary.data.DiaryEnvironment
 import com.jeffers.phonediary.data.PinnedSigningKeys
 import com.jeffers.phonediary.data.SplitCustodyStore
 import com.jeffers.phonediary.db.DiaryDatabase
+import com.jeffers.phonediary.guard.CommsObservers
 import com.jeffers.phonediary.guard.DeviceOwner
 import com.jeffers.phonediary.guard.DnsPause
 import com.jeffers.phonediary.guard.ParentDnsPause
@@ -77,6 +79,9 @@ class PhoneDiaryApplication : Application() {
         // A scanned provisioning QR is staged by :feature-admin and spent by the worker; the
         // bridge is installed here because pairing needs this module's enrollment path.
         ZeroTouchHandoff.install(ZeroTouchPairWorker.handoff)
+        // R7-06: the guard's SMS/call-log ContentObservers live in this module because the
+        // collectors read consent preferences and the policy store.
+        CommsObservers.install(AndroidCommsObservers())
         // A phone that is already managed when this build arrives has never run the
         // scheduler; enqueueing is idempotent, so every start may ask.
         runCatching { PolicyDriftScheduler.ensurePeriodic(this) }

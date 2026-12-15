@@ -336,3 +336,13 @@ container, so a missing artifact is found before the restore rather than after
 it. Both scripts take their configuration from `BACKUP_ENV`
 (`/etc/phone-diary/backup.env`, mode 0600) and never from arguments, so an
 identity path cannot end up in shell history.
+
+The nightly dump does not run inside the database container (R3-02). It uses the
+host's own `pg_dump` against `127.0.0.1:54322` as `backup_reader` — a `nologin`
+role that keeps `BYPASSRLS` (a dump that honours RLS is not a backup) and holds
+no write privilege — and the password lives in a `0600` `.pgpass`
+(`/etc/phone-diary/pgpass`, `PGPASSFILE`). The unit therefore needs no
+`docker.sock` (root on the host) and never carries `PGPASSWORD` in its
+environment. `run-backup.sh` refuses to run with a non-loopback `PGHOST`, with
+`PGPASSWORD` set, with a superuser role (unless `BACKUP_ALLOW_SUPERUSER=1` is
+said out loud for a one-off recovery), and with a `.pgpass` that is not `0600`.

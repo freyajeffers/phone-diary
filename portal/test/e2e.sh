@@ -879,7 +879,7 @@ grep -q "No matches" <<<"$BODY" && pass "two words are both required" || bad "AN
 # plain links, because this page has no script.
 grep -q 'q=homework">Search for' <<<"$BODY" && pass "a search with no matches offers each word alone" || bad "single-word recovery missing"
 grep -q "Show every diary entry" <<<"$BODY" && pass "a search with no matches offers the whole diary" || bad "clear-search recovery missing"
-"${PSQL[@]}" "delete from public.device_apps where device_id='$DEVICE' and package_name='com.example.chat';" >/dev/null
+"${PSQL[@]}" "update public.device_apps set removed_at = now() where device_id='$DEVICE' and package_name='com.example.chat';" >/dev/null
 
 "${PSQL[@]}" "delete from public.device_events where device_id='$DEVICE' and event_type in ('NOTIFICATION_POSTED','APP_FOREGROUND_STARTED');" >/dev/null
 

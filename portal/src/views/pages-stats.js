@@ -12,7 +12,7 @@ import {
 } from "../lib/diary-view.js";
 import { emptyState } from "../lib/empty-state.js";
 import { escapeHtml, relativeTime } from "../lib/format.js";
-import { prettifyPackage } from "../lib/usage.js";
+import { packageDisplayLabel } from "../lib/usage.js";
 import { demoNavigation, deviceNavigation } from "./frame.js";
 import { appBudgets } from "./policy-fields.js";
 
@@ -45,7 +45,7 @@ export function statsPage({ device, stats, family, email, days = 7, demo = false
   // the drawing then has something short enough to fit beside its bar.
   const top = (Array.isArray(stats?.top_apps) ? stats.top_apps : []).map((/** @type {any} */ app) => ({
     ...app,
-    label: app?.label || prettifyPackage(app?.package ?? ""),
+    label: packageDisplayLabel(app?.package, app?.label),
   }));
   const health = stats?.health ?? {};
 

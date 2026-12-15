@@ -96,26 +96,61 @@ fi
 : "${BACKUP_DIR:?BACKUP_DIR must be set in $BACKUP_ENV}"
 : "${BACKUP_AGE_PUBLIC_KEY:?BACKUP_AGE_PUBLIC_KEY must be set in $BACKUP_ENV}"
 : "${PGDATABASE:=postgres}"
-: "${PGUSER:=postgres}"
-export PGDATABASE PGUSER
+: "${PGHOST:=127.0.0.1}"
+: "${PGPORT:=54322}"
+: "${PGUSER:=backup_reader}"
+
+# Least privilege (R3-02). The dump used to run inside the database container as the
+# `postgres` superuser, which meant the backup service needed `docker.sock` — root
+# equivalent on the host — and handed `PGPASSWORD` to `docker exec -e`. Three rules replace
+# that: the client is the host's own pg_dump over loopback, the role is a reader that cannot
+# write (`backup_reader`: nologin, BYPASSRLS but no blanket read grant — a dump that honours
+# RLS is not a backup — created by migration 20261209204000), and the password lives in a
+# 0600 `.pgpass` rather than the environment.
+case "$PGHOST" in
+  127.0.0.1|localhost|::1) ;;
+  *)
+    echo "backup: refusing to run: PGHOST is '$PGHOST'. The backup connects to the database over loopback (127.0.0.1) only." >&2
+    exit 1
+    ;;
+esac
+if [ -n "${PGPASSWORD:-}" ]; then
+  echo "backup: refusing to run: PGPASSWORD is set. Put the password in a 0600 PGPASSFILE instead of the environment." >&2
+  exit 1
+fi
+if [[ "$PGUSER" == "postgres" || "$PGUSER" == "supabase_admin" ]] && [ "${BACKUP_ALLOW_SUPERUSER:-0}" != "1" ]; then
+  echo "backup: refusing to run: PGUSER is '$PGUSER'. The backup role is backup_reader (read-only, BYPASSRLS); set BACKUP_ALLOW_SUPERUSER=1 only for a one-off manual recovery." >&2
+  exit 1
+fi
+if [ -z "${PGPASSFILE:-}" ]; then
+  if [ -r /etc/phone-diary/pgpass ]; then
+    PGPASSFILE=/etc/phone-diary/pgpass
+  else
+    echo "backup: refusing to run: PGPASSFILE is not set and /etc/phone-diary/pgpass does not exist." >&2
+    exit 1
+  fi
+fi
+if [ ! -r "$PGPASSFILE" ]; then
+  echo "backup: refusing to run: cannot read PGPASSFILE $PGPASSFILE." >&2
+  exit 1
+fi
+# A group- or world-readable password file is not a password file. Check the mode on the
+# resolved file (not a symlink) before pg_dump is allowed to read it.
+PGPASS_MODE="$(stat -c '%a' -- "$(readlink -f -- "$PGPASSFILE")")"
+if [ "$PGPASS_MODE" != "600" ] && [ "$PGPASS_MODE" != "400" ]; then
+  echo "backup: refusing to run: PGPASSFILE has mode $PGPASS_MODE; it must be 0600." >&2
+  exit 1
+fi
+export PGDATABASE PGUSER PGHOST PGPORT PGPASSFILE
 
 command -v age >/dev/null || { echo "backup: age is not installed" >&2; exit 1; }
+command -v pg_dump >/dev/null || { echo "backup: pg_dump not found; install the PostgreSQL client binaries" >&2; exit 1; }
 mkdir -p -- "$BACKUP_DIR"
 
-# Prefer running pg_dump inside the pinned database container: the host may not
-# have PostgreSQL client binaries, while the container always matches the
-# server version. Host binaries remain supported for non-Docker deployments.
-if [[ -n "${DB_CONTAINER:-}" ]]; then
-  command -v docker >/dev/null || { echo "backup: docker not found" >&2; exit 1; }
-  dump() {
-    docker exec \
-      -e PGUSER -e PGPASSWORD -e PGDATABASE \
-      "$DB_CONTAINER" pg_dump --format=custom --no-password --dbname="$PGDATABASE"
-  }
-else
-  command -v pg_dump >/dev/null || { echo "backup: pg_dump not found" >&2; exit 1; }
-  dump() { pg_dump --format=custom --no-password --dbname="$PGDATABASE"; }
-fi
+dump() {
+  pg_dump --format=custom --no-password \
+    --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" --dbname="$PGDATABASE"
+}
 
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"
 tmp="$BACKUP_DIR/.pending-$stamp-$$.dump.age"

@@ -115,6 +115,8 @@ export default {
   "error.confirm-name": "That is not this phone's name, so nothing was changed.",
   "error.confirm-reset": "That is not this phone's name, so the phone was not reset.",
   "error.confirm-cosign": "That is not the name shown, so nothing was signed.",
+  "error.second-parent-required":
+    "This household is in split custody, so removing a phone needs both parents to approve it first.",
   "error.confirm-family": "That is not this family's name, so nothing was deleted.",
   "error.delete-forbidden": "Only the owner can delete a family, so nothing was deleted.",
   "error.delete-no-key":

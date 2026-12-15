@@ -18,6 +18,7 @@
  */
 
 import { todayInZone } from "./format.js";
+import { packageDisplayLabel } from "./usage.js";
 
 const TYPE_ALIASES = {
   notification: "NOTIFICATION_POSTED",
@@ -44,12 +45,18 @@ const TYPE_ALIASES = {
 function appMatch(needle, installed) {
   const wanted = needle.trim().toLowerCase();
   if (!wanted) return null;
+  // R7-02: a known package's label is the compiled one, so a server/device row that
+  // renamed com.whatsapp to "School Portal" cannot make `in:whatsapp` resolve elsewhere.
+  const labelled = installed.map((app) => ({
+    ...app,
+    label: packageDisplayLabel(app.package, app.label),
+  }));
   const exact = (pick) =>
-    installed.find((app) => String(pick(app) ?? "").toLowerCase() === wanted) ?? null;
+    labelled.find((app) => String(pick(app) ?? "").toLowerCase() === wanted) ?? null;
   return (
     exact((app) => app.package) ??
     exact((app) => app.label) ??
-    installed.find((app) => String(app.label ?? "").toLowerCase().includes(wanted)) ??
+    labelled.find((app) => String(app.label ?? "").toLowerCase().includes(wanted)) ??
     null
   );
 }
@@ -71,7 +78,7 @@ function appMatch(needle, installed) {
  * @returns {string} the label the filter now answers to, for the chip that removes it
  */
 function rememberApp(out, needle, match) {
-  const label = match.label || match.package || "";
+  const label = packageDisplayLabel(match.package, match.label) || "";
   out.resolved[needle] = label;
   out.package = match.package ?? null;
   out.packageLabel = label;

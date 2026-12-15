@@ -135,6 +135,7 @@ If a feature cannot fit the budget, it is server-rendered or dropped — not add
 | `/f/[familyId]` | overview | member | no |
 | `/f/[familyId]/devices/[deviceId]` | device detail | member | no |
 | `/f/[familyId]/devices/[deviceId]/policy` | policy editor | owner/parent | no |
+| `/f/[familyId]/devices/[deviceId]/updates` | parent-pinned update approval | owner/parent | 2-of-2 co-sign when latched |
 | `/f/[familyId]/devices/[deviceId]/diary` | events and snapshots | member, category-gated | sensitive read: yes |
 | `/f/[familyId]/requests` | bonus/media requests | owner/parent | approval of media: yes |
 | `/f/[familyId]/reports` | usage reports | member | no |
@@ -162,6 +163,8 @@ Unauthorized family ids return a generic not-found page, not a permission error 
 - show an effect preview for the next seven days: which apps are blocked when, remaining budget per day;
 - publish requires `If-Match` with the current revision; a `412` offers reload-and-merge rather than silently overwriting;
 - after publish, show revision number, publisher, and the device ack state separately — publication is not application.
+
+**Update approval.** The `/updates` page shows what the repository advertises for Phone Diary (version, version code, APK SHA-256, signer, build-evidence link) beside the pin the signed policy currently carries. *Approve & Pin Update* writes `device_owner.auto_update.release_gate` for that exact archive with an expiry of the chosen 7/14/30 days and publishes through the normal policy signature; a split-custody household gets the same second-parent co-sign page as any other publish. The page states plainly that the repository index is not verified here — the phone verifies `entry.jar` and the archive against the pin before installing.
 
 **Requests.** Bonus-time and data requests as cards with requester, reason, expiry, and current state. Approve/deny writes an audit entry with a reason code. Media approvals require step-up and display exactly what will be captured and for how long. An expired request is visually distinct and cannot be approved.
 

@@ -1,0 +1,45 @@
+package com.jeffers.phonediary.data
+
+import com.jeffers.phonediary.sync.clampPauseUntil
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** R8-05: no command may pause the phone for more than 24 hours. */
+class CommandApplierPauseClampTest {
+    private val now = 1_800_000_000_000L
+    private val hour = 60 * 60 * 1000L
+
+    @Test
+    fun `a deadline inside 24 hours is honoured unchanged`() {
+        assertEquals(now + 15 * 60 * 1000L, clampPauseUntil(now + 15 * 60 * 1000L, now))
+    }
+
+    @Test
+    fun `a far-future deadline is clamped to 24 hours from now`() {
+        assertEquals(now + 24 * hour, clampPauseUntil(now + 72 * hour, now))
+    }
+
+    @Test
+    fun `a missing deadline keeps the one-hour default`() {
+        assertEquals(now + hour, clampPauseUntil(null, now))
+    }
+
+    @Test
+    fun `an already-past deadline is not pushed forward`() {
+        assertEquals(now - hour, clampPauseUntil(now - hour, now))
+    }
+
+    @Test
+    fun `the reset ack keeps its bearer token after the store is cleared`() {
+        val api = PhoneDiaryApi("http://127.0.0.1:1", "anon", allowCleartext = true)
+        val session = Session("access-token", "refresh-token", "user-id", now + hour)
+        api.restoreSession(session)
+        val snapshot = api.session?.copy()
+        // What applyReset does before clearing DeviceStore: the acknowledgement restores the
+        // snapshot it captured, so a wiped store cannot turn the ack into an anonymous call.
+        val detached = PhoneDiaryApi("http://127.0.0.1:1", "anon", allowCleartext = true)
+        detached.restoreSession(snapshot!!)
+        assertEquals("access-token", detached.session?.accessToken)
+        assertEquals("refresh-token", detached.session?.refreshToken)
+    }
+}

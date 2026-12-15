@@ -233,10 +233,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.unifiedpush.connector)
 
-    // Ed25519 verification below API 33. The platform provider only gained
-    // Ed25519 in Android 13, and minSdk is 33, so the policy verifier needs
-    // its own provider rather than a version check that silently fails.
-    implementation(libs.bouncycastle.bcprov)
+    // Ed25519 policy verification is provided by :core-security; the app does not
+    // carry a second copy of its provider dependency.
 
     // Release 0.3 capture backends are injected into MediaCaptureController; these CameraX
     // artifacts provide the production camera implementation without putting sensor access in
@@ -247,6 +245,9 @@ dependencies {
     implementation(libs.androidx.camera.view)
 
     testImplementation(libs.junit)
+    // Robolectric's BOM asks for BC 1.86 in unit tests; keep the test classpath on the
+    // verified provider used by :core-security without shipping a second app provider.
+    testImplementation(libs.bouncycastle.bcprov)
     testImplementation(libs.androidx.test.core)
     // Instrumentation: the setup screen's rendering is the thing that crashed in the
     // field, and a preference-shape unit test cannot prove the screen survives it.

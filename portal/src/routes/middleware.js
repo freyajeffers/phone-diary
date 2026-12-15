@@ -372,6 +372,15 @@ const AUTH_LIMITS = [
   { method: "GET", test: /^\/deletion-receipt\/[^/]+$/, limiter: createRateLimiter({ limit: 30, windowMs: 5 * 60_000 }) },
   // An invite token is the same shape of credential.
   { method: "GET", test: /^\/join\/[^/]+$/, limiter: createRateLimiter({ limit: 30, windowMs: 5 * 60_000 }) },
+  // A diary export (R4-03). One export is up to fifty thousand rows read out of Postgres,
+  // serialised and audited; a session that asks for twenty in a row is not a parent taking a
+  // copy, it is someone using the export as a query engine. Six in ten minutes is more than a
+  // household needs and less than makes the endpoint a lever.
+  {
+    method: "GET",
+    test: /^\/f\/[^/]+\/devices\/[^/]+\/export$/,
+    limiter: createRateLimiter({ limit: 6, windowMs: 10 * 60_000 }),
+  },
 ];
 
 /**

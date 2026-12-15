@@ -32,6 +32,8 @@ data class Enrollment(
     val deviceName: String = "",
     val keyFingerprint: String,
     val publicKeyPem: String,
+    /** Android Keystore alias for the non-exportable ECDSA P-256 identity (empty for legacy devices). */
+    val hardwareKeyAlias: String = "",
     /** base64(iv||ciphertext) wrapped by the Keystore key; see DeviceKeyVault. */
     val wrappedPrivateKey: String = "",
     /** Legacy field from before wrapping existed; migrated on first load. */

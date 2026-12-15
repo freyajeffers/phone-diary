@@ -55,6 +55,31 @@ DEBOUNCE_SECONDS = 3
 MIRROR_TIMEOUT_SECONDS = 3600
 PROVENANCE_SUFFIX = ".provenance.json"
 SIGNATURE_SCHEME = "v3"
+PRODUCTION_ENV = "production"
+EVIDENCE_SCHEMA = "pd-release-evidence-v1"
+EVIDENCE_SUFFIX = ".txt"
+EVIDENCE_REQUIRED = frozenset(
+    {
+        "schema",
+        "package",
+        "versionName",
+        "versionCode",
+        "apkSha256",
+        "signerSha256",
+        "commit",
+        "source",
+        "reproducible",
+        "runUrl",
+        "builtAt",
+    }
+)
+RELEASE_VERSION_NAME = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
+EVIDENCE_SHA256 = re.compile(r"^[0-9a-f]{64}$")
+EVIDENCE_COMMIT = re.compile(r"^[0-9a-f]{40}$")
+EVIDENCE_RUN_URL = re.compile(
+    r"^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-9]+$"
+)
+EVIDENCE_BUILT_AT = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$")
 # `apksigner verify --print-certs` labels the signer by scheme: `V2 Signer:`, `V3.0 Signer:`
 # for a v2/v3-only APK, and `Signer #1:` for the v1 (JAR) shape it prints for multi-signer
 # archives. Both are certificate digests; `public key SHA-256 digest` on the next line is a
@@ -142,21 +167,189 @@ def pinned_signers() -> dict[str, str]:
 
 
 def require_signer_pin() -> bool:
+    # A production watcher publishes clean-CI artifacts only, and an unpinned package is
+    # refused there even when the flag is forgotten: the allowlist is part of the gate.
+    if production_mode():
+        return True
     return os.environ.get("FDROID_REQUIRE_SIGNER_PIN", "").lower() in {"1", "true", "yes"}
 
 
+def production_mode() -> bool:
+    """Whether this process is the production publisher (`PD_ENV=production`)."""
+    return os.environ.get("PD_ENV", "").strip().lower() == PRODUCTION_ENV
+
+
+def local_watch_root_problem(path: Path) -> str | None:
+    """Why a path is a developer tree rather than a production watch root, or None.
+
+    A production publish is a release; it must not read from a checkout, a build output
+    directory, or any other tree a developer can rewrite between verification and
+    publication. The same string is used by the startup guard and by the per-artifact
+    guard, so a runtime patch of STAGING_DIR cannot quietly bypass the lockout.
+    """
+    try:
+        resolved = path.resolve()
+    except OSError:
+        resolved = path
+    parts = resolved.parts
+    for index, part in enumerate(parts):
+        if (
+            part in ("home", "Users")
+            and index + 2 < len(parts)
+            and parts[index + 2].lower() == "projects"
+        ):
+            return (
+                f"{resolved} is inside {part}/{parts[index + 1]}/Projects, a local developer tree"
+            )
+        if (
+            part == "build"
+            and index + 2 < len(parts)
+            and parts[index + 1] == "outputs"
+        ):
+            return f"{resolved} is inside a Gradle build/outputs tree"
+    return None
+
+
+def production_root_problem(root: Path, staging: Path) -> str | None:
+    """Why these roots cannot run the production watcher, or None."""
+    if not production_mode():
+        return None
+    for path in (root, staging):
+        problem = local_watch_root_problem(path)
+        if problem:
+            return problem
+    return None
+
+
+def evidence_path(apk: Path, version_name: str) -> Path:
+    if not RELEASE_VERSION_NAME.fullmatch(version_name):
+        raise Refusal(
+            f"versionName {version_name!r} is not an X.Y.Z release, so no release evidence can name it"
+        )
+    return apk.parent / f"release-evidence-v{version_name}{EVIDENCE_SUFFIX}"
+
+
+def read_release_evidence(
+    apk: Path,
+    *,
+    package: str,
+    version_code: int,
+    version_name: str,
+    apk_hash: str,
+    signer: str,
+) -> dict[str, str]:
+    """Read and bind the clean-CI evidence file that must accompany a production APK.
+
+    The evidence file is a closed `key: value` record. It is not a second provenance file:
+    everything in it has to agree with the bytes and the values this watcher derived from
+    the APK, and it adds what a local build cannot produce — that a clean CI workflow built
+    and reproduced these exact bytes. Absent, malformed, or disagreeing, the publication is
+    refused.
+    """
+    path = evidence_path(apk, version_name)
+    if path.is_symlink():
+        raise Refusal(f"{path.name} is a symlink; release evidence must be a plain file")
+    if not path.is_file():
+        raise Refusal(
+            f"no release evidence at {path.name} beside {apk.name}: "
+            f"PD_ENV=production publishes clean-CI artifacts only"
+        )
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError as error:
+        raise Refusal(f"{path.name} is unreadable: {error}") from error
+    values: dict[str, str] = {}
+    for line_number, raw in enumerate(text.splitlines(), start=1):
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if ":" not in line:
+            raise Refusal(f"{path.name} line {line_number} is not a 'key: value' line")
+        key, _, value = line.partition(":")
+        key = key.strip()
+        value = value.strip()
+        if key not in EVIDENCE_REQUIRED:
+            raise Refusal(f"{path.name} line {line_number} names unknown field {key!r}")
+        if key in values:
+            raise Refusal(f"{path.name} repeats field {key!r}")
+        if not value:
+            raise Refusal(f"{path.name} line {line_number} leaves {key} empty")
+        values[key] = value
+
+    missing = sorted(EVIDENCE_REQUIRED - values.keys())
+    if missing:
+        raise Refusal(f"{path.name} is missing required fields: {', '.join(missing)}")
+    if values["schema"] != EVIDENCE_SCHEMA:
+        raise Refusal(
+            f"{path.name} declares schema {values['schema']!r}, expected {EVIDENCE_SCHEMA!r}"
+        )
+    if values["package"] != package:
+        raise Refusal(f"{path.name} names package {values['package']!r}, APK is {package!r}")
+    if values["versionName"] != version_name:
+        raise Refusal(
+            f"{path.name} names versionName {values['versionName']!r}, APK is {version_name!r}"
+        )
+    if values["versionCode"] != str(version_code):
+        raise Refusal(
+            f"{path.name} names versionCode {values['versionCode']!r}, APK is {version_code}"
+        )
+    for field, expected in (("apkSha256", apk_hash), ("signerSha256", signer)):
+        claimed = values[field].lower()
+        if not EVIDENCE_SHA256.fullmatch(claimed):
+            raise Refusal(f"{path.name} {field} is not a SHA-256 digest")
+        if claimed != expected:
+            raise Refusal(
+                f"{path.name} {field} is {claimed[:16]}…, artifact gives {expected[:16]}…"
+            )
+    if not EVIDENCE_COMMIT.fullmatch(values["commit"]):
+        raise Refusal(f"{path.name} commit is not a 40-character lowercase git SHA")
+    if values["source"] != "clean-ci":
+        raise Refusal(f"{path.name} source is {values['source']!r}, expected 'clean-ci'")
+    if values["reproducible"] != "verified":
+        raise Refusal(
+            f"{path.name} reproducible is {values['reproducible']!r}, expected 'verified'"
+        )
+    if not EVIDENCE_RUN_URL.fullmatch(values["runUrl"]):
+        raise Refusal(f"{path.name} runUrl is not a GitHub Actions run URL")
+    if not EVIDENCE_BUILT_AT.fullmatch(values["builtAt"]):
+        raise Refusal(f"{path.name} builtAt is not a UTC timestamp with a Z")
+    return values
+
+
 def publish_apk(src: Path, dest_dir: Path, dest_name: str) -> tuple[Path | None, bool]:
-    """Publish an APK as an independently owned file using an atomic replacement."""
+    """Publish an APK as an independently owned file using an atomic replacement.
+
+    A published `<package>_<versionCode>.apk` is immutable (R3-06): if a file already
+    exists under that name with a DIFFERENT hash, this refuses rather than overwriting
+    it. A rebuild of the same release may legitimately differ (signature salt), but
+    replacing a published artifact in place is how a release silently changes under
+    clients that already pinned its hash; the fix is a monotonic versionCode bump, not an
+    overwrite. The same hash is still a no-op.
+    """
     dest_dir.mkdir(parents=True, exist_ok=True)
     dest = dest_dir / dest_name
     src_hash = sha256_file(src)
     if dest.exists():
         try:
-            if sha256_file(dest) == src_hash and dest.stat().st_ino != src.stat().st_ino:
+            existing = sha256_file(dest)
+        except FileNotFoundError:
+            existing = None
+        if existing == src_hash:
+            if dest.stat().st_ino == src.stat().st_ino:
+                # The source is already the published file itself (a hard link); nothing
+                # to copy, and the caller should not re-index it.
                 log("ALREADY-CURRENT", dest)
                 return dest, False
-        except FileNotFoundError:
-            pass
+            log("ALREADY-CURRENT", dest)
+            return dest, False
+        if existing is not None:
+            log(
+                "REFUSED-OVERWRITE",
+                f"{dest} already exists with sha256={existing[:12]} and the new artifact "
+                f"hashes to {src_hash[:12]}; a published versionCode is immutable — bump "
+                "the versionCode instead of replacing it",
+            )
+            return None, False
 
     temporary = dest_dir / f".{dest.name}.{os.getpid()}.{threading.get_ident()}.tmp"
     try:
@@ -198,6 +391,30 @@ def apk_identity(path: Path) -> tuple[str, int] | None:
         log("AAPT-ERROR", "missing package/versionCode", path)
         return None
     return match.group(1), int(match.group(2))
+
+
+def apk_version_name(path: Path) -> str | None:
+    try:
+        out = subprocess.run(
+            ["aapt", "dump", "badging", str(path)],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=60,
+        ).stdout
+    except (FileNotFoundError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as e:
+        log("AAPT-ERROR", e, path)
+        return None
+    match = re.search(
+        r"^package: name='([^']+)' versionCode='([0-9]+)' versionName='([^']+)'",
+        out,
+        re.MULTILINE,
+    )
+    if not match:
+        log("AAPT-ERROR", "missing package/versionCode/versionName", path)
+        return None
+    return match.group(3)
 
 
 def signer_digests(path: Path) -> list[str]:
@@ -315,6 +532,31 @@ def verify_staged_apk(apk: Path) -> tuple[str, int]:
         raise Refusal(f"{apk.name} is signed by {signer[:16]}…, pinned signer is {pinned[:16]}…")
     if pinned is None and require_signer_pin():
         raise Refusal(f"{package} has no pinned signer and FDROID_REQUIRE_SIGNER_PIN=1")
+
+    if production_mode():
+        root_problem = local_watch_root_problem(apk.parent)
+        if root_problem:
+            raise Refusal(f"production watcher refuses a local watch root: {root_problem}")
+        if not pins:
+            raise Refusal(
+                "PD_ENV=production requires FDROID_PINNED_SIGNERS so every published package is pinned"
+            )
+        version_name = apk_version_name(apk)
+        if version_name is None:
+            raise Refusal(f"could not read versionName from {apk.name}")
+        claimed_version = provenance.get("versionName")
+        if claimed_version is not None and str(claimed_version) != version_name:
+            raise Refusal(
+                f"{apk.name} is versionName {version_name}, provenance says {claimed_version!r}"
+            )
+        read_release_evidence(
+            apk,
+            package=package,
+            version_code=version_code,
+            version_name=version_name,
+            apk_hash=actual_hash,
+            signer=signer,
+        )
 
     return package, version_code
 
@@ -527,6 +769,9 @@ def inotify_loop():
 
 
 def main():
+    root_problem = production_root_problem(FDROID_ROOT, STAGING_DIR)
+    if root_problem:
+        raise SystemExit(f"PD_ENV=production refuses this watch root: {root_problem}")
     REPO_DIR.mkdir(parents=True, exist_ok=True)
     # Somebody has to create the hand-off directory, and the service is the one process
     # that is always running. Owner-only: a staged artifact is one no other account on this
@@ -539,8 +784,13 @@ def main():
     # The pins are read once at start: a malformed entry must stop the service rather than
     # leave it publishing under a pin nobody enforced.
     pins = pinned_signers()
+    if production_mode() and not pins:
+        raise SystemExit(
+            "PD_ENV=production requires FDROID_PINNED_SIGNERS so every published package is pinned"
+        )
     log("PINS", ",".join(sorted(pins)) or "none",
-        f"require={require_signer_pin()}", f"staging={STAGING_DIR}")
+        f"require={require_signer_pin()}", f"env={os.environ.get('PD_ENV') or 'dev'}",
+        f"staging={STAGING_DIR}")
 
     # Both paths run at once. handle_apk is idempotent (content hash + independent copy),
     # so a hand-off seen twice costs nothing; a hand-off seen by neither is the failure

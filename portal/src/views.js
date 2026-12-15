@@ -38,6 +38,7 @@ export { familyPauseBar, release03Page } from "./views/pages-release03.js";
 export { deviceOwnerPage } from "./views/pages-owner.js";
 export { policyMergePage } from "./views/pages-merge.js";
 export { advancedPolicyPage, policyPage } from "./views/pages-policy.js";
+export { updatesPage } from "./views/pages-updates.js";
 export { policyLintSection } from "./views/policy-lint.js";
 export { trustLevelSection } from "./views/trust-presets.js";
 export { reportsPage, requestsPage } from "./views/pages-reports.js";
