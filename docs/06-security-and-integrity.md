@@ -1583,4 +1583,3 @@ unpinned-key signatures, unlatch refusal, key rotation, hardening refusal), and
 unanchored clock, anchored expiry, exact prepared canonical). The existing `PolicyAcceptanceTest`,
 `PolicyApplierTest`, `SneakernetPolicyTest` and `DeviceOwnerUnenrollerTest` keep passing for
 unlatched devices. `./tools/check-android.sh` is the gate.
-
