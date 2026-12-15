@@ -186,8 +186,7 @@ class PreviousEnrollmentWipeTest {
             """
             {"deviceId":"device-legacy","familyId":"family-1","keyFingerprint":"fp",
             "publicKeyPem":"pem","privateKeyPkcs8Base64":"AQIDBA==","accessToken":"plain-token"}
-            """.trimIndent().replace("
-", ""),
+            """.trimIndent().replace("\n", ""),
         )
 
         store.save(enrollment("device-legacy", familyId = "family-1"))
