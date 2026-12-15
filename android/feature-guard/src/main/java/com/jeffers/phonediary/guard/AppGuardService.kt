@@ -1,9 +1,11 @@
 package com.jeffers.phonediary.guard
 
 import android.accessibilityservice.AccessibilityService
+import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
 import android.view.accessibility.AccessibilityEvent
@@ -23,11 +25,21 @@ import com.jeffers.phonediary.limits.AccessibilitySettingsRegistration
 import com.jeffers.phonediary.limits.AndroidContentObserverRegistrar
 import com.jeffers.phonediary.limits.LimitsWatchdog
 import com.jeffers.phonediary.screen.ScreenText
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import pd.screen_snapshot.v1.CaptureEnv
+import pd.screen_snapshot.v1.ScreenSnapshot
+import pd.screen_snapshot.v1.fromAccessibility
+import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZonedDateTime
 import java.util.UUID
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Applies the verified policy to what is actually on screen.
@@ -123,8 +135,21 @@ class AppGuardService : AccessibilityService() {
     /** Last foreground event per package, to keep the queue readable. */
     private val lastForegroundAt = mutableMapOf<String, Long>()
 
-    /** Last screen-text capture per package. */
     private val lastCaptureAt = mutableMapOf<String, Long>()
+    private val lastCaptureHash = mutableMapOf<String, String>()
+    private val captureExecutor: ExecutorService =
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread(runnable, "pd-screen-capture").apply { isDaemon = true }
+        }
+
+    private val screenCaptureTick =
+        object : Runnable {
+            override fun run() {
+                val pkg = currentPackage ?: return
+                captureScreenText(pkg, null)
+                scheduleScreenCaptureTick(pkg)
+            }
+        }
 
     private val events by lazy {
         com.jeffers.phonediary.data
@@ -149,13 +174,14 @@ class AppGuardService : AccessibilityService() {
 
     private val screenReceiver =
         ScreenStateReceiver { action ->
-            if (action == Intent.ACTION_SCREEN_OFF) {
-                // The foreground app stops being used the moment the screen
-                // goes dark. Without this, leaving it open on a table would
-                // keep consuming budget until the next window event.
-                endCurrent()
-                sidePanes.closeAll()
-                scheduleBudgetTick()
+            when (action) {
+                Intent.ACTION_SCREEN_OFF -> {
+                    tickHandler.removeCallbacks(screenCaptureTick)
+                    endCurrent()
+                    sidePanes.closeAll()
+                    scheduleBudgetTick()
+                }
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> currentPackage?.let(::scheduleScreenCaptureTick)
             }
         }
 
@@ -235,6 +261,7 @@ class AppGuardService : AccessibilityService() {
         // next sync window; the host checks permission, policy, consent and emergency stop.
         CommsObservers.start(applicationContext)
         scheduleBudgetTick()
+        tickHandler.post(screenCaptureTick)
         Log.i(
             TAG,
             "guard connected; managed=${policy.rules().keys} homeResolved=$homeResolved " +
@@ -267,6 +294,7 @@ class AppGuardService : AccessibilityService() {
 
         // Our own screens are not usage; they also end the previous app's turn.
         if (pkg == applicationContext.packageName) {
+            tickHandler.removeCallbacks(screenCaptureTick)
             endCurrent()
             // Our own screen — the block screen included — takes focus away from the app, but
             // a pane beside it is still visible and usable. Re-check the panes now, with no
@@ -290,6 +318,7 @@ class AppGuardService : AccessibilityService() {
         currentWindow = UsageWindow(pkg, SystemClock.elapsedRealtime())
         recordForeground(pkg)
         captureScreenText(pkg, event)
+        scheduleScreenCaptureTick(pkg)
         // Before enforcement: a pane that has been on screen for the last minute is over its
         // budget at this event, and the ledger is what says so.
         sidePanes.reconcile(currentPackage, trackablePane, SystemClock.elapsedRealtime(), true)
@@ -353,87 +382,74 @@ class AppGuardService : AccessibilityService() {
      */
     private fun captureScreenText(
         packageName: String,
-        event: AccessibilityEvent,
+        event: AccessibilityEvent?,
     ) {
-        // An emergency stop halts screen capture before the tree is walked (R9-SM-01).
-        if (!CollectionGateStore.isOpen(applicationContext)) return
-        if ("screen_text" !in policy.requiredCategories()) return
-        // The policy asking is not the child agreeing. Screen text is Class D: it is the inside
-        // of whatever is on screen, and a signed document arriving over the network must not be
-        // able to switch it on by itself (R10-ADV8-02). Until the person holding the phone
-        // opts in, this returns before the window tree is touched at all.
-        if (!CollectionGate.allows("screen_text")) return
-        if (ScreenText.isBlocked(packageName, captureBlocks())) return
-
-        val now = System.currentTimeMillis()
-        // Ten seconds by default, and the policy decides: a coarser interval loses
-        // most of what a parent would look at, a finer one fills the queue.
-        if (now - (lastCaptureAt[packageName] ?: 0L) < policy.capture().screenTextSeconds * 1000L) return
-
-        // The active root is preferred: event.source is often a container whose
-        // children are not populated yet, which is how the first attempt stored an
-        // empty capture.
-        val raw = ScreenText.Gatherer()
-        val active = runCatching { rootInActiveWindow }.getOrNull()
-        if (active != null) {
-            try {
-                gatherText(active, 0, raw)
-            } finally {
-                @Suppress("DEPRECATION")
-                runCatching { active.recycle() }
-            }
-        }
-
-        if (raw.isEmpty) {
-            val source = event.source
-            if (source != null) {
-                try {
-                    gatherText(source, 0, raw)
-                } finally {
-                    @Suppress("DEPRECATION")
-                    runCatching { source.recycle() }
-                }
-            }
-        }
-
-        val result = ScreenText.normalise(raw.toString())
-        // A capture of labels and separators is not content, and storing it would
-        // make the diary look like it recorded something it did not.
-        if (result.isEmpty) {
-            Log.i(TAG, "screen text from $packageName was too sparse to keep")
+        if (!ScreenCaptureTick.shouldCaptureOnTick(
+                packageName,
+                applicationContext.packageName,
+                CollectionGateStore.isOpen(applicationContext),
+                CollectionGate.allows("screen_text"),
+                policy.requiredCategories(),
+                captureBlocks(),
+                getSystemService(PowerManager::class.java)?.isInteractive == true,
+                getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true,
+            )
+        ) {
             return
         }
+        val now = System.currentTimeMillis()
+        if (now - (lastCaptureAt[packageName] ?: 0L) < policy.capture().screenTextSeconds * 1000L) return
 
-        lastCaptureAt[packageName] = now
-        Log.i(TAG, "captured ${result.text.length} chars of screen text from $packageName")
-
-        runCatching {
-            val stamp =
-                java.time.Instant
-                    .now()
-                    .toString()
-            events.append(
-                com.jeffers.phonediary.data.DeviceEvent(
-                    eventId =
-                        java.util.UUID
-                            .randomUUID()
-                            .toString(),
-                    eventType = "SCREEN_TEXT",
-                    observedAt = stamp,
-                    recordedAt = stamp,
-                    consentCategory = "screen_text",
-                    payload =
-                        buildJsonObject {
-                            put("package_name", packageName)
-                            put("label", resolvePackageLabel(applicationContext, packageName))
-                            // Not "text": ingest strips a key named `text` when
-                            // notification-text consent is absent, which silently
-                            // deleted every screen capture.
-                            put("screen_text", result.text)
-                            put("truncated", result.truncated)
-                        },
-                ),
-            )
+        // All AccessibilityService access stays on the main thread. The root package is
+        // validated before copying; the event source is only a fallback for launch races.
+        val active = runCatching { rootInActiveWindow }.getOrNull()
+        val root =
+            active?.takeIf { it.packageName?.toString() == packageName }
+                ?: event?.source?.takeIf { it.packageName?.toString() == packageName }
+        val windows =
+            runCatching {
+                val all = getWindowsOnAllDisplays()
+                buildList {
+                    for (index in 0 until all.size()) addAll(all.valueAt(index))
+                }
+            }.getOrDefault(emptyList())
+        if (root == null) return
+        val raw = ScreenText.Gatherer()
+        gatherText(root, 0, raw)
+        val rawText = raw.toString()
+        val snapshot =
+            runCatching {
+                ScreenSnapshot(windows = fromAccessibility(windows, root, CaptureEnv()))
+            }.getOrNull()
+        captureExecutor.execute {
+            val result = ScreenText.normalise(rawText)
+            if (result.isEmpty) return@execute
+            val snapshotJson = snapshot?.toCanonicalJson()
+            val hash = sha256(result.text + "\u0000" + (snapshotJson ?: ""))
+            lastCaptureAt[packageName] = now
+            if (lastCaptureHash[packageName] == hash) return@execute
+            lastCaptureHash[packageName] = hash
+            val stamp = Instant.now().toString()
+            runCatching {
+                events.append(
+                    DeviceEvent(
+                        eventId = UUID.randomUUID().toString(),
+                        eventType = "SCREEN_TEXT",
+                        observedAt = stamp,
+                        recordedAt = stamp,
+                        consentCategory = "screen_text",
+                        payload =
+                            buildJsonObject {
+                                put("package_name", packageName)
+                                put("label", resolvePackageLabel(applicationContext, packageName))
+                                put("screen_text", result.text)
+                                put("truncated", result.truncated)
+                                put("content_hash", hash)
+                                snapshotJson?.let { put("screen_snapshot", Json.parseToJsonElement(it)) }
+                            },
+                    ),
+                )
+            }
         }
     }
 
@@ -858,7 +874,9 @@ class AppGuardService : AccessibilityService() {
         }.onFailure { Log.w(TAG, "could not record limit event for $pkg: ${it.message}") }
     }
 
-    override fun onInterrupt() = Unit
+    override fun onInterrupt() {
+        tickHandler.removeCallbacks(screenCaptureTick)
+    }
 
     override fun onDestroy() {
         if (this::policy.isInitialized) {
@@ -866,6 +884,8 @@ class AppGuardService : AccessibilityService() {
             sidePanes.closeAll()
         }
         tickHandler.removeCallbacks(budgetTick)
+        tickHandler.removeCallbacks(screenCaptureTick)
+        captureExecutor.shutdownNow()
         CommsObservers.stop(applicationContext)
         unregisterAccessibilitySettingsObserver()
         runCatching { unregisterReceiver(screenReceiver) }
@@ -891,6 +911,15 @@ class AppGuardService : AccessibilityService() {
             .onFailure { error -> Log.w(TAG, "could not unregister Accessibility observer", error) }
         accessibilitySettingsObserverRegistered = false
     }
+
+    private fun scheduleScreenCaptureTick(packageName: String) {
+        tickHandler.removeCallbacks(screenCaptureTick)
+        if (packageName == applicationContext.packageName) return
+        tickHandler.postDelayed(screenCaptureTick, ScreenCaptureTick.delayMillis(policy.capture().screenTextSeconds))
+    }
+
+    private fun sha256(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
 
     /**
      * Screen, lock, and unlock are implicit broadcasts: Android blocks them for
@@ -927,6 +956,50 @@ class AppGuardService : AccessibilityService() {
         /** One screen capture per package per twenty seconds. */
     }
 }
+
+private fun ScreenSnapshot.toCanonicalJson(): String =
+    kotlinx.serialization.json
+        .JsonObject(
+            mapOf(
+                "schema" to JsonPrimitive(schema),
+                "windows" to
+                    buildJsonArray {
+                        windows.forEach { window ->
+                            add(
+                                buildJsonObject {
+                                    put("t", window.t)
+                                    put("l", window.l)
+                                    put("left", window.b.left)
+                                    put("top", window.b.top)
+                                    put("right", window.b.right)
+                                    put("bottom", window.b.bottom)
+                                    window.root?.let { put("root", it.toJson()) }
+                                },
+                            )
+                        }
+                    },
+            ),
+        ).toString()
+
+private fun pd.screen_snapshot.v1.RawNode.toJson(): JsonElement =
+    buildJsonObject {
+        put("left", bounds.left)
+        put("top", bounds.top)
+        put("right", bounds.right)
+        put("bottom", bounds.bottom)
+        className?.let { put("class", it) }
+        packageName?.let { put("package", it) }
+        text?.let { put("text", it) }
+        contentDesc?.let { put("description", it) }
+        hint?.let { put("hint", it) }
+        error?.let { put("error", it) }
+        resourceId?.let { put("resource", it) }
+        put("flags", flags)
+        put("input_type", inputType)
+        put("drawing_order", drawingOrder)
+        put("visible", visibleToUser)
+        put("children", buildJsonArray { children.forEach { add(it.toJson()) } })
+    }
 
 /**
  * Whether the block screen is currently resumed. The service needs this to tell
