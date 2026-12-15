@@ -4,6 +4,44 @@
 -- presence; the single-event readers return the bounded snapshot after checking
 -- consent, expiry, and the live/archive event metadata.
 
+-- The consent trigger is also the direct-write backstop. Keep inline snapshot
+-- material beside screen text so a writer that bypasses the ingest RPC cannot
+-- preserve a second copy of withheld content.
+create or replace function public.device_events_enforce_consent()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  v_category text;
+  v_granted boolean;
+begin
+  v_category := case
+    when new.event_type = 'SCREEN_TEXT' then 'screen_text'
+    when new.event_type = 'NOTIFICATION_POSTED'
+      and (coalesce(new.payload, '{}'::jsonb) ?| array['title', 'text', 'big_text', 'sub_text'])
+      then 'notification_text'
+    else new.consent_category
+  end;
+  if v_category is null or v_category not in ('notification_text', 'screen_text') then
+    return new;
+  end if;
+  select c.enabled into v_granted
+  from public.permission_consents c
+  where c.device_id = new.device_id and c.category = v_category
+  order by c.created_at desc
+  limit 1;
+  if coalesce(v_granted, false) then
+    return new;
+  end if;
+  new.payload := new.payload
+    - 'title' - 'text' - 'big_text' - 'sub_text' - 'screen_text'
+    - 'snapshot' - 'screen_snapshot' - 'snapshot_json';
+  return new;
+end;
+$function$;
+
 create table if not exists public.screen_snapshots (
   family_id uuid not null references public.families(id) on delete cascade,
   device_id uuid not null references public.devices(id) on delete cascade,
