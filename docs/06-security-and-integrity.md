@@ -1372,14 +1372,17 @@ cannot judge `expires_at`. Any refusal returns `invalid_parent_cosignature` or
 `trusted_clock_unavailable` with `authorized = false` and leaves every Device Owner restriction
 in place.
 
-**Not yet, and why it matters.** For a v2 unenrollment, `sign-policy` normalises the envelope's
-`expires_at` to milliseconds while the parent signs the microsecond-rendered prepared canonical,
-the prepared bytes are not carried in the command payload, and `commands_require_cosign`
-compares the challenge against the hash of the tagged envelope. The phone accepts an exact
-`prepared_canonical` when one is present, so the remaining work is server-side: carry that
-field in the `sign-policy` response (and through the portal payload) and compare its digest in
-the queue trigger. Until then a latched household's remote unenrollment fails closed rather
-than proceeding on one signature.
+**The prepared canonical travels with the command.** A v2 envelope normalises `expires_at`
+to milliseconds while the parent signs the microsecond-rendered canonical from
+`rpc_prepare_unenroll_v1`, so the phone cannot rebuild those bytes from the envelope's fields.
+`sign-policy` now returns the exact `prepared_canonical` it verified the parent's signature
+over; `unenrollAuthorization` carries it inside the command's `authorization` object; the queue
+payload's `sha256` is the prepared canonical's digest (the same digest the co-signature's
+challenge names) while `authorization.sha256` stays the tagged-envelope hash the queue RPC
+checks; and the phone verifies the carried canonical names the same command, device, key,
+fingerprint, revision and expiry instant before checking the second signature over it. A
+co-signed offboarding therefore reaches the device rather than being refused as unrebuildable
+bytes, and any mismatch is still `invalid_parent_cosignature` with Device Owner retained.
 
 **Verification:** `ParentCosignVerifierTest` (server-only bypass attempts, wrong challenge,
 wrong rpId, missing UP/UV, key and scheme mismatch, real WebAuthn assertion),
