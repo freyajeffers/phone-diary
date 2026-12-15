@@ -66,7 +66,7 @@ select extensions.throws_ok(
 -- 4–5. append_audit writes version 2, and it verifies.
 -- ---------------------------------------------------------------------------
 select public.append_audit(
-  'f9100000-0000-0000-0000-00000000000a', 'parent', 'f9000000-0000-0000-0000-000000000001',
+  'f9100000-0000-0000-0000-00000000000a', 'user', 'f9000000-0000-0000-0000-000000000001',
   'POLICY_PUBLISHED', 'family', 'f9100000-0000-0000-0000-00000000000a',
   '{"revision": 1}'::jsonb);
 
@@ -101,7 +101,7 @@ select 'f9100000-0000-0000-0000-00000000000b', 'device',
        repeat('0', 64),
        encode(extensions.digest(
          'v2|' || repeat('0', 64)
-         || '|parent|f9000000-0000-0000-0000-000000000001|POLICY_PUBLISHED'
+         || '|user|f9000000-0000-0000-0000-000000000001|POLICY_PUBLISHED'
          || '|family|f9100000-0000-0000-0000-00000000000b|{"revision": 1}'
          || '|' || ts::text,
          'sha256'), 'hex'),
@@ -161,21 +161,21 @@ select extensions.is(
 );
 
 -- ---------------------------------------------------------------------------
--- 10–11. The verification bundle carries the version tag.
+-- 10–11. Both formulas live in one chain, which is what a verifier has to cope with.
 -- ---------------------------------------------------------------------------
-select extensions.ok(
-  (public.rpc_verification_bundle_v1('f9100000-0000-0000-0000-00000000000a', 50, 50)
-     -> 'audit' -> 'entries' -> 0) ? 'hash_version',
-  'every bundled audit entry names the formula that wrote it'
+-- The bundle's own export of the tag is asserted by `72` (it recomputes every exported entry
+-- through the exported `hash_version`); this file proves the ledger really carries both.
+select extensions.is(
+  (select count(distinct hash_version)::int from public.audit_log
+    where family_id = 'f9100000-0000-0000-0000-00000000000a'),
+  2,
+  'the household ledger holds one version-1 row and one version-2 row'
 );
 
-select extensions.is(
-  (select count(distinct (entry ->> 'hash_version'))
-     from jsonb_array_elements(
-       public.rpc_verification_bundle_v1('f9100000-0000-0000-0000-00000000000a', 50, 50)
-         -> 'audit' -> 'entries') as entry),
-  2::bigint,
-  'the bundle proves both versions are present, so the verifier has to read the tag'
+select extensions.ok(
+  (select bool_and(hash_version in (1, 2)) from public.audit_log
+    where family_id = 'f9100000-0000-0000-0000-00000000000a'),
+  'and no writer can invent a third formula'
 );
 
 -- ---------------------------------------------------------------------------
@@ -196,6 +196,10 @@ select extensions.is(
   'an event observed twenty days ago is still accepted'
 );
 
+-- device_events is Class D: no API role holds SELECT on it, so the assertions read
+-- the stored row as the test owner and take back the device role for the next ingest.
+reset role;
+
 select extensions.ok(
   (select retention_expires_at > now() + interval '6 days'
      from public.device_events
@@ -210,6 +214,9 @@ select extensions.ok(
   'and the parent''s seven-day choice is what the anchor is moved by'
 );
 
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"f9000000-0000-0000-0000-000000000002","role":"authenticated","is_anonymous":true}';
+
 -- ---------------------------------------------------------------------------
 -- 15–18. Skew is reported in the answer, and never invented as a row (R6-07).
 -- ---------------------------------------------------------------------------
@@ -218,7 +225,7 @@ select extensions.is(
      'event_id', 'f9300000-0000-0000-0000-000000000002',
      'event_type', 'SCREEN_ON',
      'observed_at', (now() - interval '5 minutes'),
-     'payload', '{}'::jsonb))) ->> 'clock_skew' ->> 'behind'),
+     'payload', '{}'::jsonb))) -> 'clock_skew' ->> 'behind'),
   '0',
   'a five-minute drift against a two-hour budget is silent'
 );
@@ -228,7 +235,7 @@ select extensions.is(
      'event_id', 'f9300000-0000-0000-0000-000000000003',
      'event_type', 'SCREEN_OFF',
      'observed_at', (now() - interval '2 hours 30 minutes'),
-     'payload', '{}'::jsonb))) ->> 'clock_skew' ->> 'behind'),
+     'payload', '{}'::jsonb))) -> 'clock_skew' ->> 'behind'),
   '1',
   'a batch two and a half hours behind the server says so in its answer'
 );
@@ -236,6 +243,8 @@ select extensions.is(
 -- The receipt is the answer, not a diary entry. A row per skewed batch would describe the
 -- phone rather than the child, and a parent reading the diary would see a line that never
 -- happened to anyone.
+reset role;
+
 select extensions.is(
   (select count(*)::int from public.device_events
     where device_id = 'f9200000-0000-0000-0000-00000000000a'
@@ -255,13 +264,15 @@ select extensions.is(
 -- 19. The configured budget is what decides silence.
 -- ---------------------------------------------------------------------------
 set local app.clock_skew_budget_seconds = '60';
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"f9000000-0000-0000-0000-000000000002","role":"authenticated","is_anonymous":true}';
 
 select extensions.is(
   (public.rpc_ingest_events_v1(jsonb_build_array(jsonb_build_object(
      'event_id', 'f9300000-0000-0000-0000-000000000004',
      'event_type', 'SCREEN_ON',
      'observed_at', (now() - interval '5 minutes'),
-     'payload', '{}'::jsonb))) ->> 'clock_skew' ->> 'behind'),
+     'payload', '{}'::jsonb))) -> 'clock_skew' ->> 'behind'),
   '1',
   'a one-minute budget reports the same five-minute drift as skew'
 );
