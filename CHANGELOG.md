@@ -1,3 +1,9 @@
+## Unreleased — API 33+ permissions and transparent capabilities
+
+- Added policy/consent-gated SMS and call-log collectors with composite watermarks, crisis-line exclusion, OTP redaction, and child-visible event receipts; wired both into the sync cycle and emergency-stop gate.
+- Added foreground-only QR pairing/check-in receipt handling, a visibly notified microphone voice-note service that hashes then deletes audio, and a secure crisis-action guard overlay.
+- Declared the required API 33+ permissions, optional hardware features, foreground voice service, and Device Owner force-lock/wipe policy declarations.
+
 ## [Unreleased]
 
 ### Fixed

@@ -16,8 +16,11 @@ import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.apps.AppInventory
 import com.jeffers.phonediary.apps.AppLabelCache
 import com.jeffers.phonediary.apps.QuarantineController
+import com.jeffers.phonediary.comms.CallLogCollector
+import com.jeffers.phonediary.comms.SmsLogCollector
 import com.jeffers.phonediary.data.ApiException
 import com.jeffers.phonediary.data.CollectionGate
+import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.ContextSnapshotCollector
 import com.jeffers.phonediary.data.ContextSnapshotDecision
 import com.jeffers.phonediary.data.DeviceEvent
@@ -191,6 +194,10 @@ private suspend fun performSyncOnce(
     runCatching { InstalledBinaryReport.check(context) }
 
     reportCapabilities(api, context)
+    // Communication collectors are invoked only from policy/consent-gated paths; they
+    // advance composite watermarks even when crisis records are silently excluded.
+    runCatching { SmsLogCollector.collect(context, emergencyStopActive = !CollectionGateStore.isOpen(context)) }
+    runCatching { CallLogCollector.collect(context, emergencyStopActive = !CollectionGateStore.isOpen(context)) }
     uploadInventory(api, context)
     rememberCapturePolicy(api, context)
     reportContextSnapshot(api, context)
