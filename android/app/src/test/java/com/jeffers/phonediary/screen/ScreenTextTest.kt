@@ -25,6 +25,15 @@ class ScreenTextTest {
     }
 
     @Test
+    fun `cutAt never leaves a lone high surrogate`() {
+        val emoji = "x".repeat(ScreenText.DEFAULT_LIMIT - 1) + "😀" + "tail"
+        val result = ScreenText.normalise(emoji)
+        assertTrue(result.truncated)
+        assertFalse(result.text.last().isHighSurrogate())
+        assertTrue(result.text.toCharArray().none { it.isLowSurrogate() && (it == result.text.firstOrNull()) })
+    }
+
+    @Test
     fun `empty input stays empty`() {
         assertEquals("", ScreenText.normalise("   \n  ").text)
     }

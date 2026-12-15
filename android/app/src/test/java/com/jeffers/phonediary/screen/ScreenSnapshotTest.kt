@@ -1,0 +1,262 @@
+package com.jeffers.phonediary.screen
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import pd.screen_snapshot.v1.CaptureEnv
+import pd.screen_snapshot.v1.FLAGS
+import pd.screen_snapshot.v1.MAX_DEPTH
+import pd.screen_snapshot.v1.MAX_NODES
+import pd.screen_snapshot.v1.MAX_WEBVIEW_BYTES
+import pd.screen_snapshot.v1.RawNode
+import pd.screen_snapshot.v1.RawWindow
+import pd.screen_snapshot.v1.Rect
+import pd.screen_snapshot.v1.ScreenSnapshot
+import pd.screen_snapshot.v1.TYPES
+import pd.screen_snapshot.v1.capture
+import pd.screen_snapshot.v1.canonicalJson
+import pd.screen_snapshot.v1.pruneSnapshot
+import pd.screen_snapshot.v1.sanitizeText
+import pd.screen_snapshot.v1.toCanonicalJson
+
+class ScreenSnapshotTest {
+    @Test
+    fun `IME and system windows remain metadata only`() {
+        val root = node(className = "android.widget.FrameLayout", text = "must not copy")
+        val snapshot =
+            ScreenSnapshot(
+                windows =
+                    listOf(
+                        RawWindow(TYPES.IME, 0, box()),
+                        RawWindow(TYPES.SYS, 1, box()),
+                        RawWindow(TYPES.APP, 2, box(), root),
+                    ),
+            )
+        val pruned = pruneSnapshot(snapshot)
+        assertNull(pruned.windows[0].root)
+        assertNull(pruned.windows[1].root)
+        assertNotNull(pruned.windows[2].root)
+    }
+
+    @Test
+    fun `password input types are masked before serialization`() {
+        val secret = "plain-password-that-must-not-appear"
+        listOf(0x80, 0xE0, 0x90, 0x10).forEach { inputType ->
+            val masked = sanitizeText(secret, 500, inputType = inputType)
+            assertEquals(24, masked!!.length)
+            assertTrue(masked.all { it == '•' })
+            assertFalse(masked.contains("plain"))
+        }
+    }
+
+    @Test
+    fun `pd XML-like fixture drops empty chrome from 41 to 31 nodes`() {
+        val children = (0 until 40).map { index ->
+            node(
+                bounds = Rect(index * 10, 100, index * 10 + 10, 120),
+                className = if (index < 10) "android.view.View" else "T",
+                text = if (index < 10) null else "r$index",
+                packageName = null,
+            )
+        }
+        val before = node(className = null, children = children)
+        assertEquals(41, before.allNodes().size)
+        val after = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), before))))
+        val root = after.windows.single().root!!
+        assertEquals(31, root.allNodes().size)
+        assertTrue(
+            "canonical size=${after.toCanonicalJson().toByteArray().size}",
+            after.toCanonicalJson().toByteArray().size <= 3_072,
+        )
+    }
+
+    @Test
+    fun `P0 filters invisible zero-area and clipped nodes`() {
+        val root = node(
+            children =
+                listOf(
+                    node(text = "visible"),
+                    node(text = "invisible", visibleToUser = false),
+                    node(text = "zero", bounds = Rect(1, 1, 1, 2)),
+                    node(text = "outside", clipBounds = Rect(0, 0, 5, 5)),
+                ),
+        )
+        val kept = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), root))))
+            .windows.single().root!!.allNodes().mapNotNull { it.text }
+        assertEquals(listOf("visible"), kept)
+    }
+
+    @Test
+    fun `nonzero drawing order puts FAB in deterministic order`() {
+        val fab = node(className = "FloatingActionButton", text = "FAB", drawingOrder = 1)
+        val body = node(className = "TextView", text = "body", drawingOrder = 2)
+        val root = node(className = "FrameLayout", children = listOf(body, fab))
+        val kept = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), root))))
+            .windows.single().root!!.children.mapNotNull { it.text }
+        assertEquals(listOf("FAB", "body"), kept)
+    }
+
+    @Test
+    fun `web text on one row is coalesced and duplicate text stays bounded`() {
+        val web = node(
+            className = "WebView",
+            children = listOf(
+                node(className = "TextView", text = "same", bounds = Rect(0, 0, 30, 20)),
+                node(className = "TextView", text = "same", bounds = Rect(32, 0, 62, 20)),
+            ),
+        )
+        val result = capture(listOf(RawWindow(TYPES.APP, 0, box(), web)), CaptureEnv(screenText = "same"))
+        val json = result.snapshotJson ?: error("expected a bounded snapshot")
+        assertTrue(json.contains("same same"))
+        assertNotEquals(2, result.snapshot!!.windows.single().root!!.children.size)
+    }
+
+    @Test
+    fun `chrome is ordered before a fifty row recycler view`() {
+        val chrome = node(className = "android.webkit.WebChromeClient", text = "toolbar")
+        val rows = node(
+            className = "androidx.recyclerview.widget.RecyclerView",
+            children = (0 until 50).map { node(className = "TextView", text = "row-$it") },
+        )
+        val root = node(className = "FrameLayout", children = listOf(rows, chrome))
+        val children = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), root))))
+            .windows.single().root!!.children
+        assertEquals("toolbar", children.first().text)
+        assertTrue(children.any { it.className?.contains("RecyclerView") == true })
+    }
+
+    @Test
+    fun `bounds depth and node guard constants are conservative`() {
+        assertTrue(MAX_DEPTH >= 20)
+        assertTrue(MAX_NODES >= 300)
+        assertTrue(Rect(0, 0, 10, 10).contains(Rect(1, 1, 9, 9)))
+        assertFalse(Rect(0, 0, 10, 10).contains(Rect(-1, 1, 9, 9)))
+    }
+
+    @Test
+    fun `P4 pass-through unwraps a content root and P5 marks compact layout`() {
+        val content = node(className = "android.widget.ScrollView", text = "content")
+        val wrapper = node(className = "FrameLayout", bounds = box(), children = listOf(content))
+        val unwrapped = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), wrapper))))
+            .windows.single().root!!
+        assertEquals("content", unwrapped.text)
+
+        val edge = node(
+            className = "WebView",
+            bounds = Rect(0, 0, 100, 100),
+            children = listOf(node(className = "ScrollView", text = "edge", bounds = Rect(0, 0, 80, 40))),
+        )
+        val marked = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), edge))))
+            .windows.single().root!!
+        assertTrue(marked.cl and FLAGS.CL != 0)
+    }
+
+    @Test
+    fun `webview degradation drops oversized DOM and retains screen text`() {
+        val web = node(
+            className = "WebView",
+            children = (0 until 500).map { node(className = "TextView", text = "long-row-$it-" + "x".repeat(60)) },
+        )
+        val result = capture(
+            listOf(RawWindow(TYPES.APP, 0, box(), web)),
+            CaptureEnv(screenText = "screen text", packageName = "com.example.web"),
+        )
+        assertEquals("screen text", result.screenText)
+        val bounded = result.snapshotJson
+        assertTrue(bounded == null || bounded.toByteArray().size <= MAX_WEBVIEW_BYTES)
+        assertNotNull(result.contentHash)
+    }
+
+    @Test
+    fun `webview degradation accepts the interactive stage before the bare leaf`() {
+        val web = node(
+            className = "WebView",
+            children = (0 until 220).map {
+                node(className = "Button", text = "action-$it-" + "x".repeat(90))
+            },
+        )
+        val result = capture(listOf(RawWindow(TYPES.APP, 0, box(), web)), CaptureEnv(screenText = "actions"))
+        val accepted = (result.snapshot ?: error("expected a degraded snapshot")).windows.single().root!!
+        assertTrue(accepted.children.isEmpty())
+        assertEquals("WEBVIEW", accepted.className)
+        val bounded = result.snapshotJson ?: error("expected bounded JSON")
+        assertTrue(bounded.toByteArray().size <= MAX_WEBVIEW_BYTES)
+    }
+
+    @Test
+    fun `webview degradation can drop the DOM while retaining screen text`() {
+        val web = node(
+            className = "WebView",
+            bounds = box(),
+            children = listOf(node(className = "Button", text = "go")),
+        )
+        val native = node(
+            className = "RecyclerView",
+            children = (0 until 30).map { node(className = "TextView", text = "native-$it-" + "x".repeat(1_000)) },
+        )
+        val result = capture(
+            listOf(
+                RawWindow(TYPES.APP, 0, box(), web),
+                RawWindow(TYPES.APP, 1, box(), native),
+            ),
+            CaptureEnv(screenText = "retained screen text"),
+        )
+        assertEquals("retained screen text", result.screenText)
+        assertNull("unexpected JSON bytes=${result.snapshotJson?.toByteArray()?.size}", result.snapshotJson)
+        assertNotNull(result.contentHash)
+    }
+
+    @Test
+    fun `webview hash rounds bounds to the eight dp grid`() {
+        fun web(left: Int) = node(
+            className = "WebView",
+            children = listOf(
+                node(
+                    className = "Button",
+                    text = "go",
+                    bounds = Rect(left, 16, left + 40, 48),
+                ),
+            ),
+        )
+        val a = capture(listOf(RawWindow(TYPES.APP, 0, box(), web(8))), CaptureEnv(screenText = "go", dp = 1f))
+        val b = capture(listOf(RawWindow(TYPES.APP, 0, box(), web(9))), CaptureEnv(screenText = "go", dp = 1f))
+        assertEquals(a.contentHash, b.contentHash)
+    }
+
+    @Test
+    fun `native canonical hash is deterministic`() {
+        val snapshot = ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), node(text = "hello"))))
+        assertEquals(canonicalJson(snapshot), snapshot.toCanonicalJson())
+        assertEquals(capture(snapshot.windows).contentHash, capture(snapshot.windows).contentHash)
+    }
+
+    private fun box(): Rect = Rect(0, 0, 1_000, 1_000)
+
+    private fun node(
+        bounds: Rect = Rect(10, 10, 100, 100),
+        className: String? = "android.view.View",
+        text: String? = null,
+        children: List<RawNode> = emptyList(),
+        visibleToUser: Boolean = true,
+        clipBounds: Rect? = null,
+        drawingOrder: Int = 0,
+        packageName: String? = "com.example.app",
+    ): RawNode =
+        RawNode(
+            bounds = bounds,
+            className = className,
+            packageName = packageName,
+            text = text,
+            children = children,
+            visibleToUser = visibleToUser,
+            clipBounds = clipBounds,
+            drawingOrder = drawingOrder,
+        )
+
+    private fun RawNode.allNodes(): List<RawNode> =
+        listOf(this) + children.flatMap { it.allNodes() }
+}

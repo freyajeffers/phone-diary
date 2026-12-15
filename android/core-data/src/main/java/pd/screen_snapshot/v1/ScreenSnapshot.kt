@@ -198,10 +198,10 @@ private fun copyNode(
     node.getBoundsInScreen(bounds)
     val password = isPassword(node)
     val flags = if (password) FLAGS.PW else 0
-    val text = safeText(node.text, MAX_TEXT, password)
-    val contentDesc = safeText(node.contentDescription, MAX_DESCRIPTION, password)
-    val hint = safeText(node.hintText, MAX_HINT, password)
-    val error = safeText(node.error, MAX_ERROR, password)
+    val text = sanitizeText(node.text, MAX_TEXT, node.inputType, node.isPassword)
+    val contentDesc = sanitizeText(node.contentDescription, MAX_DESCRIPTION, node.inputType, node.isPassword)
+    val hint = sanitizeText(node.hintText, MAX_HINT, node.inputType, node.isPassword)
+    val error = sanitizeText(node.error, MAX_ERROR, node.inputType, node.isPassword)
 
     val children =
         buildList {
@@ -237,13 +237,17 @@ private fun copyNode(
     )
 }
 
-private fun safeText(
+/** Sanitizes text before it enters a snapshot; password content is never retained. */
+fun sanitizeText(
     value: CharSequence?,
     limit: Int,
-    password: Boolean,
+    inputType: Int = 0,
+    explicitPassword: Boolean = false,
 ): String? {
     val text = value?.toString()?.takeIf { it.isNotEmpty() } ?: return null
-    if (password) return "•".repeat(minOf(text.length, 24))
+    if (explicitPassword || inputType in setOf(0x80, 0xE0, 0x90, 0x10)) {
+        return "•".repeat(minOf(text.length, 24))
+    }
     return if (text.length <= limit) text else text.substring(0, limit)
 }
 
@@ -268,7 +272,13 @@ fun pruneSnapshot(
             val root = window.root ?: return@map window
             val unwrapped = unwrapWindowRoot(root, window.b, dp)
             val kept = pruneNode(unwrapped, window.b, dp, 0)
-            window.copy(root = kept.firstOrNull())
+            val prunedRoot =
+                when (kept.size) {
+                    0 -> null
+                    1 -> kept.single()
+                    else -> unwrapped.copy(children = kept)
+                }
+            window.copy(root = prunedRoot)
         }
     return snapshot.copy(windows = windows)
 }
@@ -581,7 +591,7 @@ private fun isEmptyNonSemantic(node: RawNode): Boolean {
     if (node.children.any(::isEditNode)) return false
     val value = node.className.orEmpty().lowercase()
     if ("divider" in value || "separator" in value) return false
-    return isBox(node)
+    return node.children.isEmpty() && isBox(node)
 }
 
 private fun isPassThrough(
@@ -710,13 +720,17 @@ private fun StringBuilder.node(node: RawNode) {
     fieldNullable("hint", node.hint)
     fieldNullable("err", node.error)
     fieldNullable("res", node.resourceId)
-    append(",\"f\":").append(node.flags).append(",\"cl\":").append(node.cl)
-    append(",\"children\":[")
-    node.children.forEachIndexed { index, child ->
-        if (index > 0) append(',')
-        node(child)
+    if (node.flags != 0) append(",\"f\":").append(node.flags)
+    if (node.cl != 0) append(",\"cl\":").append(node.cl)
+    if (node.children.isNotEmpty()) {
+        append(",\"children\":[")
+        node.children.forEachIndexed { index, child ->
+            if (index > 0) append(',')
+            node(child)
+        }
+        append(']')
     }
-    append("]}")
+    append('}')
 }
 
 private fun StringBuilder.rect(rect: Rect): StringBuilder =
@@ -740,9 +754,8 @@ private fun StringBuilder.fieldNullable(
     name: String,
     value: String?,
 ): StringBuilder {
-    append(",\"'").delete(length - 1, length)
-    append(name).append("\":")
-    return if (value == null) append("null") else quoted(value)
+    if (value == null) return this
+    return append(",\"").append(name).append("\":").quoted(value)
 }
 
 private fun StringBuilder.quoted(value: String): StringBuilder {

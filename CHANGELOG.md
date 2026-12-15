@@ -4,7 +4,7 @@
 
 - Fixed enrollment-store persistence, cross-family wipe, and pair-again regressions.
 - Updated Android dependency/catalog wiring and release CI configuration.
-- Added bounded screen-snapshot capture output, WebView degradation, and stable native/WebView content hashes.
+- Added JVM contract coverage for password masking, surrogate-safe text clipping, P0–P5 pruning, WebView degradation, size caps, and deterministic hashes; compact canonical snapshots now omit absent optional fields.
 
 ## [0.29.2] — 2026-12-15
 
