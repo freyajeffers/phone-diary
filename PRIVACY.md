@@ -144,6 +144,7 @@ and the app reports what it actually holds.
 | `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` | location samples, coarsened unless exact coordinates are consented to |
 | `REQUEST_INSTALL_PACKAGES` | the self-updater; ordinary installs use the visible confirmation flow |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | the per-app dialog the battery guidance opens; it exempts nothing by itself |
+| `SYSTEM_ALERT_WINDOW` | draws the block screen and the visible guard overlay above other apps; the user grants "display over other apps" separately, and the overlay reads no screen content |
 | `HIDE_OVERLAY_WINDOWS` | a normal permission that lets the block screen, the provisioning hand-off and the consent screen refuse a touch-stealing overlay |
 
 Two more are not permissions but are disclosed because they are unusual: the app uses an
