@@ -12,6 +12,8 @@
 // branch: the empty family and the populated one, the applied revision and the refused one.
 
 import { provisioningQrSvg, zeroTouchPayload } from "../../src/lib/provision-qr.js";
+import { screenSnapshotPage } from "../../src/lib/diary-view.js";
+import { runWithLocale } from "../../src/i18n/index.js";
 import * as views from "../../src/views.js";
 
 const NOW = "2026-12-06T18:00:00Z";
@@ -178,6 +180,49 @@ const homeStatus = {
 };
 
 const common = { device, family, email, csrf };
+
+// The snapshot route uses UUID-shaped identifiers even though the other page fixtures use
+// short IDs. Keep these facts representative of the route's validated input: the page must
+// expose the SVG and its mode links, while the recorded text and JSON remain readable when
+// JavaScript is disabled.
+const snapshotFamily = { ...family, id: "11111111-2222-4333-8444-555555555555" };
+const snapshotDevice = {
+  ...device,
+  id: "22222222-3333-4444-8555-666666666666",
+  family_id: snapshotFamily.id,
+  nickname: "Robin's phone",
+};
+const snapshotEventId = "33333333-4444-4555-8666-777777777777";
+const screenSnapshot = {
+  observed_at: EARLIER,
+  expires_at: "2026-12-07T18:00:00Z",
+  screen_text: "Homework plan: read chapter 4 & submit by 7:00",
+  snapshot: {
+    width: 360,
+    height: 720,
+    theme: "light",
+    screen_text: "Homework plan: read chapter 4 & submit by 7:00",
+    nodes: [
+      { name: "TextView", attrs: { x: 24, y: 32, width: 300, height: 48, text: "Homework plan" } },
+      { name: "Button", attrs: { x: 24, y: 112, width: 180, height: 52, text: "Submit" } },
+    ],
+  },
+};
+
+/** @param {string} locale */
+const screenSnapshotRender = (locale) =>
+  runWithLocale(locale, () =>
+    frame(
+      screenSnapshotPage({
+        device: snapshotDevice,
+        snapshot: screenSnapshot,
+        backHref: `/f/${snapshotFamily.id}/devices/${snapshotDevice.id}/diary`,
+        snapshotHref: `/f/${snapshotFamily.id}/devices/${snapshotDevice.id}/diary/${snapshotEventId}/snapshot`,
+        mode: "schematic",
+      }),
+      { familyId: snapshotFamily.id, current: "diary" },
+    ),
+  );
 
 const sessions = [
   {
@@ -949,6 +994,16 @@ export const RENDERS = [
         },
       }),
     ),
+  },
+  {
+    source: null,
+    name: "screen snapshot in English",
+    html: screenSnapshotRender("en"),
+  },
+  {
+    source: null,
+    name: "screen snapshot in Spanish",
+    html: screenSnapshotRender("es"),
   },
   {
     source: "errorPage",
