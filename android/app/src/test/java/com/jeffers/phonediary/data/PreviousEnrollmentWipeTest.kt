@@ -153,6 +153,23 @@ class PreviousEnrollmentWipeTest {
         }
     }
 
+    @Test
+    fun `hardware-backed enrollment preserves device json bak across same-device saves`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = fakeStore(context)
+        val backup = File(context.noBackupFilesDir, "device.json.bak")
+        val hardwareEnrollment =
+            enrollment("device-hardware").copy(
+                hardwareKeyAlias = "phone_diary_device_sync_v1",
+                wrappedPrivateKey = "",
+            )
+
+        store.save(hardwareEnrollment)
+        store.save(hardwareEnrollment.copy(lastSyncAtEpochMillis = 42L))
+
+        assertTrue("hardware-backed enrollment must preserve its backup", backup.exists())
+    }
+
     private fun fakeStore(context: Context) =
         DeviceStore(
             context,

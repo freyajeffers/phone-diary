@@ -162,13 +162,18 @@ class DeviceStore(
      * is a file that still holds a plaintext secret (a legacy key, or a token from before
      * wrapping existed) or a ciphertext that does not name its slot.
      */
-    private fun needsSealing(stored: Enrollment): Boolean =
-        (stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null) ||
+    private fun needsSealing(stored: Enrollment): Boolean {
+        val hasHardwareKey =
+            stored.hardwareKeyAlias.isNotBlank() &&
+                stored.privateKeyPkcs8Base64 == null &&
+                stored.wrappedPrivateKey.isBlank()
+        return (stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null) ||
             stored.accessToken.isNotBlank() ||
             !stored.refreshToken.isNullOrBlank() ||
-            !isSealed(stored.wrappedPrivateKey) ||
+            (!hasHardwareKey && !isSealed(stored.wrappedPrivateKey)) ||
             (stored.wrappedAccessToken.isNotBlank() && !isSealed(stored.wrappedAccessToken)) ||
             (stored.wrappedRefreshToken.isNotBlank() && !isSealed(stored.wrappedRefreshToken))
+    }
 
     private fun canWrapKey(stored: Enrollment): Boolean =
         stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null && DeviceKeyVault.isAvailable()
@@ -185,8 +190,8 @@ class DeviceStore(
         // A re-pair replaces another phone's or family's secrets: destroy both the primary file
         // and any backup rather than copying the outgoing household's credentials into .bak.
         if (replacesOther) {
-            SecureErase.erase(backupFile)
             AtomicFileStore.replaceErasingOld(file, document)
+            SecureErase.erase(backupFile)
         } else {
             updateBackupLocked()
             AtomicFileStore.writeTextLocked(file, document)
