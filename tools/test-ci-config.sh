@@ -283,5 +283,37 @@ for command in (
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")
 
+# Release workflow (R4-04). A tag-triggered build is the one place a compromised token could
+# publish, so its shape is asserted rather than eyeballed: every action pinned to a commit,
+# least-privilege permissions, human approval through an environment, and no signing key in CI.
+release_path = WORKFLOW_PATH.with_name("release.yml")
+if not release_path.exists():
+    raise SystemExit("missing .github/workflows/release.yml")
+release = release_path.read_text(encoding="utf-8").splitlines()
+release_text = "\n".join(release)
+
+if 'tags: ["v*"]' not in release_text:
+    raise SystemExit("release.yml must trigger on a v* tag")
+if "environment: release" not in release_text:
+    raise SystemExit("release must run behind the `release` environment, so a person approves it")
+if "contents: read" not in release_text:
+    raise SystemExit("release.yml must declare least-privilege `contents: read`")
+for forbidden in ("secrets.", "KEYSTORE_PASSWORD", "key.properties"):
+    if forbidden in release_text:
+        raise SystemExit(f"release.yml must not read a signing secret ({forbidden}): signing is offline")
+if "id-token: write" not in release_text or "attestations: write" not in release_text:
+    raise SystemExit("release.yml needs OIDC + attestations to produce provenance")
+
+import re
+
+for line in release:
+    stripped = line.strip()
+    if not stripped.startswith(("uses:", "- uses:")):
+        continue
+    reference = stripped.split("uses:", 1)[1].strip().split(" #", 1)[0]
+    _, _, pinned = reference.partition("@")
+    if not re.fullmatch(r"[0-9a-f]{40}", pinned):
+        raise SystemExit(f"release.yml action is not pinned to a 40-character commit: {reference}")
+
 print("CI config: PASS")
 PY
