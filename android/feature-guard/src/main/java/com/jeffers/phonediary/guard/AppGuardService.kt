@@ -26,14 +26,13 @@ import com.jeffers.phonediary.limits.AndroidContentObserverRegistrar
 import com.jeffers.phonediary.limits.LimitsWatchdog
 import com.jeffers.phonediary.screen.ScreenText
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import pd.screen_snapshot.v1.CaptureEnv
 import pd.screen_snapshot.v1.ScreenSnapshot
 import pd.screen_snapshot.v1.fromAccessibility
+import pd.screen_snapshot.v1.pruneSnapshot
+import pd.screen_snapshot.v1.toCanonicalJson
 import java.security.MessageDigest
 import java.time.Instant
 import java.time.ZonedDateTime
@@ -424,7 +423,7 @@ class AppGuardService : AccessibilityService() {
         captureExecutor.execute {
             val result = ScreenText.normalise(rawText)
             if (result.isEmpty) return@execute
-            val snapshotJson = snapshot?.toCanonicalJson()
+            val snapshotJson = snapshot?.let { pruneSnapshot(it).toCanonicalJson() }
             val hash = sha256(result.text + "\u0000" + (snapshotJson ?: ""))
             lastCaptureAt[packageName] = now
             if (lastCaptureHash[packageName] == hash) return@execute
@@ -956,50 +955,6 @@ class AppGuardService : AccessibilityService() {
         /** One screen capture per package per twenty seconds. */
     }
 }
-
-private fun ScreenSnapshot.toCanonicalJson(): String =
-    kotlinx.serialization.json
-        .JsonObject(
-            mapOf(
-                "schema" to JsonPrimitive(schema),
-                "windows" to
-                    buildJsonArray {
-                        windows.forEach { window ->
-                            add(
-                                buildJsonObject {
-                                    put("t", window.t)
-                                    put("l", window.l)
-                                    put("left", window.b.left)
-                                    put("top", window.b.top)
-                                    put("right", window.b.right)
-                                    put("bottom", window.b.bottom)
-                                    window.root?.let { put("root", it.toJson()) }
-                                },
-                            )
-                        }
-                    },
-            ),
-        ).toString()
-
-private fun pd.screen_snapshot.v1.RawNode.toJson(): JsonElement =
-    buildJsonObject {
-        put("left", bounds.left)
-        put("top", bounds.top)
-        put("right", bounds.right)
-        put("bottom", bounds.bottom)
-        className?.let { put("class", it) }
-        packageName?.let { put("package", it) }
-        text?.let { put("text", it) }
-        contentDesc?.let { put("description", it) }
-        hint?.let { put("hint", it) }
-        error?.let { put("error", it) }
-        resourceId?.let { put("resource", it) }
-        put("flags", flags)
-        put("input_type", inputType)
-        put("drawing_order", drawingOrder)
-        put("visible", visibleToUser)
-        put("children", buildJsonArray { children.forEach { add(it.toJson()) } })
-    }
 
 /**
  * Whether the block screen is currently resumed. The service needs this to tell
