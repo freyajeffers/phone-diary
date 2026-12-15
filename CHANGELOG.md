@@ -1880,3 +1880,7 @@ cd android && ./gradlew :app:assembleDebug :app:testDebugUnitTest
 
 ## 2026-12-07 CI follow-up
 - Wait for notice entrance animations before browser contrast audits so axe measures settled rendered colours.
+## Unreleased
+
+- Fixed the tag release workflow's invalid version-order invocation; the published-versionCode
+  check remains enforced by the signed release-host build before F-Droid ingestion.
