@@ -10,14 +10,14 @@ import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.admin.DeviceOwnerStatusReader
 import com.jeffers.phonediary.data.ApkDigest
 import java.util.Locale
-import java.util.TimeZone
 
 /**
  * What this phone is — the same class of information as a User-Agent.
  *
  * A parent looking at "Freya phone" needs to confirm they are looking at the
- * right phone, and "today" is meaningless without the device's locale and
- * timezone. None of this is content: it is hardware, OS, and display.
+ * right phone, and "today" is meaningless without the device's locale.
+ * The timezone travels on the signed sync heartbeat instead (R7-04), never in
+ * this unsigned metadata bag. None of this is content: it is hardware, OS, and display.
  *
  * Deliberately absent: IMEI, serial numbers, advertising ID, account names.
  * Identifiers that outlive the install are how a "phone diary" becomes a tracking
@@ -57,7 +57,6 @@ object DeviceInfo {
             put("release", Build.VERSION.RELEASE.orEmpty())
             put("security_patch", Build.VERSION.SECURITY_PATCH.orEmpty())
             put("locale", Locale.getDefault().toLanguageTag())
-            put("timezone", TimeZone.getDefault().id)
             put("screen_width_px", metrics.widthPixels.toString())
             put("screen_height_px", metrics.heightPixels.toString())
             put("density_dpi", metrics.densityDpi.toString())

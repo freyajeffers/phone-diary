@@ -209,13 +209,15 @@ object CommandApplier {
         command: JsonObject,
     ): CommandResult {
         // Time-boxed by the command's own expiry, so a lost resume cannot leave a phone paused
-        // forever.
-        val until =
+        // forever — and R8-05 caps any single pause at 24 hours however far out a command row
+        // claims to expire. Without the ceiling, a signed-but-typoed or forged-in-transit
+        // expiry could hold the phone paused for a year.
+        val requestedUntil =
             command["expires_at"]
                 ?.jsonPrimitive
                 ?.contentOrNull
                 ?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
-                ?: (System.currentTimeMillis() + DEFAULT_PAUSE_MILLIS)
+        val until = clampPauseUntil(requestedUntil, System.currentTimeMillis())
         pauses.pauseUntil(until)
         notifyParentUpdate("pause") { ParentUpdateNotifier.pause(context, until) }
         api.ackCommand(id, "applied", null)
@@ -276,6 +278,9 @@ object CommandApplier {
         context: Context,
         id: String,
     ): CommandResult {
+        // R8-06: the acknowledgement is sent after DeviceStore is cleared, so the bearer token
+        // it needs travels in a snapshot taken before any local state is wiped.
+        val sessionSnapshot = api.session?.copy()
         // The teardown behind this command clears every preference file, deletes the
         // database and files directories, and drops the pairing — blocking file work that
         // must not run on the caller's dispatcher. A reset is not urgent enough to take
@@ -284,7 +289,10 @@ object CommandApplier {
             withContext(Dispatchers.IO) {
                 resetDevice(
                     commandId = id,
-                    acknowledge = { commandId, state, reason -> api.ackCommand(commandId, state, reason) },
+                    acknowledge = { commandId, state, reason ->
+                        sessionSnapshot?.let(api::restoreSession)
+                        api.ackCommand(commandId, state, reason)
+                    },
                     wipeLocalState = { BackupService(context).wipeLocalState() },
                     clearDeviceStore = {
                         DeviceStore(context).clear()
@@ -337,10 +345,29 @@ object CommandApplier {
     /** One hour, matching the default TTL used when a parent issues a pause. */
     private const val DEFAULT_PAUSE_MILLIS = 60 * 60 * 1000L
 
+    /** R8-05: the longest pause any single command may start, in milliseconds. */
+    internal const val MAX_PAUSE_MILLIS = 24 * 60 * 60 * 1000L
+
     /** R8-01's ceiling: a day of bonus time per app, and per grant. */
     private const val BONUS_CEILING_MINUTES = 240
 
     private const val TAG = "PD_COMMANDS"
+}
+
+/**
+ * R8-05: the pause deadline a command row may actually start.
+ *
+ * A missing expiry keeps the historical one-hour default; anything further than 24 hours
+ * from now is clamped to that ceiling. A deadline already in the past is left alone, which
+ * makes PauseStore treat it as an ended pause rather than manufacturing a new one.
+ */
+internal fun clampPauseUntil(
+    requestedUntilMillis: Long?,
+    nowMillis: Long,
+): Long {
+    val requested = requestedUntilMillis ?: (nowMillis + 60 * 60 * 1000L)
+    val ceiling = nowMillis + CommandApplier.MAX_PAUSE_MILLIS
+    return if (requested > ceiling) ceiling else requested
 }
 
 /**

@@ -189,6 +189,9 @@ class AppGuardService : AccessibilityService() {
             override fun run() {
                 var nextDelayMillis = BudgetTick.MAX_DELAY_MILLIS
                 try {
+                    // Retries a registration that was refused for a missing permission; a no-op
+                    // once both observers are live, so this does not start threads per tick.
+                    CommsObservers.start(applicationContext)
                     currentPackage?.let { pkg ->
                         // Accrue the interval, but do not emit an "app ended"
                         // event every minute: that would flood the diary with
@@ -228,6 +231,9 @@ class AppGuardService : AccessibilityService() {
         resolveExemptions()
         registerScreenReceiver()
         registerAccessibilitySettingsObserver()
+        // R7-06: SMS/call-log changes are captured as they land instead of waiting for the
+        // next sync window; the host checks permission, policy, consent and emergency stop.
+        CommsObservers.start(applicationContext)
         scheduleBudgetTick()
         Log.i(
             TAG,
@@ -860,6 +866,7 @@ class AppGuardService : AccessibilityService() {
             sidePanes.closeAll()
         }
         tickHandler.removeCallbacks(budgetTick)
+        CommsObservers.stop(applicationContext)
         unregisterAccessibilitySettingsObserver()
         runCatching { unregisterReceiver(screenReceiver) }
         super.onDestroy()
