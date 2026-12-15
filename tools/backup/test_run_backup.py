@@ -36,26 +36,43 @@ class BackupSentinelTest(unittest.TestCase):
         self.backup_dir.mkdir()
         self.status_file = self.root / "state" / "backup-status.json"
         self.env_file = self.root / "backup.env"
+        # The dump connects as a reader over loopback with the password in a 0600 file
+        # (R3-02), so the fixture has to provide that file; the script refuses to run
+        # without it.
+        self.pgpass = self.root / "pgpass"
+        self.pgpass.write_text("127.0.0.1:54322:postgres:backup_reader:not-a-real-password\n", encoding="utf-8")
+        self.pgpass.chmod(0o600)
         self.env_file.write_text(
             "\n".join(
                 [
                     f"BACKUP_DIR={self.backup_dir}",
                     "BACKUP_AGE_PUBLIC_KEY=age1examplekey",
                     "PGDATABASE=postgres",
-                    "PGUSER=postgres",
+                    "PGHOST=127.0.0.1",
+                    "PGPORT=54322",
+                    "PGUSER=backup_reader",
+                    f"PGPASSFILE={self.pgpass}",
                 ]
             )
             + "\n",
             encoding="utf-8",
         )
 
-        # A deterministic dump: the test knows exactly what the artifact should hold.
+        # A deterministic dump: the test knows exactly what the artifact should hold. The
+        # stub also records its argv and environment when asked, which is how the
+        # least-privilege connection is proven rather than assumed.
         _write_exec(
             self.bin / "pg_dump",
             "#!/bin/sh\n"
             'if [ -n "${PD_TEST_DUMP_FAIL:-}" ]; then\n'
             '  echo "pg_dump: simulated failure" >&2\n'
             "  exit 1\n"
+            "fi\n"
+            'if [ -n "${PD_TEST_ARGV_LOG:-}" ]; then\n'
+            '  printf "%s\\n" "$@" > "$PD_TEST_ARGV_LOG"\n'
+            "fi\n"
+            'if [ -n "${PD_TEST_ENV_LOG:-}" ]; then\n'
+            '  env > "$PD_TEST_ENV_LOG"\n'
             "fi\n"
             "printf 'FAKE-PG-DUMP-PAYLOAD'\n",
         )
@@ -174,6 +191,72 @@ class BackupSentinelTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         status = json.loads(self.status_file.read_text(encoding="utf-8"))
         self.assertEqual(status["status"], "ok")
+
+    def test_the_dump_is_a_reader_over_loopback_without_a_password_in_the_environment(self) -> None:
+        """R3-02: no docker.sock, no superuser, no PGPASSWORD — a host client and a .pgpass."""
+        argv_log = self.root / "argv.log"
+        env_log = self.root / "env.log"
+
+        result = self._run(PD_TEST_ARGV_LOG=str(argv_log), PD_TEST_ENV_LOG=str(env_log))
+
+        self.assertEqual(result.returncode, 0, result.stderr)
+        argv = argv_log.read_text(encoding="utf-8").splitlines()
+        self.assertIn("--host=127.0.0.1", argv)
+        self.assertIn("--port=54322", argv)
+        self.assertIn("--username=backup_reader", argv)
+        self.assertNotIn("--username=postgres", argv)
+        dumped_env = env_log.read_text(encoding="utf-8")
+        self.assertNotIn("PGPASSWORD=", dumped_env, "the password belongs in the 0600 file")
+        self.assertIn("PGPASSFILE=", dumped_env)
+
+    def _rewrite_env(self, **overrides: str) -> None:
+        lines = []
+        for line in self.env_file.read_text(encoding="utf-8").splitlines():
+            key = line.split("=", 1)[0]
+            if key in overrides:
+                continue
+            lines.append(line)
+        lines.extend(f"{key}={value}" for key, value in overrides.items())
+        self.env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def _assert_refused(self, result: subprocess.CompletedProcess[str], needle: str) -> None:
+        self.assertNotEqual(result.returncode, 0, "a refused run must fail")
+        self.assertIn(needle, result.stderr)
+        self.assertEqual(list(self.backup_dir.glob("*.dump.age")), [], "nothing may be published")
+        status = json.loads(self.status_file.read_text(encoding="utf-8"))
+        self.assertEqual(status["status"], "failed")
+
+    def test_a_superuser_role_is_refused(self) -> None:
+        self._rewrite_env(PGUSER="postgres")
+        self._assert_refused(self._run(), "PGUSER is 'postgres'")
+
+    def test_supabase_admin_is_refused_too(self) -> None:
+        self._rewrite_env(PGUSER="supabase_admin")
+        self._assert_refused(self._run(), "PGUSER is 'supabase_admin'")
+
+    def test_a_superuser_role_is_allowed_only_with_an_explicit_override(self) -> None:
+        self._rewrite_env(PGUSER="postgres")
+        result = self._run(BACKUP_ALLOW_SUPERUSER="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_non_loopback_host_is_refused(self) -> None:
+        self._rewrite_env(PGHOST="10.0.0.5")
+        self._assert_refused(self._run(), "PGHOST is '10.0.0.5'")
+
+    def test_a_password_in_the_environment_is_refused(self) -> None:
+        result = self._run(PGPASSWORD="not-allowed-in-env")
+        self._assert_refused(result, "PGPASSWORD is set")
+
+    def test_a_group_readable_pgpass_is_refused(self) -> None:
+        self.pgpass.chmod(0o644)
+        self._assert_refused(self._run(), "has mode 644")
+
+    def test_a_missing_pgpass_is_refused(self) -> None:
+        self.pgpass.unlink()
+        result = self._run()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("PGPASSFILE", result.stderr)
+        self.assertEqual(list(self.backup_dir.glob("*.dump.age")), [])
 
 
 if __name__ == "__main__":

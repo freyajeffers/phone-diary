@@ -1,6 +1,7 @@
 [Unit]
 Description=Phone Diary encrypted nightly database backup
 Documentation=file:/usr/local/bin/run-backup.sh
+After=network-online.target
 
 [Service]
 Type=oneshot
@@ -11,8 +12,15 @@ ExecStart=/usr/local/bin/run-backup.sh
 
 # The backup service reads the database, the age recipient and the backup
 # directory; it needs no privileges beyond writing the backup target.
+#
+# It deliberately does not talk to Docker (R3-02): the dump runs as the host's
+# own pg_dump against 127.0.0.1, as `backup_reader`, with the password in a
+# 0600 .pgpass (/etc/phone-diary/pgpass). A unit that needed docker.sock would
+# be root on this host, and one that took PGPASSWORD in its environment would
+# put the database password where every process of the unit can read it.
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=read-only
+ReadOnlyPaths=/etc/phone-diary
 ReadWritePaths=/var/backups/phone-diary
