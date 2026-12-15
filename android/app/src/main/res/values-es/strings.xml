@@ -10,7 +10,7 @@
 -->
 <resources>
     <string name="accessibility_service_label">Límites de tiempo de Phone Diary</string>
-    <string name="accessibility_service_description">Permite que Phone Diary cierre una app cuando se alcanza su límite diario. Ve qué app está abierta; cuando las reglas de tu familia piden texto de pantalla y tú lo aceptaste, guarda hasta 2.000 caracteres de lo que aparece en esa pantalla. No se guarda nada sin tu consentimiento.</string>
+    <string name="accessibility_service_description">Permite que Phone Diary cierre una app cuando se alcanza su límite diario. Ve qué app está abierta; cuando las reglas de tu familia piden texto de pantalla y tú lo aceptaste, guarda hasta 2.000 caracteres de lo que aparece en esa pantalla y cuadros básicos de distribución de pantalla que no contienen contraseñas. No se guarda nada sin tu consentimiento.</string>
     <string name="guard_off_title">Los límites aún no pueden detener apps</string>
     <string name="guard_off_sentence">Los límites de tiempo solo funcionan cuando están activados. Abre Ajustes, activa Phone Diary en Accesibilidad y vuelve: este mensaje desaparece cuando está activo.</string>
     <string name="guard_off_action">Activar el bloqueo de apps</string>
