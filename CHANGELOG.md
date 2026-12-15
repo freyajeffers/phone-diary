@@ -1,3 +1,8 @@
+## [0.29.3] — 2026-12-15
+
+- Fixed enrollment-store persistence, cross-family wipe, and pair-again regressions.
+- Updated Android dependency/catalog wiring and release CI configuration.
+
 ## [0.29.2] — 2026-12-15
 
 ## Unreleased — Rounds 7–8 state-machine and non-event closure (KB-W12-02J)
