@@ -21,6 +21,8 @@
 
 ### Added
 
+- Added child-owned screen preview browsing to the paired phone. Recent active snapshots can be opened by event id in a secure dialog, rendered as a content-free schematic or shown as the verbatim raw JSON payload; expired snapshots are never displayed.
+
 - Added a deterministic Android Canvas schematic renderer for consent-gated screen snapshots, with bounded geometry parsing, role-neutral shapes, media hatching, system/IME bands, gap markers, and overlap halos; captured text is never rendered or persisted.
 
 - **Enrollment storage and recovery hardening:** erase `device.json.bak` during re-pair or legacy plaintext migration, tighten `.bak` permissions, ignore stale `updateSession` responses, lock `bindGraduationAtOnce` atomically, clear family stores when a reused `device_id` changes households, and pause `MainScreen` polling while pair-again onboarding is open.

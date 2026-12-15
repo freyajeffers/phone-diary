@@ -15,10 +15,14 @@ package com.jeffers.phonediary.screens
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -33,8 +37,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
@@ -43,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.ConsentAccessSection
 import com.jeffers.phonediary.GuardSection
+import com.jeffers.phonediary.R
 import com.jeffers.phonediary.admin.DeviceOwnerPairing
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceExport
@@ -51,7 +58,10 @@ import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.ExportRow
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.ScreenSnapshot
 import com.jeffers.phonediary.data.SyncProblem
+import com.jeffers.phonediary.data.myScreenSnapshot
+import com.jeffers.phonediary.data.myScreenSnapshots
 import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.db.StorageState
 import com.jeffers.phonediary.defaultDeviceName
@@ -450,6 +460,15 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
     val scope = rememberCoroutineScope()
     var exportNotice by remember { mutableStateOf<BackupNotice?>(null) }
     var pendingRows by remember { mutableStateOf<List<ExportRow>?>(null) }
+    var previewsOpen by remember { mutableStateOf(false) }
+    var previewsLoading by remember { mutableStateOf(false) }
+    var previewsError by remember { mutableStateOf(false) }
+    var previews by remember { mutableStateOf<List<ScreenSnapshot>>(emptyList()) }
+    var selectedPreview by remember { mutableStateOf<ScreenSnapshot?>(null) }
+    var selectedLoading by remember { mutableStateOf(false) }
+    var selectedError by remember { mutableStateOf(false) }
+    var selectedExpired by remember { mutableStateOf(false) }
+    var rawPreview by remember { mutableStateOf(false) }
     val saveCopy =
         rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("text/csv"),
@@ -530,6 +549,38 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
                 }
             },
         )
+        PrimaryAction(
+            label = stringResource(R.string.screen_previews_action),
+            onClick = {
+                previewsOpen = true
+                previewsLoading = true
+                previewsError = false
+                selectedPreview = null
+                scope.launch {
+                    val result =
+                        withContext(Dispatchers.IO) {
+                            runCatching {
+                                PhoneDiaryApi(
+                                    BuildConfig.SUPABASE_URL,
+                                    BuildConfig.SUPABASE_ANON_KEY,
+                                ).also { it.restoreSession(enrollment.toSession()) }
+                                    .myScreenSnapshots(limit = 30)
+                            }
+                        }
+                    result.fold(
+                        onSuccess = { rows ->
+                            previews = rows.filterNot { it.isExpired() }
+                            previewsError = false
+                        },
+                        onFailure = {
+                            previews = emptyList()
+                            previewsError = true
+                        },
+                    )
+                    previewsLoading = false
+                }
+            },
+        )
         Text(
             // "checksum" is a word for the person who writes the file, not the one holding
             // the phone: say what it does instead of what it is called.
@@ -541,5 +592,176 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
         // The child's copy is a transfer like any other: a failure has to be heard rather
         // than found.
         BackupNoticeLine(notice = exportNotice)
+    }
+    if (previewsOpen) {
+        AlertDialog(
+            onDismissRequest = { previewsOpen = false },
+            properties = secureDialogProperties(),
+            title = { Text(stringResource(R.string.screen_previews_title)) },
+            text = {
+                SecureDialogWindow()
+                ScreenPreviewDialogBody(
+                    loading = previewsLoading || selectedLoading,
+                    listError = previewsError,
+                    detailError = selectedError,
+                    detailExpired = selectedExpired,
+                    previews = previews,
+                    selected = selectedPreview,
+                    raw = rawPreview,
+                    onSelect = { eventId ->
+                        selectedLoading = true
+                        selectedError = false
+                        selectedExpired = false
+                        scope.launch {
+                            val result =
+                                withContext(Dispatchers.IO) {
+                                    runCatching {
+                                        PhoneDiaryApi(
+                                            BuildConfig.SUPABASE_URL,
+                                            BuildConfig.SUPABASE_ANON_KEY,
+                                        ).also { it.restoreSession(enrollment.toSession()) }
+                                            .myScreenSnapshot(eventId)
+                                    }
+                                }
+                            result.fold(
+                                onSuccess = { snapshot ->
+                                    val expired = snapshot?.isExpired() == true
+                                    selectedPreview = snapshot?.takeUnless { expired }
+                                    selectedExpired = expired
+                                    selectedError = snapshot == null
+                                },
+                                onFailure = { selectedError = true },
+                            )
+                            selectedLoading = false
+                        }
+                    },
+                    onBack = {
+                        selectedPreview = null
+                        selectedError = false
+                        selectedExpired = false
+                        rawPreview = false
+                    },
+                    onRawChange = { rawPreview = it },
+                )
+            },
+            confirmButton = {
+                TextAction(label = stringResource(android.R.string.ok)) {
+                    previewsOpen = false
+                    selectedPreview = null
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun ScreenPreviewDialogBody(
+    loading: Boolean,
+    listError: Boolean,
+    detailError: Boolean,
+    detailExpired: Boolean,
+    previews: List<ScreenSnapshot>,
+    selected: ScreenSnapshot?,
+    raw: Boolean,
+    onSelect: (String) -> Unit,
+    onBack: () -> Unit,
+    onRawChange: (Boolean) -> Unit,
+) {
+    if (loading) {
+        Text(stringResource(R.string.screen_preview_loading))
+        return
+    }
+    if (selected == null) {
+        when {
+            detailExpired -> Text(stringResource(R.string.screen_preview_expired))
+            detailError -> Text(stringResource(R.string.screen_preview_error))
+            listError -> Text(stringResource(R.string.screen_previews_error))
+            previews.isEmpty() -> Text(stringResource(R.string.screen_previews_empty))
+            else ->
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(stringResource(R.string.screen_previews_heading))
+                    previews.forEach { preview ->
+                        val app =
+                            preview.appLabel?.takeIf { it.isNotBlank() }
+                                ?: preview.appPackage?.takeIf { it.isNotBlank() }
+                                ?: stringResource(R.string.screen_preview_unknown_app)
+                        val timestamp = preview.observedAtMillis?.let { LocaleTime.short(it) } ?: "—"
+                        PdSecondaryButton(
+                            label = "$app · $timestamp",
+                            onClick = { onSelect(preview.eventId) },
+                        )
+                    }
+                }
+        }
+        return
+    }
+    if (detailError || selected.isExpired()) {
+        Text(
+            stringResource(
+                if (selected.isExpired()) {
+                    R.string.screen_preview_expired
+                } else {
+                    R.string.screen_preview_unavailable
+                },
+            ),
+        )
+        return
+    }
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextAction(label = stringResource(R.string.screen_previews_heading), onClick = onBack)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PdSecondaryButton(
+                label = stringResource(R.string.screen_preview_schematic),
+                onClick = { onRawChange(false) },
+            )
+            PdSecondaryButton(
+                label = stringResource(R.string.screen_preview_raw_data),
+                onClick = { onRawChange(true) },
+            )
+        }
+        if (raw) {
+            Text(
+                text = selected.raw.toString(),
+                modifier = Modifier.fillMaxWidth(),
+                style = MaterialTheme.typography.bodySmall,
+            )
+        } else {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 180.dp, max = 320.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                ScreenPreviewCanvas(
+                    snapshot = selected.schematic,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+            Text(stringResource(R.string.screen_preview_canvas_description))
+            Text(
+                text =
+                    selected.screenText.ifBlank {
+                        stringResource(R.string.screen_preview_no_text)
+                    },
+            )
+            if (selected.truncated) {
+                Text(stringResource(R.string.screen_preview_text_truncated))
+            }
+            selected.expiresAtMillis?.let { expires ->
+                Text(
+                    stringResource(
+                        R.string.screen_preview_expires_label,
+                        LocaleTime.short(expires),
+                    ),
+                )
+            }
+        }
     }
 }
