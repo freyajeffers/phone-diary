@@ -3,8 +3,11 @@ package com.jeffers.phonediary.data
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.jeffers.phonediary.mainSourceInAnyModule
+import com.jeffers.phonediary.pairing.EnrollmentService
+import com.jeffers.phonediary.screens.shouldPollEnrollment
 import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -158,14 +161,107 @@ class PreviousEnrollmentWipeTest {
             isSealed = { value -> value.startsWith("wrapped:") },
         )
 
-    private fun enrollment(deviceId: String) =
-        Enrollment(
-            deviceId = deviceId,
-            familyId = "family-1",
-            familyName = "The Jeffers",
-            deviceName = "Phone",
-            keyFingerprint = "fingerprint",
-            publicKeyPem = "pem",
-            wrappedPrivateKey = "wrapped:private",
+    @Test
+    fun `a re-pair erases any backup copy instead of retaining the previous household's file`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = fakeStore(context)
+        val backup = File(context.noBackupFilesDir, "device.json.bak")
+        store.save(enrollment("device-one", familyId = "family-1"))
+        store.save(enrollment("device-one", familyId = "family-1").copy(lastSyncAtEpochMillis = 10))
+        assertTrue("an ordinary same-device save may keep a sealed backup", backup.exists())
+
+        store.save(enrollment("device-one", familyId = "family-2"))
+
+        assertFalse("switching households must erase device.json.bak", backup.exists())
+    }
+
+    @Test
+    fun `migrating a legacy plaintext key never copies the plaintext key into device json bak`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = fakeStore(context)
+        val file = File(context.noBackupFilesDir, "device.json")
+        val backup = File(context.noBackupFilesDir, "device.json.bak")
+        file.parentFile?.mkdirs()
+        file.writeText(
+            """
+            {"deviceId":"device-legacy","familyId":"family-1","keyFingerprint":"fp",
+            "publicKeyPem":"pem","privateKeyPkcs8Base64":"AQIDBA==","accessToken":"plain-token"}
+            """.trimIndent().replace("
+", ""),
         )
+
+        store.save(enrollment("device-legacy", familyId = "family-1"))
+
+        assertFalse("legacy plaintext enrollment must not be copied into device.json.bak", backup.exists())
+    }
+
+    @Test
+    fun `updateSession ignores older refresh responses with different tokens`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = fakeStore(context)
+        store.save(
+            enrollment("device-one").copy(
+                accessToken = "newer-access",
+                refreshToken = "newer-refresh",
+                expiresAtEpochSeconds = 2_000L,
+            ),
+        )
+
+        store.updateSession(
+            accessToken = "stale-access",
+            refreshToken = "stale-refresh",
+            expiresAt = 1_500L,
+        )
+        val afterStale = store.load()
+        assertEquals(2_000L, afterStale?.expiresAtEpochSeconds)
+
+        store.updateSession(
+            accessToken = "rotated-access",
+            refreshToken = "rotated-refresh",
+            expiresAt = 2_500L,
+        )
+        val afterFresh = store.load()
+        assertEquals(2_500L, afterFresh?.expiresAtEpochSeconds)
+    }
+
+    @Test
+    fun `bindGraduationAtOnce persists once and refuses subsequent overwrites`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = fakeStore(context)
+        store.save(enrollment("device-one"))
+
+        assertTrue(store.bindGraduationAtOnce("2028-06-01"))
+        assertFalse(store.bindGraduationAtOnce("2030-01-01"))
+        assertEquals("2028-06-01", store.load()?.graduationAt)
+    }
+
+    @Test
+    fun `cross-family re-enrollment clears family stores even when deviceId is reused`() {
+        val prior = enrollment("device-shared", familyId = "family-a")
+        val sameFamily = enrollment("device-shared", familyId = "family-a")
+        val otherFamily = enrollment("device-shared", familyId = "family-b")
+
+        assertFalse(EnrollmentService.shouldClearFamilyStores(prior, sameFamily))
+        assertTrue(EnrollmentService.shouldClearFamilyStores(prior, otherFamily))
+        assertTrue(EnrollmentService.shouldClearFamilyStores(null, sameFamily))
+    }
+
+    @Test
+    fun `pair-again suppresses enrollment polling while onboarding is intentionally shown`() {
+        assertTrue(shouldPollEnrollment(rePairing = false))
+        assertFalse(shouldPollEnrollment(rePairing = true))
+    }
+
+    private fun enrollment(
+        deviceId: String,
+        familyId: String = "family-1",
+    ) = Enrollment(
+        deviceId = deviceId,
+        familyId = familyId,
+        familyName = "The Jeffers",
+        deviceName = "Phone",
+        keyFingerprint = "fingerprint",
+        publicKeyPem = "pem",
+        wrappedPrivateKey = "wrapped:private",
+    )
 }

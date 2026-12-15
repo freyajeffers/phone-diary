@@ -45,6 +45,7 @@ import kotlinx.coroutines.withContext
 fun MainScreen(prefillCode: String?) {
     val appContext = LocalContext.current.applicationContext
     var enrollment by remember { mutableStateOf(DeviceStore(appContext).load()) }
+    var rePairing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -60,7 +61,8 @@ fun MainScreen(prefillCode: String?) {
         // A sync runs in the background, so the screen has to notice when it fails: otherwise
         // a phone the server no longer knows keeps showing "This phone is set up" until the
         // parent happens to reopen it.
-        LaunchedEffect(enrollment?.deviceId) {
+        LaunchedEffect(enrollment?.deviceId, rePairing) {
+            if (!shouldPollEnrollment(rePairing)) return@LaunchedEffect
             while (true) {
                 delay(5_000)
                 val fresh = DeviceStore(appContext).load() ?: break
@@ -70,7 +72,13 @@ fun MainScreen(prefillCode: String?) {
 
         val paired = enrollment
         if (paired == null) {
-            OnboardingScreen(prefillCode = prefillCode, onPaired = { enrollment = it })
+            OnboardingScreen(
+                prefillCode = prefillCode,
+                onPaired = {
+                    rePairing = false
+                    enrollment = it
+                },
+            )
         } else {
             // Sync on open rather than only on create: coming back to the app is exactly when
             // a parent expects the diary to be current, and on an image whose job scheduler
@@ -106,7 +114,10 @@ fun MainScreen(prefillCode: String?) {
                                 }
                                 // Keep device.json and InstallId. EnrollmentService requires the
                                 // server to return the same device_id during recovery.
-                                withContext(Dispatchers.Main) { enrollment = null }
+                                withContext(Dispatchers.Main) {
+                                    rePairing = true
+                                    enrollment = null
+                                }
                             }
                         }
                     } else {
@@ -119,3 +130,9 @@ fun MainScreen(prefillCode: String?) {
         }
     }
 }
+
+/**
+ * Polling reloads `device.json` to surface background sync changes, but must stay paused while
+ * the user intentionally opened onboarding via "pair again" with `device.json` still on disk.
+ */
+internal fun shouldPollEnrollment(rePairing: Boolean): Boolean = !rePairing

@@ -2,6 +2,7 @@
 
 ### Fixed
 
+- **Enrollment storage and recovery hardening:** erase `device.json.bak` during re-pair or legacy plaintext migration, tighten `.bak` permissions, ignore stale `updateSession` responses, lock `bindGraduationAtOnce` atomically, clear family stores when a reused `device_id` changes households, and pause `MainScreen` polling while pair-again onboarding is open.
 - **Family deletion now drains witness-anchor requests before removing the family.** This preserves the append-only guard's authorization when PostgreSQL applies the family foreign-key cascade.
 
 ### Added
