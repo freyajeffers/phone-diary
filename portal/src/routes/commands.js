@@ -26,7 +26,7 @@ import {
   operationSas,
   readCosignature,
 } from "../lib/custody.js";
-import { unenrollAuthorization } from "../lib/policy-envelope.js";
+import { queueDigest, unenrollAuthorization } from "../lib/policy-envelope.js";
 import { FLASH_KEYS, flashPath, timeRequestReturnTarget } from "../lib/ux-helpers.js";
 import { coSignPage, errorPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
@@ -133,6 +133,10 @@ export async function signUnenrollment(
   return {
     authorization: unenrollAuthorization(body),
     parentCosignature: body.parent_cosignature ?? null,
+    // The digest of the prepared canonical the parent signed. For v2 the authorization's
+    // own `sha256` is the hash of the tagged envelope (what the queue RPC checks), while
+    // this is the digest the co-signature's challenge names (W12-02C).
+    bodySha256: typeof body.body_sha256 === "string" ? body.body_sha256 : "",
   };
 }
 
@@ -361,7 +365,9 @@ export async function postDeviceCommands(c) {
         preparedExpiresAt || null,
       );
       const authorization = signedUnenroll.authorization;
-      authorizationSha256 = String(authorization.sha256 ?? "");
+      // The queue trigger compares the parent co-signature's challenge against this digest,
+      // and the parent signed the prepared canonical, not the tagged envelope.
+      authorizationSha256 = queueDigest(signedUnenroll);
       rpcArgs = {
         ...rpcArgs,
         // Three fields, and the database's own trigger checks all three exist and agree:

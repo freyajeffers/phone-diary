@@ -10,6 +10,7 @@ import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.DiaryEnvironment
 import com.jeffers.phonediary.data.PinnedSigningKeys
+import com.jeffers.phonediary.data.SplitCustodyStore
 import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.guard.DeviceOwner
 import com.jeffers.phonediary.guard.DnsPause
@@ -55,6 +56,9 @@ class PhoneDiaryApplication : Application() {
         // key, and a policy verified through the trust-on-first-use fallback because this
         // ran late would have taught the phone the wrong key for good (R12-A2-02).
         PinnedSigningKeys.install(PinnedSigningKeys.parse(BuildConfig.PINNED_SIGNING_KEYS))
+        // W12-02C: the one-way custody latch and the parent keys it pins come from the
+        // SQLCipher store, read lazily so installing them does not open the database here.
+        SplitCustodyStore.install(this)
         // And before any collector can run: Class D collection is allowed only where the
         // person holding this phone has opted in, whatever the signed policy asks for
         // (R10-ADV8-02). Until this line runs, `CollectionGate` answers no.

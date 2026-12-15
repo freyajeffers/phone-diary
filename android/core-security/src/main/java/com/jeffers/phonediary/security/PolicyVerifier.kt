@@ -54,6 +54,38 @@ object PolicyVerifier {
 }
 
 /**
+ * The second signature a latched household's policy or offboarding must carry (W12-02C).
+ *
+ * The server's signature is checked first and always. Once custody has latched, one key is not
+ * enough: a policy or a teardown has to carry the other parent's signature as well, made over
+ * the same canonical bytes, verified against the key this phone pinned — never against a PEM
+ * that arrived with the document. `refusal()` answers null only when both halves are present
+ * and valid, and one stable reason otherwise so a caller can keep the sentence it shows.
+ */
+class ParentCustodyCheck(
+    val latched: Boolean,
+    val canonicalText: String,
+    val cosignature: ParentCosignature?,
+    val pinnedKey: (String) -> PinnedParentKey?,
+) {
+    /** @return null when this policy needs no second signature or has a valid one. */
+    fun refusal(): String? {
+        if (!latched) return null
+        val signature = cosignature ?: return MISSING_OR_INVALID
+        val key = pinnedKey(signature.parentKeyId) ?: return MISSING_OR_INVALID
+        return if (ParentCosignVerifier.verify(signature, key, canonicalText) == null) {
+            null
+        } else {
+            MISSING_OR_INVALID
+        }
+    }
+
+    companion object {
+        const val MISSING_OR_INVALID: String = "missing_or_invalid_parent_cosignature"
+    }
+}
+
+/**
  * The full check a device performs before applying a policy: the signature must
  * verify, and the hash the server reported must match the bytes actually signed.
  * Returns a reason on failure so the device can report why it refused.
@@ -67,12 +99,19 @@ object PolicyEnvelopeCheck {
         ) : Result
     }
 
+    /**
+     * @param custody the second signature this delivery needs when the family has latched, or
+     *   null for the unlatched path. It is checked only after the server signature verifies,
+     *   so a malformed first signature cannot spend a parent-key verification.
+     */
+    @Suppress("LongParameterList")
     fun verify(
         publicKeyPem: String,
         canonical: ByteArray,
         signatureBase64: String,
         expectedSha256Hex: String,
         sha256: (ByteArray) -> String,
+        custody: ParentCustodyCheck? = null,
     ): Result {
         val actualHash = sha256(canonical)
         if (!actualHash.equals(expectedSha256Hex, ignoreCase = true)) {
@@ -84,6 +123,30 @@ object PolicyEnvelopeCheck {
         if (!PolicyVerifier.verify(publicKeyPem, canonical, signature)) {
             return Result.Invalid("signature_invalid")
         }
+        custody?.refusal()?.let { return Result.Invalid(it) }
+        return Result.Valid
+    }
+
+    /**
+     * The v2 shape with the second signature: the server signs the tagged bytes, a parent signs
+     * the body canonical, and both are checked before anything is applied.
+     *
+     * The body hash is the caller's check ([com.jeffers.phonediary.data.PolicyAcceptance] owns
+     * it), because the v2 signature and the v2 body hash are deliberately different values.
+     */
+    fun verifyTagged(
+        publicKeyPem: String,
+        signedBytes: ByteArray,
+        signatureBase64: String,
+        custody: ParentCustodyCheck? = null,
+    ): Result {
+        val signature =
+            runCatching { Base64.getDecoder().decode(signatureBase64) }
+                .getOrElse { return Result.Invalid("signature_not_base64") }
+        if (!PolicyVerifier.verify(publicKeyPem, signedBytes, signature)) {
+            return Result.Invalid("signature_invalid")
+        }
+        custody?.refusal()?.let { return Result.Invalid(it) }
         return Result.Valid
     }
 

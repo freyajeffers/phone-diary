@@ -1,5 +1,8 @@
 package com.jeffers.phonediary.data
 
+import com.jeffers.phonediary.security.ParentCosignature
+import com.jeffers.phonediary.security.ParentCustodyCheck
+import com.jeffers.phonediary.security.PinnedParentKey
 import com.jeffers.phonediary.security.PolicyEnvelope
 import com.jeffers.phonediary.security.PolicyEnvelopeCheck
 import java.security.MessageDigest
@@ -29,6 +32,11 @@ data class PolicyDelivery(
     val envelopeVersion: Int = PolicyAcceptance.ENVELOPE_V1,
     /** v2 only. Base64 of the tagged bytes; null is a refusal, never a fallback to v1. */
     val signedPayloadBase64: String? = null,
+    /**
+     * The other parent's co-signature, when the household is in split custody (W12-02C).
+     * Delivered beside the server signature and verified against a key pinned on this phone.
+     */
+    val parentCosignature: ParentCosignature? = null,
 )
 
 /**
@@ -73,6 +81,12 @@ object PolicyAcceptance {
 
     /** A v1 signature, which no network path accepts after Wave S0-2B. */
     const val ENVELOPE_V1_RETIRED: String = "envelope_v1_retired"
+
+    /** A latched household's policy arrived without a verifiable second signature. */
+    const val PARENT_COSIGNATURE_REFUSED: String = ParentCustodyCheck.MISSING_OR_INVALID
+
+    /** A policy that tried to switch split custody off on a phone that has latched. */
+    const val CUSTODY_UNLATCH_REFUSED: String = SplitCustodyStore.UNLATCH_REFUSED
 
     const val ENVELOPE_V1: Int = 1
     const val ENVELOPE_V2: Int = 2
@@ -154,12 +168,13 @@ object PolicyAcceptance {
             return Outcome.Refused(delivery.revision, envelopeFailure)
         }
 
-        val categories = PolicyStore.requiredCategoriesFromBody(delivery.canonical)
-        val hardeningFailure = harden?.invoke(ManagedDevicePolicy.fromBody(delivery.canonical), categories)
-        if (hardeningFailure != null) {
-            // A stable code the portal can translate into a sentence, with the platform's
-            // own detail after it for the log and for anyone reading the acknowledgement.
-            return Outcome.Refused(delivery.revision, "hardening_failed: $hardeningFailure")
+        // W12-02C: once custody has latched, one signature is never enough. The server's has
+        // verified above; the other parent's is checked here against the key this phone pinned,
+        // and a policy that tries to switch custody off is refused however it is signed. The
+        // latch itself is written only after hardening accepts the policy (postEnvelopeRefusal).
+        val postEnvelopeFailure = postEnvelopeRefusal(delivery, harden)
+        if (postEnvelopeFailure != null) {
+            return Outcome.Refused(delivery.revision, postEnvelopeFailure)
         }
 
         stored?.let(store::snapshotLastKnownGood)
@@ -177,6 +192,97 @@ object PolicyAcceptance {
         )
         return Outcome.Applied(delivery.revision)
     }
+
+    /**
+     * The checks that run after the envelope verified and before the policy is stored:
+     * split custody, device-owner hardening, then the one-way latch.
+     *
+     * @return a stable refusal reason, or null when the policy may be stored.
+     */
+    private fun postEnvelopeRefusal(
+        delivery: PolicyDelivery,
+        harden: ((ManagedDevicePolicy, Set<String>) -> String?)?,
+    ): String? {
+        custodyRefusal(delivery)?.let { return it }
+        val categories = PolicyStore.requiredCategoriesFromBody(delivery.canonical)
+        val hardeningFailure = harden?.invoke(ManagedDevicePolicy.fromBody(delivery.canonical), categories)
+        if (hardeningFailure != null) {
+            // A stable code the portal can translate into a sentence, with the platform's
+            // own detail after it for the log and for anyone reading the acknowledgement.
+            return "hardening_failed: $hardeningFailure"
+        }
+        // The latch is written only once the policy is going to be stored: a policy refused
+        // by hardening must not have already pinned keys or switched custody on, because the
+        // latch is one-way and there would be no policy to justify it.
+        return commitCustody(delivery)
+    }
+
+    /**
+     * The custody half of acceptance (W12-02C).
+     *
+     * Three cases, and the order matters:
+     *
+     *  1. An unreadable block is a refusal, never ignored — a key list this build cannot parse
+     *     must not quietly leave a household latched against something it does not understand.
+     *  2. A phone that has latched requires the parent co-signature on every policy and refuses
+     *     a body that says custody is off. A different key list is committed only on the
+     *     strength of a signature by a key that was already pinned ([SplitCustodyStore]).
+     *  3. A phone that has not latched pins the block's keys at the moment a co-signed policy
+     *     turns custody on, and only when the co-signature verifies against one of those keys.
+     */
+    private fun custodyRefusal(delivery: PolicyDelivery): String? {
+        val canonicalText = delivery.canonical
+        val latched = CustodyLatch.latched()
+        return when (val block = CustodyJson.fromBody(canonicalText)) {
+            is CustodyBlock.Invalid -> block.reason
+            CustodyBlock.Absent ->
+                if (latched) {
+                    parentRefusal(delivery.parentCosignature, PinnedParentKeys::lookup, canonicalText)
+                } else {
+                    null
+                }
+            is CustodyBlock.Present -> presentCustodyRefusal(delivery, block.custody, latched, canonicalText)
+        }
+    }
+
+    private fun presentCustodyRefusal(
+        delivery: PolicyDelivery,
+        custody: PolicyCustody,
+        latched: Boolean,
+        canonicalText: String,
+    ): String? {
+        if (!latched) {
+            if (!custody.latched) return null
+            val lookup = { id: String -> custody.keys.firstOrNull { it.parentKeyId == id } }
+            return parentRefusal(delivery.parentCosignature, lookup, canonicalText)
+        }
+        if (!custody.latched) return CUSTODY_UNLATCH_REFUSED
+        return parentRefusal(delivery.parentCosignature, PinnedParentKeys::lookup, canonicalText)
+    }
+
+    /**
+     * Writes the custody block of a policy that is about to be stored.
+     *
+     * Only a policy that turns custody on (or changes the pinned key list) writes anything;
+     * an absent block leaves the existing latch and keys untouched.
+     */
+    private fun commitCustody(delivery: PolicyDelivery): String? {
+        val present = CustodyJson.fromBody(delivery.canonical) as? CustodyBlock.Present ?: return null
+        if (!present.custody.latched) return null
+        return CustodyCommit.commit(present.custody, delivery.canonical, delivery.parentCosignature)
+    }
+
+    private fun parentRefusal(
+        cosignature: ParentCosignature?,
+        lookup: (String) -> PinnedParentKey?,
+        canonicalText: String,
+    ): String? =
+        ParentCustodyCheck(
+            latched = true,
+            canonicalText = canonicalText,
+            cosignature = cosignature,
+            pinnedKey = lookup,
+        ).refusal()
 
     /** @return a stable refusal reason, or null when the envelope verifies. */
     private fun verifyEnvelope(

@@ -4,6 +4,7 @@ import android.content.Context
 import com.jeffers.phonediary.admin.DeviceOwnerPolicyController
 import com.jeffers.phonediary.admin.GraduationDisclosure
 import com.jeffers.phonediary.admin.GraduationGate
+import com.jeffers.phonediary.data.CustodyJson
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.data.PolicyAcceptance
@@ -11,6 +12,7 @@ import com.jeffers.phonediary.data.PolicyApi
 import com.jeffers.phonediary.data.PolicyBinding
 import com.jeffers.phonediary.data.PolicyDelivery
 import com.jeffers.phonediary.data.PolicyStore
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -84,6 +86,10 @@ object PolicyApplier {
                 ?.toIntOrNull()
                 ?: PolicyAcceptance.ENVELOPE_V1
         val signedPayload = fetched["signed_payload"]?.jsonPrimitive?.contentOrNull
+        // W12-02C: the other parent's signature, verified here against the key pinned on this
+        // phone — never against a PEM the delivery brought with it.
+        val parentCosignature =
+            CustodyJson.cosignature(fetched["parent_cosignature"] as? JsonObject)
 
         if (canonical == null || expectedSha == null || keyId == null || signingKey == null || signature == null) {
             api.ackPolicy(revision, "rejected", INCOMPLETE_ENVELOPE)
@@ -123,6 +129,7 @@ object PolicyApplier {
                             signature = signature,
                             envelopeVersion = envelopeVersion,
                             signedPayloadBase64 = signedPayload,
+                            parentCosignature = parentCosignature,
                         ),
                     store = store,
                     harden = harden,
@@ -148,11 +155,23 @@ object PolicyApplier {
             }
 
             is PolicyAcceptance.Outcome.Refused -> {
+                // A latched household's refusal is a custody event, not a bad signature: the
+                // child's own receipt should say the second signature was missing or wrong.
+                if (outcome.reason in CUSTODY_REFUSALS) recordCosignRefusal(context)
                 api.ackPolicy(revision, "rejected", outcome.reason)
                 Outcome.Rejected(revision, outcome.reason)
             }
 
             PolicyAcceptance.Outcome.Current -> Outcome.UpToDate
+        }
+    }
+
+    private fun recordCosignRefusal(context: Context?) {
+        context ?: return
+        runCatching {
+            com.jeffers.phonediary.data.CaptureLog
+                .forContext(context)
+                .record("POLICY_COSIGN_REJECTED", "a policy without a verifiable parent co-signature")
         }
     }
 
@@ -208,4 +227,16 @@ object PolicyApplier {
 
     /** The one refusal the network path can produce before it has an envelope to check. */
     private const val INCOMPLETE_ENVELOPE = "incomplete_envelope"
+
+    /** The reasons that mean "split custody said no", not "the server's signature is bad". */
+    private val CUSTODY_REFUSALS: Set<String> =
+        setOf(
+            PolicyAcceptance.PARENT_COSIGNATURE_REFUSED,
+            PolicyAcceptance.CUSTODY_UNLATCH_REFUSED,
+            com.jeffers.phonediary.data.CustodyJson.KEYS_INVALID,
+            com.jeffers.phonediary.data.CustodyJson.KEYS_MISSING,
+            com.jeffers.phonediary.data.CustodyJson.INVALID_BLOCK,
+            com.jeffers.phonediary.data.SplitCustodyStore.KEYS_INVALID,
+            com.jeffers.phonediary.data.SplitCustodyStore.STORE_UNAVAILABLE,
+        )
 }

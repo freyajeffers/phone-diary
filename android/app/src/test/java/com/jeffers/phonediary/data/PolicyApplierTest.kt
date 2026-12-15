@@ -12,6 +12,7 @@ import kotlinx.serialization.json.put
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -25,6 +26,11 @@ import java.util.Base64
 class PolicyApplierTest {
     @get:Rule
     val storage = StorageRule()
+
+    @Before
+    fun resetCustodySeams() {
+        SplitCustodyStore.reset()
+    }
 
     @Test
     fun `device owner hardening failure is rejected and not stored`() {
