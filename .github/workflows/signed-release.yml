@@ -145,6 +145,7 @@ jobs:
           fi
 
       - name: Build the signed release APK
+        working-directory: android
         run: |
           ./gradlew --no-daemon --console=plain :app:assembleRelease \
             -PpdVersionCode="$PD_VERSION_CODE" \
@@ -172,7 +173,7 @@ jobs:
             echo "error: the release APK is debuggable" >&2
             exit 1
           fi
-          ./tools/verify-dpc-manifest.sh --apk "$APK"
+          "$GITHUB_WORKSPACE/tools/verify-dpc-manifest.sh" --apk "$APK"
 
       - name: Collect the artifact and its checksum
         run: |
