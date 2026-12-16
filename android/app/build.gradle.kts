@@ -233,8 +233,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.unifiedpush.connector)
 
-    // Ed25519 policy verification is provided by :core-security; the app does not
-    // carry a second copy of its provider dependency.
+    // Ed25519 verification below API 33. The provider is shared by :core-security;
+    // keep the app dependency explicit because the policy verifier needs it at runtime.
+    implementation(libs.bouncycastle.bcprov)
 
     // Release 0.3 capture backends are injected into MediaCaptureController; these CameraX
     // artifacts provide the production camera implementation without putting sensor access in

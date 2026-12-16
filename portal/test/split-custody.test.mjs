@@ -67,11 +67,12 @@ test("a latched household refuses without a re-assertion", () => {
 });
 
 test("a re-assertion inside the window opens it, and an old one does not", () => {
-  assert.equal(passkeyEnrolmentDecision({ latched: true, stepUpAt: NOW - 30 }).allowed, true);
-  assert.equal(passkeyEnrolmentDecision({ latched: true, stepUpAt: NOW - STEP_UP_TTL_SECONDS }).allowed, true);
-  assert.equal(passkeyEnrolmentDecision({ latched: true, stepUpAt: NOW - STEP_UP_TTL_SECONDS - 1 }).allowed, false);
+  const now = NOW * 1000;
+  assert.equal(passkeyEnrolmentDecision({ latched: true, stepUpAt: NOW - 30, now }).allowed, true);
+  assert.equal(passkeyEnrolmentDecision({ latched: true, stepUpAt: NOW - STEP_UP_TTL_SECONDS, now }).allowed, true);
+  assert.equal(passkeyEnrolmentDecision({ latched: true, stepUpAt: NOW - STEP_UP_TTL_SECONDS - 1, now }).allowed, false);
   // A ticket from the future is a clock problem or a forgery; both are refusals.
-  assert.equal(passkeyEnrolmentDecision({ latched: true, stepUpAt: NOW + 120 }).allowed, false);
+  assert.equal(passkeyEnrolmentDecision({ latched: true, stepUpAt: NOW + 120, now }).allowed, false);
 });
 
 // ---------------------------------------------------------------------------
