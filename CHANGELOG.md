@@ -23,6 +23,7 @@
 - Added owner/parent-audited and current-device screen snapshot RPCs with consent, expiry, live/archive metadata matching, and byte-identical single-event response shapes.
 - Activity rows now expose event identity, payload-derived snapshot history, and active snapshot presence without embedding snapshot JSON.
 - Added bounded screen-snapshot capture output, WebView degradation, and stable native/WebView content hashes.
+- Consent redaction now removes inline snapshot payloads on both ingest and direct event inserts; pgTAP 77 covers refusal, parity, auditing, expiry, and storage-pressure bands.
 
 ## [0.29.2] — 2026-12-15
 
