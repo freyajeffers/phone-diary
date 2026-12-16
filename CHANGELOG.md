@@ -1,6 +1,16 @@
-## Unreleased — CodeQL remediation
+## [0.30.0] — 2026-12-16
 
-- Hardened package-replacement intent verification and sanitized quarantine log values.
+### Screen snapshots
+
+- Added owner/parent-audited and current-device screen snapshot RPCs with consent, expiry, live/archive metadata matching, and byte-identical single-event response shapes; activity rows expose event identity, payload-derived snapshot history, and active snapshot presence without embedding snapshot JSON.
+- Added zero-JS/CSP-safe SSR SVG previews with external palette classes, portal timeline links, en/es copy, PII-log fixtures, and accessibility/no-JS render coverage.
+- Added child-side secure Canvas previews using `SecureDialogWindow`; captured text is never rendered or persisted, and `CaptureLog` remains metadata-only.
+- Integrated timer-driven, consent/emergency-stop-gated screen-text capture with the bounded, password-safe `pd.screen_snapshot.v1` accessibility model, immutable snapshots, per-package cooldowns, content-hash deduplication, and P0–P5 pruning.
+- Added the Supabase companion layer for screen snapshots: consent-aware ingest, retention and shedding under storage pressure, and byte-budget sync slicing before hardware batch proofs; pgTAP 77 covers refusal, parity, auditing, expiry, and storage-pressure bands.
+
+### Hardening
+
+- Hardened package-replacement intent verification and sanitized quarantine log values, including removal of tainted platform log data.
 - Replaced URL substring checks, HTML regex parsing, and path-based test reads with structured parsing and descriptor-based reads.
 - Documented narrow CodeQL suppressions for intentional local benchmark, monitoring, and WORM upload data flows.
 
