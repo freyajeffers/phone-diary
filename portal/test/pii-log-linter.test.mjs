@@ -25,9 +25,48 @@ const SYNTHETIC = Object.freeze({
 /** The linter: every synthetic value that must never appear in a log line. */
 const FORBIDDEN = Object.values(SYNTHETIC);
 
+// A deterministic payload matching the retained screen_snapshot shape. Every leaf is
+// intentionally unique so a logger that serialises any part of the snapshot is caught.
+const SCREEN_SNAPSHOT = Object.freeze({
+  screen_text: "Private message: meet at the north entrance after class",
+  tree: Object.freeze([
+    Object.freeze({
+      class_name: "android.widget.TextView",
+      text: "North entrance — 7:30 PM",
+      resource_id: "com.example.messages:id/private_preview",
+      bounds: Object.freeze({ left: 18, top: 244, right: 702, bottom: 308 }),
+    }),
+  ]),
+  bounds: Object.freeze({ left: 0, top: 96, right: 720, bottom: 1280 }),
+  metadata: Object.freeze({
+    package_name: "com.example.messages",
+    activity_name: "com.example.messages.PrivateThreadActivity",
+    captured_at: "2026-12-15T20:21:00.000Z",
+    device_label: "Casey's personal phone",
+  }),
+});
+
+const SNAPSHOT_FORBIDDEN = Object.freeze([
+  SCREEN_SNAPSHOT.screen_text,
+  SCREEN_SNAPSHOT.tree[0].class_name,
+  SCREEN_SNAPSHOT.tree[0].text,
+  SCREEN_SNAPSHOT.tree[0].resource_id,
+  SCREEN_SNAPSHOT.metadata.package_name,
+  SCREEN_SNAPSHOT.metadata.activity_name,
+  SCREEN_SNAPSHOT.metadata.captured_at,
+  SCREEN_SNAPSHOT.metadata.device_label,
+  JSON.stringify(SCREEN_SNAPSHOT.tree[0].bounds),
+  JSON.stringify(SCREEN_SNAPSHOT.bounds),
+]);
+
 /** @param {string} text */
 function leaksIn(text) {
   return FORBIDDEN.filter((value) => text.includes(value));
+}
+
+/** @param {string} text */
+function snapshotLeaksIn(text) {
+  return SNAPSHOT_FORBIDDEN.filter((value) => text.includes(value));
 }
 
 /** A deliberately unsafe serialiser, used only as the negative control. */
@@ -89,6 +128,28 @@ test("the logger's serialised stdout contains none of the injected values", () =
   // second line proves the logger still writes.
   assert.match(stdout, /"event":"request_error"/);
   assert.match(stdout, /"route":"other"/);
+});
+
+test("the logger never serialises screen snapshot contents", () => {
+  const unsafe = unsafeLog({ screen_snapshot: SCREEN_SNAPSHOT });
+  assert.deepEqual(snapshotLeaksIn(unsafe), [...SNAPSHOT_FORBIDDEN]);
+
+  const lines = [];
+  const log = createLogger({ write: (line) => lines.push(line) });
+  log.log({
+    event: "request",
+    route: "/f/demo/devices/demo/events/demo",
+    screen_snapshot: SCREEN_SNAPSHOT,
+    screen_text: SCREEN_SNAPSHOT.screen_text,
+    screen_tree: SCREEN_SNAPSHOT.tree,
+    bounds: SCREEN_SNAPSHOT.bounds,
+    metadata: SCREEN_SNAPSHOT.metadata,
+    error_class: { screen_snapshot: SCREEN_SNAPSHOT },
+  });
+
+  const stdout = lines.join("\\n");
+  assert.deepEqual(snapshotLeaksIn(stdout), []);
+  for (const line of lines) JSON.parse(line);
 });
 
 test("a record with a malformed coordinate still cannot carry one", () => {
