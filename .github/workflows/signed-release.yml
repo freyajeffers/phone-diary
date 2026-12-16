@@ -93,13 +93,21 @@ jobs:
         run: |
           python3 tools/test_fdroid_next_version_code.py
           curl -fsSL --retry 3 --max-time 120 "$PD_FDROID_REPO_URL/index-v2.json" -o "$RUNNER_TEMP/index-v2.json"
-          python3 tools/fdroid_next_version_code.py --index "$RUNNER_TEMP/index-v2.json" \
-            --package com.jeffers.phonediary >> "$GITHUB_ENV"
+          # Read into this shell first: a value appended to $GITHUB_ENV is only visible to
+          # *later* steps, so using $PD_NEXT_VERSION_CODE below would read an empty string.
+          read_index() { python3 tools/fdroid_next_version_code.py --index "$RUNNER_TEMP/index-v2.json" --package com.jeffers.phonediary; }
+          eval "$(read_index)"
+          test -n "$PD_PUBLISHED_VERSION_CODE" -a -n "$PD_NEXT_VERSION_CODE"
+          {
+            echo "PD_PUBLISHED_VERSION_CODE=$PD_PUBLISHED_VERSION_CODE"
+            echo "PD_NEXT_VERSION_CODE=$PD_NEXT_VERSION_CODE"
+          } >> "$GITHUB_ENV"
           if [ -n "$PD_VERSION_CODE_INPUT" ]; then
             echo "PD_VERSION_CODE=$PD_VERSION_CODE_INPUT" >> "$GITHUB_ENV"
             echo "using the requested versionCode $PD_VERSION_CODE_INPUT (published maximum $PD_PUBLISHED_VERSION_CODE)"
           else
             echo "PD_VERSION_CODE=$PD_NEXT_VERSION_CODE" >> "$GITHUB_ENV"
+            echo "using $PD_NEXT_VERSION_CODE (one above the published maximum $PD_PUBLISHED_VERSION_CODE)"
           fi
 
       - name: Verify the requested versionCode is above the published one
