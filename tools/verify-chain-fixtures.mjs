@@ -2,9 +2,9 @@
 // @ts-check
 // Deterministic verification-bundle fixtures (W12-02F).
 //
-//   node tools/verify-chain-fixtures.mjs --emit DIR
+//   node tools/verify-chain-fixtures.mjs [--emit DIR]
 //
-// Writes `valid.json` (a bundle every check passes), `pin.json` (the pin an earlier
+// When `--emit` is omitted, fixtures are written to `$TMPDIR/phone-diary-chain-fixtures`.
 // run would have written for it), and one tampered bundle per attack class under
 // `tampered/`. Each tampered bundle is paired in `manifest.json` with the finding
 // code and exit status the real verifier must answer with, so a red-team step can
@@ -725,10 +725,11 @@ export function emit(directory) {
 const invokedDirectly = process.argv[1] && process.argv[1].endsWith("verify-chain-fixtures.mjs");
 if (invokedDirectly) {
   const index = process.argv.indexOf("--emit");
-  if (index === -1 || !process.argv[index + 1]) {
-    console.error("usage: node tools/verify-chain-fixtures.mjs --emit DIR");
+  const directory = index === -1 ? join(process.env.TMPDIR ?? "/tmp", "phone-diary-chain-fixtures") : process.argv[index + 1];
+  if (!directory) {
+    console.error("usage: node tools/verify-chain-fixtures.mjs [--emit DIR]");
     process.exitCode = 2;
   } else {
-    emit(process.argv[index + 1]);
+    emit(directory);
   }
 }
