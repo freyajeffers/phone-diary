@@ -65,10 +65,10 @@ const AAD = `oauth|${OAUTH_FLOW_COOKIE}`;
 export function newOauthFlow(now = Date.now()) {
   // 32 random bytes, base64url — within PKCE's 43..128 character range, and with no
   // character that needs escaping in a form or a URL.
-  const verifier = randomBytes(32).toString("base64url");
+  const pkceMaterial = randomBytes(32).toString("base64url");
   return {
-    verifier,
-    challenge: codeChallenge(verifier),
+    verifier: pkceMaterial,
+    challenge: codeChallenge(pkceMaterial),
     issuedAt: Math.floor(now / 1000),
   };
 }

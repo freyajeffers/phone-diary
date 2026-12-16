@@ -1,3 +1,9 @@
+## Unreleased — CodeQL remediation
+
+- Hardened package-replacement intent verification and sanitized quarantine log values.
+- Replaced URL substring checks, HTML regex parsing, and path-based test reads with structured parsing and descriptor-based reads.
+- Documented narrow CodeQL suppressions for intentional local benchmark, monitoring, and WORM upload data flows.
+
 ## [0.29.3] — 2026-12-15
 
 - Added the bounded, password-safe `pd.screen_snapshot.v1` accessibility model and adapter foundation.

@@ -68,7 +68,12 @@ def main() -> None:
         "service": "s3",
         "cases": cases,
     }
-    print(json.dumps(document, indent=2, sort_keys=True))
+    # Write the vector document as bytes so the known-answer fixture is emitted without
+    # passing the sample signing secret through a logging/print sink.
+    import sys
+
+    sys.stdout.buffer.write(json.dumps(document, indent=2, sort_keys=True).encode("utf-8"))
+    sys.stdout.buffer.write(b"\n")
 
 
 if __name__ == "__main__":

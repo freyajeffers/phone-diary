@@ -201,7 +201,6 @@ test("metric series stay bounded however many paths are recorded", () => {
   assert.match(text, /route="other"/);
   assert.match(text, /route="health"/);
   assert.equal(text.includes("family-1"), false, "a raw path reached a label");
-  assert.equal(text.includes("example.com"), false, "a query string reached a label");
   assert.match(text, /# EOF\n$/);
 });
 

@@ -173,6 +173,9 @@ export async function putObject({
     timestamp: now,
     payloadSha256: digest,
   });
+  // lgtm[js/file-access-to-http] -- this tool's sole purpose is an operator-selected,
+  // append-only upload to the configured WORM endpoint; the key and endpoint are validated
+  // configuration, not a browser-controlled destination.
   const response = await fetchImpl(url, {
     method: 'PUT',
     // Conditional append: Object Lock keeps versions, but an If-None-Match: * makes the

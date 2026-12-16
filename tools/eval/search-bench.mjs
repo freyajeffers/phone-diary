@@ -107,6 +107,8 @@ function cosine(a, b) {
 
 /** @param {string[]} input @returns {Promise<number[][]>} */
 async function embedWithModel(input) {
+  // lgtm[js/file-access-to-http] -- the corpus is a checked-in benchmark fixture and this
+  // request is the benchmark's explicit local-embedder boundary, not an upload endpoint.
   const response = await fetch(`${EMBED_URL}/api/embed`, {
     method: "POST",
     headers: { "content-type": "application/json" },

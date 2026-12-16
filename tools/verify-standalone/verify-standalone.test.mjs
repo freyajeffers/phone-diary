@@ -53,7 +53,7 @@ test("every external reference in the page is a clickable Sigstore Rekor link", 
   const urls = HTML.match(/https?:\/\/[^\s"'<>]+/g) ?? [];
   for (const url of urls) {
     assert.ok(
-      url.startsWith("https://search.sigstore.dev"),
+      new URL(url).origin === "https://search.sigstore.dev",
       `only Sigstore Rekor links may appear as URLs, found ${url}`,
     );
   }

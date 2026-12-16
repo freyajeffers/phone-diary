@@ -130,6 +130,7 @@ object QuarantineController {
         context: Context,
         packageName: String,
     ) {
+        val safePackageName = packageName.replace(Regex("[^A-Za-z0-9._-]"), "_")
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return
         val admin = PhoneDiaryAdmin.component(context)
         val store = QuarantineStore(context)
@@ -140,10 +141,10 @@ object QuarantineController {
             runCatching {
                 manager.setPackagesSuspended(admin, arrayOf(packageName), true)
             }.getOrElse { error ->
-                Log.w(TAG, "could not suspend $packageName", error)
+                Log.w(TAG, "could not suspend $safePackageName", error)
                 CaptureLog.forContext(context).record(
                     "NEW_APP_QUARANTINE_FAILED",
-                    "$packageName: ${error.javaClass.simpleName}",
+                    "$safePackageName: ${error.javaClass.simpleName}",
                 )
                 return
             }

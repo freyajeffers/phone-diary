@@ -517,6 +517,8 @@ async function main() {
   }
 
   if (!args.dryRun) {
+    // lgtm[js/http-to-file-access] -- this is the bounded, allow-listed monitoring snapshot;
+    // it is intentionally persisted for the loopback /metrics reader and never executable.
     writeAtomic(cfg.opsStatus, snapshot, 0o640);
     writeAtomic(cfg.alertState, state, 0o600);
   }

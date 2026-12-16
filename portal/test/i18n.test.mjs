@@ -311,6 +311,15 @@ test("the physical-property check can fail (negative control)", () => {
 /** Words this product does not use about a child. */
 const PUNITIVE = /\b(punish\w*|naughty|grounded|grounding|lazy|sneaky|snoop\w*|spy|spying|disobedien\w*|misbehav\w*|castig\w*|perezos\w*|esp[ií]a\w*)\b/i;
 
+function stripXmlComments(text) {
+  let current = text;
+  while (true) {
+    const next = current.replace(/<!--[\s\S]*?-->/g, "");
+    if (next === current) return next;
+    current = next;
+  }
+}
+
 test("neither catalog nor the phone's resource strings punish a child", () => {
   /** @type {string[]} */
   const offenders = [];
@@ -328,7 +337,7 @@ test("neither catalog nor the phone's resource strings punish a child", () => {
       const path = join(dir, name);
       if (statSync(path).isDirectory()) walk(path);
       else if (name === "strings.xml") {
-        const text = readFileSync(path, "utf8").replace(/<!--[\s\S]*?-->/g, "");
+        const text = stripXmlComments(readFileSync(path, "utf8"));
         for (const match of text.matchAll(/<string[^>]*>([\s\S]*?)<\/string>/g)) {
           if (PUNITIVE.test(match[1])) offenders.push(path);
         }

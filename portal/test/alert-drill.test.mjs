@@ -13,7 +13,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { createServer } from "node:http";
-import { mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, mkdtempSync, openSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -23,6 +23,24 @@ import { detectTamper, histogramP95Ms, lateJobs, parseIntervalSeconds } from "..
 
 const execFileAsync = promisify(execFile);
 const ROOT = new URL("../../", import.meta.url).pathname;
+
+function readJsonAtDescriptor(path) {
+  const fd = openSync(path, "r");
+  try {
+    return JSON.parse(readFileSync(fd, "utf8"));
+  } finally {
+    closeSync(fd);
+  }
+}
+
+function modeAtDescriptor(path) {
+  const fd = openSync(path, "r");
+  try {
+    return fstatSync(fd).mode & 0o777;
+  } finally {
+    closeSync(fd);
+  }
+}
 
 test("a PostgREST interval is read as seconds, and an unreadable one is not a pass", () => {
   assert.equal(parseIntervalSeconds("PT30M"), 1800);
@@ -232,13 +250,13 @@ test("a drill: an outage and a stale backup page the ntfy topic, with hysteresis
     assert.equal(String(notifications[1]?.body).includes("token"), false);
 
     // The snapshot /metrics serves, and the mode a state file is written with.
-    const snapshot = JSON.parse(readFileSync(opsStatus, "utf8"));
+    const snapshot = readJsonAtDescriptor(opsStatus);
     assert.equal(snapshot.database.percent, 40);
     assert.equal(snapshot.jobs.late, 0);
-    assert.equal(statSync(opsStatus).mode & 0o777, 0o640);
-    assert.equal(statSync(alertState).mode & 0o777, 0o600);
+    assert.equal(modeAtDescriptor(opsStatus), 0o640);
+    assert.equal(modeAtDescriptor(alertState), 0o600);
 
-    const state = JSON.parse(readFileSync(alertState, "utf8"));
+    const state = readJsonAtDescriptor(alertState);
     assert.equal(state.slos.portal_p95_ms.open, false, "200 ms is the boundary, not a breach");
     assert.equal(state.slos.backup_age_h.open, true);
     assert.equal(typeof state.salt, "string");

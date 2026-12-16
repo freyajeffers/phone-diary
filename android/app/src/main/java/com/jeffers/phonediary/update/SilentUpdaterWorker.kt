@@ -144,6 +144,7 @@ class PackageReplacedReceiver : BroadcastReceiver() {
         context: Context,
         intent: Intent,
     ) {
+        if (intent.action != Intent.ACTION_PACKAGE_REPLACED) return
         runCatching {
             PackageReplacedWorker.enqueue(context)
         }.onFailure {

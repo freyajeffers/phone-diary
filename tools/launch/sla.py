@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from html.parser import HTMLParser
 import re
 import statistics
 import subprocess
@@ -65,6 +66,40 @@ PUSH_LATENCY_BUDGET_S = 5.0
 # ship zero inline script and nothing else.
 GOVERNANCE_PAGES = ("overview", "requests", "reports", "policy")
 OPT_IN_ASSETS = ("/assets/device-refresh.js", "/assets/portal-auth.js", "/assets/portal-cosign.js", "/assets/supabase.js")
+
+
+class _ScriptParser(HTMLParser):
+    """Collect script bodies and sources without attempting to parse HTML with regex."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=False)
+        self.inline_bytes = 0
+        self.sources: list[str] = []
+        self._inline_depth = 0
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        if tag.lower() != "script":
+            return
+        source = dict(attrs).get("src")
+        if source is not None:
+            self.sources.append(source)
+        else:
+            self._inline_depth += 1
+
+    def handle_data(self, data: str) -> None:
+        if self._inline_depth:
+            self.inline_bytes += len(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag.lower() == "script" and self._inline_depth:
+            self._inline_depth -= 1
+
+
+def script_assets(html: str) -> tuple[int, list[str]]:
+    parser = _ScriptParser()
+    parser.feed(html)
+    parser.close()
+    return parser.inline_bytes, parser.sources
 
 
 @dataclass
@@ -215,8 +250,8 @@ def measure_portal(portal: lc.Portal, fixture: Fixture) -> SlaRow:
             timings.append(elapsed)
         per_page[name] = samples
         text = body.decode("utf-8", "replace")
-        inline_js += sum(len(s) for s in re.findall(r'<script(?![^>]*\bsrc=)[^>]*>(.*?)</script>', text, re.S))
-        srcs = re.findall(r'<script[^>]*\bsrc="([^"]+)"', text)
+        page_inline_js, srcs = script_assets(text)
+        inline_js += page_inline_js
         for src in srcs:
             if src not in OPT_IN_ASSETS:
                 off_list_assets.append(f"{name}:{src}")
