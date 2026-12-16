@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import com.jeffers.phonediary.ui.PhoneDiaryPalette
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.max
 import kotlin.math.min
@@ -146,9 +147,9 @@ private fun DrawScope.drawRole(element: ScreenPreviewPlacement) {
         )
     if (rect.width <= 0f || rect.height <= 0f) return
     val role = roleOf(element)
-    val outline = Color(0xFF53606A)
-    val fill = Color(0xFFE7ECEF)
-    val accent = Color(0xFF394850)
+    val outline = PhoneDiaryPalette.Light.outline
+    val fill = PhoneDiaryPalette.Light.surface
+    val accent = PhoneDiaryPalette.Light.primary
     when {
         role in roleHatching -> {
             drawRect(fill, rect.topLeft, rect.size)
@@ -217,10 +218,10 @@ private fun DrawScope.drawGap(gap: ScreenPreviewGeometry) {
     if (!gap.isDrawable()) return
     val center = Offset(gap.x + gap.width / 2f, gap.y + gap.height / 2f)
     val radius = min(8f, min(gap.width, gap.height) / 2f)
-    drawCircle(Color(0xFFFFFFFF), radius, center)
-    drawCircle(Color(0xFF53606A), radius, center, style = Stroke(1f))
+    drawCircle(PhoneDiaryPalette.Light.onPrimary, radius, center)
+    drawCircle(PhoneDiaryPalette.Light.outline, radius, center, style = Stroke(1f))
     // The marker is a deliberately content-free '?' for an uncertain geometry gap.
-    val mark = Color(0xFF53606A)
+    val mark = PhoneDiaryPalette.Light.outline
     drawArc(
         mark,
         -60f,
@@ -245,7 +246,7 @@ private fun DrawScope.drawGap(gap: ScreenPreviewGeometry) {
 fun ScreenPreviewCanvas(
     snapshot: JsonObject,
     modifier: Modifier = Modifier,
-    background: Color = Color(0xFFF7F8F9),
+    background: Color = PhoneDiaryPalette.Light.background,
 ) {
     val document = parseScreenPreview(snapshot)
     Canvas(modifier = modifier) {
@@ -254,14 +255,19 @@ fun ScreenPreviewCanvas(
         if (layout.scale <= 0f) return@Canvas
         layout.overlapHalos.forEach { halo ->
             drawRect(
-                Color(0xFFFFC107),
+                PhoneDiaryPalette.Light.tertiary,
                 Offset(halo.x - 2f, halo.y - 2f),
                 androidx.compose.ui.geometry
                     .Size(halo.width + 4f, halo.height + 4f),
             )
         }
         layout.bands.forEach { band ->
-            val color = if (band.role == "ime") Color(0xFFD9E0E4) else Color(0xFFC4CDD2)
+            val color =
+                if (band.role == "ime") {
+                    PhoneDiaryPalette.Light.surfaceVariant
+                } else {
+                    PhoneDiaryPalette.Light.outlineVariant
+                }
             drawRect(
                 color,
                 Offset(band.canvas.x, band.canvas.y),
@@ -279,7 +285,7 @@ fun ScreenPreviewCanvas(
 fun ScreenPreviewCanvas(
     document: ScreenPreviewDocument,
     modifier: Modifier = Modifier,
-    background: Color = Color(0xFFF7F8F9),
+    background: Color = PhoneDiaryPalette.Light.background,
 ) {
     Canvas(modifier = modifier) {
         drawRect(background)
@@ -287,14 +293,19 @@ fun ScreenPreviewCanvas(
         if (layout.scale <= 0f) return@Canvas
         layout.overlapHalos.forEach { halo ->
             drawRect(
-                Color(0xFFFFC107),
+                PhoneDiaryPalette.Light.tertiary,
                 Offset(halo.x - 2f, halo.y - 2f),
                 androidx.compose.ui.geometry
                     .Size(halo.width + 4f, halo.height + 4f),
             )
         }
         layout.bands.forEach { band ->
-            val color = if (band.role == "ime") Color(0xFFD9E0E4) else Color(0xFFC4CDD2)
+            val color =
+                if (band.role == "ime") {
+                    PhoneDiaryPalette.Light.surfaceVariant
+                } else {
+                    PhoneDiaryPalette.Light.outlineVariant
+                }
             drawRect(
                 color,
                 Offset(band.canvas.x, band.canvas.y),

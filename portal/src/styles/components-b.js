@@ -248,6 +248,7 @@ export const COMPONENTS_B_CSS = `
   .alert-head { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; margin: 0 0 .25rem; }
   .alert-row p { margin: .25rem 0; }
   .evidence { margin: .4rem 0 .6rem; padding-inline-start: 1.1rem; font-size: var(--text-xs); color: var(--muted); }
+  .evidence a { display: inline-block; padding: .2rem .1rem; }
   .alert-row form { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; margin: .5rem 0 0; }
   .alert-row form .meta { flex-basis: 100%; }
   /* The working behind a number, closed until asked for: a parent who trusts the figure

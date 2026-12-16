@@ -92,15 +92,9 @@ values
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"77000000-0000-0000-0000-000000000003","role":"authenticated","is_anonymous":true}';
 select extensions.is(
-  (public.rpc_ingest_events_v1('[{"event_id":"77000000-0000-0000-0000-000000000103","event_type":"SCREEN_TEXT","observed_at":"2026-12-15T18:01:00Z","schema_version":1,"payload":{"package_name":"com.ss77","label":"SS77","screen_text":"visible","has_snapshot":true,"truncated":false}}]'::jsonb) ->> 'accepted'),
+  (public.rpc_ingest_events_v1('[{"event_id":"77000000-0000-0000-0000-000000000103","event_type":"SCREEN_TEXT","observed_at":"2026-12-15T18:01:00Z","schema_version":1,"payload":{"package_name":"com.ss77","label":"SS77","screen_text":"visible","snapshot":{"v":"pd.screen_snapshot.v1","root":{"text":"visible"}},"truncated":false}}]'::jsonb) ->> 'accepted'),
   '1', 'consented screen event is accepted');
 reset role;
-insert into public.screen_snapshots (family_id, device_id, event_id, observed_at, snapshot, expires_at)
-values
-  ('77000000-0000-0000-0000-000000000010', '77000000-0000-0000-0000-000000000011',
-   '77000000-0000-0000-0000-000000000103', '2026-12-15T18:01:00Z',
-   '{"v":"pd.screen_snapshot.v1","root":{"text":"visible"}}'::jsonb,
-   now() + interval '6 days');
 
 -- ---------------------------------------------------------------------------
 -- Ingest validation, block, retention, and size guards.
@@ -151,7 +145,7 @@ select extensions.is(
   (public.rpc_read_screen_snapshot_v1('77000000-0000-0000-0000-000000000011','77000000-0000-0000-0000-000000000103') ->> 'event_id'),
   '77000000-0000-0000-0000-000000000103', 'parent snapshot read carries the event_id');
 insert into ss77_expected_snapshot
-select public.rpc_read_screen_snapshot_v1('77000000-0000-0000-0000-000000000011','77000000-0000-0000-0000-000000000103');
+select public.rpc_read_screen_snapshot_v1('77000000-0000-0000-0000-000000000011','77000000-0000-0000-0000-000000000103') -> 'snapshot';
 select extensions.is(
   exists (select 1 from public.audit_log
           where family_id = '77000000-0000-0000-0000-000000000010'
@@ -184,7 +178,7 @@ where event_id = '77000000-0000-0000-0000-000000000103';
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"77000000-0000-0000-0000-000000000003","role":"authenticated","is_anonymous":true}';
 select extensions.is(
-  public.rpc_my_screen_snapshot_v1('77000000-0000-0000-0000-000000000103'),
+  public.rpc_my_screen_snapshot_v1('77000000-0000-0000-0000-000000000103') -> 'snapshot',
   (select body from ss77_expected_snapshot),
   'child and parent snapshot JSON are byte-identical');
 select extensions.is(

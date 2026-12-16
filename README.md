@@ -2,9 +2,11 @@
 
 A privacy-first Android family-safety product: preventive parental controls comparable to Aura, plus the transparent activity diary modelled on the attached MacroDroid package. Supabase is the data plane; a small self-hosted host serves the portal, backups, and attestation.
 
-**Status:** v0.5.0 implementation in progress. The Android client, Hono parent portal, Supabase schema/RPC layer, Edge Functions, and local CI mirror are present and tested. The hosted project remains at its verified remote migration history; later hardening is intentionally local until an explicit hosted migration push is authorized.
+**Status:** v0.29.3 implementation in progress. The Android client, Hono parent portal, Supabase schema/RPC layer, Edge Functions, and local CI mirror are present and tested. The hosted project remains at its verified remote migration history; later hardening is intentionally local until an explicit hosted migration push is authorized.
 
-**Safety boundary:** transparent, permission-scoped monitoring only. The app is visible by construction: the accessibility service it uses is listed in Android's own settings, and the child's screen states what is recorded, how long it is kept, and which apps are not recorded. It never records audio or video, never reads password fields, never reads arbitrary app databases, and never defeats device security. Screen text is collected only when the policy requires it, capped at 2 KB per capture, and skipped entirely for apps the family has blocked.
+**Screen-layout transparency:** when the child policy and consent enable `screen_text`, Android may derive a deterministic `pd.screen_snapshot.v1` monochrome structural layout from AccessibilityNodeInfo. It is not a screenshot: password/IME/system content is redacted or represented as bands, WebView/custom-rendered content can be hatched, and no colors or speaker identities are inferred. Snapshots are stored separately in Class C `screen_snapshots`, capped at 32,768 bytes, normally retained for 72 hours (never more than 7 days), and read through audited parent or device-scoped RPCs.
+
+**Safety boundary:** transparent, permission-scoped monitoring only. The app is visible by construction: the accessibility service it uses is listed in Android's own settings, and the child's screen states what is recorded, how long it is kept, and which apps are not recorded. It never records audio or video, never reads password fields, never reads arbitrary app databases, and never defeats device security. Screen text and structural layout are collected only when the policy and child consent require them, are capped per capture, and are skipped entirely for apps the family has blocked.
 
 ## Locked decisions
 
@@ -39,7 +41,7 @@ Section numbers (§) are global and stable across files. A reference like §19.4
 | [docs/08-release-engineering.md](docs/08-release-engineering.md) | §20 | F-Droid repository, reproducible builds, signing, release gate |
 | [docs/09-delivery-and-quality.md](docs/09-delivery-and-quality.md) | §7–§10, §12 | phases, work packages, test matrix, backlog, definition of done |
 | [docs/10-decisions.md](docs/10-decisions.md) | §12.15, §13.21, §19 | decision registers and locked decisions |
-| [docs/11-activity-search.md](docs/11-activity-search.md) | §22 | planned: search, retention, statistics, and what we will not take from ActivityTrace |
+| [docs/11-activity-search.md](docs/11-activity-search.md) | §22 | search, retention, statistics, and consented `screen_text`/`pd.screen_snapshot.v1` transparency |
 | [docs/12-ux-remediation.md](docs/12-ux-remediation.md) | §23 | the UX review's six red findings, the three root causes behind them, and the phased fix |
 | [docs/13-guard-hardening.md](docs/13-guard-hardening.md) | §24 | what a child can switch off, what notices it, and the Device Owner path — including what it cannot do |
 | [docs/14-incident-runbooks.md](docs/14-incident-runbooks.md) | §13.17 | SLO catalogue, loopback dashboards, and the five incident runbooks |

@@ -17,8 +17,8 @@ import pd.screen_snapshot.v1.RawWindow
 import pd.screen_snapshot.v1.Rect
 import pd.screen_snapshot.v1.ScreenSnapshot
 import pd.screen_snapshot.v1.TYPES
-import pd.screen_snapshot.v1.capture
 import pd.screen_snapshot.v1.canonicalJson
+import pd.screen_snapshot.v1.capture
 import pd.screen_snapshot.v1.pruneSnapshot
 import pd.screen_snapshot.v1.sanitizeText
 import pd.screen_snapshot.v1.toCanonicalJson
@@ -55,14 +55,15 @@ class ScreenSnapshotTest {
 
     @Test
     fun `pd XML-like fixture drops empty chrome from 41 to 31 nodes`() {
-        val children = (0 until 40).map { index ->
-            node(
-                bounds = Rect(index * 10, 100, index * 10 + 10, 120),
-                className = if (index < 10) "android.view.View" else "T",
-                text = if (index < 10) null else "r$index",
-                packageName = null,
-            )
-        }
+        val children =
+            (0 until 40).map { index ->
+                node(
+                    bounds = Rect(index * 10, 100, index * 10 + 10, 120),
+                    className = if (index < 10) "android.view.View" else "T",
+                    text = if (index < 10) null else "r$index",
+                    packageName = null,
+                )
+            }
         val before = node(className = null, children = children)
         assertEquals(41, before.allNodes().size)
         val after = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), before))))
@@ -76,17 +77,23 @@ class ScreenSnapshotTest {
 
     @Test
     fun `P0 filters invisible zero-area and clipped nodes`() {
-        val root = node(
-            children =
-                listOf(
-                    node(text = "visible"),
-                    node(text = "invisible", visibleToUser = false),
-                    node(text = "zero", bounds = Rect(1, 1, 1, 2)),
-                    node(text = "outside", clipBounds = Rect(0, 0, 5, 5)),
-                ),
-        )
-        val kept = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), root))))
-            .windows.single().root!!.allNodes().mapNotNull { it.text }
+        val root =
+            node(
+                children =
+                    listOf(
+                        node(text = "visible"),
+                        node(text = "invisible", visibleToUser = false),
+                        node(text = "zero", bounds = Rect(1, 1, 1, 2)),
+                        node(text = "outside", clipBounds = Rect(0, 0, 5, 5)),
+                    ),
+            )
+        val kept =
+            pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), root))))
+                .windows
+                .single()
+                .root!!
+                .allNodes()
+                .mapNotNull { it.text }
         assertEquals(listOf("visible"), kept)
     }
 
@@ -95,36 +102,55 @@ class ScreenSnapshotTest {
         val fab = node(className = "FloatingActionButton", text = "FAB", drawingOrder = 1)
         val body = node(className = "TextView", text = "body", drawingOrder = 2)
         val root = node(className = "FrameLayout", children = listOf(body, fab))
-        val kept = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), root))))
-            .windows.single().root!!.children.mapNotNull { it.text }
+        val kept =
+            pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), root))))
+                .windows
+                .single()
+                .root!!
+                .children
+                .mapNotNull { it.text }
         assertEquals(listOf("FAB", "body"), kept)
     }
 
     @Test
     fun `web text on one row is coalesced and duplicate text stays bounded`() {
-        val web = node(
-            className = "WebView",
-            children = listOf(
-                node(className = "TextView", text = "same", bounds = Rect(0, 0, 30, 20)),
-                node(className = "TextView", text = "same", bounds = Rect(32, 0, 62, 20)),
-            ),
-        )
+        val web =
+            node(
+                className = "WebView",
+                children =
+                    listOf(
+                        node(className = "TextView", text = "same", bounds = Rect(0, 0, 30, 20)),
+                        node(className = "TextView", text = "same", bounds = Rect(32, 0, 62, 20)),
+                    ),
+            )
         val result = capture(listOf(RawWindow(TYPES.APP, 0, box(), web)), CaptureEnv(screenText = "same"))
         val json = result.snapshotJson ?: error("expected a bounded snapshot")
         assertTrue(json.contains("same same"))
-        assertNotEquals(2, result.snapshot!!.windows.single().root!!.children.size)
+        assertNotEquals(
+            2,
+            result.snapshot!!
+                .windows
+                .single()
+                .root!!
+                .children.size,
+        )
     }
 
     @Test
     fun `chrome is ordered before a fifty row recycler view`() {
         val chrome = node(className = "android.webkit.WebChromeClient", text = "toolbar")
-        val rows = node(
-            className = "androidx.recyclerview.widget.RecyclerView",
-            children = (0 until 50).map { node(className = "TextView", text = "row-$it") },
-        )
+        val rows =
+            node(
+                className = "androidx.recyclerview.widget.RecyclerView",
+                children = (0 until 50).map { node(className = "TextView", text = "row-$it") },
+            )
         val root = node(className = "FrameLayout", children = listOf(rows, chrome))
-        val children = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), root))))
-            .windows.single().root!!.children
+        val children =
+            pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), root))))
+                .windows
+                .single()
+                .root!!
+                .children
         assertEquals("toolbar", children.first().text)
         assertTrue(children.any { it.className?.contains("RecyclerView") == true })
     }
@@ -141,30 +167,39 @@ class ScreenSnapshotTest {
     fun `P4 pass-through unwraps a content root and P5 marks compact layout`() {
         val content = node(className = "android.widget.ScrollView", text = "content")
         val wrapper = node(className = "FrameLayout", bounds = box(), children = listOf(content))
-        val unwrapped = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), wrapper))))
-            .windows.single().root!!
+        val unwrapped =
+            pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), wrapper))))
+                .windows
+                .single()
+                .root!!
         assertEquals("content", unwrapped.text)
 
-        val edge = node(
-            className = "WebView",
-            bounds = Rect(0, 0, 100, 100),
-            children = listOf(node(className = "ScrollView", text = "edge", bounds = Rect(0, 0, 80, 40))),
-        )
-        val marked = pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), edge))))
-            .windows.single().root!!
+        val edge =
+            node(
+                className = "WebView",
+                bounds = Rect(0, 0, 100, 100),
+                children = listOf(node(className = "ScrollView", text = "edge", bounds = Rect(0, 0, 80, 40))),
+            )
+        val marked =
+            pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), edge))))
+                .windows
+                .single()
+                .root!!
         assertTrue(marked.cl and FLAGS.CL != 0)
     }
 
     @Test
     fun `webview degradation drops oversized DOM and retains screen text`() {
-        val web = node(
-            className = "WebView",
-            children = (0 until 500).map { node(className = "TextView", text = "long-row-$it-" + "x".repeat(60)) },
-        )
-        val result = capture(
-            listOf(RawWindow(TYPES.APP, 0, box(), web)),
-            CaptureEnv(screenText = "screen text", packageName = "com.example.web"),
-        )
+        val web =
+            node(
+                className = "WebView",
+                children = (0 until 500).map { node(className = "TextView", text = "long-row-$it-" + "x".repeat(60)) },
+            )
+        val result =
+            capture(
+                listOf(RawWindow(TYPES.APP, 0, box(), web)),
+                CaptureEnv(screenText = "screen text", packageName = "com.example.web"),
+            )
         assertEquals("screen text", result.screenText)
         val bounded = result.snapshotJson
         assertTrue(bounded == null || bounded.toByteArray().size <= MAX_WEBVIEW_BYTES)
@@ -173,12 +208,14 @@ class ScreenSnapshotTest {
 
     @Test
     fun `webview degradation accepts the interactive stage before the bare leaf`() {
-        val web = node(
-            className = "WebView",
-            children = (0 until 220).map {
-                node(className = "Button", text = "action-$it-" + "x".repeat(90))
-            },
-        )
+        val web =
+            node(
+                className = "WebView",
+                children =
+                    (0 until 220).map {
+                        node(className = "Button", text = "action-$it-" + "x".repeat(90))
+                    },
+            )
         val result = capture(listOf(RawWindow(TYPES.APP, 0, box(), web)), CaptureEnv(screenText = "actions"))
         val accepted = (result.snapshot ?: error("expected a degraded snapshot")).windows.single().root!!
         assertTrue(accepted.children.isEmpty())
@@ -189,22 +226,25 @@ class ScreenSnapshotTest {
 
     @Test
     fun `webview degradation can drop the DOM while retaining screen text`() {
-        val web = node(
-            className = "WebView",
-            bounds = box(),
-            children = listOf(node(className = "Button", text = "go")),
-        )
-        val native = node(
-            className = "RecyclerView",
-            children = (0 until 30).map { node(className = "TextView", text = "native-$it-" + "x".repeat(1_000)) },
-        )
-        val result = capture(
-            listOf(
-                RawWindow(TYPES.APP, 0, box(), web),
-                RawWindow(TYPES.APP, 1, box(), native),
-            ),
-            CaptureEnv(screenText = "retained screen text"),
-        )
+        val web =
+            node(
+                className = "WebView",
+                bounds = box(),
+                children = listOf(node(className = "Button", text = "go")),
+            )
+        val native =
+            node(
+                className = "RecyclerView",
+                children = (0 until 30).map { node(className = "TextView", text = "native-$it-" + "x".repeat(1_000)) },
+            )
+        val result =
+            capture(
+                listOf(
+                    RawWindow(TYPES.APP, 0, box(), web),
+                    RawWindow(TYPES.APP, 1, box(), native),
+                ),
+                CaptureEnv(screenText = "retained screen text"),
+            )
         assertEquals("retained screen text", result.screenText)
         assertNull("unexpected JSON bytes=${result.snapshotJson?.toByteArray()?.size}", result.snapshotJson)
         assertNotNull(result.contentHash)
@@ -212,16 +252,15 @@ class ScreenSnapshotTest {
 
     @Test
     fun `webview hash rounds bounds to the eight dp grid`() {
-        fun web(left: Int) = node(
-            className = "WebView",
-            children = listOf(
+        fun web(left: Int): RawNode {
+            val button =
                 node(
                     className = "Button",
                     text = "go",
                     bounds = Rect(left, 16, left + 40, 48),
-                ),
-            ),
-        )
+                )
+            return node(className = "WebView", children = listOf(button))
+        }
         val a = capture(listOf(RawWindow(TYPES.APP, 0, box(), web(8))), CaptureEnv(screenText = "go", dp = 1f))
         val b = capture(listOf(RawWindow(TYPES.APP, 0, box(), web(9))), CaptureEnv(screenText = "go", dp = 1f))
         assertEquals(a.contentHash, b.contentHash)
@@ -257,6 +296,8 @@ class ScreenSnapshotTest {
             drawingOrder = drawingOrder,
         )
 
-    private fun RawNode.allNodes(): List<RawNode> =
-        listOf(this) + children.flatMap { it.allNodes() }
+    private fun RawNode.allNodes(): List<RawNode> {
+        val descendants = children.flatMap { it.allNodes() }
+        return listOf(this) + descendants
+    }
 }

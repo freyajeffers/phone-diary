@@ -67,6 +67,7 @@ import java.util.concurrent.Executors
  * video in one half" is a free pass on a limit — Android offers that from the recent-apps
  * button, and the model this service was written against could not see it.
  */
+@Suppress("LargeClass", "TooManyFunctions")
 class AppGuardService : AccessibilityService() {
     private lateinit var policy: PolicyStore
     private lateinit var ledger: UsageLedger

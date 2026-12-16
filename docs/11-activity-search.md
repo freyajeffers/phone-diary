@@ -10,10 +10,7 @@ notifications, screen text, and indexed files. Phone Diary is a different shape 
 product — two parties, a server, and a parent who is not the person being
 recorded. Copying a feature across that boundary is a design decision, not a port.
 
-> **Status:** partly implemented. Search (§22.3), retention and blocks (§22.4) and
-> screen text (§22.2) already exist in the codebase; statistics, export, demo mode
-> and theme do not. This document was first written as a proposal and has been
-> corrected where the repository already disagreed with it.
+> **Status:** partly implemented. Search (§22.3), retention and blocks (§22.4), screen text, and the consented structural `pd.screen_snapshot.v1` preview path (§22.2a) exist in the v0.29.3 codebase; statistics, export, demo mode and theme do not. This document was first written as a proposal and has been corrected where the repository already disagreed with it.
 
 ---
 
@@ -95,6 +92,19 @@ own app, a log of what was captured — is now answered yes, and built:
 A receipt is the honest shape for this: the diary already holds the content, and a
 second copy of every message on the child's phone — the device a friend borrows — would
 be the opposite of the feature it claims to be.
+
+### 22.2a Structural screen snapshots (v0.29.3)
+
+When `screen_text` is enabled by policy and child consent, the phone may attach a
+`pd.screen_snapshot.v1` monochrome schematic derived from accessibility bounds. This is
+not a pixel screenshot: password nodes are masked, IME/system windows contain no child
+nodes, and WebView/custom-rendered content degrades to text-only or hatched placeholders.
+The snapshot is peeled from the durable event at ingest into Class C
+`public.screen_snapshots`, capped at 32,768 bytes, with a 72-hour default expiry and a
+seven-day hard cap. Parent reads use `rpc_read_screen_snapshot_v1` and append a
+`READ_SENSITIVE_DATA` audit row; the child uses the current-device RPCs and cannot read a
+parent's snapshot. The portal route is zero-JS and renders the same JSONB snapshot as an
+external-CSS SVG; `CaptureLog` remains metadata-only.
 
 ## 22.3 Search
 
