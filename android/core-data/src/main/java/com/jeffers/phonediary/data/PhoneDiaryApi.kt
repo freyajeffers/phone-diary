@@ -1,8 +1,11 @@
 package com.jeffers.phonediary.data
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -11,6 +14,7 @@ import kotlinx.serialization.json.put
 import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
+import java.time.Instant
 import java.util.concurrent.CountDownLatch
 
 /**
@@ -30,6 +34,48 @@ data class Session(
     val userId: String,
     val expiresAtEpochSeconds: Long,
 )
+
+/**
+ * An active structural screen snapshot returned by the child-owned snapshot RPCs.
+ *
+ * [snapshot] stays as the decoded JSON object rather than being mapped to another Kotlin
+ * model. It is the retained layout payload consumed by the preview renderer, and callers
+ * must be able to show it verbatim in the raw-data view.
+ */
+data class ScreenSnapshot(
+    val eventId: String,
+    val observedAt: String,
+    val expiresAt: String,
+    val packageName: String?,
+    val label: String?,
+    val screenText: String,
+    val truncated: Boolean,
+    val snapshot: JsonObject,
+) {
+    /** Epoch milliseconds for locale formatting and expiry checks. */
+    val observedAtMillis: Long?
+        get() = runCatching { Instant.parse(observedAt).toEpochMilli() }.getOrNull()
+
+    val expiresAtMillis: Long?
+        get() = runCatching { Instant.parse(expiresAt).toEpochMilli() }.getOrNull()
+
+    val appPackage: String? get() = packageName
+
+    val appLabel: String? get() = label
+
+    /** The structural payload under the name used by the preview canvas. */
+    val schematic: JsonObject get() = snapshot
+
+    /** Verbatim snapshot JSON; do not serialize and reparse before displaying it. */
+    val raw: JsonObject get() = snapshot
+
+    fun isExpired(nowMillis: Long = System.currentTimeMillis()): Boolean {
+        val expiry = expiresAtMillis
+        return expiry == null || expiry <= nowMillis
+    }
+}
+
+typealias ScreenSnapshotRecord = ScreenSnapshot
 
 interface PolicyApi {
     fun fetchPolicy(): JsonObject
@@ -627,4 +673,76 @@ class PhoneDiaryApi(
 
         return ApiException(mapped, message, code)
     }
+}
+
+/** Lists active snapshots selected by the authenticated device session. */
+fun PhoneDiaryApi.myScreenSnapshots(limit: Int = 30): List<ScreenSnapshot> {
+    require(limit > 0) { "limit must be positive" }
+    val response =
+        request(
+            "POST",
+            "/rest/v1/rpc/rpc_my_screen_snapshots_v1",
+            buildJsonObject { put("p_limit", limit) }.toString(),
+            requireSessionToken(),
+        )
+    val value = parseScreenSnapshotJson(response)
+    if (value is JsonNull) return emptyList()
+    val rows =
+        runCatching { value.jsonArray }.getOrElse {
+            throw ApiException(ApiError.UNKNOWN, "screen snapshot list returned invalid JSON", cause = it)
+        }
+    return rows.map(::decodeScreenSnapshot)
+}
+
+/** Reads one active snapshot selected by the authenticated device session. */
+fun PhoneDiaryApi.myScreenSnapshot(eventId: String): ScreenSnapshot? {
+    require(eventId.isNotBlank()) { "eventId must not be blank" }
+    val response =
+        request(
+            "POST",
+            "/rest/v1/rpc/rpc_my_screen_snapshot_v1",
+            buildJsonObject { put("p_event", eventId) }.toString(),
+            requireSessionToken(),
+        )
+    val value = parseScreenSnapshotJson(response)
+    if (value is JsonNull) return null
+    return decodeScreenSnapshot(value)
+}
+
+private fun parseScreenSnapshotJson(response: String): JsonElement =
+    runCatching { Json.parseToJsonElement(response) }.getOrElse {
+        throw ApiException(ApiError.UNKNOWN, "screen snapshot RPC returned invalid JSON", cause = it)
+    }
+
+private fun decodeScreenSnapshot(element: JsonElement): ScreenSnapshot {
+    val obj =
+        runCatching { element.jsonObject }.getOrElse {
+            throw ApiException(ApiError.UNKNOWN, "screen snapshot RPC returned an invalid row", cause = it)
+        }
+    return runCatching {
+        ScreenSnapshot(
+            eventId = obj.requiredSnapshotString("event_id"),
+            observedAt = obj.requiredSnapshotString("observed_at"),
+            expiresAt = obj.requiredSnapshotString("expires_at"),
+            packageName = obj.optionalSnapshotString("package"),
+            label = obj.optionalSnapshotString("label"),
+            screenText = obj.requiredSnapshotString("screen_text"),
+            truncated = obj["truncated"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false,
+            // Keep this object untouched for both the schematic renderer and raw-data view.
+            snapshot =
+                obj["snapshot"]?.jsonObject
+                    ?: throw IllegalArgumentException("missing snapshot payload"),
+        )
+    }.getOrElse {
+        throw ApiException(ApiError.UNKNOWN, "screen snapshot RPC returned an incomplete row", cause = it)
+    }
+}
+
+private fun JsonObject.requiredSnapshotString(name: String): String =
+    this[name]?.jsonPrimitive?.content
+        ?: throw IllegalArgumentException("missing $name")
+
+private fun JsonObject.optionalSnapshotString(name: String): String? {
+    val value = this[name]?.jsonPrimitive?.contentOrNull
+    return value
 }

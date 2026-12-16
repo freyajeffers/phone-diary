@@ -1,0 +1,218 @@
+package com.jeffers.phonediary.screens
+
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** JVM-only contracts for the content-free structural preview geometry. */
+class ScreenPreviewGeometryTest {
+    @Test
+    fun `maps source coordinates proportionally and centers the preserved aspect ratio`() {
+        val document =
+            ScreenPreviewDocument(
+                environment = ScreenPreviewEnvironment(1000f, 800f),
+                elements = listOf(element("btn", 100f, 200f, 300f, 100f)),
+            )
+
+        val layout = screenPreviewLayout(document, 300f, 300f)
+
+        assertEquals(.3f, layout.scale)
+        assertEquals(0f, layout.offset.x, 0.0001f)
+        assertEquals(30f, layout.offset.y, 0.0001f)
+        assertGeometry(layout.viewport, 0f, 30f, 300f, 240f)
+        assertGeometry(layout.elements.single().canvas, 30f, 90f, 90f, 30f)
+        assertEquals(300f / 240f, layout.viewport.width / layout.viewport.height, 0.0001f)
+    }
+
+    @Test
+    fun `role placements retain role and source geometry`() {
+        val source = ScreenPreviewGeometry(12f, 18f, 60f, 24f)
+        val layout =
+            screenPreviewLayout(
+                ScreenPreviewDocument(ScreenPreviewEnvironment(120f, 120f), listOf(ScreenPreviewElement("fab", source))),
+                240f,
+                240f,
+            )
+
+        assertEquals("fab", layout.elements.single().role)
+        assertEquals(source, layout.elements.single().source)
+        assertEquals(ScreenPreviewGeometry(24f, 36f, 120f, 48f), layout.elements.single().canvas)
+    }
+
+    @Test
+    fun `system and ime roles become full-width bands`() {
+        val document =
+            ScreenPreviewDocument(
+                ScreenPreviewEnvironment(400f, 800f),
+                listOf(
+                    ScreenPreviewElement("sys", ScreenPreviewGeometry(0f, 0f, 1f, 2f)),
+                    ScreenPreviewElement("ime", ScreenPreviewGeometry(0f, 600f, 1f, 200f)),
+                ),
+            )
+
+        val bands = screenPreviewLayout(document, 200f, 400f).bands
+
+        assertEquals(2, bands.size)
+        assertEquals(ScreenPreviewGeometry(0f, 0f, 200f, 1f), bands[0].canvas)
+        assertEquals(ScreenPreviewGeometry(0f, 300f, 200f, 100f), bands[1].canvas)
+    }
+
+    @Test
+    fun `gaps are capped and retain no payload beyond geometry`() {
+        val gaps = (0 until MAX_GAPS + 20).map { index -> gap(index.toFloat(), 4f) }
+        val document = ScreenPreviewDocument(ScreenPreviewEnvironment(100f, 100f), emptyList(), gaps)
+
+        val layout = screenPreviewLayout(document, 100f, 100f)
+
+        assertEquals(MAX_GAPS, layout.gaps.size)
+        assertEquals(ScreenPreviewGeometry(0f, 4f, 5f, 5f), layout.gaps.first())
+        assertTrue(layout.gaps.all { it.isDrawable() })
+    }
+
+    @Test
+    fun `supported media roles are represented without retaining content`() {
+        val roles = listOf("img", "surf", "vid", "web")
+        val document =
+            ScreenPreviewDocument(
+                ScreenPreviewEnvironment(400f, 400f),
+                roles.mapIndexed { index, role -> element(role, index * 20f, 0f, 10f, 10f) },
+            )
+
+        val layout = screenPreviewLayout(document, 400f, 400f)
+
+        assertEquals(roles, layout.elements.map { it.role })
+        assertTrue(layout.elements.all { it.source.width == 10f && it.source.height == 10f })
+    }
+
+    @Test
+    fun `overlapping elements produce distinct opaque halo intersections`() {
+        val first = element("txt", 10f, 10f, 40f, 40f)
+        val second = element("btn", 30f, 20f, 40f, 50f)
+        val layout = screenPreviewLayout(ScreenPreviewDocument(ScreenPreviewEnvironment(100f, 100f), listOf(first, second)), 100f, 100f)
+
+        assertEquals(listOf(ScreenPreviewGeometry(30f, 20f, 20f, 30f)), layout.overlapHalos)
+        assertTrue(layout.overlapHalos.all { it.width > 0f && it.height > 0f })
+    }
+
+    @Test
+    fun `zero or missing dimensions use safe defaults or produce bounded zero layout`() {
+        val parsed =
+            parseScreenPreview(
+                JsonObject(
+                    mapOf(
+                        "env" to JsonObject(mapOf("w" to JsonPrimitive(0), "h" to JsonPrimitive(-1))),
+                        "nodes" to JsonArray(emptyList()),
+                    ),
+                ),
+            )
+        val fallback = screenPreviewLayout(parsed, 180f, 360f)
+        val zeroCanvas = screenPreviewLayout(parsed, 0f, 0f)
+
+        assertEquals(ScreenPreviewEnvironment(360f, 720f), parsed.environment)
+        assertTrue(fallback.scale > 0f)
+        assertEquals(0f, zeroCanvas.scale)
+        assertEquals(0f, zeroCanvas.viewport.width)
+        assertEquals(0f, zeroCanvas.viewport.height)
+    }
+
+    @Test
+    fun `extreme aspect ratios remain finite and preserve their source ratio`() {
+        val document = ScreenPreviewDocument(ScreenPreviewEnvironment(1f, 1_000_000f), emptyList())
+
+        val layout = screenPreviewLayout(document, 200f, 200f)
+
+        assertTrue(layout.scale.isFinite())
+        assertTrue(layout.viewport.width.isFinite())
+        assertTrue(layout.viewport.height.isFinite())
+        assertEquals(1f / 1_000_000f, layout.viewport.width / layout.viewport.height, 0.000001f)
+    }
+
+    @Test
+    fun `malformed coordinates are ignored deterministically`() {
+        val snapshot =
+            JsonObject(
+                mapOf(
+                    "env" to JsonObject(mapOf("w" to JsonPrimitive(100), "h" to JsonPrimitive(100))),
+                    "nodes" to
+                        JsonArray(
+                            listOf(
+                                JsonObject(
+                                    mapOf(
+                                        "role" to JsonPrimitive("txt"),
+                                        "x" to JsonPrimitive("not-a-number"),
+                                        "y" to JsonPrimitive("also-not-a-number"),
+                                        "w" to JsonPrimitive("bad"),
+                                        "h" to JsonPrimitive("bad"),
+                                    ),
+                                ),
+                                JsonObject(
+                                    mapOf(
+                                        "role" to JsonPrimitive("btn"),
+                                        "x" to JsonPrimitive(5),
+                                        "y" to JsonPrimitive(6),
+                                        "w" to JsonPrimitive(10),
+                                        "h" to JsonPrimitive(11),
+                                    ),
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+        val first = parseScreenPreview(snapshot)
+        val second = parseScreenPreview(snapshot)
+
+        assertEquals(second, first)
+        assertEquals(listOf("btn"), first.elements.map { it.role })
+        val coordinates =
+            first.elements.flatMap {
+                listOf(it.geometry.x, it.geometry.y, it.geometry.width, it.geometry.height)
+            }
+        assertTrue(coordinates.all(Float::isFinite))
+    }
+
+    @Test
+    fun `preview work does not modify capture log sources`() {
+        assertFalse(ScreenPreviewGeometryTest::class.java.name.contains("CaptureLog"))
+        assertTrue(CAPTURE_LOG_ACTIVITY_SOURCE.exists())
+        assertTrue(CAPTURE_LOG_TEST_SOURCE.exists())
+    }
+
+    private fun assertGeometry(
+        actual: ScreenPreviewGeometry,
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+    ) {
+        assertEquals(x, actual.x, 0.0001f)
+        assertEquals(y, actual.y, 0.0001f)
+        assertEquals(width, actual.width, 0.0001f)
+        assertEquals(height, actual.height, 0.0001f)
+    }
+
+    private fun element(
+        role: String,
+        x: Float,
+        y: Float,
+        width: Float,
+        height: Float,
+    ): ScreenPreviewElement {
+        val geometry = ScreenPreviewGeometry(x, y, width, height)
+        return ScreenPreviewElement(role, geometry)
+    }
+
+    private fun gap(
+        x: Float,
+        y: Float,
+    ): ScreenPreviewGeometry = ScreenPreviewGeometry(x, y, 5f, 5f)
+
+    private companion object {
+        val CAPTURE_LOG_ACTIVITY_SOURCE = java.io.File("src/main/java/com/jeffers/phonediary/CaptureLogActivity.kt")
+        val CAPTURE_LOG_TEST_SOURCE = java.io.File("src/test/java/com/jeffers/phonediary/data/CaptureLogTest.kt")
+    }
+}

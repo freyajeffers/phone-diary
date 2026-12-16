@@ -31,6 +31,10 @@
 
 ### Added
 
+- Added child-owned screen preview browsing to the paired phone. Recent active snapshots can be opened by event id in a secure dialog, rendered as a content-free schematic or shown as the verbatim raw JSON payload; expired snapshots are never displayed.
+
+- Added a deterministic Android Canvas schematic renderer for consent-gated screen snapshots, with bounded geometry parsing, role-neutral shapes, media hatching, system/IME bands, gap markers, and overlap halos; captured text is never rendered or persisted.
+
 - **Enrollment storage and recovery hardening:** erase `device.json.bak` during re-pair or legacy plaintext migration, tighten `.bak` permissions, ignore stale `updateSession` responses, lock `bindGraduationAtOnce` atomically, clear family stores when a reused `device_id` changes households, and pause `MainScreen` polling while pair-again onboarding is open.
 - **Hardware-held device identity and signed sync proofs (R3-07).** New enrollments create a non-exportable ECDSA P-256 `K_device` in Android Keystore (StrongBox first, TEE fallback), store only its alias plus SPKI/fingerprint, and sign the event-batch digest in `SyncEnvelope.proof`. Existing Ed25519 enrollments remain dual-accepted and are classified by algorithm; the app-level duplicate BouncyCastle dependency is removed while `:core-security` retains the provider for policy/legacy verification. The chain CLI and standalone verifier accept both ECDSA P-256 and Ed25519 proofs. Migration `20261215140000_r3_07_hardware_device_identity.sql` records device/proof algorithms and pgTAP `76_r3_07_hardware_identity.sql` covers the closed vocabulary and binding triggers.
 
