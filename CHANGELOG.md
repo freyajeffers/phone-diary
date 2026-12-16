@@ -7,6 +7,12 @@
 - Updated Android dependency/catalog wiring and release CI configuration.
 - Added JVM contract coverage for password masking, surrogate-safe text clipping, P0–P5 pruning, WebView degradation, size caps, and deterministic hashes; compact canonical snapshots now omit absent optional fields.
 
+## Unreleased — SS-06 audited screen snapshot reads
+
+- Added owner/parent-audited and current-device screen snapshot RPCs with consent, expiry, live/archive metadata matching, and byte-identical single-event response shapes.
+- Activity rows now expose event identity, payload-derived snapshot history, and active snapshot presence without embedding snapshot JSON.
+- Consent redaction now removes inline snapshot payloads on both ingest and direct event inserts; pgTAP 77 covers refusal, parity, auditing, expiry, and storage-pressure bands.
+
 ## [0.29.2] — 2026-12-15
 
 ## Unreleased — Rounds 7–8 state-machine and non-event closure (KB-W12-02J)
