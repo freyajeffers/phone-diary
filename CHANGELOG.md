@@ -16,6 +16,7 @@
 - Added byte-budget sync slicing before hardware batch proofs, plus cross-surface verification fixtures and chain-parity evidence.
 - Consent redaction now removes inline snapshot payloads on both ingest and direct event inserts; pgTAP 77 covers refusal, parity, auditing, expiry, and storage-pressure bands.
 - The chain-fixture generator now has a safe `$TMPDIR` default, so the documented `node tools/verify-chain-fixtures.mjs` command is executable without an output-path argument.
+- Fixed the split-custody portal boundary test to pass an explicit millisecond clock, preventing a five-minute TTL assertion from flaking when the test crosses a second boundary.
 
 ## Unreleased — SS-06 audited screen snapshot reads
 
