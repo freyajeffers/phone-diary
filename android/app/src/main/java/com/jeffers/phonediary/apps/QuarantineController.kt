@@ -141,7 +141,7 @@ object QuarantineController {
             runCatching {
                 manager.setPackagesSuspended(admin, arrayOf(packageName), true)
             }.getOrElse { error ->
-                Log.w(TAG, "could not suspend $safePackageName (${error.javaClass.simpleName})")
+                Log.w(TAG, "could not suspend package")
                 CaptureLog.forContext(context).record(
                     "NEW_APP_QUARANTINE_FAILED",
                     "$safePackageName: ${error.javaClass.simpleName}",
