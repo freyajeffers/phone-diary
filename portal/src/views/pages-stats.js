@@ -192,7 +192,7 @@ ${timeZoneBadge(timeZone)}`;
       })}`
     : "";
 
-  const timeline = `<h2>What happened</h2>${activityTimeline(activity)}`;
+  const timeline = `<h2>What happened</h2>${activityTimeline(activity, { familyId: family.id, deviceId: device.id })}`;
   const searchHtml = searchSection({ ...(search ?? {}), action: diaryPath });
 
   const entriesPager = search

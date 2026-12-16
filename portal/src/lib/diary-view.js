@@ -18,7 +18,10 @@
 //   2. A duration is floored, never rounded, and is drawn as the figure a parent scans
 //      with its spoken twin beside it — see accessibleDuration().
 
-import { accessibleDuration, escapeHtml, relativeTime } from "./format.js";
+import { accessibleDuration, absoluteTime, escapeHtml, relativeTime } from "./format.js";
+import { timeElement } from "../views/primitives.js";
+import { t } from "../i18n/index.js";
+import { renderScreenPreviewSvg } from "./screen-preview-svg.js";
 import { emptyState } from "./empty-state.js";
 
 /**
@@ -271,8 +274,9 @@ export function durationSpan(seconds) {
  * 149 seconds, which overstates a session and turns a full hour into "60 min".
  *
  * @param {any[]|null|undefined} activity
+ * @param {{familyId?: string, deviceId?: string}} [opts]
  */
-export function activityTimeline(activity) {
+export function activityTimeline(activity, { familyId = "", deviceId = "" } = {}) {
   if (!activity || activity.length === 0) {
     return emptyState({
       illustration: "waiting_sync",
@@ -292,8 +296,15 @@ export function activityTimeline(activity) {
         e.event_type === "SCREEN_TEXT" && e.text
           ? `<blockquote class="screen-text">${escapeHtml(e.text)}${e.truncated ? " …" : ""}</blockquote>`
           : "";
+      const snapshot = e.event_type === "SCREEN_TEXT" && e.event_id
+        ? e.has_snapshot
+          ? ` <a href="${escapeHtml(`/f/${familyId}/devices/${deviceId}/diary/${e.event_id}/snapshot`)}">${escapeHtml(t("diary.snapshot.viewPreview"))}</a>`
+          : e.had_snapshot
+            ? ` <span class="meta">${escapeHtml(t("diary.snapshot.expired"))}</span>`
+            : ""
+        : "";
       return `<li><time datetime="${escapeHtml(e.observed_at ?? "")}">${escapeHtml(relativeTime(e.observed_at))}</time>
-        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${length}${quote}</li>`;
+        · <strong>${escapeHtml(app)}</strong> <span class="meta">${escapeHtml(what)}</span>${length}${quote}${snapshot}</li>`;
     })
     .join("");
 
@@ -314,4 +325,72 @@ export function activityTimeline(activity) {
 export function timeZoneBadge(timeZone) {
   const zone = String(timeZone ?? "").trim() || "UTC";
   return `<p class="meta diary-zone"><span class="pill">${escapeHtml(zone)}</span> Times and days are the phone's own, not this server's.</p>`;
+}
+
+/**
+ * Render one retained structural screen snapshot. The page is deliberately ordinary HTML:
+ * the SVG is an enhancement to the recorded facts, never the only way to read them.
+ *
+ * @param {{device: any, snapshot: any, backHref: string, snapshotHref: string, mode?: string}} opts
+ */
+export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, mode = "schematic" }) {
+  const copy = {
+    back: t("diary.snapshot.back"),
+    title: t("diary.snapshot.title"),
+    captured: t("diary.snapshot.captured"),
+    expires: t("diary.snapshot.expires"),
+    schematic: t("diary.snapshot.schematic"),
+    bounds: t("diary.snapshot.bounds"),
+    preview: t("diary.snapshot.preview"),
+    details: t("diary.snapshot.details"),
+    text: t("diary.snapshot.text"),
+    layout: t("diary.snapshot.layout"),
+    unavailable: t("diary.snapshot.unavailable"),
+    zone: t("diary.snapshot.zone"),
+  };
+  const observed = snapshot.observed_at ?? snapshot.captured_at ?? snapshot.timestamp;
+  const expires = snapshot.expires_at ?? snapshot.expiry;
+  const zone = String(device.timezone ?? "UTC").trim() || "UTC";
+  const json = snapshot.snapshot ?? snapshot.layout ?? snapshot;
+  const jsonObject = json && typeof json === "object" ? json : {};
+  const screenText = snapshot.screen_text ?? snapshot.payload?.screen_text ?? jsonObject.screen_text;
+  const safeMode = mode === "bounds" ? "bounds" : "schematic";
+  const href = String(snapshotHref);
+  const svg = renderScreenPreviewSvg(json, {
+    mode: safeMode,
+    labels: { title: copy.preview, description: copy.preview },
+  });
+  /** @param {string|number|Date|null|undefined} value */
+  const time = (value) => value
+    ? timeElement(value, absoluteTime(value, zone) || relativeTime(value))
+    : "<span>—</span>";
+  const detailsJson = JSON.stringify(json, null, 2);
+  return `<article class="screen-snapshot">
+  <p class="back-link"><a href="${escapeHtml(backHref)}">← ${escapeHtml(copy.back)}</a></p>
+  <header class="page-heading">
+    <h1>${escapeHtml(copy.title)} · ${escapeHtml(device.nickname ?? "Phone")}</h1>
+    <p class="meta diary-zone"><span class="pill">${escapeHtml(zone)}</span> ${escapeHtml(copy.zone)}</p>
+    <dl class="facts">
+      <div><dt>${escapeHtml(copy.captured)}</dt><dd>${time(observed)}</dd></div>
+      <div><dt>${escapeHtml(copy.expires)}</dt><dd>${time(expires)}</dd></div>
+    </dl>
+  </header>
+  <nav class="row" aria-label="${escapeHtml(copy.preview)}">
+    <a class="button secondary" href="${escapeHtml(`${href}?mode=schematic`)}">${escapeHtml(copy.schematic)}</a>
+    <a class="button secondary" href="${escapeHtml(`${href}?mode=bounds`)}">${escapeHtml(copy.bounds)}</a>
+  </nav>
+  <section class="card screen-preview" aria-labelledby="screen-preview-heading">
+    <h2 id="screen-preview-heading">${escapeHtml(copy.preview)}</h2>
+    ${svg}
+  </section>
+  <section class="card" aria-labelledby="screen-details-heading">
+    <h2 id="screen-details-heading">${escapeHtml(copy.details)}</h2>
+    <h3>${escapeHtml(copy.text)}</h3>
+    ${screenText == null || screenText === "" ? `<p class="meta">${escapeHtml(copy.unavailable)}</p>` : `<blockquote class="screen-text">${escapeHtml(String(screenText))}</blockquote>`}
+    <details open>
+      <summary>${escapeHtml(copy.layout)}</summary>
+      <pre><code>${escapeHtml(detailsJson)}</code></pre>
+    </details>
+  </section>
+</article>`;
 }

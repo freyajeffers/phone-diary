@@ -22,11 +22,13 @@ import {
   latestRevision,
   readDiary,
   readExport,
+  readScreenSnapshot,
   searchEvents,
   usageTotalsByDate,
 } from "../lib/queries.js";
 import { describeQuery, parseQuery, zeroResultRecovery } from "../lib/search.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
+import { screenSnapshotPage } from "../lib/diary-view.js";
 import { diaryPage, errorPage, statsPage } from "../views.js";
 import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
@@ -51,6 +53,64 @@ export const DIARY_PAGE_SIZE = 25;
  */
 export const DIARY_PAGE_MAX_ROWS = 500;
 
+/** @param {any} c */
+export async function getDeviceScreenSnapshot(c) {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const familyId = c.req.param("familyId");
+  const deviceId = c.req.param("deviceId");
+  const eventId = c.req.param("eventId");
+  const snapshotPath = `/f/${familyId}/devices/${deviceId}/diary/${eventId}/snapshot`;
+  const backHref = `/f/${familyId}/devices/${deviceId}/diary`;
+
+  if (![familyId, deviceId, eventId].every(isUuid)) return c.json({ error: "INVALID_IDENTIFIER" }, 400);
+
+  let device;
+  try {
+    device = await deviceInFamily(client, family, deviceId);
+  } catch (error) {
+    console.error("portal: screen snapshot device lookup failed:", String(error));
+    return c.json({ error: "AUDIT_UNAVAILABLE" }, 503);
+  }
+  if (!device) return c.json({ error: "NOT_FOUND" }, 404);
+
+  let payload;
+  try {
+    payload = await readScreenSnapshot(client, device.id, eventId);
+  } catch (error) {
+    const code = String(error?.code ?? "");
+    const message = String(error?.message ?? "");
+    if (code === "PT404" || code === "PT410" || message.includes("NOT_FOUND") || message.includes("EXPIRED")) {
+      return c.json({ error: "NOT_FOUND" }, 404);
+    }
+    console.error("portal: screen snapshot read failed:", String(error));
+    return c.json({ error: "AUDIT_UNAVAILABLE" }, 503);
+  }
+  if (!payload) return c.json({ error: "NOT_FOUND" }, 404);
+
+  return html(
+    c,
+    familyLayout(c, {
+      title: `Screen snapshot · ${device.nickname}`,
+      email: session.email,
+      familyId: family.id,
+      current: "diary",
+      body: screenSnapshotPage({
+        device,
+        snapshot: payload,
+        backHref,
+        snapshotHref: snapshotPath,
+        mode: c.req.query("mode"),
+      }),
+    }),
+  );
+}
+
+/** @param {unknown} value */
+function isUuid(value) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(value ?? ""));
+}
 export async function getDeviceDiary(c) {
   const client = c.get("client");
   const session = c.get("session");
