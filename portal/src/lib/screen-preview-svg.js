@@ -153,7 +153,7 @@ export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps 
   const clipDefs = [];
   const body = [];
   const painted = [];
-  const paintedGeometries = nodes.map((node) => ({ node, g: geometry(node, node.parent) }));
+  const paintedGeometries = nodes.filter(isPainted).map((node) => ({ node, g: geometry(node, node.parent) }));
   let clipNo = 0;
   let webNo = 0;
   let textNo = 0;
