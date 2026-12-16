@@ -315,5 +315,42 @@ for line in release:
     if not re.fullmatch(r"[0-9a-f]{40}", pinned):
         raise SystemExit(f"release.yml action is not pinned to a 40-character commit: {reference}")
 
+# The signed-release workflow holds the release keystore, so its shape is asserted too:
+# every action pinned, a manual trigger, the least privilege it needs, and the versionCode
+# derived from the published index rather than from a counter a fresh runner cannot have.
+signed_path = WORKFLOW_PATH.with_name("signed-release.yml")
+if not signed_path.exists():
+    raise SystemExit("missing .github/workflows/signed-release.yml")
+signed = signed_path.read_text(encoding="utf-8").splitlines()
+signed_text = "\n".join(signed)
+for line in signed:
+    stripped = line.strip()
+    if not stripped.startswith(("- uses:", "uses:")):
+        continue
+    reference = stripped.split("uses:", 1)[1].strip().split(" #", 1)[0]
+    _, _, pinned = reference.partition("@")
+    if not re.fullmatch(r"[0-9a-f]{40}", pinned):
+        raise SystemExit(f"signed-release.yml action is not pinned to a 40-character commit: {reference}")
+if "workflow_dispatch:" not in signed_text:
+    raise SystemExit("signed-release.yml must be manual (workflow_dispatch)")
+if "contents: write" not in signed_text:
+    raise SystemExit("signed-release.yml needs contents: write to attach the verified APK")
+for needed in (
+    "tools/fdroid_next_version_code.py",
+    "tools/test_fdroid_next_version_code.py",
+    "PD_PINNED_SIGNING_KEYS",
+    "PD_PORTAL_URL",
+    "verify-dpc-manifest.sh",
+):
+    if needed not in signed_text:
+        raise SystemExit(f"signed-release.yml must use {needed}")
+if "-PpdPinnedSigningKeys=" not in signed_text:
+    raise SystemExit("signed-release.yml must embed the pinned policy signing key")
+# The keystore must be removed before the artifact is uploaded, not merely at job end.
+remove_at = signed_text.find("Remove the keystore before anything is uploaded")
+upload_at = signed_text.find("actions/upload-artifact@")
+if remove_at == -1 or upload_at == -1 or remove_at > upload_at:
+    raise SystemExit("signed-release.yml must delete the keystore before uploading the artifact")
+
 print("CI config: PASS")
 PY

@@ -1,0 +1,222 @@
+name: Signed release
+
+# The signed release, built by GitHub Actions with the repository's existing
+# release keystore held in environment secrets. The versionCode is not taken
+# from a counter file: a runner starts with no counter, so the workflow reads
+# the published F-Droid index and allocates one above its maximum (KB number:
+# the highest published code plus one). That is the same rule
+# tools/check-version-order.sh enforces on the release host.
+#
+# This is deliberately a separate workflow from release.yml. release.yml is the
+# tag-triggered, signing-free reproducibility evidence that tools/test-ci-config.sh
+# audits ("signing stays offline"); keeping the signed path apart leaves that
+# audit meaningful while this one holds the key.
+#
+# Manual only (workflow_dispatch): a release is a decision, not a push.
+#
+# Configure once (values are never echoed):
+#   gh secret set PD_RELEASE_KEYSTORE_BASE64   < base64 of the .jks
+#   gh secret set PD_RELEASE_KEYSTORE_PASSWORD
+#   gh secret set PD_SUPABASE_ANON_KEY
+# and the non-secret settings as repository variables or --field overrides:
+#   PD_RELEASE_KEY_ALIAS, PD_SUPABASE_URL, PD_PORTAL_URL, PD_PINNED_SIGNING_KEYS,
+#   PD_FDROID_REPO_URL
+#
+# The APK is uploaded as a workflow artifact and attached to a GitHub release
+# (draft by default) only after signer, v3 scheme, non-debuggable and DPC
+# manifest checks pass. F-Droid ingestion stays on the release host's watcher:
+# this workflow cannot write to it.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: "versionCode override (default: one above the published F-Droid maximum)"
+        required: false
+        type: string
+      publish:
+        description: "Attach the verified APK to a GitHub release"
+        required: false
+        default: true
+        type: boolean
+      draft:
+        description: "Leave the GitHub release as a draft"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: signed-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, verify and publish the signed APK
+    runs-on: ubuntu-24.04
+    environment: release
+    env:
+      PD_RELEASE_KEYSTORE: ${{ github.workspace }}/.signing/release.jks
+      PD_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.PD_RELEASE_KEYSTORE_PASSWORD }}
+      PD_RELEASE_KEY_ALIAS: ${{ vars.PD_RELEASE_KEY_ALIAS || 'phonediary' }}
+      PD_SUPABASE_URL: ${{ vars.PD_SUPABASE_URL }}
+      PD_SUPABASE_ANON_KEY: ${{ secrets.PD_SUPABASE_ANON_KEY }}
+      PD_PORTAL_URL: ${{ vars.PD_PORTAL_URL }}
+      PD_PINNED_SIGNING_KEYS: ${{ vars.PD_PINNED_SIGNING_KEYS }}
+      PD_FDROID_REPO_URL: ${{ vars.PD_FDROID_REPO_URL || 'https://fdroid.freyajeffers.rocks/repo' }}
+      PD_VERSION_CODE_INPUT: ${{ inputs.version_code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install the SDK platform
+        run: |
+          SDKMANAGER="$(dirname "$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")")/sdkmanager"
+          yes | "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" >/dev/null
+
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      # The reader is the only thing that decides the next versionCode, so its
+      # negative controls run before it touches the real index.
+      - name: Next versionCode from the published F-Droid index
+        run: |
+          python3 tools/test_fdroid_next_version_code.py
+          curl -fsSL --retry 3 --max-time 120 "$PD_FDROID_REPO_URL/index-v2.json" -o "$RUNNER_TEMP/index-v2.json"
+          python3 tools/fdroid_next_version_code.py --index "$RUNNER_TEMP/index-v2.json" \
+            --package com.jeffers.phonediary >> "$GITHUB_ENV"
+          if [ -n "$PD_VERSION_CODE_INPUT" ]; then
+            echo "PD_VERSION_CODE=$PD_VERSION_CODE_INPUT" >> "$GITHUB_ENV"
+            echo "using the requested versionCode $PD_VERSION_CODE_INPUT (published maximum $PD_PUBLISHED_VERSION_CODE)"
+          else
+            echo "PD_VERSION_CODE=$PD_NEXT_VERSION_CODE" >> "$GITHUB_ENV"
+          fi
+
+      - name: Verify the requested versionCode is above the published one
+        run: |
+          case "$PD_VERSION_CODE" in (*[!0-9]*|'') echo "error: versionCode '$PD_VERSION_CODE' is not a number" >&2; exit 1;; esac
+          if [ "$PD_VERSION_CODE" -le "$PD_PUBLISHED_VERSION_CODE" ]; then
+            echo "error: versionCode $PD_VERSION_CODE is not above the published maximum $PD_PUBLISHED_VERSION_CODE" >&2
+            exit 1
+          fi
+
+      - name: Materialise the release keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.PD_RELEASE_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$PD_RELEASE_KEYSTORE_PASSWORD" ]; then
+            echo "error: PD_RELEASE_KEYSTORE_BASE64 and PD_RELEASE_KEYSTORE_PASSWORD must be configured" >&2
+            exit 1
+          fi
+          mkdir -p "$(dirname "$PD_RELEASE_KEYSTORE")"
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$PD_RELEASE_KEYSTORE"
+          keytool -list -keystore "$PD_RELEASE_KEYSTORE" -alias "$PD_RELEASE_KEY_ALIAS" \
+            -storepass:env PD_RELEASE_KEYSTORE_PASSWORD >/dev/null
+
+      - name: Require the build settings a release embeds
+        run: |
+          missing=""
+          for name in PD_SUPABASE_URL PD_SUPABASE_ANON_KEY PD_PINNED_SIGNING_KEYS; do
+            [ -n "${!name:-}" ] || missing="$missing $name"
+          done
+          if [ -n "$missing" ]; then
+            echo "error: not configured:$missing" >&2
+            echo "  set them as repository variables/secrets; a release must not trust-on-first-use a policy key" >&2
+            exit 1
+          fi
+
+      - name: Build the signed release APK
+        run: |
+          ./gradlew --no-daemon --console=plain :app:assembleRelease \
+            -PpdVersionCode="$PD_VERSION_CODE" \
+            -PpdSupabaseUrl="$PD_SUPABASE_URL" \
+            -PpdAnonKey="$PD_SUPABASE_ANON_KEY" \
+            -PpdPinnedSigningKeys="$PD_PINNED_SIGNING_KEYS" \
+            -PpdPortalUrl="$PD_PORTAL_URL"
+
+      - name: Verify signer, scheme and manifest
+        run: |
+          APK=$(ls -t android/app/build/outputs/apk/release/*.apk | head -1)
+          test -n "$APK"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)
+          "$BUILD_TOOLS/apksigner" verify --print-certs --verbose "$APK" | tee "$RUNNER_TEMP/verify.txt"
+          want=$(env PD_KS_PASS="$PD_RELEASE_KEYSTORE_PASSWORD" \
+            keytool -list -v -keystore "$PD_RELEASE_KEYSTORE" -alias "$PD_RELEASE_KEY_ALIAS" \
+              -storepass:env PD_KS_PASS | sed -n 's/.*SHA256: //p' | head -1 | tr -d ':\n' | tr 'A-F' 'a-f')
+          got=$(sed -n 's/.*certificate SHA-256 digest: //p' "$RUNNER_TEMP/verify.txt" | tr -d ':\r' | tr 'A-F' 'a-f' | tr -d '[:blank:]' | sort -u | head -1)
+          if [ -z "$want" ] || [ "$want" != "$got" ]; then
+            echo "error: APK is not signed by the release key (expected ${want:-<unreadable>}, got ${got:-<none>})" >&2
+            exit 1
+          fi
+          grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/verify.txt" || { echo "error: not v3-signed" >&2; exit 1; }
+          if "$BUILD_TOOLS/aapt2" dump badging "$APK" | grep -q application-debuggable; then
+            echo "error: the release APK is debuggable" >&2
+            exit 1
+          fi
+          ./tools/verify-dpc-manifest.sh --apk "$APK"
+
+      - name: Collect the artifact and its checksum
+        run: |
+          APK=$(ls -t android/app/build/outputs/apk/release/*.apk | head -1)
+          BADGING=$("$(ls -d "$ANDROID_HOME"/build-tools/* | tail -1)/aapt2" dump badging "$APK")
+          CODE=$(sed -n "s/^package:.*versionCode='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -1)
+          NAME=$(sed -n "s/^package:.*versionName='\([^']*\)'.*/\1/p" <<< "$BADGING" | head -1)
+          test "$CODE" = "$PD_VERSION_CODE" || { echo "error: APK carries $CODE, wanted $PD_VERSION_CODE" >&2; exit 1; }
+          OUT="$RUNNER_TEMP/out"
+          mkdir -p "$OUT"
+          install -m 0644 "$APK" "$OUT/com.jeffers.phonediary_${CODE}.apk"
+          (cd "$OUT" && sha256sum "com.jeffers.phonediary_${CODE}.apk" > "com.jeffers.phonediary_${CODE}.apk.sha256")
+          echo "PD_APK_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "PD_APK_NAME=$NAME" >> "$GITHUB_ENV"
+          echo "PD_APK_DIR=$OUT" >> "$GITHUB_ENV"
+          echo "APK versionCode $CODE versionName $NAME"
+
+      - name: Remove the keystore before anything is uploaded
+        if: always()
+        run: rm -f "$PD_RELEASE_KEYSTORE"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: signed-release-${{ env.PD_APK_CODE }}
+          path: |
+            ${{ env.PD_APK_DIR }}/*.apk
+            ${{ env.PD_APK_DIR }}/*.sha256
+          retention-days: 90
+
+      - name: Publish the verified APK to a GitHub release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT_FLAG: ${{ inputs.draft && '--draft' || '' }}
+        run: |
+          TAG="v$PD_APK_NAME"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "error: release $TAG already exists; a published release is immutable." >&2
+            echo "  bump versionName (android/app/build.gradle.kts and portal/package.json) in a commit first." >&2
+            exit 1
+          fi
+          gh release create "$TAG" \
+            "$PD_APK_DIR/com.jeffers.phonediary_${PD_APK_CODE}.apk" \
+            "$PD_APK_DIR/com.jeffers.phonediary_${PD_APK_CODE}.apk.sha256" \
+            --target "$GITHUB_SHA" \
+            --title "Phone Diary $PD_APK_NAME" \
+            --notes "Signed release built by GitHub Actions from $GITHUB_SHA (versionCode $PD_APK_CODE). F-Droid ingestion is performed by the release host watcher." \
+            $DRAFT_FLAG
+          gh release view "$TAG" --json isDraft,tagName,assets
+
+      - name: Sum up
+        run: |
+          echo "Signed APK: com.jeffers.phonediary_${PD_APK_CODE}.apk (versionName $PD_APK_NAME)"
+          echo "Published maximum before this build: $PD_PUBLISHED_VERSION_CODE"
+          echo "Keystore removed; it exists only for the build steps above."
