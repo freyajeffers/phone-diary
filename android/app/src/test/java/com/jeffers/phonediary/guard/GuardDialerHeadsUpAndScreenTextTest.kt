@@ -1,13 +1,21 @@
 package com.jeffers.phonediary.guard
 
+import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.data.PauseScope
 import com.jeffers.phonediary.guard.LimitHeadsUp.Action
 import com.jeffers.phonediary.guard.LimitHeadsUp.NoticeState
+import com.jeffers.phonediary.mainSource
 import com.jeffers.phonediary.screen.ScreenText
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import pd.screen_snapshot.v1.RawNode
+import pd.screen_snapshot.v1.RawWindow
+import pd.screen_snapshot.v1.Rect
+import pd.screen_snapshot.v1.ScreenSnapshot
+import pd.screen_snapshot.v1.pruneSnapshot
+import pd.screen_snapshot.v1.toCanonicalJson
 
 /**
  * The three promises of work unit `W01-06`, kept in one place so a regression in any of
@@ -167,6 +175,215 @@ class GuardDialerHeadsUpAndScreenTextTest {
         assertEquals("", result.text)
         assertTrue(result.truncated)
     }
+
+    // --- Integrated timer-driven capture contract ----------------------------------
+
+    @Test
+    fun `a ten second policy interval captures while the same app stays focused`() {
+        val service = guardSource()
+
+        assertEquals(10_000L, ScreenCaptureTick.delayMillis(10))
+        assertTrue(service.contains("captureScreenText(pkg, null)"))
+        assertTrue(service.contains("scheduleScreenCaptureTick(pkg)"))
+        assertTrue(service.contains("tickHandler.post(screenCaptureTick)"))
+
+        val sameApp =
+            service
+                .substringAfter("if (pkg == currentPackage)")
+                .substringBefore("endCurrent()")
+        assertFalse(
+            "same-app events must not cancel the timer",
+            sameApp.contains("removeCallbacks(screenCaptureTick)"),
+        )
+    }
+
+    @Test
+    fun `a changed foreground app gets an immediate capture and a fresh timer`() {
+        val service = guardSource()
+        val transition =
+            service
+                .substringAfter(
+                    "endCurrent()\n        currentPackage = pkg",
+                ).substringBefore("sidePanes.reconcile(currentPackage")
+
+        assertTrue(transition.contains("captureScreenText(pkg, event)"))
+        assertTrue(transition.contains("scheduleScreenCaptureTick(pkg)"))
+    }
+
+    @Test
+    fun `identical static captures are suppressed by the per-package content hash`() {
+        val service = guardSource()
+        val capture =
+            service
+                .substringAfter("private fun captureScreenText(")
+                .substringBefore("private fun gatherText(")
+
+        assertTrue(
+            capture.contains("private val lastCaptureHash = mutableMapOf<String, String>()") ||
+                service.contains("private val lastCaptureHash = mutableMapOf<String, String>()"),
+        )
+        assertTrue(capture.contains("val hash = sha256(result.text + "))
+        assertTrue(capture.contains("if (lastCaptureHash[packageName] == hash) return@execute"))
+        assertTrue(capture.indexOf("if (lastCaptureHash[packageName] == hash)") < capture.indexOf("events.append"))
+
+        val first = snapshot("Static screen")
+        val same = snapshot("Static screen")
+        val changed = snapshot("Changed screen")
+        assertEquals(first.toCanonicalJson(), same.toCanonicalJson())
+        assertFalse(first.toCanonicalJson() == changed.toCanonicalJson())
+    }
+
+    @Test
+    fun `all early capture gates reject before rootInActiveWindow is read`() {
+        val packageName = "com.example.notes"
+        val rejected =
+            listOf(
+                ScreenCaptureTick.shouldCaptureOnTick(
+                    packageName,
+                    "com.jeffers.phonediary",
+                    false,
+                    true,
+                    setOf("screen_text"),
+                    emptySet(),
+                    true,
+                    false,
+                ),
+                ScreenCaptureTick.shouldCaptureOnTick(
+                    packageName,
+                    "com.jeffers.phonediary",
+                    true,
+                    false,
+                    setOf("screen_text"),
+                    emptySet(),
+                    true,
+                    false,
+                ),
+                ScreenCaptureTick.shouldCaptureOnTick(
+                    packageName,
+                    "com.jeffers.phonediary",
+                    true,
+                    true,
+                    emptySet(),
+                    emptySet(),
+                    true,
+                    false,
+                ),
+                ScreenCaptureTick.shouldCaptureOnTick(
+                    packageName,
+                    "com.jeffers.phonediary",
+                    true,
+                    true,
+                    setOf("screen_text"),
+                    setOf(packageName),
+                    true,
+                    false,
+                ),
+                ScreenCaptureTick.shouldCaptureOnTick(
+                    packageName,
+                    "com.jeffers.phonediary",
+                    true,
+                    true,
+                    setOf("screen_text"),
+                    emptySet(),
+                    false,
+                    false,
+                ),
+                ScreenCaptureTick.shouldCaptureOnTick(
+                    packageName,
+                    "com.jeffers.phonediary",
+                    true,
+                    true,
+                    setOf("screen_text"),
+                    emptySet(),
+                    true,
+                    true,
+                ),
+                ScreenCaptureTick.shouldCaptureOnTick(
+                    "com.jeffers.phonediary",
+                    "com.jeffers.phonediary",
+                    true,
+                    true,
+                    setOf("screen_text"),
+                    emptySet(),
+                    true,
+                    false,
+                ),
+            )
+        assertTrue(rejected.all { !it })
+
+        val service = guardSource()
+        val capture =
+            service
+                .substringAfter("private fun captureScreenText(")
+                .substringBefore("private fun gatherText(")
+        assertTrue(capture.indexOf("ScreenCaptureTick.shouldCaptureOnTick") < capture.indexOf("rootInActiveWindow"))
+        assertTrue(capture.contains("return\n        }"))
+    }
+
+    @Test
+    fun `screen off own package interruption and destruction cancel screen capture`() {
+        val service = guardSource()
+
+        assertTrue(service.contains("Intent.ACTION_SCREEN_OFF ->"))
+        assertTrue(service.contains("tickHandler.removeCallbacks(screenCaptureTick)"))
+        assertTrue(service.contains("if (pkg == applicationContext.packageName)"))
+        assertTrue(service.contains("override fun onInterrupt()"))
+        assertTrue(service.contains("override fun onDestroy()"))
+        assertTrue(service.contains("captureExecutor.shutdownNow()"))
+        assertTrue(service.contains("super.onDestroy()"))
+    }
+
+    @Test
+    fun `screen event contains required fields and optional snapshot`() {
+        val service = guardSource()
+        val capture =
+            service
+                .substringAfter("private fun captureScreenText(")
+                .substringBefore("private fun gatherText(")
+        val payload = capture.substringAfter("payload =").substringBefore("},\n                ),")
+
+        for (field in listOf("package_name", "label", "screen_text", "truncated", "content_hash")) {
+            assertTrue("missing required field $field", payload.contains("put(\"$field\""))
+        }
+        assertTrue(payload.contains("snapshotJson?.let"))
+        assertTrue(payload.contains("put(\"screen_snapshot\", Json.parseToJsonElement(it))"))
+        assertTrue(capture.contains("consentCategory = \"screen_text\""))
+    }
+
+    @Test
+    fun `capture keeps monotonic foreground stamping and existing usage gates`() {
+        val service = guardSource()
+
+        assertTrue(service.contains("if (\"usage\" !in policy.requiredCategories()) return"))
+        assertTrue(service.contains("ofEpochMilli(now)"))
+        assertTrue(service.contains("observedAt = stamp"))
+        assertTrue(service.contains("recordedAt = stamp"))
+        assertTrue(service.contains("eventType = \"APP_FOREGROUND_STARTED\""))
+        assertTrue(service.contains("eventType = \"APP_FOREGROUND_ENDED\""))
+        assertTrue(service.contains("eventType = \"SCREEN_TEXT\""))
+    }
+
+    private fun guardSource(): String = codeOnly(mainSource("java/com/jeffers/phonediary/guard/AppGuardService.kt"))
+
+    private fun snapshot(text: String): ScreenSnapshot =
+        pruneSnapshot(
+            ScreenSnapshot(
+                windows =
+                    listOf(
+                        RawWindow(
+                            t = "app",
+                            l = 0,
+                            b = Rect(0, 0, 100, 100),
+                            root =
+                                RawNode(
+                                    bounds = Rect(0, 0, 100, 100),
+                                    packageName = "com.example.notes",
+                                    text = text,
+                                ),
+                        ),
+                    ),
+            ),
+        )
 
     /** Fails with the index of the first surrogate that has no other half. */
     private fun assertNoLoneSurrogate(
