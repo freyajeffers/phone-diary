@@ -21,6 +21,7 @@
 
 - Added owner/parent-audited and current-device screen snapshot RPCs with consent, expiry, live/archive metadata matching, and byte-identical single-event response shapes.
 - Activity rows now expose event identity, payload-derived snapshot history, and active snapshot presence without embedding snapshot JSON.
+- Added bounded screen-snapshot capture output, WebView degradation, and stable native/WebView content hashes.
 
 ## [0.29.2] — 2026-12-15
 
