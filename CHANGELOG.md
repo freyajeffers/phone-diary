@@ -168,6 +168,7 @@
 - **Database portability:** documented the deletion-job execute-after backfill so schema-discipline CI enforces the intended expand-and-contract transition.
 
 ## Unreleased
+- Fixed audited activity history to retain `had_snapshot` after inline payload redaction.
 
 ### Fixed
 
