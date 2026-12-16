@@ -141,7 +141,7 @@ object QuarantineController {
             runCatching {
                 manager.setPackagesSuspended(admin, arrayOf(packageName), true)
             }.getOrElse { error ->
-                Log.w(TAG, "could not suspend $safePackageName", error)
+                Log.w(TAG, "could not suspend $safePackageName (${error.javaClass.simpleName})")
                 CaptureLog.forContext(context).record(
                     "NEW_APP_QUARANTINE_FAILED",
                     "$safePackageName: ${error.javaClass.simpleName}",
@@ -149,17 +149,17 @@ object QuarantineController {
                 return
             }
         if (failed.contains(packageName)) {
-            CaptureLog.forContext(context).record("NEW_APP_QUARANTINE_FAILED", "$packageName: not suspendable")
+            CaptureLog.forContext(context).record("NEW_APP_QUARANTINE_FAILED", "$safePackageName: not suspendable")
             return
         }
         val held = runCatching { manager.isPackageSuspended(admin, packageName) }.getOrDefault(false)
         if (!held) {
-            CaptureLog.forContext(context).record("NEW_APP_QUARANTINE_FAILED", "$packageName: read-back refused")
+            CaptureLog.forContext(context).record("NEW_APP_QUARANTINE_FAILED", "$safePackageName: read-back refused")
             return
         }
         if (!store.isWaiting(packageName)) {
             store.markWaiting(packageName)
-            CaptureLog.forContext(context).record("NEW_APP_QUARANTINED", packageName)
+            CaptureLog.forContext(context).record("NEW_APP_QUARANTINED", safePackageName)
         }
     }
 
