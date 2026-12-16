@@ -232,13 +232,22 @@ jobs:
             TARGET_FLAG=(--target "$GITHUB_SHA")
           fi
 
+          # Extract release notes from CHANGELOG.md if present, or use default notes
+          NOTES_FLAG=()
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          if python3 tools/extract_release_notes.py "$PD_APK_NAME" --output "$NOTES_FILE"; then
+            NOTES_FLAG=(--notes-file "$NOTES_FILE")
+          else
+            NOTES_FLAG=(--notes "Signed release built by GitHub Actions from $GITHUB_SHA (versionCode $PD_APK_CODE). F-Droid ingestion is performed by the release host watcher.")
+          fi
+
           # Intermediary drafting: always create as a draft first, upload assets and verify
           gh release create "$TAG" \
             "$PD_APK_DIR/com.jeffers.phonediary_${PD_APK_CODE}.apk" \
             "$PD_APK_DIR/com.jeffers.phonediary_${PD_APK_CODE}.apk.sha256" \
             "${TARGET_FLAG[@]}" \
             --title "Phone Diary $PD_APK_NAME" \
-            --notes "Signed release built by GitHub Actions from $GITHUB_SHA (versionCode $PD_APK_CODE). F-Droid ingestion is performed by the release host watcher." \
+            "${NOTES_FLAG[@]}" \
             --draft
           gh release view "$TAG" --json isDraft,tagName,assets
 

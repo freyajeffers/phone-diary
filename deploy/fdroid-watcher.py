@@ -897,6 +897,61 @@ def download_release_asset(
     return None
 
 
+def ensure_metadata_build(package: str, version_name: str, version_code: int) -> bool:
+    """Ensure metadata/<package>.yml has an entry under Builds: for this version."""
+    yml_path = FDROID_ROOT / "metadata" / f"{package}.yml"
+    if not yml_path.is_file():
+        return False
+    try:
+        text = yml_path.read_text(encoding="utf-8")
+    except OSError:
+        return False
+    if re.search(rf"versionCode:\s*{version_code}\b", text):
+        return False
+
+    entry = f"- versionName: {version_name}\n  versionCode: {version_code}\n"
+    if "Builds:" in text:
+        new_text = text.rstrip() + "\n" + entry
+    else:
+        new_text = text.rstrip() + "\nBuilds:\n" + entry
+    yml_path.write_text(new_text, encoding="utf-8")
+    log("METADATA-UPDATED", f"added build {version_code} ({version_name}) to {yml_path.name}")
+    return True
+
+
+def write_release_notes(
+    package: str, version_name: str, version_code: int, notes: str
+) -> bool:
+    """Write release notes into F-Droid metadata changelogs directory for fdroid update.
+
+    Returns True if a new changelog file was written or metadata was updated.
+    """
+    if not notes or not notes.strip():
+        return False
+    changed = False
+    if ensure_metadata_build(package, version_name, version_code):
+        changed = True
+
+    changelog_dir = FDROID_ROOT / "metadata" / package / "en-US" / "changelogs"
+    changelog_dir.mkdir(parents=True, exist_ok=True)
+    target = changelog_dir / f"{version_code}.txt"
+    formatted = notes.strip() + "\n"
+    if not target.is_file():
+        target.write_text(formatted, encoding="utf-8")
+        log("CHANGELOG-WRITTEN", target)
+        changed = True
+    else:
+        try:
+            if target.read_text(encoding="utf-8") != formatted:
+                target.write_text(formatted, encoding="utf-8")
+                log("CHANGELOG-WRITTEN", target)
+                changed = True
+        except OSError:
+            pass
+
+    return changed
+
+
 def ingest_github_asset(
     repo: str,
     release: dict,
@@ -970,8 +1025,11 @@ def ingest_github_asset(
             log("REFUSED", f"{package} has no pinned signer and FDROID_REQUIRE_SIGNER_PIN=1")
             return False
 
-        # 5. Write provenance into STAGING_DIR
+        # 5. Write release notes and provenance into STAGING_DIR
         version_name = apk_version_name(temp_apk) or tag.lstrip("v")
+        notes = release.get("body", "")
+        if notes:
+            write_release_notes(package, version_name, version_code, notes)
         provenance_data = {
             "package": package,
             "versionCode": version_code,
@@ -1025,7 +1083,22 @@ def check_github_releases(repos: list[str] | None = None) -> int:
             ]
             for asset in apk_assets:
                 name = asset.get("name", "")
-                if (REPO_DIR / name).is_file():
+                dest = REPO_DIR / name
+                if dest.is_file():
+                    notes = release.get("body", "")
+                    if notes:
+                        identity = apk_identity(dest)
+                        if identity:
+                            pkg, vcode = identity
+                            vname = apk_version_name(dest) or release.get("tag_name", "").lstrip("v")
+                            if write_release_notes(pkg, vname, vcode, notes):
+                                log(
+                                    "CHANGELOG-UPDATED",
+                                    f"release notes added for {pkg} {vcode}; running fdroid update",
+                                )
+                                if index_repo(FDROID_ROOT):
+                                    mirror_repo()
+                                    ingested_count += 1
                     continue
                 sidecar = sidecars.get(f"{name}.sha256")
                 log("GITHUB-DISCOVERED", f"{name} in {repo}@{release.get('tag_name')}")

@@ -693,6 +693,61 @@ class GitHubReleaseIngestTest(unittest.TestCase):
             self.assertEqual(count, 0)
             self.assertFalse((self.repo / apk_name).exists())
 
+    def test_check_github_releases_writes_release_notes_for_existing_apk(self) -> None:
+        self.with_tools()
+        apk_name = "com.jeffers.phonediary_2026121301.apk"
+        (self.repo / apk_name).write_bytes(b"existing-bytes")
+        notes = "Feature A\nFeature B"
+        release = {
+            "tag_name": "v0.30.1",
+            "draft": False,
+            "body": notes,
+            "assets": [
+                {"name": apk_name, "browser_download_url": "http://example.com/a.apk"},
+            ],
+        }
+        with mock.patch.object(watcher, "fetch_github_releases", return_value=[release]), \
+             mock.patch.object(watcher, "FDROID_ROOT", self.tmp):
+            count = watcher.check_github_releases(["test/repo"])
+            self.assertEqual(count, 1)
+            target = self.tmp / "metadata" / "com.jeffers.phonediary" / "en-US" / "changelogs" / "2026121301.txt"
+            self.assertTrue(target.is_file())
+            self.assertEqual(target.read_text(encoding="utf-8"), notes + "\n")
+
+    def test_check_github_releases_writes_release_notes_on_new_ingest(self) -> None:
+        self.with_tools()
+        apk_name = "com.jeffers.phonediary_2026121301.apk"
+        apk_bytes = b"sample-apk-content"
+        expected_hash = watcher.hashlib.sha256(apk_bytes).hexdigest()
+        notes = "New release features"
+
+        def fake_download(repo, tag, asset, dest_dir):
+            name = asset.get("name")
+            p = dest_dir / name
+            if name.endswith(".apk"):
+                p.write_bytes(apk_bytes)
+            elif name.endswith(".sha256"):
+                p.write_text(f"{expected_hash}  {apk_name}\n")
+            return p
+
+        release = {
+            "tag_name": "v0.30.1",
+            "draft": False,
+            "body": notes,
+            "assets": [
+                {"name": apk_name, "browser_download_url": "http://example.com/a.apk"},
+                {"name": f"{apk_name}.sha256", "browser_download_url": "http://example.com/a.apk.sha256"},
+            ],
+        }
+        with mock.patch.object(watcher, "fetch_github_releases", return_value=[release]), \
+             mock.patch.object(watcher, "download_release_asset", side_effect=fake_download), \
+             mock.patch.object(watcher, "FDROID_ROOT", self.tmp):
+            count = watcher.check_github_releases(["test/repo"])
+            self.assertEqual(count, 1)
+            target = self.tmp / "metadata" / "com.jeffers.phonediary" / "en-US" / "changelogs" / "2026121301.txt"
+            self.assertTrue(target.is_file())
+            self.assertEqual(target.read_text(encoding="utf-8"), notes + "\n")
+
 
 if __name__ == "__main__":
     unittest.main()
