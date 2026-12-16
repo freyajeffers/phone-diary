@@ -28,6 +28,8 @@ name: Signed release
 # this workflow cannot write to it.
 
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       version_code:
@@ -42,7 +44,7 @@ on:
       draft:
         description: "Leave the GitHub release as a draft"
         required: false
-        default: true
+        default: false
         type: boolean
 
 permissions:
@@ -204,25 +206,47 @@ jobs:
           retention-days: 90
 
       - name: Publish the verified APK to a GitHub release
-        if: inputs.publish
+        if: github.event_name == 'push' || inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
-          DRAFT_FLAG: ${{ inputs.draft && '--draft' || '' }}
+          LEAVE_DRAFT: ${{ (github.event_name == 'workflow_dispatch' && inputs.draft) && 'true' || 'false' }}
         run: |
           TAG="v$PD_APK_NAME"
+          if [ "$GITHUB_EVENT_NAME" = "push" ]; then
+            TAG="$GITHUB_REF_NAME"
+            if [ "$TAG" != "v$PD_APK_NAME" ]; then
+              echo "error: pushed tag $TAG does not match APK versionName v$PD_APK_NAME" >&2
+              exit 1
+            fi
+          fi
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "error: release $TAG already exists; a published release is immutable." >&2
             echo "  bump versionName (android/app/build.gradle.kts and portal/package.json) in a commit first." >&2
             exit 1
           fi
+
+          TARGET_FLAG=()
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            TARGET_FLAG=(--verify-tag)
+          else
+            TARGET_FLAG=(--target "$GITHUB_SHA")
+          fi
+
+          # Intermediary drafting: always create as a draft first, upload assets and verify
           gh release create "$TAG" \
             "$PD_APK_DIR/com.jeffers.phonediary_${PD_APK_CODE}.apk" \
             "$PD_APK_DIR/com.jeffers.phonediary_${PD_APK_CODE}.apk.sha256" \
-            --target "$GITHUB_SHA" \
+            "${TARGET_FLAG[@]}" \
             --title "Phone Diary $PD_APK_NAME" \
             --notes "Signed release built by GitHub Actions from $GITHUB_SHA (versionCode $PD_APK_CODE). F-Droid ingestion is performed by the release host watcher." \
-            $DRAFT_FLAG
+            --draft
           gh release view "$TAG" --json isDraft,tagName,assets
+
+          # Publish if not requested to remain a draft
+          if [ "$LEAVE_DRAFT" != "true" ]; then
+            gh release edit "$TAG" --draft=false
+            gh release view "$TAG" --json isDraft,tagName,assets
+          fi
 
       - name: Sum up
         run: |

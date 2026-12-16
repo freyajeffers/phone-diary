@@ -1,3 +1,9 @@
+## [0.30.1] — 2026-12-16
+
+- Added signed release GitHub Actions workflow triggered on release tags (`v*`) and manual dispatch.
+- Added automated F-Droid repository index inspection to allocate monotonically increasing versionCodes in CI.
+- Configured production release signing keystore, policy signing key pins, and service URLs.
+
 ## [0.30.0] — 2026-12-16
 
 ### Screen snapshots
