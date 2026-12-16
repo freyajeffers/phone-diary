@@ -31,15 +31,18 @@ Publishing is an independent atomic copy (never a hardlink: the build tree is mu
 rebuilt APK with the same versionCode is re-scanned rather than quietly skipped.
 """
 
+import fcntl
 import hashlib
 import json
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 import threading
 import sys
 import time
+import urllib.request
 from pathlib import Path
 
 FDROID_ROOT = Path(os.environ.get("FDROID_ROOT", "/home/freya/Projects/fdroid-repo-public")).resolve()
@@ -50,6 +53,18 @@ STAGING_DIR = Path(
 MIN_STABLE_SECONDS = 2
 POLL_INTERVAL = 15
 DEBOUNCE_SECONDS = 3
+# Periodic polling of GitHub releases to ingest newly published signed APKs.
+GITHUB_RELEASE_REPOS = [
+    r.strip()
+    for r in os.environ.get("FDROID_GITHUB_REPOS", "freyajeffers/phone-diary").split(",")
+    if r.strip()
+]
+GITHUB_POLL_INTERVAL = int(os.environ.get("FDROID_GITHUB_POLL_INTERVAL", "60"))
+GITHUB_INGEST_ENABLED = os.environ.get("FDROID_GITHUB_INGEST_ENABLED", "1").lower() in {
+    "1",
+    "true",
+    "yes",
+}
 # A mirror sync uploads the whole repository the first time and only changed files
 # afterwards; an hour is generous for a remote bucket and still bounds the loop.
 MIRROR_TIMEOUT_SECONDS = 3600
@@ -562,10 +577,23 @@ def verify_staged_apk(apk: Path) -> tuple[str, int]:
 
 
 def index_repo(repo_root: Path) -> bool:
-    # --clean forces fdroidserver to re-read rebuilt APKs even if filename/mtime/versionCode match
-    cmd = ["fdroid", "update", "--create-metadata", "--clean", "-v"]
-    r = run_cmd(cmd, cwd=str(repo_root))
-    return r.returncode == 0
+    # --clean forces fdroidserver to re-read rebuilt APKs even if filename/mtime/versionCode match.
+    # Serialized via flock: concurrent fdroid update processes race on repo/icons and crash.
+    lock_file = repo_root / ".fdroid_update.lock"
+    try:
+        with open(lock_file, "w") as f:
+            fcntl.flock(f, fcntl.LOCK_EX)
+            try:
+                cmd = ["fdroid", "update", "--create-metadata", "--clean", "-v"]
+                r = run_cmd(cmd, cwd=str(repo_root))
+                return r.returncode == 0
+            finally:
+                fcntl.flock(f, fcntl.LOCK_UN)
+    except Exception as error:  # noqa: BLE001
+        log("INDEX-LOCK-ERR", error)
+        cmd = ["fdroid", "update", "--create-metadata", "--clean", "-v"]
+        r = run_cmd(cmd, cwd=str(repo_root))
+        return r.returncode == 0
 
 
 def mirror_config_path() -> Path:
@@ -768,6 +796,257 @@ def inotify_loop():
             time.sleep(5)
 
 
+def fetch_github_releases(repo: str) -> list[dict]:
+    """Fetch recent releases for a GitHub repository.
+
+    Uses `gh api` if available, falling back to urllib.request.
+    """
+    if shutil.which("gh"):
+        try:
+            res = subprocess.run(
+                ["gh", "api", f"repos/{repo}/releases?per_page=5"],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=30,
+            )
+            if res.returncode == 0:
+                data = json.loads(res.stdout)
+                if isinstance(data, list):
+                    return data
+        except Exception as error:  # noqa: BLE001
+            log("GITHUB-GH-ERR", f"gh api failed for {repo}: {error}")
+
+    url = f"https://api.github.com/repos/{repo}/releases?per_page=5"
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "fdroid-watcher",
+            "Accept": "application/vnd.github.v3+json",
+        },
+    )
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            if isinstance(data, list):
+                return data
+    except Exception as error:  # noqa: BLE001
+        log("GITHUB-HTTP-ERR", f"fetch failed for {repo}: {error}")
+    return []
+
+
+def download_github_file(url: str, dest: Path) -> bool:
+    """Download a file from an HTTPS URL to dest."""
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": "fdroid-watcher",
+            "Accept": "application/octet-stream",
+        },
+    )
+    token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+    try:
+        with urllib.request.urlopen(req, timeout=300) as resp, dest.open("wb") as out:
+            shutil.copyfileobj(resp, out, length=1024 * 1024)
+        return True
+    except Exception as error:  # noqa: BLE001
+        log("GITHUB-DL-ERR", f"failed downloading {url}: {error}")
+        return False
+
+
+def download_release_asset(
+    repo: str, tag: str, asset: dict, dest_dir: Path
+) -> Path | None:
+    """Download one release asset, trying `gh release download` first then HTTP."""
+    asset_name = asset.get("name", "")
+    dest = dest_dir / asset_name
+    if shutil.which("gh") and tag:
+        try:
+            r = subprocess.run(
+                [
+                    "gh",
+                    "release",
+                    "download",
+                    tag,
+                    "--repo",
+                    repo,
+                    "--pattern",
+                    asset_name,
+                    "--dir",
+                    str(dest_dir),
+                    "--clobber",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=300,
+            )
+            if r.returncode == 0 and dest.is_file():
+                return dest
+        except Exception as error:  # noqa: BLE001
+            log("GITHUB-DL-GH-ERR", f"gh download failed for {asset_name}: {error}")
+
+    url = asset.get("browser_download_url")
+    if url and download_github_file(url, dest) and dest.is_file():
+        return dest
+    return None
+
+
+def ingest_github_asset(
+    repo: str,
+    release: dict,
+    apk_asset: dict,
+    sidecar_asset: dict | None,
+) -> bool:
+    """Download, verify, and publish one APK asset from a GitHub release."""
+    apk_name = apk_asset.get("name", "")
+    tag = release.get("tag_name", "")
+    dest_final = REPO_DIR / apk_name
+    if dest_final.is_file():
+        return False
+
+    temp_dir = Path(tempfile.mkdtemp(dir=str(STAGING_DIR), prefix=".gh-dl-"))
+    try:
+        temp_apk = download_release_asset(repo, tag, apk_asset, temp_dir)
+        if not temp_apk or not temp_apk.is_file():
+            log("GITHUB-ERR", f"failed to download {apk_name} from {repo}@{tag}")
+            return False
+
+        actual_hash = sha256_file(temp_apk)
+
+        # 1. Verify sidecar checksum if available
+        if sidecar_asset:
+            sidecar_path = download_release_asset(repo, tag, sidecar_asset, temp_dir)
+            if sidecar_path and sidecar_path.is_file():
+                content = sidecar_path.read_text(encoding="utf-8").strip()
+                expected_hash = content.split()[0].lower() if content else ""
+                if actual_hash != expected_hash:
+                    log(
+                        "REFUSED",
+                        f"{apk_name} hash {actual_hash[:16]}… does not match sidecar {expected_hash[:16]}…",
+                    )
+                    return False
+
+        # 2. Derive package and versionCode
+        identity = apk_identity(temp_apk)
+        if identity is None:
+            log("REFUSED", f"could not read identity from {apk_name}")
+            return False
+        package, version_code = identity
+
+        # If already published under its canonical package_versionCode name, skip
+        canonical_dest = REPO_DIR / f"{package}_{version_code}.apk"
+        if canonical_dest.is_file():
+            try:
+                if sha256_file(canonical_dest) == actual_hash:
+                    log("ALREADY-CURRENT", canonical_dest)
+                    return False
+            except Exception:
+                pass
+
+        # 3. Verify single signer and v3 signature
+        digests = signer_digests(temp_apk)
+        if len(digests) != 1:
+            log("REFUSED", f"{apk_name} carries {len(digests)} signers; exactly one is publishable")
+            return False
+        signer = digests[0]
+
+        if not has_v3_signature(temp_apk):
+            log("REFUSED", f"{apk_name} is not v3-signed; release pipeline requires v3")
+            return False
+
+        # 4. Check pinned signers
+        pins = pinned_signers()
+        pinned = pins.get(package)
+        if pinned is not None and pinned != signer:
+            log("REFUSED", f"{apk_name} signed by {signer[:16]}…, pinned is {pinned[:16]}…")
+            return False
+        if pinned is None and require_signer_pin():
+            log("REFUSED", f"{package} has no pinned signer and FDROID_REQUIRE_SIGNER_PIN=1")
+            return False
+
+        # 5. Write provenance into STAGING_DIR
+        version_name = apk_version_name(temp_apk) or tag.lstrip("v")
+        provenance_data = {
+            "package": package,
+            "versionCode": version_code,
+            "versionName": version_name,
+            "sha256": actual_hash,
+            "signerSha256": signer,
+            "signatureScheme": "v3",
+            "signers": 1,
+            "builtFrom": release.get("target_commitish") or tag,
+            "releaseTag": tag,
+            "releaseUrl": release.get("html_url", ""),
+            "tool": "github-release-watcher",
+        }
+
+        staged_apk = STAGING_DIR / apk_name
+        staged_prov = provenance_path(staged_apk)
+
+        # Write provenance first, then move APK into STAGING_DIR
+        staged_prov.write_text(json.dumps(provenance_data, indent=2) + "\n", encoding="utf-8")
+        shutil.move(str(temp_apk), str(staged_apk))
+
+        try:
+            success = handle_apk(staged_apk)
+            if success:
+                log("GITHUB-INGESTED", f"{apk_name} from {repo}@{tag} -> {canonical_dest.name}")
+            return success
+        finally:
+            staged_apk.unlink(missing_ok=True)
+            staged_prov.unlink(missing_ok=True)
+    finally:
+        shutil.rmtree(temp_dir, ignore_errors=True)
+
+
+def check_github_releases(repos: list[str] | None = None) -> int:
+    """Check configured GitHub repositories for new published release APKs."""
+    target_repos = repos if repos is not None else GITHUB_RELEASE_REPOS
+    ingested_count = 0
+    for repo in target_repos:
+        releases = fetch_github_releases(repo)
+        for release in releases:
+            if release.get("draft"):
+                continue
+            assets = release.get("assets", [])
+            sidecars = {
+                a.get("name", ""): a
+                for a in assets
+                if a.get("name", "").endswith(".sha256")
+            }
+            apk_assets = [
+                a for a in assets if a.get("name", "").endswith(".apk")
+            ]
+            for asset in apk_assets:
+                name = asset.get("name", "")
+                if (REPO_DIR / name).is_file():
+                    continue
+                sidecar = sidecars.get(f"{name}.sha256")
+                log("GITHUB-DISCOVERED", f"{name} in {repo}@{release.get('tag_name')}")
+                if ingest_github_asset(repo, release, asset, sidecar):
+                    ingested_count += 1
+    return ingested_count
+
+
+def github_release_loop():
+    """Periodically check GitHub releases and ingest new signed release APKs into F-Droid."""
+    log("GITHUB", f"watcher started for {', '.join(GITHUB_RELEASE_REPOS)} (interval={GITHUB_POLL_INTERVAL}s)")
+    while True:
+        try:
+            count = check_github_releases()
+            if count:
+                log("GITHUB-SYNC", f"ingested {count} new APK(s) from GitHub releases")
+        except Exception as error:  # noqa: BLE001
+            log("GITHUB-EXC", error)
+        time.sleep(GITHUB_POLL_INTERVAL)
+
+
 def main():
     root_problem = production_root_problem(FDROID_ROOT, STAGING_DIR)
     if root_problem:
@@ -796,6 +1075,9 @@ def main():
     # so a hand-off seen twice costs nothing; a hand-off seen by neither is the failure
     # this change exists to prevent.
     threading.Thread(target=poll_loop, name="poll", daemon=True).start()
+
+    if GITHUB_INGEST_ENABLED and GITHUB_RELEASE_REPOS:
+        threading.Thread(target=github_release_loop, name="github-releases", daemon=True).start()
 
     if shutil.which("inotifywait") is None:
         log("POLL", "inotifywait not installed; polling only")

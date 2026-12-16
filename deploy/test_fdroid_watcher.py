@@ -582,5 +582,117 @@ class FdroidWatcherMirrorTest(unittest.TestCase):
             self.assertFalse(watcher.mirror_repo())
 
 
+class GitHubReleaseIngestTest(unittest.TestCase):
+    """The watcher checks GitHub releases and ingests signed release APKs into F-Droid."""
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp(prefix="pd-watcher-gh-"))
+        self.staging = self.tmp / "staging"
+        self.staging.mkdir()
+        self.repo = self.tmp / "repo"
+        self.repo.mkdir()
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+        self.patches = [
+            mock.patch.object(watcher, "STAGING_DIR", self.staging),
+            mock.patch.object(watcher, "REPO_DIR", self.repo),
+            mock.patch.object(watcher, "MIN_STABLE_SECONDS", 0),
+            mock.patch.object(watcher, "index_repo", return_value=True),
+            mock.patch.object(watcher, "mirror_repo", return_value=True),
+        ]
+        for patch in self.patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.environment = mock.patch.dict(os.environ, {}, clear=False)
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+        for key in ("FDROID_PINNED_SIGNERS", "FDROID_REQUIRE_SIGNER_PIN"):
+            os.environ.pop(key, None)
+
+    def with_tools(self, **kwargs) -> None:
+        bin_dir = stub_tools(self.tmp, **kwargs)
+        os.environ["PATH"] = f"{bin_dir}{os.pathsep}{os.environ.get('PATH', '')}"
+
+    def test_check_github_releases_skips_draft(self) -> None:
+        release = {
+            "tag_name": "v0.30.1",
+            "draft": True,
+            "assets": [{"name": "com.jeffers.phonediary_2026121612.apk", "browser_download_url": "http://example.com/a.apk"}],
+        }
+        with mock.patch.object(watcher, "fetch_github_releases", return_value=[release]):
+            count = watcher.check_github_releases(["test/repo"])
+            self.assertEqual(count, 0)
+
+    def test_check_github_releases_skips_already_in_repo(self) -> None:
+        apk_name = "com.jeffers.phonediary_2026121612.apk"
+        (self.repo / apk_name).write_bytes(b"existing")
+        release = {
+            "tag_name": "v0.30.1",
+            "draft": False,
+            "assets": [{"name": apk_name, "browser_download_url": "http://example.com/a.apk"}],
+        }
+        with mock.patch.object(watcher, "fetch_github_releases", return_value=[release]):
+            count = watcher.check_github_releases(["test/repo"])
+            self.assertEqual(count, 0)
+
+    def test_check_github_releases_ingests_valid_apk(self) -> None:
+        self.with_tools()
+        apk_name = "com.jeffers.phonediary_2026121301.apk"
+        apk_bytes = b"sample-apk-content"
+        expected_hash = watcher.hashlib.sha256(apk_bytes).hexdigest()
+
+        def fake_download(repo, tag, asset, dest_dir):
+            name = asset.get("name")
+            p = dest_dir / name
+            if name.endswith(".apk"):
+                p.write_bytes(apk_bytes)
+            elif name.endswith(".sha256"):
+                p.write_text(f"{expected_hash}  {apk_name}\n")
+            return p
+
+        release = {
+            "tag_name": "v0.30.1",
+            "draft": False,
+            "assets": [
+                {"name": apk_name, "browser_download_url": "http://example.com/a.apk"},
+                {"name": f"{apk_name}.sha256", "browser_download_url": "http://example.com/a.apk.sha256"},
+            ],
+        }
+        with mock.patch.object(watcher, "fetch_github_releases", return_value=[release]), \
+             mock.patch.object(watcher, "download_release_asset", side_effect=fake_download):
+            count = watcher.check_github_releases(["test/repo"])
+            self.assertEqual(count, 1)
+            published = self.repo / apk_name
+            self.assertTrue(published.is_file())
+            self.assertEqual(published.read_bytes(), apk_bytes)
+
+    def test_check_github_releases_refuses_checksum_mismatch(self) -> None:
+        self.with_tools()
+        apk_name = "com.jeffers.phonediary_2026121301.apk"
+        apk_bytes = b"sample-apk-content"
+
+        def fake_download(repo, tag, asset, dest_dir):
+            name = asset.get("name")
+            p = dest_dir / name
+            if name.endswith(".apk"):
+                p.write_bytes(apk_bytes)
+            elif name.endswith(".sha256"):
+                p.write_text(f"{'0' * 64}  {apk_name}\n")
+            return p
+
+        release = {
+            "tag_name": "v0.30.1",
+            "draft": False,
+            "assets": [
+                {"name": apk_name, "browser_download_url": "http://example.com/a.apk"},
+                {"name": f"{apk_name}.sha256", "browser_download_url": "http://example.com/a.apk.sha256"},
+            ],
+        }
+        with mock.patch.object(watcher, "fetch_github_releases", return_value=[release]), \
+             mock.patch.object(watcher, "download_release_asset", side_effect=fake_download):
+            count = watcher.check_github_releases(["test/repo"])
+            self.assertEqual(count, 0)
+            self.assertFalse((self.repo / apk_name).exists())
+
+
 if __name__ == "__main__":
     unittest.main()
