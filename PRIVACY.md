@@ -57,6 +57,11 @@ Three of those deserve their own sentence.
   no raw phone number and no contact name is written. The peer is hashed with a per-family
   salt, and the salt label is stored beside the hash so the same peer is recognisable
   within one family and meaningless outside it.
+- **Screen layout is structural, not an image.** With the child's consent, `screen_text` may
+  also store a monochrome structural box layout of the visible screen. It contains no pixel
+  screenshot, password fields, blocked apps, or keyboard internals. The layout is retained
+  for up to 72 hours and never for more than 7 days; both the parent and the child can see
+  it, and every parent read is logged as `READ_SENSITIVE_DATA`.
 - **A capture is visible and bounded.** The child sees the request and answers it; silence
   never counts as consent, an unanswered request lapses after five minutes, and an expired
   request is recorded as expired rather than accepted late. Android's own camera and

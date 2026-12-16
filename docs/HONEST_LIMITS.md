@@ -48,6 +48,13 @@ claim as marketing.
   code at all. If both parents lose their recovery keys and passkeys, the household has no
   remote way to remove management; that is the cost of removing the server's bypass.
 
+## Screen layout snapshots are not screenshots
+
+With the child's consent, the screen-text path can retain a monochrome structural box layout.
+There are no pixel images or pixel screenshots. Custom canvas content, DRM-protected video, and
+cross-origin WebViews appear as hatched placeholders rather than exposed content. The layout
+does not provide color or speaker inference: the system makes no claim about either.
+
 ## What is not yet claimed
 
 - No production hosted deployment has been probed end to end for every item in this
