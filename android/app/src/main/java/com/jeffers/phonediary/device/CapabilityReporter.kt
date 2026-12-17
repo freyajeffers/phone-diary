@@ -1,10 +1,13 @@
 package com.jeffers.phonediary.device
 
+import android.Manifest
 import android.app.AppOpsManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Process
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import kotlinx.serialization.json.JsonArray
@@ -65,6 +68,7 @@ object CapabilityReporter {
             usageAccess = hasUsageAccess(context),
             notificationAccess = hasNotificationAccess(context),
             accessibility = AccessibilityState.isOn(context),
+            callLogState = callLogState(context),
         )
 
     /**
@@ -77,6 +81,7 @@ object CapabilityReporter {
         usageAccess: Boolean,
         notificationAccess: Boolean,
         accessibility: Boolean,
+        callLogState: String = "denied",
     ): JsonArray =
         buildJsonArray {
             add(capability("location", location.locationState))
@@ -87,6 +92,7 @@ object CapabilityReporter {
             add(capability("usage_access", state(usageAccess)))
             add(capability("notification_access", state(notificationAccess)))
             add(capability("accessibility", state(accessibility)))
+            add(capability("call_log", callLogState))
             add(capability(ENVELOPE_V2, "granted"))
             // Ownership travels in the device's `info`, not here: capabilities are grants the
             // phone reports as they change, and ownership is a fixed attribute of the handset
@@ -94,6 +100,28 @@ object CapabilityReporter {
         }
 
     private fun state(allowed: Boolean) = if (allowed) "granted" else "denied"
+
+    /** Permission is unavailable on devices without telephony; otherwise Android owns the state. */
+    internal fun callLogState(
+        hasPermission: Boolean,
+        hasTelephony: Boolean,
+    ): String =
+        when {
+            !hasTelephony -> "unavailable"
+            hasPermission -> "granted"
+            else -> "denied"
+        }
+
+    private fun callLogState(context: Context): String {
+        val permission =
+            ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
+                PackageManager.PERMISSION_GRANTED
+        val telephony = context.packageManager.hasSystemFeature(PackageManager.FEATURE_TELEPHONY)
+        return callLogState(
+            permission,
+            telephony,
+        )
+    }
 
     /** Never throws: a capability report is not worth failing a sync over. */
     fun report(

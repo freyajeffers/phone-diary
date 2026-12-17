@@ -19,6 +19,11 @@ class ConsentPermissionPlanTest {
         assertEquals("accessibility", ConsentPermissionPlan.forCategory("screen_text").capability)
         assertEquals("notification_access", ConsentPermissionPlan.forCategory("notifications").capability)
         assertEquals("notification_access", ConsentPermissionPlan.forCategory("notification_text").capability)
+        assertEquals(
+            listOf("android.permission.READ_CALL_LOG"),
+            ConsentPermissionPlan.forCategory("call_log").requiredRuntimePermissions,
+        )
+        assertEquals("call_log", ConsentPermissionPlan.forCategory("call_log").capability)
     }
 
     @Test

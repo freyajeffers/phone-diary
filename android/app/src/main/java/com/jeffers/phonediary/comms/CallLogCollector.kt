@@ -40,7 +40,11 @@ object CallLogCollector {
         synchronized(lock) {
             if (emergencyStopActive) return 0
             val required = PolicyStore(context).requiredCategories()
-            if ("call_log" !in required || !ConsentPreferences(context).categoryOptedIn("call_log")) return 0
+            if (ConsentPreferences.CATEGORY_CALL_LOG !in required ||
+                !ConsentPreferences(context).categoryOptedIn(ConsentPreferences.CATEGORY_CALL_LOG)
+            ) {
+                return 0
+            }
             val hasPermission =
                 ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALL_LOG) ==
                     PackageManager.PERMISSION_GRANTED

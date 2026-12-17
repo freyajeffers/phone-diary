@@ -1,3 +1,8 @@
+## Unreleased — CALL-02 call-log consent and permission integration
+
+- Added first-class `call_log` consent copy, READ_CALL_LOG runtime permission planning, and a granted/denied/unavailable capability report.
+- Added JVM coverage for call-log crisis-number filtering and composite watermark advancement.
+
 ## [0.30.2] — 2026-12-16
 
 - Fixed SQLCipher postKey execution for `PRAGMA secure_delete = ON`.

@@ -78,4 +78,6 @@
     <string name="screen_preview_unknown_app">Unknown app</string>
     <string name="screen_preview_canvas_description">Schematic preview of the captured screen</string>
     <string name="screen_preview_raw_description">Raw screen preview data</string>
+    <string name="consent_call_log_label">Call history</string>
+    <string name="consent_call_log_description">Call metadata such as incoming, outgoing, missed, and duration. Phone numbers are not shown to family members and crisis numbers are never collected.</string>
 </resources>
