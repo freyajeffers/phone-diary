@@ -26,9 +26,10 @@ class CapabilityReporterTest {
         usageAccess: Boolean = true,
         notificationAccess: Boolean = true,
         accessibility: Boolean = true,
+        callLogState: String = "denied",
     ): Map<String, String> =
         CapabilityReporter
-            .describe(location, usageAccess, notificationAccess, accessibility)
+            .describe(location, usageAccess, notificationAccess, accessibility, callLogState)
             .associate {
                 val obj = it.jsonObject
                 obj["capability"]!!.jsonPrimitive.content to obj["state"]!!.jsonPrimitive.content
@@ -70,6 +71,7 @@ class CapabilityReporterTest {
                 "usage_access",
                 "notification_access",
                 "accessibility",
+                "call_log",
                 // R10-05: this build can verify a tagged envelope, which is what makes a v2
                 // policy safe to hand it. It travels with the optional set, because a server
                 // that predates the name refuses the whole call it arrives in.
@@ -81,7 +83,7 @@ class CapabilityReporterTest {
 
     @Test
     fun `each capability carries a state the server accepts`() {
-        val granted = report(grantedLocation)
+        val granted = report(grantedLocation, callLogState = "granted")
         // `envelope_v2` is always granted — it is a statement about this build, not a
         // permission — so it is removed before the all-denied phone is compared.
         assertEquals(setOf("granted"), (granted - "envelope_v2").values.toSet())
@@ -100,6 +102,7 @@ class CapabilityReporterTest {
             )
         assertEquals(setOf("denied"), (denied - "envelope_v2").values.toSet())
         assertEquals("granted", denied["envelope_v2"])
+        assertEquals("denied", denied["call_log"])
     }
 
     @Test
@@ -150,6 +153,7 @@ class CapabilityReporterTest {
                 "usage_access" to "denied",
                 "notification_access" to "granted",
                 "accessibility" to "granted",
+                "call_log" to "denied",
                 "envelope_v2" to "granted",
             ),
             report(
@@ -163,6 +167,17 @@ class CapabilityReporterTest {
                 notificationAccess = true,
                 accessibility = true,
             ),
+        )
+    }
+
+    @Test
+    fun `call log permission reports granted, denied, or unavailable`() {
+        assertEquals("granted", CapabilityReporter.callLogState(true, true))
+        assertEquals("denied", CapabilityReporter.callLogState(false, true))
+        assertEquals("unavailable", CapabilityReporter.callLogState(false, false))
+        assertEquals(
+            "granted",
+            report(grantedLocation, callLogState = "granted")["call_log"],
         )
     }
 }

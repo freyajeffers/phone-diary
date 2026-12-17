@@ -79,9 +79,10 @@ class ConsentPreferences(
 
     private val contextForRevocation = context.applicationContext
 
-    private companion object {
+    companion object {
         const val FILE = "consent"
         const val KEY_GLOBAL = "global_consent_accepted"
+        const val CATEGORY_CALL_LOG = "call_log"
     }
 }
 

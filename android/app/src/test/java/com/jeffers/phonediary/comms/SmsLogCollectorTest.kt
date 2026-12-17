@@ -9,6 +9,7 @@ class SmsLogCollectorTest {
         assertEquals(true, SmsLogCollector.isCrisisAddress("988"))
         assertEquals(true, SmsLogCollector.isCrisisAddress("741741"))
         assertEquals(false, SmsLogCollector.isCrisisAddress("+1 555 0100"))
+        assertEquals(true, SmsLogCollector.isCrisisAddress("1-800-273-8255"))
     }
 
     @Test

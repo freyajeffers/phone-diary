@@ -476,8 +476,12 @@ private fun loadConsentRows(
                         .getOrNull()
                         ?: return@mapNotNull null
                 val copy =
-                    CONSENT_LABELS[category]
-                        ?: (category to "This category is not described by this build.")
+                    if (category == "call_log") {
+                        context.getString(R.string.consent_call_log_label) to
+                            context.getString(R.string.consent_call_log_description)
+                    } else {
+                        CONSENT_LABELS[category] ?: (category to "This category is not described by this build.")
+                    }
                 ConsentRow(
                     category = category,
                     label = copy.first,
