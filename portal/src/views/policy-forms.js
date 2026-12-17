@@ -61,13 +61,13 @@ export function collectionBoxesHtml(body) {
     ([category, token, label]) => `<label class="switch">
           <input type="checkbox" name="require_category" value="${token}" ${required.has(category) ? "checked" : ""}>
           <span class="switch-track" aria-hidden="true"></span>
-          <span>${escapeHtml(label)}</span>
+          <span>${escapeHtml(category === "call_log" ? t("body.w11b.policy-forms.call-log-label") : label)}</span>
         </label>`,
   ).join("");
-  // `data-mirror` is the token the stylesheet asks about: one attribute, so the seven
-  // rules in the components layer and these seven lines cannot name different things.
+  // `data-mirror` is the token the stylesheet asks about: one attribute, so the eight
+  // rules in the components layer and these eight lines cannot name different things.
   const mirrorLines = COLLECTION_CATEGORIES.map(
-    ([, token, , collecting]) => `<li data-mirror="${token}">${escapeHtml(collecting)}</li>`,
+    ([category, token, , collecting]) => `<li data-mirror="${token}">${escapeHtml(category === "call_log" ? t("body.w11b.policy-forms.call-log-mirror") : collecting)}</li>`,
   ).join("");
   return `<div class="collection-editor">
       <div class="stack">${switches}</div>

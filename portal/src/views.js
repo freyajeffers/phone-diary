@@ -29,6 +29,7 @@ export {
 } from "./views/pages-auth.js";
 export { integrityPage } from "./views/pages-audit.js";
 export { schoolCalendarPage } from "./views/pages-calendar.js";
+export { callsPage } from "./views/pages-calls.js";
 export { devicePage } from "./views/pages-device.js";
 export { householdPage } from "./views/pages-household.js";
 export { coSignPage, custodyPage } from "./views/pages-custody.js";

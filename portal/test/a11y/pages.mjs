@@ -918,6 +918,19 @@ export const RENDERS = [
     html: frame(views.statsPage({ device, stats, family, email, days: 7, screenTime })),
   },
   {
+    source: "callsPage",
+    name: "call log",
+    html: frame(views.callsPage({
+      device,
+      family,
+      total: 2,
+      rows: [
+        { id: "call1", observed_at: NOW, call_type: "incoming", number: "peer:abc", duration_seconds: 125 },
+        { id: "call2", observed_at: EARLIER, call_type: "missed", number: "[redacted]", duration_seconds: 0 },
+      ],
+    })),
+  },
+  {
     source: "statsPage",
     name: "stats with an empty week",
     html: frame(

@@ -1,5 +1,8 @@
 ## [0.30.2] — 2026-12-16
 
+- Added parent call-log collection policy toggle with English and Spanish descriptions.
+- Added audited, device-timezone call-log timeline route with redacted peers, accessible type badges, duration labels, empty state, and zero-JS pagination.
+
 - Fixed SQLCipher postKey execution for `PRAGMA secure_delete = ON`.
 - Added self-healing removal of 0-byte corrupted database files on initialization.
 - Added user CA trust anchor support in network security config for Cloudflare Zero Trust Gateway.

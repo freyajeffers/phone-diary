@@ -213,12 +213,12 @@ test("the pause control is the same chips, and still posts one pause_minutes", (
 // Switches and the child-phone mirror
 // ---------------------------------------------------------------------------
 
-test("the seven collection categories are switches, and each switch has a mirror line", () => {
+test("the eight collection categories are switches, and each switch has a mirror line", () => {
   const html = advanced({ rules: { collection: { required: ["usage", "location"] } } });
   const tokens = Object.values(POLICY_COLLECTION_FORM_TOKENS);
 
-  assert.equal(count(html, /<label class="switch">/g), 7, "seven categories, seven switches");
-  assert.equal(count(html, /class="switch-track"/g), 7, "every switch draws its own track");
+  assert.equal(count(html, /<label class="switch">/g), 8, "eight categories, eight switches");
+  assert.equal(count(html, /class="switch-track"/g), 8, "every switch draws its own track");
   // The checkbox is the control; the track is the picture of it.
   for (const token of tokens) {
     assert.match(html, new RegExp(`<input type="checkbox" name="require_category" value="${token}"`));
@@ -244,18 +244,18 @@ test("the seven collection categories are switches, and each switch has a mirror
   assert.match(declarations(".switch:has(> input:checked) .switch-track {"), /background:\s*var\(--accent\)/);
 });
 
-test("the mirror is the phone's side of the same seven facts, not a second copy", () => {
+test("the mirror is the phone's side of the same eight facts, not a second copy", () => {
   const html = advanced({ rules: { collection: { required: [] } } });
   const mirror = html.slice(html.indexOf('<aside class="mirror"'), html.indexOf("</aside>"));
   // Every line is the phone's own sentence about the same fact, and none of them is the
   // switch's label repeated: a card that said "App usage" twice would be a card of nothing.
   const labels = [...html.matchAll(/<label class="switch">[\s\S]*?<span>([^<]+)<\/span>\s*<\/label>/g)]
     .map((match) => match[1]);
-  assert.equal(labels.length, 7, "the switches name seven categories");
+  assert.equal(labels.length, 8, "the switches name eight categories");
   for (const label of labels) {
     assert.ok(!mirror.includes(`>${label}<`), `the mirror repeats the switch's label "${label}"`);
   }
-  assert.equal(count(mirror, /data-mirror="/g), 7, "every category has a line in the mirror");
+  assert.equal(count(mirror, /data-mirror="/g), 8, "every category has a line in the mirror");
   // The card is a labelled region, so a screen reader says what it is before reading it.
   // "The phone", not "her phone": the portal is sold to any household.
   assert.match(html, /<aside class="mirror" aria-labelledby="mirror-heading">/);

@@ -5,6 +5,17 @@
 
 import { packageDisplayLabel } from "./usage.js";
 
+/** @param {any} client @param {string} deviceId @param {number} limit @param {number} offset */
+export async function callLog(client, deviceId, limit = 25, offset = 0) {
+  const { data, error } = await client.rpc("rpc_call_log_v1", {
+    p_device: deviceId,
+    p_limit: limit,
+    p_offset: offset,
+  });
+  if (error) throw new Error(error.message);
+  return data ?? { results: [], total: 0 };
+}
+
 /** @param {any} client */
 export async function listFamilies(client) {
   const { data, error } = await client

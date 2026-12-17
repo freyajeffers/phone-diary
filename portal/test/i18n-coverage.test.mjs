@@ -60,6 +60,7 @@ const BUDGETS = Object.freeze({
   "pages-account.js": 8,
   "pages-auth.js": 10,
   "pages-calendar.js": 6,
+  "pages-calls.js": 0,
   "pages-custody.js": 8,
   "pages-deletion.js": 2,
   "pages-device.js": 12,
