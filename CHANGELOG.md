@@ -2,6 +2,10 @@
 
 - Screen snapshot ingest now accepts both the legacy `snapshot` and Android `screen_snapshot` payload keys while storing one canonical `pd.screen_snapshot.v1` derived object and preserving `has_snapshot` markers.
 - Added pgTAP coverage for both producer keys, parent reads, and sensitive-read audit logging.
+## Unreleased — KB-CALL-01 audited call-log reads
+
+- Added the closed `call_log` capability and an owner/parent-only, paginated `rpc_call_log_v1` that returns redacted call metadata and appends `READ_SENSITIVE_DATA` audit entries in the `calls` category.
+- Added pgTAP coverage for capability reporting, direct-table access denial, grants, pagination, redaction, family authorization, and audit generation.
 
 ## [0.30.2] — 2026-12-16
 
