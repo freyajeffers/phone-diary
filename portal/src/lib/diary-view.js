@@ -298,7 +298,7 @@ export function activityTimeline(activity, { familyId = "", deviceId = "" } = {}
           : "";
       const snapshot = e.event_type === "SCREEN_TEXT" && e.event_id
         ? e.has_snapshot
-          ? ` <a href="${escapeHtml(`/f/${familyId}/devices/${deviceId}/diary/${e.event_id}/snapshot`)}">${escapeHtml(t("diary.snapshot.viewPreview"))}</a>`
+          ? ` <button type="button" class="link-button" data-snapshot-open data-snapshot-url="${escapeHtml(`/f/${familyId}/devices/${deviceId}/diary/${e.event_id}/snapshot?fragment=1`)}" aria-haspopup="dialog">${escapeHtml(t("diary.snapshot.viewPreview"))}</button><details class="snapshot-fallback"><summary>${escapeHtml(t("diary.snapshot.noScript"))}</summary><a href="${escapeHtml(`/f/${familyId}/devices/${deviceId}/diary/${e.event_id}/snapshot`)}">${escapeHtml(t("diary.snapshot.openPage"))}</a></details>`
           : e.had_snapshot
             ? ` <span class="meta">${escapeHtml(t("diary.snapshot.expired"))}</span>`
             : ""
@@ -325,6 +325,38 @@ export function activityTimeline(activity, { familyId = "", deviceId = "" } = {}
 export function timeZoneBadge(timeZone) {
   const zone = String(timeZone ?? "").trim() || "UTC";
   return `<p class="meta diary-zone"><span class="pill">${escapeHtml(zone)}</span> Times and days are the phone's own, not this server's.</p>`;
+}
+
+/** Empty dialog shell for the same-origin snapshot enhancement. */
+export function snapshotModal() {
+  return `<dialog class="snapshot-modal" aria-modal="true" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(t("diary.snapshot.close"))}"></dialog>`;
+}
+
+/** The frame-level enhancement tag, kept out of the diary body for zero-JS parity. */
+export function snapshotModalScript() {
+  return '<script src="/assets/snapshot-modal.js" defer></script>';
+}
+
+/**
+ * Render a snapshot as a dialog fragment for the diary overlay.
+ * @param {{device: any, snapshot: any, snapshotHref: string, mode?: string}} opts
+ */
+export function screenSnapshotModal({ device, snapshot, snapshotHref, mode = "schematic" }) {
+  const article = screenSnapshotPage({ device, snapshot, backHref: "#", snapshotHref, mode })
+    .replace(/^<article class="screen-snapshot">/, "")
+    .replace(/<p class="back-link">[\s\S]*?<\/p>/, "")
+    .replace(/<\/article>$/, "");
+  const closeLabel = t("diary.snapshot.close");
+  const fragmentHref = `${snapshotHref}?fragment=1`;
+  const modeArticle = article
+    .replaceAll(`href="${escapeHtml(snapshotHref)}?mode=schematic"`, `href="${escapeHtml(`${fragmentHref}&mode=schematic`)}" data-snapshot-open`)
+    .replaceAll(`href="${escapeHtml(snapshotHref)}?mode=bounds"`, `href="${escapeHtml(`${fragmentHref}&mode=bounds`)}" data-snapshot-open`);
+  return `<dialog class="snapshot-modal" aria-modal="true" aria-labelledby="snapshot-modal-title" data-loading-label="${escapeHtml(t("diary.snapshot.loading"))}" data-error-label="${escapeHtml(t("diary.snapshot.unavailableMessage"))}" data-close-label="${escapeHtml(closeLabel)}">
+  <div class="snapshot-modal-panel">
+    <button type="button" class="secondary" data-snapshot-close>${escapeHtml(closeLabel)}</button>
+    ${modeArticle.replace("<h1>", "<h1 id=\"snapshot-modal-title\">")}
+  </div>
+</dialog>`;
 }
 
 /**

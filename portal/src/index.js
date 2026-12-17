@@ -117,6 +117,7 @@ import {
   getManifest,
   getPortalAuthJs,
   getPortalCss,
+  getSnapshotModalJs,
   getSupabaseJs,
 } from "./routes/static-assets.js";
 import { serve } from "@hono/node-server";
@@ -209,6 +210,7 @@ app.get("/verify.html", getStandaloneVerifier);
 app.get("/assets/portal-auth.js", getPortalAuthJs);
 app.get("/assets/portal-cosign.js", getPortalCosignJs);
 app.get("/assets/device-refresh.js", getDeviceRefreshJs);
+app.get("/assets/snapshot-modal.js", getSnapshotModalJs);
 app.get("/assets/supabase.js", getSupabaseJs);
 app.get("/sign-out", getSignOut);
 app.post("/sign-out", postSignOut);

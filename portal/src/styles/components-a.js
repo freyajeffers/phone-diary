@@ -377,4 +377,18 @@ export const COMPONENTS_A_CSS = `
     font-weight: 700;
     letter-spacing: .08em;
   }
+
+  .link-button { display: inline; padding: 0; border: 0; background: none; color: var(--accent);
+    font: inherit; text-decoration: underline; cursor: pointer; }
+  .snapshot-fallback { display: inline-block; margin-inline-start: .5rem; }
+  .snapshot-fallback > summary { display: inline; cursor: pointer; color: var(--muted); }
+  .snapshot-modal-enhanced .snapshot-fallback { display: none; }
+  .snapshot-modal { max-width: min(52rem, calc(100vw - 2rem)); max-height: calc(100dvh - 2rem);
+    padding: 0; border: 2px solid var(--rule); border-radius: var(--radius-lg);
+    background: var(--bg); color: var(--fg); }
+  .snapshot-modal::backdrop { background: rgb(0 0 0 / .62); }
+  .snapshot-modal-panel { max-height: calc(100dvh - 2rem); overflow: auto; padding: 1rem; }
+  .snapshot-modal-panel > button { float: inline-end; }
+  .snapshot-modal-panel .screen-preview-svg { max-height: 55dvh; margin-inline: auto; }
+  .snapshot-modal-panel .page-heading { clear: both; padding-block-start: 1rem; }
 `;
