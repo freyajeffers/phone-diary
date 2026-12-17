@@ -1,3 +1,8 @@
+## Unreleased — KB-CALL-01 audited call-log reads
+
+- Added the closed `call_log` capability and an owner/parent-only, paginated `rpc_call_log_v1` that returns redacted call metadata and appends `READ_SENSITIVE_DATA` audit entries in the `calls` category.
+- Added pgTAP coverage for capability reporting, direct-table access denial, grants, pagination, redaction, family authorization, and audit generation.
+
 ## [0.30.2] — 2026-12-16
 
 - Fixed SQLCipher postKey execution for `PRAGMA secure_delete = ON`.
