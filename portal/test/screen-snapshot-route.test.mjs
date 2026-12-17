@@ -126,7 +126,7 @@ test("invalid UUIDs are rejected before device or snapshot reads", async () => {
   assert.deepEqual(client.calls, []);
 });
 
-test("missing and expired snapshots are not rendered", async (t) => {
+test("missing and expired snapshots return a friendly localized 404 page", async (t) => {
   for (const error of [
     { code: "PT404", message: "NOT_FOUND" },
     { code: "PT410", message: "EXPIRED" },
@@ -134,9 +134,23 @@ test("missing and expired snapshots are not rendered", async (t) => {
     await t.test(error.code, async () => {
       const response = await getSnapshot(clientFor({ payload: null, rpcError: error }));
       assert.equal(response.status, 404);
-      assert.deepEqual(await response.json(), { error: "NOT_FOUND" });
+      assert.match(response.headers.get("content-type"), /text\/html/);
+      const body = await response.text();
+      assert.match(body, /<h1>Page not found<\/h1>/);
+      assert.match(body, /This screen snapshot is no longer available/);
+      assert.match(body, new RegExp(`href="/f/${FAMILY}/devices/${DEVICE}/diary"`));
+      assert.doesNotMatch(body, /<script\b/i);
     });
   }
+});
+
+test("missing snapshot fallback is localized in Spanish", async () => {
+  const response = await getSnapshot(clientFor({ payload: null }), { locale: "es" });
+  assert.equal(response.status, 404);
+  const body = await response.text();
+  assert.match(body, /<h1>Página no encontrada<\/h1>/);
+  assert.match(body, /Esta instantánea de pantalla ya no está disponible/);
+  assert.match(body, /Volver al diario/);
 });
 
 test("device audit and snapshot RPC failures fail closed with 503", async (t) => {

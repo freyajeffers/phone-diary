@@ -30,6 +30,7 @@ import { describeQuery, parseQuery, zeroResultRecovery } from "../lib/search.js"
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import { screenSnapshotPage } from "../lib/diary-view.js";
 import { diaryPage, errorPage, statsPage } from "../views.js";
+import { t } from "../i18n/index.js";
 import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
 import { familyLayout, html } from "./page-frame.js";
@@ -73,7 +74,7 @@ export async function getDeviceScreenSnapshot(c) {
     console.error("portal: screen snapshot device lookup failed:", String(error));
     return c.json({ error: "AUDIT_UNAVAILABLE" }, 503);
   }
-  if (!device) return c.json({ error: "NOT_FOUND" }, 404);
+  if (!device) return snapshotNotFound(c, family, session, backHref);
 
   let payload;
   try {
@@ -82,12 +83,12 @@ export async function getDeviceScreenSnapshot(c) {
     const code = String(error?.code ?? "");
     const message = String(error?.message ?? "");
     if (code === "PT404" || code === "PT410" || message.includes("NOT_FOUND") || message.includes("EXPIRED")) {
-      return c.json({ error: "NOT_FOUND" }, 404);
+      return snapshotNotFound(c, family, session, backHref);
     }
     console.error("portal: screen snapshot read failed:", String(error));
     return c.json({ error: "AUDIT_UNAVAILABLE" }, 503);
   }
-  if (!payload) return c.json({ error: "NOT_FOUND" }, 404);
+  if (!payload) return snapshotNotFound(c, family, session, backHref);
 
   return html(
     c,
@@ -104,6 +105,35 @@ export async function getDeviceScreenSnapshot(c) {
         mode: c.req.query("mode"),
       }),
     }),
+  );
+}
+
+/**
+ * A missing or expired snapshot is an ordinary stale link, not an API error. Keep the
+ * response inside the signed-in portal frame so the parent gets a useful way back and
+ * the same copy is localized as the page that contained the link.
+ *
+ * @param {any} c
+ * @param {any} family
+ * @param {any} session
+ * @param {string} backHref
+ */
+function snapshotNotFound(c, family, session, backHref) {
+  return html(
+    c,
+    familyLayout(c, {
+      title: t("diary.snapshot.title"),
+      email: session.email,
+      familyId: family.id,
+      current: "diary",
+      body: errorPage({
+        heading: t("pageError.notFoundTitle"),
+        message: t("diary.snapshot.notFound"),
+        actionHref: backHref,
+        actionLabel: t("diary.snapshot.back"),
+      }),
+    }),
+    404,
   );
 }
 
