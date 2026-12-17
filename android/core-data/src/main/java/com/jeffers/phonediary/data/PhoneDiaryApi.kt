@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.data
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
@@ -38,9 +39,9 @@ data class Session(
 /**
  * An active structural screen snapshot returned by the child-owned snapshot RPCs.
  *
- * [snapshot] stays as the decoded JSON object rather than being mapped to another Kotlin
- * model. It is the retained layout payload consumed by the preview renderer, and callers
- * must be able to show it verbatim in the raw-data view.
+ * [snapshot] stays as the decoded structural JSON object rather than being mapped to another
+ * Kotlin model. Plaintext screen text is deliberately not retained by this model: the child
+ * sees only the structural schematic and role metadata.
  */
 data class ScreenSnapshot(
     val eventId: String,
@@ -48,8 +49,6 @@ data class ScreenSnapshot(
     val expiresAt: String,
     val packageName: String?,
     val label: String?,
-    val screenText: String,
-    val truncated: Boolean,
     val snapshot: JsonObject,
 ) {
     /** Epoch milliseconds for locale formatting and expiry checks. */
@@ -65,9 +64,6 @@ data class ScreenSnapshot(
 
     /** The structural payload under the name used by the preview canvas. */
     val schematic: JsonObject get() = snapshot
-
-    /** Verbatim snapshot JSON; do not serialize and reparse before displaying it. */
-    val raw: JsonObject get() = snapshot
 
     fun isExpired(nowMillis: Long = System.currentTimeMillis()): Boolean {
         val expiry = expiresAtMillis
@@ -714,24 +710,35 @@ private fun parseScreenSnapshotJson(response: String): JsonElement =
         throw ApiException(ApiError.UNKNOWN, "screen snapshot RPC returned invalid JSON", cause = it)
     }
 
+private val SCREEN_TEXT_KEYS =
+    setOf("text", "desc", "hint", "error", "screen_text", "screentext", "contentdescription")
+
+private fun JsonElement.structuralOnly(): JsonElement =
+    when (this) {
+        is JsonObject ->
+            JsonObject(
+                filterKeys { key -> key.lowercase() !in SCREEN_TEXT_KEYS }
+                    .mapValues { (_, value) -> value.structuralOnly() },
+            )
+        is JsonArray -> JsonArray(map { it.structuralOnly() })
+        else -> this
+    }
+
 private fun decodeScreenSnapshot(element: JsonElement): ScreenSnapshot {
     val obj =
         runCatching { element.jsonObject }.getOrElse {
             throw ApiException(ApiError.UNKNOWN, "screen snapshot RPC returned an invalid row", cause = it)
         }
     return runCatching {
+        val structural = obj["snapshot"]?.jsonObject ?: throw IllegalArgumentException("missing snapshot payload")
         ScreenSnapshot(
             eventId = obj.requiredSnapshotString("event_id"),
             observedAt = obj.requiredSnapshotString("observed_at"),
             expiresAt = obj.requiredSnapshotString("expires_at"),
             packageName = obj.optionalSnapshotString("package"),
             label = obj.optionalSnapshotString("label"),
-            screenText = obj.requiredSnapshotString("screen_text"),
-            truncated = obj["truncated"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false,
-            // Keep this object untouched for both the schematic renderer and raw-data view.
-            snapshot =
-                obj["snapshot"]?.jsonObject
-                    ?: throw IllegalArgumentException("missing snapshot payload"),
+            // Keep only the structural object. `screen_text` is intentionally ignored.
+            snapshot = structural.structuralOnly().jsonObject,
         )
     }.getOrElse {
         throw ApiException(ApiError.UNKNOWN, "screen snapshot RPC returned an incomplete row", cause = it)

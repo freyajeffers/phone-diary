@@ -12,6 +12,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.jeffers.phonediary.ui.PhoneDiaryPalette
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.max
@@ -249,7 +251,12 @@ fun ScreenPreviewCanvas(
     background: Color = PhoneDiaryPalette.Light.background,
 ) {
     val document = parseScreenPreview(snapshot)
-    Canvas(modifier = modifier) {
+    Canvas(
+        modifier =
+            modifier.semantics {
+                contentDescription = screenPreviewBoundaryDescriptions(document).joinToString(". ")
+            },
+    ) {
         drawRect(background)
         val layout = screenPreviewLayout(document, size.width, size.height)
         if (layout.scale <= 0f) return@Canvas
@@ -287,7 +294,12 @@ fun ScreenPreviewCanvas(
     modifier: Modifier = Modifier,
     background: Color = PhoneDiaryPalette.Light.background,
 ) {
-    Canvas(modifier = modifier) {
+    Canvas(
+        modifier =
+            modifier.semantics {
+                contentDescription = screenPreviewBoundaryDescriptions(document).joinToString(". ")
+            },
+    ) {
         drawRect(background)
         val layout = screenPreviewLayout(document, size.width, size.height)
         if (layout.scale <= 0f) return@Canvas
