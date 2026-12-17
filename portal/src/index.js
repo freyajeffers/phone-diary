@@ -23,6 +23,7 @@ import {
 } from "./routes/account.js";
 import { getIntegrityPage, getVerificationBundle } from "./routes/audit.js";
 import { getSchoolCalendar, postSchoolCalendar } from "./routes/calendar.js";
+import { getCalls } from "./routes/calls.js";
 import { postDeviceCommands, postDeviceSync, postTimeRequest } from "./routes/commands.js";
 import { postAttest, postAttestChallenge } from "./routes/attest.js";
 import {
@@ -283,6 +284,7 @@ app.get("/f/:familyId/devices/:deviceId", getDevicePage);
 // ---------------------------------------------------------------------------
 app.get("/f/:familyId/devices/:deviceId/owner", getDeviceOwner);
 app.get("/f/:familyId/devices/:deviceId/diary", getDeviceDiary);
+app.get("/f/:familyId/devices/:deviceId/calls", getCalls);
 app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot", getDeviceScreenSnapshot);
 // ---------------------------------------------------------------------------
 // Retention and capture blocks

@@ -9,6 +9,7 @@ export const POLICY_COLLECTION_CATEGORIES = Object.freeze([
   "location",
   "screen_text",
   "location_precise",
+  "call_log",
 ]);
 
 // The HTML form must not expose the policy's internal category vocabulary. The server
@@ -23,6 +24,7 @@ export const POLICY_COLLECTION_FORM_TOKENS = Object.freeze({
   location: "collection_5",
   screen_text: "collection_6",
   location_precise: "collection_7",
+  call_log: "collection_8",
 });
 
 const POLICY_COLLECTION_TOKEN_CATEGORIES = Object.freeze(
