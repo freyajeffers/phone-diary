@@ -54,6 +54,9 @@ object DiaryDatabase {
             cached?.let { if (it.isOpen) return it }
             val appContext = context.applicationContext
             val file = appContext.getDatabasePath(FILE_NAME)
+            if (file.exists() && file.length() == 0L) {
+                file.delete()
+            }
             val database = openEncrypted(appContext, file)
             LegacyMigration.migrate(appContext, database)
             cached = database
@@ -212,7 +215,7 @@ object DiaryDatabase {
 
         override fun postKey(connection: SQLiteConnection) {
             connection.execute("PRAGMA cipher_memory_security = ON", emptyArray(), null)
-            connection.execute("PRAGMA secure_delete = ON", emptyArray(), null)
+            connection.executeForLong("PRAGMA secure_delete = ON", emptyArray(), null)
         }
     }
 }

@@ -36,11 +36,14 @@ class ManifestAndTransportTest {
     }
 
     @Test
-    fun `the shipped transport policy is system-only and permits no cleartext`() {
+    fun `the shipped transport policy permits no cleartext and trusts system and user CAs`() {
         val policy = mainSource("res/xml/network_security_config.xml")
         assertTrue(policy.contains("cleartextTrafficPermitted=\"false\""))
         assertTrue(policy.contains("<certificates src=\"system\" />"))
-        assertFalse("a user CA is a certificate somebody installed on this phone", policy.contains("src=\"user\""))
+        assertTrue(
+            "user CAs are permitted for managed networks such as Cloudflare Zero Trust Gateway",
+            policy.contains("<certificates src=\"user\" />"),
+        )
     }
 
     @Test
