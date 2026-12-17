@@ -47,6 +47,29 @@ data class ScreenPreviewDocument(
     val gaps: List<ScreenPreviewGeometry> = emptyList(),
 )
 
+/**
+ * TalkBack labels for the content-free schematic. Labels contain only role names and geometry
+ * categories; captured text is never copied into the accessibility tree.
+ */
+fun screenPreviewBoundaryDescriptions(document: ScreenPreviewDocument): List<String> =
+    buildList {
+        document.elements.forEachIndexed { index, element ->
+            add("Boundary ${index + 1}: ${screenPreviewRoleLabel(element.role)}")
+        }
+        document.gaps.forEachIndexed { index, _ -> add("Redacted area ${index + 1}") }
+    }
+
+private fun screenPreviewRoleLabel(role: String): String =
+    when (role.lowercase()) {
+        "sys" -> "system window"
+        "ime" -> "keyboard window"
+        "txt" -> "text boundary"
+        "btn" -> "button boundary"
+        "edit" -> "text-entry boundary"
+        "img", "surf", "vid", "web" -> "redacted media boundary"
+        else -> "window boundary"
+    }
+
 data class ScreenPreviewPlacement(
     val role: String,
     val source: ScreenPreviewGeometry,

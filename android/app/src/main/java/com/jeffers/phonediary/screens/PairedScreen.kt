@@ -17,7 +17,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -468,7 +467,6 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
     var selectedLoading by remember { mutableStateOf(false) }
     var selectedError by remember { mutableStateOf(false) }
     var selectedExpired by remember { mutableStateOf(false) }
-    var rawPreview by remember { mutableStateOf(false) }
     val saveCopy =
         rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("text/csv"),
@@ -607,7 +605,6 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
                     detailExpired = selectedExpired,
                     previews = previews,
                     selected = selectedPreview,
-                    raw = rawPreview,
                     onSelect = { eventId ->
                         selectedLoading = true
                         selectedError = false
@@ -639,9 +636,7 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
                         selectedPreview = null
                         selectedError = false
                         selectedExpired = false
-                        rawPreview = false
                     },
-                    onRawChange = { rawPreview = it },
                 )
             },
             confirmButton = {
@@ -662,10 +657,8 @@ private fun ScreenPreviewDialogBody(
     detailExpired: Boolean,
     previews: List<ScreenSnapshot>,
     selected: ScreenSnapshot?,
-    raw: Boolean,
     onSelect: (String) -> Unit,
     onBack: () -> Unit,
-    onRawChange: (Boolean) -> Unit,
 ) {
     if (loading) {
         Text(stringResource(R.string.screen_preview_loading))
@@ -715,53 +708,26 @@ private fun ScreenPreviewDialogBody(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TextAction(label = stringResource(R.string.screen_previews_heading), onClick = onBack)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PdSecondaryButton(
-                label = stringResource(R.string.screen_preview_schematic),
-                onClick = { onRawChange(false) },
-            )
-            PdSecondaryButton(
-                label = stringResource(R.string.screen_preview_raw_data),
-                onClick = { onRawChange(true) },
+        Box(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 180.dp, max = 320.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            ScreenPreviewCanvas(
+                snapshot = selected.schematic,
+                modifier = Modifier.fillMaxSize(),
             )
         }
-        if (raw) {
+        Text(stringResource(R.string.screen_preview_canvas_description))
+        selected.expiresAtMillis?.let { expires ->
             Text(
-                text = selected.raw.toString(),
-                modifier = Modifier.fillMaxWidth(),
-                style = MaterialTheme.typography.bodySmall,
+                stringResource(
+                    R.string.screen_preview_expires_label,
+                    LocaleTime.short(expires),
+                ),
             )
-        } else {
-            Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 180.dp, max = 320.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                ScreenPreviewCanvas(
-                    snapshot = selected.schematic,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
-            Text(stringResource(R.string.screen_preview_canvas_description))
-            Text(
-                text =
-                    selected.screenText.ifBlank {
-                        stringResource(R.string.screen_preview_no_text)
-                    },
-            )
-            if (selected.truncated) {
-                Text(stringResource(R.string.screen_preview_text_truncated))
-            }
-            selected.expiresAtMillis?.let { expires ->
-                Text(
-                    stringResource(
-                        R.string.screen_preview_expires_label,
-                        LocaleTime.short(expires),
-                    ),
-                )
-            }
         }
     }
 }

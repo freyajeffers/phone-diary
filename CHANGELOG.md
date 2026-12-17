@@ -3,6 +3,7 @@
 - Fixed SQLCipher postKey execution for `PRAGMA secure_delete = ON`.
 - Added self-healing removal of 0-byte corrupted database files on initialization.
 - Added user CA trust anchor support in network security config for Cloudflare Zero Trust Gateway.
+- Child-owned screen preview now renders only structural schematics, exposes TalkBack boundary labels, and never retains or displays plaintext snapshot text/raw JSON.
 
 ## [0.30.1] — 2026-12-16
 
