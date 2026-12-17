@@ -579,6 +579,7 @@ export default {
   "diary.snapshot.layout": "Diseño de pantalla (JSON)",
   "diary.snapshot.unavailable": "No se registró texto de pantalla.",
   "diary.snapshot.zone": "La hora es la del teléfono.",
+  "diary.snapshot.notFound": "Esta instantánea de pantalla ya no está disponible. Puede haber caducado o haberse eliminado.",
   "body.w11b.sneakernet.1": "Este teléfono ya no pertenece a la familia, por lo que no se puede crear ni importar un paquete para él.",
   "body.w11b.sneakernet.2": "Para un teléfono sin señal. Ambos archivos están cifrados con una contraseña que usted escribe aquí y en el teléfono, para que nadie que tenga el archivo pueda leerlo.",
   "body.w11b.sneakernet.3": "Frase de contraseña para el archivo de política",

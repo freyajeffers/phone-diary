@@ -603,6 +603,7 @@ export default {
   "diary.snapshot.layout": "Screen layout (JSON)",
   "diary.snapshot.unavailable": "No screen text was recorded.",
   "diary.snapshot.zone": "The time is the phone's own.",
+  "diary.snapshot.notFound": "This screen snapshot is no longer available. It may have expired or been removed.",
   "body.w11b.sneakernet.1": "This phone is no longer in the family, so a bundle cannot be created or imported for it.",
   "body.w11b.sneakernet.2": "For a phone with no signal. Both files are encrypted with a passphrase you type here and on the phone, so nobody carrying the file can read it.",
   "body.w11b.sneakernet.3": "Passphrase for the policy file",
