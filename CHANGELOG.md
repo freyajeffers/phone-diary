@@ -1,3 +1,9 @@
+## Unreleased — KB-SMS-01 audited SMS readers
+
+- Added SMS and SMS metadata capability allowlist entries while preserving envelope-v2 reporting.
+- Added owner/parent-audited SMS thread aggregation and chronological message pagination RPCs with metadata-only body indicators and closed API grants.
+- Added pgTAP coverage for aggregation, ordering, pagination, authorization, capability persistence, and `READ_SENSITIVE_DATA` audit rows.
+
 ## [0.30.2] — 2026-12-16
 
 - Fixed SQLCipher postKey execution for `PRAGMA secure_delete = ON`.
