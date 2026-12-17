@@ -29,6 +29,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import pd.screen_snapshot.v1.CaptureEnv
+import pd.screen_snapshot.v1.MAX_SNAPSHOT_BYTES
 import pd.screen_snapshot.v1.ScreenSnapshot
 import pd.screen_snapshot.v1.fromAccessibility
 import pd.screen_snapshot.v1.pruneSnapshot
@@ -424,7 +425,10 @@ class AppGuardService : AccessibilityService() {
         captureExecutor.execute {
             val result = ScreenText.normalise(rawText)
             if (result.isEmpty) return@execute
-            val snapshotJson = snapshot?.let { pruneSnapshot(it).toCanonicalJson() }
+            val snapshotJson =
+                snapshot
+                    ?.let { pruneSnapshot(it).toCanonicalJson() }
+                    ?.takeIf { it.toByteArray(Charsets.UTF_8).size <= MAX_SNAPSHOT_BYTES }
             val hash = sha256(result.text + "\u0000" + (snapshotJson ?: ""))
             lastCaptureAt[packageName] = now
             if (lastCaptureHash[packageName] == hash) return@execute
@@ -445,7 +449,11 @@ class AppGuardService : AccessibilityService() {
                                 put("screen_text", result.text)
                                 put("truncated", result.truncated)
                                 put("content_hash", hash)
-                                snapshotJson?.let { put("screen_snapshot", Json.parseToJsonElement(it)) }
+                                snapshotJson?.let {
+                                    val snapshot = Json.parseToJsonElement(it)
+                                    put("snapshot", snapshot)
+                                    put("screen_snapshot", snapshot)
+                                }
                             },
                     ),
                 )
