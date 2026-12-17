@@ -1,3 +1,8 @@
+## Unreleased — screen snapshot ingest key alignment
+
+- Screen snapshot ingest now accepts both the legacy `snapshot` and Android `screen_snapshot` payload keys while storing one canonical `pd.screen_snapshot.v1` derived object and preserving `has_snapshot` markers.
+- Added pgTAP coverage for both producer keys, parent reads, and sensitive-read audit logging.
+
 ## [0.30.2] — 2026-12-16
 
 - Fixed SQLCipher postKey execution for `PRAGMA secure_delete = ON`.
