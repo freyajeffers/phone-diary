@@ -53,6 +53,8 @@
 ## Unreleased — SS-06 audited screen snapshot reads
 
 - Missing or expired diary snapshot links now return a localized, CSP-safe 404 page with a direct link back to the diary.
+- Diary screen snapshots now open in an in-page, focus-managed modal with SSR SVG/details fragments and a zero-JavaScript full-page fallback.
+
 - Added owner/parent-audited and current-device screen snapshot RPCs with consent, expiry, live/archive metadata matching, and byte-identical single-event response shapes.
 - Activity rows now expose event identity, payload-derived snapshot history, and active snapshot presence without embedding snapshot JSON.
 - Added zero-JS/CSP-safe SSR SVG previews with external palette classes, portal timeline links, en/es copy, PII-log fixtures, and accessibility/no-JS render coverage.

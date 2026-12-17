@@ -8,6 +8,7 @@ import {
   pageHref,
   pager,
   searchSection,
+  snapshotModal,
   timeZoneBadge,
 } from "../lib/diary-view.js";
 import { emptyState } from "../lib/empty-state.js";
@@ -223,7 +224,8 @@ ${heading}
 ${weekStrip}
 ${timeline}
 ${searchHtml}
-${notice}`;
+${notice}
+${snapshotModal()}`;
   }
 
   const rows = entries
@@ -268,5 +270,6 @@ ${timeline}
 ${searchHtml}
 <p class="lede">${t("body.w11b.pages-stats.13")}</p>
 <div class="cards">${rows}</div>
-${entriesPager}`;
+${entriesPager}
+${snapshotModal()}`;
 }

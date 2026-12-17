@@ -28,7 +28,7 @@ import {
 } from "../lib/queries.js";
 import { describeQuery, parseQuery, zeroResultRecovery } from "../lib/search.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
-import { screenSnapshotPage } from "../lib/diary-view.js";
+import { screenSnapshotModal, screenSnapshotPage, snapshotModalScript } from "../lib/diary-view.js";
 import { diaryPage, errorPage, statsPage } from "../views.js";
 import { t } from "../i18n/index.js";
 import { deviceInFamily } from "./device.js";
@@ -89,6 +89,15 @@ export async function getDeviceScreenSnapshot(c) {
     return c.json({ error: "AUDIT_UNAVAILABLE" }, 503);
   }
   if (!payload) return snapshotNotFound(c, family, session, backHref);
+
+  if (c.req.query("fragment") === "1") {
+    return c.html(screenSnapshotModal({
+      device,
+      snapshot: payload,
+      snapshotHref: snapshotPath,
+      mode: c.req.query("mode"),
+    }));
+  }
 
   return html(
     c,
@@ -218,6 +227,7 @@ export async function getDeviceDiary(c) {
       title: `Diary · ${device.nickname}`,
       email: session.email,
       familyId: family.id,
+      scripts: snapshotModalScript(),
       body: diaryPage({
         device,
         entries,
