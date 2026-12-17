@@ -9,6 +9,7 @@
 
 ## [0.30.2] — 2026-12-16
 
+- Android screen-text events now dual-emit canonical `snapshot` and legacy `screen_snapshot` keys when the bounded structural payload fits 32 KiB; canonical snapshots use the `pd.screen_snapshot.v1` `v` envelope and surrogate-safe clipping.
 - Fixed SQLCipher postKey execution for `PRAGMA secure_delete = ON`.
 - Added self-healing removal of 0-byte corrupted database files on initialization.
 - Added user CA trust anchor support in network security config for Cloudflare Zero Trust Gateway.

@@ -346,7 +346,8 @@ class GuardDialerHeadsUpAndScreenTextTest {
             assertTrue("missing required field $field", payload.contains("put(\"$field\""))
         }
         assertTrue(payload.contains("snapshotJson?.let"))
-        assertTrue(payload.contains("put(\"screen_snapshot\", Json.parseToJsonElement(it))"))
+        assertTrue(payload.contains("put(\"snapshot\", snapshot)"))
+        assertTrue(payload.contains("put(\"screen_snapshot\", snapshot)"))
         assertTrue(capture.contains("consentCategory = \"screen_text\""))
     }
 

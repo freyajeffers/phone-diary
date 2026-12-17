@@ -27,6 +27,7 @@ const val MAX_HINT: Int = 160
 const val MAX_ERROR: Int = 160
 const val MAX_WEBVIEW_NODES: Int = 160
 const val MAX_WEBVIEW_BYTES: Int = 16_384
+const val MAX_SNAPSHOT_BYTES: Int = 32_768
 
 /** A device-independent rectangle used by the pure pruning and hashing stages. */
 data class Rect(
@@ -248,7 +249,9 @@ fun sanitizeText(
     if (explicitPassword || inputType in setOf(0x80, 0xE0, 0x90, 0x10)) {
         return "•".repeat(minOf(text.length, 24))
     }
-    return if (text.length <= limit) text else text.substring(0, limit)
+    if (text.length <= limit) return text
+    val end = if (limit > 0 && Character.isHighSurrogate(text[limit - 1])) limit - 1 else limit
+    return text.substring(0, end)
 }
 
 private fun isPassword(node: AccessibilityNodeInfo): Boolean {
@@ -692,7 +695,7 @@ private fun closeBounds(
 /** Stable, allocation-light canonical JSON for pd.screen_snapshot.v1. */
 fun ScreenSnapshot.toCanonicalJson(): String {
     val out = StringBuilder()
-    out.append('{').field("schema", schema).append(",\"windows\":[")
+    out.append('{').field("v", schema).append(",\"windows\":[")
     windows.forEachIndexed { index, window ->
         if (index > 0) out.append(',')
         out

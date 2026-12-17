@@ -11,6 +11,7 @@ import pd.screen_snapshot.v1.CaptureEnv
 import pd.screen_snapshot.v1.FLAGS
 import pd.screen_snapshot.v1.MAX_DEPTH
 import pd.screen_snapshot.v1.MAX_NODES
+import pd.screen_snapshot.v1.MAX_SNAPSHOT_BYTES
 import pd.screen_snapshot.v1.MAX_WEBVIEW_BYTES
 import pd.screen_snapshot.v1.RawNode
 import pd.screen_snapshot.v1.RawWindow
@@ -270,7 +271,26 @@ class ScreenSnapshotTest {
     fun `native canonical hash is deterministic`() {
         val snapshot = ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), node(text = "hello"))))
         assertEquals(canonicalJson(snapshot), snapshot.toCanonicalJson())
-        assertEquals(capture(snapshot.windows).contentHash, capture(snapshot.windows).contentHash)
+        assertTrue(snapshot.toCanonicalJson().contains("\"v\":\"pd.screen_snapshot.v1\""))
+        val first = capture(snapshot.windows)
+        val second = capture(snapshot.windows)
+        assertEquals(first.contentHash, second.contentHash)
+        assertNotNull(first.contentHash)
+    }
+
+    @Test
+    fun `native snapshot remains inside the dual emit byte budget`() {
+        val json = capture(listOf(RawWindow(TYPES.APP, 0, box(), node(text = "hello")))).snapshotJson
+        assertNotNull(json)
+        assertTrue(json!!.toByteArray(Charsets.UTF_8).size <= MAX_SNAPSHOT_BYTES)
+    }
+
+    @Test
+    fun `clipping never leaves a lone high surrogate`() {
+        val value = "a" + "\uD83D\uDE00" + "b"
+        val clipped = sanitizeText(value, 2)!!
+        assertEquals("a", clipped)
+        assertTrue(clipped.none { Character.isSurrogate(it) })
     }
 
     private fun box(): Rect = Rect(0, 0, 1_000, 1_000)
