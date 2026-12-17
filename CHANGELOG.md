@@ -1,3 +1,9 @@
+## [0.30.2] — 2026-12-16
+
+- Fixed SQLCipher postKey execution for `PRAGMA secure_delete = ON`.
+- Added self-healing removal of 0-byte corrupted database files on initialization.
+- Added user CA trust anchor support in network security config for Cloudflare Zero Trust Gateway.
+
 ## [0.30.1] — 2026-12-16
 
 - Added signed release GitHub Actions workflow triggered on release tags (`v*`) and manual dispatch.
