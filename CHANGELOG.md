@@ -10,6 +10,11 @@
 
 - Added first-class `call_log` consent copy, READ_CALL_LOG runtime permission planning, and a granted/denied/unavailable capability report.
 - Added JVM coverage for call-log crisis-number filtering and composite watermark advancement.
+## Unreleased — KB-SMS-01 audited SMS readers
+
+- Added SMS and SMS metadata capability allowlist entries while preserving envelope-v2 reporting.
+- Added owner/parent-audited SMS thread aggregation and chronological message pagination RPCs with metadata-only body indicators and closed API grants.
+- Added pgTAP coverage for aggregation, ordering, pagination, authorization, capability persistence, and `READ_SENSITIVE_DATA` audit rows.
 
 ## [0.30.2] — 2026-12-16
 
