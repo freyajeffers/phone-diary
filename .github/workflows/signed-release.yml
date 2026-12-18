@@ -28,8 +28,6 @@ name: Signed release
 # this workflow cannot write to it.
 
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
     inputs:
       version_code:
@@ -61,7 +59,6 @@ jobs:
     environment: release
     env:
       PD_RELEASE_KEYSTORE: ${{ github.workspace }}/.signing/release.jks
-      PD_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.PD_RELEASE_KEYSTORE_PASSWORD }}
       PD_RELEASE_KEY_ALIAS: ${{ vars.PD_RELEASE_KEY_ALIAS || 'phonediary' }}
       PD_SUPABASE_URL: ${{ vars.PD_SUPABASE_URL }}
       PD_SUPABASE_ANON_KEY: ${{ secrets.PD_SUPABASE_ANON_KEY }}
@@ -123,6 +120,7 @@ jobs:
       - name: Materialise the release keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.PD_RELEASE_KEYSTORE_BASE64 }}
+          PD_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.PD_RELEASE_KEYSTORE_PASSWORD }}
         run: |
           if [ -z "$KEYSTORE_BASE64" ] || [ -z "$PD_RELEASE_KEYSTORE_PASSWORD" ]; then
             echo "error: PD_RELEASE_KEYSTORE_BASE64 and PD_RELEASE_KEYSTORE_PASSWORD must be configured" >&2
@@ -148,6 +146,8 @@ jobs:
 
       - name: Build the signed release APK
         working-directory: android
+        env:
+          PD_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.PD_RELEASE_KEYSTORE_PASSWORD }}
         run: |
           ./gradlew --no-daemon --console=plain :app:assembleRelease \
             -PpdVersionCode="$PD_VERSION_CODE" \
@@ -157,6 +157,8 @@ jobs:
             -PpdPortalUrl="$PD_PORTAL_URL"
 
       - name: Verify signer, scheme and manifest
+        env:
+          PD_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.PD_RELEASE_KEYSTORE_PASSWORD }}
         run: |
           APK=$(ls -t android/app/build/outputs/apk/release/*.apk | head -1)
           test -n "$APK"
@@ -206,7 +208,7 @@ jobs:
           retention-days: 90
 
       - name: Publish the verified APK to a GitHub release
-        if: github.event_name == 'push' || inputs.publish
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
           LEAVE_DRAFT: ${{ (github.event_name == 'workflow_dispatch' && inputs.draft) && 'true' || 'false' }}

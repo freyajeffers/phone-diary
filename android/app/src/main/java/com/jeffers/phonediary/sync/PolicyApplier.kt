@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.sync
 
 import android.content.Context
+import android.util.Log
 import com.jeffers.phonediary.admin.DeviceOwnerPolicyController
 import com.jeffers.phonediary.admin.GraduationDisclosure
 import com.jeffers.phonediary.admin.GraduationGate
@@ -16,6 +17,16 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+
+private fun ackPolicy(
+    api: PolicyApi,
+    revision: Int,
+    state: String,
+    reason: String?,
+) {
+    runCatching { api.ackPolicy(revision, state, reason) }
+        .onFailure { Log.w("PD_POLICY", "policy acknowledgement failed: $revision", it) }
+}
 
 object PolicyApplier {
     sealed interface Outcome {
@@ -61,7 +72,12 @@ object PolicyApplier {
         // apply, and asking the server to re-send a signature for it is a round trip for
         // an answer the phone already has.
         val stored = store.load()
-        if (stored != null && revision <= stored.revision) return Outcome.UpToDate
+        if (stored != null && revision <= stored.revision) {
+            // A previous apply may have committed locally while this acknowledgement failed.
+            // Re-acknowledge the equal revision without reapplying the policy.
+            if (revision == stored.revision) ackPolicy(api, revision, "applied", null)
+            return Outcome.UpToDate
+        }
 
         val canonical = fetched["canonical"]?.jsonPrimitive?.contentOrNull
         val expectedSha = fetched["sha256"]?.jsonPrimitive?.contentOrNull
@@ -92,7 +108,7 @@ object PolicyApplier {
             CustodyJson.cosignature(fetched["parent_cosignature"] as? JsonObject)
 
         if (canonical == null || expectedSha == null || keyId == null || signingKey == null || signature == null) {
-            api.ackPolicy(revision, "rejected", INCOMPLETE_ENVELOPE)
+            ackPolicy(api, revision, "rejected", INCOMPLETE_ENVELOPE)
             return Outcome.Rejected(revision, INCOMPLETE_ENVELOPE)
         }
 
@@ -150,7 +166,7 @@ object PolicyApplier {
                             .record("POLICY_CHANGED", "collection rules updated")
                     }
                 }
-                api.ackPolicy(revision, "applied", null)
+                ackPolicy(api, revision, "applied", null)
                 Outcome.Applied(outcome.revision)
             }
 
@@ -158,7 +174,7 @@ object PolicyApplier {
                 // A latched household's refusal is a custody event, not a bad signature: the
                 // child's own receipt should say the second signature was missing or wrong.
                 if (outcome.reason in CUSTODY_REFUSALS) recordCosignRefusal(context)
-                api.ackPolicy(revision, "rejected", outcome.reason)
+                ackPolicy(api, revision, "rejected", outcome.reason)
                 Outcome.Rejected(revision, outcome.reason)
             }
 

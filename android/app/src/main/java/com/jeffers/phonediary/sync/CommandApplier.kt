@@ -75,7 +75,12 @@ object CommandApplier {
         var refreshPolicy = false
 
         commands.forEach { command ->
-            val result = applyOne(api, bonuses, pauses, usage, context, command)
+            val result =
+                runCatching { applyOne(api, bonuses, pauses, usage, context, command) }
+                    .getOrElse { error ->
+                        Log.e(TAG, "command application failed", error)
+                        CommandResult(error = "command_failed")
+                    }
             if (result.applied && requiresGovernanceReconcile(command["kind"]?.jsonPrimitive?.contentOrNull)) {
                 runCatching {
                     com.jeffers.phonediary.admin.DeviceOwnerPackageController
@@ -107,12 +112,18 @@ object CommandApplier {
         val id = command["command_id"]?.jsonPrimitive?.contentOrNull
         val kind = command["kind"]?.jsonPrimitive?.contentOrNull
         if (id == null || kind == null) return CommandResult(error = "malformed command")
+        // A side effect may have completed while its acknowledgement was unavailable. Re-acknowledge
+        // the durable applied state without running the side effect a second time.
+        if (AppliedCommands.contains(id, context)) {
+            safeAckCommand(api, id, "applied", null)
+            return CommandResult(applied = true)
+        }
 
         // R8-01. A command is a signed document or it is not applied. The gates run before the
         // kind is dispatched, so no branch below can be reached by a command that failed them.
         val gate = commandGate(command, id, kind, context)
         if (gate is CommandGate.Refused) {
-            api.ackCommand(id, "rejected", gate.reason)
+            safeAckCommand(api, id, "rejected", gate.reason)
             return CommandResult(error = gate.reason)
         }
         // The restricted kinds need more than "not refused": they need a signature, whatever the
@@ -176,14 +187,14 @@ object CommandApplier {
                 ?.contentOrNull
                 ?.toIntOrNull()
         if (packageName == null || minutes == null || minutes <= 0) {
-            api.ackCommand(id, "rejected", "malformed_payload")
+            safeAckCommand(api, id, "rejected", "malformed_payload")
             return CommandResult(error = "bonus_time without package or minutes")
         }
         val today = bonuses.bonusToday(packageName, java.time.ZoneId.systemDefault())
         if (minutes > BONUS_CEILING_MINUTES || today + minutes > BONUS_CEILING_MINUTES) {
             // The audit's number, applied to the day rather than to one grant: two grants of
             // 200 minutes are the same bypass as one of 400.
-            api.ackCommand(id, "rejected", "bonus_ceiling")
+            safeAckCommand(api, id, "rejected", "bonus_ceiling")
             return CommandResult(error = "bonus_time over the daily ceiling")
         }
         bonuses.addGrant(
@@ -197,7 +208,7 @@ object CommandApplier {
         notifyParentUpdate("bonus_time") {
             ParentUpdateNotifier.bonusTime(context, packageName, minutes)
         }
-        api.ackCommand(id, "applied", null)
+        safeAckCommand(api, id, "applied", null)
         return CommandResult(applied = true)
     }
 
@@ -220,7 +231,7 @@ object CommandApplier {
         val until = clampPauseUntil(requestedUntil, System.currentTimeMillis())
         pauses.pauseUntil(until)
         notifyParentUpdate("pause") { ParentUpdateNotifier.pause(context, until) }
-        api.ackCommand(id, "applied", null)
+        safeAckCommand(api, id, "applied", null)
         return CommandResult(applied = true)
     }
 
@@ -232,7 +243,7 @@ object CommandApplier {
     ): CommandResult {
         pauses.resume()
         notifyParentUpdate("resume") { ParentUpdateNotifier.resume(context) }
-        api.ackCommand(id, "applied", null)
+        safeAckCommand(api, id, "applied", null)
         return CommandResult(applied = true)
     }
 
@@ -242,7 +253,7 @@ object CommandApplier {
     ): CommandResult {
         // The device already fetches the policy every cycle; this asks for it now, so an
         // impatient parent does not wait for the next window.
-        api.ackCommand(id, "applied", null)
+        safeAckCommand(api, id, "applied", null)
         return CommandResult(applied = true, refreshPolicy = true)
     }
 
@@ -253,7 +264,7 @@ object CommandApplier {
     ): CommandResult {
         com.jeffers.phonediary.update.SilentUpdaterWorker
             .enqueueNow(context)
-        api.ackCommand(id, "applied", null)
+        safeAckCommand(api, id, "applied", null)
         return CommandResult(applied = true)
     }
 
@@ -265,11 +276,11 @@ object CommandApplier {
     ): CommandResult {
         val report = DeviceOwnerUnenroller.unenrollRemote(context, command)
         if (report.ownerCleared) {
-            api.ackCommand(id, "applied", null)
+            safeAckCommand(api, id, "applied", null)
             return CommandResult(applied = true)
         }
         val error = report.errors.firstOrNull() ?: "unenroll_failed"
-        api.ackCommand(id, "rejected", error)
+        safeAckCommand(api, id, "rejected", error)
         return CommandResult(error = error)
     }
 
@@ -291,7 +302,7 @@ object CommandApplier {
                     commandId = id,
                     acknowledge = { commandId, state, reason ->
                         sessionSnapshot?.let(api::restoreSession)
-                        api.ackCommand(commandId, state, reason)
+                        safeAckCommand(api, commandId, state, reason)
                     },
                     wipeLocalState = { BackupService(context).wipeLocalState() },
                     clearDeviceStore = {
@@ -318,7 +329,7 @@ object CommandApplier {
         kind: String,
     ): CommandResult {
         // Reporting an unimplemented command is better than pretending it was applied.
-        api.ackCommand(id, "rejected", "unsupported")
+        safeAckCommand(api, id, "rejected", "unsupported")
         return CommandResult(error = "unsupported command: $kind")
     }
 
@@ -431,6 +442,16 @@ internal sealed interface CommandGate {
     data class Refused(
         val reason: String,
     ) : CommandGate
+}
+
+internal fun safeAckCommand(
+    api: PhoneDiaryApi,
+    commandId: String,
+    state: String,
+    reason: String?,
+) {
+    runCatching { api.ackCommand(commandId, state, reason) }
+        .onFailure { Log.w("PD_COMMAND", "command acknowledgement failed: $commandId", it) }
 }
 
 private fun commandGate(

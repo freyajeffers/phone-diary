@@ -275,8 +275,9 @@ begin
   v_retention_days := coalesce(
     (select default_days from public.retention_settings where device_id = v_device), 7);
 
-  -- Counted separately: "rejected" means malformed, "blocked" means the parent
-  -- asked for it, and conflating them would hide a working rule in a bug number.
+  begin
+    -- Counted separately: "rejected" means malformed, "blocked" means the parent
+    -- asked for it, and conflating them would hide a working rule in a bug number.
   select count(*) into v_blocked
   from jsonb_to_recordset(p_batch) as x(payload jsonb)
   where exists (
@@ -376,6 +377,10 @@ begin
     'location_precise_allowed', v_location_allowed,
     'retention_days', v_retention_days
   );
+  exception when others then
+    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+      detail = 'event batch contains an invalid typed field';
+  end;
 end;
 $$;
 

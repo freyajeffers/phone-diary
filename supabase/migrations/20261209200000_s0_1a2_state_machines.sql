@@ -988,18 +988,19 @@ begin
   v_family := public.pd_require_active_device(v_device, true);
   v_proof := public.pd_record_device_batch_proof(v_family, v_device, p_batch);
 
-  with incoming as (
-    select *
-    from jsonb_to_recordset(p_batch) as x(
-      local_date date,
-      timezone text,
-      package_name text,
-      category text,
-      foreground_seconds int,
-      source text,
-      completeness text
-    )
-  ), upserted as (
+  begin
+    with incoming as (
+      select *
+      from jsonb_to_recordset(p_batch) as x(
+        local_date date,
+        timezone text,
+        package_name text,
+        category text,
+        foreground_seconds int,
+        source text,
+        completeness text
+      )
+    ), upserted as (
     insert into public.usage_buckets (
       family_id, device_id, local_date, timezone, package_name, category,
       foreground_seconds, source, completeness, last_sync_at, sync_proof_id
@@ -1029,6 +1030,10 @@ begin
     'rejected', greatest(v_count - v_rows, 0),
     'sync_proof_id', v_proof
   );
+  exception when others then
+    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+      detail = 'usage batch contains an invalid typed field';
+  end;
 end;
 $$;
 

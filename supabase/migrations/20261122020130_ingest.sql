@@ -164,23 +164,24 @@ begin
 
   select family_id into v_family from public.devices where id = v_device;
 
-  with incoming as (
-    select *
-    from jsonb_to_recordset(p_batch) as x(
-      event_id uuid,
-      event_type text,
-      schema_version int,
-      observed_at timestamptz,
-      recorded_at timestamptz,
-      timezone text,
-      status text,
-      source text,
-      consent_category text,
-      consent_version int,
-      policy_revision int,
-      payload jsonb
-    )
-  ), inserted as (
+  begin
+    with incoming as (
+      select *
+      from jsonb_to_recordset(p_batch) as x(
+        event_id uuid,
+        event_type text,
+        schema_version int,
+        observed_at timestamptz,
+        recorded_at timestamptz,
+        timezone text,
+        status text,
+        source text,
+        consent_category text,
+        consent_version int,
+        policy_revision int,
+        payload jsonb
+      )
+    ), inserted as (
     insert into public.device_events (
       family_id, device_id, event_id, event_type, schema_version,
       observed_at, recorded_at, timezone, status, source,
@@ -213,6 +214,10 @@ begin
     'accepted', v_accepted,
     'rejected', greatest(v_count - v_accepted, 0)
   );
+  exception when others then
+    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+      detail = 'event batch contains an invalid typed field';
+  end;
 end;
 $$;
 
@@ -254,18 +259,19 @@ begin
 
   select family_id into v_family from public.devices where id = v_device;
 
-  with incoming as (
-    select *
-    from jsonb_to_recordset(p_batch) as x(
-      local_date date,
-      timezone text,
-      package_name text,
-      category text,
-      foreground_seconds int,
-      source text,
-      completeness text
-    )
-  ), upserted as (
+  begin
+    with incoming as (
+      select *
+      from jsonb_to_recordset(p_batch) as x(
+        local_date date,
+        timezone text,
+        package_name text,
+        category text,
+        foreground_seconds int,
+        source text,
+        completeness text
+      )
+    ), upserted as (
     insert into public.usage_buckets (
       family_id, device_id, local_date, timezone, package_name, category,
       foreground_seconds, source, completeness, last_sync_at
@@ -292,6 +298,10 @@ begin
     'accepted', v_rows,
     'rejected', greatest(v_count - v_rows, 0)
   );
+  exception when others then
+    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+      detail = 'usage batch contains an invalid typed field';
+  end;
 end;
 $$;
 

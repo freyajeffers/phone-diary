@@ -84,18 +84,23 @@ class PreviousEnrollmentWipeTest {
                 "CaptureLog.forContext(context).clear()",
                 "SplitCustodyStore(context).clearCustody()",
             )
+        val wipeHelper = source.indexOf("private fun clearPreviousFamilyStores")
+        assertTrue("pairing must invoke the wipe helper before saving", source.indexOf("clearPreviousFamilyStores(context)") < saved)
+        assertTrue("the wipe helper must exist", wipeHelper >= 0)
         for (wipe in wipes) {
-            val at = source.indexOf(wipe)
-            assertTrue("$wipe must run during pairing", at >= 0 && at < saved)
+            assertTrue("$wipe must run in the wipe helper", source.indexOf(wipe, wipeHelper) >= 0)
         }
+
+        assertTrue(
+            "old push cleanup must be prepared before saving the replacement",
+            source.indexOf("PushEndpointCleanup.prepareForIdentityClear(context, previous)") < saved,
+        )
 
         // Registration at the end: a push wake-up can start a sync immediately, so it must
         // not be able to run before the wipe or before the new enrollment is durable.
         val registered = source.indexOf("UnifiedPushRegistrar.registerIfAvailable(context)")
         assertTrue("push registration must still happen during pairing", registered > saved)
-        for (wipe in wipes) {
-            assertTrue("$wipe must run before push registration", source.indexOf(wipe) < registered)
-        }
+        assertTrue("the wipe helper call must precede push registration", source.indexOf("clearPreviousFamilyStores(context)") < registered)
     }
 
     /**
@@ -270,19 +275,16 @@ class PreviousEnrollmentWipeTest {
         // and only there: a same-device, same-family re-pair is continuity.
         val source = mainSourceInAnyModule("java/com/jeffers/phonediary/pairing/EnrollmentService.kt")
         val saved = source.indexOf("DeviceStore(context).save(enrollment)")
-        val cleared = source.indexOf("SplitCustodyStore(context).clearCustody()")
-        assertTrue("the custody clear must run during household-change pairing", cleared >= 0 && cleared < saved)
-
-        val guard =
-            source.lastIndexOf(
-                "if (previous != null && shouldClearFamilyStores(previous, enrollment))",
-                cleared,
-            )
-        assertTrue("the custody clear must be inside the household-change guard", guard in 0..cleared)
-        val block = source.substring(guard, cleared)
-        assertFalse(
-            "the custody clear must not sit outside the household-change guard",
-            block.contains("DeviceStore(context).save(enrollment)"),
+        val helper = source.indexOf("private fun clearPreviousFamilyStores")
+        assertTrue("the wipe helper must exist", helper >= 0)
+        assertTrue(
+            "the custody clear must run in the wipe helper",
+            source.indexOf("SplitCustodyStore(context).clearCustody()", helper) >= 0,
+        )
+        val guard = source.lastIndexOf("if (previous != null && shouldClearFamilyStores(previous, enrollment))", helper)
+        assertTrue(
+            "the wipe helper call must be inside the household-change guard",
+            guard >= 0 && source.indexOf("clearPreviousFamilyStores(context)", guard) >= 0,
         )
     }
 

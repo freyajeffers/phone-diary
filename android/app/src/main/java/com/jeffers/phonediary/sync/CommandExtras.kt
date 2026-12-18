@@ -43,7 +43,7 @@ object CommandExtras {
         val policy = stored?.let { record -> ManagedDevicePolicy.fromBody(record.body) }
         val contact = policy?.iceContact
         if (enabled && !LostMode.engage(context, contact)) {
-            api.ackCommand(id, "rejected", "not_device_owner")
+            safeAckCommand(api, id, "rejected", "not_device_owner")
             return CommandApplier.CommandResult(error = "lost_mode needs a Device Owner")
         }
         if (!enabled) LostMode.clear(context, contact)
@@ -51,7 +51,7 @@ object CommandExtras {
             if (enabled) "LOST_MODE_ENGAGED" else "LOST_MODE_CLEARED",
             if (enabled) "the lock screen says this phone is lost" else "the lock screen is back to normal",
         )
-        api.ackCommand(id, "applied", null)
+        safeAckCommand(api, id, "applied", null)
         return CommandApplier.CommandResult(applied = true)
     }
 
@@ -79,7 +79,7 @@ object CommandExtras {
                 ?.contentOrNull
                 ?.toIntOrNull()
         if (packageName == null || !PACKAGE_PATTERN.matches(packageName)) {
-            api.ackCommand(id, "rejected", "malformed_payload")
+            safeAckCommand(api, id, "rejected", "malformed_payload")
             return CommandApplier.CommandResult(error = "override without a package")
         }
         val until = OverrideWindow.until(minutes)
@@ -88,7 +88,7 @@ object CommandExtras {
         CaptureLog
             .forContext(context)
             .record("OVERRIDE_ALLOWED", "$packageName ${OverrideWindow.describe(until)}")
-        api.ackCommand(id, "applied", null)
+        safeAckCommand(api, id, "applied", null)
         return CommandApplier.CommandResult(applied = true)
     }
 

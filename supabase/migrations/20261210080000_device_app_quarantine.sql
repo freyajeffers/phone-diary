@@ -36,6 +36,7 @@ declare
   v_present int;
   v_removed int;
   v_proof uuid;
+  v_item jsonb;
 begin
   v_device := public.current_device_id();
   if v_device is null then
@@ -55,10 +56,18 @@ begin
       detail = 'max 600 apps per report';
   end if;
 
+  for v_item in select value from jsonb_array_elements(p_apps) loop
+    if jsonb_typeof(v_item) is distinct from 'object'
+       or coalesce(jsonb_typeof(v_item -> 'is_system'), 'null') not in ('boolean', 'null')
+       or coalesce(jsonb_typeof(v_item -> 'quarantined'), 'null') not in ('boolean', 'null') then
+      raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+        detail = 'app boolean fields must be JSON booleans';
+    end if;
+  end loop;
+
   -- R7-02: an inventory is device-signed evidence, not a table anyone may edit. The batch
   -- becomes a `device_sync_proofs` row first, and every row written below carries that
-  -- proof id; the trigger on `device_apps` refuses a label change that does not arrive
-  -- with a new one.
+  -- proof id.
   v_family := public.pd_require_active_device(v_device, true);
   v_proof := public.pd_record_device_batch_proof(v_family, v_device, p_apps);
 

@@ -185,7 +185,19 @@ begin
       detail = 'the proof names a key fingerprint that is not this phone''s';
   end if;
 
-  if coalesce((p_proof ->> 'event_count')::int, -1) <> v_count then
+  if p_proof ->> 'event_count' is not null
+     and p_proof ->> 'event_count' !~ '^[0-9]{1,9}$'
+     or p_proof ->> 'envelope_version' is not null
+     and p_proof ->> 'envelope_version' !~ '^[0-9]{1,4}$'
+     or nullif(p_proof ->> 'local_seq_from', '') is not null
+     and p_proof ->> 'local_seq_from' !~ '^[0-9]{1,18}$'
+     or nullif(p_proof ->> 'local_seq_to', '') is not null
+     and p_proof ->> 'local_seq_to' !~ '^[0-9]{1,18}$' then
+    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+      detail = 'proof numeric fields are out of range';
+  end if;
+
+  if coalesce((p_proof ->> 'event_count')::integer, -1) <> v_count then
     raise exception using errcode = 'PT400', message = 'PROOF_MISMATCH',
       detail = format('the proof claims %s events; the batch has %s',
                       coalesce(p_proof ->> 'event_count', 'nothing'), v_count);
@@ -206,9 +218,24 @@ begin
     event_count, key_fingerprint, proof_signature, proof_kind
   ) values (
     v_family, p_device, v_batch_sha,
-    coalesce((p_proof ->> 'envelope_version')::smallint, 1),
-    nullif(p_proof ->> 'local_seq_from', '')::bigint,
-    nullif(p_proof ->> 'local_seq_to', '')::bigint,
+    coalesce(
+      case
+        when p_proof ->> 'envelope_version' ~ '^[0-9]{1,4}$'
+          then (p_proof ->> 'envelope_version')::smallint
+        else null
+      end,
+      1
+    ),
+    case
+      when p_proof ->> 'local_seq_from' ~ '^[0-9]{1,18}$'
+        then (p_proof ->> 'local_seq_from')::bigint
+      else null
+    end,
+    case
+      when p_proof ->> 'local_seq_to' ~ '^[0-9]{1,18}$'
+        then (p_proof ->> 'local_seq_to')::bigint
+      else null
+    end,
     v_count, v_fingerprint, v_signature, 'sneakernet'
   )
   on conflict (device_id, batch_sha256) do nothing

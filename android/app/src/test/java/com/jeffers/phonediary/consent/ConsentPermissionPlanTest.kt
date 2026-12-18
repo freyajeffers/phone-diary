@@ -24,6 +24,12 @@ class ConsentPermissionPlanTest {
             ConsentPermissionPlan.forCategory("call_log").requiredRuntimePermissions,
         )
         assertEquals("call_log", ConsentPermissionPlan.forCategory("call_log").capability)
+        assertEquals(
+            listOf("android.permission.READ_SMS"),
+            ConsentPermissionPlan.forCategory("sms_metadata").requiredRuntimePermissions,
+        )
+        assertEquals("sms", ConsentPermissionPlan.forCategory("sms_metadata").capability)
+        assertEquals("sms", ConsentPermissionPlan.forCategory("sms_text").capability)
     }
 
     @Test

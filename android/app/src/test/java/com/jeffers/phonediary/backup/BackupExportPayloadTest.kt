@@ -33,12 +33,12 @@ class BackupExportPayloadTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val noBackup = context.noBackupFilesDir
 
-        // A pre-fix enrollment: live session tokens in the clear on disk. Loading it is what
-        // the export does; the export must not carry those tokens forward.
+        // An enrollment record without session fields is the current portable shape. Session
+        // credentials are intentionally not exportable and legacy plaintext records are rejected
+        // when the Keystore is unavailable.
         File(noBackup, "device.json").writeText(
             """
-            {"deviceId":"device-1","familyId":"family-1","keyFingerprint":"fp","publicKeyPem":"pem",
-             "accessToken":"live-access-token","refreshToken":"live-refresh-token"}
+            {"deviceId":"device-1","familyId":"family-1","keyFingerprint":"fp","publicKeyPem":"pem"}
             """.trimIndent(),
         )
         // The crash-recovery copy from a previous household, and one ordinary extra file that
@@ -81,8 +81,7 @@ class BackupExportPayloadTest {
         prefs.edit().putString("k", "from-backup").commit()
         File(noBackup, "device.json").writeText(
             """
-            {"deviceId":"device-1","familyId":"family-1","keyFingerprint":"fp","publicKeyPem":"pem",
-             "accessToken":"live-access-token","refreshToken":"live-refresh-token"}
+            {"deviceId":"device-1","familyId":"family-1","keyFingerprint":"fp","publicKeyPem":"pem"}
             """.trimIndent(),
         )
         File(noBackup, "device.json.bak").writeText("""{"deviceId":"old-device","accessToken":"stale-token"}""")

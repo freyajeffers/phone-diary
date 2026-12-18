@@ -58,11 +58,31 @@ PORTAL_URL=${PD_PORTAL_URL:-$(config_value PD_PORTAL_URL)}
 KEYSTORE_PASSWORD=$(config_value PD_RELEASE_KEYSTORE_PASSWORD)
 
 missing=()
-for name in KEYSTORE KEYSTORE_PASSWORD BACKEND_URL ANON_KEY; do
+for name in KEYSTORE KEYSTORE_PASSWORD BACKEND_URL ANON_KEY PINNED_SIGNING_KEYS PORTAL_URL; do
   [[ -n "${!name:-}" ]] || missing+=("$name")
 done
 if (( ${#missing[@]} )); then
   echo "error: $CFG is missing: ${missing[*]}" >&2
+  exit 1
+fi
+
+validate_pinned_signing_keys() {
+  local entry key_id payload pem
+  IFS=',' read -r -a entries <<<"$PINNED_SIGNING_KEYS"
+  ((${#entries[@]} > 0)) || return 1
+  for entry in "${entries[@]}"; do
+    key_id=${entry%%:*}
+    payload=${entry#*:}
+    [[ "$key_id" =~ ^[A-Za-z0-9._-]{1,64}$ && "$payload" != "$entry" ]] || return 1
+    pem=$(printf '%s' "$payload" | base64 --decode 2>/dev/null) || return 1
+    grep -qF -- '-----BEGIN PUBLIC KEY-----' <<<"$pem" || return 1
+    grep -qF -- '-----END PUBLIC KEY-----' <<<"$pem" || return 1
+    openssl pkey -pubin -inform PEM -noout -text -in <(printf '%s\n' "$pem") 2>/dev/null |
+      grep -qF 'ED25519' || return 1
+  done
+}
+if ! validate_pinned_signing_keys; then
+  echo "error: PD_PINNED_SIGNING_KEYS must contain valid Ed25519 public-key PEM entries" >&2
   exit 1
 fi
 if [[ ! -f "$KEYSTORE" ]]; then
@@ -75,25 +95,11 @@ fi
 # closes — so a release that carries none is announced in the build log and in the release
 # notes rather than shipped as if the control were in place.
 #   tools/pinned-signing-keys.sh <key-id> <public-key.pem>
-PIN_FLAG=()
-if [[ -n "$PINNED_SIGNING_KEYS" ]]; then
-  PIN_FLAG+=("-PpdPinnedSigningKeys=${PINNED_SIGNING_KEYS}")
-else
-  echo "warning: PD_PINNED_SIGNING_KEYS is unset — this release trusts the first policy" >&2
-  echo "         signing key it sees instead of refusing a key it was not built with." >&2
-  echo "         Set it from tools/pinned-signing-keys.sh to pin the key." >&2
-fi
+PIN_FLAG=("-PpdPinnedSigningKeys=${PINNED_SIGNING_KEYS}")
 
-# The portal address the build embeds. Two things read it: key attestation (§19.3), which a
-# phone skips when it is blank, and the zero-touch square's portal pin (R12-A1-03), which
-# falls back to a shape check when it is blank. Neither is a reason to ship it empty.
-PORTAL_FLAG=()
-if [[ -n "$PORTAL_URL" ]]; then
-  PORTAL_FLAG+=("-PpdPortalUrl=${PORTAL_URL}")
-else
-  echo "warning: PD_PORTAL_URL is unset — this release will attest nothing and its" >&2
-  echo "         provisioning square pins only the backend address." >&2
-fi
+# The portal endpoint is required in production so enrollment attestation cannot silently
+# downgrade to an unattested path.
+PORTAL_FLAG=("-PpdPortalUrl=${PORTAL_URL}")
 
 # The release must never be signed with the debug key: a debug-signed APK that
 # reaches a user can never be updated, because Android will not accept a different

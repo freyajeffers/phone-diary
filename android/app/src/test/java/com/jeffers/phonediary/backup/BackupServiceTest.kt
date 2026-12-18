@@ -260,8 +260,8 @@ class BackupServiceTest {
                 .substringAfter("private fun collectExtras()")
                 .substringBefore("private fun isExcludedFromBackup")
         assertTrue(
-            "collectExtras must skip excluded names on the way out",
-            collect.contains("!isExcludedFromBackup(it.name)"),
+            "collectExtras must only export reviewed portable paths",
+            collect.contains("isPortableExtra(path)"),
         )
         assertTrue(
             "and the same predicate must answer the confinement question",

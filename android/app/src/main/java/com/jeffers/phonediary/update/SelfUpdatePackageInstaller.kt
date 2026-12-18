@@ -238,7 +238,7 @@ internal object SelfUpdatePackageInstaller {
                 .putExtra(INSTALL_APK_PATH, apk.path)
                 .putExtra(INSTALL_VERSION_CODE, release.versionCode)
                 .putExtra(INSTALL_PACKAGE_NAME, packageName)
-        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         return PendingIntent.getBroadcast(
             context,
             installCallbackRequestCode(sessionId),

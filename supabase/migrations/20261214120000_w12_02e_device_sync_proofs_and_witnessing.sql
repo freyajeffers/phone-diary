@@ -243,8 +243,8 @@ begin
         detail = 'proof batch_sha256 must be a lowercase SHA-256 hex digest';
     end if;
 
-    select min(case when (e ->> 'local_seq') ~ '^[0-9]+$' then (e ->> 'local_seq')::bigint end),
-           max(case when (e ->> 'local_seq') ~ '^[0-9]+$' then (e ->> 'local_seq')::bigint end)
+    select min(case when (e ->> 'local_seq') ~ '^[0-9]{1,18}$' then (e ->> 'local_seq')::bigint end),
+           max(case when (e ->> 'local_seq') ~ '^[0-9]{1,18}$' then (e ->> 'local_seq')::bigint end)
       into v_seq_from, v_seq_to
     from jsonb_array_elements(v_events) e;
 
@@ -725,6 +725,11 @@ begin
     raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
       detail = 'checkpoint family_id_sha256 does not belong to this family';
   end if;
+  if p_object ->> 'checkpoint_seq' !~ '^[0-9]{1,18}$'
+     or p_object ->> 'audit_seq' !~ '^[0-9]{1,18}$' then
+    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+      detail = 'checkpoint sequence fields must be bounded decimal integers';
+  end if;
   if (p_object ->> 'checkpoint_seq')::bigint is distinct from p_checkpoint_seq then
     raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
       detail = 'checkpoint_seq disagrees with the object';
@@ -738,7 +743,12 @@ begin
   end if;
 
   v_kind := public.pd_witness_kind(p_witnesses);
-  v_anchored_at := nullif(p_object ->> 'anchored_at', '')::timestamptz;
+  begin
+    v_anchored_at := nullif(p_object ->> 'anchored_at', '')::timestamptz;
+  exception when others then
+    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+      detail = 'anchored_at must be a valid timestamp';
+  end;
   if v_anchored_at is null then
     raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
       detail = 'anchored_at required';

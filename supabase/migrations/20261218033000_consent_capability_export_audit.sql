@@ -206,7 +206,8 @@ begin
     coalesce(nullif(current_setting('app.clock_skew_budget_seconds', true), '')::int, 7200),
     604800)));
 
-  select count(*) into v_blocked
+  begin
+    select count(*) into v_blocked
   from jsonb_to_recordset(p_batch) as x(payload jsonb)
   where exists (
     select 1 from public.app_capture_blocks b
@@ -481,6 +482,10 @@ begin
     'limit', p_limit,
     'count', jsonb_array_length(v_rows),
     'rows', v_rows);
+  exception when others then
+    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+      detail = 'event batch contains an invalid typed field';
+  end;
 end;
 $function$;
 

@@ -295,8 +295,11 @@ class BackupService(
         // Restore is an onboarding step. A phone that is already paired has live state
         // — a queue, a ledger, a running guard — and overwriting it mid-life is how a
         // device ends up half one thing and half another.
-        require(DeviceStore(context).load() == null) {
-            "This phone is already set up. Restore is only available before pairing."
+        require(
+            DeviceStore(context).load() == null &&
+                !File(context.noBackupFilesDir, "device.json").exists(),
+        ) {
+            "This phone is already set up or its enrollment cannot be read. Restore is only available before pairing."
         }
         require(bytes.size <= RestoreFlow.MAX_BACKUP_BYTES) {
             "that backup is larger than a phone backup can be (${bytes.size} bytes)"
@@ -341,10 +344,14 @@ class BackupService(
             "that backup belongs to ${payload.packageName}, not ${context.packageName}"
         }
 
-        val backupDeviceId = payload.device?.deviceId
-        require(backupDeviceId != null) { "that backup has no device identity in it" }
+        val backupDevice = requireNotNull(payload.device) { "that backup has no device identity in it" }
+        val backupDeviceId = backupDevice.deviceId
         require(backupDeviceId == authorization.deviceId) {
             "that backup belongs to a different phone; the code was issued for this one"
+        }
+
+        require(backupDevice.familyId == authorization.familyId) {
+            "that backup belongs to a different household; the code was issued for another one"
         }
 
         // R12-A2-03. A payload is a shared-preferences tree and a directory listing, so a file
@@ -389,11 +396,39 @@ class BackupService(
     ): Result {
         val payload = verified.payload
 
-        // Clear first, then write what the backup holds — unless the caller explicitly
-        // asked to keep this phone's data, which the UI offers but does not default to.
+        // Validate every value and destination before destructive clearing. Otherwise a malformed
+        // extra (or an invalid path discovered only during application) can erase the existing
+        // install and fail halfway through the restore with no recoverable transaction.
+        payload.prefs.forEach { (_, values) ->
+            values.forEach { (_, pref) ->
+                require(BackupPref.decode(pref) != null) { "that backup contains an unreadable preference" }
+            }
+        }
+        payload.extras.forEach { (_, base64) ->
+            require(runCatching { Base64.decode(base64, Base64.NO_WRAP) }.isSuccess) {
+                "that backup contains an invalid extra file"
+            }
+        }
+
+        // Validate destination confinement before any destructive operation. Entries in the
+        // reviewed exclusion list remain counted as refused during apply; malformed paths are
+        // rejected now so they cannot erase local state and fail later.
+        val prefDir = File(context.applicationInfo.dataDir, "shared_prefs")
+        payload.prefs.keys.forEach { name ->
+            require(BackupConfinement.prefsName(prefDir, name) != null) {
+                "that backup contains an unsafe preference file name"
+            }
+        }
+        payload.extras.keys.forEach { name ->
+            require(
+                BackupConfinement.extraTarget(context.noBackupFilesDir, name, ::isExcludedFromBackup) != null ||
+                    isExcludedFromBackup(name),
+            ) { "that backup contains an unsafe extra file name" }
+        }
+
+        // Clear only after all payload validation has succeeded.
         val cleared = if (clearExisting) clearLocalState() else 0
 
-        val prefDir = File(context.applicationInfo.dataDir, "shared_prefs")
         var entries = 0
         var refusedPrefs = 0
         var refusedValues = 0
@@ -596,12 +631,15 @@ class BackupService(
     private fun collectExtras(): Map<String, String> =
         context.noBackupFilesDir
             .walkTopDown()
-            .filter { it.isFile && !isExcludedFromBackup(it.name) }
-            .filter { it.length() <= MAX_EXTRA_BYTES }
-            .associate {
-                it.relativeTo(context.noBackupFilesDir).path to
-                    Base64.encodeToString(it.readBytes(), Base64.NO_WRAP)
+            .filter { it.isFile }
+            .map { it to it.relativeTo(context.noBackupFilesDir).path }
+            .filter { (file, path) -> isPortableExtra(path) && file.length() <= MAX_EXTRA_BYTES }
+            .associate { (file, path) ->
+                path to Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
             }
+
+    /** Only files with an explicitly reviewed portable contract may leave noBackupFilesDir. */
+    private fun isPortableExtra(path: String): Boolean = path in portableExtras || path.startsWith("cursors/")
 
     /**
      * The export's exclusion rule, applied on the way in as well as out.
@@ -684,6 +722,9 @@ class BackupService(
                 LegacyMigration.POLICY_FILE,
                 LegacyMigration.CAPTURES_FILE,
             ) + neverRestoredKeys
+
+        /** Explicitly portable files; unknown no-backup files never enter an export. */
+        val portableExtras: Set<String> = setOf("push-endpoint.json")
 
         /** The same hash the server stores, so both sides name the file identically. */
         fun sha256Hex(bytes: ByteArray): String =

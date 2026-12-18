@@ -167,7 +167,7 @@ data class ZeroTouchBundle(
             }
 
             val profile = fields[ZeroTouchKeys.PROFILE]?.trim().orEmpty().ifEmpty { ZeroTouchKeys.FULLY_MANAGED }
-            if (profile != ZeroTouchKeys.FULLY_MANAGED && profile != ZeroTouchKeys.MANAGED_PROFILE) {
+            if (profile != ZeroTouchKeys.FULLY_MANAGED) {
                 return ZeroTouchParse.Rejected(ZeroTouchRefusal.UNKNOWN_PROFILE, ZeroTouchKeys.PROFILE)
             }
 

@@ -2,7 +2,7 @@
 
 A privacy-first Android family-safety product: preventive parental controls comparable to Aura, plus the transparent activity diary modelled on the attached MacroDroid package. Supabase is the data plane; a small self-hosted host serves the portal, backups, and attestation.
 
-**Status:** v0.29.3 implementation in progress. The Android client, Hono parent portal, Supabase schema/RPC layer, Edge Functions, and local CI mirror are present and tested. The hosted project remains at its verified remote migration history; later hardening is intentionally local until an explicit hosted migration push is authorized.
+**Status:** v0.31.1 implementation in progress. The Android client, Hono parent portal, Supabase schema/RPC layer, Edge Functions, and local CI mirror are present and tested. The hosted project remains at its verified remote migration history; later hardening is intentionally local until an explicit hosted migration push is authorized.
 
 **Screen-layout transparency:** when the child policy and consent enable `screen_text`, Android may derive a deterministic `pd.screen_snapshot.v1` monochrome structural layout from AccessibilityNodeInfo. It is not a screenshot: password/IME/system content is redacted or represented as bands, WebView/custom-rendered content can be hatched, and no colors or speaker identities are inferred. Snapshots are stored separately in Class C `screen_snapshots`, capped at 32,768 bytes, normally retained for 72 hours (never more than 7 days), and read through audited parent or device-scoped RPCs.
 

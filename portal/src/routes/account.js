@@ -74,7 +74,11 @@ export async function getAccountSessions(c) {
 export async function postSessionsEndAll(c) {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
-  await clientFor(session).rpc("rpc_portal_session_end_all_v1").catch(() => {});
+  const { error } = await clientFor(session).rpc("rpc_portal_session_end_all_v1");
+  if (error) {
+    console.error("portal: end all sessions failed:", error.message);
+    return c.redirect("/account/sessions?error=session-others-failed", 303);
+  }
   deleteCookie(c, config.cookieName, { path: "/", secure: config.secureCookies });
   return c.redirect("/sign-in?notice=signed-out-everywhere", 303);
 }
@@ -395,25 +399,23 @@ export function getSignOut(c) {
 
 export async function postSignOut(c) {
   const session = readSessionCookie(c.req.raw);
+  let degraded = false;
 
-  // The row first, then the tokens, then the cookie: if any later step fails the
-  // session is already dead server-side, which is the direction that matters.
-  if (session) await endPortalSession(session).catch(() => {});
-  // Revoke server-side when we can, then drop the cookie regardless.
-  //
-  // `scope=global` rather than the default `local`: a parent pressing "sign out" on a
-  // borrowed laptop is asking about every device, and the local scope leaves the refresh
-  // tokens minted on her own phone alive. GoTrue revokes the whole token family for the
-  // account, which is also what makes a copied cookie worthless afterwards.
+  if (session) degraded = !(await endPortalSession(session));
+  // Revoke server-side when we can, then drop the cookie regardless. A failed remote
+  // revocation is reported as degraded rather than presented as global success.
   if (session?.access_token) {
-    await fetch(`${config.supabaseUrl}/auth/v1/logout?scope=global`, {
-      method: "POST",
-      headers: { apikey: config.anonKey, Authorization: `Bearer ${session.access_token}` },
-      // A sign-out that hangs is a browser that sits on a spinner after the parent has
-      // already closed the tab; the cookie goes either way.
-      signal: AbortSignal.timeout(5000),
-    }).catch(() => {});
+    try {
+      const response = await fetch(`${config.supabaseUrl}/auth/v1/logout?scope=global`, {
+        method: "POST",
+        headers: { apikey: config.anonKey, Authorization: `Bearer ${session.access_token}` },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!response.ok) degraded = true;
+    } catch {
+      degraded = true;
+    }
   }
   deleteCookie(c, config.cookieName, { path: "/", secure: config.secureCookies });
-  return c.redirect("/sign-in?notice=signed-out", 303);
+  return c.redirect(`/sign-in?${degraded ? "error=sign-out-degraded" : "notice=signed-out"}`, 303);
 }

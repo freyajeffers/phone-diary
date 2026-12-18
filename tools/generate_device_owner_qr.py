@@ -204,7 +204,7 @@ def build_extras(
         raise SystemExit("the nickname must be 1..60 characters")
     if not acceptable_url(portal_url) or not acceptable_url(supabase_url):
         raise SystemExit("portal and backend URLs must be HTTPS (or loopback HTTP)")
-    if profile not in (FULLY_MANAGED, "managed_profile"):
+    if profile != FULLY_MANAGED:
         raise SystemExit("unknown provisioning profile")
     return {
         "portal_url": portal_url,
@@ -324,7 +324,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     zero_touch.add_argument(
         "--profile",
         default=FULLY_MANAGED,
-        choices=(FULLY_MANAGED, "managed_profile"),
+        choices=(FULLY_MANAGED,),
         help="provisioning profile (default: fully_managed)",
     )
     return parser.parse_args(argv)

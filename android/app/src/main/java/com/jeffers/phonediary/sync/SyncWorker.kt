@@ -18,6 +18,7 @@ import com.jeffers.phonediary.apps.AppLabelCache
 import com.jeffers.phonediary.apps.QuarantineController
 import com.jeffers.phonediary.comms.CallLogCollector
 import com.jeffers.phonediary.comms.SmsLogCollector
+import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.ApiException
 import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.CollectionGateStore
@@ -441,15 +442,26 @@ private fun appendLocationSample(
     // building a movement history nobody asked for.
     val policyStore = PolicyStore(context)
     val required = policyStore.requiredCategories()
-    if ("location" !in required && "location_precise" !in required) return
+    if ("location" !in required && "location_coarse" !in required && "location_precise" !in required) return
 
     val capture = policyStore.capture()
-    // Precise coordinates are Class D: the policy may ask, but only a local yes unlocks them
-    // (R10-ADV8-02). Coarse location is a separate, narrower category and is not gated here.
+    // Both precision levels are local opt-ins. A policy requirement alone must never cause a
+    // coarse fix to be collected when the child has not enabled the matching category.
+    val coarseCategory =
+        when {
+            "location_coarse" in required -> "location_coarse"
+            "location" in required -> "location"
+            else -> null
+        }
+    val coarseAllowed =
+        coarseCategory != null &&
+            CollectionGate.allows("location") &&
+            ConsentPreferences(context).categoryOptedIn(coarseCategory)
     val precise =
         "location_precise" in required &&
             CollectionGate.allows("location_precise") &&
             ConsentStore(context).locationPreciseEnabled()
+    if (!coarseAllowed && !precise) return
 
     // The interval is the policy's, not the sync cadence: a parent who wants a fix every
     // five minutes should not have to quintuple every other upload to get it. Checked
@@ -578,14 +590,14 @@ private suspend fun uploadAndApply(
         // envelope held one blocked or already-stored event: every pass re-sent the same
         // events, the server discarded them again, and the queue never moved.
         val settlement = QueueAdvance.settled(queued, pending.size, result)
-        if (queued > 0) events.removeFirst(queued)
+        if (settlement.removable > 0) events.removeFirst(settlement.removable)
         if (pending.isNotEmpty()) {
             Log.i(
                 "PD_SYNC",
                 "events accepted ${settlement.accepted}, " +
                     "rejected ${settlement.rejected ?: "unreported"}, " +
                     "blocked ${settlement.blocked ?: 0} of ${pending.size}; " +
-                    "dropping $queued from the queue",
+                    "dropping ${settlement.removable} from the queue",
             )
         }
 

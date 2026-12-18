@@ -133,8 +133,12 @@ begin
              case when e.payload ? 'number' then '[redacted]' else null end
            ) as number,
            case
-             when e.payload ->> 'duration_seconds' ~ '^[0-9]+$'
-               then (e.payload ->> 'duration_seconds')::integer
+             when e.payload ->> 'duration_seconds' ~ '^[0-9]{1,10}$'
+               then case
+                 when (e.payload ->> 'duration_seconds')::bigint <= 2147483647
+                   then (e.payload ->> 'duration_seconds')::integer
+                 else null
+               end
              else null
            end as duration_seconds
     from public.device_events e

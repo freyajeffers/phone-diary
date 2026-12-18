@@ -48,23 +48,6 @@
       }
     },
     {
-      "why": "a managed-profile square is a different profile, not a refusal",
-      "fields": {
-        "portal_url": "https://portal.freyajeffers.rocks",
-        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
-        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
-        "nickname": "Casey's phone",
-        "profile": "managed_profile"
-      },
-      "expect": {
-        "portalUrl": "https://portal.freyajeffers.rocks",
-        "supabaseUrl": "https://uwkvafirzncltapkbnjx.supabase.co",
-        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
-        "nickname": "Casey's phone",
-        "profile": "managed_profile"
-      }
-    },
-    {
       "why": "the local stack is loopback over http: a dev square must work on the bench",
       "fields": {
         "portal_url": "http://127.0.0.1:8091",
@@ -212,6 +195,18 @@
       },
       "reason": "BAD_NICKNAME",
       "field": "nickname"
+    },
+    {
+      "why": "managed-profile provisioning is not implemented by the Device Owner flow",
+      "fields": {
+        "portal_url": "https://portal.freyajeffers.rocks",
+        "supabase_url": "https://uwkvafirzncltapkbnjx.supabase.co",
+        "token": "Gx7vQ2mB9rT4sK1pL8nC3dF6hJ0wY5zA2bE4uM7iP9q",
+        "nickname": "Casey's phone",
+        "profile": "managed_profile"
+      },
+      "reason": "UNKNOWN_PROFILE",
+      "field": "profile"
     },
     {
       "why": "an invented profile",

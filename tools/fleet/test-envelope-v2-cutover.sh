@@ -69,7 +69,7 @@ chmod +x "$STUB"
 export STUB_LOG="$WORK/psql.log"
 export PD_PSQL_BIN="$STUB"
 # A URL carrying a password, to prove the tool never prints it.
-export PD_DATABASE_URL="postgresql://gate:sup3r-s3cret@127.0.0.1:1/postgres"
+export PD_DATABASE_URL="postgresql://gate:redacted-test-password@127.0.0.1:1/postgres"
 
 ready_fixture() {
   cat > "$WORK/ready.json" <<JSON
@@ -213,8 +213,8 @@ ok "--help prints usage and exits 0"
 ready_fixture 3
 reset_log
 run 0
-[[ "$OUT" != *"sup3r-s3cret"* ]] || fail "the tool printed the connection string"
-[[ "$(cat "$WORK/stderr")" != *"sup3r-s3cret"* ]] || fail "the tool printed the connection string on stderr"
+[[ "$OUT" != *"redacted-test-password"* ]] || fail "the tool printed the connection string"
+[[ "$(cat "$WORK/stderr")" != *"redacted-test-password"* ]] || fail "the tool printed the connection string on stderr"
 ok "the connection string never reaches the output"
 
 # ---------------------------------------------------------------------------

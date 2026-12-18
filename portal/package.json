@@ -1,6 +1,6 @@
 {
   "name": "phone-diary-portal",
-  "version": "0.31.1",
+  "version": "0.31.2",
   "private": true,
   "license": "GPL-3.0-or-later",
   "type": "module",

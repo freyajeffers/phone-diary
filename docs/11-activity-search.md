@@ -10,7 +10,7 @@ notifications, screen text, and indexed files. Phone Diary is a different shape 
 product — two parties, a server, and a parent who is not the person being
 recorded. Copying a feature across that boundary is a design decision, not a port.
 
-> **Status:** partly implemented. Search (§22.3), retention and blocks (§22.4), screen text, and the consented structural `pd.screen_snapshot.v1` preview path (§22.2a) exist in the v0.29.3 codebase; statistics, export, demo mode and theme do not. This document was first written as a proposal and has been corrected where the repository already disagreed with it.
+> **Status:** partly implemented. Search (§22.3), retention and blocks (§22.4), screen text, the consented structural `pd.screen_snapshot.v1` preview path (§22.2a), statistics, export, demo mode, and theme are implemented in the v0.31.1 codebase. This document was first written as a proposal and has been corrected where the repository already disagreed with it.
 
 ---
 
@@ -18,7 +18,7 @@ recorded. Copying a feature across that boundary is a design decision, not a por
 
 | ActivityTrace | Phone Diary | Why |
 |---|---|---|
-| One searchable timeline | **Adopt** §22.3 | We already store the events; there is no way to search them. |
+| One searchable timeline | **Adopt** §22.3 | Implemented through the portal search surface and the audited search RPCs. |
 | Natural-language queries (`yesterday`, `last week`) | **Adopt** §22.3 | Postgres can express this; it is a parser, not a model. |
 | Filters `in:app`, `type:notification`, prefix match | **Adopt** §22.3 | Maps onto columns and `to_tsquery(...:*)`. |
 | Ranked results with highlighting | **Adopt** §22.3 | `ts_rank_cd` + `ts_headline`. |
@@ -93,7 +93,7 @@ A receipt is the honest shape for this: the diary already holds the content, and
 second copy of every message on the child's phone — the device a friend borrows — would
 be the opposite of the feature it claims to be.
 
-### 22.2a Structural screen snapshots (v0.29.3)
+### 22.2a Structural screen snapshots (v0.31.1)
 
 When `screen_text` is enabled by policy and child consent, the phone may attach a
 `pd.screen_snapshot.v1` monochrome schematic derived from accessibility bounds. This is

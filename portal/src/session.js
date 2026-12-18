@@ -230,14 +230,18 @@ export async function touchPortalSession(session) {
   return { ok: data?.ok === true, reason: String(data?.reason ?? "") };
 }
 
-/** Ends one server-side session. Best effort: the cookie is dropped regardless. */
+/** Ends one server-side session. Returns whether the server confirmed revocation. */
 export async function endPortalSession(session) {
-  if (!session?.sid || !session?.access_token) return;
+  if (!session?.sid || !session?.access_token) return true;
   const client = clientFor(session);
   const { error } = await client.rpc("rpc_portal_session_end_v1", { p_session: session.sid });
-  // Sign-out proceeds regardless — the cookie is dropped either way — but a failure to
-  // revoke is exactly the case a parent cannot see, so it must not be silent.
-  if (error) console.error("portal: session revoke failed:", error.message, "sid=", session.sid);
+  // Sign-out still drops the local cookie, but callers must distinguish a confirmed
+  // revocation from a degraded local-only sign-out.
+  if (error) {
+    console.error("portal: session revoke failed:", error.message);
+    return false;
+  }
+  return true;
 }
 
 /** A client bound to the caller's JWT. RLS does the authorization. */

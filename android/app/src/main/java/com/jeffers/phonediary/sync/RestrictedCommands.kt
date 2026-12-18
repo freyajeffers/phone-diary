@@ -69,10 +69,10 @@ internal object RestrictedCommands {
     ): CommandApplier.CommandResult {
         val reason = action()
         if (reason == null) {
-            api.ackCommand(id, "applied", null)
+            safeAckCommand(api, id, "applied", null)
             return CommandApplier.CommandResult(applied = true)
         }
-        api.ackCommand(id, "rejected", reason)
+        safeAckCommand(api, id, "rejected", reason)
         return CommandApplier.CommandResult(error = reason)
     }
 

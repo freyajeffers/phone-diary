@@ -23,13 +23,8 @@ export const PROVISION_KEYS = Object.freeze({
 /** The default profile: a fully managed (device owner) handset. */
 export const FULLY_MANAGED = "fully_managed";
 
-/**
- * The profiles a square may name. Both are in `provisioning_tokens.profile` and both are
- * parsed by the phone; the portal only *issues* fully managed ones today, but a bundle for
- * the other is a valid bundle and refusing to draw it would be a rule the phone does not
- * have.
- */
-export const PROFILES = Object.freeze([FULLY_MANAGED, "managed_profile"]);
+/** Only fully managed provisioning is implemented; managed-profile QR handling is reserved. */
+export const PROFILES = Object.freeze([FULLY_MANAGED]);
 
 /** `rpc_redeem_provisioning_token_v1` accepts fifteen minutes; the form does not offer more. */
 export const PROVISION_TTL_SECONDS = 900;

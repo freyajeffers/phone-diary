@@ -132,7 +132,7 @@ test("a QR names HTTPS, or this machine", () => {
 
 test("the profile is one the phone provisions", () => {
   assert.equal(provisioningBundle({ ...BASE, profile: "carrot" }), null);
-  assert.ok(provisioningBundle({ ...BASE, profile: "managed_profile" }), "the phone parses it");
+  assert.equal(provisioningBundle({ ...BASE, profile: "managed_profile" }), null, "managed-profile provisioning is not implemented");
   const payload = provisioningBundle(BASE);
   assert.equal(JSON.parse(/** @type {string} */ (payload)).profile, FULLY_MANAGED);
 });

@@ -16,6 +16,7 @@ import com.jeffers.phonediary.data.encodedPrivateKey
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
 import com.jeffers.phonediary.guard.UsageLedger
+import com.jeffers.phonediary.push.PushEndpointCleanup
 import com.jeffers.phonediary.push.UnifiedPushRegistrar
 import com.jeffers.phonediary.security.Ed25519
 import com.jeffers.phonediary.security.HardwareDeviceKeys
@@ -53,6 +54,10 @@ object EnrollmentService {
     ): Result<Enrollment> =
         runCatching {
             val previous = DeviceStore(context).load()
+            if (previous != null && hasPendingFamilyClear(context)) {
+                clearPreviousFamilyStores(context)
+                clearPendingFamilyClear(context)
+            }
             val api = PhoneDiaryApi(supabaseUrl, BuildConfig.SUPABASE_ANON_KEY)
             val signedIn = session?.also { api.restoreSession(it) } ?: api.signInAnonymously()
 
@@ -118,16 +123,15 @@ object EnrollmentService {
             // remains the active one and the pairing returns an error instead of leaving a
             // new enrollment alongside old-family custody.
             if (previous != null && shouldClearFamilyStores(previous, enrollment)) {
-                SplitCustodyStore(context).clearCustody()
-                PolicyStore(context).clear()
-                BonusStore(context).clear()
-                UsageLedger(context).clear()
-                PauseStore(context).clear()
-                EventStore(context).clear()
-                CaptureLog.forContext(context).clear()
+                check(markPendingFamilyClear(context)) { "could not record pending family cleanup" }
+                check(PushEndpointCleanup.prepareForIdentityClear(context, previous)) {
+                    "could not persist cleanup for the previous push identity"
+                }
+                clearPreviousFamilyStores(context)
             }
 
             DeviceStore(context).save(enrollment)
+            clearPendingFamilyClear(context)
 
             // Registration is optional and now has a durable, already-cleaned enrollment
             // to authenticate with. It runs after the wipe because a push wake-up starts a
@@ -198,6 +202,51 @@ object EnrollmentService {
     fun privateKeyOf(enrollment: Enrollment): java.security.PrivateKey {
         val encoded = enrollment.encodedPrivateKey() ?: error("enrollment carries no private key")
         return Ed25519.keyFactory().generatePrivate(PKCS8EncodedKeySpec(encoded))
+    }
+
+    private const val PREFERENCES = "pairing_recovery"
+    private const val PENDING_FAMILY_CLEAR = "pending_family_clear"
+
+    private fun hasPendingFamilyClear(context: Context): Boolean =
+        context
+            .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .getBoolean(PENDING_FAMILY_CLEAR, false)
+
+    private fun markPendingFamilyClear(context: Context): Boolean =
+        context
+            .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PENDING_FAMILY_CLEAR, true)
+            .commit()
+
+    private fun clearPendingFamilyClear(context: Context) {
+        context
+            .getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+            .edit()
+            .remove(PENDING_FAMILY_CLEAR)
+            .commit()
+    }
+
+    private fun clearPreviousFamilyStores(context: Context) {
+        var firstFailure: Throwable? = null
+
+        fun clear(block: () -> Unit) {
+            runCatching(block).onFailure { failure ->
+                if (firstFailure == null) firstFailure = failure else firstFailure.addSuppressed(failure)
+            }
+        }
+
+        // Attempt every store even when one is unavailable, so a partial failure cannot leave
+        // unrelated old-family state behind while pairing is already being rejected.
+        clear { SplitCustodyStore(context).clearCustody() }
+        clear { PolicyStore(context).clear() }
+        clear { BonusStore(context).clear() }
+        clear { UsageLedger(context).clear() }
+        clear { PauseStore(context).clear() }
+        clear { EventStore(context).clear() }
+        clear { CaptureLog.forContext(context).clear() }
+
+        firstFailure?.let { throw IllegalStateException("could not clear previous family state", it) }
     }
 
     /**

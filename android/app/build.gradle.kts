@@ -1,3 +1,7 @@
+import java.security.KeyFactory
+import java.security.spec.X509EncodedKeySpec
+import java.util.Base64
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
@@ -27,6 +31,36 @@ val pinnedSigningKeys = (project.findProperty("pdPinnedSigningKeys") as String?)
 require(pinnedSigningKeys.none { it == '"' || it == '\\' || it == '$' }) {
     "pdPinnedSigningKeys may only hold keyId:base64(PEM) pairs; see tools/pinned-signing-keys.sh"
 }
+
+fun validPinnedSigningKeys(encoded: String): Boolean =
+    encoded.isNotBlank() &&
+        encoded.split(',').all { entry ->
+            val separator = entry.indexOf(':')
+            if (separator <= 0 || separator == entry.lastIndex) return@all false
+            val keyId = entry.substring(0, separator)
+            val payload = entry.substring(separator + 1)
+            if (!keyId.matches(Regex("[A-Za-z0-9._-]{1,64}"))) return@all false
+            val pem =
+                runCatching {
+                    String(Base64.getDecoder().decode(payload), Charsets.UTF_8)
+                }.getOrNull() ?: return@all false
+            if (!pem.contains("-----BEGIN PUBLIC KEY-----") ||
+                !pem.contains("-----END PUBLIC KEY-----")
+            ) {
+                return@all false
+            }
+            val der =
+                pem
+                    .replace("-----BEGIN PUBLIC KEY-----", "")
+                    .replace("-----END PUBLIC KEY-----", "")
+                    .replace(Regex("\\s"), "")
+            runCatching {
+                KeyFactory
+                    .getInstance("Ed25519")
+                    .generatePublic(X509EncodedKeySpec(Base64.getDecoder().decode(der)))
+            }.isSuccess
+        }
+
 if (pinnedSigningKeys.isBlank()) {
     logger.warn(
         "warning: no -PpdPinnedSigningKeys: this app will trust the first policy signing key it " +
@@ -57,7 +91,7 @@ android {
         // backwards against published builds, which F-Droid treats as no update at all.
         //noinspection HighAppVersionCode
         versionCode = phoneDiaryVersionCode
-        versionName = "0.31.1"
+        versionName = "0.31.2"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Supplied at build time, never committed:
@@ -143,7 +177,8 @@ android {
             }
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             // R10-NET-01: a release build talks only over TLS. The URL is supplied at build
             // time; refusing it here is the one check that cannot be forgotten at runtime,
             // because the APK does not exist until it passes.
@@ -156,6 +191,16 @@ android {
             // would ship a plaintext loopback address as its backend, which TransportSecurity
             // then refuses at runtime. An empty backend is refused too — but by a sentence that
             // says "no backend is configured", which is the truth about the build.
+            val releasePortal = (project.findProperty("pdPortalUrl") as String?)?.trim().orEmpty()
+            if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
+                require(validPinnedSigningKeys(pinnedSigningKeys)) {
+                    "pdPinnedSigningKeys must contain valid Ed25519 public-key PEM entries"
+                }
+                require(releasePortal.isNotBlank() && releasePortal.startsWith("https://")) {
+                    "pdPortalUrl must be an https:// URL for a release build"
+                }
+            }
+            buildConfigField("String", "PORTAL_URL", "\"$releasePortal\"")
             buildConfigField("String", "SUPABASE_URL", "\"$releaseBackend\"")
             val storePath = System.getenv("PD_RELEASE_KEYSTORE")
             if (!storePath.isNullOrBlank()) {

@@ -323,7 +323,8 @@ export async function postAuthSession(c) {
   try {
     await issueSessionCookie(c, { ...fresh, refresh_token: fresh.refresh_token ?? refreshToken });
   } catch (error) {
-    return c.json({ error: String(error?.message ?? error) }, 503);
+    console.error("portal: session cookie issuance failed:", error instanceof Error ? error.name : "unknown");
+    return c.json({ error: "auth unavailable" }, 503);
   }
   // The page navigates after this, so it needs the same destination the server-rendered
   // callback would have used. `consumeReturnTo` is the only source, and it only ever

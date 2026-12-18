@@ -31,14 +31,14 @@ internal object DayOverrideCommand {
         val payload = command["payload"] as? JsonObject
         val kind = ManualOverride.Kind.fromWire(payload?.get("day")?.jsonPrimitive?.contentOrNull)
         if (kind == null) {
-            api.ackCommand(id, "rejected", "malformed_payload")
+            safeAckCommand(api, id, "rejected", "malformed_payload")
             return "day_override without a day"
         }
         // The phone dates its own override. A parent in another timezone, or a portal
         // session that has been open since yesterday, must not decide which calendar day
         // the child is having.
         ProfileState(context).pressOverride(kind)
-        api.ackCommand(id, "applied", null)
+        safeAckCommand(api, id, "applied", null)
         return null
     }
 }

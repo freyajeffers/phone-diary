@@ -102,6 +102,7 @@ class DeviceStore(
         DeviceKeyVault.openTagged(value, domain).plaintext
     },
     private val isSealed: (String) -> Boolean = DeviceKeyVault::isDomainBound,
+    private val keystoreAvailable: () -> Boolean = DeviceKeyVault::isAvailable,
 ) {
     private val file = File(context.noBackupFilesDir, "device.json")
     private val backupFile = File(context.noBackupFilesDir, "device.json.bak")
@@ -139,11 +140,21 @@ class DeviceStore(
      * Brings a stored enrollment up to the current shape, in one pass.
      *
      * Two migrations live here and both are idempotent: the Ed25519 key goes from plaintext to
-     * Keystore-wrapped, and the session tokens do the same. A failure returns the input
-     * untouched — a phone whose Keystore is briefly unavailable must still be able to sign, and
-     * the next launch retries.
+     * Keystore-wrapped, and the session tokens do the same. A failure leaves the record
+     * unavailable until the Keystore returns; callers must not receive plaintext bearer
+     * credentials merely because a legacy migration cannot complete.
      */
     private fun migrate(stored: Enrollment): Enrollment {
+        val containsPlaintextSecret =
+            stored.privateKeyPkcs8Base64 != null ||
+                stored.accessToken.isNotBlank() ||
+                !stored.refreshToken.isNullOrBlank()
+        // A legacy record must not be exposed as a usable plaintext enrollment while the
+        // Keystore is unavailable. Fail closed and leave the file for an explicit recovery or
+        // re-enrollment path instead of handing bearer credentials to callers.
+        check(!containsPlaintextSecret || keystoreAvailable()) {
+            "cannot migrate plaintext enrollment while the Keystore is unavailable"
+        }
         val afterKey =
             migrateLegacyEnrollment(
                 stored = stored,
@@ -176,7 +187,7 @@ class DeviceStore(
     }
 
     private fun canWrapKey(stored: Enrollment): Boolean =
-        stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null && DeviceKeyVault.isAvailable()
+        stored.wrappedPrivateKey.isBlank() && stored.privateKeyPkcs8Base64 != null && keystoreAvailable()
 
     fun save(enrollment: Enrollment) {
         AtomicFileStore.withLock(file) { saveLocked(enrollment) }

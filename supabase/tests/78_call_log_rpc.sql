@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 grant usage on schema extensions to authenticated;
 grant execute on all functions in schema extensions to authenticated;
-select extensions.plan(18);
+select extensions.plan(20);
 
 insert into auth.users (id) values
   ('78000000-0000-0000-0000-000000000001'),
@@ -59,7 +59,10 @@ values
    'observed', 'test', '{"call_type":"missed","peer_hash":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","duration_seconds":0}'::jsonb, now() + interval '7 days'),
   ('78000000-0000-0000-0000-000000000010', '78000000-0000-0000-0000-000000000011',
    '78000000-0000-0000-0000-000000000103', 'CALL_LOG', 1, '2026-12-16T12:00:00Z', now(),
-   'observed', 'test', '{"call_type":"rejected","redacted_peer":"blocked-peer","duration_seconds":null}'::jsonb, now() + interval '7 days');
+   'observed', 'test', '{"call_type":"rejected","redacted_peer":"blocked-peer","duration_seconds":null}'::jsonb, now() + interval '7 days'),
+  ('78000000-0000-0000-0000-000000000010', '78000000-0000-0000-0000-000000000011',
+   '78000000-0000-0000-0000-000000000104', 'CALL_LOG', 1, '2026-12-16T09:00:00Z', now(),
+   'observed', 'test', '{"call_type":"incoming","duration_seconds":"999999999999999999999"}'::jsonb, now() + interval '7 days');
 
 -- A direct table read remains closed to the API role.
 select extensions.ok(
@@ -77,7 +80,7 @@ select extensions.is(
   2, 'parent receives the first page');
 select extensions.is(
   (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 0) ->> 'total'),
-  '3', 'parent receives the total count');
+  '4', 'parent receives the total count');
 select extensions.is(
   (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 0) -> 'results' -> 0 ->> 'call_type'),
   'rejected', 'page is ordered newest first');
@@ -98,24 +101,30 @@ select extensions.is(
   1, 'offset returns the final page');
 select extensions.is(
   (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 1, 2) -> 'results' -> 0 ->> 'call_type'),
-  'incoming', 'offset pagination reaches the oldest row');
+  'incoming', 'offset pagination reaches the oldest valid row');
+select extensions.ok(
+  (public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 2, 2) -> 'results' -> 1 ->> 'duration_seconds') is null,
+  'out-of-range duration is returned as null rather than failing the RPC');
 select extensions.is(
   (select count(*)::int from public.audit_log
    where family_id = '78000000-0000-0000-0000-000000000010'
      and action = 'READ_SENSITIVE_DATA'
      and target_id = '78000000-0000-0000-0000-000000000011'
      and detail ->> 'category' = 'calls'),
-  8, 'each call-log read appends an audited calls entry');
+  9, 'each call-log read appends an audited calls entry');
 select extensions.is(
   jsonb_array_length(public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 1, 999) -> 'results'),
   0, 'an empty page still returns results');
+select extensions.throws_ok(
+  $$select public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 50, 1000001)$$,
+  'PT400', 'VALIDATION_FAILED', 'deep offsets are bounded');
 select extensions.is(
   (select count(*)::int from public.audit_log
    where family_id = '78000000-0000-0000-0000-000000000010'
      and action = 'READ_SENSITIVE_DATA'
      and target_id = '78000000-0000-0000-0000-000000000011'
      and detail ->> 'category' = 'calls'),
-  9, 'and audits the empty page like any other read');
+  10, 'and audits the empty page like any other read');
 reset role;
 
 -- A child and a stranger cannot use the parent-facing reader.

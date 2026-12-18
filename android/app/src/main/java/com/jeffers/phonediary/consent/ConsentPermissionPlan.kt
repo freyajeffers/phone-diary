@@ -76,6 +76,18 @@ object ConsentPermissionPlan {
                     runtimePermissions = listOf("android.permission.READ_CALL_LOG"),
                     capability = "call_log",
                 ),
+            "sms_metadata" to
+                ConsentPermission(
+                    category = "sms_metadata",
+                    runtimePermissions = listOf("android.permission.READ_SMS"),
+                    capability = "sms",
+                ),
+            "sms_text" to
+                ConsentPermission(
+                    category = "sms_text",
+                    runtimePermissions = listOf("android.permission.READ_SMS"),
+                    capability = "sms",
+                ),
         )
 
     fun forCategory(category: String): ConsentPermission =

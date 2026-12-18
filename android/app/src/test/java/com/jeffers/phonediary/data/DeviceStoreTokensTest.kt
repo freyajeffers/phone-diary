@@ -54,7 +54,7 @@ class DeviceStoreTokensTest {
         assertFalse(DeviceKeyVault.isAvailable())
     }
 
-    private fun store() = DeviceStore(context, wrapSecret = wrap, unwrapSecret = unwrap)
+    private fun store() = DeviceStore(context, wrapSecret = wrap, unwrapSecret = unwrap, keystoreAvailable = { true })
 
     private fun enrollment(
         access: String = "access-token-1",
@@ -108,6 +108,21 @@ class DeviceStoreTokensTest {
         val raw = file.readText()
         assertFalse("the plaintext token must be gone after the migration", raw.contains("legacy-access"))
         assertTrue(raw.contains("wrappedAccessToken"))
+    }
+
+    @Test
+    fun `legacy plaintext enrollment is unavailable while the Keystore is down`() {
+        file.parentFile?.mkdirs()
+        file.writeText(
+            """
+            {"deviceId":"device-1","familyId":"family-1","keyFingerprint":"fp","publicKeyPem":"pem",
+             "wrappedPrivateKey":"wrapped-key","accessToken":"legacy-access","refreshToken":"legacy-refresh"}
+            """.trimIndent(),
+        )
+
+        val unavailable = DeviceStore(context, wrapSecret = wrap, unwrapSecret = unwrap, keystoreAvailable = { false })
+        assertNull(unavailable.load())
+        assertTrue(file.readText().contains("legacy-access"))
     }
 
     @Test

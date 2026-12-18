@@ -1,7 +1,32 @@
-## [0.31.1] — 2026-12-18
+## [0.31.2] — 2026-12-18
 
 ### Session recovery and refresh reliability
 
+- Cross-household cleanup now leaves a durable retry marker if pairing fails mid-clear, so the next pairing attempt retries cleanup before proceeding instead of silently retaining partial old-family state.
+- Cross-household pairing now durably queues cleanup of the previous push identity before replacing enrollment, preventing endpoint reuse across households.
+- Command acknowledgement transport failures are now non-fatal after a local command side effect; the applied-command ledger can prevent the side effect from repeating on the next sync.
+- Restore now refuses enrollment files that are present but unreadable because the Keystore is unavailable, instead of treating the phone as unpaired.
+- Restore authorization now binds the backup to both device and household, and validates all destination paths before clearing state.
+- Cross-household re-pair cleanup now attempts every family-scoped store before failing, preventing one unavailable store from leaving the remaining old-family stores untouched.
+- Restore now validates preference encodings and extra-file base64 before clearing local state, preventing malformed payloads from causing destructive partial restores.
+- Release APKs now enable R8 minification and resource shrinking; the signed release gate still requires the configured production keystore.
+- Release builds now fail closed unless they embed pinned policy-signing keys and an HTTPS portal attestation endpoint; debug builds retain their local-development defaults.
+- Release signing-key pins are now validated as real Ed25519 public-key PEMs at Gradle configuration and release-script boundaries, preventing malformed pins from silently reverting the app to trust-on-first-use.
+- Public documentation now reports the current v0.31.1 implementation status and no longer claims completed search/statistics/export/demo/theme surfaces are absent.
+- The audited call-log RPC now treats oversized duration fields as invalid metadata instead of allowing integer-cast failures to turn a parent read into a server error.
+- The latest screen-snapshot ingestion function now converts malformed typed event fields, timestamps, and location coordinates into controlled validation errors instead of leaking cast failures.
+- The latest consent/capability event-ingestion definition now converts malformed typed event fields and location coordinates into controlled validation errors instead of leaking cast failures.
+- The effective event-buffer guardrail definition now converts malformed typed event fields and location coordinates into controlled validation errors instead of leaking cast failures.
+- The later proof-aware usage-ingestion definition now converts malformed typed JSON rows into controlled validation errors, matching the base ingestion endpoint.
+- Event and usage ingestion now converts malformed typed JSON rows into controlled validation errors instead of leaking `jsonb_to_recordset` cast failures.
+- App inventory imports now validate `is_system` and `quarantined` as JSON booleans before `jsonb_to_recordset`, returning a controlled validation error for malformed signed payloads.
+- Witness checkpoint imports now reject malformed timestamps with a controlled validation error rather than leaking PostgreSQL cast failures.
+- Witness checkpoint imports now reject oversized checkpoint and audit sequence text before bigint conversion.
+- Untrusted sync-proof counters and local sequence fields now reject oversized numeric text instead of raising database cast errors during sneakernet import or proof recording.
+- Update-install completion callbacks now use immutable `PendingIntent`s because the explicit, non-exported receiver does not require caller-supplied extras.
+- Account sign-out now distinguishes confirmed remote revocation from degraded local-cookie cleanup and no longer reports global success after an RPC or GoTrue failure.
+- Legacy plaintext enrollments now fail closed when the Keystore is unavailable instead of being returned as usable credentials; migration retries after secure storage is available.
+- Session refresh failures return a stable public error without exposing provider exception text.
 - Added a 15-minute WorkManager timer that refreshes sessions before expiry, with network constraints and retry-on-transient-failure behavior.
 - Shared the newest rotated session across API instances and retained refresh-token lineage aliases so late workers cannot restore an invalidated token.
 - Increased the local GoTrue refresh-token reuse grace interval to 60 seconds to tolerate restart and delayed-worker races.
@@ -31,6 +56,11 @@
 
 ### Consent/capability backstop and device export audit
 
+- Command application now isolates per-command failures, preserves later commands in the batch, and records applied commands even when acknowledgement transport is temporarily unavailable.
+- Policy application now re-acknowledges an already stored revision after acknowledgement transport failure without reapplying the policy.
+- SMS metadata and text now participate in the Android consent-to-capability plan, and coarse location requires local consent before collection.
+- Backup exports now use an explicit portable-file allowlist instead of exporting every unknown file under `noBackupFilesDir`.
+- Sync settlement removes only rows the server actually settled, preserving pending events after partial responses.
 - Redacts screen/notification/SMS content when the consent is off or a reported capability is not freshly granted, including the SMS_MESSAGE path that previously fell through to notification_text.
 - `rpc_export_device_events_v1` now writes a device-actor READ_SENSITIVE_DATA/export audit entry, including for an empty window.
 - Revoked implicit PUBLIC EXECUTE from every RPC except the documented attestation burn, and added pgTAP coverage for the grant floor.
