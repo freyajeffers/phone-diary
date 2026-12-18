@@ -6,3 +6,7 @@
 .env.keys
 .env.local
 .env.*.local
+
+# Local Supabase configuration. The tracked templates are config.toml.example;
+# a developer copies one to config.toml and the real project settings stay local.
+config.toml

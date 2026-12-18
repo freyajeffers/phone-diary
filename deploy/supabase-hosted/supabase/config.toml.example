@@ -1,0 +1,41 @@
+# Hosted (production) Supabase settings, as an overlay for one project.
+#
+# This is NOT the local stack's config. supabase/config.toml.example at the
+# repository root describes `supabase start` and CI; its site_url and redirect
+# allowlist point at 127.0.0.1. Pushing that file to a hosted project would
+# rewrite production Auth to localhost, drop the portal callback, disable email
+# confirmations and TOTP MFA, and shrink the email OTP length. Never do it.
+#
+# Usage: copy this file to config.toml next to it (it is gitignored), fill in
+# your own project, then from the repository root:
+#
+#   npx supabase config diff --remote <project-ref> --workdir deploy/supabase-hosted
+#   npx supabase config push --remote <project-ref> --workdir deploy/supabase-hosted --yes
+#
+# Only keys declared here are pushed; everything else on the project is left
+# unchanged. Keep it that way: add a key only when production should differ
+# from the default or when the value documents a deliberate production choice.
+
+project_id = "phone-diary"
+
+[auth]
+# The public portal origin. Magic links, OAuth callbacks and invites are
+# built from it.
+site_url = "https://portal.example.invalid"
+# Exact post-auth targets: the portal's own callback, and the loopback
+# callback for a development portal on the same host (docs/04-parent-portal.md).
+additional_redirect_urls = [
+  "https://portal.example.invalid/auth/callback",
+  "http://127.0.0.1:8090/auth/callback",
+]
+
+# Session lifetimes for Supabase-issued sessions. The portal's 12-hour absolute
+# lifetime is enforced by the portal itself (§13.11); these bound the tokens
+# behind it.
+#
+# Requires a Pro plan: GoTrue answers 402 entitlement_required for
+# auth.user_sessions ("User sessions can only be configured on Pro Plans and
+# up"), and one rejected key fails the whole config push. Uncomment on Pro.
+# [auth.sessions]
+# timebox = "24h"
+# inactivity_timeout = "8h"
