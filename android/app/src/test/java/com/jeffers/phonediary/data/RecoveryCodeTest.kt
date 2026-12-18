@@ -11,6 +11,11 @@ class RecoveryCodeTest {
     }
 
     @Test
+    fun `accepts a legacy hosted recovery token`() {
+        assertEquals("F0254829004B49385A", RecoveryCode.toSendable("f025-4829 004b 4938 5a"))
+    }
+
+    @Test
     fun `rejects a pairing code or malformed recovery token`() {
         assertNull(RecoveryCode.toSendable("ABCD2345"))
         assertNull(RecoveryCode.toSendable("ABCDEF0123456789ABC"))
