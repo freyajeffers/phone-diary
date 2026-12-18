@@ -31,8 +31,20 @@ select extensions.is(
 select extensions.is(
   (public.rpc_report_capabilities_v1('[{"capability":"call_log","state":"denied"},{"capability":"sms","state":"denied"}]'::jsonb) ->> 'reported'),
   '2', 'call_log remains valid in a report that also contains SMS capabilities');
+-- Restore the device's real SMS grant for the fixtures below; the denied report above
+-- is a capability-contract probe, not the device's persisted state.
+select public.rpc_report_capabilities_v1('[{"capability":"sms","state":"granted"},{"capability":"sms_metadata","state":"granted"}]'::jsonb);
 
 reset role;
+-- SMS bodies require the sms_text consent; the capability rows reported above are
+-- granted and fresh, so the helper falls through to consent and retains these
+-- fixtures. Without this row the new backstop correctly strips the bodies.
+insert into public.permission_consents
+  (family_id, device_id, category, disclosure_version, enabled, source)
+values
+  ('51505050-5150-5150-5150-515050505050',
+   '53505050-5350-5350-5350-535050505050',
+   'sms_text', 1, true, 'settings');
 insert into public.device_events (
   family_id, device_id, event_id, event_type, observed_at, recorded_at, payload, retention_expires_at)
 values
