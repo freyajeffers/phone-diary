@@ -150,6 +150,8 @@ test("the script writes to one region and never invents content", () => {
   assert.match(PORTAL_REFRESH_JS, /if \(!initial\) return;/, "it must bail without the opt-in marker");
   assert.match(PORTAL_REFRESH_JS, /status\.textContent = message;/);
   assert.match(PORTAL_REFRESH_JS, /current\.replaceWith\(next\);/);
+  assert.match(PORTAL_REFRESH_JS, /recentlyScrolled\(\)/, "refresh waits for scrolling to stop");
+  assert.match(PORTAL_REFRESH_JS, /globalThis\.scrollTo\(\{ top: scrollY/, "refresh restores the scroll position");
   // Content only ever arrives from the fetched fragment; the script has no data of its own.
   assert.doesNotMatch(PORTAL_REFRESH_JS, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/);
   assert.doesNotMatch(PORTAL_REFRESH_JS, /localStorage|sessionStorage/);

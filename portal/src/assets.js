@@ -264,6 +264,17 @@ export const PORTAL_REFRESH_JS = `
   let busy = false;
   let stopped = false;
   let failures = 0;
+  let lastScrollAt = 0;
+
+  // Fragment replacement can change the height above a reader's finger. Do not swap the
+  // page while a gesture is active, and restore the document position if layout anchoring
+  // still moved it when an idle refresh completes.
+  document.addEventListener("scroll", () => {
+    lastScrollAt = (globalThis.performance?.now?.() ?? Date.now());
+  }, { passive: true });
+  const recentlyScrolled = () => (globalThis.performance?.now?.() ?? Date.now()) - lastScrollAt < 300;
+  const pageScrollY = () => typeof globalThis.scrollY === "number" ? globalThis.scrollY : 0;
+  const pageScrollX = () => typeof globalThis.scrollX === "number" ? globalThis.scrollX : 0;
 
   const say = (message) => {
     if (!status) return;
@@ -336,6 +347,10 @@ export const PORTAL_REFRESH_JS = `
       schedule();
       return;
     }
+    if (recentlyScrolled()) {
+      schedule(1000);
+      return;
+    }
     busy = true;
     try {
       const root = document.querySelector("[data-refresh-url]");
@@ -361,7 +376,15 @@ export const PORTAL_REFRESH_JS = `
         return;
       }
       if (!response.ok) throw new Error(\`refresh \${response.status}\`);
+      if (recentlyScrolled()) {
+        schedule(1000);
+        return;
+      }
+      const scrollY = pageScrollY();
       replaceInertFragment(await response.text());
+      if (!recentlyScrolled() && Math.abs(pageScrollY() - scrollY) > 1 && typeof globalThis.scrollTo === "function") {
+        globalThis.scrollTo({ top: scrollY, left: pageScrollX(), behavior: "auto" });
+      }
       failures = 0;
       say(\`Updated just now at \${new Date().toLocaleTimeString()}.\`);
     } catch (_) {
