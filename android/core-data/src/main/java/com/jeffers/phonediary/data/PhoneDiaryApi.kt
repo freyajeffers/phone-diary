@@ -135,13 +135,22 @@ class PhoneDiaryApi(
     }
 
     private companion object {
-        private const val PROACTIVE_REFRESH_LEAD_SECONDS = 5 * 60L
+        // Refresh well before expiry so a background pause, radio wake-up, or slow TLS
+        // handshake cannot turn a still-recoverable session into an expired request.
+        private const val PROACTIVE_REFRESH_LEAD_SECONDS = 15 * 60L
 
         // GoTrue rotates refresh tokens. Every API instance in this process may have
-        // restored the same persisted token, so the flight must be shared across instances.
+        // restored the same persisted token, so both the in-flight request and the newest
+        // completed session must be shared across instances. The latter closes a race where
+        // an instance restored an old enrollment after another instance had already rotated
+        // and persisted the token.
         private val refreshFlightsLock = Any()
         private val refreshFlights = mutableMapOf<String, RefreshFlight>()
+        private val latestSessions = mutableMapOf<String, Session>()
     }
+
+    private val sessionRegistryKey: String
+        get() = "$baseUrl\u0000$anonKey"
 
     /**
      * Called when a refresh replaces the session, so the caller can persist it.
@@ -153,9 +162,33 @@ class PhoneDiaryApi(
     var onSessionChanged: ((Session) -> Unit)? = null
         private set
 
-    /** Reattaches a previously persisted session, e.g. after a process restart. */
+    /**
+     * Reattaches a previously persisted session, e.g. after a process restart.
+     *
+     * A second API instance can be created while the first one is rotating GoTrue's token.
+     * Prefer the process-wide newer session when it is for the same refresh-token lineage;
+     * otherwise a late restore would resurrect the just-invalidated token.
+     */
     fun restoreSession(session: Session) {
-        this.session = session
+        val restored =
+            synchronized(refreshFlightsLock) {
+                val current = latestSessions[sessionRegistryKey]
+                val rotated =
+                    session.refreshToken?.let { refresh ->
+                        latestSessions["$sessionRegistryKey\u0000$refresh"]
+                    }
+                when {
+                    rotated != null -> rotated
+                    current != null &&
+                        current.refreshToken == session.refreshToken &&
+                        current.expiresAtEpochSeconds >= session.expiresAtEpochSeconds -> current
+                    else -> {
+                        latestSessions[sessionRegistryKey] = session
+                        session
+                    }
+                }
+            }
+        this.session = restored
     }
     // -----------------------------------------------------------------------
     // Auth
@@ -274,12 +307,18 @@ class PhoneDiaryApi(
             } ?: emptyList()
         return DeviceExport(
             rows = rows,
-            from = result["from"]?.jsonPrimitive?.contentOrNull
-                ?.let { runCatching { Instant.parse(it) }.getOrNull() }
-                ?: from,
-            to = result["to"]?.jsonPrimitive?.contentOrNull
-                ?.let { runCatching { Instant.parse(it) }.getOrNull() }
-                ?: to,
+            from =
+                result["from"]
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+                    ?: from,
+            to =
+                result["to"]
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+                    ?: to,
             limit = limit,
         )
     }
@@ -550,6 +589,16 @@ class PhoneDiaryApi(
         flight: RefreshFlight,
         renewed: Session,
     ) {
+        synchronized(refreshFlightsLock) {
+            val current = latestSessions[sessionRegistryKey]
+            if (current == null ||
+                current.refreshToken == flight.refreshToken ||
+                renewed.expiresAtEpochSeconds >= current.expiresAtEpochSeconds
+            ) {
+                latestSessions[sessionRegistryKey] = renewed
+                latestSessions["$sessionRegistryKey\u0000${flight.refreshToken}"] = renewed
+            }
+        }
         // A waiting caller from another API instance still needs its local session and
         // persistence callback updated. The access-token check prevents duplicate writes
         // when callers share the same PhoneDiaryApi instance.

@@ -209,6 +209,27 @@ class PhoneDiaryApiTest {
     }
 
     @Test
+    fun `late restore uses the newest session from the same refresh-token lineage`() {
+        withHttpResponse(
+            status = 200,
+            body =
+                """{"access_token":"new-access","refresh_token":"new-refresh","expires_at":4102444800,"user":{"id":"user-id"}}""",
+        ) { baseUrl ->
+            val apiOne = api(baseUrl)
+            val apiTwo = api(baseUrl)
+            val old = Session("old-access", "old-refresh", "user-id", 1L)
+            apiOne.restoreSession(old)
+            assertEquals("new-access", apiOne.refreshSession()?.accessToken)
+
+            // Simulates a worker that loaded the old enrollment just after another worker
+            // rotated and persisted it. It must not revive old-refresh.
+            apiTwo.restoreSession(old)
+            assertEquals("new-access", apiTwo.session?.accessToken)
+            assertEquals("new-refresh", apiTwo.session?.refreshToken)
+        }
+    }
+
+    @Test
     fun `the latest time request is read from the device's own rows`() {
         ServerSocket(0).use { server ->
             val requestLine = arrayOfNulls<String>(1)

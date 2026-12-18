@@ -108,6 +108,33 @@ class SyncWorker(
     }
 }
 
+/** Refresh window used by the periodic session timer. */
+internal const val SESSION_REFRESH_LEAD_SECONDS = 20 * 60L
+
+/**
+ * Lightweight timer-backed auth maintenance. It refreshes only when the access token is
+ * within the lead window; diary collection remains in [SyncWorker].
+ */
+class SessionRefreshWorker(
+    appContext: Context,
+    params: WorkerParameters,
+) : CoroutineWorker(appContext, params) {
+    override suspend fun doWork(): Result =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val store = DeviceStore(applicationContext)
+            val enrollment = store.load() ?: return@withContext Result.success()
+            val now = System.currentTimeMillis() / 1_000L
+            if (enrollment.expiresAtEpochSeconds > now + SESSION_REFRESH_LEAD_SECONDS) {
+                return@withContext Result.success()
+            }
+            val api = PhoneDiaryApi(BuildConfig.SUPABASE_URL, BuildConfig.SUPABASE_ANON_KEY)
+            api.restoreSession(enrollment.toSession())
+            api.persistSessionTo(store)
+            val refreshed = runCatching { api.refreshSession() }.getOrNull()
+            if (refreshed != null) Result.success() else Result.retry()
+        }
+}
+
 object SyncScheduler {
     /** WorkManager's floor for periodic work. */
     private val constraints =
@@ -128,6 +155,15 @@ object SyncScheduler {
             ExistingPeriodicWorkPolicy.UPDATE,
             request,
         )
+        val sessionRefresh =
+            PeriodicWorkRequestBuilder<SessionRefreshWorker>(15, TimeUnit.MINUTES)
+                .setConstraints(constraints)
+                .build()
+        WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+            "pd_session_refresh",
+            ExistingPeriodicWorkPolicy.UPDATE,
+            sessionRefresh,
+        )
     }
 
     /** Runs once soon, for the case where the parent is watching the portal. */
@@ -146,6 +182,7 @@ object SyncScheduler {
     fun cancelAll(context: Context) {
         WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.UNIQUE_PERIODIC)
         WorkManager.getInstance(context).cancelUniqueWork(SyncWorker.UNIQUE_NOW)
+        WorkManager.getInstance(context).cancelUniqueWork("pd_session_refresh")
     }
 }
 

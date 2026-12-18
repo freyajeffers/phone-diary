@@ -1,4 +1,12 @@
-## [0.31.0] — 2026-12-18
+## [0.31.1] — 2026-12-18
+
+### Session recovery and refresh reliability
+
+- Added a 15-minute WorkManager timer that refreshes sessions before expiry, with network constraints and retry-on-transient-failure behavior.
+- Shared the newest rotated session across API instances and retained refresh-token lineage aliases so late workers cannot restore an invalidated token.
+- Increased the local GoTrue refresh-token reuse grace interval to 60 seconds to tolerate restart and delayed-worker races.
+- Added regression coverage for late restores after refresh-token rotation.
+
 
 ### Screen snapshot ingest key alignment
 
