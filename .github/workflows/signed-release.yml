@@ -7,12 +7,21 @@ name: Signed release
 # the highest published code plus one). That is the same rule
 # tools/check-version-order.sh enforces on the release host.
 #
-# This is deliberately a separate workflow from release.yml. release.yml is the
-# tag-triggered, signing-free reproducibility evidence that tools/test-ci-config.sh
-# audits ("signing stays offline"); keeping the signed path apart leaves that
-# audit meaningful while this one holds the key.
+# This is the repository's only release workflow. It carries both halves of a
+# release: the reproducibility evidence a parent can check without trusting this
+# machine (the tree builds twice byte-identically, the release-script audit
+# passes, and the *unsigned* digest is attested with Sigstore/Rekor-backed
+# provenance naming this commit and this run), and the signed APK itself, built
+# from the release keystore held in environment secrets.
 #
-# Manual only (workflow_dispatch): a release is a decision, not a push.
+# The versionCode is not taken from a counter file: a runner starts with no
+# counter, so the workflow reads the published F-Droid index and allocates one
+# above its maximum (KB number: the highest published code plus one). That is
+# the same rule tools/check-version-order.sh enforces on the release host.
+#
+# A v* tag runs it; it can also be dispatched by hand. The `release` environment
+# is the human in the loop, so a tag pushed by a compromised token waits for a
+# person rather than shipping.
 #
 # Configure once (values are never echoed):
 #   gh secret set PD_RELEASE_KEYSTORE_BASE64   < base64 of the .jks
@@ -28,6 +37,8 @@ name: Signed release
 # this workflow cannot write to it.
 
 on:
+  push:
+    tags: ["v*"]
   workflow_dispatch:
     inputs:
       version_code:
@@ -46,6 +57,9 @@ on:
         type: boolean
 
 permissions:
+  # contents: write attaches the verified APK to a GitHub release. The evidence
+  # job narrows this further for itself: it needs OIDC to mint a short-lived
+  # signing certificate for provenance, and read-only contents.
   contents: write
 
 concurrency:
@@ -236,7 +250,7 @@ jobs:
           retention-days: 90
 
       - name: Publish the verified APK to a GitHub release
-        if: inputs.publish
+        if: inputs.publish || github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           LEAVE_DRAFT: ${{ (github.event_name == 'workflow_dispatch' && inputs.draft) && 'true' || 'false' }}
@@ -297,3 +311,99 @@ jobs:
           echo "Signed APK: com.jeffers.phonediary_${PD_APK_CODE}.apk (versionName $PD_APK_NAME)"
           echo "Published maximum before this build: $PD_PUBLISHED_VERSION_CODE"
           echo "Keystore removed; it exists only for the build steps above."
+
+  # The other half of a release: evidence a parent can check without trusting the
+  # machine that signed. No signing key is read here, and the permissions are
+  # narrowed to exactly what provenance needs.
+  evidence:
+    name: reproducible build and provenance
+    runs-on: ubuntu-24.04
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # compileSdk 37.2 and build-tools 37.0.0 are newer than the image's preinstall. No
+      # third-party action: the runner already ships cmdline-tools.
+      - name: Install the SDK platform
+        run: |
+          SDKMANAGER="$(dirname "$(command -v sdkmanager || echo "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager")")/sdkmanager"
+          yes | "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" >/dev/null
+
+      - name: Gradle dependency pins
+        run: |
+          python3 tools/check-gradle-pins.py
+          python3 tools/test_check_gradle_pins.py
+
+      # validate-wrappers refuses a checkout whose wrapper jar or properties changed in the tree
+      # being released: the wrapper is code that runs before any other gate (R12-SC-03). The
+      # cache is read-only on every release — a tag build must not seed the shared cache with
+      # something a later build reuses.
+      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          validate-wrappers: true
+          cache-read-only: true
+
+      # The scripts that produce and publish the artifact are audited before they run: the
+      # apksigner parsers, the "one signer, v3, pinned certificate" rules, and the refusals.
+      - name: Release script audit
+        run: python3 tools/release_audit.py
+
+      # The published-versionCode guard runs on the release host, where the signed APK is
+      # checked against the real F-Droid repository before ingestion. This job builds
+      # unsigned evidence in an isolated runner with a synthetic versionCode and has no
+      # published-APK directory to inspect; invoking the four-argument host gate here would
+      # fail before the reproducible build.
+
+      # Two independent exports of the tree, built with the same toolchain, compared with the
+      # signing block stripped (APK Signature Scheme v2 randomises the signature, so the claim
+      # "the tag is the build" is about the bytes before signing).
+      - name: Build twice and compare (synthetic-code evidence)
+        env:
+          EVIDENCE: ${{ runner.temp }}/release-evidence.json
+        run: |
+          python3 tools/reproducible_build.py --json "$EVIDENCE"
+          python3 - "$EVIDENCE" <<'PY'
+          import json, os, sys
+          path = sys.argv[1]
+          record = json.load(open(path, encoding="utf-8"))
+          print(json.dumps(record, indent=2))
+          if record.get("unsigned_identical") is not True:
+              raise SystemExit("FAIL: the two builds are not byte-identical once unsigned")
+          with open(os.path.join(os.path.dirname(path), "unsigned-sha256.txt"), "w", encoding="utf-8") as out:
+              out.write(record["unsigned_sha256"] + "  app-release-unsigned.apk\n")
+          PY
+
+      # Provenance from GitHub's OIDC identity rather than a stored secret. The subjects are the
+      # evidence record and the unsigned digest inside it: anyone holding the published APK can
+      # strip its signing block, hash it, and tie that hash to this run and this commit.
+      - name: Attest the build evidence
+        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/release-evidence.json
+            ${{ runner.temp }}/unsigned-sha256.txt
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: release-evidence
+          path: |
+            ${{ runner.temp }}/release-evidence.json
+            ${{ runner.temp }}/unsigned-sha256.txt
+          retention-days: 90
+
+      - name: Sum up
+        run: |
+          echo "Tag:    $GITHUB_REF_NAME"
+          echo "Commit: $GITHUB_SHA"
+          echo "The unsigned digest above was reproduced twice from this tree and attested."

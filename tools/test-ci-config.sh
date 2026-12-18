@@ -283,46 +283,30 @@ for command in (
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")
 
-# Release workflow (R4-04). A tag-triggered build is the one place a compromised token could
-# publish, so its shape is asserted rather than eyeballed: every action pinned to a commit,
-# least-privilege permissions, human approval through an environment, and no signing key in CI.
-release_path = WORKFLOW_PATH.with_name("release.yml")
-if not release_path.exists():
-    raise SystemExit("missing .github/workflows/release.yml")
-release = release_path.read_text(encoding="utf-8").splitlines()
-release_text = "\n".join(release)
-
-if 'tags: ["v*"]' not in release_text:
-    raise SystemExit("release.yml must trigger on a v* tag")
-if "environment: release" not in release_text:
-    raise SystemExit("release must run behind the `release` environment, so a person approves it")
-if "contents: read" not in release_text:
-    raise SystemExit("release.yml must declare least-privilege `contents: read`")
-for forbidden in ("secrets.", "KEYSTORE_PASSWORD", "key.properties"):
-    if forbidden in release_text:
-        raise SystemExit(f"release.yml must not read a signing secret ({forbidden}): signing is offline")
-if "id-token: write" not in release_text or "attestations: write" not in release_text:
-    raise SystemExit("release.yml needs OIDC + attestations to produce provenance")
-
-import re
-
-for line in release:
-    stripped = line.strip()
-    if not stripped.startswith(("uses:", "- uses:")):
-        continue
-    reference = stripped.split("uses:", 1)[1].strip().split(" #", 1)[0]
-    _, _, pinned = reference.partition("@")
-    if not re.fullmatch(r"[0-9a-f]{40}", pinned):
-        raise SystemExit(f"release.yml action is not pinned to a 40-character commit: {reference}")
-
-# The signed-release workflow holds the release keystore, so its shape is asserted too:
-# every action pinned, a manual trigger, the least privilege it needs, and the versionCode
-# derived from the published index rather than from a counter a fresh runner cannot have.
+# The release workflow (R4-04). It is the one place a compromised token could
+# publish, and it now also holds the release keystore, so its shape is asserted
+# rather than eyeballed: every action pinned to a commit, a human approval
+# through an environment, the keystore confined to the signing job, and a
+# separate signing-free job that produces the attestation from OIDC.
 signed_path = WORKFLOW_PATH.with_name("signed-release.yml")
 if not signed_path.exists():
     raise SystemExit("missing .github/workflows/signed-release.yml")
+if WORKFLOW_PATH.with_name("release.yml").exists():
+    raise SystemExit("release.yml is superseded by signed-release.yml; remove it rather than run two release paths")
 signed = signed_path.read_text(encoding="utf-8").splitlines()
 signed_text = "\n".join(signed)
+
+if 'tags: ["v*"]' not in signed_text:
+    raise SystemExit("signed-release.yml must trigger on a v* tag")
+if "workflow_dispatch:" not in signed_text:
+    raise SystemExit("signed-release.yml must also be dispatchable by hand")
+if "environment: release" not in signed_text:
+    raise SystemExit("release must run behind the `release` environment, so a person approves it")
+if "contents: write" not in signed_text:
+    raise SystemExit("signed-release.yml needs contents: write to attach the verified APK")
+
+import re
+
 for line in signed:
     stripped = line.strip()
     if not stripped.startswith(("- uses:", "uses:")):
@@ -331,10 +315,7 @@ for line in signed:
     _, _, pinned = reference.partition("@")
     if not re.fullmatch(r"[0-9a-f]{40}", pinned):
         raise SystemExit(f"signed-release.yml action is not pinned to a 40-character commit: {reference}")
-if "workflow_dispatch:" not in signed_text:
-    raise SystemExit("signed-release.yml must be manual (workflow_dispatch)")
-if "contents: write" not in signed_text:
-    raise SystemExit("signed-release.yml needs contents: write to attach the verified APK")
+
 for needed in (
     "tools/fdroid_next_version_code.py",
     "tools/test_fdroid_next_version_code.py",
@@ -346,9 +327,28 @@ for needed in (
         raise SystemExit(f"signed-release.yml must use {needed}")
 if "-PpdPinnedSigningKeys=" not in signed_text:
     raise SystemExit("signed-release.yml must embed the pinned policy signing key")
+
+signing_job = block_for_job("release", signed)
+evidence_job = block_for_job("evidence", signed)
+signing_text = "\n".join(signing_job)
+evidence_text = "\n".join(evidence_job)
+
+if "secrets.PD_RELEASE_KEYSTORE_BASE64" not in signing_text:
+    raise SystemExit("the release job must materialise the keystore from the environment secret")
+for forbidden in ("secrets.", "KEYSTORE_PASSWORD", "key.properties"):
+    if forbidden in evidence_text:
+        raise SystemExit(f"the evidence job must not read a signing secret ({forbidden}): it proves the tree, not the key")
+for needed in ("contents: read", "id-token: write", "attestations: write"):
+    if needed not in evidence_text:
+        raise SystemExit(f"the evidence job needs `{needed}` (least privilege for provenance)")
+if "tools/reproducible_build.py" not in evidence_text:
+    raise SystemExit("the evidence job must build the tree twice")
+if "actions/attest-build-provenance@" not in evidence_text:
+    raise SystemExit("the evidence job must attest the unsigned digest")
+
 # The keystore must be removed before the artifact is uploaded, not merely at job end.
-remove_at = signed_text.find("Remove the keystore before anything is uploaded")
-upload_at = signed_text.find("actions/upload-artifact@")
+remove_at = signing_text.find("Remove the keystore before anything is uploaded")
+upload_at = signing_text.find("actions/upload-artifact@")
 if remove_at == -1 or upload_at == -1 or remove_at > upload_at:
     raise SystemExit("signed-release.yml must delete the keystore before uploading the artifact")
 
