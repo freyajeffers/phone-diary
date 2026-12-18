@@ -62,6 +62,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+# The release configuration requires a valid policy pin and HTTPS portal URL even
+# for this unsigned-evidence build. This public-only fixture keeps both trees
+# byte-identical without introducing a signing secret into the reproducibility gate.
+REPRO_POLICY_PIN = (
+    "evidence-policy:LS0tLS1CRUdJTiBQVUJMSUMgS0VZLS0tLS0KTUNvd0JRWURLMlZ3QXlFQTc2VysyaE9vUE5reWtOUnVEVTRIdURnLytBZHNqWWpvV0RxYXUxZGl5NDg9Ci0tLS0tRU5EIFBVQkxJQyBLRVktLS0tLQo="
+)
+REPRO_PORTAL_URL = "https://portal.example.invalid"
+
 PACKAGE = "com.jeffers.phonediary"
 # A synthetic code no release allocator can hand out (they are YYYYMMDDNN), pinned so
 # the two builds share every input. The APK's own versionCode is irrelevant to
@@ -226,6 +234,8 @@ def gradle_arguments(version_code: str, state_file: Path) -> list[str]:
         # Explicit versionCode makes the counter unused, but keep the gate's hands off
         # the host's published-code bookkeeping in case that ever changes.
         f"-PpdBuildStateFile={state_file}",
+        f"-PpdPinnedSigningKeys={REPRO_POLICY_PIN}",
+        f"-PpdPortalUrl={REPRO_PORTAL_URL}",
     ]
 
 
