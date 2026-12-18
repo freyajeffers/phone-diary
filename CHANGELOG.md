@@ -25,6 +25,9 @@
 
 - Redacts screen/notification/SMS content when the consent is off or a reported capability is not freshly granted, including the SMS_MESSAGE path that previously fell through to notification_text.
 - `rpc_export_device_events_v1` now writes a device-actor READ_SENSITIVE_DATA/export audit entry, including for an empty window.
+- Revoked implicit PUBLIC EXECUTE from every RPC except the documented attestation burn, and added pgTAP coverage for the grant floor.
+- The migration runner now fails when psql cannot execute a test file instead of treating tee's status as success; migration-version and RPC-catalog guards cover duplicate timestamps and omitted catalog entries.
+- Corrected the guard docs: Android 13+ ignores the Device Owner's secure-setting re-arm, so a person must re-enable the accessibility service.
 
 ## Unreleased
 

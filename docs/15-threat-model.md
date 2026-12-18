@@ -99,6 +99,13 @@ directly when a database is reachable, or reads the TAP log from a run that alre
 | Spoofing | a device claims another device's identity | `current_device_id()` + RLS; device-self RPCs refuse anyone else | `RT-DB-01` |
 | Tampering | a captured command or capture request is replayed | unique nonces and unique constraints per device | `RT-DB-02` |
 | Repudiation | a read or a deletion is denied | append-only audit entries; a sensitive read is logged before the row is returned | pgTAP 59, `rpc_log_sensitive_read_v1` |
+
+Residual trust limit: the generic logging RPC lets an owner/parent append a `READ_SENSITIVE_DATA`
+entry for a read that did not happen. The chain then verifies intact, because it proves write
+integrity, not that a read occurred. This is accepted: the same actor can lie about their own
+intent, and the alternative (removing the generic writer) breaks legitimate manual audit entries.
+Readers remain the only path that returns content; the audit is evidence of writes, not a witness
+of reality.
 | Information disclosure | one household reads another's diary through an RPC | every family/device-scoped RPC reaches an authorization decision; a foreign caller is refused and the owner's same call succeeds | `RT-DB-01` |
 | Information disclosure | a dump yields keys, invite codes or restore codes | no key columns; invitation, provisioning and restore secrets stored as hashes; break-glass KEK is a host setting | `RT-DB-03` |
 | Denial of service | a phone floods the event table | a configured per-device quota answers `PT429` | `event_buffer_guardrails` |

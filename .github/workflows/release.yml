@@ -78,8 +78,10 @@ jobs:
 
       # Two independent exports of the tree, built with the same toolchain, compared with the
       # signing block stripped (APK Signature Scheme v2 randomises the signature, so the claim
-      # "the tag is the build" is about the bytes before signing).
-      - name: Build twice and compare
+      # "the tag is the build" is about the bytes before signing). This is a synthetic-versionCode
+      # evidence build, not the signed artifact: signed-release.yml allocates the published
+      # versionCode and attests that APK.
+      - name: Build twice and compare (synthetic-code evidence)
         env:
           EVIDENCE: ${{ runner.temp }}/release-evidence.json
         run: |
