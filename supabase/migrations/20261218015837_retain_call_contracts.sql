@@ -53,6 +53,11 @@ comment on function public.rpc_report_capabilities_v1(jsonb) is
   'usage_access, notification_access, accessibility, envelope_v2, call_log, sms, sms_metadata.';
 grant execute on function public.rpc_report_capabilities_v1(jsonb) to authenticated;
 
+-- Not granted to any API role: the readers call it as the owner. CREATE OR REPLACE
+-- preserves this ACL when the function is merely replaced; re-asserting it here keeps the
+-- migration self-contained if the function is ever dropped and recreated.
+revoke all on function public.pd_sensitive_read_categories() from public, anon, authenticated;
+
 create or replace function public.pd_sensitive_read_categories()
 returns text[] language sql immutable set search_path = public, pg_temp
 as $$ select array['diary', 'export', 'audit', 'location', 'calls', 'media', 'sms']::text[]; $$;
