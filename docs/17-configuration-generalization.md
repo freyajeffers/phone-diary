@@ -57,13 +57,13 @@ These files point at, or name, the hosted project `raqtetzymzzqskhukgzp`
 - Risk introduced by untracking: a fresh checkout and CI have no
   `supabase/config.toml`. CI (`.github/workflows/ci.yml`) runs
   `npx supabase start` and `npx supabase test db`, and the image cache key hashes
-  `supabase/config.toml`. With the file absent, `supabase start` uses the CLI's
-  defaults (which still starts the stack, but with different ports and absent
+  the config. With the file absent, `supabase start` uses the CLI's defaults
+  (which still starts the stack, but with different ports and absent
   project-specific settings such as `auto_expose_new_tables = false` and the
-  pgTAP setup), and the cache key changes. A checkout step that copies the
-  example to `config.toml` is needed for CI to keep exercising this project's
-  configuration. `tools/dev-stack.sh` and `tools/migrate/run.sh` are unaffected
-  in behavior only if the developer has the file locally.
+  pgTAP setup), and the cache key changes. Handled: the CI workflow now copies
+  `supabase/config.toml.example` to `supabase/config.toml` before hashing and
+  starting, and the cache key hashes the example. A developer checkout needs the
+  same copy once (`cp supabase/config.toml.example supabase/config.toml`).
 
 ## 2. Personal domains and hosts in shipped code and fixtures
 
