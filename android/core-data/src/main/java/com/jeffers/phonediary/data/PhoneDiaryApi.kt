@@ -19,6 +19,21 @@ import java.time.Instant
 import java.util.concurrent.CountDownLatch
 
 /**
+ * The child's whole-diary export window.
+ *
+ * The phone keeps no portable record of its own first event, so "everything this phone has
+ * sent" is asked for from an instant before any event this app can write. The RPC's own
+ * defaults (seven days, five thousand rows) are never used: the caller names the window and
+ * the ceiling, and the file's manifest is built from the window the server echoes back.
+ */
+object DiaryExport {
+    val ALL_DIARY_START: Instant = Instant.parse("1970-01-01T00:00:00Z")
+
+    /** The RPC's hard ceiling; a larger page would be rejected rather than truncated. */
+    const val MAX_LIMIT: Int = 10_000
+}
+
+/**
  * A failure the caller can branch on. [error] is the mapped enum; the raw
  * SQLSTATE is kept for logs because it is what the backend teams grep for.
  */
@@ -213,18 +228,60 @@ class PhoneDiaryApi(
     // -----------------------------------------------------------------------
 
     /**
-     * The phone's own events, for the child's copy of their diary. Scoped on the server
-     * by the caller's device row, so no argument here can widen it — a parent token gets
-     * PT403 instead of another family's rows.
+     * The child's own events, for the child's copy of their diary, over an explicit window.
+     *
+     * The RPC takes its own defaults (the last seven days, five thousand rows) and returns the
+     * window it actually used. A caller that let those defaults fill in would export a week
+     * while the manifest said "all", so the window and the limit are arguments here, and the
+     * result carries the echoed window so the file is labelled with what the server returned
+     * rather than with what the caller asked for.
+     *
+     * @param from inclusive; @param to exclusive, matching `rpc_export_device_events_v1`.
+     * @param limit the server's ceiling (1..10000); asking for more is a 400, not a smaller page.
      */
-    fun exportDeviceEvents(limit: Int = 5000): List<ExportRow> {
+    data class DeviceExport(
+        val rows: List<ExportRow>,
+        val from: Instant,
+        val to: Instant,
+        val limit: Int,
+    ) {
+        /** True when the cap, not the diary, decided how many rows came back. */
+        val truncated: Boolean get() = rows.size >= limit
+    }
+
+    /**
+     * The earliest instant this app can have written an event. The phone keeps no portable
+     * record of its own first event, so "this whole diary" starts before any of them; the
+     * manifest reports the window the server echoed, not a guess.
+     */
+    fun exportDeviceEvents(
+        from: Instant,
+        to: Instant,
+        limit: Int = DiaryExport.MAX_LIMIT,
+    ): DeviceExport {
         val result =
             rpc(
                 "rpc_export_device_events_v1",
-                buildJsonObject { put("p_limit", limit) },
+                buildJsonObject {
+                    put("p_from", from.toString())
+                    put("p_to", to.toString())
+                    put("p_limit", limit)
+                },
             )
-        val rows = result["rows"]?.jsonArray ?: return emptyList()
-        return rows.map { Json.decodeFromJsonElement(ExportRow.serializer(), it) }
+        val rows =
+            result["rows"]?.jsonArray?.map { element ->
+                Json.decodeFromJsonElement(ExportRow.serializer(), element)
+            } ?: emptyList()
+        return DeviceExport(
+            rows = rows,
+            from = result["from"]?.jsonPrimitive?.contentOrNull
+                ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+                ?: from,
+            to = result["to"]?.jsonPrimitive?.contentOrNull
+                ?.let { runCatching { Instant.parse(it) }.getOrNull() }
+                ?: to,
+            limit = limit,
+        )
     }
 
     fun enrollDevice(

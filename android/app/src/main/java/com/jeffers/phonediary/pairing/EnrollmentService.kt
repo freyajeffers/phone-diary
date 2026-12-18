@@ -11,6 +11,7 @@ import com.jeffers.phonediary.data.InstallId
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.Session
+import com.jeffers.phonediary.data.SplitCustodyStore
 import com.jeffers.phonediary.data.encodedPrivateKey
 import com.jeffers.phonediary.guard.BonusStore
 import com.jeffers.phonediary.guard.PauseStore
@@ -112,19 +113,12 @@ object EnrollmentService {
                     expiresAtEpochSeconds = signedIn.expiresAtEpochSeconds,
                 )
 
-            DeviceStore(context).save(enrollment)
-
-            // Pairing binds this phone to a (possibly different) account, so any policy,
-            // granted bonus, usage ledger, pause, queued event, or capture receipt left
-            // from a previous enrollment belongs to someone else. Leaving them would make
-            // the new device trust an old policy — and refuse its own revision 1 as "not
-            // newer than revision 6" — keep an app blocked because a stranger paused it,
-            // or upload one family's diary into another family's page.
-            //
-            // After the save, never before: a pairing that fails part-way must leave the
-            // previous enrollment whole, the same rule the v0.5.3 Keystore migration
-            // follows when wrapping the private key temporarily throws.
-            if (shouldClearFamilyStores(previous, enrollment)) {
+            // Clear the old household before making the new enrollment durable. Custody is
+            // stored in SQLCipher and can fail independently; if it does, the old enrollment
+            // remains the active one and the pairing returns an error instead of leaving a
+            // new enrollment alongside old-family custody.
+            if (previous != null && shouldClearFamilyStores(previous, enrollment)) {
+                SplitCustodyStore(context).clearCustody()
                 PolicyStore(context).clear()
                 BonusStore(context).clear()
                 UsageLedger(context).clear()
@@ -133,9 +127,11 @@ object EnrollmentService {
                 CaptureLog.forContext(context).clear()
             }
 
+            DeviceStore(context).save(enrollment)
+
             // Registration is optional and now has a durable, already-cleaned enrollment
-            // to authenticate with. It runs after the wipe because a push wake-up starts
-            // a sync immediately, and that pass must not find the previous family's queue.
+            // to authenticate with. It runs after the wipe because a push wake-up starts a
+            // sync immediately, and that pass must not find the previous family's queue.
             UnifiedPushRegistrar.registerIfAvailable(context)
 
             enrollment

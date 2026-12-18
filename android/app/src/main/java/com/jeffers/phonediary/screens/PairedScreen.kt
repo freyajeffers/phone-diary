@@ -53,9 +53,9 @@ import com.jeffers.phonediary.admin.DeviceOwnerPairing
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.DeviceExport
 import com.jeffers.phonediary.data.DeviceStore
+import com.jeffers.phonediary.data.DiaryExport
 import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.data.ErrorText
-import com.jeffers.phonediary.data.ExportRow
 import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.ScreenSnapshot
 import com.jeffers.phonediary.data.SyncProblem
@@ -439,6 +439,13 @@ private fun DeviceNameCard(enrollment: Enrollment) {
     }
 }
 
+/** A file waiting on the document picker, and what to say once it is written. */
+private data class PendingExport(
+    val text: String,
+    val entries: Int,
+    val truncated: Boolean,
+)
+
 /**
  * 6. What is recorded, and the child's own copy of it.
  *
@@ -458,7 +465,7 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var exportNotice by remember { mutableStateOf<BackupNotice?>(null) }
-    var pendingRows by remember { mutableStateOf<List<ExportRow>?>(null) }
+    var pendingExport by remember { mutableStateOf<PendingExport?>(null) }
     var previewsOpen by remember { mutableStateOf(false) }
     var previewsLoading by remember { mutableStateOf(false) }
     var previewsError by remember { mutableStateOf(false) }
@@ -471,23 +478,26 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
         rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("text/csv"),
         ) { uri ->
-            val rows = pendingRows
-            pendingRows = null
-            if (uri == null || rows == null) return@rememberLauncherForActivityResult
+            val pending = pendingExport
+            pendingExport = null
+            if (uri == null || pending == null) return@rememberLauncherForActivityResult
             exportNotice = BackupNotice.working("Saving your copy…")
             scope.launch {
                 exportNotice =
                     withContext(Dispatchers.IO) {
                         runCatching {
-                            val now =
-                                java.time.Instant
-                                    .now()
-                                    .toString()
-                            val text = DeviceExport.build(rows, enrollment.deviceId, "all", now)
                             context.contentResolver.openOutputStream(uri)?.use { out ->
-                                out.write(text.toByteArray(Charsets.UTF_8))
+                                out.write(pending.text.toByteArray(Charsets.UTF_8))
                             } ?: error("that file could not be opened")
-                            BackupNotice.calm("Saved ${rows.size} entries to the file you chose.")
+                            val saved = "Saved ${pending.entries} entries to the file you chose."
+                            BackupNotice.calm(
+                                if (pending.truncated) {
+                                    "$saved The file holds the first ${DiaryExport.MAX_LIMIT} entries; " +
+                                        "later entries are not in it."
+                                } else {
+                                    saved
+                                },
+                            )
                         }.getOrElse {
                             BackupNotice.failed("Could not write the file: ${it.message ?: "unknown error"}")
                         }
@@ -522,12 +532,29 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
                                     )
                                 api.restoreSession(enrollment.toSession())
                                 api.persistSessionTo(DeviceStore(context))
-                                api.exportDeviceEvents()
+                                // An explicit window, not the RPC's 7-day default, and the
+                                // server echoes back the window it used: the manifest is
+                                // built from that echo, so the file never claims more than
+                                // was exported.
+                                val exported =
+                                    api.exportDeviceEvents(
+                                        from = DiaryExport.ALL_DIARY_START,
+                                        to = java.time.Instant.now(),
+                                        limit = DiaryExport.MAX_LIMIT,
+                                    )
+                                val text =
+                                    DeviceExport.build(
+                                        exported.rows,
+                                        enrollment.deviceId,
+                                        exported.from.toString(),
+                                        exported.to.toString(),
+                                    )
+                                PendingExport(text, exported.rows.size, exported.truncated)
                             }
                         }
                     outcome.fold(
-                        onSuccess = { rows ->
-                            pendingRows = rows
+                        onSuccess = { pending ->
+                            pendingExport = pending
                             // The picker is the next thing the person sees; a status line
                             // saying "Reading…" behind it would be a stale claim by then.
                             exportNotice = null
@@ -582,9 +609,10 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
         Text(
             // "checksum" is a word for the person who writes the file, not the one holding
             // the phone: say what it does instead of what it is called.
-            "A file with everything this phone has sent, in the same shape your family " +
-                "can download. The first line is a kind of fingerprint, so you can tell " +
-                "whether anyone changed the file after you saved it.",
+            "A file with this phone's diary — everything it has sent, or the first " +
+                "${DiaryExport.MAX_LIMIT} entries if there are more — in the same shape " +
+                "your family can download. The first line is a kind of fingerprint, so you can " +
+                "tell whether anyone changed the file after you saved it.",
             style = MaterialTheme.typography.bodySmall,
         )
         // The child's copy is a transfer like any other: a failure has to be heard rather

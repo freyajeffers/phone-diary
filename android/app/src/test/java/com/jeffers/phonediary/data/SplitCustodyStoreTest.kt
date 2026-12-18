@@ -4,6 +4,7 @@ import com.jeffers.phonediary.security.Ed25519
 import com.jeffers.phonediary.security.ParentCosignature
 import com.jeffers.phonediary.security.PinnedParentKey
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -107,6 +108,31 @@ class SplitCustodyStoreTest {
         assertTrue(!store.load().latched)
     }
 
+    @Test
+    fun `clearing custody removes the latch and every pinned key so a new household can latch`() {
+        val store = store()
+        assertNull(store.latch(listOf(key("parent-a"), key("parent-b"))))
+        assertTrue(store.load().latched)
+
+        store.clearCustody()
+
+        assertFalse(
+            "the old family's latch must not refuse the new household's exports",
+            store.load().latched,
+        )
+        assertTrue("no old key may remain a co-signer", store.load().pinnedKeys.isEmpty())
+        assertNull("the new household can latch its own key", store.latch(listOf(key("parent-c"))))
+        assertEquals(listOf("parent-c"), store.load().pinnedKeys.map { it.parentKeyId })
+    }
+
+    @Test
+    fun `clearing an empty custody store is harmless`() {
+        val store = store()
+        store.clearCustody()
+        assertFalse(store.load().latched)
+        assertTrue(store.load().pinnedKeys.isEmpty())
+    }
+
     private fun store(): SplitCustodyStore = SplitCustodyStore(MemoryLedger())
 
     private val parentKeys = mutableMapOf<String, KeyPair>()
@@ -154,6 +180,10 @@ class SplitCustodyStoreTest {
 
         override fun put(values: Map<String, String>) {
             rows.putAll(values)
+        }
+
+        override fun remove(names: Collection<String>) {
+            names.forEach { rows.remove(it) }
         }
     }
 }

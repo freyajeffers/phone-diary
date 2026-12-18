@@ -7,7 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /*
- * The two coroutine entry points for moving a diary between builds.
+ * The two coroutine entry points for moving a phone's settings between builds.
  *
  * Both wrap blocking work — a document read or write, AES-GCM, `SharedPreferences`
  * commits, and on either side of the move the teardown that erases this phone — so both

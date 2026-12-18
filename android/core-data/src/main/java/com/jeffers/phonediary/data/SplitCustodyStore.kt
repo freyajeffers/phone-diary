@@ -22,6 +22,16 @@ interface CustodyLedger {
     fun value(name: String): String?
 
     fun put(values: Map<String, String>)
+
+    /**
+     * Deletes rows by name.
+     *
+     * A re-pair into another household must drop the previous family's latch and pinned keys,
+     * and there is no way to express "unset" as a value: an empty key list would still leave
+     * the latch set, and `load()` treats a latch OR keys as latched. Deleting both is the only
+     * way back to an unlatched store.
+     */
+    fun remove(names: Collection<String>)
 }
 
 /** The `meta` table of the SQLCipher database; a write is one transaction, not two rows. */
@@ -34,6 +44,15 @@ class MetaCustodyLedger(
         database.runInTransaction(
             Runnable {
                 values.forEach { (name, value) -> database.meta().put(MetaRow(name, value)) }
+            },
+        )
+    }
+
+    override fun remove(names: Collection<String>) {
+        if (names.isEmpty()) return
+        database.runInTransaction(
+            Runnable {
+                database.meta().deleteNames(names.toList())
             },
         )
     }
@@ -52,6 +71,16 @@ private class ContextCustodyLedger(
         database.runInTransaction(
             Runnable {
                 values.forEach { (name, value) -> database.meta().put(MetaRow(name, value)) }
+            },
+        )
+    }
+
+    override fun remove(names: Collection<String>) {
+        if (names.isEmpty()) return
+        val database = database()
+        database.runInTransaction(
+            Runnable {
+                database.meta().deleteNames(names.toList())
             },
         )
     }
@@ -123,6 +152,19 @@ class SplitCustodyStore(
         if (state.latched) return if (sameKeys(state.pinnedKeys, keys)) null else ALREADY_LATCHED
         write(keys)
         return null
+    }
+
+    /**
+     * Drops the latch and every pinned key, in one transaction.
+     *
+     * Called when this phone re-pairs into a different household: the previous family's keys
+     * must not be able to co-sign for the new one, and a latch from the old family would refuse
+     * the new family's exports until someone manually reset the phone. A same-device,
+     * same-family re-pair keeps both — that is continuity, not a leak, and it is why the caller
+     * asks only when the household or the device changed.
+     */
+    fun clearCustody() {
+        ledger.remove(listOf(KEY_LATCHED, KEY_KEYS))
     }
 
     /**

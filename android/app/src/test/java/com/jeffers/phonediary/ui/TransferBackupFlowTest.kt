@@ -90,6 +90,29 @@ class TransferBackupFlowTest {
     }
 
     @Test
+    fun `the restore copy says settings rather than a diary restore`() {
+        val flow = flow()
+        val onboarding = mainSource("java/com/jeffers/phonediary/screens/OnboardingScreen.kt")
+
+        assertFalse("restore must not promise the diary history", flow.contains("Restore a diary"))
+        assertFalse("the onboarding entry must not promise a diary restore", onboarding.contains("Restore or export a diary"))
+        assertTrue("the transfer screen names what comes back", flow.contains("Restore this phone's settings"))
+        assertTrue("the paired-phone note says what is moved", flow.contains("To move settings") && flow.contains("onto this phone"))
+        assertTrue("the onboarding entry says what comes back", onboarding.contains("Restore or export settings"))
+    }
+
+    @Test
+    fun `the child export asks for an explicit window and labels the file with the returned one`() {
+        val paired = mainSource("java/com/jeffers/phonediary/screens/PairedScreen.kt")
+
+        assertTrue("the export passes an explicit start", paired.contains("from = DiaryExport.ALL_DIARY_START"))
+        assertTrue("the export passes the explicit ceiling", paired.contains("limit = DiaryExport.MAX_LIMIT"))
+        assertTrue("the manifest uses the server's echoed start", paired.contains("exported.from.toString()"))
+        assertTrue("the manifest uses the server's echoed end", paired.contains("exported.to.toString()"))
+        assertFalse("no caller may fall back to the literal 'all' window", paired.contains("\"all\""))
+    }
+
+    @Test
     fun `the transfer flow left the activity and stays inside its own budget`() {
         val main = codeOnly(mainActivity())
         assertFalse("the flow is not the activity's business any more", main.contains("fun BackupSection("))

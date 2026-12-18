@@ -1,6 +1,7 @@
 package com.jeffers.phonediary.backup
 
 import com.jeffers.phonediary.codeOnly
+import com.jeffers.phonediary.data.Enrollment
 import com.jeffers.phonediary.mainSource
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
@@ -110,6 +111,7 @@ class BackupServiceTest {
         val forbidden =
             listOf(
                 "device.json",
+                "device.json.bak",
                 "pd_db_key.bin",
                 "events.json",
                 "policy.json",
@@ -123,6 +125,10 @@ class BackupServiceTest {
             assertNull("\"$name\" is excluded from export, so it is excluded from import", target)
         }
         assertTrue("the exclusion list is the real one", BackupService.excludedFromBackup.contains("device.json"))
+        assertTrue(
+            "the crash-recovery enrollment copy must not travel either",
+            BackupService.excludedFromBackup.contains("device.json.bak"),
+        )
     }
 
     @Test
@@ -172,35 +178,95 @@ class BackupServiceTest {
     // --- R3-01: no key material in a server-openable container ---------------------------
 
     @Test
-    fun `an exported device block carries the public half of the identity and nothing else`() {
+    fun `a new backup's device block carries the public half and neither session token`() {
         // The container is sealed with a key Supabase holds, so anything inside it is readable
-        // by the server that can release that key plus the file. The device's Ed25519 private
-        // key is what proves an upload came from this child, so it must not be in there.
-        val device =
-            BackupDevice(
+        // by the server that can release that key plus the file. A live session token in there
+        // would be a credential the family can keep, so the new device block carries the public
+        // half only.
+        val stored =
+            Enrollment(
                 deviceId = "device-1",
                 familyId = "family-1",
                 keyFingerprint = "aa:bb",
                 publicKeyPem = "-----BEGIN PUBLIC KEY-----\nAAA\n-----END PUBLIC KEY-----",
-                accessToken = "token",
+                accessToken = "live-access-token",
+                refreshToken = "live-refresh-token",
             )
         val payload =
             BackupPayload(
                 packageName = "com.jeffers.phonediary",
                 versionName = "1.0",
                 createdAt = "2026-12-11T00:00:00Z",
-                device = device,
+                device = backupDevice(stored),
             )
         val encoded = Json.encodeToString(BackupPayload.serializer(), payload)
 
+        assertNull("the access token is not part of a new device block", payload.device?.accessToken)
+        assertNull("the refresh token is not part of a new device block", payload.device?.refreshToken)
+        assertFalse("a live access token came back", encoded.contains("live-access-token"))
+        assertFalse("a live refresh token came back", encoded.contains("live-refresh-token"))
         assertFalse("a private key field came back", encoded.contains("privateKey", ignoreCase = true))
         assertFalse("a PKCS#8 blob came back", encoded.contains("pkcs8", ignoreCase = true))
         assertTrue("the public fingerprint is what the portal shows", encoded.contains("keyFingerprint"))
+        assertTrue("the public key is still carried", encoded.contains("BEGIN PUBLIC KEY"))
+    }
+
+    @Test
+    fun `a schema 2 backup with old tokens still decodes and a new export does not copy them`() {
+        // Old backups must keep restoring: the token fields survive the decode, and the only
+        // thing that has changed is what a new backup writes.
+        val old =
+            """
+            {"schema":2,"packageName":"com.jeffers.phonediary","versionName":"1.0",
+             "createdAt":"2026-12-01T00:00:00Z",
+             "device":{"deviceId":"d","familyId":"f","keyFingerprint":"fp","publicKeyPem":"pem",
+                       "accessToken":"old-access","refreshToken":"old-refresh"}}
+            """.trimIndent()
+
+        val payload = Json.decodeFromString(BackupPayload.serializer(), old)
+        assertEquals(2, payload.schema)
+        assertEquals("old-access", payload.device?.accessToken)
+        assertEquals("old-refresh", payload.device?.refreshToken)
+
+        val fresh =
+            backupDevice(
+                Enrollment(
+                    deviceId = "d",
+                    familyId = "f",
+                    keyFingerprint = "fp",
+                    publicKeyPem = "pem",
+                    accessToken = "old-access",
+                    refreshToken = "old-refresh",
+                ),
+            )
+        assertNull("a new backup must not carry the old token", fresh.accessToken)
+        assertNull("a new backup must not carry the old refresh token", fresh.refreshToken)
     }
 
     @Test
     fun `the backup layout version is bumped so an old build refuses a newer file`() {
-        assertEquals(2, BackupPayload.SCHEMA)
+        // 3 dropped the session tokens. A schema-2 file still imports; a newer build is the
+        // only thing that should refuse a schema-3 file.
+        assertEquals(3, BackupPayload.SCHEMA)
+    }
+
+    @Test
+    fun `the export walker applies the same exclusion list`() {
+        // The exclusion set is only half the fix: the collector has to ask it per file, or
+        // device.json.bak could be added to the set and still travel.
+        val source = codeOnly(mainSource("java/com/jeffers/phonediary/backup/BackupService.kt"))
+        val collect =
+            source
+                .substringAfter("private fun collectExtras()")
+                .substringBefore("private fun isExcludedFromBackup")
+        assertTrue(
+            "collectExtras must skip excluded names on the way out",
+            collect.contains("!isExcludedFromBackup(it.name)"),
+        )
+        assertTrue(
+            "and the same predicate must answer the confinement question",
+            source.contains("private fun isExcludedFromBackup(name: String): Boolean = name in excludedFromBackup"),
+        )
     }
 
     @Test

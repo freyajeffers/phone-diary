@@ -249,36 +249,34 @@ class DeviceStore(
     /**
      * The form that goes to disk: secrets replaced by their ciphertext.
      *
-     * When a secret cannot be wrapped (a Keystore that is temporarily refusing) the plaintext
-     * is kept rather than the field being emptied — losing the session would unpair a working
-     * phone, and the file is already inside the app's private directory. The next successful
-     * save wraps it.
+     * There is no plaintext fallback. If the Keystore will not wrap a token, the save fails
+     * instead of writing the token in the clear — the file is inside the app's private directory,
+     * but "private" is not "encrypted", and a backup or a forensic image would carry a live
+     * session. The caller sees the failure and can keep the phone paired in memory or ask for a
+     * new sign-in; what it must not do is leave a token on disk that the next read would hand
+     * back in the clear.
      */
     private fun sealed(enrollment: Enrollment): Enrollment {
         val access =
             if (enrollment.accessToken.isBlank()) {
                 enrollment
             } else {
-                runCatching {
-                    enrollment.copy(
-                        wrappedAccessToken =
-                            wrapSecret(
-                                enrollment.accessToken.toByteArray(Charsets.UTF_8),
-                                DeviceStoreDomains.ACCESS_TOKEN,
-                            ),
-                        accessToken = "",
-                    )
-                }.getOrDefault(enrollment)
+                enrollment.copy(
+                    wrappedAccessToken =
+                        wrapSecret(
+                            enrollment.accessToken.toByteArray(Charsets.UTF_8),
+                            DeviceStoreDomains.ACCESS_TOKEN,
+                        ),
+                    accessToken = "",
+                )
             }
         val refresh = access.refreshToken
         if (refresh.isNullOrBlank()) return access.copy(refreshToken = null)
-        return runCatching {
-            access.copy(
-                wrappedRefreshToken =
-                    wrapSecret(refresh.toByteArray(Charsets.UTF_8), DeviceStoreDomains.REFRESH_TOKEN),
-                refreshToken = null,
-            )
-        }.getOrDefault(access)
+        return access.copy(
+            wrappedRefreshToken =
+                wrapSecret(refresh.toByteArray(Charsets.UTF_8), DeviceStoreDomains.REFRESH_TOKEN),
+            refreshToken = null,
+        )
     }
 
     fun markSynced(

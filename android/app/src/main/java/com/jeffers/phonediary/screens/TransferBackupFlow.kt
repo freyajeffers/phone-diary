@@ -75,7 +75,7 @@ fun TransferScreen(onBack: () -> Unit) {
     ) {
         SectionHeading(text = "Moving to a new phone")
         Text(
-            "Restore a diary from another phone, or export this one before you uninstall.",
+            "Restore this phone's settings from another phone, or export this one before you uninstall.",
             style = MaterialTheme.typography.bodySmall,
         )
         BackupSection()
@@ -313,8 +313,8 @@ fun BackupSection() {
 
     if (paired) {
         Text(
-            "This phone is already set up, so restore is not offered here. To move a " +
-                "diary onto this phone, uninstall and reinstall it first: restore is an " +
+            "This phone is already set up, so restore is not offered here. To move settings " +
+                "onto this phone, uninstall and reinstall it first: restore is an " +
                 "onboarding step, and overwriting a live device is how it ends up half " +
                 "one thing and half another.",
             style = MaterialTheme.typography.bodySmall,

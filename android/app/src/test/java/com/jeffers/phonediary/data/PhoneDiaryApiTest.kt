@@ -1,5 +1,8 @@
 package com.jeffers.phonediary.data
 
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -7,6 +10,7 @@ import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.ServerSocket
 import java.nio.charset.StandardCharsets
+import java.time.Instant
 import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -261,6 +265,57 @@ class PhoneDiaryApiTest {
      * here, once, keeps the guard strict everywhere else instead of relaxing it for the build.
      */
     private fun api(baseUrl: String): PhoneDiaryApi = PhoneDiaryApi(baseUrl, "test-key", allowCleartext = true)
+
+    @Test
+    fun `a child export names its window and limit and reports the window the server used`() {
+        ServerSocket(0).use { server ->
+            val requestBody = arrayOfNulls<String>(1)
+            val worker =
+                thread(start = true) {
+                    server.accept().use { socket ->
+                        val reader = BufferedReader(InputStreamReader(socket.getInputStream(), StandardCharsets.UTF_8))
+                        val length = readHeaders(reader)
+                        requestBody[0] = CharArray(length) { reader.read().toChar() }.concatToString()
+                        val response =
+                            """{"device_id":"device-1",
+                                "from":"1969-12-31T23:59:58+00:00",
+                                "to":"2026-12-17T00:00:03+00:00",
+                                "limit":1,"count":1,
+                                "rows":[{"event_id":"e1","event_type":"SCREEN_TEXT","observed_at":"2026-12-17T00:00:00Z"}]}"""
+                        val bytes = response.toByteArray(StandardCharsets.UTF_8)
+                        socket.getOutputStream().bufferedWriter(StandardCharsets.UTF_8).use { writer ->
+                            writer.write("HTTP/1.1 200 OK\r\n")
+                            writer.write("Content-Type: application/json\r\n")
+                            writer.write("Content-Length: ${bytes.size}\r\n")
+                            writer.write("Connection: close\r\n\r\n")
+                            writer.write(response)
+                        }
+                    }
+                }
+
+            val api = api("http://127.0.0.1:${server.localPort}")
+            api.restoreSession(Session("test-token", null, "device-user", 0L))
+            val from = Instant.parse("1970-01-01T00:00:00Z")
+            val to = Instant.parse("2026-12-17T00:00:00Z")
+            val exported = api.exportDeviceEvents(from = from, to = to, limit = 1)
+            worker.join(2_000)
+
+            val params = Json.parseToJsonElement(requestBody[0]!!).jsonObject
+            val sentFrom = params["p_from"]!!.jsonPrimitive.content
+            val sentTo = params["p_to"]!!.jsonPrimitive.content
+            val sentLimit = params["p_limit"]!!.jsonPrimitive.content.toInt()
+            assertEquals("the caller's window is sent, not the RPC's 7-day default", from.toString(), sentFrom)
+            assertEquals(to.toString(), sentTo)
+            assertEquals(1, sentLimit)
+            assertEquals(1, exported.rows.size)
+            // The manifest is built from the echo, so a server that narrows the window is
+            // reported as it narrowed it rather than as the caller asked.
+            assertEquals(Instant.parse("1969-12-31T23:59:58Z"), exported.from)
+            assertEquals(Instant.parse("2026-12-17T00:00:03Z"), exported.to)
+            assertTrue("one row at a one-row limit is a cap, not a complete diary", exported.truncated)
+            server.close()
+        }
+    }
 
     private fun withHttpResponse(
         status: Int,

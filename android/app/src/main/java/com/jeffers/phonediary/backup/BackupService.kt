@@ -26,7 +26,7 @@ import java.io.OutputStream
 import java.time.Instant
 
 /**
- * Moving a device's identity and history between builds.
+ * Moving a phone's settings between builds.
  *
  * The problem this solves: a debug build and a release build of this app have the
  * same `applicationId` but different signing keys, so Android refuses to install one
@@ -35,10 +35,16 @@ import java.time.Instant
  * private key. Without this, switching builds turns the phone into a new device with
  * no history, and the portal would show a stranger.
  *
- * The backup is encrypted with the key Supabase holds for this device, and its hash is
+ * The backup is the preference set and the small files the app owns — settings, the
+ * receipt, the inventory cache — and nothing else: no key material, no event rows. It
+ * is encrypted with the key Supabase holds for this device, and its hash is
  * registered with the server when it is written. On import the server checks that hash
  * against this device's own record before anything is written — so a doctored file, a
  * file from another phone, or an old copy someone edited is refused, not restored.
+ *
+ * Restoring brings the settings back and then leaves the phone unpaired: the identity
+ * key never left the exporting phone, so the restored phone pairs again. That is why
+ * the export clears this phone and why the restore copy says "settings", not "diary".
  */
 class BackupService(
     private val context: Context,
@@ -548,19 +554,7 @@ class BackupService(
     private fun buildPayload(): BackupPayload {
         val enrollment = DeviceStore(context).load()
 
-        val device =
-            enrollment?.let { stored ->
-                BackupDevice(
-                    deviceId = stored.deviceId,
-                    familyId = stored.familyId,
-                    keyFingerprint = stored.keyFingerprint,
-                    publicKeyPem = stored.publicKeyPem,
-                    accessToken = stored.accessToken,
-                    refreshToken = stored.refreshToken,
-                    expiresAtEpochSeconds = stored.expiresAtEpochSeconds,
-                    lastSyncAtEpochMillis = stored.lastSyncAtEpochMillis,
-                )
-            }
+        val device = enrollment?.let { backupDevice(it) }
 
         return BackupPayload(
             packageName = context.packageName,
@@ -645,6 +639,17 @@ class BackupService(
     companion object {
         private const val TAG = "PD_BACKUP"
         private const val DEVICE_FILE = "device.json"
+
+        /**
+         * The crash-recovery copy [DeviceStore] keeps beside the live enrollment.
+         *
+         * It is excluded on purpose, and not only because it is a second copy of a file
+         * that must not travel: a restore that carried it could put a previous family's
+         * enrollment back on the phone, where [DeviceStore] prefers it only when `device.json`
+         * is unreadable — exactly the "stale enrollment" a restore must not create. The
+         * recovery path stays on the device; it just does not travel.
+         */
+        private const val DEVICE_FILE_BACKUP = "device.json.bak"
         private const val MAX_EXTRA_BYTES = 1_000_000L
 
         /**
@@ -673,6 +678,7 @@ class BackupService(
         val excludedFromBackup: Set<String> =
             setOf(
                 DEVICE_FILE,
+                DEVICE_FILE_BACKUP,
                 DatabaseKeyVault.FILE_NAME,
                 LegacyMigration.EVENTS_FILE,
                 LegacyMigration.POLICY_FILE,
@@ -687,3 +693,24 @@ class BackupService(
                 .joinToString("") { "%02x".format(it) }
     }
 }
+
+/**
+ * The device block a new backup carries: the public identity and no session material.
+ *
+ * The backup container is sealed with a key Supabase holds, so a token in it would be a live
+ * credential the server can read and the family can keep. The session is re-issued by the
+ * server when the restored phone pairs, and restore never writes an enrollment anyway. Schema
+ * 2 files may still carry tokens; this function is what keeps new files from writing them, and
+ * nothing reads a token out of a payload.
+ */
+internal fun backupDevice(stored: Enrollment): BackupDevice =
+    BackupDevice(
+        deviceId = stored.deviceId,
+        familyId = stored.familyId,
+        keyFingerprint = stored.keyFingerprint,
+        publicKeyPem = stored.publicKeyPem,
+        accessToken = null,
+        refreshToken = null,
+        expiresAtEpochSeconds = stored.expiresAtEpochSeconds,
+        lastSyncAtEpochMillis = stored.lastSyncAtEpochMillis,
+    )

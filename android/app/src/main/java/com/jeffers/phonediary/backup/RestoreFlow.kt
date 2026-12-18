@@ -62,7 +62,7 @@ internal class RestoreFlow<A, V, R>(
 
     companion object {
         /**
-         * A backup holds settings, small `noBackupFilesDir` extras and one private key;
+         * A backup holds settings, small `noBackupFilesDir` extras and no key material;
          * sixty-four mebibytes is far above that and far below the point where reading
          * it into memory on a phone is the problem rather than the file.
          */

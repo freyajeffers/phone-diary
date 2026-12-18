@@ -69,7 +69,7 @@ class PreviousEnrollmentWipeTest {
     }
 
     @Test
-    fun `pairing wipes only after the new enrollment is saved`() {
+    fun `pairing wipes before the new enrollment is saved`() {
         val source = mainSourceInAnyModule("java/com/jeffers/phonediary/pairing/EnrollmentService.kt")
         val saved = source.indexOf("DeviceStore(context).save(enrollment)")
         assertTrue("the new enrollment must be saved during pairing", saved >= 0)
@@ -82,14 +82,15 @@ class PreviousEnrollmentWipeTest {
                 "PauseStore(context).clear()",
                 "EventStore(context).clear()",
                 "CaptureLog.forContext(context).clear()",
+                "SplitCustodyStore(context).clearCustody()",
             )
         for (wipe in wipes) {
             val at = source.indexOf(wipe)
-            assertTrue("$wipe must run during pairing", at > saved)
+            assertTrue("$wipe must run during pairing", at >= 0 && at < saved)
         }
 
         // Registration at the end: a push wake-up can start a sync immediately, so it must
-        // not be able to run between the save and the wipe.
+        // not be able to run before the wipe or before the new enrollment is durable.
         val registered = source.indexOf("UnifiedPushRegistrar.registerIfAvailable(context)")
         assertTrue("push registration must still happen during pairing", registered > saved)
         for (wipe in wipes) {
@@ -260,6 +261,29 @@ class PreviousEnrollmentWipeTest {
         assertFalse(EnrollmentService.shouldClearFamilyStores(prior, sameFamily))
         assertTrue(EnrollmentService.shouldClearFamilyStores(prior, otherFamily))
         assertTrue(EnrollmentService.shouldClearFamilyStores(null, sameFamily))
+    }
+
+    @Test
+    fun `the custody meta is cleared inside the same household-change guard`() {
+        // The latch and pinned keys live in SQLCipher meta, which the store clears above
+        // cannot reach. They must be dropped by the same branch that drops the family stores,
+        // and only there: a same-device, same-family re-pair is continuity.
+        val source = mainSourceInAnyModule("java/com/jeffers/phonediary/pairing/EnrollmentService.kt")
+        val saved = source.indexOf("DeviceStore(context).save(enrollment)")
+        val cleared = source.indexOf("SplitCustodyStore(context).clearCustody()")
+        assertTrue("the custody clear must run during household-change pairing", cleared >= 0 && cleared < saved)
+
+        val guard =
+            source.lastIndexOf(
+                "if (previous != null && shouldClearFamilyStores(previous, enrollment))",
+                cleared,
+            )
+        assertTrue("the custody clear must be inside the household-change guard", guard in 0..cleared)
+        val block = source.substring(guard, cleared)
+        assertFalse(
+            "the custody clear must not sit outside the household-change guard",
+            block.contains("DeviceStore(context).save(enrollment)"),
+        )
     }
 
     @Test

@@ -369,7 +369,7 @@ fun OnboardingScreen(
         if (showTransfer) {
             TransferScreen(onBack = { showTransfer = false })
         } else {
-            TextAction(label = "Moving to a new phone? Restore or export a diary") {
+            TextAction(label = "Moving to a new phone? Restore or export settings") {
                 showTransfer = true
             }
         }

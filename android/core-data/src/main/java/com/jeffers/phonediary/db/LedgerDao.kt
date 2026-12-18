@@ -42,6 +42,9 @@ interface MetaDao {
     @Query("SELECT value FROM meta WHERE name = :name")
     fun value(name: String): String?
 
+    @Query("DELETE FROM meta WHERE name IN (:names)")
+    fun deleteNames(names: List<String>)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun put(row: MetaRow)
 }

@@ -99,6 +99,21 @@ class RestoreBoundsTest {
     }
 
     @Test
+    fun `a schema 2 payload with old session tokens still verifies`() {
+        // Old backups must keep restoring. The tokens are still decoded, but restore never
+        // writes an enrollment, so they cannot come back onto the phone; the public identity
+        // and the settings are what a restore carries.
+        val base = payload()
+        val old = base.copy(schema = 2, device = base.device!!.copy(accessToken = "old-access", refreshToken = "old-refresh"))
+
+        val verified = BackupService(context).verify(sealed(old), authorization(verified = true))
+
+        assertEquals(2, verified.payload.schema)
+        assertEquals("old-access", verified.payload.device?.accessToken)
+        assertTrue(verified.payload.device != null)
+    }
+
+    @Test
     fun `a payload with more preference files than this app writes is refused`() {
         val bytes = sealed(payload(prefs = prefs(RestoreFlow.MAX_PREF_FILES + 1)))
 

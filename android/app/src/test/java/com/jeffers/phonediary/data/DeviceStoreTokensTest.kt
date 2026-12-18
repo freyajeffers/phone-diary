@@ -6,6 +6,7 @@ import com.jeffers.phonediary.security.DeviceKeyVault
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -132,6 +133,27 @@ class DeviceStoreTokensTest {
         val loaded = store().load()!!
         assertEquals("access-token-1", loaded.accessToken)
         assertNull(loaded.refreshToken)
+    }
+
+    @Test
+    fun `a save that cannot wrap the tokens fails instead of writing them in the clear`() {
+        val target = File(context.noBackupFilesDir, "device.json")
+        store().save(enrollment("old-access", "old-refresh"))
+        val before = target.readText()
+
+        val unwrappable =
+            DeviceStore(
+                context,
+                wrapSecret = { _, _ -> error("Keystore temporarily unavailable") },
+                unwrapSecret = unwrap,
+            )
+
+        assertThrows("the enrollment save must fail, not downgrade to plaintext", Exception::class.java) {
+            unwrappable.save(enrollment("new-access", "new-refresh"))
+        }
+        assertEquals("the old sealed record must survive a failed save", before, target.readText())
+        assertFalse("the new access token must not be on disk", target.readText().contains("new-access"))
+        assertFalse("the new refresh token must not be on disk", target.readText().contains("new-refresh"))
     }
 
     @Test

@@ -37,12 +37,17 @@ data class BackupPayload(
         /**
          * Bumped when the layout changes; import refuses what it cannot read.
          *
-         * 2 removed the private key from [BackupDevice]. A schema-1 file still imports — its
-         * key field is simply ignored — so a backup written by the previous release does not
-         * become unreadable, while a file written now cannot be read by a build that would
-         * expect the key in it.
+         * 3 removed the session tokens from [BackupDevice]. The server holds them and hands them out
+         * when it renews them; a backup is a file the family chose where to keep, so a token in it
+         * would be a live credential in a place the owner does not control. Schema 2 still imports;
+         * its token fields are read but never used, because restore never writes an enrollment and
+         * the phone pairs again with a fresh key.
+         *
+         * 2 removed the private key from [BackupDevice]. A schema-1 file still imports — its key field
+         * is simply ignored — so a backup written by the previous release does not become unreadable,
+         * while a file written now cannot be read by a build that would expect the key in it.
          */
-        const val SCHEMA = 2
+        const val SCHEMA = 3
     }
 }
 
@@ -53,7 +58,15 @@ data class BackupDevice(
     /** Public half only: what the portal already displays. */
     val keyFingerprint: String,
     val publicKeyPem: String,
-    val accessToken: String,
+    /**
+     * The session, if this file still carries one.
+     *
+     * New backups (schema 3) leave this null: the server owns the session and re-issues it,
+     * and a backup is a file the family chooses where to keep. A schema-2 file may still
+     * carry a token, and restore ignores it because it never writes an enrollment — the
+     * phone pairs again with a fresh key, which is what an export was preparing for.
+     */
+    val accessToken: String? = null,
     val refreshToken: String? = null,
     val expiresAtEpochSeconds: Long = 0,
     val lastSyncAtEpochMillis: Long = 0,
