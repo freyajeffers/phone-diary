@@ -358,6 +358,10 @@ begin
       'behind', coalesce(v_skew_behind, 0),
       'budget_seconds', extract(epoch from v_skew)::int)
   );
+  exception when others then
+    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
+      detail = 'event batch contains an invalid typed field';
+  end;
 end;
 $$;
 
@@ -482,10 +486,6 @@ begin
     'limit', p_limit,
     'count', jsonb_array_length(v_rows),
     'rows', v_rows);
-  exception when others then
-    raise exception using errcode = 'PT400', message = 'VALIDATION_FAILED',
-      detail = 'event batch contains an invalid typed field';
-  end;
 end;
 $function$;
 
