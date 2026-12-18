@@ -24,7 +24,8 @@ import {
 } from "../lib/queries.js";
 import { topApps } from "../lib/usage.js";
 import { clientFor } from "../session.js";
-import { formErrorSentence, layout, noFamilyPage, overviewPage } from "../views.js";
+import { formErrorSentence, layout, noFamilyPage, overviewPage, errorPage } from "../views.js";
+import { denialPage, isForbidden, isNotFound } from "../lib/access.js";
 import { homePicture } from "./family-actions.js";
 import { familyLayout, html } from "./page-frame.js";
 import { ensureCsrf, loadSession, signInRedirect } from "./session-cookie.js";
@@ -106,7 +107,33 @@ export async function getFamilyPage(c) {
   /** @type {Record<string, Array<{package: string, label: string, seconds: number}>>} */
   const topByDevice = {};
   for (const device of devices) {
-    const forDevice = await deviceUsage(client, device.id);
+    let forDevice;
+    try {
+      forDevice = await deviceUsage(client, device.id);
+    } catch (error) {
+      // A viewer's usage read is refused by the database with FORBIDDEN. The page is
+      // about these phones' usage, so the answer is a 403 that says so — not a 500 with
+      // the database's word in it, and not an overview full of zeros that reads as "no
+      // usage". A missing device would be a 404; the family guard already opened this
+      // household, so a refusal is the only thing that can come back here.
+      if (isForbidden(error)) {
+        return denialPage(c, {
+          reason: "overview",
+          family,
+          device,
+          current: "overview",
+          backHref: `/f/${family.id}`,
+        });
+      }
+      if (isNotFound(error)) {
+        return html(
+          c,
+          familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
+          404,
+        );
+      }
+      throw error;
+    }
     usage[device.id] = forDevice;
 
     // Asked for the same day the headline figure is about, so the two lines cannot

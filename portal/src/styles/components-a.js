@@ -28,7 +28,13 @@ export const COMPONENTS_A_CSS = `
     .card-head > :first-child { margin-bottom: var(--space-1); }
   }
   .card h2 { margin: 0 0 .35rem; font-size: var(--text-md); }
-  .card h2 a { color: inherit; text-decoration: none; }
+  .card h2 a { color: inherit; text-decoration: none;
+    /* The title is the card's primary control and it used to be a 21px strip of text.
+       SC 2.5.8 wants 24×24 minimum and the AAA target-size is 44×44, so the whole title
+       line is the target: a parent who meant to open the phone hits it wherever the title
+       is. The h2 grows with it, which is the point — the click area and the visible title
+       are the same box. */
+    display: inline-flex; align-items: center; min-height: 2.75rem; }
   .card h2 a:hover { text-decoration: underline; }
   /* A pill is one label. It used to refuse to wrap at all, which held for a count and broke
      at 200% type: a phrase like "named by the phone" is 294px wide at that size, wider than

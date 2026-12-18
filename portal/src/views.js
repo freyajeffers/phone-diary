@@ -14,7 +14,7 @@ export { breakGlassSection, breakglassPage } from "./views/breakglass.js";
 export { familyStateNotice, formErrorSentence } from "./views/copy.js";
 export { DEMO } from "./views/demo.js";
 export { deviceLiveFragment, unenrollCommandStatus } from "./views/device-summary.js";
-export { errorPage, notFoundPage, serverErrorPage } from "./views/errors.js";
+export { accessDeniedPage, errorPage, notFoundPage, serverErrorPage } from "./views/errors.js";
 export { SIGN_OUT_SLOT, accountSubNav, layout, signOutForm, signOutPage } from "./views/frame.js";
 export { LIVE_REFRESH_SCRIPT_URL, liveRefreshScript, liveRefreshUrl } from "./views/live-refresh.js";
 export { accountPage, browserLabel, passkeysPage, sessionsPage } from "./views/pages-account.js";
@@ -29,7 +29,7 @@ export {
 } from "./views/pages-auth.js";
 export { integrityPage } from "./views/pages-audit.js";
 export { schoolCalendarPage } from "./views/pages-calendar.js";
-export { callsPage } from "./views/pages-calls.js";
+export { callsPage, smsThreadsPage, smsMessagesPage } from "./views/pages-calls.js";
 export { devicePage } from "./views/pages-device.js";
 export { householdPage } from "./views/pages-household.js";
 export { coSignPage, custodyPage } from "./views/pages-custody.js";

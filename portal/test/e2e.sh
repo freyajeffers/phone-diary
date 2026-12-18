@@ -1603,6 +1603,98 @@ HOUSE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/household")
 [[ "$HOUSE" == *"used today"* || "$HOUSE" == *"Nothing is limited today"* ]] && pass "the household page shows the shared figure" || bad "no shared figure"
 rm -f "$MERGE_PAGE"
 
+echo "== a viewer gets a 403 and a plain sentence, not a 500/503 or FORBIDDEN =="
+# The tier is enforced by the database. The portal must turn that refusal into a page a
+# parent can read: 403, naming the record, with no SQLSTATE and no FORBIDDEN in the body.
+VIEW_PROBES=(
+  "/f/$FAMILY"
+  "/f/$FAMILY/devices/$DEVICE/diary"
+  "/f/$FAMILY/devices/$DEVICE/diary?q=test"
+  "/f/$FAMILY/devices/$DEVICE/calls"
+  "/f/$FAMILY/devices/$DEVICE/stats"
+  "/f/$FAMILY/devices/$DEVICE/export?format=json"
+  "/f/$FAMILY/devices/$DEVICE/sms"
+  "/f/$FAMILY/devices/$DEVICE"
+)
+VIEW_BODY=$(mktemp)
+for path in "${VIEW_PROBES[@]}"; do
+  # The export has a per-IP ceiling of six per ten minutes and the parent's own downloads
+  # share that bucket; a viewer on a separate loopback address gets its own, so this checks
+  # the refusal rather than the rate limiter.
+  CODE=$(curl --interface 127.0.0.2 -s -o "$VIEW_BODY" -w '%{http_code}' -b "$VIEW_JAR" "$BASE$path")
+  if [ "$CODE" = "403" ] && ! grep -q "FORBIDDEN" "$VIEW_BODY" && grep -qi "viewer" "$VIEW_BODY"; then
+    pass "a viewer is refused 403 with a plain sentence: $path"
+  else
+    bad "viewer got HTTP $CODE on $path (want 403, plain sentence, no FORBIDDEN)"
+  fi
+done
+
+# The restore-code POST used to put the database's word in the redirect. It must come
+# back to the phone's page with a sentence and nothing issued.
+# The token rotates as forms are posted, and the role POST above consumed the one
+# sign_in_as read. A page load mints the cookie this browser has now; the restore POST
+# must use that, or the check would fail on a stale token and blame the portal.
+curl -s -o /dev/null -b "$VIEW_JAR" -c "$VIEW_JAR" "$BASE/f/$FAMILY/household"
+VIEW_CSRF=$(awk '$6=="pd_csrf" {print $7}' "$VIEW_JAR" | tail -1)
+RESTORE_LOC=$(curl -s -o /dev/null -w '%{redirect_url}' -b "$VIEW_JAR" -c "$VIEW_JAR" \
+  -d "csrf=$VIEW_CSRF" "$BASE/f/$FAMILY/devices/$DEVICE/restore-code")
+case "$RESTORE_LOC" in
+  *error=restore-forbidden*) pass "a viewer's restore-code POST redirects to the plain refusal" ;;
+  *) bad "a viewer's restore-code POST went to: $RESTORE_LOC" ;;
+esac
+RESTORE_BODY=$(curl -s -b "$VIEW_JAR" "$RESTORE_LOC")
+grep -q "FORBIDDEN" <<<"$RESTORE_BODY" && bad "the restore refusal redirect leaks FORBIDDEN" || pass "…and the redirect carries no FORBIDDEN"
+# The sentence itself is a page a parent sees when the code cannot be issued; ask for it
+# directly so the check does not depend on the viewer being allowed to open the phone page.
+PARENT_RESTORE=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE?error=restore-forbidden")
+grep -qi "nothing was issued" <<<"$PARENT_RESTORE" && pass "the refusal catalog renders its sentence" || bad "the restore-refusal sentence is missing from the page"
+grep -q "FORBIDDEN" <<<"$PARENT_RESTORE" && bad "the refusal page leaks FORBIDDEN" || pass "…and leaks no FORBIDDEN"
+rm -f "$VIEW_BODY"
+
+echo "== SMS has a portal surface: threads, messages, and search rows that name themselves =="
+# Comms events are collected and RPC-readable; before this they had no page and search
+# showed the raw event type with an empty meta block. Insert the two kinds the finding
+# names, with the consent the collector would have recorded, and read them back.
+"${PSQL[@]}" "delete from public.device_events where event_id::text like 'bbbb0000-0000-0000-0000-0000000000%'; insert into public.device_events (family_id, device_id, event_id, event_type, observed_at, recorded_at, payload, retention_expires_at, consent_category) values
+ ('$FAMILY','$DEVICE','bbbb0000-0000-0000-0000-000000000001','CALL_LOG', now() - interval '2 hours', now(), '{\"call_type\":\"incoming\",\"number\":\"+155****0001\",\"duration_seconds\":65}', now() + interval '7 days', 'call_log'),
+ ('$FAMILY','$DEVICE','bbbb0000-0000-0000-0000-000000000002','SMS_MESSAGE', now() - interval '90 minutes', now(), '{\"address\":\"+155****0001\",\"direction\":\"incoming\",\"text\":\"Dinner at seven\"}', now() + interval '7 days', 'sms_text'),
+ ('$FAMILY','$DEVICE','bbbb0000-0000-0000-0000-000000000003','SMS_METADATA', now() - interval '80 minutes', now(), '{\"address\":\"+155****0001\",\"direction\":\"outgoing\"}', now() + interval '7 days', 'sms_text'),
+ ('$FAMILY','$DEVICE','bbbb0000-0000-0000-0000-000000000004','SMS_MESSAGE', now() - interval '30 minutes', now(), '{\"address\":\"+155****0002\",\"direction\":\"incoming\",\"text\":\"Other thread here\"}', now() + interval '7 days', 'sms_text');" >/dev/null
+
+SMS_THREADS=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/sms")
+grep -q "SMS · Freya phone" <<<"$SMS_THREADS" && pass "the SMS page renders the phone's threads" || bad "no SMS threads page"
+grep -q "+155\*\*\*\*0001" <<<"$SMS_THREADS" && pass "a conversation is listed by its peer" || bad "no conversation peer in the thread list"
+grep -q "2 messages" <<<"$SMS_THREADS" && pass "a thread counts its messages" || bad "a thread has no message count"
+SMS_MSGS=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/sms?peer=%2B155%2A%2A%2A%2A0001")
+grep -q "Dinner at seven" <<<"$SMS_MSGS" && pass "a thread shows the message body" || bad "the SMS thread has no message body"
+grep -qi "No text was captured" <<<"$SMS_MSGS" && pass "a metadata-only message says so instead of a blank" || bad "a metadata-only message is silent"
+
+SEARCH_CALLS=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=type%3ACALL_LOG")
+grep -q "Open call log" <<<"$SEARCH_CALLS" && pass "a CALL_LOG search result links to the call log" || bad "a CALL_LOG search result has no call-log link"
+grep -q "Call recorded" <<<"$SEARCH_CALLS" && pass "…and a safe snippet instead of an empty meta block" || bad "a CALL_LOG result has no snippet"
+grep -q "· CALL_LOG" <<<"$SEARCH_CALLS" && bad "a CALL_LOG search result still shows the raw event type" || pass "…and does not show the raw event type"
+
+SEARCH_SMS=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=type%3ASMS_MESSAGE")
+grep -q "Open SMS threads" <<<"$SEARCH_SMS" && pass "an SMS search result links to the SMS threads" || bad "an SMS search result has no SMS link"
+grep -q "SMS message" <<<"$SEARCH_SMS" && pass "…and names the event as a message" || bad "an SMS result still shows the raw event type"
+grep -q "· SMS_MESSAGE" <<<"$SEARCH_SMS" && bad "an SMS search result still shows the raw event type" || pass "…and does not show the raw event type"
+
+# A lexical search that hits a text keeps the real snippet (the database's headline), not
+# just the label.
+grep -q "at seven" <<< "$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary?q=Dinner")" \
+  && pass "a lexical search shows the matched text" || bad "a lexical search lost the snippet"
+
+# The call log and SMS are reachable from the device and diary navigation, not only by URL.
+DEVICE_NAV=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE")
+grep -q "href=\"/f/$FAMILY/devices/$DEVICE/calls\"" <<<"$DEVICE_NAV" && pass "the device page links the call log" || bad "the device page does not link the call log"
+grep -q "href=\"/f/$FAMILY/devices/$DEVICE/sms\"" <<<"$DEVICE_NAV" && pass "the device page links SMS" || bad "the device page does not link SMS"
+DIARY_NAV=$(curl -s -b "$JAR" "$BASE/f/$FAMILY/devices/$DEVICE/diary")
+grep -q "href=\"/f/$FAMILY/devices/$DEVICE/calls\"" <<<"$DIARY_NAV" && pass "the diary page links the call log" || bad "the diary page does not link the call log"
+
+# The fixture rows are not part of the seed: take them back out so the next run starts
+# from the same database.
+"${PSQL[@]}" "delete from public.device_events where event_id::text like 'bbbb0000-0000-0000-0000-0000000000%';" >/dev/null
+
 # The accounts stay (the audit chain names them and is append-only); the membership goes,
 # so a second run of this script starts from the same household.
 for uid in "$CO_ID" "$VIEW_ID"; do

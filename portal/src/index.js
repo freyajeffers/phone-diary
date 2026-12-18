@@ -30,6 +30,7 @@ import {
   getDeviceDiary,
   getDeviceScreenSnapshot,
   getDeviceExport,
+  getDeviceSms,
   getDeviceStats,
   postDeviceCapture,
   postDeviceRecoveryCode,
@@ -285,6 +286,7 @@ app.get("/f/:familyId/devices/:deviceId", getDevicePage);
 app.get("/f/:familyId/devices/:deviceId/owner", getDeviceOwner);
 app.get("/f/:familyId/devices/:deviceId/diary", getDeviceDiary);
 app.get("/f/:familyId/devices/:deviceId/calls", getCalls);
+app.get("/f/:familyId/devices/:deviceId/sms", getDeviceSms);
 app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot", getDeviceScreenSnapshot);
 // ---------------------------------------------------------------------------
 // Retention and capture blocks

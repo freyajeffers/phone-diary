@@ -28,6 +28,7 @@ import {
   recentCommands,
   usageForDate,
 } from "../lib/queries.js";
+import { denialPage, isForbidden, isNotFound } from "../lib/access.js";
 import { FLASH_KEYS } from "../lib/ux-helpers.js";
 import {
   breakglassPage,
@@ -137,6 +138,27 @@ export async function getDeviceLive(c) {
 }
 
 export async function getDevicePage(c) {
+  try {
+    return await getDevicePageUnsafe(c);
+  } catch (error) {
+    const family = c.get("family");
+    const device = await deviceInFamily(c.get("client"), family, c.req.param("deviceId"));
+    if (device && isForbidden(error)) {
+      return denialPage(c, {
+        reason: "overview",
+        family,
+        device,
+        current: "overview",
+        backHref: `/f/${family.id}`,
+      });
+    }
+    if (!device || isNotFound(error)) return c.notFound();
+    throw error;
+  }
+}
+
+/** @param {any} c */
+async function getDevicePageUnsafe(c) {
   const client = c.get("client");
   const session = c.get("session");
   /** @type {any} */
@@ -206,7 +228,27 @@ export async function getDevicePage(c) {
     deviceCapabilities(client, device.id),
   ]);
 
-  const usageBasis = await deviceUsage(client, device.id);
+  let usageBasis;
+  try {
+    usageBasis = await deviceUsage(client, device.id);
+  } catch (error) {
+    // The device page opens with this phone's usage, and that RPC is owner/parent-only.
+    // A viewer must get the plain 403 the diary gives, not a 500 carrying FORBIDDEN; a
+    // device outside the family is a 404.
+    if (isForbidden(error)) {
+      return denialPage(c, {
+        reason: "overview",
+        family,
+        device,
+        current: "overview",
+        backHref: `/f/${family.id}`,
+      });
+    }
+    if (isNotFound(error)) {
+      return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }), 404);
+    }
+    throw error;
+  }
   const renderedCapture = captureFromSignedRevision(revision, capture);
 
   // The marker and the script tag come from one value, so a page can never carry the

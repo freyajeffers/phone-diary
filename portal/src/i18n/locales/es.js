@@ -21,6 +21,8 @@ export default {
   "shell.nav.advanced": "Recogida avanzada",
   "shell.nav.calendar": "Calendario escolar",
   "shell.nav.diary": "Diario",
+  "shell.nav.sms": "SMS",
+  "shell.nav.calls": "Llamadas",
   "shell.nav.demo": "Secciones de la demo",
   "shell.nav.thisPhone": "Este teléfono",
   "shell.nav.lastSeven": "Últimos 7 días",
@@ -152,6 +154,34 @@ export default {
     "Los otros navegadores no pudieron cerrar la sesión ahora mismo. No cambió nada; inténtalo de nuevo.",
   "error.alert-expired": "Ese formulario caducó, así que la alerta no se confirmó. Inténtalo de nuevo.",
   "error.alert-failed": "Esa alerta no pudo confirmarse ahora mismo. No cambió nada; inténtalo de nuevo.",
+  "error.restore-forbidden":
+    "Necesitas ser progenitor de este hogar para emitir un código de restauración, así que no se emitió ninguno.",
+  "error.restore-not-found": "Ese teléfono no pertenece a este hogar, así que no se emitió ningún código de restauración.",
+  "error.restore-failed":
+    "No se pudo crear el código de restauración ahora mismo. No cambió nada; inténtalo de nuevo.",
+
+  // ---------------------------------------------------------------------------
+  // Una negación de permiso que el padre pueda actuar (403, nunca un 500 ni la palabra
+  // de la base de datos). `reason` nombra el registro que el espectador intentó abrir.
+  // ---------------------------------------------------------------------------
+  "accessDenied.heading": "No puedes ver esto",
+  "accessDenied.family":
+    "Esta cuenta no puede ver este hogar. Pídele a un progenitor de este hogar que te añada, o inicia sesión con la cuenta que un progenitor te dio.",
+  "accessDenied.overview":
+    "Esta cuenta es espectadora de este hogar y un espectador no puede ver el uso de un teléfono. Un progenitor de este hogar puede.",
+  "accessDenied.diary":
+    "Esta cuenta es espectadora de este hogar y un espectador no puede ver el diario de este teléfono. Un progenitor de este hogar puede.",
+  "accessDenied.calls":
+    "Esta cuenta es espectadora de este hogar y un espectador no puede ver el registro de llamadas de este teléfono. Un progenitor de este hogar puede.",
+  "accessDenied.stats":
+    "Esta cuenta es espectadora de este hogar y un espectador no puede ver las estadísticas de uso de este teléfono. Un progenitor de este hogar puede.",
+  "accessDenied.export":
+    "Esta cuenta es espectadora de este hogar y un espectador no puede descargar una copia del diario de este teléfono. Un progenitor de este hogar puede.",
+  "accessDenied.sms":
+    "Esta cuenta es espectadora de este hogar y un espectador no puede ver las conversaciones de SMS de este teléfono. Un progenitor de este hogar puede.",
+  "accessDenied.restore":
+    "Esta cuenta es espectadora de este hogar y un espectador no puede emitir un código de restauración. Un progenitor de este hogar puede.",
+  "accessDenied.backToPhone": "Volver a este teléfono",
 
   "pageError.generic": "Algo salió mal.",
   "pageError.notFoundHeading": "No encontrado",
@@ -579,6 +609,13 @@ export default {
   "diary.snapshot.openPage": "Abrir la página completa de vista previa",
   "diary.snapshot.expired": "La vista previa del diseño caducó",
   "diary.snapshot.back": "Volver al diario",
+  "diary.result.callRecorded": "Llamada registrada",
+  "diary.result.smsMessage": "Mensaje de SMS",
+  "diary.result.smsMetadata": "Metadatos de SMS (sin texto capturado)",
+  "diary.result.smsText": "Texto de SMS",
+  "diary.result.openCallLog": "Abrir el registro de llamadas",
+  "diary.result.openSms": "Abrir las conversaciones de SMS",
+  "diary.result.openDiary": "Abrir en el diario",
   "diary.snapshot.title": "Instantánea de pantalla",
   "diary.snapshot.captured": "Capturada",
   "diary.snapshot.expires": "Caduca",
@@ -662,4 +699,28 @@ export default {
   "audit.check.step3": "Añada --write-pin pin.json la primera vez y --pin pin.json después, y guarde ese archivo donde este servidor no pueda escribir. Una historia reescrita no puede superar una marca con la que ya se midió.",
   "audit.limits.heading": "Lo que un paquete no puede demostrar por sí mismo",
   "audit.limits.body": "Un servidor que reescribiera todo y recalculara cada hash produciría un archivo que se verifica a sí mismo. Para eso sirve el archivo de marca, y por eso importan los puntos de control del testigo: se toman con regularidad y se guardan en otro lugar. La verificación es evidencia, no una garantía: hace que una manipulación silenciosa sea ruidosa, no imposible.",
+
+  // ---------------------------------------------------------------------------
+  // Conversaciones de SMS (KB-SMS-01). El diario solo agrupa notificaciones, así que
+  // esta es la superficie separada para los mensajes.
+  // ---------------------------------------------------------------------------
+  "body.w11b.pages-sms.threadsTitle": "SMS · {device}",
+  "body.w11b.pages-sms.threadsLede": "Conversaciones de este teléfono, más recientes primero. Un progenitor de este hogar puede leerlas.",
+  "body.w11b.pages-sms.threadsLabel": "Conversaciones de SMS",
+  "body.w11b.pages-sms.messageCount": "{count} mensajes",
+  "body.w11b.pages-sms.messageOne": "{count} mensaje",
+  "body.w11b.pages-sms.incoming": "Recibida",
+  "body.w11b.pages-sms.outgoing": "Enviada",
+  "body.w11b.pages-sms.other": "Otro sentido",
+  "body.w11b.pages-sms.unknown": "Sentido desconocido",
+  "body.w11b.pages-sms.noText": "No se capturó texto de esta conversación.",
+  "body.w11b.pages-sms.empty": "Todavía no se han recogido conversaciones de SMS en este teléfono.",
+  "body.w11b.pages-sms.pageNote": "Página {page}.",
+  "body.w11b.pages-sms.older": "Conversaciones más antiguas",
+  "body.w11b.pages-sms.messagesTitle": "SMS con {peer}",
+  "body.w11b.pages-sms.messagesLabel": "Mensajes con este contacto",
+  "body.w11b.pages-sms.noTextMessage": "No se capturó texto de este mensaje.",
+  "body.w11b.pages-sms.newer": "Mensajes más recientes",
+  "body.w11b.pages-sms.backToThreads": "Todas las conversaciones",
+  "body.w11b.pages-sms.emptyThread": "No se recogieron mensajes de esta conversación.",
 };

@@ -1445,4 +1445,130 @@ export const RENDERS = [
     name: "proof and integrity",
     html: frame(views.integrityPage({ family, role: "viewer", bundle: verificationBundle }), { current: "integrity" }),
   },
+  {
+    // The 403 a viewer gets. It is its own page, not a variant of the error page: the
+    // sentence names the record that was refused, and the audit should cover it.
+    source: "accessDeniedPage",
+    name: "access denied (viewer)",
+    html: frame(
+      views.accessDeniedPage({
+        reason: "diary",
+        backHref: `/f/${family.id}/devices/${device.id}`,
+        backLabel: "Back to this phone",
+      }),
+      { current: "diary" },
+    ),
+  },
+  {
+    // The SMS surface KB-SMS-01 shipped RPCs for and the portal did not render: the
+    // thread list and one conversation. Both are owner/parent pages, so they are audited
+    // as pages, not fragments.
+    source: "smsThreadsPage",
+    name: "SMS threads",
+    html: frame(
+      views.smsThreadsPage({
+        device,
+        family,
+        email,
+        csrf,
+        rows: [
+          {
+            peer_address: "+155****0002",
+            message_count: 1,
+            last_direction: "incoming",
+            last_observed_at: NOW,
+            last_snippet: "Other thread here",
+          },
+          {
+            peer_address: "+155****0001",
+            message_count: 2,
+            last_direction: "outgoing",
+            last_observed_at: EARLIER,
+            last_snippet: null,
+          },
+        ],
+        page: 1,
+        hasNext: false,
+        nextHref: "",
+      }),
+      { current: "sms" },
+    ),
+  },
+  {
+    source: "smsMessagesPage",
+    name: "SMS messages",
+    html: frame(
+      views.smsMessagesPage({
+        device,
+        family,
+        email,
+        csrf,
+        peer: "+155****0001",
+        rows: [
+          { id: "11111111-2222-4333-8444-555555555555", direction: "incoming", observed_at: NOW, body: "Dinner at seven", metadata_only: false },
+          { id: "99999999-8888-7777-6666-555555555555", direction: "outgoing", observed_at: EARLIER, body: null, metadata_only: true },
+        ],
+        page: 1,
+        hasNext: false,
+        nextHref: "",
+        backHref: `/f/${family.id}/devices/${device.id}/sms`,
+      }),
+      { current: "sms" },
+    ),
+  },
+  {
+    // F-005: a search result for a call and for a text. The rows are shaped like the
+    // RPC's answer — no payload, only the fields it returns — so the renderer has to
+    // name them and say something useful without inventing a snippet.
+    source: null,
+    name: "diary search with a call and a text",
+    html: frame(
+      views.diaryPage({
+        device,
+        family,
+        email,
+        csrf,
+        entries: [],
+        activity: [],
+        week: [],
+        page: 1,
+        timeZone: "America/Los_Angeles",
+        search: {
+          q: "type:CALL_LOG",
+          results: [
+            {
+              event_id: "11111111-2222-4333-8444-555555555555",
+              event_type: "CALL_LOG",
+              observed_at: NOW,
+              package: null,
+              label: null,
+              title: null,
+              channel: null,
+              snippet: null,
+            },
+            {
+              event_id: "99999999-8888-7777-6666-555555555555",
+              event_type: "SMS_MESSAGE",
+              observed_at: EARLIER,
+              package: null,
+              label: null,
+              title: null,
+              channel: null,
+              snippet: null,
+            },
+          ],
+          total: 2,
+          described: "type call_log",
+          unknown: [],
+          mode: "all",
+          degraded: false,
+          page: 1,
+          pageSize: 25,
+          filters: [],
+          recovery: [],
+        },
+      }),
+      { current: "diary" },
+    ),
+  },
 ];

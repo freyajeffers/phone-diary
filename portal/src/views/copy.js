@@ -129,6 +129,9 @@ export const FORM_ERROR_CODES = Object.freeze([
   "session-others-failed",
   "alert-expired",
   "alert-failed",
+  "restore-forbidden",
+  "restore-not-found",
+  "restore-failed",
 ]);
 
 /** @type {Set<string>} */

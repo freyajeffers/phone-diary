@@ -77,6 +77,47 @@ export function notFoundPage({ signedIn = false } = {}) {
 }
 
 /**
+ * A 403: the household is open to this account, but the phone's records are not.
+ *
+ * This is the answer for a viewer, and the sentence has to name the reason rather than
+ * say "forbidden" — the parent who hits it needs to know that the fix is on the other
+ * side of the household (a parent can see this), not that the link is wrong. `reason`
+ * picks which record was refused, so the sentence stays true when the same viewer reaches
+ * the diary and then the export.
+ *
+ * @param {{reason?: string, backHref?: string, backLabel?: string}} [opts]
+ */
+// The sentence per record, as catalog keys rather than one template string: a key
+// chosen at run time would be invisible to the catalog gate, which looks for the key
+// literally in the source. Every record a parent might be refused here has a row.
+/** @type {Record<string, string>} */
+const ACCESS_DENIED_KEYS = Object.freeze({
+  family: "accessDenied.family",
+  overview: "accessDenied.overview",
+  diary: "accessDenied.diary",
+  calls: "accessDenied.calls",
+  stats: "accessDenied.stats",
+  export: "accessDenied.export",
+  sms: "accessDenied.sms",
+  restore: "accessDenied.restore",
+});
+
+export function accessDeniedPage({
+  reason = "family",
+  backHref = "/",
+  backLabel = t("pageError.returnHome"),
+} = {}) {
+  const key = ACCESS_DENIED_KEYS[reason] ?? ACCESS_DENIED_KEYS.family;
+  return errorPage({
+    heading: t("accessDenied.heading"),
+    message: t(key),
+    actionHref: backHref,
+    actionLabel: backLabel,
+    links: [{ href: "/", label: t("pageError.portalHome") }],
+  });
+}
+
+/**
  * A fault, said in a way someone can act on: a reference to quote, the page to reload
  * if reloading can help, and the two pages that still work.
  *

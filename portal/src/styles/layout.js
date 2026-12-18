@@ -14,7 +14,11 @@ export const LAYOUT_CSS = `
   /* One link per line's worth of words: a count pill that wrapped away from its label
      would read as a number belonging to nothing. The nav scrolls sideways on a narrow
      screen rather than breaking a link in half. */
-  header.bar nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+  header.bar nav a { color: var(--muted); text-decoration: none; white-space: nowrap;
+    /* WCAG 2.2 SC 2.5.8 sets a 24×24 minimum for a target; a bare text link at this size was
+       22px tall. The box is the target, so the link gets the height and the gap stays as it
+       is — the row does not grow, only the thing a thumb lands on does. */
+    display: inline-flex; align-items: center; min-height: 1.5rem; }
   header.bar nav a:hover, header.bar nav a[aria-current="page"] { color: var(--fg); }
   header.bar .who { margin-inline-start: auto; color: var(--muted); font-size: .85rem; }
   /* The language switcher is a toolbar control, like the theme links: one word of label,
@@ -129,14 +133,20 @@ export const UTILITIES_CSS = `
      muted-on-sage 4.26:1, both under 4.5, while each notice's own ink is 9.4+ there. */
   .notice.warn .meta, .notice.bad .meta, .notice.ok .meta { color: inherit; }
   /* Text that belongs to a screen reader and not to the page: the compact form and the
-     spoken form of the same duration cannot both be read aloud without saying it twice. */
+     * spoken form of the same duration cannot both be read aloud without saying it twice. */
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
   .grow { flex: 1; }
   .wide { width: 100%; }
   /* A pairing code is read aloud and typed on another device: space it, keep it legible. */
   .plain { color: inherit; }
-  .pre { white-space: pre-wrap; }
+  /* A <pre> is a record, not a sentence: it keeps the recorded newlines but has to wrap at
+     all. The UA default pre lets a JSON blob stay one line wide, and a line longer than
+     the viewport pushes the whole page sideways — measured at 320px, the snapshot's details
+     block was 666px wide in a 320px window. pre-wrap keeps the newlines; overflow-wrap gives
+     a token with no space (a long key, a hash) a place to break instead of widening the
+     document past the phone. */
+  .pre { white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100%; }
   /* One class per step, because a dynamic inline width is exactly what the CSP drops. */
   ${Array.from({ length: 21 }, (_, i) => `.w${i * 5} { width: ${i * 5}%; }`).join(" ")}
 }

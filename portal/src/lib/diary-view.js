@@ -104,6 +104,63 @@ export function filterChips({ action, filters }) {
 }
 
 /**
+ * A safe snippet for a search result.
+ *
+ * The database returns a `ts_headline` fragment when it had text to mark, and nothing
+ * when it did not — which is exactly the CALL_LOG and SMS case: those payloads carry a
+ * call type, a peer and a duration, or a peer and a direction, and none of those keys is
+ * in the search text, so there is no fragment to show. Rendering that as the raw event
+ * type with an empty meta block is what a parent saw. So: use the headline when there is
+ * one, and otherwise say what the event is in the diary's own words. Nothing here
+ * reconstructs a snippet from fields the RPC did not return, and nothing here prints a
+ * peer or a body the caller did not ask for.
+ *
+ * @param {any} row
+ */
+export function resultSnippet(row) {
+  if (row?.snippet) return highlight(row.snippet);
+  const type = String(row?.event_type ?? "");
+  if (type === "CALL_LOG") return escapeHtml(t("diary.result.callRecorded"));
+  if (type === "SMS_MESSAGE") return escapeHtml(t("diary.result.smsMessage"));
+  if (type === "SMS_METADATA") return escapeHtml(t("diary.result.smsMetadata"));
+  if (type === "SMS_TEXT") return escapeHtml(t("diary.result.smsText"));
+  // Anything else: the row's own label, package or title, in that order. All three are
+  // already strings the portal has chosen to show elsewhere; none is markup.
+  return row?.title ? escapeHtml(String(row.title)) : row?.label ? escapeHtml(String(row.label)) : row?.package ? escapeHtml(String(row.package)) : "";
+}
+
+/**
+ * Where a search result goes. Comms rows cannot open themselves — the diary feed does not
+ * carry them — so they link to the page that holds them, and everything else opens the
+ * diary. A row with no family or device (a unit test, a fragment) gets no link rather
+ * than a link to the wrong phone.
+ *
+ * @param {any} row
+ * @param {{familyId?: string, deviceId?: string}} [opts]
+ */
+export function resultHref(row, { familyId = "", deviceId = "" } = {}) {
+  if (!familyId || !deviceId) return "";
+  const type = String(row?.event_type ?? "");
+  const base = `/f/${familyId}/devices/${deviceId}`;
+  if (type === "CALL_LOG") return `${base}/calls`;
+  if (type === "SMS_MESSAGE" || type === "SMS_METADATA" || type === "SMS_TEXT") return `${base}/sms`;
+  return `${base}/diary`;
+}
+
+/**
+ * The accessible name for that link: the visible text is the place, and "Open" alone
+ * would not say where the parent is going.
+ *
+ * @param {string} eventType
+ */
+export function resultLinkLabel(eventType) {
+  const type = String(eventType ?? "");
+  if (type === "CALL_LOG") return t("diary.result.openCallLog");
+  if (type === "SMS_MESSAGE" || type === "SMS_METADATA" || type === "SMS_TEXT") return t("diary.result.openSms");
+  return t("diary.result.openDiary");
+}
+
+/**
  * The diary's search box and its results.
  *
  * The box is rendered whether or not anything was searched for. It used to
@@ -116,6 +173,7 @@ export function filterChips({ action, filters }) {
  *   action: string, q?: string, results?: any[], total?: number, described?: string,
  *   unknown?: string[], mode?: string, degraded?: boolean, page?: number, pageSize?: number,
  *   recovery?: {label: string, q: string}[], filters?: {token: string, label: string, q: string}[],
+ *   familyId?: string, deviceId?: string,
  * }} opts
  */
 export function searchSection({
@@ -131,13 +189,21 @@ export function searchSection({
   pageSize = 25,
   recovery = [],
   filters = [],
+  familyId = "",
+  deviceId = "",
 }) {
   const rows = results
     .map((r) => {
       const when = `<time datetime="${escapeHtml(r.observed_at ?? "")}">${escapeHtml(relativeTime(r.observed_at))}</time>`;
-      const who = escapeHtml(r.label || r.package || r.event_type || "");
-      const body = r.snippet ? highlight(r.snippet) : escapeHtml(r.title || "");
-      return `<li>${when} · <strong>${who}</strong><div class="meta">${body}</div></li>`;
+      // The name is the diary's word for the event, never the event type: a parent
+      // searching for a text should not have to learn the collector's constants. The
+      // label wins when the row carries one (a notification title is not the app name),
+      // then the package, then the type.
+      const who = escapeHtml(r.label || r.package || eventLabels[r.event_type] || r.event_type || "");
+      const body = resultSnippet(r);
+      const href = resultHref(r, { familyId, deviceId });
+      const link = href ? ` <a class="meta" href="${escapeHtml(href)}">${escapeHtml(resultLinkLabel(r.event_type))}</a>` : "";
+      return `<li>${when} · <strong>${who}</strong>${link}<div class="meta">${body}</div></li>`;
     })
     .join("");
 
@@ -229,9 +295,14 @@ ${searchPager}
 </section>`;
 }
 
-/** What each event type is called in the timeline. Private to the diary's voice.
- * @type {Record<string, string>} */
-const activityLabels = {
+/**
+ * What each event type is called in the timeline and in search results. Private to the
+ * diary's voice, but exported because the search row has to name a CALL_LOG or an
+ * SMS_MESSAGE the same way the timeline does — a raw constant there is the defect this
+ * map exists to prevent.
+ * @type {Record<string, string>}
+ */
+export const eventLabels = {
   SCREEN_TEXT: "screen text",
   APP_FOREGROUND_STARTED: "opened",
   // Enforcement is part of the diary: the child was stopped, and the parent should see it.
@@ -248,6 +319,13 @@ const activityLabels = {
   BOOT: "restarted",
   GUARD_DISABLED: "time limits switched off",
   GUARD_ENABLED: "time limits switched back on",
+  // Comms events. The diary feed only groups notifications, so these reach a parent
+  // through search (and the activity feed) rather than through the notification cards;
+  // they still need a name and a place to go.
+  CALL_LOG: "call",
+  SMS_MESSAGE: "SMS message",
+  SMS_METADATA: "SMS metadata",
+  SMS_TEXT: "SMS text",
 };
 
 /**
@@ -286,7 +364,7 @@ export function activityTimeline(activity, { familyId = "", deviceId = "" } = {}
 
   const rows = activity
     .map((e) => {
-      const what = activityLabels[e.event_type] ?? e.event_type;
+      const what = eventLabels[e.event_type] ?? e.event_type;
       const app = e.label || e.package || e.title || (e.event_type?.startsWith("SCREEN") || e.event_type === "UNLOCK" || e.event_type === "LOCK" || e.event_type === "BOOT" ? "Phone" : "—");
       const length = durationSpan(e.duration_seconds);
       // Screen text is captured only with the child's consent, capped at 2 KB, and never
@@ -421,7 +499,7 @@ export function screenSnapshotPage({ device, snapshot, backHref, snapshotHref, m
     ${screenText == null || screenText === "" ? `<p class="meta">${escapeHtml(copy.unavailable)}</p>` : `<blockquote class="screen-text">${escapeHtml(String(screenText))}</blockquote>`}
     <details open>
       <summary>${escapeHtml(copy.layout)}</summary>
-      <pre><code>${escapeHtml(detailsJson)}</code></pre>
+      <pre class="pre"><code>${escapeHtml(detailsJson)}</code></pre>
     </details>
   </section>
 </article>`;

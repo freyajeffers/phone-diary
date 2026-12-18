@@ -4,6 +4,7 @@
 import { callLog } from "../lib/queries.js";
 import { parsePageParam } from "../lib/format.js";
 import { callsPage, errorPage } from "../views.js";
+import { denialPage, isForbidden, isNotFound } from "../lib/access.js";
 import { deviceInFamily } from "./device.js";
 import { familyLayout, html } from "./page-frame.js";
 
@@ -31,6 +32,13 @@ export async function getCalls(c) {
   try {
     payload = await callLog(client, device.id, CALLS_PAGE_SIZE, offset);
   } catch (error) {
+    // The call-log RPC is owner/parent-only and audited, so a viewer gets a 403 that says
+    // so rather than a 503 that looks like an outage; a device outside the family is a 404;
+    // and the database's FORBIDDEN never becomes the body.
+    if (isForbidden(error)) return denialPage(c, { reason: "calls", family, device, current: "calls" });
+    if (isNotFound(error)) {
+      return html(c, familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }), 404);
+    }
     console.error("portal: call log unavailable:", String(error));
     return html(c, familyLayout(c, {
       title: `Call log · ${device.nickname}`,

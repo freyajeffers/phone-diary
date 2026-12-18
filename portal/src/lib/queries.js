@@ -509,6 +509,47 @@ export async function activityFeed(client, deviceId, limit = 100) {
 }
 
 /**
+ * SMS conversations for one phone, newest thread first.
+ *
+ * KB-SMS-01 gave the database two audited readers and the portal no surface at all: the
+ * messages were collected, the RPCs worked, and the diary showed a raw SMS_MESSAGE with
+ * no body because the diary feed only groups notifications. These are the portal's only
+ * way in, and they go through the same functions the phone's own client uses — owner or
+ * parent only, each read appended to the family's audit chain with the category `sms`.
+ *
+ * The reader answers an array, not an envelope, so there is no total to page by: the
+ * caller asks for one row more than it will show and uses that extra row to decide
+ * whether there is an older page. That keeps the paging honest without a second count.
+ *
+ * @param {any} client @param {string} deviceId @param {number} limit @param {number} offset
+ */
+export async function smsThreads(client, deviceId, limit = 50, offset = 0) {
+  const { data, error } = await client.rpc("rpc_sms_threads_v1", {
+    p_device: deviceId,
+    p_limit: limit,
+    p_offset: offset,
+  });
+  if (error) throw rpcFailure(error);
+  return Array.isArray(data) ? data : [];
+}
+
+/**
+ * One conversation's messages, oldest first.
+ *
+ * @param {any} client @param {string} deviceId @param {string} peer @param {number} limit @param {number} offset
+ */
+export async function smsMessages(client, deviceId, peer, limit = 50, offset = 0) {
+  const { data, error } = await client.rpc("rpc_sms_messages_v1", {
+    p_device: deviceId,
+    p_peer: peer,
+    p_limit: limit,
+    p_offset: offset,
+  });
+  if (error) throw rpcFailure(error);
+  return Array.isArray(data) ? data : [];
+}
+
+/**
  * Whether this account belongs to a household that has latched into split custody.
  *
  * The portal reads this before offering a passkey enrolment, and the read is deliberately

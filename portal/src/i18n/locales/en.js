@@ -28,6 +28,8 @@ export default {
   "shell.nav.advanced": "Advanced collection",
   "shell.nav.calendar": "School calendar",
   "shell.nav.diary": "Diary",
+  "shell.nav.sms": "SMS",
+  "shell.nav.calls": "Calls",
   "shell.nav.demo": "Demo sections",
   "shell.nav.thisPhone": "This phone",
   "shell.nav.lastSeven": "Last 7 days",
@@ -167,6 +169,33 @@ export default {
     "The other browsers could not be signed out just now. Nothing changed; try again.",
   "error.alert-expired": "That form expired, so the alert was not acknowledged. Try again.",
   "error.alert-failed": "That alert could not be acknowledged just now. Nothing changed; try again.",
+  "error.restore-forbidden":
+    "You need to be a parent in this household to issue a restore code, so nothing was issued.",
+  "error.restore-not-found": "That phone is not in this family, so no restore code was issued.",
+  "error.restore-failed": "The restore code could not be made just now. Nothing was changed; try again.",
+
+  // ---------------------------------------------------------------------------
+  // A permission refusal the parent can act on (403, never a 500 and never the
+  // database's own word). The `reason` names the record the viewer tried to open.
+  // ---------------------------------------------------------------------------
+  "accessDenied.heading": "You can't see this",
+  "accessDenied.family":
+    "This account cannot see this household. Ask a parent in it to add you, or sign in with the account a parent gave you.",
+  "accessDenied.overview":
+    "This account is a viewer of this household, and a viewer cannot see a phone's usage. A parent in this household can.",
+  "accessDenied.diary":
+    "This account is a viewer of this household, and a viewer cannot see the diary on this phone. A parent in this household can.",
+  "accessDenied.calls":
+    "This account is a viewer of this household, and a viewer cannot see this phone's call log. A parent in this household can.",
+  "accessDenied.stats":
+    "This account is a viewer of this household, and a viewer cannot see this phone's usage statistics. A parent in this household can.",
+  "accessDenied.export":
+    "This account is a viewer of this household, and a viewer cannot download a copy of this phone's diary. A parent in this household can.",
+  "accessDenied.sms":
+    "This account is a viewer of this household, and a viewer cannot see SMS conversations on this phone. A parent in this household can.",
+  "accessDenied.restore":
+    "This account is a viewer of this household, and a viewer cannot issue a restore code. A parent in this household can.",
+  "accessDenied.backToPhone": "Back to this phone",
 
   // ---------------------------------------------------------------------------
   // Error pages
@@ -603,6 +632,13 @@ export default {
   "diary.snapshot.openPage": "Open the full layout preview page",
   "diary.snapshot.expired": "Layout preview expired",
   "diary.snapshot.back": "Back to diary",
+  "diary.result.callRecorded": "Call recorded",
+  "diary.result.smsMessage": "SMS message",
+  "diary.result.smsMetadata": "SMS metadata (no text captured)",
+  "diary.result.smsText": "SMS text",
+  "diary.result.openCallLog": "Open call log",
+  "diary.result.openSms": "Open SMS threads",
+  "diary.result.openDiary": "Open in diary",
   "diary.snapshot.title": "Screen snapshot",
   "diary.snapshot.captured": "Captured",
   "diary.snapshot.expires": "Expires",
@@ -686,4 +722,28 @@ export default {
   "audit.check.step3": "Add --write-pin pin.json the first time and --pin pin.json afterwards, and keep that file somewhere this server cannot write. A rewritten history cannot pass a pin it has already been measured against.",
   "audit.limits.heading": "What a bundle cannot prove by itself",
   "audit.limits.body": "A server that rewrote everything and recomputed every hash would produce a file that verifies against itself. That is what the pin file is for, and why the witness checkpoints matter: they are taken on a schedule and kept elsewhere. Verification is evidence, not a guarantee — it makes quiet tampering loud, not impossible.",
+
+  // ---------------------------------------------------------------------------
+  // SMS conversations (KB-SMS-01). The diary feed only groups notifications, so this is
+  // the separate surface for texts.
+  // ---------------------------------------------------------------------------
+  "body.w11b.pages-sms.threadsTitle": "SMS · {device}",
+  "body.w11b.pages-sms.threadsLede": "Conversations on this phone, newest thread first. A parent in this household can read them.",
+  "body.w11b.pages-sms.threadsLabel": "SMS conversations",
+  "body.w11b.pages-sms.messageCount": "{count} messages",
+  "body.w11b.pages-sms.messageOne": "{count} message",
+  "body.w11b.pages-sms.incoming": "Incoming",
+  "body.w11b.pages-sms.outgoing": "Outgoing",
+  "body.w11b.pages-sms.other": "Other direction",
+  "body.w11b.pages-sms.unknown": "Unknown direction",
+  "body.w11b.pages-sms.noText": "No text captured for this conversation.",
+  "body.w11b.pages-sms.empty": "No SMS conversations have been collected on this phone yet.",
+  "body.w11b.pages-sms.pageNote": "Page {page}.",
+  "body.w11b.pages-sms.older": "Older conversations",
+  "body.w11b.pages-sms.messagesTitle": "SMS with {peer}",
+  "body.w11b.pages-sms.messagesLabel": "Messages with this peer",
+  "body.w11b.pages-sms.noTextMessage": "No text was captured for this message.",
+  "body.w11b.pages-sms.newer": "Newer messages",
+  "body.w11b.pages-sms.backToThreads": "All conversations",
+  "body.w11b.pages-sms.emptyThread": "No messages were collected for this conversation.",
 };

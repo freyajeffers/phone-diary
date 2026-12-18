@@ -24,12 +24,15 @@ import {
   readExport,
   readScreenSnapshot,
   searchEvents,
+  smsMessages,
+  smsThreads,
   usageTotalsByDate,
 } from "../lib/queries.js";
 import { describeQuery, parseQuery, zeroResultRecovery } from "../lib/search.js";
+import { denialJson, denialKind, denialPage, isForbidden, isNotFound, restoreErrorCode } from "../lib/access.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import { screenSnapshotModal, screenSnapshotPage, snapshotModalScript } from "../lib/diary-view.js";
-import { diaryPage, errorPage, statsPage } from "../views.js";
+import { diaryPage, errorPage, statsPage, smsThreadsPage, smsMessagesPage } from "../views.js";
 import { t } from "../i18n/index.js";
 import { deviceInFamily } from "./device.js";
 import { formValue } from "./form-values.js";
@@ -39,6 +42,12 @@ import { setCookie } from "hono/cookie";
 
 /** How many diary entries one page holds. */
 export const DIARY_PAGE_SIZE = 25;
+
+/** How many SMS threads one page holds. */
+export const SMS_THREAD_PAGE_SIZE = 50;
+
+/** How many SMS messages one page holds. */
+export const SMS_PAGE_SIZE = 50;
 
 /**
  * The most rows one diary render asks the digest for.
@@ -185,8 +194,8 @@ export async function getDeviceDiary(c) {
   let digest;
   try {
     digest = await readDiary(client, device.id, digestLimit);
-  } catch {
-    return diaryUnavailable(c, family, device, session);
+  } catch (error) {
+    return diaryFailure(c, family, device, error, session);
   }
 
   // The seven-day shape above the list. It is a separate read because the activity feed is
@@ -216,8 +225,8 @@ export async function getDeviceDiary(c) {
   if (searching) {
     try {
       search = await searchDiary(client, device, { parsed, rawQuery, page });
-    } catch {
-      return diaryUnavailable(c, family, device, session);
+    } catch (error) {
+      return diaryFailure(c, family, device, error, session);
     }
   }
 
@@ -272,6 +281,36 @@ function diaryUnavailable(c, family, device, session) {
     }),
     503,
   );
+}
+
+/**
+ * The answer when a diary read fails: a refusal is a 403 with a plain sentence, a device
+ * that is not in this family is a 404, and anything else is the 503 that says the page
+ * could not be recorded. A viewer must not get a 503 that looks like an outage, and the
+ * database's FORBIDDEN must not reach her as a body.
+ *
+ * @param {any} c
+ * @param {any} family
+ * @param {any} device
+ * @param {any} error
+ * @param {any} session
+ */
+function diaryFailure(c, family, device, error, session) {
+  if (isForbidden(error)) return denialPage(c, { reason: "diary", family, device });
+  if (isNotFound(error)) {
+    return html(
+      c,
+      familyLayout(c, {
+        title: "Not found",
+        email: session.email,
+        familyId: family.id,
+        current: "diary",
+        body: errorPage({ message: "That device is not part of this family." }),
+      }),
+      404,
+    );
+  }
+  return diaryUnavailable(c, family, device, session);
 }
 
 /**
@@ -417,10 +456,42 @@ export async function getDeviceStats(c) {
   // published: the revision, not the acknowledgement — a phone that has not picked the
   // policy up yet is still held to the limits the parent set, and the page says so on the
   // device's own page.
-  const [stats, revision] = await Promise.all([
-    deviceStats(client, device.id, days),
-    latestRevision(client, device.id),
-  ]);
+  let stats;
+  let revision;
+  try {
+    [stats, revision] = await Promise.all([
+      deviceStats(client, device.id, days),
+      latestRevision(client, device.id),
+    ]);
+  } catch (error) {
+    // The stats RPC is owner/parent-only, so a viewer gets the same plain 403 as the diary
+    // rather than a 500 whose body is FORBIDDEN. A real failure stays a 503 page.
+    if (isForbidden(error)) return denialPage(c, { reason: "stats", family, device, current: "stats" });
+    if (isNotFound(error)) {
+      return html(
+        c,
+        familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
+        404,
+      );
+    }
+    console.error("portal: device stats unavailable:", String(error));
+    return html(
+      c,
+      familyLayout(c, {
+        title: "Stats unavailable",
+        email: session.email,
+        familyId: family.id,
+        current: "stats",
+        body: errorPage({
+          heading: "This page cannot be shown right now",
+          message: "The phone's usage statistics could not be read. Try again in a moment.",
+          actionHref: `/f/${family.id}/devices/${device.id}`,
+          actionLabel: "Back to this phone",
+        }),
+      }),
+      503,
+    );
+  }
 
   // The screen-time chart's series. `rpc_device_stats_v1` counts events; a day's foreground
   // minutes live in `usage_buckets`, one row per app, on the phone's own calendar day. The
@@ -429,7 +500,15 @@ export async function getDeviceStats(c) {
   // is already tomorrow. A date the phone never reported has no key here, which is how the
   // chart tells "no report" from "zero minutes" instead of drawing both as an empty day.
   const dates = reportDates(days, deviceTimezone(device));
-  const totals = await usageTotalsByDate(client, device.id, dates);
+  let totals;
+  try {
+    totals = await usageTotalsByDate(client, device.id, dates);
+  } catch (error) {
+    // A usage read is a household read, not a Class D one, but a failure must not surface
+    // as a bare 500: the page is a set of charts and one missing column is still a page.
+    console.error("portal: usage totals unavailable:", String(error));
+    totals = {};
+  }
   const screenTime = [...dates].reverse().map((date) => ({
     date,
     seconds: Object.hasOwn(totals, date) ? totals[date] : null,
@@ -473,7 +552,12 @@ export async function getDeviceExport(c) {
   let rows;
   try {
     rows = await readExport(client, device.id);
-  } catch {
+  } catch (error) {
+    // The export is Class D and owner/parent-only: a viewer gets a 403 with the reason in
+    // the body, not a 503 that looks like a broken export. A missing device is a 404; any
+    // other failure is the audit-unavailable answer, which is true — the read was not served.
+    if (isForbidden(error)) return denialJson(c, "export");
+    if (isNotFound(error)) return c.json({ error: "NOT_FOUND" }, 404);
     return c.json(
       {
         error: "AUDIT_UNAVAILABLE",
@@ -540,7 +624,11 @@ export async function postDeviceRestoreCode(c) {
     });
     return c.redirect(`/f/${family.id}/devices/${device.id}`, 303);
   } catch (err) {
-    return c.redirect(`/f/${family.id}/devices/${device.id}?error=${encodeURIComponent(String(err.message).slice(0, 80))}`, 303);
+    // A viewer's refusal must not leave the database's word in the redirect: the parent
+    // comes back to the phone's page with a sentence that says what happened and that
+    // nothing was issued. The code, not the error text, is the only part of the failure
+    // that travels — an error message is not a contract and may hold a value.
+    return c.redirect(`/f/${family.id}/devices/${device.id}?error=${restoreErrorCode(err)}`, 303);
   }
 }
 
@@ -565,5 +653,110 @@ export async function postDeviceRecoveryCode(c) {
     return c.redirect(`/f/${family.id}/devices/${device.id}`, 303);
   } catch {
     return c.redirect(`/f/${family.id}/devices/${device.id}?error=recovery-failed`, 303);
+  }
+}
+
+/**
+ * SMS conversations, and one conversation's messages.
+ *
+ * The diary feed only groups notifications, so a phone that collected texts had them and
+ * nowhere to show them. This is the surface: a list of threads, each opening the messages
+ * behind it, both read through the audited owner/parent RPCs. A viewer gets the same 403
+ * as the diary rather than an empty thread list, because an empty list would read as
+ * "no one ever texted her".
+ *
+ * @param {any} c
+ */
+export async function getDeviceSms(c) {
+  const client = c.get("client");
+  const session = c.get("session");
+  const family = c.get("family");
+  const deviceId = c.req.param("deviceId");
+  const device = await deviceInFamily(client, family, deviceId);
+  if (!device) {
+    return html(
+      c,
+      familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
+      404,
+    );
+  }
+
+  const smsPath = `/f/${family.id}/devices/${device.id}/sms`;
+  const peer = String(c.req.query("peer") ?? "").trim();
+  const page = Math.max(1, Number(c.req.query("page") ?? 1) || 1);
+  const offset = (page - 1) * SMS_PAGE_SIZE;
+
+  try {
+    if (peer) {
+      // One row more than the page shows decides whether a newer page exists; the reader
+      // has no total, so this is the only honest way to know.
+      const rows = await smsMessages(client, device.id, peer, SMS_PAGE_SIZE + 1, offset);
+      const hasNext = rows.length > SMS_PAGE_SIZE;
+      return html(
+        c,
+        familyLayout(c, {
+          title: `SMS · ${device.nickname}`,
+          email: session.email,
+          familyId: family.id,
+          current: "sms",
+          body: smsMessagesPage({
+            device,
+            family,
+            peer,
+            rows: rows.slice(0, SMS_PAGE_SIZE),
+            page,
+            hasNext,
+            nextHref: `${smsPath}?peer=${encodeURIComponent(peer)}&page=${page + 1}`,
+            backHref: smsPath,
+          }),
+        }),
+      );
+    }
+
+    const threads = await smsThreads(client, device.id, SMS_THREAD_PAGE_SIZE + 1, offset);
+    const hasNext = threads.length > SMS_THREAD_PAGE_SIZE;
+    return html(
+      c,
+      familyLayout(c, {
+        title: `SMS · ${device.nickname}`,
+        email: session.email,
+        familyId: family.id,
+        current: "sms",
+        body: smsThreadsPage({
+          device,
+          family,
+          rows: threads.slice(0, SMS_THREAD_PAGE_SIZE),
+          page,
+          hasNext,
+          nextHref: `${smsPath}?page=${page + 1}`,
+        }),
+      }),
+    );
+  } catch (error) {
+    if (isForbidden(error)) return denialPage(c, { reason: "sms", family, device, current: "sms" });
+    if (isNotFound(error)) {
+      return html(
+        c,
+        familyLayout(c, { title: "Not found", email: session.email, body: errorPage({ message: "That device is not part of this family." }) }),
+        404,
+      );
+    }
+    console.error("portal: SMS read failed:", String(error));
+    return html(
+      c,
+      familyLayout(c, {
+        title: "SMS unavailable",
+        email: session.email,
+        familyId: family.id,
+        current: "sms",
+        body: errorPage({
+          heading: "This page cannot be shown right now",
+          message: "The SMS records could not be read. Try again in a moment.",
+          actionHref: `/f/${family.id}/devices/${device.id}`,
+          actionLabel: "Back to this phone",
+        }),
+      }),
+      503,
+    );
   }
 }

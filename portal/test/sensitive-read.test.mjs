@@ -49,13 +49,19 @@ test("the diary read is the page's first act, so nothing renders around a refusa
   const read = at(diary, "readDiary(");
   const week = at(diary, "deviceStats(client, device.id");
   assert.ok(read < week, "the diary is read before the seven-day strip");
-  assert.match(diary, /catch \{\s*return diaryUnavailable\(/, "and its failure takes the page out");
+  // A refusal is a 403 and an unrecorded read is a 503, but both take the page out: the
+  // handler never composes the strip around a read it does not have.
+  assert.match(diary, /catch \(error\) \{\s*return diaryFailure\(/, "and its failure takes the page out");
 });
 
 test("a diary read that cannot be recorded is not served", () => {
-  assert.match(diary, /catch \{/);
-  assert.match(diary, /\b503\b/, "the response is a 503, not a page with an empty notice");
-  assert.match(diary, /could not be written into the family's audit log/);
+  // The handler routes every failure to diaryFailure; the 503 and the audit sentence live
+  // in that helper next to it, so the assertion is on the file rather than on the handler.
+  const source = readFileSync(new URL("../src/routes/device-data.js", import.meta.url), "utf8");
+  assert.match(diary, /catch \(error\) \{\s*return diaryFailure\(/, "every diary read failure is routed");
+  assert.match(source, /function diaryFailure\(/, "and there is one refusal path, not a copy per call site");
+  assert.match(source, /503/, "the unrecorded read is still a 503, not a page with an empty notice");
+  assert.match(source, /could not be written into the family's audit log/);
 });
 
 test("a search is a diary read too, and refuses the same way", () => {
@@ -63,7 +69,7 @@ test("a search is a diary read too, and refuses the same way", () => {
   assert.ok(Number.isFinite(searching));
   const block = diary.slice(searching, searching + 400);
   assert.match(block, /await searchDiary\(/);
-  assert.match(block, /catch \{\s*return diaryUnavailable\(/, "a refused search does not fall through as a 500");
+  assert.match(block, /catch \(error\) \{\s*return diaryFailure\(/, "a refused search does not fall through as a 500");
 });
 
 test("the export is one recorded read, before any byte leaves, manifest included", () => {

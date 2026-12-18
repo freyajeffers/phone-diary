@@ -177,6 +177,12 @@ export function deviceNavigation(family, device, current) {
     [t("shell.nav.advanced"), `${base}/policy/advanced`, "advanced"],
     [t("shell.nav.calendar"), `${base}/calendar`, "calendar"],
     [t("shell.nav.diary"), `${base}/diary`, "diary"],
+    // The call log and the SMS threads are both device-local records the diary feed does
+    // not carry, so they need a door of their own: a parent who lands on this phone has to
+    // find them without knowing the URL. They sit after the diary because that is the page
+    // a parent reads first.
+    [t("shell.nav.calls"), `${base}/calls`, "calls"],
+    [t("shell.nav.sms"), `${base}/sms`, "sms"],
   ];
   return `<nav class="subnav" aria-label="${t("shell.nav.phone")}">${links
     .map(([label, href, key]) => `<a href="${href}" ${current === key ? 'aria-current="page"' : ""}>${label}</a>`)
