@@ -1,0 +1,26 @@
+[Unit]
+Description=Phone Diary F-Droid release watcher
+After=default.target network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/test -x %h/.local/bin/fdroid-watcher.py
+ExecStartPre=/usr/bin/test -d /home/freya/Projects/fdroid-repo-public
+ExecStart=%h/.local/bin/fdroid-watcher.py
+Restart=always
+RestartSec=5
+Environment=PD_ENV=dev
+Environment=FDROID_REQUIRE_SIGNER_PIN=1
+Environment=FDROID_GITHUB_INGEST_ENABLED=1
+Environment=FDROID_GITHUB_REPOS=freyajeffers/phone-diary
+Environment=FDROID_ROOT=/home/freya/Projects/fdroid-repo-public
+Environment=FDROID_STAGING_DIR=/home/freya/Projects/fdroid-repo-public/staging
+StandardOutput=journal
+StandardError=journal
+NoNewPrivileges=yes
+PrivateTmp=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target

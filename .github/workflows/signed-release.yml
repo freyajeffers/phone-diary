@@ -65,6 +65,7 @@ jobs:
       PD_PORTAL_URL: ${{ vars.PD_PORTAL_URL }}
       PD_PINNED_SIGNING_KEYS: ${{ vars.PD_PINNED_SIGNING_KEYS }}
       PD_FDROID_REPO_URL: ${{ vars.PD_FDROID_REPO_URL || 'https://fdroid.freyajeffers.rocks/repo' }}
+      GITHUB_TOKEN: ${{ github.token }}
       PD_VERSION_CODE_INPUT: ${{ inputs.version_code }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -96,6 +97,33 @@ jobs:
           # *later* steps, so using $PD_NEXT_VERSION_CODE below would read an empty string.
           read_index() { python3 tools/fdroid_next_version_code.py --index "$RUNNER_TEMP/index-v2.json" --package com.jeffers.phonediary; }
           eval "$(read_index)"
+          # The watcher may not have indexed the immediately preceding GitHub release yet.
+          # Include release assets as a second monotonic source so concurrent releases cannot
+          # reuse the previous versionCode while F-Droid's mirror is catching up.
+          curl -fsSL --retry 3 --max-time 120 \
+            -H "Authorization: Bearer $GITHUB_TOKEN" \
+            -H "Accept: application/vnd.github+json" \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+            -o "$RUNNER_TEMP/github-releases.json"
+          PD_GITHUB_VERSION_CODE=$(python3 - "$RUNNER_TEMP/github-releases.json" <<'PY'
+          import json
+          import re
+          import sys
+
+          maximum = 0
+          for release in json.load(open(sys.argv[1], encoding="utf-8")):
+              for asset in release.get("assets", []):
+                  match = re.fullmatch(r"com\\.jeffers\\.phonediary_(\\d+)\\.apk", asset.get("name", ""))
+                  if match:
+                      maximum = max(maximum, int(match.group(1)))
+          print(maximum)
+          PY
+          )
+          if [ "$PD_GITHUB_VERSION_CODE" -gt "$PD_PUBLISHED_VERSION_CODE" ]; then
+            echo "GitHub releases are ahead of the F-Droid index: $PD_GITHUB_VERSION_CODE"
+            PD_PUBLISHED_VERSION_CODE="$PD_GITHUB_VERSION_CODE"
+            PD_NEXT_VERSION_CODE=$((PD_GITHUB_VERSION_CODE + 1))
+          fi
           test -n "$PD_PUBLISHED_VERSION_CODE" -a -n "$PD_NEXT_VERSION_CODE"
           {
             echo "PD_PUBLISHED_VERSION_CODE=$PD_PUBLISHED_VERSION_CODE"
