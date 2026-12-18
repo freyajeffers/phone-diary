@@ -210,11 +210,24 @@ fi
 
 echo
 echo "########## schema discipline ##########"
-# Two static gates that cost seconds and cover the failures a green pgTAP run
-# cannot see: a migration that removes something an older APK still sends, and a
-# coupling to a Supabase-provided seam that the portability runbook never
-# mentions. Both carry negative-control suites, run here by name so an edit to
-# either one cannot quietly drop it.
+# Three static gates that cost seconds and cover failures a green pgTAP run cannot
+# see: duplicate migration versions (Supabase's schema_migrations.version primary
+# key cannot record two files with one timestamp), a migration that removes
+# something an older APK still sends, and a coupling to a Supabase-provided seam
+# that the portability runbook never mentions. All three carry negative-control
+# suites, run here by name so an edit to either one cannot quietly drop it.
+if ./tools/check-migration-versions.sh; then
+  echo "MIGRATION VERSIONS (unique timestamps): PASS"
+else
+  echo "MIGRATION VERSIONS: FAIL" >&2
+  fail=1
+fi
+if bash tools/test-migration-versions.sh; then
+  echo "MIGRATION VERSION TESTS (with negative controls): PASS"
+else
+  echo "MIGRATION VERSION TESTS: FAIL" >&2
+  fail=1
+fi
 if python3 tools/migrate/policy.py --check; then
   echo "MIGRATION DISCIPLINE (expand-and-contract): PASS"
 else

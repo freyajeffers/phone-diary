@@ -1,5 +1,11 @@
 -- SS-06 — accept both snapshot envelope keys emitted by screen-text clients.
 --
+-- Renamed from 20261216110000_screen_snapshot_ingest_keys.sql: that version is
+-- shared with call_log_rpc.sql, and Supabase's schema_migrations.version primary
+-- key cannot record both. The body is idempotent create-or-replace/revoke, so
+-- re-applying it under this later version is safe on databases that already ran
+-- the old file.
+--
 -- Older clients use `snapshot`; the Android collector uses `screen_snapshot`.
 -- Keep one canonical derived object in screen_snapshots and never retain either
 -- inline key in device_events.
