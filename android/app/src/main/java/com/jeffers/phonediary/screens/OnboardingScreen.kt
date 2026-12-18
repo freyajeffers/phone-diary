@@ -63,6 +63,7 @@ import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.RecoveryCode
 import com.jeffers.phonediary.defaultDeviceName
 import com.jeffers.phonediary.device.CapabilityReporter
+import com.jeffers.phonediary.media.QrScanSheet
 import com.jeffers.phonediary.pairing.EnrollmentService
 import com.jeffers.phonediary.sync.SyncScheduler
 import com.jeffers.phonediary.ui.BulletLine
@@ -127,6 +128,8 @@ private sealed interface PairState {
 
     data class Failed(
         val message: String,
+        /** True when the server said no such code exists, so recovery may still match. */
+        val notFound: Boolean = false,
     ) : PairState
 }
 
@@ -160,9 +163,23 @@ fun OnboardingScreen(
     val diagnosis = PairingCode.diagnose(code)
     val sendable = diagnosis.code
     val recoveryCode = RecoveryCode.toSendable(code)
-    val recoveryMode = recoveryCode != null
+    // A current recovery code is the same shape as a pairing code, so "recovery mode" is
+    // only known for the legacy hex forms, which pairing cannot be. For an eight-character
+    // code the label stays neutral and the button tries pairing, then recovery.
+    val recoveryMode = recoveryCode != null && RecoveryCode.isLegacyOnly(recoveryCode)
+    var scanning by remember { mutableStateOf(false) }
+    if (scanning) {
+        QrScanSheet(
+            onText = { scanned ->
+                code = scanned.take(MAX_TYPED_CHARS)
+                scanning = false
+            },
+            onDismiss = { scanning = false },
+        )
+        return
+    }
     val codeLabel =
-        if (recoveryMode) "Recovery code from the parent" else "Pairing code from the parent"
+        if (recoveryMode) "Recovery code from the parent" else "Code from the parent"
     val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
     // The block list is shown here because it is a rule about this phone's
@@ -302,25 +319,32 @@ fun OnboardingScreen(
                 )
             }
 
+            // The same code, photographed instead of typed: a 20-character recovery code is
+            // read in a hurry off a phone screen, and the camera is the one input this phone
+            // has that does not mishear a letter. It only fills the field; the button below
+            // is still what pairs or recovers.
+            TextAction(label = "Scan the code instead", onClick = { scanning = true })
+
             // One control that says it is working: the kit's button owns its spinner, refuses
             // a second press while the first is in flight, and is the only thing in the row,
             // so at 200% font scale the spinner cannot wrap away from the label it belongs to.
             PdActionFlow {
                 PdPrimaryButton(
-                    label = if (recoveryMode) "Recover this phone" else "Pair this phone",
+                    label =
+                        if (recoveryMode) {
+                            "Recover this phone"
+                        } else {
+                            "Continue"
+                        },
                     enabled = consented && (sendable != null || recoveryMode) && configured,
                     loading = state is PairState.Working,
                     onClick = {
-                        val toSend = sendable ?: recoveryCode ?: return@PdPrimaryButton
+                        val toSend = sendable ?: return@PdPrimaryButton
                         state = PairState.Working
                         scope.launch {
                             val result =
                                 withContext(Dispatchers.IO) {
-                                    if (recoveryMode) {
-                                        recoverDevice(context, toSend, consented)
-                                    } else {
-                                        pairDevice(context, toSend, consented)
-                                    }
+                                    submitCode(context, toSend, consented, recoveryMode)
                                 }
                             state = result
                             // Switch screens immediately; waiting for the next launch is what
@@ -376,6 +400,29 @@ fun OnboardingScreen(
     }
 }
 
+/**
+ * Spends [code] the one way the screen can: pairing first, recovery on NOT_FOUND.
+ *
+ * A pairing code and a recovery code are the same shape (eight symbols from one
+ * alphabet), so the screen cannot tell them apart by looking. It tries ordinary pairing
+ * first because recovery names an existing device row: a mistyped code must not spend a
+ * recovery attempt against it. A legacy hex code is recovery-only and goes straight there.
+ */
+private fun submitCode(
+    context: Context,
+    code: String,
+    globalConsentAccepted: Boolean,
+    recoveryOnly: Boolean,
+): PairState {
+    if (recoveryOnly) return recoverDevice(context, code, globalConsentAccepted)
+    val first = pairDevice(context, code, globalConsentAccepted)
+    return if (first is PairState.Failed && first.notFound) {
+        recoverDevice(context, code, globalConsentAccepted)
+    } else {
+        first
+    }
+}
+
 private fun pairDevice(
     context: Context,
     code: String,
@@ -415,7 +462,12 @@ private fun pairDevice(
                     error.message ?: error.javaClass.simpleName
                 }
             android.util.Log.w("PD_PAIR", "pairing failed: $detail", error)
-            PairState.Failed(ErrorText.forPairing(error))
+            PairState.Failed(
+                ErrorText.forPairing(error),
+                notFound =
+                    (error as? com.jeffers.phonediary.data.ApiException)?.error ==
+                        com.jeffers.phonediary.data.ApiError.NOT_FOUND,
+            )
         },
     )
 

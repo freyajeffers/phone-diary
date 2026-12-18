@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { recoverySection } from "../src/views/device-danger.js";
+import { recoverySection, restoreSection } from "../src/views/device-danger.js";
 
 const family = { id: "fam-recovery" };
 const device = { id: "dev-recovery", nickname: "Freya phone", model: "SM-F741U" };
@@ -83,4 +83,22 @@ test("the recovery renderer uses the shared time element contract", () => {
   const view = source("views/device-danger.js");
   assert.match(view, /timeElement\(expires, "exact expiry"\)/);
   assert.match(view, /timeUntil\(expires\)/);
+});
+
+test("each issued code is drawn as a scannable square beside its letters", () => {
+  const recovery = recoverySection(device, code, family.id, "csrf-token");
+  assert.match(recovery, /<svg [^>]*role="img"/);
+  assert.match(recovery, /aria-label="Recovery code for Freya phone \(SM-F741U\)/);
+  // The letters stay: a cracked lens or a code read aloud cannot use a photograph.
+  assert.match(recovery, /class="restore-code">ABCDEF0123456789ABCD</);
+
+  const restore = restoreSection(device, { code: "ABCDEFGHJK", expiresAt: future }, family.id, "csrf-token");
+  assert.match(restore, /<svg [^>]*role="img"/);
+  assert.match(restore, /aria-label="Restore code for Freya phone/);
+  assert.match(restore, /class="restore-code">ABCDEFGHJK</);
+});
+
+test("a fresh section draws no square, because there is no code to draw", () => {
+  const html = recoverySection(device, null, family.id, "csrf-token");
+  assert.doesNotMatch(html, /<svg/);
 });

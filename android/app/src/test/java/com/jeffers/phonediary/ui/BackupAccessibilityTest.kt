@@ -167,9 +167,10 @@ class BackupAccessibilityTest {
         // re-pair itself (R9-AN-01).
         val screen = functionBody(pairedScreen(), "fun PairedScreen(")
         assertTrue(
-            screen.contains("PrimaryAction(label = \"Pair this phone again\", onClick = rePair)"),
+            "the primary re-pair button must open the confirmation, never re-pair directly",
+            screen.contains("PrimaryAction(label = \"Pair this phone again\", onClick = { confirming = true })"),
         )
-        assertTrue(screen.contains("TextAction(label = \"Pair this phone again\") { confirming = true }"))
+        assertFalse("no control may re-pair without the confirmation", Regex("onClick\\s*=\\s*rePair\\b").containsMatchIn(screen))
         assertTrue("a managed phone is told why, rather than shown a dead control", screen.contains("MANAGED_SENTENCE"))
     }
 

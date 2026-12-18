@@ -1,0 +1,162 @@
+package com.jeffers.phonediary.media
+
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageAnalysis
+import androidx.camera.core.Preview
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.view.PreviewView
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.jeffers.phonediary.screens.SecureDialogWindow
+import com.jeffers.phonediary.screens.secureDialogProperties
+import java.util.concurrent.Executors
+
+/**
+ * A full-screen sheet that scans one QR square and hands back its text.
+ *
+ * What it is for: a parent shows a pairing, restore or recovery code on the portal, and
+ * the person holding this phone points it at the screen instead of typing twenty
+ * characters. What it is not: a decision. The text goes back to the field that asked for
+ * it, and the field's own button is still what pairs or recovers, so a scanned code can
+ * no more enrol this phone by itself than a typed one.
+ *
+ * The camera is released when the sheet leaves composition ([DisposableEffect] unbinds
+ * the provider), because a preview left running behind the setup screen is a camera light
+ * nobody asked for. [onText] fires once: [QrFrameReader] stops after the first hit.
+ */
+@Composable
+fun QrScanSheet(
+    onText: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var granted by
+        remember {
+            mutableStateOf(
+                ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) ==
+                    PackageManager.PERMISSION_GRANTED,
+            )
+        }
+    var asked by remember { mutableStateOf(false) }
+    val request =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+            granted = allowed
+            asked = true
+        }
+
+    // Asked on first show rather than from the caller: the permission belongs to the
+    // camera being opened, and a denial has to leave the typed field in place.
+    LaunchedEffect(Unit) {
+        if (!granted) request.launch(Manifest.permission.CAMERA)
+    }
+
+    if (!granted && asked) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            properties = secureDialogProperties(),
+            title = { Text("Camera access is off") },
+            text = {
+                Text(
+                    "The app can't open the camera to scan a code. Allow camera access for " +
+                        "Phone Diary in Settings, or type the code instead.",
+                )
+            },
+            confirmButton = { TextButton(onClick = onDismiss) { Text("Type the code instead") } },
+        )
+        SecureDialogWindow()
+        return
+    }
+    if (!granted) return
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { viewContext ->
+                val previewView = PreviewView(viewContext)
+                val executor = Executors.newSingleThreadExecutor()
+                previewView.tag = executor
+                val providerFuture = ProcessCameraProvider.getInstance(viewContext)
+                providerFuture.addListener(
+                    {
+                        val provider = providerFuture.get()
+                        val preview =
+                            Preview.Builder().build().also {
+                                it.setSurfaceProvider(previewView.surfaceProvider)
+                            }
+                        val analysis =
+                            ImageAnalysis
+                                .Builder()
+                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
+                                .build()
+                                .also {
+                                    it.setAnalyzer(
+                                        executor,
+                                        QrFrameReader { text -> previewView.post { onText(text) } },
+                                    )
+                                }
+                        provider.unbindAll()
+                        provider.bindToLifecycle(
+                            lifecycleOwner,
+                            CameraSelector.DEFAULT_BACK_CAMERA,
+                            preview,
+                            analysis,
+                        )
+                    },
+                    ContextCompat.getMainExecutor(viewContext),
+                )
+                previewView
+            },
+        )
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                "Point the camera at the code on the parent's screen.",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+            Text(
+                "The code fills the field. Nothing is paired or recovered until you press the button there.",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            TextButton(onClick = onDismiss) { Text("Type the code instead") }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }
+            // The sheet's own executor lives on the PreviewView it created; shutting it down
+            // here stops an analysis thread that would otherwise outlive the dialog.
+        }
+    }
+}

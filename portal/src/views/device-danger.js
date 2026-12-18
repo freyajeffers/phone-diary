@@ -8,7 +8,28 @@ import {
   UNENROLL_CONFIRMATION,
   dangerConfirmationName,
 } from "../lib/portal-controls.js";
+import { qrSvg } from "../lib/qr-svg.js";
 import { timeElement } from "./primitives.js";
+
+/**
+ * A code as a square a camera reads, or "" when the code is empty.
+ *
+ * The letters stay beside it: a phone with a cracked lens, or a parent reading the code
+ * aloud down a phone line, cannot use a photograph. The label says what the square is
+ * *for*, not that it is a QR code, because that is what a screen reader should hear.
+ *
+ * @param {string} code
+ * @param {string} label
+ */
+function codeQr(code, label) {
+  const text = String(code ?? "").trim();
+  if (!text) return "";
+  try {
+    return `<div class="pair-qr">${qrSvg(text, { label })}</div>`;
+  } catch {
+    return "";
+  }
+}
 
 /**
  * Erasing the phone and putting it back to setup.
@@ -134,12 +155,17 @@ export function dangerZone({ device, family, csrf, managed = false, readOnly = f
  * @param {string} csrf
  */
 export function restoreSection(device, code, familyId, csrf) {
+  const qr = code ? codeQr(code.code, `Restore code for ${device.nickname}, as a square the Phone Diary app can scan.`) : "";
   return `<h2>Restoring this phone</h2>
 <p class="meta">${t("body.w11b.device-danger.11")}</p>
 ${code
-    ? `<div class="notice"><p class="restore-code">
-        ${escapeHtml(code.code)}</p>
-      <p class="meta">Expires ${escapeHtml(relativeTime(code.expiresAt))}. It works once.</p></div>`
+    ? `<div class="notice"><div class="pair">
+        ${qr}
+        <div class="pair-words">
+          <p class="restore-code">${escapeHtml(code.code)}</p>
+          <p class="meta">Expires ${escapeHtml(relativeTime(code.expiresAt))}. It works once.</p>
+        </div>
+      </div></div>`
     : ""}
 <form method="post" action="/f/${familyId}/devices/${device.id}/restore-code">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
@@ -152,12 +178,18 @@ export function recoverySection(device, code, familyId, csrf) {
   const model = code?.model || device.model || "";
   const target = model ? `${device.nickname} (${model})` : device.nickname;
   const expires = code?.expires_at || code?.expiresAt || "";
+  const qr = code ? codeQr(code.code, `Recovery code for ${target}, as a square the Phone Diary app can scan.`) : "";
   return `<h2>${t("body.w11b.device-danger.12")}</h2>
 <p>${t("body.w11b.device-danger.13")} ${t("body.w11b.device-danger.14")}</p>
 ${code ? `<div class="notice ok" role="status">
-  <p class="restore-code">${escapeHtml(code.code)}</p>
-  <p class="meta">${t("body.w11b.device-danger.15")} <strong>${escapeHtml(target)}</strong>; ${t("body.w11b.device-danger.16")} ${escapeHtml(timeUntil(expires))} (${timeElement(expires, "exact expiry")}).</p>
-  <p class="meta">${t("body.w11b.device-danger.17", { device: escapeHtml(device.id) })}</p>
+  <div class="pair">
+    ${qr}
+    <div class="pair-words">
+      <p class="restore-code">${escapeHtml(code.code)}</p>
+      <p class="meta">${t("body.w11b.device-danger.15")} <strong>${escapeHtml(target)}</strong>; ${t("body.w11b.device-danger.16")} ${escapeHtml(timeUntil(expires))} (${timeElement(expires, "exact expiry")}).</p>
+      <p class="meta">${t("body.w11b.device-danger.17", { device: escapeHtml(device.id) })}</p>
+    </div>
+  </div>
 </div>` : ""}
 <form method="post" action="/f/${familyId}/devices/${device.id}/recovery-code">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">

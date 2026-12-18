@@ -12,7 +12,9 @@ package com.jeffers.phonediary.data
  */
 object PairingCode {
     const val LENGTH = 8
-    private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+    /** The 32 symbols every code uses: no I, O, 0 or 1, the four glyphs people confuse. */
+    const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
     private const val SHAPE = "8 characters, like ABCD-EFGH"
 
     /**

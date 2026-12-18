@@ -289,6 +289,10 @@ dependencies {
     implementation(libs.androidx.camera.lifecycle)
     implementation(libs.androidx.camera.video)
     implementation(libs.androidx.camera.view)
+    // The QR decoder behind the code scanner: pure Java, so it works on a phone
+    // without Google Play Services, and its own error correction means a slightly
+    // blurred photograph still reads.
+    implementation(libs.zxing.core)
 
     testImplementation(libs.junit)
     // Robolectric's BOM asks for BC 1.86 in unit tests; keep the test classpath on the

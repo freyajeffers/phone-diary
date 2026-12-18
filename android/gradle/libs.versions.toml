@@ -22,6 +22,10 @@ kotlinxSerializationJson = "1.13.0"
 # AndroidX & Jetpack Compose
 androidxActivityCompose = "1.13.0"
 androidxCamera = "1.7.0"
+# Decodes QR squares from the camera's frames. Pure Java, no Google Play Services:
+# the phone this app runs on may not have GMS at all, and a code scanner that only
+# works on a Play-certified handset is not a scanner.
+zxing = "3.5.3"
 androidxCompose = "1.13.0"
 androidxComposeMaterial3 = "1.5.0"
 androidxCoreKtx = "1.19.1"
@@ -56,6 +60,7 @@ androidx-camera-camera2 = { module = "androidx.camera:camera-camera2", version.r
 androidx-camera-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "androidxCamera" }
 androidx-camera-video = { module = "androidx.camera:camera-video", version.ref = "androidxCamera" }
 androidx-camera-view = { module = "androidx.camera:camera-view", version.ref = "androidxCamera" }
+zxing-core = { module = "com.google.zxing:core", version.ref = "zxing" }
 
 # Jetpack Compose
 androidx-compose-animation = { module = "androidx.compose.animation:animation", version.ref = "androidxCompose" }

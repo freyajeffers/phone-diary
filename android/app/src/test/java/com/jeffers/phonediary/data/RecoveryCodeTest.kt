@@ -1,7 +1,9 @@
 package com.jeffers.phonediary.data
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RecoveryCodeTest {
@@ -16,9 +18,24 @@ class RecoveryCodeTest {
     }
 
     @Test
+    fun `accepts the current pairing-alphabet recovery code`() {
+        assertEquals("MAUX9EJD", RecoveryCode.toSendable("maux-9ejd"))
+    }
+
+    @Test
+    fun `only a legacy hex token is recovery-only`() {
+        assertTrue(RecoveryCode.isLegacyOnly("F0254829004B49385A"))
+        assertTrue(RecoveryCode.isLegacyOnly("ABCDEF0123456789ABCD"))
+        // The current form could be either kind of code, so it is never recovery-only.
+        assertFalse(RecoveryCode.isLegacyOnly("MAUX9EJD"))
+    }
+
+    @Test
     fun `rejects a pairing code or malformed recovery token`() {
-        assertNull(RecoveryCode.toSendable("ABCD2345"))
+        assertNull(RecoveryCode.toSendable("ABCD"))
         assertNull(RecoveryCode.toSendable("ABCDEF0123456789ABC"))
         assertNull(RecoveryCode.toSendable("ABCDEF0123456789ABCG"))
+        // Eight symbols, but one is outside the shared alphabet.
+        assertNull(RecoveryCode.toSendable("MAUX9EJI"))
     }
 }
