@@ -1,20 +1,34 @@
-## Unreleased — screen snapshot ingest key alignment
+## [0.31.0] — 2026-12-18
+
+### Screen snapshot ingest key alignment
 
 - Screen snapshot ingest now accepts both the legacy `snapshot` and Android `screen_snapshot` payload keys while storing one canonical `pd.screen_snapshot.v1` derived object and preserving `has_snapshot` markers.
 - Added pgTAP coverage for both producer keys, parent reads, and sensitive-read audit logging.
-## Unreleased — KB-CALL-01 audited call-log reads
+
+### KB-CALL-01 audited call-log reads
 
 - Added the closed `call_log` capability and an owner/parent-only, paginated `rpc_call_log_v1` that returns redacted call metadata and appends `READ_SENSITIVE_DATA` audit entries in the `calls` category.
 - Added pgTAP coverage for capability reporting, direct-table access denial, grants, pagination, redaction, family authorization, and audit generation.
-## Unreleased — CALL-02 call-log consent and permission integration
+
+### CALL-02 call-log consent and permission integration
 
 - Added first-class `call_log` consent copy, READ_CALL_LOG runtime permission planning, and a granted/denied/unavailable capability report.
 - Added JVM coverage for call-log crisis-number filtering and composite watermark advancement.
-## Unreleased — KB-SMS-01 audited SMS readers
+
+### KB-SMS-01 audited SMS readers
 
 - Added SMS and SMS metadata capability allowlist entries while preserving envelope-v2 reporting.
 - Added owner/parent-audited SMS thread aggregation and chronological message pagination RPCs with metadata-only body indicators and closed API grants.
 - Added pgTAP coverage for aggregation, ordering, pagination, authorization, capability persistence, and `READ_SENSITIVE_DATA` audit rows.
+
+### Consent/capability backstop and device export audit
+
+- Redacts screen/notification/SMS content when the consent is off or a reported capability is not freshly granted, including the SMS_MESSAGE path that previously fell through to notification_text.
+- `rpc_export_device_events_v1` now writes a device-actor READ_SENSITIVE_DATA/export audit entry, including for an empty window.
+
+## Unreleased
+
+- Next release notes go here.
 
 ## [0.30.2] — 2026-12-16
 
