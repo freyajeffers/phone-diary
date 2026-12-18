@@ -298,6 +298,7 @@ ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
   ${viewReadOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
 </details>
 <details class="panel" id="device-recovery">
+  <summary>${t("body.w11b.device-danger.12")}</summary>
   ${viewReadOnly ? `<p class="meta">${t("body.w11b.pages-device.13")}</p>` : recoverySection(device, recoveryCode, family.id, csrf)}
 </details>
 ${breakglass ? breakGlassSection({ device, family, csrf, status: breakglass, error: breakglassError, readOnly: viewReadOnly }) : ""}
