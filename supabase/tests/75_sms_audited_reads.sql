@@ -2,7 +2,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(14);
+select extensions.plan(15);
 
 insert into auth.users (id) values
   ('51515151-5151-5151-5151-515151515151'),
@@ -28,6 +28,9 @@ set local request.jwt.claims = '{"sub":"53535353-5353-5353-5353-535353535353","r
 select extensions.is(
   (public.rpc_report_capabilities_v1('[{"capability":"sms","state":"granted"},{"capability":"sms_metadata","state":"granted"}]'::jsonb) ->> 'reported'),
   '2', 'SMS capability names are accepted');
+select extensions.is(
+  (public.rpc_report_capabilities_v1('[{"capability":"call_log","state":"denied"},{"capability":"sms","state":"denied"}]'::jsonb) ->> 'reported'),
+  '2', 'call_log remains valid in a report that also contains SMS capabilities');
 
 reset role;
 insert into public.device_events (

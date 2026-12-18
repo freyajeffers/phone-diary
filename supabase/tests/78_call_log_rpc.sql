@@ -5,7 +5,7 @@ begin;
 create extension if not exists pgtap with schema extensions;
 grant usage on schema extensions to authenticated;
 grant execute on all functions in schema extensions to authenticated;
-select extensions.plan(16);
+select extensions.plan(18);
 
 insert into auth.users (id) values
   ('78000000-0000-0000-0000-000000000001'),
@@ -106,6 +106,16 @@ select extensions.is(
      and target_id = '78000000-0000-0000-0000-000000000011'
      and detail ->> 'category' = 'calls'),
   8, 'each call-log read appends an audited calls entry');
+select extensions.is(
+  jsonb_array_length(public.rpc_call_log_v1('78000000-0000-0000-0000-000000000011', 1, 999) -> 'results'),
+  0, 'an empty page still returns results');
+select extensions.is(
+  (select count(*)::int from public.audit_log
+   where family_id = '78000000-0000-0000-0000-000000000010'
+     and action = 'READ_SENSITIVE_DATA'
+     and target_id = '78000000-0000-0000-0000-000000000011'
+     and detail ->> 'category' = 'calls'),
+  9, 'and audits the empty page like any other read');
 reset role;
 
 -- A child and a stranger cannot use the parent-facing reader.
