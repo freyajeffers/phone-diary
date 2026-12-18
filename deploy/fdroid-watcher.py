@@ -1091,6 +1091,17 @@ def check_github_releases(repos: list[str] | None = None) -> int:
                         if identity:
                             pkg, vcode = identity
                             vname = apk_version_name(dest) or release.get("tag_name", "").lstrip("v")
+                            release_name = release.get("tag_name", "").lstrip("v")
+                            # A GitHub release can reuse an immutable versionCode while
+                            # carrying a later versionName. Never let that conflict rewrite
+                            # the same F-Droid changelog on every polling cycle.
+                            if release_name and vname != release_name:
+                                log(
+                                    "REFUSED",
+                                    f"{name} already contains versionName {vname}; "
+                                    f"release {release.get('tag_name')} cannot replace it",
+                                )
+                                continue
                             if write_release_notes(pkg, vname, vcode, notes):
                                 log(
                                     "CHANGELOG-UPDATED",

@@ -707,7 +707,8 @@ class GitHubReleaseIngestTest(unittest.TestCase):
             ],
         }
         with mock.patch.object(watcher, "fetch_github_releases", return_value=[release]), \
-             mock.patch.object(watcher, "FDROID_ROOT", self.tmp):
+             mock.patch.object(watcher, "FDROID_ROOT", self.tmp), \
+             mock.patch.object(watcher, "apk_version_name", return_value="0.30.1"):
             count = watcher.check_github_releases(["test/repo"])
             self.assertEqual(count, 1)
             target = self.tmp / "metadata" / "com.jeffers.phonediary" / "en-US" / "changelogs" / "2026121301.txt"
