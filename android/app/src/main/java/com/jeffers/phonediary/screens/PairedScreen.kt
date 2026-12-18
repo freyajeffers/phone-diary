@@ -200,14 +200,14 @@ fun PairedScreen(
         ConsentAccessSection(enrollment)
 
         val rePair = onPairAgain
+        var confirming by remember { mutableStateOf(false) }
         if (blocking && rePair != null) {
-            PrimaryAction(label = "Pair this phone again", onClick = rePair)
+            PrimaryAction(label = "Pair this phone again", onClick = { confirming = true })
         }
 
         // Without this, a phone whose family was removed or reset keeps a session that
         // fails every call, and the only way out the app offered was uninstalling it —
         // which erases a diary that may not have been exported.
-        var confirming by remember { mutableStateOf(false) }
         if (confirming && rePair != null) {
             AlertDialog(
                 onDismissRequest = { confirming = false },
@@ -233,7 +233,7 @@ fun PairedScreen(
         }
         if (rePair == null) {
             Text(DeviceOwnerPairing.MANAGED_SENTENCE, style = MaterialTheme.typography.bodyMedium)
-        } else {
+        } else if (!blocking) {
             TextAction(label = "Pair this phone again") { confirming = true }
         }
 
