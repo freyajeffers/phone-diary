@@ -59,8 +59,40 @@ jobs:
       - name: Install the locked Supabase CLI
         run: npm ci --ignore-scripts
 
+      # Supabase pulls a large, stable set of public-registry images. Cache the image
+      # archives between runners and load them before startup; this avoids re-hitting the
+      # registry on every CI run while keeping the cache scoped to the locked stack.
+      - name: Cache Supabase container images
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/supabase-image-cache
+          key: supabase-images-${{ runner.os }}-${{ hashFiles('supabase/config.toml', 'package-lock.json') }}
+
+      - name: Load cached Supabase container images
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for archive in "$RUNNER_TEMP"/supabase-image-cache/*.tar; do
+            docker load --input "$archive"
+          done
+
       - name: Start the local stack
         run: npx supabase start
+
+      - name: Save Supabase container images
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/supabase-image-cache"
+          while IFS= read -r image; do
+            [ -n "$image" ] || continue
+            archive_name=$(printf '%s' "$image" | tr '/:' '__')
+            docker save "$image" --output "$RUNNER_TEMP/supabase-image-cache/$archive_name.tar"
+          done < <(
+            docker image ls --format '{{.Repository}}:{{.Tag}}' |
+              grep -E '(^|/)supabase/|^public\.ecr\.aws/supabase/' |
+              sort -u
+          )
 
       # The data guarantees behind every sentence the portal shows: consent enforcement,
       # RLS, the usage basis, revocation, the pairing rules.
