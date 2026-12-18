@@ -8,6 +8,17 @@ import org.junit.Test
 
 class RecoveryCodeTest {
     @Test
+    fun `a pasted sentence or link is never treated as a legacy recovery code`() {
+        // Its letters and digits strip down to eighteen hex-ish characters, which used to
+        // flip the setup screen into recovery when someone pasted a chat message.
+        assertNull(RecoveryCode.toSendable("Hi, use this code: ABCD2345 (sent 12/18)"))
+        assertNull(RecoveryCode.toSendable("https://portal.example/pair?code=ABCDEF0123456789AB"))
+        assertFalse(RecoveryCode.isLegacyOnly("Hi, use this code: ABCD2345 (sent 12/18)"))
+        // A bare code with separators is still a code.
+        assertEquals("ABCDEF0123456789AB", RecoveryCode.toSendable("ABCDEF01 2345 6789 AB"))
+    }
+
+    @Test
     fun `normalizes the parent-readable recovery code`() {
         assertEquals("ABCDEF0123456789ABCD", RecoveryCode.toSendable("abcd-ef01 2345-6789 abcd"))
     }

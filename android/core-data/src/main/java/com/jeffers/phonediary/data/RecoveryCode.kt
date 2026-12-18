@@ -27,16 +27,31 @@ object RecoveryCode {
     fun normalize(raw: String): String = raw.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
 
     /**
+     * Only a bare code, never a pasted sentence or link that happens to contain hex.
+     *
+     * The legacy check used to run on the normalized text alone, so "Hi, use this code:
+     * ABCD2345 (sent 12/18)" stripped to eighteen hex-ish characters and flipped the screen
+     * into recovery. A code arrives as one token with at most separators (spaces, dashes)
+     * between its parts; anything with a URL, punctuation or extra words is not one.
+     */
+    private fun isBareCode(raw: String): Boolean =
+        raw.trim().split(' ', '-', '\t', '\n').filter { it.isNotEmpty() }.all { part ->
+            part.all { it.isLetterOrDigit() }
+        } &&
+            raw.none { it in ":/?=&.,;()[]<>\"" }
+
+    /**
      * The code to send, or null when no server could have issued it: eight symbols of the
      * pairing alphabet (current), or a hex token of a legacy length.
      */
     fun toSendable(raw: String): String? {
         val code = normalize(raw)
         val current = code.length == PairingCode.LENGTH && code.all { c -> c in PairingCode.ALPHABET }
-        val legacy = code.length in LEGACY_LENGTHS && code.all { c -> c in HEX }
+        val legacy =
+            isBareCode(raw) && code.length in LEGACY_LENGTHS && code.all { c -> c in HEX }
         return code.takeIf { current || legacy }
     }
 
-    /** True for a hex token of a legacy length: recovery is the only thing it can be. */
-    fun isLegacyOnly(code: String): Boolean = normalize(code).length in LEGACY_LENGTHS
+    /** True for a bare hex token of a legacy length: recovery is the only thing it can be. */
+    fun isLegacyOnly(code: String): Boolean = isBareCode(code) && normalize(code).length in LEGACY_LENGTHS
 }

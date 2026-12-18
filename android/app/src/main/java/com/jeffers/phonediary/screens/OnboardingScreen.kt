@@ -577,6 +577,6 @@ private fun recoverDevice(
             PairState.Done(enrollment)
         },
         onFailure = { error ->
-            PairState.Failed(ErrorText.forPairing(error))
+            PairState.Failed(ErrorText.forRecovery(error))
         },
     )

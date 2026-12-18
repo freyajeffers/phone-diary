@@ -63,6 +63,34 @@ object ErrorText {
         }
 
     /**
+     * Text for a recovery code that was refused.
+     *
+     * Recovery is not pairing, and reusing the pairing sentences said the wrong thing: on a
+     * CONFLICT_STATE the parent was told to remove the device, which destroys exactly the
+     * continuity the recovery code exists to restore (14-incident-runbooks says never to).
+     * The refusal here is about the code or the install record, and that is what it says.
+     */
+    fun forRecovery(error: Throwable?): String =
+        when ((error as? ApiException)?.error) {
+            ApiError.NOT_FOUND ->
+                "That code isn't one we know. It may have been used already, or replaced by a newer one — ask the parent for a fresh code."
+            ApiError.EXPIRED ->
+                "That recovery code has expired. Codes last 15 minutes — ask the parent for a fresh one."
+            ApiError.CONFLICT_STATE ->
+                "This phone's install record doesn't match the one that code was issued for. " +
+                    "Ask the parent for a new code from this phone's page in the portal."
+            ApiError.VALIDATION_FAILED ->
+                "That wasn't a recovery code. They are 8 characters, like ABCD-EFGH."
+            ApiError.PAYLOAD_TOO_LARGE -> "That was too long to be a recovery code."
+            ApiError.FORBIDDEN ->
+                "This phone isn't allowed to reconnect to that family. Ask the parent for a new code."
+            ApiError.RATE_LIMITED -> "Too many attempts just now. Wait a minute, then try again."
+            ApiError.AUTH_SESSION_INVALID, ApiError.UNAUTHENTICATED ->
+                "This phone couldn't be signed in. Check the connection and try again."
+            else -> "That didn't work. Check the connection and try again."
+        }
+
+    /**
      * Text for saving the child's own copy. "Could not save the file: FORBIDDEN" was
      * what a stale enrollment produced, and it names a server concept at the person the
      * file is for — who has no way to act on it.
