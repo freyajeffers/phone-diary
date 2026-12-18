@@ -1,4 +1,4 @@
-## [0.31.3] — 2026-12-18
+## [0.31.4] — 2026-12-18
 
 ### Session recovery and refresh reliability
 
