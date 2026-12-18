@@ -122,11 +122,18 @@ docker exec -e PGOPTIONS='-c search_path=public,extensions' "$NAME" \
 for f in "$ROOT"/supabase/tests/*.sql; do
   echo "test   $(basename "$f")"
   # psql exits 0 even when a pgTAP assertion fails: inspect the TAP stream.
+  # The pipe's status is psql's, not tee's; checking only the pipeline would let
+  # a file that never executed report ALL GREEN. Capture psql's status directly.
   tap="$(mktemp "${TMPDIR:-/tmp}/pd-tap.XXXXXX")"
-  if ! docker exec -e PGOPTIONS='-c search_path=public,extensions' -i "$NAME" \
-      psql -U postgres -q -v ON_ERROR_STOP=1 -f - < "$f" | tee "$tap"; then
+  set +e
+  docker exec -e PGOPTIONS='-c search_path=public,extensions' -i "$NAME" \
+    psql -U postgres -q -v ON_ERROR_STOP=1 -f - < "$f" > "$tap" 2>&1
+  psql_status=$?
+  set -e
+  cat "$tap"
+  if (( psql_status != 0 )); then
     rm -f -- "$tap"
-    echo "run: $(basename "$f") did not execute" >&2
+    echo "run: $(basename "$f") did not execute (psql=$psql_status)" >&2
     exit 1
   fi
   if grep -qE '^[[:space:]]*not ok|Looks like you failed' "$tap"; then

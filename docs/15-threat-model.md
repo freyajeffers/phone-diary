@@ -88,7 +88,7 @@ directly when a database is reachable, or reads the TAP log from a run that alre
 | Repudiation | a parent's action is denied later | append-only audit chain and the child's own receipt | `audit_log`, `CaptureLog` |
 | Information disclosure | another app overlays a screen showing a code | `FLAG_SECURE`, `setHideOverlayWindows(true)`, `filterTouchesWhenObscured` in one place | `RT-AND-01` |
 | Information disclosure | the database file is read off a disk | SQLCipher with a Keystore-wrapped key, StrongBox attempted first | `EncryptedStorageTest` |
-| Denial of service | the guard is switched off | detection (`LimitsWatchdog`, portal warning, `DEVICE_SILENT` alert); Device Owner re-arms | docs/13 §24.1–§24.3 |
+| Denial of service | the guard is switched off | detection (`LimitsWatchdog`, portal warning, `DEVICE_SILENT` alert); Device Owner re-asserts permitted services, while a person must re-enable the service on API 33+ | docs/13 §24.1–§24.3 |
 | Elevation of privilege | a new app is used to escape limits | newly installed packages wait for a parent on a managed phone | `NewAppReceiver`, `QuarantineController` |
 
 ### 25.5.2 Supabase Postgres and Edge Functions

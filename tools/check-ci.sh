@@ -170,6 +170,12 @@ else
   echo "GOVERNANCE DOCUMENTS: FAIL" >&2
   fail=1
 fi
+if bash tools/test-rpc-catalog.sh; then
+  echo "RPC CATALOG: PASS"
+else
+  echo "RPC CATALOG: FAIL" >&2
+  fail=1
+fi
 
 echo
 echo "########## internationalization ##########"
@@ -226,6 +232,12 @@ if bash tools/test-migration-versions.sh; then
   echo "MIGRATION VERSION TESTS (with negative controls): PASS"
 else
   echo "MIGRATION VERSION TESTS: FAIL" >&2
+  fail=1
+fi
+if bash tools/test-migrate-run-status.sh; then
+  echo "MIGRATE RUNNER STATUS TESTS (with negative controls): PASS"
+else
+  echo "MIGRATE RUNNER STATUS TESTS: FAIL" >&2
   fail=1
 fi
 if python3 tools/migrate/policy.py --check; then
@@ -518,9 +530,12 @@ else
   fail=1
 fi
 
+# ci.yml also runs the Edge Functions suite, the First-run e2e, and
+# `--diffoscope require`; this mirror runs the exit gates and the named checks
+# above, so its claim is deliberately narrower than the whole workflow.
 echo
 if [ "$fail" -eq 0 ]; then
-  echo "CI MIRROR: PASS — the exit gate and both jobs, same commands as the workflow"
+  echo "CI MIRROR: PASS — exit gates and named checks; see ci.yml for the full job"
 else
   echo "CI MIRROR: FAIL" >&2
 fi

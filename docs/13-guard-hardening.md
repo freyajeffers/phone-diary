@@ -8,7 +8,7 @@ each option actually buys, because "parental control" products routinely imply m
 
 | Escape | Detectable? | Preventable? |
 |---|---|---|
-| Switch the accessibility service off | **Yes**, at once | Only by Device Owner |
+| Switch the accessibility service off | **Yes**, at once | Only by a person; Device Owner can re-assert permitted services/keyboard/launcher, but Android 13+ ignores the secure-setting re-arm |
 | Uninstall the app | Only if an ordinary-install admin was active (§24.4) | Only by Device Owner (`setUninstallBlocked`); an ordinary install can make Android ask |
 | Clear the app's data | Partly (enrolment is gone on next sync) | Only by Device Owner |
 | Safe mode / ADB disable | Yes, on next check-in | Only by Device Owner |
@@ -32,9 +32,11 @@ than accusing a child of uninstalling something.
 ## 24.3 The Device Owner path (opt-in, behind provisioning)
 
 Added in `admin/`: a `DeviceAdminReceiver` and `DeviceOwnerGuard`. On a phone where this app
-**is** the owner, the watchdog re-adds its service to `ENABLED_ACCESSIBILITY_SERVICES` and sets
-`ACCESSIBILITY_ENABLED=1` via `DevicePolicyManager.setSecureSetting` before posting any notice.
-That is the only sanctioned way for an app to write those settings.
+**is** the owner, the watchdog re-asserts the permitted accessibility-services set and the
+permitted keyboard/launcher before posting any notice. On Android 13+ that does **not** turn the
+accessibility service back on: the enable switch is a user setting the owner cannot write, so
+the watchdog reports "person action required" and leaves one receipt per hour. The app never
+pretends the service is on.
 
 **A normal install is unaffected and asks for nothing** — verified on the handset: the receiver
 is registered, `dumpsys deviceadmin` lists no active admins, and there is no device owner, so
