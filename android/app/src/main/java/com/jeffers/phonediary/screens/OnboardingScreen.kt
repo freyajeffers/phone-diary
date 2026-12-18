@@ -33,6 +33,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -50,6 +51,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
@@ -72,6 +74,7 @@ import com.jeffers.phonediary.ui.PdBadgeTone
 import com.jeffers.phonediary.ui.PdCalloutBox
 import com.jeffers.phonediary.ui.PdCard
 import com.jeffers.phonediary.ui.PdPrimaryButton
+import com.jeffers.phonediary.ui.PhoneDiarySpacing
 import com.jeffers.phonediary.ui.SectionHeading
 import com.jeffers.phonediary.ui.TextAction
 import com.jeffers.phonediary.ui.minimumTouchTarget
@@ -151,6 +154,12 @@ fun OnboardingScreen(
     // one hand while the other reads a code off a laptop, and losing eight characters to a
     // rotation is losing the whole task.
     var code by rememberSaveable { mutableStateOf("") }
+    // Which kind of code the person says they have. Not inferred from the characters:
+    // a pairing code and a recovery code are both eight symbols from one alphabet, and
+    // a screen that guessed would send a recovery code down the pairing path (or worse,
+    // spend a recovery attempt on a typo). The tabs are for the legacy case too - a hex
+    // token is recovery-only, and the tab says so before anything is submitted.
+    var recoveryTab by rememberSaveable { mutableStateOf(false) }
     var state by remember { mutableStateOf<PairState>(PairState.Idle) }
     val scope = rememberCoroutineScope()
 
@@ -163,10 +172,11 @@ fun OnboardingScreen(
     val diagnosis = PairingCode.diagnose(code)
     val sendable = diagnosis.code
     val recoveryCode = RecoveryCode.toSendable(code)
-    // A current recovery code is the same shape as a pairing code, so "recovery mode" is
-    // only known for the legacy hex forms, which pairing cannot be. For an eight-character
-    // code the label stays neutral and the button tries pairing, then recovery.
-    val recoveryMode = recoveryCode != null && RecoveryCode.isLegacyOnly(recoveryCode)
+    // The tab decides the path, with one exception: a legacy hex token cannot be a
+    // pairing code (pairing codes never contain 0, 1, I or O), so it recovers wherever it
+    // is pasted. Everything else follows what the person chose.
+    val legacyOnly = recoveryCode != null && RecoveryCode.isLegacyOnly(recoveryCode)
+    val recoveryMode = recoveryTab || legacyOnly
     var scanning by remember { mutableStateOf(false) }
     if (scanning) {
         QrScanSheet(
@@ -179,7 +189,7 @@ fun OnboardingScreen(
         return
     }
     val codeLabel =
-        if (recoveryMode) "Recovery code from the parent" else "Code from the parent"
+        if (recoveryMode) "Recovery code from the parent" else "Pairing code from the parent"
     val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
     // The block list is shown here because it is a rule about this phone's
@@ -279,6 +289,12 @@ fun OnboardingScreen(
         }
 
         PdCard(title = if (recoveryMode) "Recover this phone" else "Pair this phone") {
+            // Two tabs rather than one field that guesses: the code itself cannot say which
+            // flow it belongs to (both are eight symbols from one alphabet), and the person
+            // holding the screen knows. Choosing "Recovery code" is what tells the phone to
+            // reconnect this install instead of enrolling a new one.
+            CodeKindTabs(recoveryMode = recoveryMode, onSelect = { recoveryTab = it })
+            CodeKindNote(recoveryMode = recoveryMode)
             Box(
                 modifier =
                     Modifier
@@ -336,10 +352,13 @@ fun OnboardingScreen(
                         } else {
                             "Continue"
                         },
-                    enabled = consented && (sendable != null || recoveryMode) && configured,
+                    enabled =
+                        consented &&
+                            configured &&
+                            if (recoveryMode) recoveryCode != null else sendable != null,
                     loading = state is PairState.Working,
                     onClick = {
-                        val toSend = sendable ?: return@PdPrimaryButton
+                        val toSend = sendable ?: recoveryCode ?: return@PdPrimaryButton
                         state = PairState.Working
                         scope.launch {
                             val result =
@@ -354,22 +373,7 @@ fun OnboardingScreen(
                     },
                 )
             }
-
-            when (val current = state) {
-                is PairState.Done ->
-                    Text(
-                        "Paired. This phone is part of the family now, and the parent can see what it records. " +
-                            "Recording starts on the next sync.",
-                        style = MaterialTheme.typography.bodyMedium,
-                    )
-                is PairState.Failed ->
-                    Text(
-                        current.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                else -> Unit
-            }
+            PairStateMessage(state)
 
             if (!configured) {
                 Text(
@@ -398,6 +402,87 @@ fun OnboardingScreen(
             }
         }
     }
+}
+
+/**
+ * The one line under the button that says what just happened, if anything.
+ */
+@Composable
+private fun PairStateMessage(state: PairState) {
+    when (state) {
+        is PairState.Done ->
+            Text(
+                "Paired. This phone is part of the family now, and the parent can see what it records. " +
+                    "Recording starts on the next sync.",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        is PairState.Failed ->
+            Text(
+                state.message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+            )
+        else -> Unit
+    }
+}
+
+/**
+ * Chooses which kind of code is being entered: the two are the same shape, so the only
+ * honest source of the answer is the person holding the phone.
+ */
+@Composable
+private fun CodeKindTabs(
+    recoveryMode: Boolean,
+    onSelect: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm),
+    ) {
+        CodeKindChip(label = "Pair", selected = !recoveryMode, onClick = { onSelect(false) })
+        CodeKindChip(label = "Recover", selected = recoveryMode, onClick = { onSelect(true) })
+    }
+}
+
+/**
+ * One of the two code-kind choices. Selected state is spoken, not only tinted, because a
+ * fill alone is not a state every reader can see.
+ */
+@Composable
+private fun CodeKindChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = { Text(label) },
+        modifier =
+            Modifier
+                .minimumTouchTarget()
+                .semantics { stateDescription = if (selected) "Selected" else "Not selected" },
+    )
+}
+
+/**
+ * What each kind of code does, said before the button is pressed: with the two forms
+ * identical, this is the only place the difference is visible.
+ */
+@Composable
+private fun CodeKindNote(recoveryMode: Boolean) {
+    Text(
+        if (recoveryMode) {
+            "A recovery code reconnects this phone to the family it already belongs to. " +
+                "It keeps this phone's identity and its diary. The parent's portal shows it " +
+                "beside the phone it belongs to."
+        } else {
+            "A pairing code adds this phone to the family as a new device. The parent's " +
+                "portal shows it on the family page."
+        },
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
 }
 
 /**
