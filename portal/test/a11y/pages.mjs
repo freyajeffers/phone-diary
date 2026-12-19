@@ -958,6 +958,36 @@ export const RENDERS = [
     ),
   },
   {
+    // KB-FILTER-01: the diary with a type filter running — the Calls chip is the
+    // active one (aria-current + the active class), a Clear filter pill appears,
+    // and the timeline holds only the filtered rows. The filtered state draws
+    // controls the unfiltered page never shows, so it is audited on its own.
+    source: "diaryPage",
+    name: "diary filtered to calls",
+    html: frame(
+      views.diaryPage({
+        ...common,
+        entries: [],
+        activity: activity.filter((row) => row.event_type === "CALL_LOG"),
+        type: "calls",
+      }),
+    ),
+  },
+  {
+    // The filter can also be active with nothing to show for it: the chips and
+    // the Clear link stand around an empty timeline, which is its own layout.
+    source: "diaryPage",
+    name: "diary filtered to snapshots, empty",
+    html: frame(
+      views.diaryPage({
+        ...common,
+        entries: [],
+        activity: [],
+        type: "snapshot",
+      }),
+    ),
+  },
+  {
     source: "diaryPage",
     name: "diary search with results",
     html: frame(
