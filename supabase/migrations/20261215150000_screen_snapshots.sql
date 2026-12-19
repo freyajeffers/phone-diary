@@ -456,8 +456,10 @@ begin
       where e.retention_expires_at < now()-make_interval(days=>v_critical_days) order by e.retention_expires_at limit 20000),
     gone as (delete from public.event_embeddings m using expendable x where m.event_row_id=x.event_row_id returning m.event_row_id)
     select count(*) into v_shed from gone;
+    -- Critical pressure sheds any remaining snapshot; the high band keeps the
+    -- last 24 hours. Both paths are oldest-first and bounded.
     with expendable as (select s.device_id,s.event_id from public.screen_snapshots s
-      where s.received_at < now()-interval '24 hours' order by s.received_at,s.device_id,s.event_id limit 20000),
+      order by s.received_at,s.device_id,s.event_id limit 20000),
     gone as (delete from public.screen_snapshots s using expendable x where s.device_id=x.device_id and s.event_id=x.event_id returning s.event_id)
     select count(*) into v_shed_snapshots from gone;
     v_offloaded := coalesce((public.job_offload_expired_v1(50000))->>'offloaded','0')::int;
