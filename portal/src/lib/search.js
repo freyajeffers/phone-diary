@@ -20,16 +20,128 @@
 import { todayInZone } from "./format.js";
 import { packageDisplayLabel } from "./usage.js";
 
+/**
+ * Every word a `type:` filter or a `?type=` parameter can mean, and the event types
+ * it narrows to. This map is the single source of truth for that vocabulary: the
+ * diary route, the view's filter chips, and the search box all resolve through it
+ * (directly or via `resolveEventType`), so a word can never mean one thing in the
+ * query string and another in a chip.
+ *
+ * A value is a filter spec, not a bare name, because some words are broader than
+ * one event type: "lock" means any of the four lock/screen states, and "snapshot"
+ * is SCREEN_TEXT narrowed to the events that actually carry a snapshot.
+ *
+ * @typedef {{types: string[], hasSnapshot?: boolean}} TypeFilterSpec
+ * @type {Record<string, TypeFilterSpec>}
+ */
 const TYPE_ALIASES = {
-  notification: "NOTIFICATION_POSTED",
-  notifications: "NOTIFICATION_POSTED",
-  app: "APP_FOREGROUND_STARTED",
-  opened: "APP_FOREGROUND_STARTED",
-  installed: "APP_INSTALLED",
-  uninstalled: "APP_UNINSTALLED",
-  removed: "APP_UNINSTALLED",
-  location: "LOCATION_SAMPLE",
+  call: { types: ["CALL_LOG"] },
+  calls: { types: ["CALL_LOG"] },
+  call_log: { types: ["CALL_LOG"] },
+  sms: { types: ["SMS_TEXT"] },
+  message: { types: ["SMS_TEXT"] },
+  messages: { types: ["SMS_TEXT"] },
+  sms_text: { types: ["SMS_TEXT"] },
+  sms_meta: { types: ["SMS_METADATA"] },
+  sms_metadata: { types: ["SMS_METADATA"] },
+  snapshot: { types: ["SCREEN_TEXT"], hasSnapshot: true },
+  snapshots: { types: ["SCREEN_TEXT"], hasSnapshot: true },
+  screen_snapshot: { types: ["SCREEN_TEXT"], hasSnapshot: true },
+  file: { types: ["FILE_INVENTORY"] },
+  files: { types: ["FILE_INVENTORY"] },
+  storage: { types: ["FILE_INVENTORY"] },
+  // "screen" is the state the parent watches, not the text the screen showed:
+  // the four lock/screen event types, matching the `screen` capability bucket.
+  lock: { types: ["SCREEN_OFF", "SCREEN_ON", "UNLOCK", "LOCK"] },
+  locks: { types: ["SCREEN_OFF", "SCREEN_ON", "UNLOCK", "LOCK"] },
+  screen: { types: ["SCREEN_OFF", "SCREEN_ON", "UNLOCK", "LOCK"] },
+  app: { types: ["APP_FOREGROUND_STARTED"] },
+  apps: { types: ["APP_FOREGROUND_STARTED"] },
+  opened: { types: ["APP_FOREGROUND_STARTED"] },
+  installed: { types: ["APP_INSTALLED"] },
+  uninstalled: { types: ["APP_UNINSTALLED"] },
+  removed: { types: ["APP_UNINSTALLED"] },
+  notification: { types: ["NOTIFICATION_POSTED"] },
+  notifications: { types: ["NOTIFICATION_POSTED"] },
+  location: { types: ["LOCATION_SAMPLE"] },
+  gps: { types: ["LOCATION_SAMPLE"] },
 };
+
+/**
+ * The closed event vocabulary a `type:` value may name directly, without an alias.
+ *
+ * Mirrors `public.event_type_allowed` (as last redefined by 20261217050000_sms_audited_reads.sql)
+ * plus `FILE_INVENTORY`, the target type of the file-inventory capability the aliases
+ * above already spell. A canonical name outside this set is reported as unknown
+ * rather than uppercased into a filter that cannot match anything.
+ *
+ * @type {Set<string>}
+ */
+const CANONICAL_EVENT_TYPES = new Set([
+  "APP_INSTALLED",
+  "APP_UNINSTALLED",
+  "APP_UPDATED",
+  "APP_FOREGROUND_STARTED",
+  "APP_FOREGROUND_ENDED",
+  "NOTIFICATION_POSTED",
+  "SCREEN_TEXT",
+  "SCREEN_ON",
+  "SCREEN_OFF",
+  "UNLOCK",
+  "LOCK",
+  "LOCATION_SAMPLE",
+  "BOOT",
+  "DEVICE_HEARTBEAT",
+  "HEARTBEAT_COMPLETED",
+  "LIMIT_REACHED",
+  "GUARD_ENABLED",
+  "GUARD_DISABLED",
+  "SMS_METADATA",
+  "SMS_MESSAGE",
+  "SMS_TEXT",
+  "CALL_LOG",
+  "VOICE_CHECK_IN",
+  "CAMERA_CHECK_IN",
+  "QUEUE_OVERFLOW",
+  "QUEUE_QUARANTINED",
+  "EMERGENCY_STOP_COLLECTION",
+  "ADMIN_DEACTIVATE_REQUESTED",
+  "ADMIN_DEACTIVATED",
+  "COLLECTION_RESUMED",
+  "REMOTE_LOCK_EXECUTED",
+  "REMOTE_WIPE_SCHEDULED",
+  "REMOTE_WIPE_EXECUTED",
+  "REMOTE_WIPE_CANCELLED",
+  "FILE_INVENTORY",
+]);
+
+/**
+ * The filter a `type:` word or `?type=` parameter means, or null when it means
+ * nothing this diary can filter on.
+ *
+ * Trimmed and lowercased, so "CALL_LOG", "call_log" and " Call " all resolve the
+ * same way. A canonical type name (any member of the closed vocabulary above)
+ * passes through unchanged as a one-entry list, and a word that names several
+ * event types answers with all of them. Callers get a fresh object each time, so
+ * mutating the answer cannot rewrite the vocabulary.
+ *
+ * @param {unknown} raw a query-string value: an alias word or a canonical type name
+ * @returns {TypeFilterSpec|null}
+ */
+export function resolveEventType(raw) {
+  const token = String(raw ?? "").trim().toLowerCase();
+  if (!token) return null;
+  const alias = TYPE_ALIASES[token];
+  if (alias) {
+    const spec = { types: [...alias.types] };
+    if (alias.hasSnapshot) spec.hasSnapshot = true;
+    return spec;
+  }
+  if (CANONICAL_EVENT_TYPES.has(token.toUpperCase())) {
+    return { types: [token.toUpperCase()] };
+  }
+  return null;
+}
 
 /**
  * The inventory entry a needle means, or null.
@@ -386,7 +498,17 @@ export function parseQuery(raw, installed = [], timeZone = "America/Los_Angeles"
     if (lower.startsWith("type:")) {
       const typed = word.slice(5);
       if (typed) {
-        out.type = TYPE_ALIASES[typed.toLowerCase()] ?? typed.toUpperCase();
+        // One map answers every spelling (see resolveEventType). The search RPC
+        // narrows by a single event name (`p_type` is a scalar equality), so a
+        // word that means several types — or a snapshot-bearing SCREEN_TEXT —
+        // keeps the literal behaviour it has always had: the typed word,
+        // uppercased. The `?type=` parameter on the diary route resolves the
+        // same map where the filter can be applied to the whole read.
+        const spec = resolveEventType(typed);
+        out.type =
+          spec && spec.types.length === 1 && !spec.hasSnapshot
+            ? spec.types[0]
+            : typed.toUpperCase();
         // The word the parent typed, not the event name it expanded to: "type
         // notification" is a filter they can recognise, "type
         // notification_posted" is a database constant.
