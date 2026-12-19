@@ -74,6 +74,36 @@ test("submitted editor fields round-trip exact collection category names", () =>
   assert.deepEqual(body.rules.apps, [{ package: "com.example", daily_budget_seconds: 60 }]);
 });
 
+test("file system collection renders from the saved policy and round-trips through save", () => {
+  const saved = { rules: { collection: { required: ["usage", "file_system"] } } };
+  const html = advancedPolicyPage({
+    device, policy: { current_revision: 1 }, revision: revision(saved),
+    family, email: "parent@example.com", csrf: "csrf",
+  });
+  // The ninth switch is the saved value, drawn by the same markup as its siblings.
+  assert.match(html, /<input type="checkbox" name="require_category" value="collection_9" checked>/);
+  assert.match(html, /<li data-mirror="collection_9">/);
+  assert.match(html, /File names and storage details \(needs the child(?:&#39;|')s consent\)/);
+
+  // Saving the form again posts the token back as the exact policy category.
+  const form = new URLSearchParams();
+  form.append("require_category", "collection_1");
+  form.append("require_category", "collection_9");
+  assert.deepEqual(editorRequiredCategories(form, saved, true), ["usage", "file_system"]);
+  assert.deepEqual(policyFromEditorFields(saved, form).rules.collection.required, ["usage", "file_system"]);
+
+  // A policy without it renders the switch unchecked, and a save that does not
+  // carry the token drops it rather than carrying the stale value.
+  const off = advancedPolicyPage({
+    device, policy: { current_revision: 1 }, revision: revision({ rules: { collection: { required: ["usage"] } } }),
+    family, email: "parent@example.com", csrf: "csrf",
+  });
+  assert.match(off, /<input type="checkbox" name="require_category" value="collection_9" >/);
+  const cleared = new URLSearchParams();
+  cleared.append("require_category", "collection_1");
+  assert.deepEqual(editorRequiredCategories(cleared, { rules: { collection: { required: ["usage", "file_system"] } } }, true), ["usage"]);
+});
+
 test("managed-device defaults keep the policy block additive", () => {
   const body = {
     rules: { apps: [{ package: "com.example", daily_budget_seconds: 60 }] },
