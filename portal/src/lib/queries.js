@@ -261,6 +261,15 @@ export async function usageTotalsByDate(client, deviceId, dates) {
 }
 
 /**
+ * The type filter a diary read may be narrowed by, as the route resolved it — canonical
+ * event names only, because the alias words were already answered by
+ * `resolveEventType()` before any of this reaches the database. `hasSnapshot` narrows
+ * SCREEN_TEXT to the events that still carry a live snapshot.
+ *
+ * @typedef {{types: string[], hasSnapshot?: boolean}|null} TypeFilterSpec
+ */
+
+/**
  * Notifications grouped by conversation: one entry per notification with its
  * latest content and how many times it changed.
  *
@@ -270,12 +279,13 @@ export async function usageTotalsByDate(client, deviceId, dates) {
  * old two-call shape (read here, log there) could not promise. A failure is thrown rather
  * than swallowed, and the route turns that into a 503 instead of an empty page.
  *
- * @param {any} client @param {string} deviceId @param {number} limit
+ * @param {any} client @param {string} deviceId @param {number} limit @param {TypeFilterSpec} [typeFilter]
  */
-export async function readDiary(client, deviceId, limit = 100) {
+export async function readDiary(client, deviceId, limit = 100, typeFilter = null) {
   const { data, error } = await client.rpc("rpc_read_diary_v1", {
     p_device: deviceId,
     p_limit: limit,
+    p_types: typeFilter?.types ?? null,
   });
   if (error) throw rpcFailure(error);
   return Array.isArray(data) ? data : [];
@@ -464,6 +474,11 @@ export async function searchEvents(client, deviceId, params) {
     p_has_text: params.hasText ?? null,
     p_mode: params.mode ?? "all",
     p_embedding: params.embedding ?? null,
+    // The route-resolved `?type=` filter, applied alongside (not through) the scalar
+    // `p_type` a `type:` search word produces: one is the page's filter, the other is
+    // the query's own clause, and both are allowed on the same request.
+    p_types: params.typeFilter?.types ?? null,
+    p_has_snapshot: params.typeFilter?.hasSnapshot ? true : null,
   });
   if (error) throw new Error(error.message);
   return {
@@ -501,9 +516,14 @@ export async function readExport(client, deviceId) {
 }
 
 /** Everything a parent can read as a timeline. */
-/** @param {any} client @param {string} deviceId @param {number} limit */
-export async function activityFeed(client, deviceId, limit = 100) {
-  const { data, error } = await client.rpc("rpc_activity_v1", { p_device: deviceId, p_limit: limit });
+/** @param {any} client @param {string} deviceId @param {number} limit @param {TypeFilterSpec} [typeFilter] */
+export async function activityFeed(client, deviceId, limit = 100, typeFilter = null) {
+  const { data, error } = await client.rpc("rpc_activity_v1", {
+    p_device: deviceId,
+    p_limit: limit,
+    p_types: typeFilter?.types ?? null,
+    p_has_snapshot: typeFilter?.hasSnapshot ? true : null,
+  });
   if (error) return [];
   return Array.isArray(data) ? data : [];
 }

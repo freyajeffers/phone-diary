@@ -1,6 +1,9 @@
 // @ts-check
 // Diary, capture, statistics, export and restore: what the phone recorded.
 
+/** The resolved `?type=` filter, as the queries module understands it. */
+/** @typedef {import("../lib/queries.js").TypeFilterSpec} TypeFilterSpec */
+
 import { config } from "../env.js";
 import { postPolicy } from "./policy.js";
 import { embed, toVectorLiteral } from "../lib/embed.js";
@@ -28,7 +31,7 @@ import {
   smsThreads,
   usageTotalsByDate,
 } from "../lib/queries.js";
-import { describeQuery, parseQuery, zeroResultRecovery } from "../lib/search.js";
+import { describeQuery, parseQuery, resolveEventType, zeroResultRecovery } from "../lib/search.js";
 import { denialJson, denialKind, denialPage, isForbidden, isNotFound, restoreErrorCode } from "../lib/access.js";
 import { FLASH_KEYS, flashPath } from "../lib/ux-helpers.js";
 import { screenSnapshotModal, screenSnapshotPage, snapshotModalScript } from "../lib/diary-view.js";
@@ -180,6 +183,13 @@ export async function getDeviceDiary(c) {
   const page = parsePageParam(c.req.query("page"));
   const searching = rawQuery.length > 0;
 
+  // `?type=` narrows everything the page reads. The word is resolved through the same
+  // alias map the search box's `type:` clause uses, so "calls" means CALL_LOG in both
+  // places. An absent, empty or unknown token resolves to null and the page is exactly
+  // the unfiltered diary — an unknown word is the parent's spelling to fix, not a reason
+  // to refuse the page.
+  const typeFilter = resolveEventType(c.req.query("type"));
+
   // One list, one page number. While a search is running the page number belongs to
   // the results, because those are what the parent is reading; the entries below are
   // then the first window and grow no pager of their own, rather than answering a
@@ -193,7 +203,7 @@ export async function getDeviceDiary(c) {
   // nothing in it. Everything below is ordinary household data and is read afterwards.
   let digest;
   try {
-    digest = await readDiary(client, device.id, digestLimit);
+    digest = await readDiary(client, device.id, digestLimit, typeFilter);
   } catch (error) {
     return diaryFailure(c, family, device, error, session);
   }
@@ -203,7 +213,7 @@ export async function getDeviceDiary(c) {
   // whenever Monday was busy enough to fill the window. A failing stats RPC costs the strip
   // and not the diary, which is the record — so the page still renders.
   const [activity, installed, weekStats] = await Promise.all([
-    activityFeed(client, device.id, 100),
+    activityFeed(client, device.id, 100, typeFilter),
     deviceApps(client, device.id),
     deviceStats(client, device.id, 7).catch(() => null),
   ]);
@@ -224,7 +234,7 @@ export async function getDeviceDiary(c) {
   let search = null;
   if (searching) {
     try {
-      search = await searchDiary(client, device, { parsed, rawQuery, page });
+      search = await searchDiary(client, device, { parsed, rawQuery, page, typeFilter });
     } catch (error) {
       return diaryFailure(c, family, device, error, session);
     }
@@ -319,8 +329,12 @@ function diaryFailure(c, family, device, error, session) {
  * Kept out of the handler so the handler reads as an order of reads rather than a screenful
  * of parsing: it throws on a failed (or unrecorded) search and the caller decides what that
  * means for the page.
+ *
+ * @param {any} client
+ * @param {any} device
+ * @param {{parsed: any, rawQuery: string, page: number, typeFilter?: TypeFilterSpec|null}} opts
  */
-async function searchDiary(client, device, { parsed, rawQuery, page }) {
+async function searchDiary(client, device, { parsed, rawQuery, page, typeFilter = null }) {
   // R7-05: search runs lexical and semantic together rather than asking the parent to pick
   // one. Semantic needs the query embedded locally; if the model is not answering, fall
   // back to keywords and say so — a dead embedder must not look like "nothing matched",
@@ -353,6 +367,9 @@ async function searchDiary(client, device, { parsed, rawQuery, page }) {
     embedding,
     from: parsed.from,
     to: parsed.to,
+    // The `?type=` parameter narrows the search the same way it narrows the lists
+    // around it, so a filtered page never widens its own results.
+    typeFilter,
     limit: DIARY_PAGE_SIZE,
     offset: (page - 1) * DIARY_PAGE_SIZE,
   });
