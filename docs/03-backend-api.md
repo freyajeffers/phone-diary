@@ -115,6 +115,7 @@ Every function is `security definer`, pins `search_path`, is revoked from `publi
 | `rpc_call_log_v1(device_id, limit, offset)` | owner/parent | audited paginated call metadata; limit 1..500, offset ≥0; raw numbers are never returned, only a redacted peer or peer hash; appends `READ_SENSITIVE_DATA` in the `calls` category |
 | `rpc_sms_threads_v1(device_id, limit, offset)` | owner/parent | audited thread aggregation/pagination; uncaptured bodies are metadata-only; appends `READ_SENSITIVE_DATA` in the `sms` category |
 | `rpc_sms_messages_v1(device_id, peer, limit, offset)` | owner/parent | audited chronological messages for one peer; limit/offset bounds as above; metadata-only body indicator; appends `READ_SENSITIVE_DATA` in the `sms` category |
+| `rpc_file_inventory_v1(device_id, path, limit, offset)` | owner/parent | audited paginated file-inventory metadata for one device; `path` restricts by relative-path prefix, limit is clamped to 1..200 (default 50), offset ≥0; appends `READ_SENSITIVE_DATA` in the `files` category with the call params |
 | `rpc_fetch_policy_v1()` | device | signed envelope at current revision |
 | `rpc_ack_policy_v1(revision, result, reason_code)` | device | record apply/reject |
 | `rpc_fetch_commands_v1()` | device | pending, non-expired commands |

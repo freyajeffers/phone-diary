@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The RPC catalog must list the three closed parent reads the portal calls.
+# The RPC catalog must list the four closed parent reads the portal calls.
 #
 # These were added after the catalog was written; without a check the next
 # read-only RPC can be shipped while the documentation still omits it.
@@ -8,7 +8,7 @@ set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 fail=0
 
-for rpc in rpc_call_log_v1 rpc_sms_threads_v1 rpc_sms_messages_v1; do
+for rpc in rpc_call_log_v1 rpc_sms_threads_v1 rpc_sms_messages_v1 rpc_file_inventory_v1; do
   if grep -Fq "| \`$rpc(" "$root/docs/03-backend-api.md"; then
     echo "ok   - catalog lists $rpc"
   else
