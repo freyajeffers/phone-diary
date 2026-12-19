@@ -36,6 +36,11 @@ function householdPath(c) {
 function failureKey(error) {
   const code = String(error?.code ?? "");
   if (code.includes("PT409") && String(error?.message ?? "").includes("LAST_OWNER")) return "role-last-owner";
+  // A split-custody refusal is about a second signature, not about the caller being the
+  // wrong role — checking PT403 first told an owner they were not an owner.
+  if (code.includes("PT403") && String(error?.message ?? "").includes("SECOND_PARENT_REQUIRED")) {
+    return "second-parent-required-action";
+  }
   if (code.includes("PT403")) return "role-forbidden";
   if (code.includes("PT400") || code.includes("PT404")) return "child-invalid";
   return "child-failed";

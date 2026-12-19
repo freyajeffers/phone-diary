@@ -120,6 +120,8 @@ export default {
   "error.confirm-cosign": "That is not the name shown, so nothing was signed.",
   "error.second-parent-required":
     "This household is in split custody, so removing a phone needs both parents to approve it first.",
+  "error.second-parent-required-action":
+    "This household is in split custody, so this change needs both parents to agree first. Nothing was changed.",
   "error.confirm-family": "That is not this family's name, so nothing was deleted.",
   "error.delete-forbidden": "Only the owner can delete a family, so nothing was deleted.",
   "error.delete-no-key":

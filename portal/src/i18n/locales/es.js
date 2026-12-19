@@ -104,6 +104,8 @@ export default {
   "error.confirm-cosign": "Ese no es el nombre mostrado, así que no se firmó nada.",
   "error.second-parent-required":
     "Este hogar está en custodia compartida, así que quitar un teléfono necesita primero la aprobación de ambos padres.",
+  "error.second-parent-required-action":
+    "Este hogar está en custodia compartida, así que este cambio necesita primero el acuerdo de ambos padres. No cambió nada.",
   "error.confirm-family": "Ese no es el nombre de esta familia, así que no se eliminó nada.",
   "error.delete-forbidden": "Solo el propietario puede eliminar una familia, así que no se eliminó nada.",
   "error.delete-no-key":

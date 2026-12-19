@@ -492,7 +492,7 @@ export async function familyGuard(c, next) {
   // the owner cancelling it and the other parent agreeing to it. Sending those to the
   // overview would make the two controls on that page the only ones that do nothing.
   if (family.deletion_state && family.deletion_state !== "active") {
-    const closingControl = new RegExp(`^/f/${family.id}/(delete/cancel|delete/approve)$`);
+    const closingControl = new RegExp(`^/f/${family.id}/(delete/cancel|delete/approve|custody/cosign)$`);
     if (c.req.path !== `/f/${family.id}` && !closingControl.test(c.req.path)) {
       return c.redirect(`/f/${family.id}`, 303);
     }
