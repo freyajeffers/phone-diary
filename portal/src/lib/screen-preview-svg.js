@@ -30,7 +30,8 @@ function attr(attrs, ...names) {
 
 function attrsOf(source) {
   if (source && typeof source === "object" && !Array.isArray(source)) {
-    return Object.fromEntries(Object.entries(source).map(([key, value]) => [key, String(value ?? "")]));
+    // Nested values (a b rect, an attrs sub-object) stay objects: geometry reads them.
+    return Object.fromEntries(Object.entries(source).map(([key, value]) => [key, value ?? ""]));
   }
   const result = {};
   const text = String(source ?? "");
@@ -69,6 +70,25 @@ function parseXml(xml) {
 function childrenOf(snapshot) {
   if (Array.isArray(snapshot?.nodes)) return { name: "root", attrs: attrsOf(snapshot), children: snapshot.nodes };
   if (Array.isArray(snapshot?.elements)) return { name: "root", attrs: attrsOf(snapshot), children: snapshot.elements };
+  if (Array.isArray(snapshot?.windows)) {
+    // The v1 wire document: one entry per accessibility window, and only the active app
+    // window carries a root. Its origin is the window's own bounds, which the SVG user
+    // space starts at.
+    const win = snapshot.windows.find((entry) => entry && entry.root) ?? snapshot.windows[0] ?? {};
+    const bounds = win.b && typeof win.b === "object" ? win.b : {};
+    const originX = number(bounds.l);
+    const originY = number(bounds.t);
+    return {
+      name: "root",
+      attrs: {
+        width: String(Math.max(1, number(bounds.r) - originX)),
+        height: String(Math.max(1, number(bounds.b) - originY)),
+        originX: String(originX),
+        originY: String(originY),
+      },
+      children: win.root ? [win.root] : [],
+    };
+  }
   const xml = snapshot?.pd_xml ?? snapshot?.pdXml ?? snapshot?.xml ?? snapshot?.layout_xml ?? snapshot?.layoutXml ?? snapshot;
   if (typeof xml === "string") return parseXml(xml);
   return { name: "root", attrs: attrsOf(snapshot), children: [] };
@@ -83,11 +103,14 @@ function allNodes(node, out = []) {
 
 function geometry(node, parent) {
   const a = attrsOf(node.attrs ?? node);
-  const x = number(attr(a, "x", "left", "l"));
-  const y = number(attr(a, "y", "top", "t"));
-  const w = Math.max(0, number(attr(a, "w", "width"), number(attr(a, "r")) - x));
-  const explicitHeight = attr(a, "height", "h");
-  const h = Math.max(0, explicitHeight !== "" ? number(explicitHeight) : number(attr(a, "b", "bottom")) - y);
+  // b is either a {l,t,r,b} rect object or a bottom edge, depending on the shape.
+  const rect = a.b && typeof a.b === "object" && !Array.isArray(a.b) ? attrsOf(a.b) : {};
+  const hasRect = Object.keys(rect).length > 0;
+  const x = number(attr(a, "x", "left", "l"), number(attr(rect, "l", "left")));
+  const y = number(attr(a, "y", "top", "t"), number(attr(rect, "t", "top")));
+  const w = Math.max(0, number(attr(a, "w", "width"), number(attr(a, "r"), number(attr(rect, "r", "right"))) - x));
+  const explicitHeight = attr(a, "height", hasRect ? "" : "h");
+  const h = Math.max(0, explicitHeight !== "" ? number(explicitHeight) : number(attr(a, "b", "bottom"), number(attr(rect, "b", "bottom"))) - y);
   const p = parent ? geometry(parent, null) : null;
   return { x, y, w, h, p };
 }
@@ -108,12 +131,40 @@ function decodeXml(value) {
 
 function textOf(node) {
   const a = attrsOf(node.attrs ?? node);
-  return decodeXml(attr(a, "text", "label", "value", "content") || String(node.text ?? "").trim());
+  // t/d are the compact wire aliases (v1 uses d for the description and desc/err in JSON);
+  // hint is the JSON name for the same field the Android side calls hint.
+  const text = attr(a, "text", "label", "value", "content", "t", "d", "desc", "hint", "err") || String(node.text ?? "").trim();
+  // `h` is the compact alias for both height and hint. Geometry claims it when it is a
+  // number, so it is read as hint text only when it is not one.
+  const h = attr(a, "h");
+  return decodeXml(text || (h && !Number.isFinite(Number.parseFloat(h)) ? h : ""));
+}
+
+/** The first non-empty text in this subtree, so a WebView with only text children reads as populated. */
+function firstText(node) {
+  if (!node || typeof node !== "object") return "";
+  const own = textOf(node);
+  if (own) return own;
+  for (const child of Array.isArray(node.children) ? node.children : []) {
+    const found = firstText(child);
+    if (found) return found;
+  }
+  return "";
 }
 
 function isWeb(node) {
   const k = kind(node);
   return k.includes("webview") || k.trim() === "web" || attr(attrsOf(node.attrs ?? node), "web", "inWeb") === "true";
+}
+
+/** True for a node whose own marker says it is web content, or that sits inside a WebView. */
+function isInsideWeb(node) {
+  const a = attrsOf(node.attrs ?? node);
+  if (attr(a, "inWeb", "web") === "true") return true;
+  for (let parent = node.parent; parent; parent = parent.parent) {
+    if (isWeb(parent)) return true;
+  }
+  return false;
 }
 
 function isPainted(node) {
@@ -130,6 +181,13 @@ function svgText(text, x, y, className, extra = "") {
   return `<text class="${safe(className)}" x="${safe(x)}" y="${safe(y)}"${extra}>${safe(text)}</text>`;
 }
 
+/** True when this node, not just the screen, reads right to left. */
+function isRtl(node) {
+  const a = attrsOf(node.attrs ?? node);
+  if (attr(a, "rtl") === "true") return true;
+  return ["rtl", "right-to-left"].includes(String(attr(a, "dir", "direction")).toLowerCase());
+}
+
 function gapMarkup(node, g, { showGaps, rtl, inWeb }) {
   if (!showGaps || rtl || inWeb) return "";
   const a = attrsOf(node.attrs ?? node);
@@ -137,6 +195,8 @@ function gapMarkup(node, g, { showGaps, rtl, inWeb }) {
   const leading = number(attr(a, "leadingGap", "leftGap", "gap"));
   const right = number(attr(a, "rightGap"));
   const rowH = number(attr(a, "rowH", "lineHeight", "h"), g.h);
+  // Only a real chat indent is drawn: too small is a margin, too large is a layout column,
+  // a tight right edge means the row is full, and a tall row is not a bubble line.
   if (leading < 18 * dp || leading > 72 * dp || right <= 24 * dp || leading > rowH * 1.4) return "";
   return `<path class="screen-preview-chat-gap" d="M${safe(g.x)} ${safe(g.y + g.h / 2)}h-${safe(leading)}" aria-hidden="true"/>`;
 }
@@ -145,62 +205,94 @@ function gapMarkup(node, g, { showGaps, rtl, inWeb }) {
 export function renderScreenPreviewSvg(snapshot, { mode = "schematic", showGaps = true, labels = {} } = {}) {
   const root = childrenOf(snapshot);
   const rootAttrs = attrsOf(root.attrs ?? {});
-  const width = Math.max(1, number(attr(rootAttrs, "width", "screen_width_px", "w"), 360));
-  const height = Math.max(1, number(attr(rootAttrs, "height", "screen_height_px", "h"), 720));
+  const rootBounds = attrsOf(attr(rootAttrs, "b", "bounds"));
+  const rootX = number(attr(rootAttrs, "originX"), number(attr(rootBounds, "l", "left", "x")));
+  const rootY = number(attr(rootAttrs, "originY"), number(attr(rootBounds, "t", "top", "y")));
+  // The phone reports absolute screen bounds; the SVG's own user space starts at the frame,
+  // so the root window's origin is subtracted from every node (including its own children).
+  const width = Math.max(1, number(attr(rootAttrs, "width", "screen_width_px", "w"), number(attr(rootBounds, "r", "right")) - rootX || 360));
+  const height = Math.max(1, number(attr(rootAttrs, "height", "screen_height_px", "h"), number(attr(rootBounds, "b", "bottom")) - rootY || 720));
   const theme = String(attr(rootAttrs, "theme", "appearance", "palette") || snapshot?.theme || "light").toLowerCase();
   const rtl = String(attr(rootAttrs, "direction", "dir", "localeDirection") || snapshot?.direction || "").toLowerCase() === "rtl";
   const nodes = allNodes(root).filter((node) => node !== root);
   const clipDefs = [];
   const body = [];
   const painted = [];
-  const paintedGeometries = nodes.filter(isPainted).map((node) => ({ node, g: geometry(node, node.parent) }));
+  const fontSizes = nodes
+    .map((node) => number(attr(attrsOf(node.attrs ?? node), "fs", "fontSize", "textSize"), 0))
+    .filter((size) => size > 0)
+    .sort((left, right) => left - right);
+  // The clip floor is relative to the snapshot's own type scale, so a dense list keeps its
+  // hierarchy and a sparse one is never shrunk past readability.
+  const medianFs = fontSizes.length
+    ? fontSizes.length % 2
+      ? fontSizes[(fontSizes.length - 1) / 2]
+      : (fontSizes[fontSizes.length / 2 - 1] + fontSizes[fontSizes.length / 2]) / 2
+    : 12;
+  const fontFloor = Math.round(medianFs * 0.85 * 100) / 100;
   let clipNo = 0;
   let webNo = 0;
   let textNo = 0;
 
   for (const node of nodes) {
     const a = attrsOf(node.attrs ?? node);
-    const g = geometry(node, node.parent);
+    const raw = geometry(node, node.parent);
+    const g = { ...raw, x: raw.x - rootX, y: raw.y - rootY };
     if (!g.w || !g.h) continue;
     const k = kind(node);
     const web = isWeb(node);
+    const inWeb = isInsideWeb(node);
+    const label = textOf(node);
+    const type = k.includes("password") || attr(a, "inputType", "type") === "password" || (number(attr(a, "f", "flags")) & 0x80) !== 0 ? "password" : "";
+    if (inWeb && !web) {
+      // Web content is represented by its WebView: no nested borders and no gap marks,
+      // only the label the web view is already clipping.
+      if (label) body.push(svgText(label, g.x + 4, g.y + Math.min(g.h - 2, 16), "screen-preview-web-text"));
+      continue;
+    }
     const clipped = /(^|[ ,])(?:scr|list)(?:$|[ ,])/.test(`${attr(a, "cl", "container", "scrollClass")} ${k}`) || attr(a, "subClip", "clip") === "true";
     const clipId = `sp-clip-${clipNo++}`;
-    const label = textOf(node);
-    const type = k.includes("password") || attr(a, "inputType", "type") === "password" ? "password" : "";
     const clickablePaint = /btn|fab|click/.test(k) || attr(a, "isClk", "clickable") === "true";
-    const siblingOverlap = paintedGeometries.some((entry) => entry.node !== node && overlap(entry.g, g));
+    // Only already-painted siblings can be covered: a later node overlapping an earlier one
+    // is the case the halo exists for, and an earlier node must not be haloed retroactively.
+    const siblingOverlap = painted.some((entry) => overlap(entry.g, g));
     if (siblingOverlap && clickablePaint) {
-      body.push(`<rect class="screen-preview-canvas-halo" x="${safe(g.x - 1.5)}" y="${safe(g.y - 1.5)}" width="${safe(g.w + 3)}" height="${safe(g.h + 3)}" rx="${safe(Math.min(8, g.h / 3))}" aria-hidden="true"/>`);
+      const halo = 1.5 * Math.max(0.01, number(attr(a, "dp", "density"), 1));
+      body.push(`<rect class="screen-preview-canvas-halo" x="${safe(g.x - halo)}" y="${safe(g.y - halo)}" width="${safe(g.w + halo * 2)}" height="${safe(g.h + halo * 2)}" rx="${safe(Math.min(8, g.h / 3))}" aria-hidden="true"/>`);
       body.push(`<rect class="screen-preview-overlap-fill" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}" rx="${safe(Math.min(8, g.h / 3))}" aria-hidden="true"/>`);
     }
+    if (isPainted(node)) painted.push({ g, node });
     if (web) {
       const id = `sp-web-clip-${webNo++}`;
       clipDefs.push(`<clipPath id="${safe(id)}"><rect x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/></clipPath>`);
       body.push(`<g class="screen-preview-webview" clip-path="url(#${safe(id)})">`);
-      if (label) body.push(svgText(label, g.x + 6, g.y + 18, "screen-preview-web-text"));
+      const webLabel = label || firstText(node);
+      if (webLabel) body.push(svgText(webLabel, g.x + 6, g.y + 18, "screen-preview-web-text"));
       else body.push(`<rect class="screen-preview-webview-placeholder" fill="url(#sp-webview-hatch)" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/>`);
       body.push(svgText(labels.web ?? "WEB", g.x + 6, g.y + 14, "screen-preview-web-tag"));
       body.push("</g>");
       continue;
     }
     const clickable = /click|card/.test(k) || attr(a, "isClk", "clickable") === "true";
-    const card = clickable && number(attr(a, "paddedSides", "paddingSides")) >= 3 && (number(attr(a, "parentRatio", "ratio"), g.p ? g.w / Math.max(1, g.p.w) : 1) < 0.85);
-    const className = ["screen-preview-node", /btn|button|fab/.test(k) ? "screen-preview-control" : "", card ? "screen-preview-clickable-card" : ""].filter(Boolean).join(" ");
+    const isButton = /btn|button|fab/.test(k);
+    // The card surface is a hit target drawn only for a genuinely inset card: a control is
+    // already a control, and a full-width or unpadded card is the row itself.
+    const ratio = g.p && g.p.w > 0 ? g.w / g.p.w : number(attr(a, "parentRatio", "ratio"), 1);
+    const card = clickable && !isButton && number(attr(a, "paddedSides", "paddingSides")) >= 3 && ratio < 0.85;
+    const className = ["screen-preview-node", isButton ? "screen-preview-control" : "", card ? "screen-preview-clickable-card" : ""].filter(Boolean).join(" ");
     const metadata = ` data-node-id="${safe(attr(a, "id"))}" data-package="${safe(attr(a, "pkg", "package"))}" data-event="${safe(attr(a, "e", "event"))}"`;
     body.push(`<rect class="${safe(className)}" x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}" rx="${safe(Math.min(8, g.h / 3))}"${metadata}${card ? ` aria-label="${safe(label || labels.card || "Open")}"` : ""}/>`);
-    body.push(gapMarkup(node, g, { showGaps, rtl, inWeb: false }));
+    body.push(gapMarkup(node, g, { showGaps, rtl: rtl || isRtl(node), inWeb }));
     if (clipped) {
       clipDefs.push(`<clipPath id="${safe(clipId)}"><rect x="${safe(g.x)}" y="${safe(g.y)}" width="${safe(g.w)}" height="${safe(g.h)}"/></clipPath>`);
       body.push(`<g class="screen-preview-clipped-text" clip-path="url(#${safe(clipId)})">`);
-      body.push(svgText(type ? "••••••" : label, g.x + 4, g.y + Math.min(g.h - 2, 16), "screen-preview-text screen-preview-font-floor", ` data-font-floor="${safe(0.85)}"`));
+      body.push(svgText(type ? "••••••" : label, g.x + 4, g.y + Math.min(g.h - 2, 16), "screen-preview-text screen-preview-font-floor", ` data-font-floor="${safe(fontFloor)}"`));
       body.push("</g>");
       body.push(`<path class="screen-preview-scroll-track" d="M${safe(g.x + g.w - 2)} ${safe(g.y + 2)}v${safe(Math.max(0, g.h - 4))}" aria-hidden="true"/>`);
       body.push(`<path class="screen-preview-truncation-footer" d="M${safe(g.x)} ${safe(g.y + g.h - 1)}h${safe(g.w)}" aria-label="${safe(labels.truncated ?? "Truncated")}"/>`);
     } else if (label || type) {
       body.push(svgText(type ? "••••••" : label, g.x + 4, g.y + Math.min(g.h - 2, 16), "screen-preview-text"));
     }
-    if (isPainted(node)) painted.push({ g, node });
     textNo += label.length;
   }
 
