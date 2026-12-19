@@ -9,6 +9,12 @@ package com.jeffers.phonediary.data
  * Forgiving is not the same as silent. [diagnose] says which of those four things went
  * wrong, because the field a parent reaches for after a code is refused is the field the
  * code was typed into, and "that code is not valid" gives her nothing to look at.
+ *
+ * People also paste more than a code: a whole chat message, an invite link with other
+ * parameters, a paragraph of instructions around it. [carve] pulls the one code out of
+ * that text and drops the rest, using the alphabet itself as the filter: a run of exactly
+ * eight symbols from [ALPHABET] is a code, and words like "THE" or "SEND" cannot be one
+ * because they contain I or O.
  */
 object PairingCode {
     const val LENGTH = 8
@@ -27,17 +33,65 @@ object PairingCode {
     /** Uppercases, strips separators, and removes every non-alphanumeric character. */
     fun normalize(raw: String): String = raw.uppercase().filter { it in 'A'..'Z' || it in '0'..'9' }
 
-    /** True when [raw] normalizes to a code the server would accept. */
-    fun isValid(raw: String): Boolean = toSendable(raw) != null
+    /**
+     * The code inside [raw], with everything around it dropped, or empty if there isn't
+     * exactly one candidate.
+     *
+     * A candidate is a run of exactly [LENGTH] characters from [ALPHABET], read piece by
+     * piece: `ABCD-EFGH` and `"ABCD2345,"` are one run, but two words separated by a space
+     * are never joined. Longer runs are rejected rather than sliced: the middle of a
+     * sixteen-character string is not a code anyone sent. Two different candidates is
+     * ambiguous, and a wrong guess spends a pairing attempt, so that returns empty too.
+     */
+    fun carve(raw: String): String {
+        val fromParameter = codeParameter(raw)?.let(::normalize)?.takeIf(::isCode)
+        val found = if (fromParameter != null) listOf(fromParameter) else codesInWords(raw)
+        return found.distinct().singleOrNull().orEmpty()
+    }
+
+    /**
+     * Every code-shaped run in [raw], word by word: pieces separated only by punctuation
+     * (ABCD-2345, "ABCD2345,") are one candidate, but two words separated by a space are
+     * never joined - "HERE ABCD" must not become a code.
+     */
+    private fun codesInWords(raw: String): List<String> =
+        raw.split(Regex("\\s+")).flatMap { word ->
+            val pieces = word.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }
+            pieces.indices.flatMap { start ->
+                val found = mutableListOf<String>()
+                val joined = StringBuilder()
+                for (end in start until pieces.size) {
+                    joined.append(pieces[end].uppercase())
+                    val candidate = joined.toString()
+                    if (candidate.length > LENGTH) break
+                    if (isCode(candidate)) found += candidate
+                }
+                found
+            }
+        }
+
+    /** True when [code] has the shape the server issues: eight symbols of [ALPHABET]. */
+    private fun isCode(code: String): Boolean = code.length == LENGTH && code.all { it in ALPHABET }
 
     /**
      * Returns the code to send, or null when it cannot be valid. Callers must
      * treat null as "ask the parent to re-read it" rather than retrying.
      */
     fun toSendable(raw: String): String? =
-        normalize(raw).takeIf { code ->
-            code.length == LENGTH && code.all { it in ALPHABET }
-        }
+        fromUri(raw)
+            ?: carve(raw).ifEmpty { null }
+            ?: normalize(raw).takeIf(::isCode)
+
+    /**
+     * [raw] with everything around a single code dropped, so the field shows only what
+     * will be sent. A field that is already one code (ABCD-2345) is returned as typed:
+     * the separators are where the parent's eye left them, and rewriting them mid-typing
+     * would move the cursor under her.
+     */
+    fun stripToCode(raw: String): String {
+        val code = carve(raw)
+        return if (code.isEmpty() || code == normalize(raw)) raw else code
+    }
 
     /** Groups into 4-4 for display, which is how it is shown on the parent screen. */
     fun format(code: String): String {
@@ -59,7 +113,7 @@ object PairingCode {
      * pair — the setup screen is already the place to fix it by hand, and [diagnose] has
      * a sentence for the case where the link is pasted into the field instead.
      */
-    fun fromUri(raw: String): String? = codeParameter(raw.trim())?.let(::toSendable)
+    fun fromUri(raw: String): String? = codeParameter(raw.trim())?.let(::normalize)?.takeIf(::isCode)
 
     /**
      * What a code looks like, for a field nothing has been typed into yet.
@@ -92,6 +146,23 @@ object PairingCode {
         val code = normalize(insideLink ?: typed)
         if (code.isEmpty()) {
             return PairingDiagnosis(sentence = "That isn't a pairing code — $SHAPE.")
+        }
+        // A code pasted inside a message is a code: say what will be used and that the
+        // rest is being ignored, instead of counting the message as a long code. A field
+        // holding nothing but the code itself (ABCD-2345) is not "carved": it takes the
+        // ordinary path below, so its sentence stays "Will pair with ...".
+        val carved = carve(typed).takeIf { it.isNotEmpty() && it != code }
+        if (carved != null) {
+            return PairingDiagnosis(
+                code = carved,
+                sentence =
+                    if (insideLink != null) {
+                        "Code taken from that link. Will pair with ${format(carved)}."
+                    } else {
+                        "Found ${format(carved)} in what was pasted. The rest is ignored."
+                    },
+                fromLink = insideLink != null,
+            )
         }
         // Length before the glyph scan, so the position in the sentence is always one of
         // the eight positions a code has. A pasted paragraph that happens to contain an O

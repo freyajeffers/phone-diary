@@ -11,7 +11,7 @@ class PairingCodeTest {
     fun `typing in lowercase and with a dash still works`() {
         assertEquals("ABCD2345", PairingCode.normalize("abcd-2345"))
         assertEquals("ABCD2345", PairingCode.normalize("  ABCD 2345 "))
-        assertTrue(PairingCode.isValid("abcd-2345"))
+        assertTrue(PairingCode.toSendable("abcd-2345") != null)
         assertEquals("ABCD2345", PairingCode.toSendable("abcd 2345"))
     }
 
@@ -19,10 +19,10 @@ class PairingCodeTest {
     fun `ambiguous glyphs are rejected rather than guessed at`() {
         // The server's alphabet excludes I, O, 0, 1 precisely so this cannot
         // happen; if one arrives, the parent misread the screen.
-        assertFalse(PairingCode.isValid("ABCDI234"))
-        assertFalse(PairingCode.isValid("ABCDO234"))
-        assertFalse(PairingCode.isValid("ABCD0234"))
-        assertFalse(PairingCode.isValid("ABCD1234"))
+        assertFalse(PairingCode.toSendable("ABCDI234") != null)
+        assertFalse(PairingCode.toSendable("ABCDO234") != null)
+        assertFalse(PairingCode.toSendable("ABCD0234") != null)
+        assertFalse(PairingCode.toSendable("ABCD1234") != null)
     }
 
     @Test
@@ -68,6 +68,43 @@ class PairingCodeTest {
         assertTrue(diagnosis.isProblem)
         assertTrue("the sentence must say how long a code is: ${diagnosis.sentence}", diagnosis.sentence.contains("8 characters"))
         assertTrue("and that the answer is more typing: ${diagnosis.sentence}", diagnosis.sentence.contains("not complete"))
+    }
+
+    @Test
+    fun `a code pasted inside a message is carved out and the rest dropped`() {
+        // The alphabet is the filter: words cannot be codes because they contain I or O.
+        assertEquals("ABCD2345", PairingCode.carve("Hi, here is the code: ABCD-2345 thanks!"))
+        assertEquals("ABCD2345", PairingCode.carve("use ABCD2345 before 6pm"))
+        assertEquals("ABCD2345", PairingCode.toSendable("Hi, here is the code: ABCD-2345 thanks!"))
+        assertEquals("ABCD2345", PairingCode.toSendable("phonediary://pair?code=ABCD2345&from=sms"))
+    }
+
+    @Test
+    fun `a message with no code, or two different codes, is not carved`() {
+        assertEquals("", PairingCode.carve("send the O code to my phone please"))
+        // Two candidates is ambiguous: guessing one would spend the wrong attempt.
+        assertEquals("", PairingCode.carve("old code ABCD2345, new code EFGH6789"))
+    }
+
+    @Test
+    fun `a pasted message is stripped to the code in it, but a code is left as typed`() {
+        assertEquals(
+            "ABCD2345",
+            PairingCode.stripToCode("Hi, here is the code: ABCD-2345 thanks!"),
+        )
+        // Already one code: the separators stay where the parent's eye left them.
+        assertEquals("ABCD-2345", PairingCode.stripToCode("ABCD-2345"))
+        // Nothing to strip, or nothing found: the field keeps what was typed.
+        assertEquals("ABCD", PairingCode.stripToCode("ABCD"))
+        assertEquals("old ABCD2345 new EFGH6789", PairingCode.stripToCode("old ABCD2345 new EFGH6789"))
+    }
+
+    @Test
+    fun `carving a message says what was found and that the rest is ignored`() {
+        val diagnosis = PairingCode.diagnose("Hi, here is the code: ABCD-2345 thanks!")
+
+        assertEquals("ABCD2345", diagnosis.code)
+        assertEquals("Found ABCD-2345 in what was pasted. The rest is ignored.", diagnosis.sentence)
     }
 
     @Test
@@ -216,13 +253,13 @@ class PairingCodeTest {
             )
             assertFalse(
                 "the hint says $glyph is never used, so a full-length code must not accept it",
-                PairingCode.isValid("ABCDEFG$glyph"),
+                PairingCode.toSendable("ABCDEFG$glyph") != null,
             )
         }
         listOf('A', 'L', '9').forEach { glyph ->
             assertTrue(
                 "the hint does not name $glyph, so a code carrying it must still pair",
-                PairingCode.isValid("ABCDEFG$glyph"),
+                PairingCode.toSendable("ABCDEFG$glyph") != null,
             )
         }
     }

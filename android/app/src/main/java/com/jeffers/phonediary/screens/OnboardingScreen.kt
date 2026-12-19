@@ -307,7 +307,12 @@ fun OnboardingScreen(
                     value = code,
                     // Room for a whole invite link: truncating one to twelve characters would
                     // turn "you pasted the link" into a code that is silently wrong.
-                    onValueChange = { code = it.take(MAX_TYPED_CHARS) },
+                    onValueChange = { typed ->
+                        // Pasting a message around the code leaves only the code in the
+                        // field: the rest is noise the parent would otherwise have to
+                        // delete by hand before the button enables.
+                        code = PairingCode.stripToCode(typed).take(MAX_TYPED_CHARS)
+                    },
                     label = { Text(codeLabel) },
                     singleLine = true,
                     isError = !recoveryMode && diagnosis.isProblem,
