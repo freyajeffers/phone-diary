@@ -69,7 +69,8 @@
 
 ## Unreleased
 
-- Next release notes go here.
+- Screen-snapshot pruning now drops a Compose role-shadow node only when its text is empty or duplicates the labelled control at identical bounds, instead of the inverted rule that kept redundant shadows and dropped shadows carrying their own distinct labels.
+- Added regression coverage for the P3 role-shadow merge and for surrogate-pair-safe clipping at the 500-character text and 160-character description limits.
 
 ## [0.30.2] — 2026-12-16
 
