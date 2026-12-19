@@ -4,7 +4,7 @@
 import { POLICY_COLLECTION_FORM_TOKENS } from "./policy-editor.js";
 
 /**
- * The eight collection categories, in the order the phone lists them.
+ * The nine collection categories, in the order the phone lists them.
  *
  * Each row is the policy's category name, the opaque token the HTML form posts, the
  * sentence a parent reads beside the switch, and — the fourth column — what the child's
@@ -29,4 +29,6 @@ export const COLLECTION_CATEGORIES = Object.freeze([
     "exactly where the phone is"],
   ["call_log", POLICY_COLLECTION_FORM_TOKENS.call_log, "Call history (needs the child's consent)",
     "which calls were made or received, and when"],
+  ["file_system", POLICY_COLLECTION_FORM_TOKENS.file_system, "File names and storage details (needs the child's consent)",
+    "which files are on it, by name and size"],
 ]);

@@ -505,6 +505,8 @@ export default {
   "body.w11b.pages-policy.14": "If this is filled in, it replaces everything above.",
   "body.w11b.policy-forms.call-log-label": "Call history (needs the child's consent)",
   "body.w11b.policy-forms.call-log-mirror": "which calls were made or received, and when",
+  "body.w11b.policy-forms.file-system-label": "File names and storage details (needs the child's consent)",
+  "body.w11b.policy-forms.file-system-mirror": "which files are on it, by name and size",
   "body.w11b.pages-calls.lede": "Call records reported by this phone. Phone numbers are redacted or represented by a safe identifier.",
   "body.w11b.pages-calls.empty": "No call records have been reported yet.",
   "body.w11b.pages-calls.no-page": "There are no calls on this page.",

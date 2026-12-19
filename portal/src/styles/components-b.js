@@ -29,7 +29,7 @@ export const COMPONENTS_B_CSS = `
   .switch > input:focus-visible { outline: none; box-shadow: none; }
 
   /* --- The child-phone mirror -----------------------------------------------------
-     The seven collection switches, said from the phone's side: a card that lists what
+     The nine collection switches, said from the phone's side: a card that lists what
      her phone will show it collects. Each line is drawn by the switch that shares its
      token — a :has() rule asks the editor whether that input is checked, and shows the
      line that answers to it — so the preview is the form's own state with no script and
