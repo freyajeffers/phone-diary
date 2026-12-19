@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.consent
 
+import com.jeffers.phonediary.StoragePermissions
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -30,6 +31,23 @@ class ConsentPermissionPlanTest {
         )
         assertEquals("sms", ConsentPermissionPlan.forCategory("sms_metadata").capability)
         assertEquals("sms", ConsentPermissionPlan.forCategory("sms_text").capability)
+    }
+
+    @Test
+    fun `file system consent maps to the storage permission set for this sdk`() {
+        val plan = ConsentPermissionPlan.forCategory("file_system")
+        assertEquals("file_system", plan.capability)
+        assertEquals(StoragePermissions.current(), plan.runtimePermissions)
+        assertEquals(StoragePermissions.current(), plan.requiredRuntimePermissions)
+        // The set is decided per call, not frozen when the object was first touched:
+        // on this host (API 33+) that is the three granular media grants.
+        assertEquals(StoragePermissions.forSdk(android.os.Build.VERSION.SDK_INT), plan.runtimePermissions)
+    }
+
+    @Test
+    fun `the media set is the granular one on 33 and the legacy one below`() {
+        assertEquals(StoragePermissions.MEDIA_PERMISSIONS, StoragePermissions.forSdk(33))
+        assertEquals(StoragePermissions.LEGACY_PERMISSIONS, StoragePermissions.forSdk(32))
     }
 
     @Test

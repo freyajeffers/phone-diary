@@ -15,6 +15,9 @@ class ConsentDefaultsTest {
                 "location",
                 "location_precise",
                 "screen_text",
+                // File metadata is a picture of what she keeps on her phone: off until
+                // she says otherwise, and read by CollectionGate before anything else.
+                "file_system",
             )
 
         categories.forEach { category ->

@@ -51,6 +51,32 @@ class PermissionCardsTest {
     }
 
     @Test
+    fun `the file system card appears only after consent and only while access is missing`() {
+        val base = HomePermissionState(accessibilityGranted = true, notificationsGranted = true)
+
+        assertEquals(
+            "no consent yet: the card would ask for something the phone is not collecting",
+            emptyList<HomePermissionCard>(),
+            visiblePermissionCards(base),
+        )
+        assertEquals(
+            "consent on, access missing: the card is the way to fix it",
+            listOf(HomePermissionCard.FILE_SYSTEM),
+            visiblePermissionCards(base.copy(fileSystemConsentOn = true)),
+        )
+        assertEquals(
+            "consent on and access granted: nothing left to ask",
+            emptyList<HomePermissionCard>(),
+            visiblePermissionCards(base.copy(fileSystemConsentOn = true, fileSystemGranted = true)),
+        )
+        assertEquals(
+            "access without consent is not a reason to prompt: the category is off",
+            emptyList<HomePermissionCard>(),
+            visiblePermissionCards(base.copy(fileSystemGranted = true)),
+        )
+    }
+
+    @Test
     fun `a permission that is later revoked makes its card visible again`() {
         val granted = HomePermissionState(accessibilityGranted = true, notificationsGranted = true)
         val accessibilityRevoked = granted.copy(accessibilityGranted = false)

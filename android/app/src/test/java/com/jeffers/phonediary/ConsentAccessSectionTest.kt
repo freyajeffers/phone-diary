@@ -244,4 +244,24 @@ class ConsentAccessSectionTest {
             source.contains("color = MaterialTheme.colorScheme.error"),
         )
     }
+
+    @Test
+    fun `the file system category says metadata only, and that contents are never read`() {
+        val source = codeOnly(mainSource("java/com/jeffers/phonediary/ConsentAccessSection.kt"))
+        val row =
+            source
+                .substringAfter("ConsentPreferences.CATEGORY_FILE_SYSTEM to", "")
+                .substringBefore(")\n    )")
+
+        // Both halves of the promise have to be in the sentence a child reads: what is
+        // collected, and the boundary she is trusting. An inventory of names without the
+        // second half reads like a reader of contents.
+        listOf("names", "paths", "sizes", "types", "modification times", "hash").forEach { fact ->
+            assertTrue("the file details row must name $fact", row.contains(fact))
+        }
+        assertTrue(
+            "and it must say the contents are not read or sent",
+            row.contains("contents are never read or sent"),
+        )
+    }
 }
