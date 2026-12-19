@@ -286,6 +286,49 @@ class ScreenSnapshotTest {
     }
 
     @Test
+    fun `compose role-shadow duplicates merge by exact bounds`() {
+        val box = Rect(0, 0, 80, 80)
+        val elsewhere = Rect(200, 0, 280, 80)
+        // Same text as the real control at identical bounds: merged away.
+        val shadowSame =
+            node(bounds = box, className = "android.view.View", text = "Save").copy(resourceId = "compose_btn_shadow")
+        // Empty shadow at the same bounds as the text control: merged away.
+        val shadowEmpty =
+            node(bounds = box, className = "android.view.View", text = null).copy(resourceId = "compose_chk_shadow")
+        // Same-bounds shadow with different text: kept, it carries its own semantics.
+        val shadowDifferent =
+            node(bounds = elsewhere, className = "android.view.View", text = "Different").copy(resourceId = "compose_rad_shadow")
+        val real = node(bounds = box, className = "android.widget.Button", text = "Save")
+        val unrelated = node(bounds = Rect(0, 80, 80, 160), className = "TextView", text = "other")
+        val root = node(children = listOf(shadowSame, real, shadowEmpty, shadowDifferent, unrelated))
+        val kept =
+            pruneSnapshot(ScreenSnapshot(windows = listOf(RawWindow(TYPES.APP, 0, box(), root))))
+                .windows
+                .single()
+                .root!!
+                .children
+        assertEquals(setOf("Save", "Different", "other"), kept.mapNotNull { it.text }.toSet())
+        assertEquals(3, kept.size)
+        assertTrue(kept.none { it.resourceId == "compose_btn_shadow" || it.resourceId == "compose_chk_shadow" })
+    }
+
+    @Test
+    fun `cutAt is surrogate-pair safe at every field limit`() {
+        // t = MAX_TEXT (500); d/h/e = 160 share one code path through sanitizeText.
+        for (limit in listOf(500, 160)) {
+            // The pair straddles the boundary: the cut backs off to limit - 1
+            // rather than emitting a lone high surrogate.
+            val value = "x".repeat(limit - 1) + "😀" + "tail"
+            val clipped = sanitizeText(value, limit)!!
+            assertEquals(limit - 1, clipped.length)
+            assertEquals("x".repeat(limit - 1), clipped)
+            assertFalse(clipped.contains("tail"))
+            assertTrue(clipped.none { Character.isSurrogate(it) })
+            assertEquals(clipped, sanitizeText(clipped, limit))
+        }
+    }
+
+    @Test
     fun `clipping never leaves a lone high surrogate`() {
         val value = "a" + "\uD83D\uDE00" + "b"
         val clipped = sanitizeText(value, 2)!!

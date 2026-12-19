@@ -575,10 +575,12 @@ private fun chromePriority(node: RawNode): Int {
 
 private fun mergeRoleShadows(nodes: List<RawNode>): List<RawNode> {
     if (nodes.size < 2) return nodes
-    return nodes.filterIndexed { index, candidate ->
-        if (!isComposeRoleShadow(candidate)) return@filterIndexed true
+    return nodes.filter { candidate ->
+        if (!isComposeRoleShadow(candidate)) return@filter true
         val sibling = nodes.firstOrNull { it !== candidate && it.bounds == candidate.bounds }
-        sibling == null || candidate.text.isNullOrEmpty() || candidate.text == sibling.text
+        // The shadow is redundant when it carries no text of its own or merely
+        // repeats the labelled control at the same bounds; distinct text keeps it.
+        sibling == null || (!candidate.text.isNullOrEmpty() && candidate.text != sibling.text)
     }
 }
 
