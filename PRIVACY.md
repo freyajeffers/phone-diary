@@ -42,6 +42,7 @@ suppresses afterwards, and it keeps no count of what it withheld.
 | Screen **text** | the visible text of the foreground app | consent |
 | Location | one sample per interval that the policy sets | consent, and coarse by default |
 | Calls and messages | **metadata only**: kind, direction, duration, and the peer as a family-salted hash | policy + consent + permission |
+| File details | **metadata only**: name, path, size, MIME type, modified time and a short hash of the first 64 KiB of each file. Contents are never read past that sample and never sent | policy + consent + permission |
 | Capture requests | a photo, screenshot, or up to 30 seconds of audio or video, **only** when a parent asks and the child answers | per request, off by default |
 | Device facts | model, Android version, capabilities, fold posture, whether it is Device Owner | on |
 
@@ -146,6 +147,7 @@ and the app reports what it actually holds.
 | `RECEIVE_BOOT_COMPLETED` | one `BOOT` event, which is what explains a gap in the diary |
 | `SCHEDULE_EXACT_ALARM` | bedtime and Focus Mode boundaries; falls back to an idle alarm |
 | `READ_CALL_LOG`, `READ_SMS` | the metadata row in §2 — never bodies, never raw peers |
+| `READ_MEDIA_IMAGES`, `READ_MEDIA_VIDEO`, `READ_MEDIA_AUDIO` (Android 13+), `READ_EXTERNAL_STORAGE` (Android 12 and below only, `maxSdkVersion="32"`) | the `file_system` category: a file's name, path, size, MIME type, modification time and a short hash of its first 64 KiB. File contents are never read past that sample and never sent. Opt-in per category, off by default |
 | `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`, `ACCESS_BACKGROUND_LOCATION` | location samples, coarsened unless exact coordinates are consented to |
 | `REQUEST_INSTALL_PACKAGES` | the self-updater; ordinary installs use the visible confirmation flow |
 | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | the per-app dialog the battery guidance opens; it exempts nothing by itself |
