@@ -206,7 +206,7 @@ select extensions.throws_ok(
             'f9300000-0000-0000-0000-0000000000ff', 'MADE_UP_EVENT',
             now(), now(), '{}'::jsonb, now() + interval '1 day')$$,
   'PT422', 'VALIDATION_FAILED',
-  'the table trigger keeps the vocabulary closed (the RPC path rewrites this as PT400, a documented pre-existing drift)');
+  'the table trigger keeps the vocabulary closed (the RPC path keeps its PT422 since 20261219073000_ingest_pt422_passthrough.sql)');
 
 -- ---------------------------------------------------------------------------
 -- §3 the policy validator and the consent writer read the same list
