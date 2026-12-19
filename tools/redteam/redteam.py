@@ -78,12 +78,20 @@ class Tree:
         return (self.root / relative).exists()
 
     def find(self, suffix: str) -> list[str]:
-        """Relative paths under the root whose name ends with `suffix`."""
-        found = [
-            str(path.relative_to(self.root))
-            for path in self.root.rglob(f"*{suffix}")
-            if not any(part in str(path) for part in ("/build/", "/.git/", "/.worktrees/", "/node_modules/"))
-        ]
+        """Relative paths under the root whose name ends with `suffix`.
+
+        The skip list is matched against the path *relative to the root*, never the
+        absolute path: the root itself is often a git worktree
+        (``.../phone-diary/.worktrees/<task>``), and matching the absolute path would
+        filter out every file in the tree and turn every attack into UNKNOWN.
+        """
+        skip = {"build", ".git", ".worktrees", "node_modules"}
+        found = []
+        for path in self.root.rglob(f"*{suffix}"):
+            relative = path.relative_to(self.root)
+            if any(part in skip for part in relative.parts):
+                continue
+            found.append(str(relative))
         return sorted(found)
 
 
