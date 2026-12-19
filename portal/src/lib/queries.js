@@ -16,6 +16,34 @@ export async function callLog(client, deviceId, limit = 25, offset = 0) {
   return data ?? { results: [], total: 0 };
 }
 
+/**
+ * The file inventory for one device (KB-FS-01/KB-FS-03).
+ *
+ * `rpc_file_inventory_v1` is owner/parent-only and appends one `files`-category
+ * READ_SENSITIVE_DATA entry per call, so this is the only reader the portal has for
+ * file metadata: the `file_inventory` view behind it is granted to no API role.
+ *
+ * `client.rpc()` resolves `{data, error}` and never rejects, so the error is thrown
+ * here rather than reported as an empty inventory — a page that showed "no files"
+ * for a refusal or an outage would be lying.
+ *
+ * @param {any} client
+ * @param {string} deviceId
+ * @param {{path?: string | null, limit?: number, offset?: number}} [window]
+ * @returns {Promise<any[]>}
+ */
+export async function fileInventory(client, deviceId, { path = null, limit = 50, offset = 0 } = {}) {
+  const { data, error } = await client.rpc("rpc_file_inventory_v1", {
+    p_device: deviceId,
+    p_path: path,
+    p_limit: limit,
+    p_offset: offset,
+  });
+  if (error) throw error;
+  const results = data?.results;
+  return Array.isArray(results) ? results : [];
+}
+
 /** @param {any} client */
 export async function listFamilies(client) {
   const { data, error } = await client

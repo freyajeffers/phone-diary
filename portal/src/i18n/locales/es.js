@@ -188,6 +188,8 @@ export default {
     "Esta cuenta es espectadora de este hogar y un espectador no puede descargar una copia del diario de este teléfono. Un progenitor de este hogar puede.",
   "accessDenied.sms":
     "Esta cuenta es espectadora de este hogar y un espectador no puede ver las conversaciones de SMS de este teléfono. Un progenitor de este hogar puede.",
+  "accessDenied.files":
+    "Esta cuenta es espectadora de este hogar y un espectador no puede ver los archivos de este teléfono. Un progenitor de este hogar puede.",
   "accessDenied.restore":
     "Esta cuenta es espectadora de este hogar y un espectador no puede emitir un código de restauración. Un progenitor de este hogar puede.",
   "accessDenied.backToPhone": "Volver a este teléfono",

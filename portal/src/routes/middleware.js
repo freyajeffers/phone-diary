@@ -462,7 +462,13 @@ export async function resolveLocale(c, next) {
 // ---------------------------------------------------------------------------
 export async function familyGuard(c, next) {
   const session = await loadSession(c);
-  if (!session) return signInRedirect(c);
+  if (!session) {
+    // A caller that asked for JSON gets a 401 it can read, not a 303 to an HTML
+    // sign-in page it cannot follow: the files inventory is the portal's first
+    // JSON endpoint under /f/, and a redirect body would be `null` to it.
+    if (wantsJson(c)) return c.json({ error: "unauthenticated" }, 401);
+    return signInRedirect(c);
+  }
 
   const client = clientFor(session);
 

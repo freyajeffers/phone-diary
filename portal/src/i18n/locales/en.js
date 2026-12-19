@@ -202,6 +202,8 @@ export default {
     "This account is a viewer of this household, and a viewer cannot download a copy of this phone's diary. A parent in this household can.",
   "accessDenied.sms":
     "This account is a viewer of this household, and a viewer cannot see SMS conversations on this phone. A parent in this household can.",
+  "accessDenied.files":
+    "This account is a viewer of this household, and a viewer cannot see this phone's files. A parent in this household can.",
   "accessDenied.restore":
     "This account is a viewer of this household, and a viewer cannot issue a restore code. A parent in this household can.",
   "accessDenied.backToPhone": "Back to this phone",
