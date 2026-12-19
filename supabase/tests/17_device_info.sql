@@ -31,7 +31,8 @@ values ('dddddddd-0000-0000-0000-000000000071', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaa
         '33333333-3333-3333-3333-333333333333', 'Info Device', 'k', 'fp-info', 'active');
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"33333333-3333-3333-3333-333333333333","role":"authenticated","is_anonymous":true}';

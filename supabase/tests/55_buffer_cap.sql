@@ -43,7 +43,8 @@ values
    null, 'Blocked-app phone', 'k', 'fp-55-blocked', 'active', now() - interval '30 days', 'UTC');
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 -- ---------------------------------------------------------------------------
 -- the rolling hourly budget

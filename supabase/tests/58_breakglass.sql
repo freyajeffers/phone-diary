@@ -47,7 +47,8 @@ insert into public.devices
    'e1000000-0000-0000-0000-000000000004', 'Never set up', 'k', 'fp-bg-2', 'active');
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 -- ---------------------------------------------------------------------------
 -- The primitives against the RFCs

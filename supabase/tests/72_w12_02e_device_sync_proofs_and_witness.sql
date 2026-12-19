@@ -17,9 +17,11 @@ create extension if not exists pgtap with schema extensions;
 select extensions.plan(45);
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 grant usage on schema extensions to pd_witness_worker;
-grant execute on all functions in schema extensions to pd_witness_worker;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 -- --------------------------------------------------------------------------- fixtures
 insert into auth.users (id) values

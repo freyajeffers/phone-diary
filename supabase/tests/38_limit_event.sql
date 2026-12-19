@@ -25,7 +25,8 @@ values ('dddddddd-0000-0000-0000-0000000000c8', 'cccccccc-cccc-cccc-cccc-ccccccc
         '77777777-7777-7777-7777-777777777777', 'Limit Device', 'k', 'fp-limit', 'active');
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 -- ---------------------------------------------------------------------------
 -- the phone reports a block through the same path every other event takes

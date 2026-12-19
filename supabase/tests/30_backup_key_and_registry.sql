@@ -25,7 +25,8 @@ values ('dddddddd-0000-0000-0000-000000000121', 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaa
         '33333333-3333-3333-3333-333333333333', 'Backup Device', 'k', 'fp-backup', 'active');
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 -- The device asks for its key. It is created on first call and stable afterwards.
 set local role authenticated;
