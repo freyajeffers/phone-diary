@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Portal visual regression snapshots
+
+- Regenerated the 42 visual goldens that were recorded with a different Playwright rasterization state; the pinned Chromium visual matrix now compares cleanly across all 72 cases.
+
 ### File-system consent category and storage permissions (KB-FS-02, Android foundation)
 
 - `file_system` is now a real category in the Android app, not only in the database. `ConsentPreferences.CATEGORY_FILE_SYSTEM` names it, it defaults **off** like every other category, and it persists through the same `consent` preference file and `category_consent:<name>` key as `call_log` — so the existing consent plumbing (`categoryOptedIn`, `revoke`, `CollectionGate`) reads it without a second store. It is also a `CollectionGate.LOCAL_CONSENT_REQUIRED` category: a file inventory is a picture of what she keeps on her phone, so the person holding it decides, and the shade notice names it.
