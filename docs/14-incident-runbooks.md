@@ -278,6 +278,81 @@ phones auto-update within minutes.
 
 ---
 
+## RB-06 - A parent lost every way in (locked or lost sign-in identity)
+
+**Symptoms:** a parent cannot sign in and none of the portal's three doors work:
+the Google account is locked (so no Google sign-in and no Gmail for a magic link), the
+account has no passkeys (or the only device holding them is gone), and their password -
+if any - is unknown. The portal itself is healthy; this is one account, not an outage.
+
+**What this runbook may and may not do.** It restores a parent's *way in*. It never
+mints a session, a magic link, an access token, or a recovery session for the person
+asking, and it never prints one: an operator holding the service-role key can change an
+account, but the account holder is the one who signs in afterwards. If the person
+asking is already inside a live session on some browser, stop here and use the portal's
+ordinary pages from that session instead.
+
+**Decide first: is there any other parent?** A family has at least one owner. If
+another adult in the household still has a working sign-in, the safe, audited path is
+theirs (steps 1-2). The operator path (step 3) is for a household with no remaining
+working account.
+
+1. **Another parent in the household (preferred, fully audited).**
+   - That parent signs in to the portal and opens the family's **household** page.
+   - They issue an invite (`rpc_create_invite_v1`). An invite is a single-use token
+     valid for **7 days**, delivered as a link - have them send it to the locked-out
+     person by a channel that does not depend on the locked account (another mailbox,
+     SMS, in person).
+   - The locked-out person accepts the invite at `/join/<token>` while signed in with
+     *any* working identity (a different email, or a fresh Google account). Invite
+     acceptance requires the authenticated email to match the invite email exactly, so
+     issue the invite to the address they can actually read.
+   - Then the old membership is dealt with from the household page: an owner sets the
+     new account's role with `rpc_set_member_role_v1` (roles: `owner`, `parent`,
+     `viewer`; owners cannot have an expiry) and removes the unreachable one with
+     `rpc_remove_member_v1`. Both write `MEMBER_ROLE_CHANGED` / `MEMBER_REMOVED` to the
+     audit chain. The last-owner trigger refuses removing or demoting the final owner,
+     so promote first, then remove.
+
+2. **Change the account's address instead (needs one live session).** The portal's
+   `/account` page drives GoTrue's email-change flow: the parent enters a new address and
+   confirms it from the mailbox. With Supabase's default secure email change, both the
+   old and the new address must confirm - when the old mailbox is unreadable that fails,
+   and relaxing the project's secure-email-change setting is a deliberate downgrade to
+   record, not a quiet switch. This keeps the same user id, memberships, passkeys and
+   sessions.
+
+3. **Operator path: no working session anywhere, service-role access in hand.**
+   This is an owner-only, out-of-band action on the same surface `tools/dev-seed.sh`
+   uses against a local stack; against production it must be done carefully:
+   - Take the user id from the family's household page or `family_memberships` - never
+     guess it from an email address.
+   - Change only what is broken: set a new email address and/or reset the password via
+     GoTrue's admin user endpoint (`PUT /auth/v1/admin/users/<id>`), with the service-role
+     key from `~/.config/phone-diary/` (0600). Never paste the key or the response
+     anywhere.
+   - Hand the new address and a temporary password to the account holder **out of band**,
+     with instructions to sign in, then immediately change it on `/account` and enrol a
+     passkey. The temporary credential is a handoff, not a session: do not log in as the
+     parent yourself, and do not open their family pages.
+   - If the family split custody or bound policy-signing keys to that user, check
+     `/f/:familyId/custody/keys` before and after: a new identity can change who can
+     co-sign.
+   - Record it: write what changed, why, and who authorized it in the incident notes.
+     GoTrue admin changes do not appear in the app's audit chain, so the note is the
+     only record.
+
+4. **If neither the old mailbox nor any session exists and there is no second parent:**
+   the household cannot be recovered without the operator path in step 3, and if there
+   is no operator (nobody holds the deployment's service-role key) it cannot be
+   recovered at all - the diary is readable only through a device that still holds its
+   key. Say that plainly rather than attempting a workaround.
+
+5. **Close:** the parent reports a successful sign-in and a fresh passkey; check
+   `/account/sessions` together and sign out any session that should not exist.
+
+---
+
 ## Chaos drills (reproducible)
 
 Run these against a staging host, never the live one, and expect a page:
