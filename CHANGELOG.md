@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Portal e2e fixtures (SMS consent, full-gate run)
+
+- `portal/test/e2e.sh` now grants the seeded device an `sms_text` consent and a fresh granted `sms` capability before inserting its SMS fixtures. The consent gate (`pd_content_should_strip`) strips `text` from SMS payloads without both, so the thread body and the lexical search snippet were empty and two assertions ("a thread shows the message body", "a lexical search lost the snippet") failed on master as well.
+
 ### Ingest errcode contract (pgTAP gate green)
 
 - The full pgTAP suite is green again end to end (105 files, 1,943 assertions): the long-standing failure of `supabase/tests/38_limit_event.sql` assertion 3 ("a type nothing can render is refused at the boundary, not stored") is fixed at its root rather than papered over. The catch-all handler in `ingest_events_for_device` (`20261218033000_consent_capability_export_audit.sql`) rewrote every insert-time failure to PT400, swallowing the PT422 VALIDATION_FAILED that the `device_events_known_type` trigger raises for an unknown event type — the same PT422 that `20261219053700_file_event_types.sql` states is preserved "exactly as before" and that the client's poison-pill bisect (`sync/PoisonPill.kt`) reads as "a row that parsed but was refused", distinct from PT400's "a row failing to parse". `20261219073000_ingest_pt422_passthrough.sql` is a forward-only replacement, byte-identical to the 2026-12-18 body except the handler: any `PT%` errcode is re-raised verbatim; failures with no PT errcode of their own still flatten to PT400. Verified by the clean-room runner `tools/migrate/run.sh` (148 migrations, 105 pgTAP files, 1,943 ok / 0 not ok, exit 0), including test 38.3 and the RPC-path refusal assertions in `83_file_system.sql`.
