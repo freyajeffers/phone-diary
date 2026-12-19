@@ -46,7 +46,7 @@ ${passkeysAvailable
     ? `<div id="passkey-panel" aria-busy="false">
   <button type="button" id="passkey-signin">Sign in with a passkey</button>
   <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
-  <div class="notice bad" id="passkey-error" data-enhance-only hidden></div>
+  <div class="notice bad" id="passkey-error" data-enhance-only aria-live="polite" hidden></div>
 </div>
 <noscript>
   <div class="notice warn" role="status">

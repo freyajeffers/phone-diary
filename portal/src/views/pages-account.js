@@ -127,7 +127,7 @@ export function passkeysPage({
   ${custodyChecked ? "" : `<p class="meta">We could not check your household's custody settings just now. Reload this page to try again.</p>`}
   <button type="button" id="passkey-stepup">${t("body.w11b.pages-account.7")}</button>
   <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
-  <div class="notice bad" id="passkey-error" data-enhance-only hidden></div>
+  <div class="notice bad" id="passkey-error" data-enhance-only aria-live="polite" hidden></div>
 </div>`
     : `<div id="passkey-panel" aria-busy="false">
   <p class="meta">${t("body.w11b.pages-account.8")}</p>
@@ -135,7 +135,7 @@ export function passkeysPage({
   <button type="button" id="passkey-register">Add a passkey</button>
   <p class="meta">${t("body.w11b.pages-account.9")}</p>
   <p class="meta" id="passkey-status" data-enhance-only role="status"></p>
-  <div class="notice bad" id="passkey-error" data-enhance-only hidden></div>
+  <div class="notice bad" id="passkey-error" data-enhance-only aria-live="polite" hidden></div>
 </div>`;
 
   const action = latched && stepUpSecondsLeft <= 0 ? "passkey-stepup" : "passkey-register";

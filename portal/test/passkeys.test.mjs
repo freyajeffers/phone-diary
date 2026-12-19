@@ -70,10 +70,18 @@ test("the passkey page explains what needs JavaScript instead of leaving a dead 
   assert.match(noscript, /keeps working/);
 });
 
+test("the feature-detection fallback disables the button and repeats the recovery path", () => {
+  assert.match(PORTAL_AUTH_JS, /typeof window\.PublicKeyCredential !== "function"/);
+  assert.match(PORTAL_AUTH_JS, /showWebAuthnFallback\(button\)/);
+  assert.match(PORTAL_AUTH_JS, /Adding a passkey needs JavaScript/);
+  assert.match(PORTAL_AUTH_JS, /email link or your Google account/);
+});
+
 test("the ceremony is marked busy while the browser waits, and put back when it ends", () => {
   const html = passkeysPage({ csrf: "csrf", email: "parent@example.com" });
   assert.match(html, /<div id="passkey-panel" aria-busy="false">/);
   assert.match(html, /<p class="meta" id="passkey-status" data-enhance-only role="status"><\/p>/);
+  assert.match(html, /id="passkey-error" data-enhance-only aria-live="polite" hidden/);
   assert.match(PORTAL_AUTH_JS, /setAttribute\("aria-busy", busy \? "true" : "false"\)/);
   assert.match(PORTAL_AUTH_JS, /setBusy\(true, WAITING\)/);
   assert.match(PORTAL_AUTH_JS, /const WAITING = "Waiting for passkey confirmation\./);
