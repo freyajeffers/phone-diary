@@ -143,7 +143,8 @@
               "notification_text",
               "location",
               "location_precise",
-              "screen_text"
+              "screen_text",
+              "file_system"
             ]
           }
         }

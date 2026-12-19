@@ -23,6 +23,7 @@ test("policy contract declares every managed-device field used by all clients", 
     "location",
     "location_precise",
     "screen_text",
+    "file_system",
   ]);
 
   const capture = schema.$defs.capture;

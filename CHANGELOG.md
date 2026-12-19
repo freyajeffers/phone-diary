@@ -1,3 +1,9 @@
+## [Unreleased]
+
+### Storage / file system policy (KB-FS-01)
+
+- `file_system` is now a first-class policy collection category. `contracts/policy.schema.json` and the database's `policy_category_allowed()` predicate — the one list the policy validator (`rpc_validate_policy_v1`) and the consent RPC (`rpc_record_consent_v1`) both read — gain the category together in `supabase/migrations/20261219052100_file_system_policy_category.sql`, so a policy may require file metadata collection and the child can consent to it, while every pre-existing category still validates and unknown categories are still refused. The capability mapping is deliberately not invented here: `file_system` maps to no Android capability yet (the consent row lands the way `comms` does, and the gap surfaces in `device_collection_gaps`) until the consent-category and event-type cards add `READ_EXTERNAL_STORAGE`/`MANAGE_EXTERNAL_STORAGE` planning and the `FILE_INVENTORY`/`FILE_ACTIVITY` event types.
+
 ## [0.32.0] — 2026-12-18
 
 ### Test reliability (AUD-02)
