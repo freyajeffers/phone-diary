@@ -383,7 +383,7 @@ ${passkeysAvailable
     ? `<div id="passkey-panel" aria-busy="false">
   <button type="button" id="passkey-signin">Sign in with a passkey</button>
   <p class="meta" id="passkey-status" role="status"></p>
-  <div class="notice bad" id="passkey-error" hidden></div>
+  <div class="notice bad" id="passkey-error" aria-live="polite" hidden></div>
 </div>
 <noscript>
   <div class="notice warn" role="status">
@@ -605,7 +605,7 @@ ${content}
   <p class="meta">Your browser asks for your fingerprint, face, or screen lock. That check
   happens on this device; the portal only receives the public half.</p>
   <p class="meta" id="passkey-status" role="status"></p>
-  <div class="notice bad" id="passkey-error" hidden></div>
+  <div class="notice bad" id="passkey-error" aria-live="polite" hidden></div>
 </div>
 <noscript>
   <div class="notice warn" role="status">

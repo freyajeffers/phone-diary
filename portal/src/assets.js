@@ -43,6 +43,14 @@ export const PORTAL_AUTH_JS = `
     if (status) status.textContent = busy ? message : "";
   };
   const WAITING = "Waiting for passkey confirmation. Choose the passkey in your browser's prompt.";
+  const WEB_AUTHN_FALLBACK = "Adding a passkey needs JavaScript and WebAuthn support. You can still sign in with an email link or your Google account, and a passkey you already have keeps working.";
+
+  const showWebAuthnFallback = (button) => {
+    button.disabled = true;
+    button.setAttribute("aria-disabled", "true");
+    setBusy(false);
+    showError(WEB_AUTHN_FALLBACK);
+  };
 
   const post = async (path, body, csrf) => {
     const response = await fetch(path, {
@@ -90,6 +98,10 @@ export const PORTAL_AUTH_JS = `
     "passkey-signin": () => {
       const button = document.getElementById("passkey-signin");
       if (!button) return;
+      if (typeof window.PublicKeyCredential !== "function") {
+        showWebAuthnFallback(button);
+        return;
+      }
       button.addEventListener("click", async () => {
         // Nothing used to change while the browser waited, so a click that had worked
         // looked exactly like one that had not.
@@ -117,6 +129,10 @@ export const PORTAL_AUTH_JS = `
     "passkey-register": () => {
       const button = document.getElementById("passkey-register");
       if (!button) return;
+      if (typeof window.PublicKeyCredential !== "function") {
+        showWebAuthnFallback(button);
+        return;
+      }
       button.addEventListener("click", async () => {
         const originalLabel = button.textContent || "Add a passkey";
         button.disabled = true;
