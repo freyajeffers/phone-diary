@@ -261,6 +261,13 @@ export async function getDeviceDiary(c) {
         family,
         email: session.email,
         csrf,
+        // The raw `?type=` value, spelled the way the parent spelled it: the view
+        // resolves the word itself (through the same alias map) to mark the active
+        // chip and draw the Clear-filter link, and an unknown word simply marks
+        // nothing. The resolved filter above is for the database; this is for the
+        // page's own links, and passing the resolved spec instead would lose the
+        // spelling the chips need to agree with the URL.
+        type: String(c.req.query("type") ?? ""),
       }),
     }),
   );
