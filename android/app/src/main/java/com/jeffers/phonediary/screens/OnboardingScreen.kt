@@ -97,6 +97,24 @@ private const val CONSENT_LABEL =
  */
 private const val MAX_TYPED_CHARS = 200
 
+/**
+ * The field's next value after an edit.
+ *
+ * Stripping a pasted message down to the code is a paste-time affordance, not something
+ * to do on every keystroke: carving each character as it arrived turned "transfer the
+ * files" into "TRANSFER" and then "TRANSFERhe files". Only a jump of more than one
+ * character is a paste. Kept as a top-level function so the screen's own complexity
+ * budget is not spent on it.
+ */
+private fun fieldValueAfterEdit(
+    typed: String,
+    previous: String,
+): String {
+    val pasted = typed.length > previous.length + 1
+    val next = if (pasted) PairingCode.stripToCode(typed) else typed
+    return next.take(MAX_TYPED_CHARS)
+}
+
 private val DISCLOSURE =
     listOf(
         "App usage: which apps are in the foreground, and for how long.",
@@ -165,9 +183,14 @@ fun OnboardingScreen(
 
     val context = LocalContext.current
     // A link can arrive while this screen is already up, so the field follows the code it
-    // carries rather than reading the intent once and forgetting it.
+    // carries rather than reading the intent once and forgetting it. A phonediary://pair
+    // link is always a pairing code, so it also puts the tabs back on Pair: a link opened
+    // while Recover was selected would otherwise try to recover with a pairing code.
     LaunchedEffect(prefillCode) {
-        if (!prefillCode.isNullOrBlank()) code = prefillCode
+        if (!prefillCode.isNullOrBlank()) {
+            code = prefillCode
+            recoveryTab = false
+        }
     }
     val diagnosis = PairingCode.diagnose(code)
     val sendable = diagnosis.code
@@ -181,7 +204,12 @@ fun OnboardingScreen(
     if (scanning) {
         QrScanSheet(
             onText = { scanned ->
-                code = scanned.take(MAX_TYPED_CHARS)
+                // The pairing QR is a phonediary://pair link; the recovery QR is the bare
+                // code. Pull the code out of a link and put the tabs on Pair for it, because
+                // on Recover a link is not a recovery code and the button would stay disabled.
+                val fromLink = PairingCode.fromUri(scanned)
+                if (fromLink != null) recoveryTab = false
+                code = (fromLink ?: PairingCode.stripToCode(scanned)).trim().take(MAX_TYPED_CHARS)
                 scanning = false
             },
             onDismiss = { scanning = false },
@@ -307,12 +335,7 @@ fun OnboardingScreen(
                     value = code,
                     // Room for a whole invite link: truncating one to twelve characters would
                     // turn "you pasted the link" into a code that is silently wrong.
-                    onValueChange = { typed ->
-                        // Pasting a message around the code leaves only the code in the
-                        // field: the rest is noise the parent would otherwise have to
-                        // delete by hand before the button enables.
-                        code = PairingCode.stripToCode(typed).take(MAX_TYPED_CHARS)
-                    },
+                    onValueChange = { typed -> code = fieldValueAfterEdit(typed, code) },
                     label = { Text(codeLabel) },
                     singleLine = true,
                     isError = !recoveryMode && diagnosis.isProblem,

@@ -54,8 +54,10 @@ object PairingCode {
      * (ABCD-2345, "ABCD2345,") are one candidate, but two words separated by a space are
      * never joined - "HERE ABCD" must not become a code.
      */
-    private fun codesInWords(raw: String): List<String> =
-        raw.split(Regex("\\s+")).flatMap { word ->
+    private fun codesInWords(raw: String): List<String> {
+        val words = raw.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        val whole = normalize(raw)
+        return words.flatMap { word ->
             val pieces = word.split(Regex("[^A-Za-z0-9]+")).filter { it.isNotEmpty() }
             pieces.indices.flatMap { start ->
                 val found = mutableListOf<String>()
@@ -64,11 +66,20 @@ object PairingCode {
                     joined.append(pieces[end].uppercase())
                     val candidate = joined.toString()
                     if (candidate.length > LENGTH) break
-                    if (isCode(candidate)) found += candidate
+                    // A candidate among other text is only a code when it carries a digit, or
+                    // when the whole input is just that code with separators. Words like
+                    // TRANSFER, DATABASE or CALENDAR are eight valid symbols each and would
+                    // otherwise turn "please transfer the files" into a code, or a URL into
+                    // EXAMPLER. Real codes carry a digit 87% of the time; a letter-only code
+                    // pasted inside a sentence is simply not carved.
+                    if (isCode(candidate) && (candidate == whole || candidate.any { it in '0'..'9' })) {
+                        found += candidate
+                    }
                 }
                 found
             }
         }
+    }
 
     /** True when [code] has the shape the server issues: eight symbols of [ALPHABET]. */
     private fun isCode(code: String): Boolean = code.length == LENGTH && code.all { it in ALPHABET }

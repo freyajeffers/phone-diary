@@ -40,8 +40,8 @@ import java.util.concurrent.Executors
  * A full-screen sheet that scans one QR square and hands back its text.
  *
  * What it is for: a parent shows a pairing, restore or recovery code on the portal, and
- * the person holding this phone points it at the screen instead of typing twenty
- * characters. What it is not: a decision. The text goes back to the field that asked for
+ * the person holding this phone points it at the screen instead of typing the code by
+ * hand. What it is not: a decision. The text goes back to the field that asked for
  * it, and the field's own button is still what pairs or recovers, so a scanned code can
  * no more enrol this phone by itself than a typed one.
  *
@@ -56,6 +56,15 @@ fun QrScanSheet(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    // One analysis thread owned by this sheet, shut down when it leaves composition: a
+    // new executor per creation and no owner left the thread running behind the screen.
+    val executor = remember { Executors.newSingleThreadExecutor() }
+    DisposableEffect(Unit) {
+        onDispose {
+            runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }
+            runCatching { executor.shutdownNow() }
+        }
+    }
     var granted by
         remember {
             mutableStateOf(
@@ -99,8 +108,6 @@ fun QrScanSheet(
             modifier = Modifier.fillMaxSize(),
             factory = { viewContext ->
                 val previewView = PreviewView(viewContext)
-                val executor = Executors.newSingleThreadExecutor()
-                previewView.tag = executor
                 val providerFuture = ProcessCameraProvider.getInstance(viewContext)
                 providerFuture.addListener(
                     {
@@ -149,14 +156,6 @@ fun QrScanSheet(
                 style = MaterialTheme.typography.bodySmall,
             )
             TextButton(onClick = onDismiss) { Text("Type the code instead") }
-        }
-    }
-
-    DisposableEffect(Unit) {
-        onDispose {
-            runCatching { ProcessCameraProvider.getInstance(context).get().unbindAll() }
-            // The sheet's own executor lives on the PreviewView it created; shutting it down
-            // here stops an analysis thread that would otherwise outlive the dialog.
         }
     }
 }

@@ -19,6 +19,15 @@ class RecoveryCodeTest {
     }
 
     @Test
+    fun `a bare number or date is not a legacy recovery token`() {
+        // Legacy hex tokens are random and carry letters; 20 digits would otherwise pass
+        // as one and flip the setup screen into recovery.
+        assertNull(RecoveryCode.toSendable("12345678901234567890"))
+        assertNull(RecoveryCode.toSendable("2026-12-18 1234567890"))
+        assertFalse(RecoveryCode.isLegacyOnly("12345678901234567890"))
+    }
+
+    @Test
     fun `normalizes the parent-readable recovery code`() {
         assertEquals("ABCDEF0123456789ABCD", RecoveryCode.toSendable("abcd-ef01 2345-6789 abcd"))
     }

@@ -47,11 +47,18 @@ object RecoveryCode {
     fun toSendable(raw: String): String? {
         val code = normalize(raw)
         val current = code.length == PairingCode.LENGTH && code.all { c -> c in PairingCode.ALPHABET }
+        // A legacy hex token has letters: a bare date or long number is all digits and would
+        // otherwise be accepted as a recovery code and flip the screen into recovery.
         val legacy =
-            isBareCode(raw) && code.length in LEGACY_LENGTHS && code.all { c -> c in HEX }
+            isBareCode(raw) && isLegacyHex(code)
         return code.takeIf { current || legacy }
     }
 
     /** True for a bare hex token of a legacy length: recovery is the only thing it can be. */
-    fun isLegacyOnly(code: String): Boolean = isBareCode(code) && normalize(code).length in LEGACY_LENGTHS
+    fun isLegacyOnly(code: String): Boolean = isBareCode(code) && isLegacyHex(normalize(code))
+
+    private fun isLegacyHex(code: String): Boolean =
+        code.length in LEGACY_LENGTHS &&
+            code.all { it in HEX } &&
+            code.any { it in 'A'..'F' }
 }

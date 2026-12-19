@@ -26,6 +26,7 @@ import com.jeffers.phonediary.backup.restoreBackup
 import com.jeffers.phonediary.data.DeviceStore
 import com.jeffers.phonediary.data.ErrorText
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.media.QrScanSheet
 import com.jeffers.phonediary.ui.PdActionFlow
 import com.jeffers.phonediary.ui.PdDangerButton
 import com.jeffers.phonediary.ui.PhoneDiarySpacing
@@ -135,6 +136,19 @@ internal fun RestoreGateSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(PhoneDiarySpacing.Sm),
     ) {
+        var scanning by remember { mutableStateOf(false) }
+        if (scanning) {
+            // The portal shows the restore code as a square too; scanning it fills the field
+            // the same way typing does. Nothing is imported until Import backup is pressed.
+            QrScanSheet(
+                onText = { scanned ->
+                    onCodeChange(scanned.trim().take(64))
+                    scanning = false
+                },
+                onDismiss = { scanning = false },
+            )
+            return
+        }
         // The field carries the masking, the keyboard and the hint about what a code looks
         // like; the words about what a code *means* stay here, on the screen.
         RestoreCodeField(
@@ -142,6 +156,7 @@ internal fun RestoreGateSection(
             onValueChange = onCodeChange,
             enabled = !busy,
         )
+        TextAction(label = "Scan the code instead", onClick = { scanning = true })
         Text(
             "Restoring needs a one-time code from the parent portal. It is spent on use, " +
                 "and nothing about it is stored on this phone — there is no PIN to reuse.",

@@ -87,6 +87,18 @@ class PairingCodeTest {
     }
 
     @Test
+    fun `ordinary words and URLs are not carved out as codes`() {
+        // TRANSFER, DATABASE and CALENDAR are eight valid symbols each: a code among
+        // text must carry a digit (or be the whole input) to be taken.
+        assertEquals("", PairingCode.carve("please transfer the files"))
+        assertEquals("", PairingCode.carve("https://portal.example/r"))
+        assertEquals("", PairingCode.carve("send me ABCDEFGH please"))
+        assertNull(PairingCode.toSendable("please transfer the files"))
+        // A whole code-shaped word on its own is still taken, as it always was.
+        assertEquals("ABCDEFGH", PairingCode.toSendable("ABCDEFGH"))
+    }
+
+    @Test
     fun `a pasted message is stripped to the code in it, but a code is left as typed`() {
         assertEquals(
             "ABCD2345",
