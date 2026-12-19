@@ -313,9 +313,15 @@ test("a signature made by the offline key card verifies against the key the port
 
   execFileSync(process.execPath, [tool, "keygen", "--name", "kitchen-drawer", "--dir", directory], { stdio: "pipe" });
 
-  // The card's private half is nobody else's to read.
+  // The card's private half is nobody else's to read. keygen() chmods the file to
+  // 0o400 explicitly, so the owner-read/no-owner-write and no-group/other bits are
+  // umask-independent; AUD-02 changed this from exact equality on the full mode word
+  // (statSync().mode & 0o777 includes the file-type bits, which also vary by platform)
+  // to a mask that still fails if the key ever becomes group/world-readable.
   const { statSync } = await import("node:fs");
-  assert.equal(statSync(join(directory, "kitchen-drawer.key")).mode & 0o777, 0o400);
+  const keyMode = statSync(join(directory, "kitchen-drawer.key")).mode & 0o777;
+  assert.equal(keyMode & 0o400, 0o400, `private key owner-readable, got 0o${keyMode.toString(8)}`);
+  assert.equal(keyMode & 0o377, 0, `private key no owner-write and no group/other access, got 0o${keyMode.toString(8)}`);
 
   const canonical = '{"action":"delete_family","family_id":"fam1","nonce":"n1"}';
   const canonicalPath = join(directory, "action.txt");

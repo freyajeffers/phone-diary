@@ -250,11 +250,21 @@ test("a drill: an outage and a stale backup page the ntfy topic, with hysteresis
     assert.equal(String(notifications[1]?.body).includes("token"), false);
 
     // The snapshot /metrics serves, and the mode a state file is written with.
+    // AUD-02: assert only the security-relevant bits. writeAtomic() creates the files
+    // with { mode } and no chmod, so the host umask may clear the group-read bit the
+    // 0o640 snapshot asks for — exact equality is umask-sensitive and breaks on a
+    // fresh checkout with umask 077. What must hold under any umask: the owner can
+    // read and write, nobody outside the group can touch either file, and the alert
+    // state is the owner's alone (no group access at all, not even read).
     const snapshot = readJsonAtDescriptor(opsStatus);
     assert.equal(snapshot.database.percent, 40);
     assert.equal(snapshot.jobs.late, 0);
-    assert.equal(modeAtDescriptor(opsStatus), 0o640);
-    assert.equal(modeAtDescriptor(alertState), 0o600);
+    const opsMode = modeAtDescriptor(opsStatus);
+    assert.equal(opsMode & 0o600, 0o600, `ops-status owner read+write, got 0o${opsMode.toString(8)}`);
+    assert.equal(opsMode & 0o027, 0, `ops-status no group write and no other access, got 0o${opsMode.toString(8)}`);
+    const alertMode = modeAtDescriptor(alertState);
+    assert.equal(alertMode & 0o600, 0o600, `alert-state owner read+write, got 0o${alertMode.toString(8)}`);
+    assert.equal(alertMode & 0o077, 0, `alert-state no group/other access, got 0o${alertMode.toString(8)}`);
 
     const state = readJsonAtDescriptor(alertState);
     assert.equal(state.slos.portal_p95_ms.open, false, "200 ms is the boundary, not a breach");

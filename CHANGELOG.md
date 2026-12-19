@@ -1,5 +1,9 @@
 ## [0.32.0] — 2026-12-18
 
+### Test reliability (AUD-02)
+
+- Portal unit tests no longer assert exact file permission bits for the SLO watchdog's ops-status/alert-state fixtures or the offline cosign key; they now assert the security-relevant mask (owner read/write, no group/other access where restricted) so a fresh checkout passes under any host umask while still failing if a fixture ever grants group/other access or loses owner access.
+
 ### Session recovery and refresh reliability
 
 - Cross-household cleanup now leaves a durable retry marker if pairing fails mid-clear, so the next pairing attempt retries cleanup before proceeding instead of silently retaining partial old-family state.
