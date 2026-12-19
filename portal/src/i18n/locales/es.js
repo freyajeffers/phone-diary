@@ -159,6 +159,12 @@ export default {
   "error.restore-not-found": "Ese teléfono no pertenece a este hogar, así que no se emitió ningún código de restauración.",
   "error.restore-failed":
     "No se pudo crear el código de restauración ahora mismo. No cambió nada; inténtalo de nuevo.",
+  "error.recovery-failed":
+    "No se pudo crear el código de recuperación ahora mismo. No cambió nada; inténtalo de nuevo.",
+  "error.cosign-required":
+    "Esta acción necesita la firma del otro progenitor, y aún no la tiene. No cambió nada.",
+  "error.cosign-rejected":
+    "La firma no se aceptó, así que no cambió nada. Inténtalo de nuevo, o usa la tarjeta de clave sin conexión.",
 
   // ---------------------------------------------------------------------------
   // Una negación de permiso que el padre pueda actuar (403, nunca un 500 ni la palabra

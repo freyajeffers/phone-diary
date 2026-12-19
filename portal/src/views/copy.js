@@ -132,6 +132,9 @@ export const FORM_ERROR_CODES = Object.freeze([
   "restore-forbidden",
   "restore-not-found",
   "restore-failed",
+  "recovery-failed",
+  "cosign-required",
+  "cosign-rejected",
 ]);
 
 /** @type {Set<string>} */

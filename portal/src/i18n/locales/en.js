@@ -173,6 +173,12 @@ export default {
     "You need to be a parent in this household to issue a restore code, so nothing was issued.",
   "error.restore-not-found": "That phone is not in this family, so no restore code was issued.",
   "error.restore-failed": "The restore code could not be made just now. Nothing was changed; try again.",
+  "error.recovery-failed":
+    "The recovery code could not be made just now. Nothing was changed; try again.",
+  "error.cosign-required":
+    "This action needs a second parent's signature, and it has not been given yet. Nothing was changed.",
+  "error.cosign-rejected":
+    "The signature was not accepted, so nothing was changed. Try again, or use the offline key card.",
 
   // ---------------------------------------------------------------------------
   // A permission refusal the parent can act on (403, never a 500 and never the
