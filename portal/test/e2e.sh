@@ -45,9 +45,13 @@ PROOF_ID=$("${PSQL[@]}" "select id from public.device_sync_proofs where device_i
 # its chain row exists. A fixture rewind declares itself in the transaction and requires
 # the table's owner, which the harness psql connection is and no API role is.
 REWIND="select set_config('app.fixture_rewind','on',true);"
-# Notification and screen text are consent-gated at the table, so the harness
-# grants it for its own device — the same thing a real phone does on setup.
-"${PSQL[@]}" "insert into public.permission_consents (family_id, device_id, category, disclosure_version, enabled, source, granted_at) select family_id, id, 'notification_text', 1, true, 'settings', now() from public.devices where id='$DEVICE' and not exists (select 1 from public.permission_consents c where c.device_id='$DEVICE' and c.category='notification_text');" >/dev/null
+# Notification, screen and SMS text are consent-gated at the table, so the harness
+# grants them for its own device — the same thing a real phone does on setup. The SMS
+# grant also records the `sms` capability as granted: without a fresh capability row
+# the consent gate strips the message body and the SMS assertions fail on an empty
+# thread, which reads like a portal bug.
+"${PSQL[@]}" "insert into public.permission_consents (family_id, device_id, category, disclosure_version, enabled, source, granted_at) select family_id, id, category, 1, true, 'settings', now() from public.devices cross join (values ('notification_text'), ('sms_text')) as g(category) where id='$DEVICE' and not exists (select 1 from public.permission_consents c where c.device_id='$DEVICE' and c.category=g.category);" >/dev/null
+"${PSQL[@]}" "insert into public.device_capabilities (device_id, capability, state, checked_at) select id, 'sms', 'granted', now() from public.devices where id='$DEVICE' on conflict (device_id, capability) do update set state='granted', checked_at=now();" >/dev/null
 # Refuse to run against an instance talking to anything but a local stack. These
 # scripts create accounts, families and policies, so aiming them at a deployed portal
 # writes real data into a real database — and on this host the portal service on :8090
