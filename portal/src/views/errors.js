@@ -99,6 +99,7 @@ const ACCESS_DENIED_KEYS = Object.freeze({
   stats: "accessDenied.stats",
   export: "accessDenied.export",
   sms: "accessDenied.sms",
+  files: "accessDenied.files",
   restore: "accessDenied.restore",
 });
 

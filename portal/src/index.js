@@ -24,6 +24,7 @@ import {
 import { getIntegrityPage, getVerificationBundle } from "./routes/audit.js";
 import { getSchoolCalendar, postSchoolCalendar } from "./routes/calendar.js";
 import { getCalls } from "./routes/calls.js";
+import { getDeviceFiles } from "./routes/files.js";
 import { postDeviceCommands, postDeviceSync, postTimeRequest } from "./routes/commands.js";
 import { postAttest, postAttestChallenge } from "./routes/attest.js";
 import {
@@ -286,6 +287,11 @@ app.get("/f/:familyId/devices/:deviceId", getDevicePage);
 app.get("/f/:familyId/devices/:deviceId/owner", getDeviceOwner);
 app.get("/f/:familyId/devices/:deviceId/diary", getDeviceDiary);
 app.get("/f/:familyId/devices/:deviceId/calls", getCalls);
+// The file inventory, as JSON: the File Explorer's data half (KB-FS-03). Same
+// family-scoped guard as every device page; the audited RPC behind it is the
+// authorization and the audit boundary, and its schema is documented in
+// routes/files.js so the view can be written against it.
+app.get("/f/:familyId/devices/:deviceId/files", getDeviceFiles);
 app.get("/f/:familyId/devices/:deviceId/sms", getDeviceSms);
 app.get("/f/:familyId/devices/:deviceId/diary/:eventId/snapshot", getDeviceScreenSnapshot);
 // ---------------------------------------------------------------------------
