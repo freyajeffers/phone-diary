@@ -25,6 +25,9 @@ export default defineConfig({
   reporter: [["list"]],
   use: {
     headless: true,
+    // Use grayscale, non-hinted glyph rasterisation so the same bundled font produces
+    // identical pixels in the CI image and a clean Linux container.
+    args: ["--disable-lcd-text", "--font-render-hinting=none"],
     // The three widths the plan's gate names, in CSS pixels.
     viewport: { width: 360, height: 780 },
     deviceScaleFactor: 1,
