@@ -8,7 +8,7 @@
 // because that is where a future edit would break them.
 
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import test from "node:test";
 
 import { bundle, route } from "./source-bundle.mjs";
@@ -131,21 +131,30 @@ test("the portal does not choose the audit category: the server does", () => {
 test("every reader is called with exactly the parameter names the server declares", () => {
   // PostgREST maps JSON keys to parameter names literally, so a typo here is a 404 on the
   // RPC at runtime and nothing earlier catches it. The SQL is the source of truth.
-  const migration = readFileSync(
-    new URL(
-      "../../supabase/migrations/20261209204000_s0_1a3_allowlists_class_d_reads_roles.sql",
-      import.meta.url,
-    ),
-    "utf8",
-  );
+  //
+  // The declaration is read from the *latest* migration that defines a function, not the
+  // first: several readers (the diary among them) are redefined by later migrations, and
+  // checking the base definition alone would pass while the deployed function disagrees.
+  const migrationDir = new URL("../../supabase/migrations/", import.meta.url);
+
+  /** The migration text that last defined one SQL function, or null. @param {string} name */
+  const latestDefinition = (name) => {
+    let newest = null;
+    for (const file of readdirSync(migrationDir).filter((f) => f.endsWith(".sql")).sort()) {
+      const text = readFileSync(new URL(file, migrationDir), "utf8");
+      if (text.includes(`function public.${name}(`)) newest = { file, text };
+    }
+    assert.ok(newest, `${name} is declared in some migration`);
+    return newest;
+  };
 
   /** The declared parameter names of one SQL function. @param {string} name */
   const declared = (name) => {
-    const start = migration.indexOf(`function public.${name}(`);
-    assert.ok(start !== -1, `${name} is declared in the migration`);
-    const open = migration.indexOf("(", start);
-    const close = migration.indexOf(")", open);
-    return [...migration.slice(open + 1, close).matchAll(/\b(p_[a-z_]+)\s/g)].map((m) => m[1]);
+    const { file, text } = latestDefinition(name);
+    const start = text.indexOf(`function public.${name}(`);
+    const open = text.indexOf("(", start);
+    const close = text.indexOf(")", open);
+    return [...text.slice(open + 1, close).matchAll(/\b(p_[a-z_]+)\s/g)].map((m) => m[1]);
   };
 
   for (const [helperName, rpcName] of [

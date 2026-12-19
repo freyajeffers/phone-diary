@@ -1,5 +1,12 @@
 ## [0.32.0] — 2026-12-18
 
+### Diary type filtering (KB-FILTER-01)
+
+- The device diary route now honours a `?type=` query parameter: an alias word (`calls`, `sms`, `snapshot`, `lock`, `file`, `location`, …) or a canonical event name narrows the activity timeline, the notification digest and search results to the resolved event types, resolved through the same alias map the search box's `type:` clause uses. An absent, empty or unknown token renders the unfiltered diary; the filter is pure server-side SQL, so the page works with JavaScript disabled.
+- The audited readers `rpc_read_diary_v1`, `rpc_activity_v1` and `rpc_search_events_v2` grew optional `p_types`/`p_has_snapshot` parameters (default null, preserving every existing caller's rows); the timeline whitelist is replaced by the caller's type list when one is given, so a filtered timeline can show CALL_LOG, SMS_TEXT and other types the unfiltered feed never listed. Search results and their `total` share one predicate.
+- The closed event vocabulary (`event_type_allowed`) now admits `FILE_INVENTORY`, keeping the database's list and the portal's alias map the same vocabulary.
+- pgTAP suite `82_diary_type_filters.sql` covers the filtered readers: canonical and multi-type filters, snapshot-bearing narrowing against live/expired/absent snapshots, unfiltered defaults, grants on the new signatures, and audit entries for filtered reads.
+
 ### Test reliability (AUD-02)
 
 - Portal unit tests no longer assert exact file permission bits for the SLO watchdog's ops-status/alert-state fixtures or for the offline cosign key; they now assert the security-relevant mask (owner read/write, no group/other access where restricted) so a fresh checkout passes under any host umask while still failing if a fixture ever grants group/other access or loses owner access.
