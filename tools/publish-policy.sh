@@ -51,6 +51,18 @@ PASSWORD=${PD_PARENT_PASSWORD:-portal-dev-password-1}
 
 eval "$(npx supabase status -o env 2>/dev/null | grep -E '^(ANON_KEY|API_URL)=')"
 
+# Where sign-policy lives. $FUNCTIONS (what portal/test/e2e.sh configures for the
+# functions server its checks are aimed at) wins when it is set; the stack's own
+# gateway is only the fallback. A trailing slash would double up, so it is shed.
+if [[ -n "${FUNCTIONS:-}" ]]; then
+  FUNCTIONS=${FUNCTIONS%/}
+elif [[ -n "${API_URL:-}" ]]; then
+  FUNCTIONS=$API_URL/functions/v1
+else
+  echo "error: no signing endpoint: set FUNCTIONS, or start the stack with: supabase start" >&2
+  exit 1
+fi
+
 TOKEN=$(curl -s -X POST "$API_URL/auth/v1/token?grant_type=password" \
   -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
   -d "{\"email\":\"$EMAIL\",\"password\":\"$PASSWORD\"}" \
@@ -94,7 +106,7 @@ if not required:
 print("collecting: " + ", ".join(required), file=sys.stderr)
 PY_CHECK
 
-SIGNED=$(curl -s -X POST "$API_URL/functions/v1/sign-policy" \
+SIGNED=$(curl -s -X POST "$FUNCTIONS/sign-policy" \
   -H "Authorization: Bearer $TOKEN" -H "apikey: $ANON_KEY" -H 'Content-Type: application/json' \
   -d "{\"device_id\":\"$DEVICE\",\"body\":$BODY}")
 

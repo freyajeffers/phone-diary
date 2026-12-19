@@ -2,7 +2,11 @@
 
 ### Test reliability (AUD-02)
 
-- Portal unit tests no longer assert exact file permission bits for the SLO watchdog's ops-status/alert-state fixtures or the offline cosign key; they now assert the security-relevant mask (owner read/write, no group/other access where restricted) so a fresh checkout passes under any host umask while still failing if a fixture ever grants group/other access or loses owner access.
+- Portal unit tests no longer assert exact file permission bits for the SLO watchdog's ops-status/alert-state fixtures or for the offline cosign key; they now assert the security-relevant mask (owner read/write, no group/other access where restricted) so a fresh checkout passes under any host umask while still failing if a fixture ever grants group/other access or loses owner access.
+
+### Test reliability (AUD-09)
+
+- tools/publish-policy.sh now resolves its sign-policy endpoint from $FUNCTIONS when set (trailing slash tolerated), falling back to the stack's $API_URL/functions/v1 gateway only when it is not, and refuses with a clear error when neither is available. portal/test/e2e.sh exports its configured FUNCTIONS so the publish tool signs against the functions server the run's checks are aimed at, instead of silently ignoring it.
 
 ### Session recovery and refresh reliability
 

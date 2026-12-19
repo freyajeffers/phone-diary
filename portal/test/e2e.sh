@@ -18,6 +18,10 @@ fi
 
 BASE=${BASE:-http://127.0.0.1:8091}
 FUNCTIONS=${FUNCTIONS:-http://127.0.0.1:54321/functions/v1}
+# Exported on purpose: tools/publish-policy.sh resolves its sign-policy endpoint from
+# this before falling back to the stack's own gateway, so a run aimed at a different
+# functions server signs against the one its checks are watching.
+export FUNCTIONS
 # Namespaced on purpose: a plain EMAIL exported in the shell silently retargets this
 # whole script at someone else's account, and then every assertion past sign-in fails
 # for a reason that has nothing to do with the code.
