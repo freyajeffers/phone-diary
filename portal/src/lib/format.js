@@ -106,26 +106,60 @@ export function relativeTime(value, now = Date.now()) {
 }
 
 /**
- * A formatter for a zone string that may be wrong.
+ * A timezone name the platform actually recognises, or null.
  *
- * The phone reports its own IANA zone, and an OEM build can report "" or "Pacific Time".
- * `new Intl.DateTimeFormat` throws RangeError on those, and an unrecognised zone must not
- * take a page down. Falling back to UTC rather than to the host zone is deliberate: the
- * server's zone is an accident of deployment, and a value that depends on it is a bug
- * that only shows up in production. UTC is wrong by hours but wrong the same way
- * everywhere, so a test can pin it.
+ * @param {unknown} value
+ * @returns {string|null}
+ */
+function validTimeZone(value) {
+  if (typeof value !== "string") return null;
+  const zone = value.trim();
+  if (!zone) return null;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: zone });
+    return zone;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * A formatter for a zone string that may be wrong.
  *
  * @param {Intl.DateTimeFormatOptions} options
  * @param {string|undefined|null} timeZone
  */
 function formatterFor(options, timeZone) {
   if (!timeZone) return new Intl.DateTimeFormat("en-US", options);
-  try {
-    return new Intl.DateTimeFormat("en-US", { ...options, timeZone });
-  } catch {
-    // fall through to the deterministic fallback below
+  return new Intl.DateTimeFormat("en-US", { ...options, timeZone: validTimeZone(timeZone) ?? "UTC" });
+}
+
+/**
+ * Format a timestamp into named Intl parts using an explicit, deterministic timezone.
+ *
+ * The string overload accepts `(value, timeZone)`; the object form accepts
+ * `(value, options, timeZone)` and also honors `options.timeZone`.
+ *
+ * @param {string|number|Date|null|undefined} value
+ * @param {Intl.DateTimeFormatOptions|string} [options]
+ * @param {string} [timeZone]
+ * @returns {Record<string, string>}
+ */
+export function formatToParts(value, options = {}, timeZone = undefined) {
+  const date = parseWhen(value);
+  if (!date) return {};
+
+  /** @type {Intl.DateTimeFormatOptions} */
+  let formatOptions = {};
+  let zone = timeZone;
+  if (typeof options === "string") {
+    zone = options;
+  } else if (options && typeof options === "object") {
+    formatOptions = options;
+    if (typeof options.timeZone === "string") zone = options.timeZone;
   }
-  return new Intl.DateTimeFormat("en-US", { ...options, timeZone: "UTC" });
+
+  return partsOf(formatterFor(formatOptions, validTimeZone(zone) ?? "UTC"), date);
 }
 
 /**
