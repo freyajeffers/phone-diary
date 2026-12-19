@@ -1,4 +1,4 @@
-## [0.31.4] — 2026-12-18
+## [0.32.0] — 2026-12-18
 
 ### Session recovery and refresh reliability
 
@@ -147,6 +147,29 @@
 - Added policy/consent-gated SMS and call-log collectors with composite watermarks, crisis-line exclusion, OTP redaction, and child-visible event receipts; wired both into the sync cycle and emergency-stop gate.
 - Added foreground-only QR pairing/check-in receipt handling, a visibly notified microphone voice-note service that hashes then deletes audio, and a secure crisis-action guard overlay.
 - Declared the required API 33+ permissions, optional hardware features, foreground voice service, and Device Owner force-lock/wipe policy declarations.
+
+## [Unreleased]
+
+### Changed
+
+- **One alphabet and one length for every code.** Pairing, recovery and restore codes are all
+  drawn from the pairing alphabet (no I, O, 0 or 1) by `pd_secure_code`, a single
+  `gen_random_bytes`-backed generator; recovery codes are now 8 characters like pairing
+  codes. Codes already issued stay valid until they expire (a code is spent by hashing what
+  was issued), and the app still accepts the 18/20-character hex legacy forms.
+- **The phone no longer guesses a code's kind from its shape.** Since a recovery code is now
+  indistinguishable from a pairing code, the setup screen tries pairing first and falls back
+  to recovery only when the server reports NOT_FOUND; legacy hex codes go straight to
+  recovery.
+
+### Added
+
+- **QR code scanning on the phone.** The setup screen's "Scan the code instead" opens a
+  CameraX sheet that decodes the square with ZXing (pure Java, works without Google Play
+  Services) and fills the code field; the button on the screen still performs the pairing or
+  recovery.
+- **QR codes on the portal beside every issued code** (restore and recovery), drawn with the
+  portal's own encoder, so a parent can show a code instead of reading it aloud.
 
 ## [Unreleased]
 
