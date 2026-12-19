@@ -14,9 +14,25 @@
  * document element, so a child that overflows the page reports it even when the page clips.
  */
 
+import { fileURLToPath } from "node:url";
+
 import { expect, test } from "@playwright/test";
 
 import { FONT_SCALES, THEMES, VISUAL_PAGES, serveVisual } from "./fixture-server.mjs";
+
+const VISUAL_FONTS_CSS = fileURLToPath(new URL("./fonts.css", import.meta.url));
+const VISUAL_RENDERING_CSS = `
+  html,
+  html *,
+  html *::before,
+  html *::after {
+    animation: none !important;
+    transition: none !important;
+    caret-color: transparent !important;
+    font-family: "HermesVisualTest", sans-serif !important;
+    -webkit-font-smoothing: antialiased !important;
+  }
+`;
 
 /** @type {Awaited<ReturnType<typeof serveVisual>>} */
 let server;
@@ -43,6 +59,31 @@ function scalesFor(theme) {
   return theme === "light" ? FONT_SCALES : FONT_SCALES.filter((scale) => scale === 2);
 }
 
+/**
+ * Apply the deterministic visual-test font and freeze rendering before each capture.
+ * @param {import("@playwright/test").Page} tab
+ */
+async function stabilizeVisualRendering(tab) {
+  await tab.addStyleTag({ path: VISUAL_FONTS_CSS });
+  await tab.addStyleTag({ content: VISUAL_RENDERING_CSS });
+  await tab.evaluate(() => document.fonts.ready);
+
+  const unexpectedFonts = await tab.evaluate(() => {
+    const visibleElements = [...document.querySelectorAll("*")].filter((element) => {
+      const style = getComputedStyle(element);
+      return style.display !== "none" && style.visibility !== "hidden" && element.getClientRects().length > 0;
+    });
+    return visibleElements
+      .filter((element) => !/^['\"]?HermesVisualTest['\"]?(?:,|$)/.test(getComputedStyle(element).fontFamily))
+      .map((element) => ({
+        element: element.tagName.toLowerCase(),
+        fontFamily: getComputedStyle(element).fontFamily,
+      }))
+      .slice(0, 10);
+  });
+  expect(unexpectedFonts, "visible elements must use HermesVisualTest first").toEqual([]);
+}
+
 for (const page of VISUAL_PAGES) {
   for (const theme of THEMES) {
     for (const scale of scalesFor(theme)) {
@@ -58,9 +99,8 @@ for (const page of VISUAL_PAGES) {
           },
           [theme, scale],
         );
-        // Web fonts are not used, but a page is only stable once the browser says its fonts
-        // are ready and a frame has been produced with the new root size.
-        await tab.evaluate(() => document.fonts.ready);
+        // Install the bundled font and freeze all rendering inputs before measuring or capturing.
+        await stabilizeVisualRendering(tab);
         await tab.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => resolve(undefined))));
 
         const overflow = await tab.evaluate(() => ({
