@@ -54,6 +54,15 @@ Components: the Kotlin standard library, `org.jetbrains.kotlinx:kotlinx-coroutin
 `org.jetbrains.kotlinx:kotlinx-serialization-json`,
 `org.jetbrains.kotlinx:kotlinx-serialization-core`.
 
+### ZXing
+
+Copyright (C) ZXing authors.
+Licensed under the Apache License, Version 2.0 —
+<https://www.apache.org/licenses/LICENSE-2.0>.
+
+Component: `com.google.zxing:core`, the QR-code encoder behind the pairing and
+recovery screens.
+
 ### UnifiedPush Android connector
 
 Copyright (C) UnifiedPush contributors.

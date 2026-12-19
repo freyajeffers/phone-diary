@@ -120,6 +120,11 @@
     "license": "EPL-1.0",
     "ships": false
   },
+  "com.google.zxing:core": {
+    "license": "Apache-2.0",
+    "ships": true,
+    "notice": "ZXing authors"
+  },
   "net.zetetic:sqlcipher-android": {
     "license": "BSD-3-Clause",
     "ships": true,
