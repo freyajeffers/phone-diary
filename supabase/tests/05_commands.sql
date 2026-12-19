@@ -40,7 +40,8 @@ values ('aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', 'dddddddd-dddd-dddd-dddd-ddddddd
         'policy_refresh', now() - interval '5 minutes', 'queued');
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 -- ---------------------------------------------------------------------------
 -- parent issues, device fetches and acknowledges

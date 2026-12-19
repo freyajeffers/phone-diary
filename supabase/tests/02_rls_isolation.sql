@@ -33,7 +33,8 @@ insert into public.devices (id, family_id, nickname, public_key_pem, key_fingerp
 
 -- let the caller reach pgTAP itself (rolled back with the transaction)
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"11111111-1111-1111-1111-111111111111","role":"authenticated"}';

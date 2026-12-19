@@ -50,7 +50,8 @@ insert into public.enrollment_sessions (family_id, code_hash, created_by, expire
    'b9000000-0000-0000-0000-00000000000a', now() + interval '15 minutes');
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 create temporary table pem as select
   E'-----BEGIN PUBLIC KEY-----\nMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAtest\n-----END PUBLIC KEY-----'::text as body;

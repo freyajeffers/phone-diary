@@ -37,7 +37,8 @@ values ('server-key-1', '-----BEGIN PUBLIC KEY-----placeholder-----END PUBLIC KE
 
 -- pgTAP reachable by the caller (rolled back with the transaction)
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 -- ---------------------------------------------------------------------------
 -- as the parent

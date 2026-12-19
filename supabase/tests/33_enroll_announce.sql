@@ -49,7 +49,8 @@ update public.enrollment_sessions
  where code_hash = extensions.digest('SPENTCODE', 'sha256');
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 -- A PEM that satisfies the shape check without being a real key.
 create temporary table pem as select

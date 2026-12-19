@@ -14,7 +14,8 @@ begin;
 create extension if not exists pgtap with schema extensions;
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 -- ---------------------------------------------------------------------------
 -- fixtures: two households, one device each, and a viewer
@@ -401,7 +402,7 @@ select extensions.is(
 
 select extensions.is(
   has_function_privilege('anon',
-    'public.rpc_read_diary_v1(uuid, integer)', 'EXECUTE'),
+    'public.rpc_read_diary_v1(uuid, integer, text[])', 'EXECUTE'),
   false,
   'a diary reader with no grant to anon, and no PUBLIC execute either');
 

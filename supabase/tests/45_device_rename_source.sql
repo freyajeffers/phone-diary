@@ -29,7 +29,8 @@ values ('dddddddd-0000-0000-0000-000000000045', 'cccccccc-cccc-cccc-cccc-ccccccc
         '66666666-6666-6666-6666-666666666666', 'Pixel 7a', 'k', 'fp-name', 'active');
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 set local role authenticated;
 
 -- the phone renames itself

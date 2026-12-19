@@ -25,7 +25,8 @@ insert into public.family_memberships (family_id, user_id, role, status) values
   ('dddd4444-0000-0000-0000-000000000004', 'aaaa1111-0000-0000-0000-000000000001', 'owner', 'active');
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 -- The Google account signs in and asks for what belongs to its address.
 set local role authenticated;

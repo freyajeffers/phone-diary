@@ -31,7 +31,8 @@ insert into public.devices (id, family_id, user_id, nickname, public_key_pem, ke
    '44444444-4444-4444-4444-444444444444', 'Device B', 'key-b', 'fp-b', 'active');
 
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 -- ---------------------------------------------------------------------------
 -- as device A
