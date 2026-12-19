@@ -188,8 +188,8 @@ function childCard({ family, child, devices, csrf, canManageChildren }) {
         .map(
           (/** @type {any} */ device) => `<li>${escapeHtml(device.nickname)}${
             device.stale
-              ? ` <span class="pill warn">quiet since ${escapeHtml(timeElement(device.last_seen_at, "before this device ever checked in"))}</span>`
-              : ` <span class="meta">checked in ${escapeHtml(timeElement(device.last_seen_at, "recently"))}</span>`
+              ? ` <span class="pill warn">quiet since ${timeElement(device.last_seen_at, "before this device ever checked in")}</span>`
+              : ` <span class="meta">checked in ${timeElement(device.last_seen_at, "recently")}</span>`
           }</li>`,
         )
         .join("")}</ul>`
