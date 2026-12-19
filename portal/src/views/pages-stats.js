@@ -10,6 +10,7 @@ import {
   searchSection,
   snapshotModal,
   timeZoneBadge,
+  typeChips,
 } from "../lib/diary-view.js";
 import { emptyState } from "../lib/empty-state.js";
 import { escapeHtml, relativeTime } from "../lib/format.js";
@@ -156,7 +157,7 @@ ${demo
  *
  * @param {{device: any, entries: any[], family: any, email?: string, csrf?: string,
  *   activity?: any[], page?: number, entriesHasNext?: boolean, timeZone?: string,
- *   week?: Array<{date: string, events?: number|null}>,
+ *   week?: Array<{date: string, events?: number|null}>, type?: string,
  *   search?: null | {q: string, results?: any[], total?: number, described?: string,
  *     unknown?: string[], mode?: string, degraded?: boolean, page?: number,
  *     pageSize?: number, recovery?: {label: string, q: string}[],
@@ -174,6 +175,7 @@ export function diaryPage({
   entriesHasNext = false,
   timeZone = "UTC",
   week = [],
+  type = "",
 }) {
   const currentPage = Number.isSafeInteger(Number(page)) && Number(page) >= 1 ? Number(page) : 1;
   const diaryPath = `/f/${family.id}/devices/${device.id}/diary`;
@@ -194,7 +196,14 @@ ${timeZoneBadge(timeZone)}`;
     : "";
 
   const timeline = `<h2>What happened</h2>${activityTimeline(activity, { familyId: family.id, deviceId: device.id })}`;
-  const searchHtml = searchSection({ ...(search ?? {}), action: diaryPath, familyId: family.id, deviceId: device.id });
+  const chips = typeChips({ action: diaryPath, q: search?.q ?? "", type });
+  const searchHtml = searchSection({
+    ...(search ?? {}),
+    action: diaryPath,
+    type,
+    familyId: family.id,
+    deviceId: device.id,
+  });
 
   const entriesPager = search
     ? ""
@@ -203,8 +212,8 @@ ${timeZoneBadge(timeZone)}`;
         page: currentPage,
         hasPrev: currentPage > 1,
         hasNext: Boolean(entriesHasNext),
-        prevHref: pageHref(diaryPath, { page: currentPage - 1 }),
-        nextHref: pageHref(diaryPath, { page: currentPage + 1 }),
+        prevHref: pageHref(diaryPath, { page: currentPage - 1, type }),
+        nextHref: pageHref(diaryPath, { page: currentPage + 1, type }),
         prevLabel: "Newer entries",
         nextLabel: "Older entries",
       });
@@ -214,7 +223,7 @@ ${timeZoneBadge(timeZone)}`;
     // would tell a parent her child's phone had recorded nothing, which is a
     // different and alarming claim from "this link is out of date".
     const notice = currentPage > 1 && !search
-      ? `<div class="notice" role="status"><strong>${t("body.w11b.pages-stats.8")}</strong> <a href="${escapeHtml(pageHref(diaryPath))}">${t("body.w11b.pages-stats.9")}</a>.</div>`
+      ? `<div class="notice" role="status"><strong>${t("body.w11b.pages-stats.8")}</strong> <a href="${escapeHtml(pageHref(diaryPath, { type }))}">${t("body.w11b.pages-stats.9")}</a>.</div>`
       : emptyState({
           illustration: "quiet_day",
           html: `<div class="notice" role="status"><strong>${t("body.w11b.pages-stats.10")}</strong>${t("body.w11b.pages-stats.11")}<a href="/f/${family.id}/devices/${device.id}/policy/advanced">collection settings</a>${t("body.w11b.pages-stats.12")}</div>`,
@@ -224,6 +233,7 @@ ${heading}
 ${weekStrip}
 ${timeline}
 ${searchHtml}
+${chips}
 ${notice}
 ${snapshotModal()}`;
   }
@@ -268,6 +278,7 @@ ${heading}
 ${weekStrip}
 ${timeline}
 ${searchHtml}
+${chips}
 <p class="lede">${t("body.w11b.pages-stats.13")}</p>
 <div class="cards">${rows}</div>
 ${entriesPager}
