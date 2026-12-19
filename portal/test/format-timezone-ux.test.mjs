@@ -5,6 +5,7 @@ import {
   absoluteTime,
   accessibleDuration,
   duration,
+  formatToParts,
   relativeTime,
   timeUntil,
   todayInLocalZone,
@@ -39,6 +40,43 @@ const DURATION_BOUNDARIES = [
   [86400, "1d 0h", "1 day"],
   [90000, "1d 1h", "1 day 1 hour"],
 ];
+
+test("formatToParts names the same instant in each requested timezone", () => {
+  const options = {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  };
+  const instant = "2026-12-05T20:02:00Z";
+
+  assert.deepEqual(formatToParts(instant, options, "Asia/Tokyo"), {
+    month: "12",
+    literal: ":",
+    day: "06",
+    year: "2026",
+    hour: "05",
+    minute: "02",
+  });
+  assert.deepEqual(formatToParts(instant, options, "America/New_York"), {
+    month: "12",
+    literal: ":",
+    day: "05",
+    year: "2026",
+    hour: "15",
+    minute: "02",
+  });
+});
+
+test("formatToParts uses UTC rather than the host timezone for an invalid zone", () => {
+  const instant = "2026-12-05T20:02:00Z";
+  assert.deepEqual(
+    formatToParts(instant, { year: "numeric", month: "2-digit", day: "2-digit" }, "Not/AZone"),
+    formatToParts(instant, { year: "numeric", month: "2-digit", day: "2-digit" }, "UTC"),
+  );
+});
 
 test("a minute boundary is a minute boundary for the eye and for the ear", () => {
   for (const [seconds, text, label] of DURATION_BOUNDARIES) {
