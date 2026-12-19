@@ -7,7 +7,8 @@ begin;
 
 create extension if not exists pgtap with schema extensions;
 grant usage on schema extensions to authenticated;
-grant execute on all functions in schema extensions to authenticated;
+-- pgtap functions are PUBLIC-executable by default, and a blanket execute grant
+-- would error on pg_net 0.20.4 member functions owned by supabase_admin (KB-FS-CI).
 
 insert into auth.users (id, email, email_confirmed_at) values
   ('d7100000-0000-0000-0000-000000000001', 'w71-owner@example.test', now()),
