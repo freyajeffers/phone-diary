@@ -83,6 +83,19 @@ class ConsentPreferences(
         const val FILE = "consent"
         const val KEY_GLOBAL = "global_consent_accepted"
         const val CATEGORY_CALL_LOG = "call_log"
+
+        /**
+         * The filesystem-metadata category.
+         *
+         * Its name is the one the server's closed allowlist uses
+         * (`policy_category_allowed()`), because the same string is the key a policy
+         * requires, the row this phone opts into, and the `consent_category` its
+         * `FILE_INVENTORY` events carry. Persistence is the shared preference file above
+         * with the same `category_consent:<name>` key as every other category, so it
+         * defaults to off exactly like them and is read by the same
+         * [categoryOptedIn] every collector asks.
+         */
+        const val CATEGORY_FILE_SYSTEM = "file_system"
     }
 }
 
