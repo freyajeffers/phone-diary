@@ -8,6 +8,10 @@
 
 - tools/publish-policy.sh now resolves its sign-policy endpoint from $FUNCTIONS when set (trailing slash tolerated), falling back to the stack's $API_URL/functions/v1 gateway only when it is not, and refuses with a clear error when neither is available. portal/test/e2e.sh exports its configured FUNCTIONS so the publish tool signs against the functions server the run's checks are aimed at, instead of silently ignoring it.
 
+### Test reliability (AUD-12)
+
+- The capacity harness's schema transform now strips `COMMENT ON POLICY` statements the same way it strips `CREATE POLICY` (same statement-aware, case-insensitive, multi-line rule), so the trailing alerts_read policy comment added by 20261209220000 no longer survives into the load and kills it with a syntax error. Getting past that revealed three more harness/schema drifts from the 2026-12-18 hardening, also fixed: the load now records one device_sync_proofs batch per device and names it from device_apps.sync_proof_id (the device_apps_signed_only trigger rejects unsigned inventory), seeds context_snapshots with the table's closed {state, value} vocabulary, and gives comms_metadata a per-device peer_hash_key (the trigger refuses the family-wide default). Re-measured end to end at 100 devices: 10.73 MB per device, ceiling ~49 devices at 500 MB, alarm at ~34.
+
 ### Session recovery and refresh reliability
 
 - Cross-household cleanup now leaves a durable retry marker if pairing fails mid-clear, so the next pairing attempt retries cleanup before proceeding instead of silently retaining partial old-family state.

@@ -63,6 +63,13 @@ endpoint and a spent enrollment session — plus, since the v7 wave, 400 daily s
 `to_regclass` guards in `load-additions.sql`: an older database without them should
 measure what it has rather than fail on a table it does not.
 
+The inventory rows are device-signed in the shipping schema (`device_apps_signed_only`),
+so the load records one `device_sync_proofs` row per device first and names it from
+`device_apps.sync_proof_id` — the same shape a real device batch produces, proof row and
+index entry included. Context-snapshot fields follow the table's closed vocabulary
+(`context_field_valid`), and comms rows carry a per-device `peer_hash_key` because the
+trigger refuses the family-wide default.
+
 Embeddings are one per retained event because that is what `job_unembedded_events_v1`
 selects: `event_search_text()` includes `package_name`, so almost every event qualifies
 — 13 of 13 in a live sample. They are stored as `halfvec(768)` because the column is

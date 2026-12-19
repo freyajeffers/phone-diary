@@ -11,7 +11,9 @@
 --      20 context snapshots (Class C, 7-day expiry)
 --     100 comms-metadata rows (90-day expiry)
 --      40 apps, 2 consents, 20 acknowledgements, 10 commands, 5 time requests,
---       4 capability reports, 1 push endpoint, 1 spent enrollment session
+--       4 capability reports, 1 push endpoint, 1 spent enrollment session, and — since
+--       the 2026-12-18 hardening made the inventory device-signed — 1 sync-proof row
+--       per device in device_sync_proofs.
 --
 -- The three post-§19.4 tables are loaded inside `to_regclass` guards: this harness must
 -- run against the schema a checkout actually ships, and an older database without them
@@ -33,9 +35,28 @@ set search_path = public, extensions;
 create temp table new_dev as
 select id, family_id, user_id from public.devices where nickname like 'Device %';
 
-insert into public.device_apps (device_id, package_name, label, version_name, is_system, first_seen_at, last_seen_at)
-select d.id, 'com.example.app' || n, 'App ' || n, '1.' || n, n % 7 = 0, now(), now()
-from new_dev d cross join generate_series(1, 40) n;
+-- The shipping schema makes the inventory device-signed evidence: the
+-- device_apps_signed_only trigger refuses an insert whose sync_proof_id is null or
+-- names a batch belonging to another device (20261209200000). The load therefore
+-- records one batch proof per device first, exactly as a real sync does — the
+-- device_sync_proofs_chain trigger assigns seq/prev itself, so the seed only needs
+-- a unique batch hash per device. The proof row and its index entry are part of
+-- what a real device's storage costs, so loading it keeps the measurement honest
+-- rather than disabling the trigger to dodge it.
+create temp table app_proof as
+with p as (
+  insert into public.device_sync_proofs (family_id, device_id, batch_sha256, event_count)
+  select d.family_id, d.id, encode(extensions.digest(d.id::text || ' apps', 'sha256'), 'hex'), 40
+  from new_dev d
+  returning id, device_id
+)
+select id, device_id from p;
+
+insert into public.device_apps (device_id, package_name, label, version_name, is_system, first_seen_at, last_seen_at, sync_proof_id)
+select d.id, 'com.example.app' || n, 'App ' || n, '1.' || n, n % 7 = 0, now(), now(), p.id
+from new_dev d
+join app_proof p on p.device_id = d.id
+cross join generate_series(1, 40) n;
 
 insert into public.permission_consents (family_id, device_id, category, disclosure_version, enabled, source, granted_at)
 select d.family_id, d.id, c.category, 1, true, 'settings', now()
@@ -94,11 +115,22 @@ begin
   end if;
 
   if to_regclass('public.context_snapshots') is not null then
+    -- Field names and shapes are the table's closed vocabulary (context_field_valid +
+    -- pd_context_snapshot_fields_valid): every entry must be {state, value} with the
+    -- state one of ok/unavailable/permission_denied, and a value that matches its
+    -- field's type. The old flat strings ('battery', 'dnd', …) were never names the
+    -- vocabulary knows.
     insert into public.context_snapshots (family_id, device_id, captured_at, local_date, fields, expires_at)
     select d.family_id, d.id, now() - (n || ' hours')::interval, (now() - (n || ' hours')::interval)::date,
            jsonb_build_object(
-             'battery', 'ok', 'network', 'wifi', 'dnd', 'off', 'rotation', 'portrait',
-             'theme', 'light', 'fold', 'flat', 'sensors', 'ok'),
+             'battery_pct', jsonb_build_object('state', 'ok', 'value', 78),
+             'is_charging', jsonb_build_object('state', 'ok', 'value', false),
+             'network_type', jsonb_build_object('state', 'ok', 'value', 'wifi'),
+             'dnd_mode', jsonb_build_object('state', 'ok', 'value', 'off'),
+             'screen_rotation', jsonb_build_object('state', 'ok', 'value', 'portrait'),
+             'theme_mode', jsonb_build_object('state', 'ok', 'value', 'light'),
+             'fold_state', jsonb_build_object('state', 'ok', 'value', 'flat'),
+             'sensors', jsonb_build_object('state', 'ok', 'value', jsonb_build_object('light_lux', 210))),
            (now() - (n || ' hours')::interval) + interval '7 days'
     from new_dev d cross join generate_series(1, 20) n;
   end if;
@@ -112,7 +144,7 @@ begin
            case when n % 2 = 0 then 'incoming' else 'outgoing' end,
            now() - (n || ' hours')::interval, 120,
            encode(extensions.digest(d.id::text || n, 'sha256'), 'hex'),
-           'family-v1', 'com.example.messenger', '{}'::jsonb, now() + interval '90 days'
+           'device-v1-' || substr(d.id::text, 1, 8), 'com.example.messenger', '{}'::jsonb, now() + interval '90 days'
     from new_dev d cross join generate_series(1, 100) n;
   end if;
 end

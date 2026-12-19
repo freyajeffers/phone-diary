@@ -130,33 +130,36 @@ because the previous numbers drifted from the schema they claimed to describe:
 
 | Devices loaded | Total tables | Bytes per device |
 |---:|---:|---:|
-| 100 | 1,068 MB | 11,200,348 |
+| 100 | 1,023 MB | 10,728,571 |
 
 Per-table split at 100 devices:
 
 | Table | Size | Share | Bytes per row |
 |---|---:|---:|---:|
-| `event_embeddings` (2,000/device) | 763 MB | 71.5% | 4,003 |
-| `device_events` (2,000/device) | 150 MB | 14.1% | 787 |
-| `usage_buckets` (3,600/device) | 115 MB | 10.8% | 336 |
-| `daily_summaries` (400/device) | 20 MB | 1.8% | 512 |
-| `audit_log` (200/device) | 8.7 MB | 0.8% | 447 |
-| `comms_metadata` (100/device) | 5.2 MB | 0.5% | 533 |
+| `event_embeddings` (2,000/device) | 676 MB | 66.0% | 3,543 |
+| `device_events` (2,000/device) | 151 MB | 14.7% | 789 |
+| `usage_buckets` (3,600/device) | 118 MB | 11.6% | 345 |
+| `daily_summaries` (400/device) | 20 MB | 1.9% | 511 |
+| `audit_log` (200/device) | 8.8 MB | 0.9% | 453 |
+| `comms_metadata` (100/device) | 5.3 MB | 0.5% | 546 |
 
-Resulting ceiling on a 500 MB database: **≈47 devices**, with the 70% alarm at **≈33**.
-`halfvec` is why this is 47 and not 27: the vector and its HNSW entry both halve, taking
-the dominant row from 8,098 bytes to 4,003. `fillfactor = 90` on the live table adds
-roughly a tenth of its heap back, and is included — the published number is the cost of
-the table as it ships, not of a table without the free space that keeps a re-embed in
-place.
+Resulting ceiling on a 500 MB database: **≈49 devices**, with the 70% alarm at **≈34**.
+The previous measurement (11.2 MB/device, ≈47) predated the 2026-12-18 hardening wave;
+re-running the harness after it — which had become impossible until AUD-12's stray
+`COMMENT ON POLICY` was stripped — adds the device-signed inventory's `device_sync_proofs`
+row per device and trims the embedding split. `halfvec` is why this is 49 and not 27: the
+vector and its HNSW entry both halve, taking the dominant row from 8,098 bytes to ~3,540.
+`fillfactor = 90` on the live table adds roughly a tenth of its heap back, and is included —
+the published number is the cost of the table as it ships, not of a table without the free
+space that keeps a re-embed in place.
 
 That replaces ≈168 devices (wrong by a factor of six) and then ≈27 (measured before
 `halfvec`). The three earlier errors were omissions rather than arithmetic: a table that
 never existed was counted; `event_embeddings` did not exist when the first measurement was
 taken; and `device_events` gained `search_text`, a stored `tsvector` and two GIN indexes,
-nearly doubling its cost per row. Semantic search is now 71.5% of the database on its own.
+nearly doubling its cost per row. Semantic search is now 66.0% of the database on its own.
 
-In practice 47 devices is 12–47 households, which still satisfies the promise that one
+In practice 49 devices is 12–49 households, which still satisfies the promise that one
 family can run this on the free tier indefinitely. It does not support a small user base,
 and the old figure implied it did.
 
@@ -165,11 +168,11 @@ quoting any of them**, since the numbers that were wrong before came from estima
 
 | Lever | What it removes | Projected bytes/device | Devices at 500 MB |
 |---|---|---:|---:|
-| Drop the HNSW index | about 55% of the 7.6 MB embedding cost — measured on a 20,000-row bench: 31 MB heap against a 39 MB index; search is scoped to one family, where an exact scan takes milliseconds | 6.8 MB | **≈77** |
-| Cap embeddings at 500 per device | 75% of the 7.6 MB embedding cost (keeps the most recent fifth of the searchable window) | 5.2 MB | **≈100** |
-| A 384-dimension model | half the vector and roughly half its index; not decided here, and it changes ranking enough that the benchmark in §22.14 has to be re-run, not assumed | 7.2 MB | **≈72** |
+| Drop the HNSW index | about 55% of the 7.1 MB embedding cost — measured on a 20,000-row bench: 31 MB heap against a 39 MB index; search is scoped to one family, where an exact scan takes milliseconds | 6.8 MB | **≈77** |
+| Cap embeddings at 500 per device | 75% of the 7.1 MB embedding cost (keeps the most recent fifth of the searchable window) | 5.4 MB | **≈97** |
+| A 384-dimension model | half the vector and roughly half its index; not decided here, and it changes ranking enough that the benchmark in §22.14 has to be re-run, not assumed | 7.2 MB | **≈73** |
 
-The two are additive: capping at 500 *and* dropping the index projects to ≈128 devices.
+The two are additive: capping at 500 *and* dropping the index projects to ≈118 devices.
 
 The device, not the server, is the system of record for event history. That is consistent with the product's local-first stance and it means a parent export must come from the device for anything older than 72 hours.
 
@@ -298,7 +301,7 @@ Consequences:
 | 13 | AGP 9.5.3 + Gradle 9.9.4 + Kotlin 2.4.21 + JDK 17 builds `compileSdk 37.2` | this repo's own `:app:assembleDebug` and unit tests | **verified directly** |
 | 14 | `com.jeffers.phonediary` is unused | grep across projects; F-Droid metadata holds only notimindlite and pantrycraft | verified |
 | 15 | Internal cross-references resolve | scripted §-scan over all docs: 76 references, 0 dangling | verified |
-| 16 | Device ceiling on a 500 MB database | PostgreSQL 17 loaded with the shipping schema, 100 devices, `pg_total_relation_size` per table (`tools/capacity/run.sh`) | **measured**: 11.2 MB/device → ~47 devices; alarm at ~33. The earlier 19.1 MB/device figure predated `halfvec`, and the 2.97 MB/device before that counted a table that never existed and predated semantic search (§19.4) |
+| 16 | Device ceiling on a 500 MB database | PostgreSQL 17 loaded with the shipping schema, 100 devices, `pg_total_relation_size` per table (`tools/capacity/run.sh`) | **measured**: 10.73 MB/device → ~49 devices; alarm at ~34. The earlier 19.1 MB/device figure predated `halfvec`, the 11.2 MB/device after it predated the 2026-12-18 hardening (device-signed inventory, snapshot vocabulary), and the 2.97 MB/device before that counted a table that never existed and predated semantic search (§19.4) |
 | 17 | Attestation verification is implementable on the host | `portal/src/lib/attest.js` decodes the real `KeyDescription` and both `AuthorizationList`s, pins Google's two anchors by SPKI digest, and is exercised by 32 tests over chains built to the Keymaster schema | **implemented and tested** against synthetic chains; a chain produced by a real handset has not been captured yet |
 | 18 | Migrations 0001–0004 apply and the grant floor holds on the hosted project | applied to `raqtetzymzzqskhukgzp`; grant/RLS queries and a cross-family isolation test run against it | **verified on Supabase** (see `supabase/README.md`) |
 | 19 | Supabase grants API roles full rights on new `postgres`-owned tables | `pg_default_acl` inspection of the hosted project | **confirmed**; closed by `20261122001514_default_privileges.sql`, probe table now shows `NONE` |
@@ -337,7 +340,7 @@ Also verified and repaired during this pass: the backend split had dropped the `
 | Key Attestation: real Android KeyDescription decode | the decoder reads every field Android documents (attestationVersion, security levels, challenge, `RootOfTrust`, `attestationApplicationId`, OS/patch levels) and is fed the same high-tag-number encoding keymaster uses; no chain from a physical handset has been captured and checked yet | capture one from the SM-F741U (`tools/attest/verify.mjs --chain …`) and add it as a fixture; decode failure already degrades to `security_level='unknown'`, not refusal |
 | `targetSdk 37` migration | deferred | ship on 36, migrate after a full device pass |
 | `pg_net` beta for email and keepalive | accepted risk | keepalive is also driven from the host `ops` timer; email failure degrades to in-app alerts |
-| Device ceiling | measured at ~47 per 500 MB (11.2 MB/device) with the alarm at ~33; semantic search is 71.5% of it | re-measure after any schema, index or retention change with `tools/capacity/run.sh`; levers in §19.4 |
+| Device ceiling | measured at ~49 per 500 MB (10.73 MB/device) with the alarm at ~34; semantic search is 66% of it | re-measure after any schema, index or retention change with `tools/capacity/run.sh`; levers in §19.4 |
 | Play Integrity unavailable | accepted consequence | attestation rests on Key Attestation; §18.10 limits re-stated |
 
 ### 21.4 Exit criteria to begin implementation

@@ -62,12 +62,18 @@ docker exec "$SRC" pg_dump -U postgres -d postgres --schema-only --schema=public
   #    pair must go together or the ALTER is left with no action.
   # Policies name auth.uid(), which does not exist outside Supabase, and they are
   # metadata rather than storage — the README already excludes them from the model.
+  # `COMMENT ON POLICY` goes with them: once the policy is stripped, the comment names
+  # an object that no longer exists (20261209220000 adds one for alerts_read), so the
+  # load would die on it just the same.
   LC_ALL=C awk '
     function flush() { if (hold != "") { print hold; hold = "" } }
     {
       line = $0; low = tolower(line)
-      if (inpolicy) { if (line ~ /;[[:space:]]*$/) inpolicy = 0; next }
-      if (low ~ /^create policy /) { if (line !~ /;[[:space:]]*$/) inpolicy = 1; next }
+      if (inskip) { if (line ~ /;[[:space:]]*$/) inskip = 0; next }
+      if (low ~ /^(create|comment on) policy( |$)/) {
+        if (line !~ /;[[:space:]]*$/) inskip = 1
+        next
+      }
       if (low ~ /^(create|alter) schema public/) next
       if (low ~ /^alter table .* (enable|disable) row level security/) next
       if (line ~ /^ALTER TABLE ONLY /) { flush(); hold = line; next }
