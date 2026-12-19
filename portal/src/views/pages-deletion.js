@@ -120,8 +120,11 @@ export function familyDeletionPanel({
   if (deletionState === "pending_deletion") {
     const code = receiptCode || status?.receipt_code || "";
     const executeAfter = status?.execute_after ? isoDateTime(status.execute_after) : "";
-    const when = executeAfter
-      ? `in ${escapeHtml(timeUntil(status.execute_after))}, on <time datetime="${executeAfter}">${escapeHtml(absoluteTime(status.execute_after))}</time>`
+    const until = executeAfter ? timeUntil(status.execute_after) : "";
+    // timeUntil already speaks as a complete phrase ("in 2 days"). The literal "in " in
+    // front of it read "erased in in 2 days"; only a future countdown fits this sentence.
+    const when = executeAfter && until.startsWith("in ")
+      ? `${escapeHtml(until)}, on <time datetime="${executeAfter}">${escapeHtml(absoluteTime(status.execute_after))}</time>`
       : "when the notice expires";
     const approvals = Number(status?.approvals ?? 0);
     const required = Number(status?.required_approvals ?? 1);

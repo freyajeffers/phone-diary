@@ -10,7 +10,7 @@ import { CSRF_EXEMPT, csrfVerdict, formErrorTarget, formRefusalPath } from "../l
 import { securityHeaders } from "../lib/http-security.js";
 import { logger, statusClass, uuidv7 } from "../lib/logging.js";
 import { metrics, routeClassForRequest } from "../lib/metrics.js";
-import { getFamily, pendingAsksCount } from "../lib/queries.js";
+import { familyRole, getFamily, pendingAsksCount } from "../lib/queries.js";
 import { clientKey, createRateLimiter } from "../lib/rate-limit.js";
 import { runWithRequestId } from "../lib/request-context.js";
 import { clientFor } from "../session.js";
@@ -500,7 +500,10 @@ export async function familyGuard(c, next) {
 
   c.set("session", session);
   c.set("client", client);
-  c.set("family", family);
+  // The membership role is part of the family the routes receive: pages decide what to
+  // offer from `family.role` (custody keys, update approval), and the row itself does not
+  // carry it. Creating the object once here means a route can never forget to ask.
+  c.set("family", { ...family, role: await familyRole(client, family.id, session.user_id) });
 
   // One count for the whole family, for the badge every family page shows in its header.
   // Asked here rather than by each route because the badge is part of the frame, and a

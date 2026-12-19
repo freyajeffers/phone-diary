@@ -108,6 +108,7 @@ export default {
     "The ask is queued. The phone shows it to the child, and it lapses in five minutes if nobody answers.",
   "notice.trust-recorded":
     "That level is recorded. The child can see it, and so can every later reader of the history.",
+  "notice.cosigned": "Your co-signature is recorded. Press the action again to finish.",
 
   // ---------------------------------------------------------------------------
   // Form refusals, addressed by the stable code in the URL

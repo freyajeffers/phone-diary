@@ -198,6 +198,7 @@ ${
  *   confirmPhrase?: string,
  *   consequence?: string,
  *   error?: string,
+ *   latched?: boolean,
  * }} opts
  */
 export function coSignPage({
@@ -224,6 +225,9 @@ export function coSignPage({
   confirmPhrase = "",
   consequence = "",
   error = "",
+  // Only a latched household needs the co-sign note; the page can also be reached for a
+  // household that has not latched, where "this household is in split custody" is false.
+  latched = true,
 }) {
   const keyOptions = keys
     .map((key) => `<option value="${escapeHtml(key.parent_key_id)}">${escapeHtml(keyDescription(key))}</option>`)
@@ -247,8 +251,7 @@ export function coSignPage({
 <p class="lede">${escapeHtml(family.name)}</p>
 ${error ? badNotice(error) : ""}
 <div class="notice" role="status">
-  <p><strong>${t("body.w11b.pages-custody.7")}</strong>
-  ${escapeHtml(summary)}</p>
+  <p>${latched ? `<strong>${t("body.w11b.pages-custody.7")}</strong> ` : ""}${escapeHtml(summary)}</p>
   <p class="meta">${t("body.w11b.pages-custody.8")}</p>
 </div>
 ${

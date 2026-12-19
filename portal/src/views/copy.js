@@ -52,6 +52,7 @@ const NOTICE_TONES = {
   "pause-ended": "ok",
   "media-requested": "ok",
   "trust-recorded": "ok",
+  "cosigned": "ok",
 };
 
 /** Every notice key, for the catalog-completeness gate. */

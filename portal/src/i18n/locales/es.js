@@ -95,6 +95,7 @@ export default {
     "La solicitud está en cola. El teléfono se la muestra al menor y caduca en cinco minutos si nadie responde.",
   "notice.trust-recorded":
     "Ese nivel está registrado. El menor puede verlo, al igual que cualquier lector posterior del historial.",
+  "notice.cosigned": "Tu firma está registrada. Vuelve a pulsar la acción para terminar.",
 
   "error.session": "Ese formulario caducó, así que no se cambió nada. Inténtalo de nuevo.",
   "error.csrf": "Ese formulario caducó, así que no se cambió nada. Inténtalo de nuevo.",

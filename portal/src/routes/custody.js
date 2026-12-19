@@ -96,8 +96,12 @@ export async function getCustodyKeys(c) {
     : c.req.query("notice") === "key-retired"
       ? "Key retired. A retired key cannot co-sign anything."
       : "";
+  const rawError = c.req.query("error");
   return renderCustody(c, c.req.param("familyId"), {
-    error: keyProblemSentence(c.req.query("error") ?? ""),
+    // A clean visit has no `error` in the URL. Passing "" through keyProblemSentence
+    // used to fall to its default sentence, so the page greeted every parent with a red
+    // "That key was not registered. Nothing changed." on a successful load.
+    error: rawError ? keyProblemSentence(rawError) : "",
     notice,
   });
 }
@@ -302,6 +306,7 @@ export async function getCoSignAction(c) {
           returnPath: `/f/${family.id}`,
           intent: {},
           error: "There is nothing to co-sign yet. Request the action first, then come back to this page.",
+          latched: false,
         }),
       }),
       409,
@@ -310,6 +315,7 @@ export async function getCoSignAction(c) {
 
   const listing = await parentKeys(client, family.id);
   const mine = (listing.keys ?? []).filter((/** @type {any} */ key) => key.mine === true && key.status === "active");
+  const standing = custodyStanding(listing);
   const data = prepared.data ?? {};
   const returnPath = cosignReturnPath(c.req.query("return"), `/f/${family.id}`);
   const canonical = String(data.canonical ?? "");
@@ -339,6 +345,7 @@ export async function getCoSignAction(c) {
         confirmPhrase,
         consequence: cosignConsequence(action),
         intent: {},
+        latched: standing.latched,
       }),
     }),
   );
@@ -366,7 +373,7 @@ export async function postCoSignAction(c) {
 
   const cosignature = readCosignature((name) => String(formValue(c, name) ?? ""));
   if (!cosignature || !challengeId) {
-    return c.redirect(formErrorPath(returnPath, "cosign_required"), 303);
+    return c.redirect(formErrorPath(returnPath, "cosign-required"), 303);
   }
 
   const signed = await requestPolicySignature({
@@ -380,7 +387,7 @@ export async function postCoSignAction(c) {
   });
   if (!signed.ok) {
     console.warn("portal: co-sign rejected:", signed.reason, action);
-    return c.redirect(formErrorPath(returnPath, "cosign_rejected"), 303);
+    return c.redirect(formErrorPath(returnPath, "cosign-rejected"), 303);
   }
   return c.redirect(`${returnPath}${returnPath.includes("?") ? "&" : "?"}notice=cosigned`, 303);
 }

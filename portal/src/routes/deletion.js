@@ -51,6 +51,16 @@ export async function postFamilyDelete(c) {
 
   const { error } = await requestFamilyDeletion(client, family.id, typed);
   if (error) {
+    // A latched (split-custody) household refuses a destructive request until the other
+    // parent's key has co-signed it. The co-sign page is the one step that changes the
+    // answer; the code map below would otherwise call this "delete-forbidden" and tell an
+    // owner they are not the owner.
+    if (String(error.message ?? "") === "PARENT_COSIGNATURE_REQUIRED") {
+      return c.redirect(
+        `/f/${family.id}/custody/cosign?action=delete_family&return=${encodeURIComponent(back)}`,
+        303,
+      );
+    }
     const code = String(error.code ?? "");
     // A host with no receipt key refuses the request before marking anything, and that is
     // an operator problem: the sentence says so rather than "try again", which would be
