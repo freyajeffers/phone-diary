@@ -27,8 +27,15 @@ import java.util.UUID
  * on a machine without Docker:
  *
  *   npx supabase start
- *   PD_SUPABASE_URL=http://127.0.0.1:54321 PD_ANON_KEY=... \
- *     ./gradlew :app:testDebugUnitTest --tests '*LiveEnrollmentTest'
+ *   PD_SUPABASE_URL=http://127.0.0.1:54321 \
+ *   PD_ANON_KEY=$(npx supabase status -o env | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p') \
+ *   PD_ALLOW_LOOPBACK_HTTP=true ./gradlew :app:testDebugUnitTest --tests '*LiveEnrollmentTest'
+ *
+ * `PD_ALLOW_LOOPBACK_HTTP=true` is required only for the stock local HTTP endpoint;
+ * HTTPS endpoints do not need it. This opt-in accepts only 127.0.0.1, localhost,
+ * or ::1. WARNING: PD_ALLOW_LOOPBACK_HTTP=true enables insecure cleartext HTTP to
+ * loopback for LiveEnrollmentTest only; never use this mode against production or
+ * a non-loopback host.
  *
  * It writes to the local development database only: one anonymous user, one
  * device row, one event, one usage bucket.

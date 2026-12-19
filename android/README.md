@@ -248,10 +248,16 @@ real Compose through Robolectric (below):
   parent issues a pairing code, an anonymous device enrolls with it, the same
   code is refused for a second device, an envelope uploads and is counted, a
   replayed event id is a no-op, and the client verifies a self-signed policy.
+  The stock local HTTP endpoint requires the explicit
+  `PD_ALLOW_LOOPBACK_HTTP=true` opt in; it only permits `127.0.0.1`, `localhost`
+  and `::1`, and is never valid for production or another host. Use an HTTPS
+  reverse proxy URL instead when testing TLS end to end. The test prints:
+  `WARNING: PD_ALLOW_LOOPBACK_HTTP=true enables insecure cleartext HTTP to loopback for LiveEnrollmentTest only; never use this mode against production or a non-loopback host.`
 
 ```bash
-PD_SUPABASE_URL=http://127.0.0.1:54321 PD_ANON_KEY=$(npx supabase status -o env | ...) \
-  ./gradlew :app:testDebugUnitTest --tests '*LiveEnrollmentTest'
+PD_SUPABASE_URL=http://127.0.0.1:54321 \
+PD_ANON_KEY=$(npx supabase status -o env | sed -n 's/^ANON_KEY="\(.*\)"$/\1/p') \
+PD_ALLOW_LOOPBACK_HTTP=true ./gradlew :app:testDebugUnitTest --tests '*LiveEnrollmentTest'
 ```
 
 It writes to the local development database: one anonymous user, one device,
