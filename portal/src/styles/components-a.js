@@ -277,7 +277,6 @@ export const COMPONENTS_A_CSS = `
     --screen-preview-stroke: var(--rule);
     --screen-preview-hatch: var(--line);
     --screen-preview-muted-text: var(--muted);
-    --screen-preview-halo: var(--accent-soft);
     --screen-preview-scroll-track: var(--line);
     --screen-preview-truncation-footer: var(--muted);
     --screen-preview-webview: var(--sunken);
@@ -297,7 +296,6 @@ export const COMPONENTS_A_CSS = `
     --screen-preview-stroke: #6f6a60;
     --screen-preview-hatch: #e2ded7;
     --screen-preview-muted-text: #5c574e;
-    --screen-preview-halo: #d9e7e0;
     --screen-preview-scroll-track: #b4afa5;
     --screen-preview-truncation-footer: #5c574e;
     --screen-preview-webview: #f2efe8;
@@ -312,7 +310,6 @@ export const COMPONENTS_A_CSS = `
     --screen-preview-stroke: #8c8578;
     --screen-preview-hatch: #2b2d31;
     --screen-preview-muted-text: #9a978f;
-    --screen-preview-halo: #23372f;
     --screen-preview-scroll-track: #56585d;
     --screen-preview-truncation-footer: #9a978f;
     --screen-preview-webview: #101114;
@@ -325,7 +322,6 @@ export const COMPONENTS_A_CSS = `
     --screen-preview-stroke: #3a3a3a;
     --screen-preview-hatch: #767676;
     --screen-preview-muted-text: #2e2e2e;
-    --screen-preview-halo: #d5ede3;
     --screen-preview-scroll-track: #767676;
     --screen-preview-truncation-footer: #2e2e2e;
     --screen-preview-webview: #f2f2f2;
@@ -362,7 +358,7 @@ export const COMPONENTS_A_CSS = `
   }
   .screen-preview-svg .screen-preview-canvas-halo {
     fill: none;
-    stroke: var(--screen-preview-halo);
+    stroke: var(--screen-preview-palette);
     stroke-width: 3;
     vector-effect: non-scaling-stroke;
   }
