@@ -109,6 +109,9 @@ object CollectionGate {
             // this one, which meant a category could read as "off" on the phone while the
             // collector still read it; it asks this gate as well now, so the answer is one.
             "notification_text",
+            // A file inventory is a picture of what she keeps on her phone, which is hers to
+            // agree to on the phone itself and not only in a parent's policy.
+            "file_system",
         )
 
     @Volatile

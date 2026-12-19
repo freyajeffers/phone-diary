@@ -56,6 +56,7 @@ object ConsentEscalation {
             "audio" -> "sound around your phone"
             "camera" -> "photos taken for a check-in"
             "location_precise" -> "your exact location"
+            "file_system" -> "the details of the files on your phone"
             else -> category.replace('_', ' ')
         }
 

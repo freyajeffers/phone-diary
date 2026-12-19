@@ -16,7 +16,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(48);
+select extensions.plan(53);
 
 -- ---------------------------------------------------------------------------
 -- fixtures: two households, one phone for the inventory and one for ingest,
@@ -244,10 +244,21 @@ reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"f9000000-0000-0000-0000-000000000004","role":"authenticated","is_anonymous":true}';
 
+select extensions.throws_ok(
+  $$select public.rpc_record_consent_v1('file_system', true, 1, 'settings')$$,
+  'PT409', 'PERMISSION_REQUIRED',
+  'consent is refused until the phone reports the storage access as granted');
+
+select extensions.is(
+  (public.rpc_report_capabilities_v1(
+     '[{"capability":"file_system","state":"granted"}]'::jsonb) ->> 'reported'),
+  '1',
+  'the file_system capability is a name the server accepts');
+
 select extensions.is(
   public.rpc_record_consent_v1('file_system', true, 1, 'settings') ->> 'enabled',
   'true',
-  'the child can consent to file_system collection');
+  'and then the child can consent to file_system collection');
 
 reset role;
 
@@ -490,6 +501,30 @@ select extensions.is(
 select extensions.is(
   (public.verify_audit_chain('f9100000-0000-0000-0000-000000000001') ->> 'broken')::int,
   0, 'the appended entries keep the chain verifiable');
+
+-- ---------------------------------------------------------------------------
+-- §6 the file_system capability is a closed list with one new member
+-- ---------------------------------------------------------------------------
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"f9000000-0000-0000-0000-000000000004","role":"authenticated","is_anonymous":true}';
+
+select extensions.throws_ok(
+  $$select public.rpc_report_capabilities_v1('[{"capability":"telepathy","state":"granted"}]'::jsonb)$$,
+  'PT400', 'VALIDATION_FAILED',
+  'a near-miss capability name is still refused, taking the whole report with it');
+
+select extensions.is(
+  (select state from public.device_capabilities
+    where device_id = 'f9200000-0000-0000-0000-000000000002'
+      and capability = 'file_system'),
+  'granted', 'the reported state is stored under its own name');
+
+select extensions.throws_ok(
+  $$select public.rpc_record_consent_v1('file_system', false, 1, 'settings')$$,
+  'PT409', 'CONSENT_REVOCATION_NOT_ALLOWED',
+  'consent stays enable-only; a stop is local, never a server row');
+
+reset role;
 
 select * from extensions.finish();
 rollback;

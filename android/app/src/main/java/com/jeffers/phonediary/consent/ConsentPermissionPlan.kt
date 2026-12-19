@@ -1,5 +1,7 @@
 package com.jeffers.phonediary.consent
 
+import com.jeffers.phonediary.StoragePermissions
+
 /** The Android grant that must accompany one server consent category. */
 data class ConsentPermission(
     val category: String,
@@ -88,8 +90,31 @@ object ConsentPermissionPlan {
                     runtimePermissions = listOf("android.permission.READ_SMS"),
                     capability = "sms",
                 ),
+            // The media grants. `runtimePermissions` is what the prompt asks for and
+            // `requiredRuntimePermissions` is what must be held before consent can be
+            // recorded; both come from StoragePermissions, which is the one place the
+            // API 33 split (three granular media grants) and the legacy single grant
+            // are distinguished. This entry is the API 33+ set; `forCategory` rebuilds it
+            // for the running SDK so an older image gets the set its Android knows.
+            "file_system" to
+                ConsentPermission(
+                    category = "file_system",
+                    runtimePermissions = StoragePermissions.MEDIA_PERMISSIONS,
+                    requiredRuntimePermissions = StoragePermissions.MEDIA_PERMISSIONS,
+                    capability = "file_system",
+                ),
         )
 
-    fun forCategory(category: String): ConsentPermission =
-        permissions[category] ?: throw IllegalArgumentException("unknown consent category: $category")
+    fun forCategory(category: String): ConsentPermission {
+        val permission =
+            permissions[category] ?: throw IllegalArgumentException("unknown consent category: $category")
+        // The media permissions are the one SDK-dependent set: resolved here, per call,
+        // rather than frozen into the map when the object was first touched.
+        return if (category == "file_system") permission.copyForStorageSdk() else permission
+    }
+
+    private fun ConsentPermission.copyForStorageSdk(): ConsentPermission {
+        val forSdk = StoragePermissions.current()
+        return copy(runtimePermissions = forSdk, requiredRuntimePermissions = forSdk)
+    }
 }
