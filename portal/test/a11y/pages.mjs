@@ -53,7 +53,7 @@ const policyBody = {
       { package: "com.android.chrome", daily_budget_seconds: 1800 },
       { package: "com.example.chat", daily_budget_seconds: 900 },
     ],
-    collection: { required: ["usage", "location"] },
+    collection: { required: ["usage", "location", "file_system"] },
     capture: {
       app_open_seconds: 5,
       screen_text_seconds: 60,
