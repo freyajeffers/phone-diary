@@ -19,6 +19,7 @@
 //      with its spoken twin beside it — see accessibleDuration().
 
 import { accessibleDuration, absoluteTime, escapeHtml, relativeTime } from "./format.js";
+import { resolveEventType } from "./search.js";
 import { timeElement } from "../views/primitives.js";
 import { t } from "../i18n/index.js";
 import { renderScreenPreviewSvg } from "./screen-preview-svg.js";
@@ -40,18 +41,20 @@ export function highlight(snippet) {
 /**
  * A diary URL with the state that has to survive a page change.
  *
- * Only two things exist here: the query and the page. Rebuilding the URL from
- * these rather than copying the request's query string means a stale parameter
- * cannot be carried into a link, and `URLSearchParams` does the percent-encoding
- * (a search for `in:Signal & "Mum"` has to survive the round trip).
+ * Only three things exist here: the query, the page and the event-type filter.
+ * Rebuilding the URL from these rather than copying the request's query string
+ * means a stale parameter cannot be carried into a link, and `URLSearchParams`
+ * does the percent-encoding (a search for `in:Signal & "Mum"` has to survive
+ * the round trip).
  *
  * @param {string} action the diary path, unescaped
- * @param {{q?: string, page?: number}} [state]
+ * @param {{q?: string, page?: number, type?: string}} [state]
  */
-export function pageHref(action, { q = "", page = 1 } = {}) {
+export function pageHref(action, { q = "", page = 1, type = "" } = {}) {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
   if (page > 1) params.set("page", String(page));
+  if (type) params.set("type", type);
   const query = params.toString();
   return query ? `${action}?${query}` : action;
 }
@@ -101,6 +104,71 @@ export function filterChips({ action, filters }) {
     return `<li><a class="filter-chip" href="${escapeHtml(href)}" aria-label="${escapeHtml(remove)}">${escapeHtml(filter.label)}<span class="filter-chip-x" aria-hidden="true">×</span></a></li>`;
   });
   return `<ul class="filter-chips" aria-label="Filters narrowing this search">${items.join("")}</ul>`;
+}
+
+/**
+ * The eight words a parent can narrow the whole diary to with one press.
+ *
+ * Every value is one of `TYPE_ALIASES`'s keys (see `resolveEventType` in
+ * search.js): the chip row is a picture of that map's user-facing half, and
+ * the words here are the only spellings it may offer. "Snapshots" and "Screen
+ * Text" share a canonical type but not a filter — the snapshot chip asks for
+ * `hasSnapshot` too — which is why the row links by the token, never by the
+ * type it narrows to.
+ *
+ * @typedef {{label: string, token: string}} TypeChip
+ * @type {TypeChip[]}
+ */
+const TYPE_CHIP_WORDS = [
+  { label: "All", token: "" },
+  { label: "Apps", token: "app" },
+  { label: "Calls", token: "calls" },
+  { label: "Messages", token: "sms" },
+  { label: "Screen Text", token: "SCREEN_TEXT" },
+  { label: "Location", token: "location" },
+  { label: "Files", token: "file" },
+  { label: "Snapshots", token: "snapshot" },
+];
+
+/**
+ * The diary's one-click type filters: a row of plain links, no script, no
+ * state beyond the URL the parent is already on.
+ *
+ * Each chip is the current URL with the `type` param set to its token (the
+ * "All" chip drops the param), so an active search (`q`) survives the press
+ * and only the type changes. Which chip is active is decided by meaning, not
+ * spelling: the raw `?type=` value and each chip's token are both resolved
+ * through `resolveEventType`, so `?type=CALL_LOG` marks the Calls chip just
+ * as `?type=calls` does, and the row never claims a filter the route did not
+ * apply. An unresolvable type marks nothing and draws no "Clear filter" —
+ * the row still offers every word, and the diary below is unfiltered.
+ *
+ * @param {{action: string, q?: string, type?: string|null}} opts `type` is the
+ *   raw `?type=` value the route accepted (an unknown token still renders,
+ *   escaped, but marks no chip).
+ */
+export function typeChips({ action, q = "", type = null }) {
+  const activeSpec = typeof type === "string" && type.trim() ? resolveEventType(type) : null;
+  const sameFilter = /** @param {string} token @return {boolean} */ (token) => {
+    const spec = resolveEventType(token);
+    return Boolean(
+      activeSpec &&
+        spec &&
+        spec.types.length === activeSpec.types.length &&
+        spec.types.every((/** @param {string} name @param {number} i */ name, i) => name === activeSpec.types[i]) &&
+        Boolean(spec.hasSnapshot) === Boolean(activeSpec.hasSnapshot),
+    );
+  };
+  const chip = /** @param {TypeChip} word */ ({ label, token }) => {
+    const href = pageHref(action, { q, type: token });
+    const current = token && sameFilter(token) ? ' aria-current="true"' : "";
+    const cls = current ? ' class="type-chip active"' : ' class="type-chip"';
+    return `<li><a${cls}${current} href="${escapeHtml(href)}">${escapeHtml(label)}</a></li>`;
+  };
+  const clear = activeSpec
+    ? `<li class="type-chip-clear"><a class="type-chip" href="${escapeHtml(pageHref(action, { q }))}">Clear filter<span class="filter-chip-x" aria-hidden="true">×</span></a></li>`
+    : "";
+  return `<ul class="type-chips" aria-label="Filter by event type">${TYPE_CHIP_WORDS.map(chip).join("")}${clear}</ul>`;
 }
 
 /**
@@ -173,7 +241,7 @@ export function resultLinkLabel(eventType) {
  *   action: string, q?: string, results?: any[], total?: number, described?: string,
  *   unknown?: string[], mode?: string, degraded?: boolean, page?: number, pageSize?: number,
  *   recovery?: {label: string, q: string}[], filters?: {token: string, label: string, q: string}[],
- *   familyId?: string, deviceId?: string,
+ *   type?: string, familyId?: string, deviceId?: string,
  * }} opts
  */
 export function searchSection({
@@ -189,6 +257,7 @@ export function searchSection({
   pageSize = 25,
   recovery = [],
   filters = [],
+  type = "",
   familyId = "",
   deviceId = "",
 }) {
@@ -234,7 +303,7 @@ export function searchSection({
           : `${total} match${total === 1 ? "" : "es"}${range}${described ? ` · ${escapeHtml(described)}` : ""}`}</p>`
     : "";
   const pastEndNote = pastEnd
-    ? `<div class="notice" role="status"><strong>No results on page ${page}.</strong> <a href="${escapeHtml(pageHref(action, { q, page: lastPage }))}">Go to the last page</a>.</div>`
+    ? `<div class="notice" role="status"><strong>No results on page ${page}.</strong> <a href="${escapeHtml(pageHref(action, { q, page: lastPage, type }))}">Go to the last page</a>.</div>`
     : "";
 
   // "No matches" is a dead end unless it offers the next question. The offers come from
@@ -242,7 +311,7 @@ export function searchSection({
   // only turns its {label, q} pairs into links built by the same pageHref() the pager
   // uses, so a recovery link and a page link cannot encode a query two different ways.
   const recoveryLinks = q && total === 0 && !pastEnd
-    ? recovery.map((offer) => `<a href="${escapeHtml(pageHref(action, { q: offer.q }))}">${escapeHtml(offer.label)}</a>`)
+    ? recovery.map((offer) => `<a href="${escapeHtml(pageHref(action, { q: offer.q, type }))}">${escapeHtml(offer.label)}</a>`)
     : [];
   const recoveryNote = recoveryLinks.length
     ? `<div class="notice"><strong>Try a smaller search.</strong> ${orList(recoveryLinks)}.</div>`
@@ -267,8 +336,8 @@ export function searchSection({
         page,
         hasPrev: page > 1,
         hasNext: page * pageSize < total,
-        prevHref: pageHref(action, { q, page: page - 1 }),
-        nextHref: pageHref(action, { q, page: page + 1 }),
+        prevHref: pageHref(action, { q, page: page - 1, type }),
+        nextHref: pageHref(action, { q, page: page + 1, type }),
       })
     : "";
 

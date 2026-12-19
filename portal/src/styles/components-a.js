@@ -148,8 +148,10 @@ export const COMPONENTS_A_CSS = `
      changing the palette, or leaving, repaints immediately. */
   @media (prefers-reduced-motion: no-preference) {
     a:hover, button:hover, .button:hover, summary:hover, .chip:hover, .filter-chip:hover,
+    .type-chip:hover,
     a:focus-visible, button:focus-visible, .button:focus-visible, summary:focus-visible,
-    .chip:focus-visible, .filter-chip:focus-visible, input:focus-visible, select:focus-visible,
+    .chip:focus-visible, .filter-chip:focus-visible, .type-chip:focus-visible,
+    input:focus-visible, select:focus-visible,
     textarea:focus-visible {
       transition:
         background-color var(--motion-fast) var(--motion-ease),
@@ -230,6 +232,26 @@ export const COMPONENTS_A_CSS = `
   .filter-chip:hover { border-color: var(--accent); }
   .filter-chip-x { color: var(--muted); font-size: 1.15em; line-height: 1; }
   .filter-chip:hover .filter-chip-x { color: var(--fg); }
+  /* The diary's one-click type filters. Same pill, same 44px floor, same wrapping
+     as the removal chips above — the only new statement is what "chosen" looks
+     like, and it is the same accent pair a checked radio chip draws
+     (.chip:has(:checked) below), so one kind of "this one" reads the same
+     everywhere on the page. The active chip is still a link: it re-states the
+     URL the parent is already on, which the back button and a bookmark both
+     understand, and aria-current is what tells a screen reader which pill that
+     is. "Clear filter" is the same pill with the × the removal chips use, and
+     it is a list item of its own so the row's flex-wrap treats it as one
+     indivisible word rather than splitting "Clear" from "filter". */
+  .type-chips { display: flex; flex-wrap: wrap; gap: .4rem; margin: .5rem 0 .8rem;
+    padding: 0; list-style: none; }
+  .type-chip { display: inline-flex; align-items: center; gap: .45rem; max-width: 100%;
+    min-height: 44px; padding: .3rem .7rem; border: 1px solid var(--line);
+    border-radius: var(--radius-pill); background: var(--card); color: var(--fg);
+    font-size: var(--text-xs); font-weight: 600; text-decoration: none;
+    overflow-wrap: anywhere; }
+  .type-chip:hover { border-color: var(--accent); }
+  .type-chip.active { background: var(--accent-soft); color: var(--on-accent-soft);
+    border-color: var(--accent); }
   /* A screen capture is a quotation and has to look like one: the row's own meta line
      says "screen text", and a rule down the side keeps the diary's voice separate from
      the words it quoted. A long capture scrolls inside its quote rather than pushing the

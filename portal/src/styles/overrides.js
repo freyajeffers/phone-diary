@@ -128,7 +128,7 @@ export const OVERRIDES_CSS = `
     .card, .panel, .facts > div, fieldset, .notice, .notice.warn, .notice.bad, .notice.ok,
     .pill, .badge, .empty, .danger-action, .confirm, pre.command, input, select, textarea, table, th, td,
     .nav-drawer > summary, .nav-drawer nav, .chip, .switch-track, .mirror, .bedtime-bar,
-    .filter-chip, .policy-actions { border-color: CanvasText; }
+    .filter-chip, .type-chip, .policy-actions { border-color: CanvasText; }
     /* A quotation is marked by its rule, which colour cannot carry here: the rule is
        kept and drawn in the system ink like every other border on the page. */
     .timeline blockquote { background: Canvas; border-inline-start-color: CanvasText; color: CanvasText; }
@@ -177,7 +177,7 @@ export const OVERRIDES_CSS = `
      may break between rows, never through one, and repeats its headings. */
   @media print {
     header.bar, footer, .subnav, .skip-link, .pager, .nav-drawer, form, button, .button,
-    .filter-chips { display: none; }
+    .filter-chips, .type-chips { display: none; }
     :root { color-scheme: light; }
     body { background: #fff; color: #000; font-size: 11pt; }
     main { max-width: none; margin: 0; padding: 0; }

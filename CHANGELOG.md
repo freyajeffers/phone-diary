@@ -1,3 +1,7 @@
+### Diary event-type filter chips (KB-FILTER-01)
+
+- The diary view now renders a one-click type-filter chip row (All, Apps, Calls, Messages, Screen Text, Location, Files, Snapshots) as pure server-rendered links on the current URL plus `?type=<token>`, preserving any active search. The active filter is marked with `aria-current="true"` and the accent chip style regardless of the spelling used in the URL (alias or canonical name), a visible "Clear filter" link drops only the type param, and an unknown type renders the unfiltered row with no active chip rather than a chip that lies. Pagination, past-the-end and zero-result recovery links all carry the active filter, and the whole row works with JavaScript disabled — no script, no handlers, no inline styles. Route-side filtering of the timeline/search reads arrives with the `?type=` route task.
+
 ## [0.32.0] — 2026-12-18
 
 ### Test reliability (AUD-02)
