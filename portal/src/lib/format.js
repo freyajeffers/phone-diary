@@ -151,6 +151,39 @@ function formatterFor(options, timeZone) {
  * a cross-midnight conversion legible — the number that changes is the one labelled `day`,
  * not the 9th character of a string.
  *
+ * The public helper always supplies a time zone, defaulting to UTC when one is omitted or
+ * invalid. That makes the result independent of the server's host time zone. The string
+ * overload is intentional: callers that only need a zone can use
+ * `formatToParts(value, "America/Los_Angeles")`, while callers needing a custom locale
+ * shape can pass `formatToParts(value, options, timeZone)`.
+ *
+ * @param {string|number|Date|null|undefined} value
+ * @param {Intl.DateTimeFormatOptions|string} [options]
+ * @param {string} [timeZone]
+ * @returns {Record<string, string>}
+ */
+export function formatToParts(value, options = {}, timeZone = undefined) {
+  const date = parseWhen(value);
+  if (!date) return {};
+
+  /** @type {Intl.DateTimeFormatOptions} */
+  let formatOptions = {};
+  let zone = timeZone;
+  if (typeof options === "string") {
+    zone = options;
+  } else if (options && typeof options === "object") {
+    formatOptions = options;
+    zone = typeof options.timeZone === "string" ? options.timeZone : timeZone;
+  }
+
+  const formatter = formatterFor({ ...formatOptions, timeZone: validTimeZone(zone) ?? "UTC" }, zone);
+  return partsOf(formatter, date);
+}
+
+/**
+ * Format an already-constructed date with a formatter. Kept private so every existing
+ * formatter can share the same named-part conversion without exposing formatter instances.
+ *
  * @param {Intl.DateTimeFormat} formatter
  * @param {Date} date
  * @returns {Record<string, string>}
