@@ -18,6 +18,14 @@
     <string name="guard_notifications_action">Allow notifications</string>
     <string name="guard_notifications_settings_action">Open notification settings</string>
 
+    <!-- The file_system permission card. It only appears after the child turns the
+         category on, so the sentence is about what the category does, and it names the
+         boundary explicitly: metadata is collected, contents are not. -->
+    <string name="guard_file_system_title">File access is off</string>
+    <string name="guard_file_system_sentence">You turned on file details, but Android has not allowed access yet. Phone Diary records only details about files — name, path, size, type, modified time and a short hash of the beginning — and never reads or sends what is inside them.</string>
+    <string name="guard_file_system_action">Allow file access</string>
+    <string name="guard_file_system_settings_action">Open app settings</string>
+
     <!-- Android 13's restricted settings (v7 W08-01). The steps are Android's own menu, so
          they are quoted rather than paraphrased; the intro is conditional because the
          platform has no query for "already allowed". -->

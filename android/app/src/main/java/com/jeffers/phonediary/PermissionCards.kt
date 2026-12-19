@@ -1,9 +1,11 @@
 package com.jeffers.phonediary
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,11 +21,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import com.jeffers.phonediary.consent.ConsentPreferences
 import com.jeffers.phonediary.data.AccessibilityState
 import com.jeffers.phonediary.device.BatteryOptimization
 import com.jeffers.phonediary.device.BatteryStanding
@@ -39,6 +43,7 @@ import kotlinx.coroutines.delay
 internal enum class HomePermissionCard {
     ACCESSIBILITY,
     NOTIFICATIONS,
+    FILE_SYSTEM,
 }
 
 /**
@@ -49,18 +54,29 @@ internal enum class HomePermissionCard {
  * restricted settings (the Accessibility switch is greyed out and no sentence explains it)
  * and an OEM battery manager that stops the app overnight. Both default to the quiet
  * answer so a caller that only knows about permissions cannot accidentally raise an alarm.
+ *
+ * [fileSystemConsentOn] and [fileSystemGranted] are the filesystem-metadata pair, and they
+ * are deliberately two facts rather than one: Android's grant without the child's opt-in
+ * records nothing, and the opt-in without the grant can only ask. The card is drawn for the
+ * second case only, which is why consent is what decides whether it appears at all.
  */
 internal data class HomePermissionState(
     val accessibilityGranted: Boolean,
     val notificationsGranted: Boolean,
     val batteryUnrestricted: Boolean = true,
     val restrictedSettingsMayApply: Boolean = false,
+    val fileSystemConsentOn: Boolean = false,
+    val fileSystemGranted: Boolean = false,
 )
 
 internal fun visiblePermissionCards(state: HomePermissionState): List<HomePermissionCard> =
     buildList {
         if (!state.accessibilityGranted) add(HomePermissionCard.ACCESSIBILITY)
         if (!state.notificationsGranted) add(HomePermissionCard.NOTIFICATIONS)
+        // Only after the child turns the category on: a card asking for media access
+        // before she has agreed to file metadata collection would be a prompt for
+        // something the phone is not collecting.
+        if (state.fileSystemConsentOn && !state.fileSystemGranted) add(HomePermissionCard.FILE_SYSTEM)
     }
 
 /** Battery guidance is shown until the exemption is proven, never on a failed read. */
@@ -105,6 +121,11 @@ private const val PERMISSION_STATE_POLL_MS = 2_000L
  * app between syncs, so `BatteryGuidance` names this manufacturer's own path to an exemption.
  * Both draw nothing once their cause is gone, and neither claims anything about what is
  * recorded.
+ *
+ * The file-system card is the one that only exists after a decision: it is drawn while the
+ * child has the `file_system` category on and Android has not granted the storage access
+ * that category needs. Before she turns it on, the card would be a request for something
+ * the phone is not collecting.
  */
 @Composable
 internal fun GuardSection(modifier: Modifier = Modifier) {
@@ -188,6 +209,8 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
                             )
                         },
                     )
+                HomePermissionCard.FILE_SYSTEM ->
+                    FileSystemPermissionCard(onReturn = ::refresh)
             }
         }
         // The battery card carries its own banner, so it sits under the permission banners
@@ -198,12 +221,98 @@ internal fun GuardSection(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * The media-access prompt for the `file_system` category, with Android's own two answers.
+ *
+ * The first press asks Android for the set [StoragePermissions] names for this SDK. After a
+ * refusal the platform can answer in two ways that look identical from here: a permission
+ * that may be asked again (the dialog reappears) and one the user dismissed with "don't ask
+ * again" (the request returns immediately, denied, forever). Android exposes the difference
+ * through `shouldShowRequestPermissionRationale`, which is also false *before* the first
+ * ask — so the app remembers that it asked once, and only then reads a false rationale as
+ * permanent. That is the same distinction the notification card draws by checking whether
+ * the runtime grant exists at all; here the platform cannot be asked without the memory.
+ *
+ * The label and the press stay one decision, as on the other cards: "Open app settings" is
+ * only ever drawn when the press opens app settings.
+ */
+@Composable
+private fun FileSystemPermissionCard(onReturn: () -> Unit) {
+    val context = LocalContext.current
+    val askedPreferences =
+        remember(context) {
+            context.getSharedPreferences(STORAGE_PROMPT_PREFS, Context.MODE_PRIVATE)
+        }
+    var askedBefore by
+        remember {
+            mutableStateOf(askedPreferences.getBoolean(KEY_STORAGE_PERMISSION_ASKED, false))
+        }
+    val launcher =
+        rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            onReturn()
+        }
+
+    val missing =
+        StoragePermissions.current().filter { permission ->
+            ContextCompat.checkSelfPermission(context, permission) != PackageManager.PERMISSION_GRANTED
+        }
+    val activity = context as? Activity
+    val showsRationale =
+        activity != null &&
+            missing.any { permission ->
+                ActivityCompat.shouldShowRequestPermissionRationale(activity, permission)
+            }
+    val openSettings = StoragePermissions.next(askedBefore = askedBefore, showsRationale = showsRationale)
+
+    PdStatusBanner(
+        tone = PdBadgeTone.Warn,
+        title = stringResource(R.string.guard_file_system_title),
+        sentence = stringResource(R.string.guard_file_system_sentence),
+        action = {
+            PdPrimaryButton(
+                label =
+                    stringResource(
+                        if (openSettings == StoragePermissions.Next.OPEN_SETTINGS) {
+                            R.string.guard_file_system_settings_action
+                        } else {
+                            R.string.guard_file_system_action
+                        },
+                    ),
+                onClick = {
+                    if (openSettings == StoragePermissions.Next.OPEN_SETTINGS) {
+                        context.startActivity(appDetailsIntent(context))
+                    } else {
+                        askedPreferences.edit().putBoolean(KEY_STORAGE_PERMISSION_ASKED, true).apply()
+                        askedBefore = true
+                        launcher.launch(missing.toTypedArray())
+                    }
+                },
+            )
+        },
+    )
+}
+
+/** This app's own page in Android's settings, where a permanently denied permission is reopened. */
+private fun appDetailsIntent(context: Context): Intent =
+    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS)
+        .setData(Uri.parse("package:${context.packageName}"))
+
+/** One preference, so the card can tell "never asked" from "asked and refused for good". */
+private const val STORAGE_PROMPT_PREFS = "storage_prompt"
+private const val KEY_STORAGE_PERMISSION_ASKED = "storage_permission_asked"
+
 internal fun readHomePermissionState(context: Context): HomePermissionState =
     HomePermissionState(
         accessibilityGranted = readAccessibilityGranted(context),
         notificationsGranted = readNotificationsGranted(context),
         batteryUnrestricted = BatteryOptimization.read(context) == BatteryStanding.UNRESTRICTED,
         restrictedSettingsMayApply = InstallSource.restrictedSettingsMayApplyNow(context),
+        fileSystemConsentOn =
+            ConsentPreferences(context).categoryOptedIn(ConsentPreferences.CATEGORY_FILE_SYSTEM),
+        fileSystemGranted =
+            StoragePermissions.current().all { permission ->
+                ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
+            },
     )
 
 private fun readAccessibilityGranted(context: Context): Boolean =

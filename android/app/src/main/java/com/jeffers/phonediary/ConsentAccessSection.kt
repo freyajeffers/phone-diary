@@ -129,6 +129,16 @@ private val CONSENT_LABELS =
             ("Precise location (GPS-level detail)" to "More exact location, off until explicitly enabled."),
         "screen_text" to
             ("Text visible on the screen" to "A short text excerpt, never password fields or a screen recording."),
+        // The metadata boundary is the sentence, not a footnote: this category reads the
+        // shape of a file (its name and where it lives) and never opens it past a short
+        // head sample. A child deciding this one is deciding whether her family may see
+        // *what* is on her phone, not *what is in* it.
+        ConsentPreferences.CATEGORY_FILE_SYSTEM to
+            (
+                "File details (metadata only)" to
+                    "File names, paths, sizes, types, modification times and a short hash of each file's " +
+                    "beginning. File contents are never read or sent."
+            ),
     )
 
 /**
@@ -444,6 +454,9 @@ private fun capabilitySettingName(row: ConsentRow): String =
         "accessibility" -> "Accessibility"
         "notification_access" -> "Notification Listener"
         "location", "location_precise" -> "location"
+        // The card's own title already says "File access is off"; naming the permission
+        // again would be the same fact twice in one screen.
+        "file_system" -> "file access"
         else -> "required"
     }
 
