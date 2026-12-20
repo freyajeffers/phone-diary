@@ -29,6 +29,7 @@ import {
   encodeInviteCreated,
   encodeRestoreCode,
   inviteCreatedPath,
+  inviteAcceptedTarget,
   inviteLink,
   inviteToken,
   restoreCodePath,
@@ -53,6 +54,11 @@ function route(marker) {
   assert.ok(match, `${marker} should name a route`);
   return routeSource(match[2], match[1]);
 }
+
+test("an accepted invite redirects to the validated family overview", () => {
+  assert.equal(inviteAcceptedTarget("family-1"), "/f/family-1?notice=joined");
+  assert.equal(inviteAcceptedTarget("../other"), "/");
+});
 
 test("a restore code survives the cookie it is parked in", () => {
   const issued = { code: "7KQ4MN2PXR", expiresAt: "2026-12-06T08:15:00+00:00" };
@@ -183,14 +189,14 @@ test("the invite form redirects, and the overview reads the token once", () => {
   assert.match(get, /inviteLink\(publicBaseUrl\(c\.req\.raw\), issued\.token\)/);
 });
 
-test("a parent who already has a family is asked about an invite instead of being sent home", () => {
+test("a parent who already has a family accepts an invite on GET /join/:token", () => {
   const join = route('app.get("/join/:token"');
   assert.match(join, /inviteToken\(c\.req\.param\("token"\)\)/);
   assert.match(join, /const families = await listFamilies\(clientFor\(session\)\)/);
-  assert.match(join, /joinPage\(\{ csrf: ensureCsrf\(c\), token, email: session\.email \?\? "" \}\)/);
+  assert.match(join, /rpc_accept_invite_v1/);
+  assert.match(join, /inviteAcceptedTarget\(data\.family_id\)/);
+  assert.match(join, /return c\.redirect\(inviteAcceptedTarget\(data\.family_id\), 303\)/);
   assert.match(join, /return c\.redirect\("\/start", 303\)/, "a parent with no family still uses the first-run page");
-  // A GET that joins by itself would be a link anyone can make a parent follow.
-  assert.doesNotMatch(join, /rpc_accept_invite_v1/);
 });
 
 test("accepting an invite validates the token and answers on the page it came from", () => {

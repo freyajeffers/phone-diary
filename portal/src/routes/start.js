@@ -2,7 +2,7 @@
 // First run: create a family, join one, or accept an invite.
 
 import { config } from "../env.js";
-import { inviteToken } from "../lib/portal-controls.js";
+import { inviteAcceptedTarget, inviteToken } from "../lib/portal-controls.js";
 import { listFamilies } from "../lib/queries.js";
 import { clientFor } from "../session.js";
 import { errorPage, formErrorSentence, joinPage, layout, startPage } from "../views.js";
@@ -158,20 +158,31 @@ export async function getJoin(c) {
   const session = await loadSession(c);
   if (!session) return signInRedirect(c);
 
-  // A parent who already belongs to a family is sent to that family by /start, so the
-  // parked token was never offered again and the link looked like it did nothing. Ask
-  // here instead; the button that joins is a POST, because a GET that adds an account to
-  // another family is a link anyone can make a parent follow.
+  // A parent who already belongs to a family can accept this bearer link directly. The
+  // invite is the explicit action, so this route is the existing-parent contract: it does
+  // not send the parent through /start or require a second form submission.
   const families = await listFamilies(clientFor(session));
   if (families.length > 0) {
-    return html(
-      c,
-      layout({
-        title: "Join a family",
-        email: session.email,
-        body: joinPage({ csrf: ensureCsrf(c), token, email: session.email ?? "" }),
-      }),
-    );
+    const client = clientFor(session);
+    const { data, error } = await client.rpc("rpc_accept_invite_v1", { p_token: token });
+    if (error || !data?.family_id) {
+      return html(
+        c,
+        layout({
+          title: "Join a family",
+          email: session.email,
+          body: joinPage({
+            csrf: ensureCsrf(c),
+            token,
+            email: session.email ?? "",
+            error: inviteErrorSentence(error),
+          }),
+        }),
+        400,
+      );
+    }
+    deleteCookie(c, "pd_invite", { path: "/" });
+    return c.redirect(inviteAcceptedTarget(data.family_id), 303);
   }
   return c.redirect("/start", 303);
 }
