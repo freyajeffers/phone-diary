@@ -21,6 +21,11 @@ class ScreenCaptureTickTest {
     }
 
     @Test
+    fun `delay passes through unchanged for an in range value`() {
+        assertEquals(42_000L, ScreenCaptureTick.delayMillis(seconds = 42L))
+    }
+
+    @Test
     fun `own package focus is rejected`() {
         assertFalse(capture(pkg = OWN_PACKAGE, ownPkg = OWN_PACKAGE))
     }
