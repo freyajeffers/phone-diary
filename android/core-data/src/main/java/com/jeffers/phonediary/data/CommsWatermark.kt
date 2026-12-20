@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.Log
 import com.jeffers.phonediary.db.DiaryDatabase
 import com.jeffers.phonediary.db.MetaRow
+import com.jeffers.phonediary.db.SecureErase
+import java.io.File
 
 /**
  * Where the SMS and call-log collectors keep their composite cursor (R7-06).
@@ -32,14 +34,18 @@ class SqlCipherCommsWatermarkStore(
     private val appContext = context.applicationContext
 
     override fun value(name: String): String? =
-        runCatching { DiaryDatabase.get(appContext).meta().value(name) }
-            .onFailure { error ->
-                Log.w(TAG, "comms watermark read unavailable: ${error.javaClass.simpleName}")
-            }.getOrNull()
+        runCatching {
+            val database = DiaryDatabase.get(appContext)
+            migrateLegacyPreferences(database)
+            database.meta().value(name)
+        }.onFailure { error ->
+            Log.w(TAG, "comms watermark read unavailable: ${error.javaClass.simpleName}")
+        }.getOrNull()
 
     override fun put(values: Map<String, String>) {
         runCatching {
             val database = DiaryDatabase.get(appContext)
+            migrateLegacyPreferences(database)
             database.runInTransaction(
                 Runnable {
                     values.forEach { (name, value) -> database.meta().put(MetaRow(name, value)) }
@@ -50,8 +56,23 @@ class SqlCipherCommsWatermarkStore(
         }
     }
 
+    private fun migrateLegacyPreferences(database: com.jeffers.phonediary.db.PhoneDiaryDatabase) {
+        val legacy = appContext.getSharedPreferences(LEGACY_PREFS, Context.MODE_PRIVATE)
+        val values = legacy.all.mapValues { (_, value) -> value.toString() }
+        if (values.isEmpty()) return
+        database.runInTransaction(
+            Runnable { values.forEach { (name, value) -> database.meta().put(MetaRow(name, value)) } },
+        )
+        check(legacy.edit().clear().commit()) { "could not clear legacy comms watermark" }
+        SecureErase.erase(File(appContext.applicationInfo.dataDir, "shared_prefs/$LEGACY_PREFS.xml"))
+        check(!File(appContext.applicationInfo.dataDir, "shared_prefs/$LEGACY_PREFS.xml").exists()) {
+            "legacy comms watermark survived migration"
+        }
+    }
+
     private companion object {
         const val TAG = "PD_COMMS"
+        const val LEGACY_PREFS = "pd_comms_watermark"
     }
 }
 

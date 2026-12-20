@@ -2,6 +2,7 @@ package com.jeffers.phonediary.push
 
 import android.content.Context
 import android.util.Log
+import com.jeffers.phonediary.db.SecureErase
 import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.VaultDomains
 import kotlinx.serialization.json.Json
@@ -43,6 +44,7 @@ object PushEndpointStore {
     fun load(context: Context): PushRegistration? =
         runCatching {
             val file = file(context)
+            if (!file.exists()) migrateLegacyFile(context)
             if (!file.exists()) return null
             val opened =
                 DeviceKeyVault.openTagged(
@@ -86,5 +88,19 @@ object PushEndpointStore {
         file(context).delete()
     }
 
+    private fun migrateLegacyFile(context: Context) {
+        val legacy = File(context.noBackupFilesDir, LEGACY_FILE_NAME)
+        if (!legacy.exists()) return
+        val registration =
+            runCatching {
+                json.decodeFromString(PushRegistration.serializer(), legacy.readText(StandardCharsets.UTF_8))
+            }.getOrNull() ?: return
+        save(context, registration)
+        SecureErase.erase(legacy)
+        check(!legacy.exists()) { "legacy push endpoint survived migration" }
+    }
+
     private fun file(context: Context): File = File(context.noBackupFilesDir, FILE_NAME)
+
+    private const val LEGACY_FILE_NAME = "push_endpoint.json"
 }

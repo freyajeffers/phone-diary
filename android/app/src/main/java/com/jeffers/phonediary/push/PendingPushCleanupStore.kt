@@ -3,6 +3,7 @@ package com.jeffers.phonediary.push
 import android.content.Context
 import android.util.Log
 import com.jeffers.phonediary.data.Enrollment
+import com.jeffers.phonediary.db.SecureErase
 import com.jeffers.phonediary.security.DeviceKeyVault
 import com.jeffers.phonediary.security.VaultDomains
 import kotlinx.serialization.Serializable
@@ -53,6 +54,7 @@ object PendingPushCleanupStore {
     private fun loadPending(context: Context): PendingCleanup? =
         runCatching {
             val file = file(context)
+            if (!file.exists()) migrateLegacyFile(context)
             if (!file.exists()) return null
             val opened =
                 DeviceKeyVault.openTagged(
@@ -78,6 +80,18 @@ object PendingPushCleanupStore {
         file(context).delete()
     }
 
+    private fun migrateLegacyFile(context: Context) {
+        val legacy = File(context.noBackupFilesDir, LEGACY_FILE_NAME)
+        if (!legacy.exists()) return
+        val pending =
+            runCatching {
+                json.decodeFromString(PendingCleanup.serializer(), legacy.readText(StandardCharsets.UTF_8))
+            }.getOrNull() ?: return
+        save(context, pending.enrollment, pending.connectorInstance)
+        SecureErase.erase(legacy)
+        check(!legacy.exists()) { "legacy push cleanup survived migration" }
+    }
+
     @Serializable
     private data class PendingCleanup(
         val enrollment: Enrollment,
@@ -85,4 +99,6 @@ object PendingPushCleanupStore {
     )
 
     private fun file(context: Context): File = File(context.noBackupFilesDir, FILE_NAME)
+
+    private const val LEGACY_FILE_NAME = "pending_push_cleanup.json"
 }
