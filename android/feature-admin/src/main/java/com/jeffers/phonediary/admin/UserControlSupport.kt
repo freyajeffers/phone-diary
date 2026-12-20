@@ -27,4 +27,14 @@ object UserControlSupport {
 
     /** Whether the user-control list can be read and written on this platform level. */
     fun available(sdkInt: Int = Build.VERSION.SDK_INT): Boolean = sdkInt >= MIN_API
+
+    /** Runs a user-control DPM operation only on platforms that expose the method. */
+    inline fun ifAvailable(
+        sdkInt: Int = Build.VERSION.SDK_INT,
+        operation: () -> Unit,
+    ): Boolean {
+        if (!available(sdkInt)) return false
+        operation()
+        return true
+    }
 }

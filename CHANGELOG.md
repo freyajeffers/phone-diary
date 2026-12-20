@@ -6,6 +6,9 @@
 - Preserve code-field supporting text in the semantics tree and place QR scan instructions on an opaque themed surface.
 - Disambiguate recovery/transfer actions and explicitly expose onboarding paragraphs and consent summaries to accessibility services.
 - Make repeated diary receipt rows uniquely announced as ordered items without changing their visible text.
+### WAVE-S0-3 Portal auth hardening sign-off (KB-S0-3A2 / Packet 24 Part B)
+
+- Verified AEAD session-cookie seal/unseal, tamper rejection, key rotation, `__Host-`/`SameSite` attributes, OAuth S256 Code+PKCE, removal of implicit fragment/token endpoints, and K_parent-gated server-side passkey enrollment. `portal` focused auth/security tests passed 208/208 and the full suite passed 1506/1506.
 
 ### WAVE-S0-3 Portal integration sign-off (KB-S0-3A1 / Packet 24 Part A)
 

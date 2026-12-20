@@ -619,24 +619,27 @@ class BackupService(
                 .orEmpty()
 
         return names
-            .associateWith { name ->
-                context
-                    .getSharedPreferences(name, Context.MODE_PRIVATE)
-                    .all
-                    .mapNotNull { (key, value) -> BackupPref.of(value)?.let { key to it } }
-                    .toMap()
+            .mapNotNull { name ->
+                val safe = BackupConfinement.prefsName(dir, name) ?: return@mapNotNull null
+                safe to context.getSharedPreferences(safe, Context.MODE_PRIVATE)
+            }.associate { (name, prefs) ->
+                name to prefs.all.mapNotNull { (key, value) -> BackupPref.of(value)?.let { key to it } }.toMap()
             }.filterValues { it.isNotEmpty() }
     }
 
-    private fun collectExtras(): Map<String, String> =
-        context.noBackupFilesDir
+    private fun collectExtras(): Map<String, String> {
+        return context.noBackupFilesDir
             .walkTopDown()
             .filter { it.isFile }
-            .map { it to it.relativeTo(context.noBackupFilesDir).path }
-            .filter { (file, path) -> isPortableExtra(path) && file.length() <= MAX_EXTRA_BYTES }
-            .associate { (file, path) ->
-                path to Base64.encodeToString(file.readBytes(), Base64.NO_WRAP)
-            }
+            .mapNotNull { file ->
+                val path = file.relativeTo(context.noBackupFilesDir).path
+                val safe =
+                    BackupConfinement.extraTarget(context.noBackupFilesDir, path, ::isExcludedFromBackup)
+                        ?: return@mapNotNull null
+                if (!isPortableExtra(path) || safe.length() > MAX_EXTRA_BYTES) return@mapNotNull null
+                path to Base64.encodeToString(safe.readBytes(), Base64.NO_WRAP)
+            }.toMap()
+    }
 
     /** Only files with an explicitly reviewed portable contract may leave noBackupFilesDir. */
     private fun isPortableExtra(path: String): Boolean = path in portableExtras || path.startsWith("cursors/")

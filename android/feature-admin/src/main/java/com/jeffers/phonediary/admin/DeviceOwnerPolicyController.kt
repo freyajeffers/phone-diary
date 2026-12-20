@@ -122,7 +122,7 @@ object DeviceOwnerPolicyController {
         ownerMutationChecks += manager.isUninstallBlocked(admin, context.packageName)
         // API 30, not API 34: on Android 13 the old guard skipped this entirely and a child
         // could clear this app's storage — the whole local identity — from Settings.
-        if (UserControlSupport.available()) {
+        UserControlSupport.ifAvailable {
             val expectedUserControl =
                 DeviceOwnerDecision.userControlDisabledPackages(context.packageName).toSet()
             manager.setUserControlDisabledPackages(admin, expectedUserControl.toList())

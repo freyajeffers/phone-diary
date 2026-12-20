@@ -2,12 +2,14 @@ package com.jeffers.phonediary.guard
 
 import com.jeffers.phonediary.codeOnly
 import com.jeffers.phonediary.mainSource
+import com.jeffers.phonediary.moduleMainDir
 import com.jeffers.phonediary.moduleResFile
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 /**
  * R12-A1-02: the three ways a split screen escaped the guard.
@@ -151,6 +153,41 @@ class SidePanesTest {
     }
 
     // --- The event filter and the block screen (source contracts) -------------------------
+
+    @Test
+    fun `the feature guard manifest exposes no side-pane component`() {
+        val manifest = File(moduleMainDir("feature-guard"), "AndroidManifest.xml").readText()
+        assertFalse(manifest.contains("<activity"))
+        assertFalse(manifest.contains("<receiver"))
+        assertFalse(manifest.contains("<service"))
+        assertFalse(manifest.contains("<provider"))
+        assertFalse(manifest.contains("<intent-filter"))
+    }
+
+    @Test
+    fun `side panes have no deep-link launcher assistant or pending-intent entry point`() {
+        val sidePanes = codeOnly(mainSource("java/com/jeffers/phonediary/guard/SidePanes.kt"))
+        assertFalse(sidePanes.contains("Intent("))
+        assertFalse(sidePanes.contains("PendingIntent"))
+        assertFalse(sidePanes.contains("startActivity"))
+        assertFalse(sidePanes.contains("startService"))
+        assertFalse(sidePanes.contains("notify("))
+    }
+
+    @Test
+    fun `every side-pane execution callback enters the restriction gate`() {
+        val service = codeOnly(mainSource("java/com/jeffers/phonediary/guard/AppGuardService.kt"))
+        assertTrue(service.contains("onEnforce = { pkg -> enforce(pkg, allowWhileShowing = false) }"))
+        assertFalse(
+            "the SidePanes callback must not bypass AppGuardService.enforce",
+            service.contains("onEnforce = { pkg -> block(pkg"),
+        )
+        val reconcileCalls = Regex("sidePanes\\.reconcile\\([^)]*\\)").findAll(service).toList()
+        assertTrue("expected SidePanes reconciliation entry points", reconcileCalls.isNotEmpty())
+        reconcileCalls.forEach { call ->
+            assertTrue("reconciliation must use the restriction predicate: $call", call.value.contains("trackablePane"))
+        }
+    }
 
     @Test
     fun `the service subscribes to window-list changes`() {
