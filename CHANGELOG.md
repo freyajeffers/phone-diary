@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### WAVE-S0-3 Portal integration sign-off (KB-S0-3A1 / Packet 24 Part A)
+
+- Verified the composed portal security pipeline: loopback health probes precede host pinning and CSRF; host pinning, streaming body caps, and central CSRF precede route handlers; generic 404 and 5xx boundaries protect unmatched and failing routes.
+- Signed off exact-match public URL/host validation, loopback-only health detail, same-origin CSRF enforcement, async/clamped Sneakernet PBKDF2, and streaming 413 body caps against the WAVE-S0-3A1 scenarios. The ordered plan records the checklist completion.
+
 ### CI migration-chain guard
 
 - Renumbered the usage-bucket migration that shared a Supabase version with the signed-capture migration. CI now runs the duplicate-version guard before the remaining schema-discipline checks, so a fresh stack cannot fail later with a `schema_migrations_pkey` collision.
