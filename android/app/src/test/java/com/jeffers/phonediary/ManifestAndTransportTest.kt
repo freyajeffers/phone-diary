@@ -136,6 +136,17 @@ class ManifestAndTransportTest {
     }
 
     @Test
+    fun `live activities opt out of screenshots and obscured touches`() {
+        val main = mainSource("java/com/jeffers/phonediary/MainActivity.kt")
+        val block = mainSource("java/com/jeffers/phonediary/guard/BlockActivity.kt")
+        assertTrue(manifest().contains("android.permission.HIDE_OVERLAY_WINDOWS"))
+        assertTrue(main.contains("SecureWindow.apply(this, secure = true)"))
+        assertTrue(block.contains("SecureWindow.apply(this, secure = true)"))
+        assertTrue(mainSource("java/com/jeffers/phonediary/screens/TransferBackupFlow.kt").contains("SecureDialogWindow()"))
+        assertTrue(mainSource("java/com/jeffers/phonediary/security/SecureWindow.kt").contains("filterTouchesWhenObscured = true"))
+    }
+
+    @Test
     fun `the boot receiver is not exported to other apps (R12-AN-09)`() {
         // BOOT_COMPLETED is a protected broadcast: the system delivers it to a non-exported
         // receiver, so exporting the component would only make it reachable by anything
