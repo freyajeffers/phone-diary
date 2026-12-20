@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.device
 
+import android.app.Application
 import android.content.Context
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
@@ -12,6 +13,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * The exact payload the phone posts. The server refuses an unknown capability name or
@@ -19,6 +21,7 @@ import org.robolectric.RobolectricTestRunner
  * capability being reported, and the parent's page would go back to silence.
  */
 @RunWith(RobolectricTestRunner::class)
+@Config(application = Application::class)
 class CapabilityReporterTest {
     private val grantedLocation =
         LocationAccess(
@@ -75,6 +78,7 @@ class CapabilityReporterTest {
     @Test
     fun `notification listener parser rejects absent or unrelated services`() {
         assertFalse(CapabilityReporter.hasNotificationListener("com.jeffers.phonediary", null))
+        assertFalse(CapabilityReporter.hasNotificationListener("com.jeffers.phonediary", ""))
         assertFalse(
             CapabilityReporter.hasNotificationListener(
                 "com.jeffers.phonediary",
