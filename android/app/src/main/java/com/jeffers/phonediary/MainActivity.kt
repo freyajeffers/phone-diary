@@ -112,11 +112,10 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
 
-        // Tapjacking and overlay windows are refused for the screens this activity hosts —
-        // pairing, consent, and the device's own controls. Not FLAG_SECURE: the child's home
-        // is theirs to screenshot, and a blanket flag would break every support flow that
-        // asks a parent to send a picture of what they see.
-        SecureWindow.apply(this)
+        // This activity hosts pairing, consent and transfer controls. Keep its full window out
+        // of screenshots and recents as well as refusing overlays/tapjacking; the dialog
+        // helper repeats the same defenses on each separate Compose dialog window.
+        SecureWindow.apply(this, secure = true)
 
         // Folds are a gesture, not an event: the window adapter reports every angle on the
         // way open, so the reporter settles for half a second and keeps the last posture.
