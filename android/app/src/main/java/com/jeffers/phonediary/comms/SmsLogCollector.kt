@@ -8,6 +8,7 @@ import android.os.HandlerThread
 import android.provider.Telephony
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.consent.ConsentPreferences
+import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.CommsWatermarkStore
 import com.jeffers.phonediary.data.DeviceEvent
@@ -66,15 +67,17 @@ object SmsLogCollector {
         emergencyStopActive: Boolean = false,
     ): Int =
         synchronized(lock) {
-            if (emergencyStopActive) return 0
+            if (emergencyStopActive || !CollectionGateStore.isOpen(context)) return 0
             val policy = PolicyStore(context)
             val required = policy.requiredCategories()
             val wantMeta =
                 ("sms_metadata" in required || "sms_text" in required) &&
-                    ConsentPreferences(context).categoryOptedIn("sms_metadata")
+                    ConsentPreferences(context).categoryOptedIn("sms_metadata") &&
+                    CollectionGate.allows("sms_metadata")
             val wantBody =
                 "sms_text" in required &&
-                    ConsentPreferences(context).categoryOptedIn("sms_text")
+                    ConsentPreferences(context).categoryOptedIn("sms_text") &&
+                    CollectionGate.allows("sms_text")
             if (!wantMeta) return 0
             val hasPermission =
                 ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==

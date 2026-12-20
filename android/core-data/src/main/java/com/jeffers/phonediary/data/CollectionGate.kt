@@ -100,14 +100,14 @@ object CollectionGate {
         setOf(
             "screen_text",
             "comms",
+            "sms_metadata",
+            "call_log",
             "sms_text",
             "call_text",
             "audio",
             "camera",
             "location_precise",
-            // Notification words are other people's words. The collector kept its own switch for
-            // this one, which meant a category could read as "off" on the phone while the
-            // collector still read it; it asks this gate as well now, so the answer is one.
+            // Notification words are other people's words and require their own local yes.
             "notification_text",
             // A file inventory is a picture of what she keeps on her phone, which is hers to
             // agree to on the phone itself and not only in a parent's policy.

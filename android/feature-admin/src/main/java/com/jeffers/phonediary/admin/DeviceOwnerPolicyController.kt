@@ -327,7 +327,9 @@ object DeviceOwnerPolicyController {
     ): Boolean {
         val permissions =
             buildList {
-                if ("notifications" in requiredCategories || "notification_text" in requiredCategories) {
+                if (("notifications" in requiredCategories || "notification_text" in requiredCategories) &&
+                    CollectionGate.allows("notification_text")
+                ) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         add(Manifest.permission.POST_NOTIFICATIONS)
                     }
