@@ -89,7 +89,7 @@ create function pg_temp.policy_envelope(
     'signing_key_id', p_key)
 $$;
 
-select extensions.plan(48);
+select extensions.plan(49);
 
 -- ---------------------------------------------------------------------------
 -- §1 the columns exist and hold one coherent story
@@ -383,6 +383,16 @@ select extensions.is(
     where device_id = 'e3000000-0000-0000-0000-00000000000a' and revision = 2),
   true,
   'the stored bytes keep their domain tag');
+
+select extensions.is(
+  (select envelope ->> 'issued_at' from public.policy_revisions
+    where device_id = 'e3000000-0000-0000-0000-00000000000a' and revision = 2),
+  (select convert_from(substring(decode(signed_payload, 'base64')
+                                from octet_length(convert_to('PD_POLICY_V1', 'UTF8')) + 2),
+                       'UTF8')::jsonb ->> 'issued_at'
+     from public.policy_revisions
+    where device_id = 'e3000000-0000-0000-0000-00000000000a' and revision = 2),
+  'the outer envelope carries the exact issued_at that was signed');
 
 -- The phone fetches the bytes that were signed, not a reconstruction.
 set local request.jwt.claims =
