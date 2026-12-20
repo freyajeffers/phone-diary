@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import { publicBaseUrl, isLoopbackUrl } from "../src/auth.js";
-import { config } from "../src/env.js";
+import { config, normaliseHost } from "../src/env.js";
 
 // The deployed unit carried PORTAL_PUBLIC_URL=http://127.0.0.1:8090, so every magic link it
 // emailed sent the parent to their own machine and signing in on the public host was
@@ -13,11 +13,14 @@ const req = (headers) => new Request("http://internal/", { headers });
 /** Runs `fn` with `config.publicUrl` set, restoring it afterwards. */
 function withPublicUrl(value, fn) {
   const saved = config.publicUrl;
+  const savedHosts = config.allowedHosts;
   config.publicUrl = value;
+  config.allowedHosts = [...new Set([...savedHosts, normaliseHost("portal.example.org")])];
   try {
     return fn();
   } finally {
     config.publicUrl = saved;
+    config.allowedHosts = savedHosts;
   }
 }
 
