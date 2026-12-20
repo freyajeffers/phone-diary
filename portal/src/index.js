@@ -134,6 +134,10 @@ const app = new Hono();
 // request id and one log line.
 app.use("*", requestLogging);
 app.use("*", securityHeadersMiddleware);
+// Health is intentionally registered before host pinning and CSRF. It is a local
+// operator probe, not a browser route; the handler still performs its own peer check.
+app.get("/health", getHealth);
+app.get("/health/detail", getHealthDetail);
 // Host pinning before anything reads the request: a request whose Host (or forwarded host)
 // is not one this deployment answers to is refused with 421, so no later handler can build
 // a magic link, an OAuth redirect or an invite from a hostname an attacker chose.
@@ -164,8 +168,6 @@ for (const [path, asset] of STATIC_ICONS) {
     return c.body(asset.body);
   });
 }
-app.get("/health", getHealth);
-app.get("/health/detail", getHealthDetail);
 app.get("/metrics", getMetrics);
 // ---------------------------------------------------------------------------
 // Device attestation: unauthenticated by necessity (a phone has no account yet),
@@ -347,8 +349,7 @@ app.post("/f/:familyId/alerts/:alertId/ack", postAlertAck);
 // The two handlers that decide what an unmatched URL and an uncaught throw look
 // like. Registered last: Hono looks them up per request, after routing has failed
 // or a handler has thrown, so their position here is about reading order, not
-// precedence. Both are HTML — a parent who mistypes a link gets a page with a way
-// back, not `404 Not Found` in a browser tab.
+// precedence. Both return generic JSON and never expose framework or route details.
 // ---------------------------------------------------------------------------
 app.notFound(notFoundHandler);
 app.onError(errorHandler);

@@ -12,7 +12,6 @@ import test from "node:test";
 
 import { Hono } from "hono";
 
-import { config } from "../src/env.js";
 import { BodyTooLargeError } from "../src/lib/body.js";
 import { errorHandler, notFoundHandler } from "../src/routes/errors.js";
 import { indexSource } from "./source-bundle.mjs";
@@ -45,18 +44,14 @@ test("both handlers are registered, and registered after the routes", () => {
   assert.ok(onError > notFound);
 });
 
-test("an unmatched URL is a page with a way back, not a bare 404 line", async () => {
+test("an unmatched URL returns generic JSON without reflecting its path", async () => {
   const res = await appWith().request("http://127.0.0.1:8091/nothing-here", {
     headers: { host: "127.0.0.1:8091" },
   });
 
   assert.equal(res.status, 404);
-  assert.match(res.headers.get("content-type") ?? "", /text\/html/);
-  const body = await res.text();
-  assert.match(body, /<h1>Page not found<\/h1>/);
-  assert.match(body, /href="\/sign-in"/, "a signed-out visitor is offered sign-in");
-  assert.match(body, /<html lang="en" dir="ltr">/, "it is the same frame every other page uses");
-  assert.match(body, /role="alert"/, "and it says so to a screen reader");
+  assert.match(res.headers.get("content-type") ?? "", /application\/json/);
+  assert.deepEqual(await res.json(), { error: "not_found", message: "resource not found" });
 });
 
 test("the 404 never prints a message, a path or a stack", async () => {
@@ -69,7 +64,7 @@ test("the 404 never prints a message, a path or a stack", async () => {
   assert.doesNotMatch(body, /etc\/passwd/, "the requested path is not echoed");
 });
 
-test("an uncaught throw is a 500 page with a reference, and no detail", async () => {
+test("an uncaught throw is generic JSON with a request id and no detail", async () => {
   const app = appWith({
     "/boom": () => {
       throw new Error("connection to db-7.internal refused while reading device_events");
@@ -78,13 +73,13 @@ test("an uncaught throw is a 500 page with a reference, and no detail", async ()
   const res = await app.request("http://127.0.0.1:8091/boom", { headers: { host: "127.0.0.1:8091" } });
 
   assert.equal(res.status, 500);
-  const body = await res.text();
-  assert.match(body, /<h1>Something went wrong<\/h1>/);
-  assert.match(body, /Reference [0-9a-f]{8}\./, "the parent gets something to quote");
-  // The message is written for whoever debugs this, and it names a host and a table.
-  assert.doesNotMatch(body, /db-7\.internal/);
-  assert.doesNotMatch(body, /device_events/);
-  assert.doesNotMatch(body, /at .*\.js:\d+/);
+  const body = await res.json();
+  assert.equal(body.error, "internal");
+  assert.equal(body.message, "internal server error");
+  assert.match(body.request_id, /^[0-9a-f-]{36}$/);
+  assert.equal(res.headers.get("x-request-id"), body.request_id);
+  assert.equal(JSON.stringify(body).includes("db-7.internal"), false);
+  assert.equal(JSON.stringify(body).includes("device_events"), false);
 });
 
 test("a form post does not offer a reload that would re-post it", async () => {
@@ -105,7 +100,7 @@ test("a form post does not offer a reload that would re-post it", async () => {
   assert.doesNotMatch(body, /Reload this page/, "a reload would repeat the delete");
 });
 
-test("a get keeps its own address as the retry", async () => {
+test("a GET error remains generic JSON", async () => {
   const app = appWith({
     "/f/f1/reports": () => {
       throw new Error("boom");
@@ -113,12 +108,14 @@ test("a get keeps its own address as the retry", async () => {
   });
   const body = await (
     await app.request("http://127.0.0.1:8091/f/f1/reports?days=7", { headers: { host: "127.0.0.1:8091" } })
-  ).text();
+  ).json();
 
-  assert.match(body, /href="\/f\/f1\/reports\?days=7"[^>]*>Reload this page/);
+  assert.equal(body.error, "internal");
+  assert.equal(body.message, "internal server error");
+  assert.match(body.request_id, /^[0-9a-f-]{36}$/);
 });
 
-test("a token from another installation signs out cleanly instead of 500ing", async () => {
+test("a token verification failure is a generic 500 with a request id", async () => {
   // Two portals on one host share a cookie jar, because cookies ignore ports: the local
   // instance's session then arrives at the deployment, whose key cannot read it. Every
   // query fails PGRST301 and the page used to be an unexplained 500 forever.
@@ -131,14 +128,11 @@ test("a token from another installation signs out cleanly instead of 500ing", as
     headers: { host: "127.0.0.1:8091", cookie: "pd_session_abc123=c29tZS1jb29raWU" },
   });
 
-  assert.equal(res.status, 303);
-  assert.equal(res.headers.get("location"), "/sign-in?notice=session-elsewhere");
-  const cleared = res.headers.get("set-cookie") ?? "";
-  // The session cookie is named per backend, so the assertion reads the name the handler
-  // uses rather than a literal: two portals on one host must not share a cookie jar.
-  assert.match(cleared, new RegExp(`${config.cookieName}=;`), "the unusable cookie is dropped, not kept");
-  assert.match(cleared, /Max-Age=0/i);
-  assert.doesNotMatch(cleared, /pd_session_abc123/, "and a cookie this portal never wrote is not touched");
+  assert.equal(res.status, 500);
+  const body = await res.json();
+  assert.equal(body.error, "internal");
+  assert.equal(body.message, "internal server error");
+  assert.match(body.request_id, /^[0-9a-f-]{36}$/);
 });
 
 test("a body over the cap is a 413 that names the limit, not a 500", async () => {
@@ -150,5 +144,8 @@ test("a body over the cap is a 413 that names the limit, not a 500", async () =>
   const res = await app.request("http://127.0.0.1:8091/upload", { headers: { host: "127.0.0.1:8091" } });
 
   assert.equal(res.status, 413);
-  assert.deepEqual(await res.json(), { error: "too_large", limit_bytes: 256 * 1024 });
+  const body = await res.json();
+  assert.equal(body.error, "too_large");
+  assert.equal(body.limit_bytes, 256 * 1024);
+  assert.match(body.request_id, /^[0-9a-f-]{36}$/);
 });

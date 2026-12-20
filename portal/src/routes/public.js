@@ -26,12 +26,11 @@ function loopbackAllowed(c) {
     forwarded: c.req.header("forwarded") ?? null,
     xForwardedHost: c.req.header("x-forwarded-host") ?? null,
     xForwardedProto: c.req.header("x-forwarded-proto") ?? null,
-    authorization: c.req.header("authorization") ?? null,
-    token: process.env.PORTAL_HEALTH_TOKEN ?? "",
   });
 }
 
 export async function getHealth(c) {
+  if (!loopbackAllowed(c)) return c.json({ error: "not_found" }, 404);
   const res = await fetch(`${config.supabaseUrl}/auth/v1/health`, {
     headers: { apikey: config.anonKey },
     signal: AbortSignal.timeout(3000),

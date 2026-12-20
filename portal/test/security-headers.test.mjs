@@ -41,9 +41,9 @@ test("loopback can read detail, but a tunneled request cannot", () => {
   );
 });
 
-test("a constant-time bearer token also unlocks detail", () => {
+test("a non-loopback bearer token cannot unlock detail", () => {
   const base = { remoteIp: "203.0.113.4", token: "a-secret-token" };
-  assert.equal(healthDetailAllowed({ ...base, authorization: "Bearer a-secret-token" }), true);
+  assert.equal(healthDetailAllowed({ ...base, authorization: "Bearer a-secret-token" }), false);
   assert.equal(healthDetailAllowed({ ...base, authorization: "Bearer wrong" }), false);
   assert.equal(healthDetailAllowed({ ...base }), false);
 });
