@@ -83,6 +83,20 @@ class VisibleWindowsTest {
     }
 
     @Test
+    fun `post Home window recheck waits 300 milliseconds`() {
+        assertEquals(300L, VisibleWindows.POST_HOME_RECHECK_DELAY_MILLIS)
+    }
+
+    @Test
+    fun `a window list still ignores non-application windows after delayed recheck`() {
+        val packages = VisibleWindows.packages(
+            listOf(window("com.example.overlay", type = 2038), window("com.example.notes")),
+            excluded = emptySet(),
+        )
+        assertEquals(listOf("com.example.notes"), packages)
+    }
+
+    @Test
     fun `a package with two windows is one entry`() {
         val packages =
             VisibleWindows.packages(

@@ -47,6 +47,14 @@ class OemQuirksTest {
     }
 
     @Test
+    fun `OEM container profiles carry the platform restrictions we enforce`() {
+        val expected = setOf("no_user_switch", "no_add_clone_profile", "no_add_private_profile")
+        listOf("google", "samsung", "xiaomi").forEach { vendor ->
+            assertEquals(expected, shipped.manufacturers.getValue(vendor).containerRestrictions.toSet())
+        }
+    }
+
+    @Test
     fun `a manufacturer is matched without regard to case or padding`() {
         assertEquals("Samsung", shipped.batteryFor("SAMSUNG").label)
         assertEquals("Samsung", shipped.batteryFor("  samsung ").label)

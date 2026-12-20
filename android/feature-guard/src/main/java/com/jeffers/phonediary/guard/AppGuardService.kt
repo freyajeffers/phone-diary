@@ -211,6 +211,16 @@ class AppGuardService : AccessibilityService() {
      * and re-checks the limit while the same app is still on screen.
      */
     private val tickHandler = Handler(Looper.getMainLooper())
+    /** Re-check after Home/PiP/Bubble transitions settle in the window manager. */
+    private val delayedPaneRecheck = Runnable {
+        sidePanes.reconcile(
+            currentPackage,
+            trackablePane,
+            SystemClock.elapsedRealtime(),
+            emitEndedEvents = true,
+        )
+    }
+
     private val budgetTick =
         object : Runnable {
             override fun run() {
@@ -219,6 +229,11 @@ class AppGuardService : AccessibilityService() {
                     // Retries a registration that was refused for a missing permission; a no-op
                     // once both observers are live, so this does not start threads per tick.
                     CommsObservers.start(applicationContext)
+                    // Usage access is an AppOps permission, not a Secure setting. The bounded
+                    // watchdog tick is its change detector; the two Secure settings above wake
+                    // this same reconciliation immediately for Accessibility and notifications.
+                    runCatching { LimitsWatchdog.refresh(applicationContext) }
+                        .onFailure { error -> Log.w(TAG, "could not refresh access state", error) }
                     currentPackage?.let { pkg ->
                         // Accrue the interval, but do not emit an "app ended"
                         // event every minute: that would flood the diary with
@@ -287,6 +302,10 @@ class AppGuardService : AccessibilityService() {
                 if (isWindowListChange || now - lastPaneSweepAtMillis >= PANE_SWEEP_INTERVAL_MILLIS) {
                     lastPaneSweepAtMillis = now
                     sidePanes.reconcile(currentPackage, trackablePane, now, emitEndedEvents = isWindowListChange)
+                    // Home, PiP and bubbles can publish their window list in stages. Re-read
+                    // after the platform settles so a transient list cannot become a bypass.
+                    tickHandler.removeCallbacks(delayedPaneRecheck)
+                    tickHandler.postDelayed(delayedPaneRecheck, VisibleWindows.POST_HOME_RECHECK_DELAY_MILLIS)
                 }
             }
             return
@@ -903,6 +922,7 @@ class AppGuardService : AccessibilityService() {
             sidePanes.closeAll()
         }
         tickHandler.removeCallbacks(budgetTick)
+        tickHandler.removeCallbacks(delayedPaneRecheck)
         tickHandler.removeCallbacks(screenCaptureTick)
         captureExecutor.shutdownNow()
         CommsObservers.stop(applicationContext)

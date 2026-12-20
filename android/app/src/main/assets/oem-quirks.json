@@ -18,6 +18,7 @@
         "label": "Settings → Apps → Phone Diary → App battery usage",
         "component": "com.android.settings/com.android.settings.fuelgauge.PowerUsageSummary"
       },
+      "container_restrictions": ["no_user_switch", "no_add_clone_profile", "no_add_private_profile"],
       "protected_packages": [
         "com.google.android.dialer",
         "com.google.android.ims",
@@ -53,6 +54,7 @@
         "label": "Battery and device care → Battery → Background usage limits",
         "component": "com.samsung.android.lool/com.samsung.android.sm.ui.battery.BatteryActivity"
       },
+      "container_restrictions": ["no_user_switch", "no_add_clone_profile", "no_add_private_profile"],
       "protected_packages": [
         "com.samsung.android.dialer",
         "com.samsung.android.incallui",
@@ -94,6 +96,7 @@
         "label": "Settings → Apps → Manage apps → Phone Diary → Battery saver",
         "component": "com.miui.securitycenter/com.miui.powercenter.PowerMainActivity"
       },
+      "container_restrictions": ["no_user_switch", "no_add_clone_profile", "no_add_private_profile"],
       "protected_packages": [
         "com.miui.securitycenter",
         "com.miui.powerkeeper"
