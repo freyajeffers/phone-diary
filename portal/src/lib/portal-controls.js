@@ -78,6 +78,17 @@ export function inviteCreatedPath(familyId) {
 }
 
 /**
+ * The safe overview target after an invite is accepted.
+ *
+ * @param {string} familyId
+ * @returns {string}
+ */
+export function inviteAcceptedTarget(familyId) {
+  const path = inviteCreatedPath(familyId);
+  return path ? `${path}?notice=joined` : "/";
+}
+
+/**
  * The payload is JSON rather than `code|expiry`: a code is drawn from a fixed alphabet
  * today, but a separator that can also appear in a value is a bug waiting for the first
  * change to the alphabet. Hono's cookie helpers encode and decode exactly once, so the
