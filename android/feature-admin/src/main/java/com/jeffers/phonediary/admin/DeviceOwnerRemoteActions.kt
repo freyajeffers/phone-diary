@@ -41,8 +41,12 @@ import java.util.UUID
  *   stop is cancelled by the stop and cannot fire through it.
  * - **every decision is journaled**, honored or dropped, with the action id, how it was verified,
  *   when it activated, when its window ends, and the outcome and when it happened.
+ *
+ * The class is the coordinator of five ledgers (lock, wipe, stop, journal, receipts) and every
+ * action funnels through it; detekt's 600-line limit is crossed by the journal call sites
+ * themselves, not by logic that belongs elsewhere. `AppGuardService` makes the same trade.
  */
-@Suppress("TooManyFunctions") // one named function per decision; the journal and the
+@Suppress("TooManyFunctions", "LargeClass")
 object DeviceOwnerRemoteActions {
     data class ActionResult(
         val executed: Boolean,
