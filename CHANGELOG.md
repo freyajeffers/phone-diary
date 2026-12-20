@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### Enrollment identity and invite state-machine hardening (KB-S0-1A2)
+
+- Serialize same-email account claims with deterministic `devices`/`families` row locks shared by device swap writers, reject anonymous callers, preserve split-custody authorization, and keep repeat claims idempotent.
+- Harden invite acceptance to require a real authenticated account and a confirmed matching addressed email; normalize stored invite addresses while retaining legacy blank invites. Parent invite issuance remains gated by the existing 2-of-2 authorization.
+
 ## [0.32.2] — 2026-12-20
 
 ### Local accessibility gate browser discovery
