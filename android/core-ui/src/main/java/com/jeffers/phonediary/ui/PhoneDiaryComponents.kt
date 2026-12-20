@@ -293,6 +293,14 @@ fun PdPrimaryButton(
         onClick = onClick,
         modifier = modifier.minimumTouchTarget(),
         enabled = enabled && !loading,
+        colors =
+            ButtonDefaults.buttonColors(
+                // Material's alpha-composited disabled colours are below 3:1 in the dark
+                // schemes. Keep the disabled state visually distinct while leaving the
+                // control disabled to accessibility services.
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
     ) {
         if (loading) {
             CircularProgressIndicator(
@@ -329,6 +337,11 @@ fun PdSecondaryButton(
         onClick = onClick,
         modifier = modifier.minimumTouchTarget(),
         enabled = enabled,
+        colors =
+            ButtonDefaults.outlinedButtonColors(
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            ),
+        border = ButtonDefaults.outlinedButtonBorder(enabled = enabled),
     ) {
         Text(label)
     }
@@ -357,6 +370,8 @@ fun PdDangerButton(
             ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.errorContainer,
                 contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
     ) {
         Text(label)

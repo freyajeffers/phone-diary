@@ -311,7 +311,7 @@ fun BackupSection() {
     // here; open during onboarding, where restoring is how a phone moves.
     var showBuildTools by remember { mutableStateOf(!paired) }
     if (!showBuildTools) {
-        TextAction(label = "Moving to a new phone") { showBuildTools = true }
+        TextAction(label = "Open transfer and restore tools") { showBuildTools = true }
         return
     }
 

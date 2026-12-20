@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -114,6 +115,17 @@ private fun fieldValueAfterEdit(
     val next = if (pasted) PairingCode.stripToCode(typed) else typed
     return next.take(MAX_TYPED_CHARS)
 }
+
+private fun onboardingCodeSupportingText(
+    recoveryMode: Boolean,
+    diagnosis: String,
+    hint: String,
+): String =
+    when {
+        recoveryMode -> "This is an existing-device recovery code. It keeps this phone's identity and local diary."
+        diagnosis.isNotEmpty() -> diagnosis
+        else -> hint
+    }
 
 private val DISCLOSURE =
     listOf(
@@ -218,6 +230,8 @@ fun OnboardingScreen(
     }
     val codeLabel =
         if (recoveryMode) "Recovery code from the parent" else "Pairing code from the parent"
+    val codeSupportingText =
+        onboardingCodeSupportingText(recoveryMode, diagnosis.sentence, PairingCode.hint)
     val configured = BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
     // The block list is shown here because it is a rule about this phone's
@@ -249,6 +263,10 @@ fun OnboardingScreen(
         )
         Text(
             "This phone keeps a diary of what happens on it, and shares it with a parent.",
+            modifier =
+                Modifier.clearAndSetSemantics {
+                    contentDescription = "This phone keeps a diary of what happens on it, and shares it with a parent."
+                },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -310,6 +328,11 @@ fun OnboardingScreen(
                 Text(
                     "Tick the box above first. Pairing starts the diary, and nothing is " +
                         "recorded until you agree to what it records.",
+                    modifier =
+                        Modifier.clearAndSetSemantics {
+                            contentDescription =
+                                "Tick the box above first. Pairing starts the diary, and nothing is recorded until you agree to what it records."
+                        },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -324,12 +347,7 @@ fun OnboardingScreen(
             CodeKindTabs(recoveryMode = recoveryMode, onSelect = { recoveryTab = it })
             CodeKindNote(recoveryMode = recoveryMode)
             Box(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .semantics(mergeDescendants = true) {
-                            contentDescription = codeLabel
-                        },
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 OutlinedTextField(
                     value = code,
@@ -345,13 +363,11 @@ fun OnboardingScreen(
                         // because "pairing code" does not tell a parent that it is eight
                         // characters with no I, O, 0 or 1 in it.
                         Text(
-                            if (recoveryMode) {
-                                "This is an existing-device recovery code. It keeps this phone's identity and local diary."
-                            } else if (diagnosis.sentence.isNotEmpty()) {
-                                diagnosis.sentence
-                            } else {
-                                PairingCode.hint
-                            },
+                            codeSupportingText,
+                            modifier =
+                                Modifier.clearAndSetSemantics {
+                                    contentDescription = codeSupportingText
+                                },
                         )
                     },
                     keyboardOptions =
@@ -376,7 +392,7 @@ fun OnboardingScreen(
                 PdPrimaryButton(
                     label =
                         if (recoveryMode) {
-                            "Recover this phone"
+                            "Recover this phone now"
                         } else {
                             "Continue"
                         },

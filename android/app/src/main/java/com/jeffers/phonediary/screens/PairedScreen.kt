@@ -41,7 +41,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -310,6 +312,10 @@ private fun ChildReceipt(active: Boolean) {
             )
             Text(
                 "Your parent sees the same things. None of it is hidden from you.",
+                modifier =
+                    Modifier.clearAndSetSemantics {
+                        contentDescription = "Your parent sees the same things. None of it is hidden from you."
+                    },
                 style = MaterialTheme.typography.bodySmall,
             )
             PdSecondaryButton(
@@ -338,14 +344,23 @@ private fun ChildReceipt(active: Boolean) {
                 // about who reads this app, and the app now ships a language that writes
                 // "3:15" where another writes "15:15".
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    records.take(30).forEach { record ->
+                    records.take(30).forEachIndexed { index, record ->
                         // The label already says what happened ("Browser", "Approximate
                         // location"), so repeating the category on every row adds noise
                         // without information — the counts above are where categories live.
                         val what = record.label.ifBlank { CaptureLog.word(record.type) }
                         val verb = CaptureLog.verb(record.type)
+                        val spoken =
+                            "${LocaleTime.short(record.at)}  ${if (verb.isBlank()) what else "$verb $what"}"
                         Text(
-                            "${LocaleTime.short(record.at)}  ${if (verb.isBlank()) what else "$verb $what"}",
+                            spoken,
+                            modifier =
+                                Modifier.clearAndSetSemantics {
+                                    // Identical events are valid, but duplicate speakable text
+                                    // makes TalkBack's focus order ambiguous. Keep the visible
+                                    // receipt unchanged and give each row its stable position.
+                                    contentDescription = "$spoken, item ${index + 1} of ${records.take(30).size}"
+                                },
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }

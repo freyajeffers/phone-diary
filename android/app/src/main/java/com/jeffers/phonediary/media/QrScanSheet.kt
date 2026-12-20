@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -140,22 +141,29 @@ fun QrScanSheet(
                 previewView
             },
         )
-        Column(
+        Surface(
             modifier =
                 Modifier
                     .fillMaxWidth()
                     .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            contentColor = MaterialTheme.colorScheme.onSurface,
+            shape = MaterialTheme.shapes.medium,
         ) {
-            Text(
-                "Point the camera at the code on the parent's screen.",
-                style = MaterialTheme.typography.bodyLarge,
-            )
-            Text(
-                "The code fills the field. Nothing is paired or recovered until you press the button there.",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            TextButton(onClick = onDismiss) { Text("Type the code instead") }
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    "Point the camera at the code on the parent's screen.",
+                    style = MaterialTheme.typography.bodyLarge,
+                )
+                Text(
+                    "The code fills the field. Nothing is paired or recovered until you press the button there.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                TextButton(onClick = onDismiss) { Text("Type the code instead") }
+            }
         }
     }
 }
