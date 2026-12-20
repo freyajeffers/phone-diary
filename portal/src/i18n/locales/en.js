@@ -327,6 +327,8 @@ export default {
   "body.w11b.device-danger.18": "Reuse this recovery code",
   "body.w11b.device-danger.19": "Issue a recovery code",
   "body.w11b.device-danger.20": "Revoke it and issue a new code",
+  "body.w11b.device-danger.21": "Restore code issued for this phone",
+  "body.w11b.device-danger.22": "Recovery code issued for this phone",
   "body.w11b.device-danger.11": "If the app is reinstalled \u2014 including switching between a debug and a\nrelease build \u2014 the phone can take its diary and identity back. It needs a code from\nhere: one use, fifteen minutes.",
   "body.w11b.device-sections.1": "How long things are kept",
   "body.w11b.device-summary.1": "Usage data is temporarily unavailable.",

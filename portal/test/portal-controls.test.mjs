@@ -147,7 +147,7 @@ test("a restore code is issued into an HttpOnly cookie and never into the Locati
   assert.match(post, /sameSite: "Lax"/);
   assert.match(post, /maxAge: CONTROL_COOKIE_TTL_SECONDS/);
   assert.match(post, /path,/);
-  assert.match(post, /redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}`, 303\)/);
+  assert.match(post, /redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}#device-restore-code`, 303\)/);
   assert.doesNotMatch(post, /restore=/, "the code must not be a query parameter");
   assert.doesNotMatch(post, /encodeURIComponent\(issued\.code\)/);
 

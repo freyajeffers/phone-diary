@@ -293,11 +293,11 @@ ${timeRequestSection(timeRequests, device, family, csrf, viewReadOnly)}
   ${captureSection(device, family, csrf, capture, installedApps, viewReadOnly)}
 </details>
 
-<details class="panel">
+<details class="panel" id="device-restore"${restoreCode ? " open" : ""}>
   <summary>${t("body.w11b.pages-device.12")}</summary>
   ${viewReadOnly ? `<p class="meta">In a real family this is where a restore code would appear.</p>` : restoreSection(device, restoreCode, family.id, csrf)}
 </details>
-<details class="panel" id="device-recovery">
+<details class="panel" id="device-recovery"${recoveryCode ? " open" : ""}>
   <summary>${t("body.w11b.device-danger.12")}</summary>
   ${viewReadOnly ? `<p class="meta">${t("body.w11b.pages-device.13")}</p>` : recoverySection(device, recoveryCode, family.id, csrf)}
 </details>
