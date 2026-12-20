@@ -1,17 +1,24 @@
 package com.jeffers.phonediary.device
 
+import android.content.Context
+import android.provider.Settings
+import androidx.test.core.app.ApplicationProvider
+import com.jeffers.phonediary.data.AccessibilityState
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
 /**
  * The exact payload the phone posts. The server refuses an unknown capability name or
  * state with PT400, which fails the whole report — so one typo would stop every
  * capability being reported, and the parent's page would go back to silence.
  */
+@RunWith(RobolectricTestRunner::class)
 class CapabilityReporterTest {
     private val grantedLocation =
         LocationAccess(
@@ -34,6 +41,23 @@ class CapabilityReporterTest {
                 val obj = it.jsonObject
                 obj["capability"]!!.jsonPrimitive.content to obj["state"]!!.jsonPrimitive.content
             }
+
+    @Test
+    fun `accessibility capability follows AccessibilityState when the master switch flips`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val resolver = context.contentResolver
+        Settings.Secure.putString(
+            resolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            AccessibilityState.COMPONENT,
+        )
+
+        Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+        assertFalse(CapabilityReporter.hasAccessibility(context))
+
+        Settings.Secure.putInt(resolver, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
+        assertTrue(CapabilityReporter.hasAccessibility(context))
+    }
 
     @Test
     fun `notification listener parser accepts a granted service with nested class name`() {

@@ -67,7 +67,7 @@ object CapabilityReporter {
             location = LocationAccess.read(context),
             usageAccess = hasUsageAccess(context),
             notificationAccess = hasNotificationAccess(context),
-            accessibility = AccessibilityState.isOn(context),
+            accessibility = hasAccessibility(context),
             callLogState = callLogState(context),
         )
 
@@ -196,3 +196,5 @@ object CapabilityReporter {
             ?.any { it == packageName }
             ?: false
 }
+
+internal fun CapabilityReporter.hasAccessibility(context: Context): Boolean = AccessibilityState.isOn(context)
