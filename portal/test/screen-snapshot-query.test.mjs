@@ -39,7 +39,11 @@ test("readScreenSnapshot preserves actionable RPC errors", async () => {
     () => readScreenSnapshot(client, "device-1", "event-1"),
     (error) =>
       error instanceof Error &&
-      error.message === "PT404 | NOT_FOUND | snapshot unavailable" &&
+      error.message.includes("rpc_read_screen_snapshot_v1") &&
+      error.message.includes("device-1") &&
+      error.message.includes("event-1") &&
+      error.message.includes("NOT_FOUND") &&
+      error.message.includes("snapshot unavailable") &&
       error.code === "PT404",
   );
 });
