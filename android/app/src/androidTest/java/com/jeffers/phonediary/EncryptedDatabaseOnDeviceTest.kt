@@ -61,6 +61,7 @@ class EncryptedDatabaseOnDeviceTest {
         // the live connection (R12-A2-08).
         assertEquals("cipher_memory_security must be ON", 1L, pragmaLong(database, "cipher_memory_security"))
         assertEquals("secure_delete must be ON", 1L, pragmaLong(database, "secure_delete"))
+        assertEquals("temporary pages must stay in memory", 2L, pragmaLong(database, "temp_store"))
 
         EventStore(database).append(
             DeviceEvent(

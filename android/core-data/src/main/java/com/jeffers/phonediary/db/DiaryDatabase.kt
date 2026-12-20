@@ -172,9 +172,10 @@ object DiaryDatabase {
         context: Context,
         file: File,
     ): PhoneDiaryDatabase {
-        val factory =
-            when (val state = DatabaseKeyVault.loadOrCreate(context, databaseExists = file.exists())) {
-                is DatabaseKeyState.Ready -> cipherFactory(state.key)
+        val state = DatabaseKeyVault.loadOrCreate(context, databaseExists = file.exists())
+        val key =
+            when (state) {
+                is DatabaseKeyState.Ready -> state.key
                 DatabaseKeyState.CorruptedOrWiped -> {
                     unavailable = true
                     throw StorageUnavailableException(
@@ -184,13 +185,17 @@ object DiaryDatabase {
             }
 
         return try {
-            open(context, FILE_NAME, factory)
+            open(context, FILE_NAME, cipherFactory(key))
         } catch (expected: Exception) {
             unavailable = true
             throw StorageUnavailableException("the encrypted database could not be opened", expected)
         } catch (expected: UnsatisfiedLinkError) {
             unavailable = true
             throw StorageUnavailableException("SQLCipher's native library is missing", expected)
+        } finally {
+            // SupportOpenHelperFactory has copied the passphrase while opening. Do not leave the
+            // raw DEK in the caller's heap after the connection has been created.
+            key.fill(0)
         }
     }
 
@@ -216,6 +221,10 @@ object DiaryDatabase {
         override fun postKey(connection: SQLiteConnection) {
             connection.execute("PRAGMA cipher_memory_security = ON", emptyArray(), null)
             connection.executeForLong("PRAGMA secure_delete = ON", emptyArray(), null)
+            connection.executeForLong("PRAGMA temp_store = MEMORY", emptyArray(), null)
+            // Truncate committed WAL pages before the first application query so deleted diary
+            // rows are not retained in an old sidecar after a reset or checkpoint.
+            connection.executeForLong("PRAGMA wal_checkpoint(TRUNCATE)", emptyArray(), null)
         }
     }
 }
