@@ -34,6 +34,13 @@ class AdvHardeningTest {
     }
 
     @Test
+    fun `resolved OEM emergency packages are also refused by hide and suspend filters`() {
+        val resolved = EmergencySafetyFloor.unblockablePackages(setOf("com.oem.incall"))
+        assertTrue("com.oem.incall" in resolved)
+        assertEquals(setOf("com.oem.incall"), EmergencySafetyFloor.refused(setOf("com.oem.incall"), resolved))
+        assertEquals(setOf("com.example.game"), EmergencySafetyFloor.permitted(setOf("com.oem.incall", "com.example.game"), resolved))
+    }
+    @Test
     fun `a policy cannot hide or suspend its way past the floor`() {
         val requested = setOf("com.android.dialer", "com.example.game", "com.google.android.apps.messaging")
         assertEquals(
