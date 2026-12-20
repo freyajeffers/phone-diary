@@ -9,6 +9,18 @@
 ### WAVE-S0-3 Portal auth hardening sign-off (KB-S0-3A2 / Packet 24 Part B)
 
 - Verified AEAD session-cookie seal/unseal, tamper rejection, key rotation, `__Host-`/`SameSite` attributes, OAuth S256 Code+PKCE, removal of implicit fragment/token endpoints, and K_parent-gated server-side passkey enrollment. `portal` focused auth/security tests passed 208/208 and the full suite passed 1506/1506.
+### Rekor SET and signed RFC 6962 tree-head verification
+
+- Verify Rekor SET signatures over the exact canonical envelope, bind inclusion proofs to RFC 6962 domain-separated Merkle roots, and add a reusable signed-tree-head API that fails closed on tampered or mismatched heads.
+- Correct audit-path reconstruction for non-power-of-two tree sizes and reject truncated or trailing proof hashes.
+
+### 72h stop and 24h PIN-cancellable wipe remote actions (S0-4A2b / R9-CR-03, R10-ADV8-04)
+
+- A stop is now a time-boxed window, not a boolean: the activation command, activation time and +72h expiry are persisted (`commit()`), a replayed stop cannot extend the window, and the wipe block is read from the window on the clock rather than from the collection gate, so it lapses even if the parent never resumes collection. The stop still cancels any countdown that was already running.
+- A wipe is a 24h countdown with the scheduling time persisted; the child can cancel it with the device's own lockscreen credential, and a phone with no lockscreen refuses the cancellation instead of trusting the holder. At the deadline the wipe is due and a late cancellation is refused. Execution clears FRP, journals the outcome, and only then marks the command executed — a wipe that threw is journaled `failed` and left pending, so the ledger never claims an erase that did not run. A wipe due inside the 72h stop window does not execute, and a stop cancels a countdown that was already running, journaling both decisions.
+- Every decision is appended to a local, fsynced JSON-lines journal in `noBackupFilesDir` (excluded from backup) with the action id, verification result (`verified` / `signature_only` / `rejected:<reason>`), activation and expiry, and the outcome and when it happened. A torn trailing line is skipped on read; earlier entries survive. A duplicate stop is journaled as a replay and does not move the window; a stop that cancels a countdown journals the cancellation against the wiped command id.
+- The wipe still requires a Rekor bundle bound to `REMOTE_WIPE_ISSUED|<device>|<command>` and refuses missing, tampered, cross-action or stale bundles. A stop that carries a bundle is verified under `REMOTE_STOP_ISSUED|<device>|<command>` and dropped if it fails; the server's current RPC contract requires a bundle only for `remote_wipe`, so a stop without one is `signature_only` under the 2-of-2 signature — the server half must start issuing (and requiring) stop bundles for the stop to be Rekor-anchored end to end.
+- Tests: stop activation/expiry and replay non-extension, cancellation inside vs after the window, a fresh window after cancellation, journal round-trips/restart/torn-line handling, device-side stop journaling plus tampered-stop refusal, and the wipe life cycle end to end — a matured wipe executes once and records `executed`, an immature one does not, a stop inside its window blocks a due wipe and lapses after 72h, a cancelled wipe never executes, and an unverifiable or unsigned wipe is dropped and journaled. Full `:app:testDebugUnitTest` and the new `:feature-admin` unit suite pass.
 
 ### WAVE-S0-3 Portal integration sign-off (KB-S0-3A1 / Packet 24 Part A)
 

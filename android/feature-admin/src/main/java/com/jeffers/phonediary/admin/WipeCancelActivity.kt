@@ -4,6 +4,7 @@ import android.app.Activity
 import android.app.KeyguardManager
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.security.SecureWindow
 
@@ -16,9 +17,11 @@ import com.jeffers.phonediary.security.SecureWindow
  * already trusts — and the wipe is cancelled. Nothing here is a new secret: the check is
  * `KeyguardManager`'s, so the phone's own authentication is the authority.
  *
- * On a phone with no lockscreen credential there is nothing to confirm against. Refusing to cancel
- * would mean a child with an unsecured phone cannot stop a wipe at all, so the cancellation is
- * allowed and the receipt says why.
+ * On a phone with no lockscreen credential there is nothing to confirm against, so the
+ * cancellation is refused and the countdown runs: a child with an unsecured phone cannot stop
+ * a wipe, but the alternative — trusting the holder of an unlocked phone — would make the
+ * cancellation meaningless. The refusal is logged with the same journal entry shape as a
+ * cancellation.
  *
  * A plain `Activity` rather than `ComponentActivity`: `:feature-admin` deliberately does not depend
  * on the AndroidX activity artifact, and this screen needs one system intent, not a framework.
@@ -37,20 +40,31 @@ class WipeCancelActivity : Activity() {
 
     private fun confirmWithLockscreen() {
         val keyguard = getSystemService(KeyguardManager::class.java)
-        val intent =
-            if (keyguard?.isDeviceSecure == true) {
-                keyguard.createConfirmDeviceCredentialIntent(
-                    "Stop the wipe?",
-                    "Confirm it is your phone to cancel the erase.",
-                )
-            } else {
-                null
-            }
-        if (intent == null) {
-            cancelNow(verified = false)
-        } else {
-            startActivityForResult(intent, confirmRequestCode)
+        if (keyguard?.isDeviceSecure != true) {
+            // A phone with no lockscreen credential has nothing that proves the holder is the
+            // owner, so the wipe cannot be cancelled on its word. Refusing is the only
+            // authentication available here; the refusal is journaled so the countdown still runs.
+            DeviceOwnerRemoteActions.cancelPendingWipeByLocalAuth(this, verified = false)
+            Toast
+                .makeText(
+                    this,
+                    "This phone has no lockscreen PIN, so the wipe cannot be cancelled.",
+                    Toast.LENGTH_LONG,
+                ).show()
+            finish()
+            return
         }
+        val intent =
+            keyguard.createConfirmDeviceCredentialIntent(
+                "Stop the wipe?",
+                "Confirm it is your phone to cancel the erase.",
+            )
+        if (intent == null) {
+            record("DO_WIPE_CANCEL_DENIED", "no_credential_intent")
+            finish()
+            return
+        }
+        startActivityForResult(intent, confirmRequestCode)
     }
 
     override fun onActivityResult(
@@ -60,17 +74,16 @@ class WipeCancelActivity : Activity() {
     ) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != confirmRequestCode) return
-        if (resultCode == RESULT_OK) cancelNow(verified = true) else finish()
+        if (resultCode == RESULT_OK) cancelNow() else finish()
     }
 
-    private fun cancelNow(verified: Boolean) {
-        val cancelled = DeviceOwnerRemoteActions.cancelPendingWipeByLocalAuth(this)
+    private fun cancelNow() {
+        val cancelled = DeviceOwnerRemoteActions.cancelPendingWipeByLocalAuth(this, verified = true)
         record(
             "DO_WIPE_CANCELLED_LOCAL",
             when {
                 !cancelled -> "nothing_pending"
-                verified -> "lockscreen_verified"
-                else -> "phone_had_no_lockscreen_credential"
+                else -> "lockscreen_verified"
             },
         )
         RemoteWipeCountdownWorker.cancel(this)

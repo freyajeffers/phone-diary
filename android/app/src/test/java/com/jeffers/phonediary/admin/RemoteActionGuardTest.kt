@@ -162,4 +162,163 @@ class RemoteActionGuardTest {
         assertEquals(now + 24 * hour, second.executeAtMs)
         assertTrue("cmd-2" in second.consumed)
     }
+
+    @Test
+    fun `a stop activates immediately and its 72 hour window expires on the clock`() {
+        val stop = RemoteActionGuard.stopApplied(RemoteStopState(), "cmd-stop", now)
+
+        assertEquals("cmd-stop", stop.commandId)
+        assertEquals(now, stop.activatedAtMs)
+        assertEquals(now + 72 * hour, stop.expiresAtMs)
+        assertTrue(RemoteActionGuard.stopHoldsWipe(stop, now))
+        assertTrue(RemoteActionGuard.stopHoldsWipe(stop, now + 72 * hour - 1))
+        assertFalse(RemoteActionGuard.stopHoldsWipe(stop, now + 72 * hour))
+        assertTrue(RemoteActionGuard.stopExpired(stop, now + 72 * hour))
+    }
+
+    @Test
+    fun `a replayed stop cannot extend the 72 hour window`() {
+        val stop = RemoteActionGuard.stopApplied(RemoteStopState(), "cmd-stop", now)
+
+        val replay = RemoteActionGuard.stopApplied(stop, "cmd-stop", now + 100 * hour)
+
+        assertEquals(stop, replay)
+        assertFalse("a late replay must not reopen the block", RemoteActionGuard.stopHoldsWipe(replay, now + 100 * hour))
+    }
+
+    @Test
+    fun `a new stop command starts a new window`() {
+        val first = RemoteActionGuard.stopApplied(RemoteStopState(), "cmd-1", now)
+        val second = RemoteActionGuard.stopApplied(first, "cmd-2", now + 100 * hour)
+
+        assertEquals("cmd-2", second.commandId)
+        assertEquals(now + 100 * hour, second.activatedAtMs)
+        assertEquals(now + 100 * hour + 72 * hour, second.expiresAtMs)
+        assertTrue(RemoteActionGuard.stopHoldsWipe(second, now + 100 * hour + 71 * hour))
+    }
+
+    @Test
+    fun `a wipe is blocked by the stop window and allowed once it lapses`() {
+        val scheduled = RemoteActionGuard.wipeScheduled(RemoteWipeState(), "cmd-wipe", now)
+
+        assertEquals(
+            RemoteActionGuard.REASON_WIPE_BLOCKED_72H,
+            wipeRefusal(state = scheduled, at = now + 71 * hour, emergencyStopped = true),
+        )
+        assertNull(
+            wipeRefusal(
+                state = scheduled,
+                commandId = "cmd-next",
+                expiresAtSeconds = (now + 100 * hour) / 1000L,
+                at = now + 73 * hour,
+                emergencyStopped = false,
+            ),
+        )
+    }
+
+    @Test
+    fun `a stop cancels a countdown that was already running`() {
+        val scheduled = RemoteActionGuard.wipeScheduled(RemoteWipeState(), "cmd-wipe", now)
+        val stopped = RemoteActionGuard.emergencyStopped(scheduled, now + hour)
+
+        assertNull(stopped.pendingCommandId)
+        assertEquals(0L, stopped.executeAtMs)
+        assertFalse(RemoteActionGuard.wipeDue(stopped, now + 25 * hour))
+        assertFalse(RemoteActionGuard.wipeDue(stopped, now + 73 * hour))
+        // The wipe ledger no longer carries a countdown, so nothing can fire through it.
+        assertNull(stopped.pendingCommandId)
+    }
+
+    @Test
+    fun `a cancellation inside the window voids it and the deadline is not cancellable`() {
+        val scheduled = RemoteActionGuard.wipeScheduled(RemoteWipeState(), "cmd-wipe", now)
+
+        val cancelled = RemoteActionGuard.wipeCancelledLocally(scheduled, "cmd-wipe", now + hour)
+
+        assertNull(cancelled.pendingCommandId)
+        assertEquals(0L, cancelled.executeAtMs)
+        assertEquals("cmd-wipe", cancelled.cancelledCommandId)
+        assertEquals(now + hour, cancelled.cancelledAtMs)
+        assertFalse(RemoteActionGuard.wipeDue(cancelled, now + 25 * hour))
+        assertFalse(RemoteActionGuard.wipeDue(cancelled, now + 73 * hour))
+
+        // At the deadline the wipe is due, so a cancellation arriving then is too late.
+        assertTrue(RemoteActionGuard.wipeDue(scheduled, now + 24 * hour))
+        assertFalse(RemoteActionGuard.wipeDue(scheduled, now + 24 * hour - 1))
+    }
+
+    @Test
+    fun `a new wipe after a cancellation starts a fresh window`() {
+        val cancelled =
+            RemoteActionGuard.wipeCancelledLocally(
+                RemoteActionGuard.wipeScheduled(RemoteWipeState(), "cmd-1", now),
+                "cmd-1",
+                now,
+            )
+        val next = RemoteActionGuard.wipeScheduled(cancelled, "cmd-2", now + hour)
+
+        assertEquals("cmd-2", next.pendingCommandId)
+        assertEquals(now + hour + 24 * hour, next.executeAtMs)
+        assertTrue("cmd-2" in next.consumed)
+    }
+
+    @Test
+    fun `a due wipe executes once the stop window has lapsed and it is not cancelled`() {
+        val scheduled = RemoteActionGuard.wipeScheduled(RemoteWipeState(), "cmd-wipe", now)
+
+        assertNull(RemoteActionGuard.wipeExecutionRefusal(scheduled, RemoteStopState(), now + 24 * hour))
+    }
+
+    @Test
+    fun `a wipe inside its window does not execute`() {
+        val scheduled = RemoteActionGuard.wipeScheduled(RemoteWipeState(), "cmd-wipe", now)
+
+        assertEquals(
+            RemoteActionGuard.REASON_COUNTDOWN_ACTIVE,
+            RemoteActionGuard.wipeExecutionRefusal(scheduled, RemoteStopState(), now + 23 * hour),
+        )
+    }
+
+    @Test
+    fun `a cancelled wipe does not execute even after the window`() {
+        val cancelled =
+            RemoteActionGuard.wipeCancelledLocally(
+                RemoteActionGuard.wipeScheduled(RemoteWipeState(), "cmd-wipe", now),
+                "cmd-wipe",
+                now + hour,
+            )
+
+        assertEquals(
+            RemoteActionGuard.REASON_NO_PENDING_WIPE,
+            RemoteActionGuard.wipeExecutionRefusal(cancelled, RemoteStopState(), now + 48 * hour),
+        )
+    }
+
+    @Test
+    fun `an executed wipe does not execute twice`() {
+        val scheduled = RemoteActionGuard.wipeScheduled(RemoteWipeState(), "cmd-wipe", now)
+        val executed =
+            scheduled.copy(
+                executedCommandId = "cmd-wipe",
+                executedAtMs = now + 24 * hour,
+                pendingCommandId = null,
+                executeAtMs = 0L,
+            )
+
+        assertEquals(
+            RemoteActionGuard.REASON_ALREADY_EXECUTED,
+            RemoteActionGuard.wipeExecutionRefusal(executed, RemoteStopState(), now + 25 * hour),
+        )
+    }
+
+    @Test
+    fun `a stop window blocks a wipe that is already due`() {
+        val scheduled = RemoteActionGuard.wipeScheduled(RemoteWipeState(), "cmd-wipe", now)
+        val stop = RemoteActionGuard.stopApplied(RemoteStopState(), "cmd-stop", now + hour)
+
+        assertEquals(
+            RemoteActionGuard.REASON_WIPE_BLOCKED_72H,
+            RemoteActionGuard.wipeExecutionRefusal(scheduled, stop, now + 25 * hour),
+        )
+    }
 }

@@ -40,30 +40,36 @@ object Rfc6962 {
         auditPath: List<ByteArray>,
     ): ByteArray? {
         if (leafIndex < 0 || treeSize <= 0 || leafIndex >= treeSize) return null
-        var hash = leafHash(leaf)
-        var index = leafIndex
-        var size = treeSize - 1
-        for (sibling in auditPath) {
-            if (sibling.isEmpty() || size == 0L) return null
-            if ((index and 1L) == 1L || index == size) {
-                hash = nodeHash(sibling, hash)
-                // The last leaf on a level is not paired with a sibling: the path continues
-                // upwards from the parent it shares with the empty side of the tree, which is
-                // what these extra shifts walk past (RFC 9162 §2.1.3.2 step 3.b.ii).
-                if ((index and 1L) == 0L) {
-                    while (index != 0L && (index and 1L) == 0L) {
-                        index = index shr 1
-                        size = size shr 1
-                    }
-                }
+        var cursor = 0
+
+        fun rebuild(
+            index: Long,
+            size: Long,
+        ): ByteArray? {
+            if (size == 1L) return leafHash(leaf).takeIf { index == 0L }
+            val split = largestPowerOfTwoBelow(size)
+            if (split <= 0L) return null
+            return if (index < split) {
+                val left = rebuild(index, split) ?: return null
+                val right = auditPath.getOrNull(cursor++) ?: return null
+                nodeHash(left, right)
             } else {
-                hash = nodeHash(hash, sibling)
+                val right = rebuild(index - split, size - split) ?: return null
+                val left = auditPath.getOrNull(cursor++) ?: return null
+                nodeHash(left, right)
             }
-            index = index shr 1
-            size = size shr 1
         }
-        // A path that ends with levels still to climb cannot describe this leaf.
-        return if (size == 0L) hash else null
+
+        val root = rebuild(leafIndex, treeSize) ?: return null
+        // Every sibling is consumed. Accepting trailing hashes would let a caller hide a
+        // malformed proof behind a valid prefix.
+        return root.takeIf { cursor == auditPath.size }
+    }
+
+    private fun largestPowerOfTwoBelow(value: Long): Long {
+        var power = 1L
+        while (power <= (value - 1L) / 2L) power = power shl 1
+        return power
     }
 
     fun verifyInclusion(

@@ -31,6 +31,7 @@ import java.util.Base64
  * digest of `REMOTE_WIPE_ISSUED|<deviceId>|<commandId>` and requires the logged record to be that
  * digest. A proof for somebody else's wipe does not verify here.
  */
+@Suppress("TooManyFunctions") // one named check per refusal code
 object RekorVerifier {
     /**
      * The Sigstore Public Good instance's Rekor key: an ECDSA P-256 SPKI (DER), and the SHA-256 of
@@ -49,6 +50,7 @@ object RekorVerifier {
     const val MAX_FUTURE_SKEW_SECONDS: Long = 300L
 
     const val WIPE_SUBJECT_PREFIX: String = "REMOTE_WIPE_ISSUED"
+    const val STOP_SUBJECT_PREFIX: String = "REMOTE_STOP_ISSUED"
 
     private val json = Json { ignoreUnknownKeys = false }
 
@@ -94,6 +96,15 @@ object RekorVerifier {
     ): String =
         hex(
             sha256("$WIPE_SUBJECT_PREFIX|$deviceId|$commandId".toByteArray(Charsets.UTF_8)),
+        )
+
+    /** The same binding for a stop, so a wipe proof cannot be replayed as a stop. */
+    fun stopSubjectDigest(
+        deviceId: String,
+        commandId: String,
+    ): String =
+        hex(
+            sha256("$STOP_SUBJECT_PREFIX|$deviceId|$commandId".toByteArray(Charsets.UTF_8)),
         )
 
     /** The pinned constants agree with each other: the log id is the hash of the key. */
