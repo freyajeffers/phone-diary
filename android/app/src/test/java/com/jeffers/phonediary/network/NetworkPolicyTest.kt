@@ -56,6 +56,31 @@ class NetworkPolicyTest {
     }
 
     @Test
+    fun `private DNS fallback is capped to three attempts per monotonic hour`() {
+        assertTrue(
+            PrivateDnsManager.fallbackAllowed(
+                count = 2,
+                windowStartedElapsedMs = 1_000L,
+                nowElapsedMs = 1_000L + 30 * 60_000L,
+            ),
+        )
+        assertFalse(
+            PrivateDnsManager.fallbackAllowed(
+                count = PrivateDnsManager.MAX_FALLBACKS_PER_HOUR,
+                windowStartedElapsedMs = 1_000L,
+                nowElapsedMs = 1_000L + 30 * 60_000L,
+            ),
+        )
+        assertTrue(
+            PrivateDnsManager.fallbackAllowed(
+                count = PrivateDnsManager.MAX_FALLBACKS_PER_HOUR,
+                windowStartedElapsedMs = 1_000L,
+                nowElapsedMs = 1_000L + PrivateDnsManager.FALLBACK_WINDOW_MS,
+            ),
+        )
+    }
+
+    @Test
     fun `FRP accounts are normalized without inventing identifiers`() {
         assertEquals(
             listOf("parent@example.test", "second@example.test"),
