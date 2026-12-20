@@ -71,7 +71,7 @@ begin
   -- Without consent the metadata still arrives — that a screen was read, when,
   -- and in which app — but none of the text. Keep every producer's sensitive
   -- field name here so direct inserts and future ingestors cannot bypass the gate.
-  new.payload := new.payload - 'title' - 'text' - 'big_text' - 'sub_text' - 'screen_text' - 'snapshot' - 'has_snapshot';
+  new.payload := new.payload - 'title' - 'text' - 'big_text' - 'sub_text' - 'screen_text' - 'screen_snapshot' - 'has_snapshot';
   return new;
 end;
 $$;
@@ -235,11 +235,11 @@ begin
                      l.final_payload ->> 'package')
            ) as is_blocked,
            (l.event_type = 'SCREEN_TEXT'
-            and l.final_payload ? 'snapshot'
+            and l.final_payload ? 'screen_snapshot'
             and v_screen_text_allowed
-            and jsonb_typeof(l.final_payload -> 'snapshot') = 'object'
-            and l.final_payload -> 'snapshot' ->> 'v' = 'pd.screen_snapshot.v1'
-            and octet_length((l.final_payload -> 'snapshot')::text) <= 32768) as snapshot_ok
+            and jsonb_typeof(l.final_payload -> 'screen_snapshot') = 'object'
+            and l.final_payload -> 'screen_snapshot' ->> 'v' = 'pd.screen_snapshot.v1'
+            and octet_length((l.final_payload -> 'screen_snapshot')::text) <= 32768) as snapshot_ok
     from located l
     where l.event_id is not null
       and l.event_type is not null
@@ -250,9 +250,9 @@ begin
   ), prepared as (
     select v.*,
            case when v.snapshot_ok and not v.is_blocked
-             then (v.final_payload - 'snapshot' - 'has_snapshot')
+             then (v.final_payload - 'screen_snapshot' - 'has_snapshot')
                     || jsonb_build_object('has_snapshot', true)
-             else v.final_payload - 'snapshot' - 'has_snapshot'
+             else v.final_payload - 'screen_snapshot' - 'has_snapshot'
            end as event_payload
     from valid v
   ), snapshot_upserts as (
@@ -260,7 +260,7 @@ begin
       family_id, device_id, event_id, observed_at, received_at, snapshot, expires_at
     )
     select v_family, p_device, l.event_id, l.observed_at, v_received_at,
-           l.final_payload -> 'snapshot',
+           l.final_payload -> 'screen_snapshot',
            least(v_received_at + interval '72 hours',
                  v_received_at + make_interval(days => v_retention_days))
     from prepared l
