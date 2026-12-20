@@ -308,8 +308,11 @@ export function sameOriginRefererPath(referer, baseUrl) {
   const raw = String(referer ?? "").trim();
   if (raw === "") return "";
   try {
+    // Referer is an absolute URL header. Do not resolve a relative value against our
+    // origin: a malformed or hand-crafted header must take the safe fallback rather than
+    // being granted an origin merely because it happens to start with `/`.
     const base = new URL(String(baseUrl ?? ""));
-    const from = new URL(raw, base);
+    const from = new URL(raw);
     if (from.origin === "null" || from.origin !== base.origin) return "";
     return sameSitePath(`${from.pathname}${from.search}`);
   } catch {
