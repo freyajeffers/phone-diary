@@ -1,5 +1,7 @@
 ## [Unreleased]
 
+## [0.32.2] — 2026-12-20
+
 ### Local accessibility gate browser discovery
 
 - The portal accessibility and no-JavaScript tests now discover Puppeteer’s locally downloaded Chrome for Testing on ARM64 hosts, while continuing to reject confined snap wrappers.
@@ -8,7 +10,10 @@
 
 - Restore the 42 visual goldens to the pinned Playwright Chromium rasterization used by CI; the immediately preceding refresh had been recorded with a different browser state and caused the matrix to fail 42 of 72 cases.
 
-## [0.32.1] — 2026-12-20
+### Android screen snapshot previews
+
+- Decode the canonical `pd.screen_snapshot.v1` window tree and Android view classes so structural previews render instead of appearing blank.
+- Open selected snapshots in a secure full-screen viewer while preserving content-free, redacted rendering and accessibility boundaries.
 
 ### Policy envelope consistency and release verification
 
