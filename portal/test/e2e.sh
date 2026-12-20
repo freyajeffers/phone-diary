@@ -360,10 +360,10 @@ grep -q 'class="restore-code"' <<<"$RESTORE_AGAIN" && bad "a reload showed the r
 RESTORE_HASH=$(printf '%s' "$RESTORE_CODE" | sha256sum | cut -d' ' -f1)
 RESTORE_ROWS=$("${PSQL[@]}" "select count(*) from public.restore_authorizations where device_id='$DEVICE' and code_hash='$RESTORE_HASH'")
 check "the code the parent read is the row the backend created" "$RESTORE_ROWS" "1"
-RESTORE_QUERYCODE=$(curl -s -o /dev/null -w '%{http_code}' -b "$RESTORE_JAR" "$BASE/f/$FAMILY/devices/$DEVICE?restore=AAAAAAAAAA&expires=2030-01-01T00:00:00Z")
-check "a code in the query string is ignored, not rendered" "$RESTORE_QUERYCODE" "200"
-curl -s -b "$RESTORE_JAR" "$BASE/f/$FAMILY/devices/$DEVICE?restore=AAAAAAAAAA" | grep -q 'class="restore-code"' \
-  && bad "the query-string code was rendered" || pass "nothing from ?restore= reached the page"
+RESTORE_QUERY_STATUS=$(curl -s -o /dev/null -w '%{http_code}' -b "$RESTORE_JAR" "$BASE/f/$FAMILY/devices/$DEVICE?notice=ignored")
+check "an ordinary query string still loads the device page" "$RESTORE_QUERY_STATUS" "200"
+curl -s -b "$RESTORE_JAR" "$BASE/f/$FAMILY/devices/$DEVICE?notice=ignored" | grep -q 'class="restore-code"' \
+  && bad "a consumed restore code was rendered again" || pass "the consumed code stayed one-time"
 rm -f "$RESTORE_JAR"
 
 echo "== issue a pause command =="

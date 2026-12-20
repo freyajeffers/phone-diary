@@ -620,7 +620,7 @@ export async function getDeviceExport(c) {
 // ---------------------------------------------------------------------------
 /**
  * A restore code is short-lived and shown once. It used to be returned in the redirect
- * (`?restore=<code>`), which put a live credential in the Location header, in the
+ * (`?code=<value>`), which put a live credential in the Location header, in the
  * browser's address bar, and in the history of whatever device the parent used — and a
  * restore code is enough to take a phone's diary back. It now travels in a two-minute
  * `HttpOnly` cookie scoped to this one device's page, which expires it as it reads it:
