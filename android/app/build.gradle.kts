@@ -91,7 +91,7 @@ android {
         // backwards against published builds, which F-Droid treats as no update at all.
         //noinspection HighAppVersionCode
         versionCode = phoneDiaryVersionCode
-        versionName = "0.32.0"
+        versionName = "0.32.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Supplied at build time, never committed:
@@ -179,6 +179,10 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            proguardFiles(
+                getDefaultProguardFile("proguard-android-optimize.txt"),
+                "proguard-rules.pro",
+            )
             // R10-NET-01: a release build talks only over TLS. The URL is supplied at build
             // time; refusing it here is the one check that cannot be forgotten at runtime,
             // because the APK does not exist until it passes.

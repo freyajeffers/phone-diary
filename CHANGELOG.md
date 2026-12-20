@@ -1,5 +1,10 @@
 ## [Unreleased]
 
+### v0.32.1 — policy envelope consistency and release verification
+
+- Keep BouncyCastle's Ed25519 provider in minified release APKs so policy signatures verify at runtime instead of being reported as `signature_invalid`.
+- Store the exact signed `issued_at` text in the outer v2 policy envelope rather than generating a second timestamp in the publish RPC. Focused pgTAP coverage now checks both the ordinary and co-signed publication paths.
+
 ### Portal visual regression snapshots
 
 - Regenerated the 42 visual goldens that were recorded with a different Playwright rasterization state; the pinned Chromium visual matrix now compares cleanly across all 72 cases.
