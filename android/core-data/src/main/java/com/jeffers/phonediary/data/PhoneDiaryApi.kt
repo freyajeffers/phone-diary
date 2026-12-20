@@ -17,6 +17,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
 import java.util.concurrent.CountDownLatch
+import javax.net.ssl.HttpsURLConnection
 
 /**
  * The child's whole-diary export window.
@@ -449,9 +450,13 @@ class PhoneDiaryApi(
                 "{}",
                 requireSessionToken(),
             )
-        return runCatching {
-            Json.parseToJsonElement(response).jsonArray.mapNotNull { it as? JsonObject }
-        }.getOrDefault(emptyList())
+        val value =
+            try {
+                Json.parseToJsonElement(response)
+            } catch (error: Exception) {
+                throw ApiException(ApiError.UNKNOWN, "fetch commands returned invalid JSON", cause = error)
+            }
+        return value.jsonArray.mapNotNull { it as? JsonObject }
     }
 
     fun ackCommand(
@@ -513,7 +518,11 @@ class PhoneDiaryApi(
         params: JsonObject = JsonObject(emptyMap()),
     ): JsonObject {
         val response = request("POST", "/rest/v1/rpc/$name", params.toString(), requireSessionToken())
-        return runCatching { Json.parseToJsonElement(response).jsonObject }.getOrElse { JsonObject(emptyMap()) }
+        return try {
+            Json.parseToJsonElement(response).jsonObject
+        } catch (error: Exception) {
+            throw ApiException(ApiError.UNKNOWN, "RPC $name returned invalid JSON", cause = error)
+        }
     }
 
     /**
@@ -687,21 +696,27 @@ class PhoneDiaryApi(
         TransportSecurity.refuseReason(baseUrl, allowCleartext)?.let { reason ->
             throw ApiException(ApiError.UNKNOWN, reason)
         }
+        val target = URL(baseUrl.trimEnd('/') + path)
         val connection =
-            (URL(baseUrl.trimEnd('/') + path).openConnection() as HttpURLConnection).apply {
-                requestMethod = method
-                connectTimeout = timeoutMillis
-                readTimeout = timeoutMillis
-                doOutput = body != null
-                // A redirect is not followed: an update-sized response from somewhere else is
-                // how a captive portal, or a compromised mirror, answers instead of the server
-                // that was asked.
-                instanceFollowRedirects = false
-                setRequestProperty("apikey", anonKey)
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept", "application/json")
-                if (token != null) setRequestProperty("Authorization", "Bearer $token")
-            }
+            (target.openConnection() as? HttpURLConnection)
+                ?: throw ApiException(ApiError.UNKNOWN, "backend did not provide an HTTP connection")
+        if (target.protocol.equals("https", ignoreCase = true) && connection !is HttpsURLConnection) {
+            throw ApiException(ApiError.UNKNOWN, "HTTPS backend did not provide an HttpsURLConnection")
+        }
+        connection.apply {
+            requestMethod = method
+            connectTimeout = timeoutMillis
+            readTimeout = timeoutMillis
+            doOutput = body != null
+            // A redirect is not followed: an update-sized response from somewhere else is
+            // how a captive portal, or a compromised mirror, answers instead of the server
+            // that was asked.
+            instanceFollowRedirects = false
+            setRequestProperty("apikey", anonKey)
+            setRequestProperty("Content-Type", "application/json")
+            setRequestProperty("Accept", "application/json")
+            if (token != null) setRequestProperty("Authorization", "Bearer $token")
+        }
 
         try {
             body?.let { payload ->

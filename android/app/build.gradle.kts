@@ -187,16 +187,11 @@ android {
             // time; refusing it here is the one check that cannot be forgotten at runtime,
             // because the APK does not exist until it passes.
             val releaseBackend = (project.findProperty("pdSupabaseUrl") as String?)?.trim().orEmpty()
-            require(releaseBackend.isEmpty() || releaseBackend.startsWith("https://")) {
-                "pdSupabaseUrl must be an https:// URL for a release build; got '$releaseBackend'"
-            }
-            // And there is no emulator default here. `defaultConfig` points at the local stack
-            // because that is what a debug build talks to; a release build that inherited it
-            // would ship a plaintext loopback address as its backend, which TransportSecurity
-            // then refuses at runtime. An empty backend is refused too — but by a sentence that
-            // says "no backend is configured", which is the truth about the build.
             val releasePortal = (project.findProperty("pdPortalUrl") as String?)?.trim().orEmpty()
             if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
+                require(releaseBackend.startsWith("https://")) {
+                    "pdSupabaseUrl must be a non-empty https:// URL for a release build; got '$releaseBackend'"
+                }
                 require(validPinnedSigningKeys(pinnedSigningKeys)) {
                     "pdPinnedSigningKeys must contain valid Ed25519 public-key PEM entries"
                 }
