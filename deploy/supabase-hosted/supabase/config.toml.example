@@ -18,6 +18,14 @@
 
 project_id = "phone-diary"
 
+# Edge Function paths are the canonical entries in
+# supabase/functions/routes.json; keep gateway exposure explicit.
+[functions.sign-policy]
+verify_jwt = false
+
+[functions.notify-push]
+verify_jwt = false
+
 [auth]
 # The public portal origin. Magic links, OAuth callbacks and invites are
 # built from it.

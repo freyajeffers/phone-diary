@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Edge Function route registry
+
+- Added `supabase/functions/routes.json` as the canonical machine-readable registry for the `sign-policy` and `notify-push` gateway prefixes. `tools/verify-edge-function-routes.mjs` rejects duplicate and segment-prefix overlaps and is part of `tools/test-functions.sh`; no legacy aliases are declared.
+
 ## [0.32.2] — 2026-12-20
 
 ### Local accessibility gate browser discovery
