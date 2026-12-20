@@ -506,7 +506,7 @@ test("the restore POST redirects to the issued code anchor", () => {
   const post = route('app.post("/f/:familyId/devices/:deviceId/restore-code"');
   assert.match(post, /setCookie\(c, RESTORE_CODE_COOKIE/);
   assert.match(post, /return c\.redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}#device-restore-code`, 303\)/);
-  assert.doesNotMatch(post, /restore=\$\{/, "a code in the query string is a code in the history");
+  assert.doesNotMatch(post, /\?[^`]*issued\.code/, "the code must not be placed in a query parameter");
 });
 
 // ---------------------------------------------------------------------------

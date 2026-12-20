@@ -108,6 +108,20 @@ export function decodeRestoreCode(raw) {
 }
 
 /**
+ * Whether a decoded restore code may be shown now. Keep the clock injectable so expiry
+ * behavior is testable without sleeping, and so an expired cookie can be discarded before
+ * its bearer value reaches the rendered page.
+ *
+ * @param {{code: string, expiresAt: string} | null | undefined} issued
+ * @param {number} [now]
+ * @returns {boolean}
+ */
+export function restoreCodeIsFresh(issued, now = Date.now()) {
+  if (!issued || !isTimestamp(issued.expiresAt) || !Number.isFinite(now)) return false;
+  return Date.parse(issued.expiresAt) > now;
+}
+
+/**
  * @param {{token: string, expiresAt: string}} issued
  * @returns {string}
  */

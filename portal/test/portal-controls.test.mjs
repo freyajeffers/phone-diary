@@ -27,6 +27,7 @@ import {
   decodeInviteCreated,
   decodeRestoreCode,
   encodeInviteCreated,
+  restoreCodeIsFresh,
   encodeRestoreCode,
   inviteCreatedPath,
   inviteLink,
@@ -75,6 +76,12 @@ test("a restore-code cookie that is not exactly what this portal writes is refus
   );
   assert.ok(decodeRestoreCode(good), "the value the portal writes is readable");
   assert.equal(decodeRestoreCode("x".repeat(4096)), null, "an oversized cookie is not parsed");
+});
+
+test("an expired restore code is not eligible for display", () => {
+  const issued = { code: "7KQ4MN2PXR", expiresAt: "2026-12-20T08:00:00.000Z" };
+  assert.equal(restoreCodeIsFresh(issued, Date.parse("2026-12-20T08:00:00.001Z")), false);
+  assert.equal(restoreCodeIsFresh(issued, Date.parse("2026-12-20T07:59:59.999Z")), true);
 });
 
 test("an invite token survives its cookie and the link is rebuilt from the current base", () => {
@@ -148,8 +155,8 @@ test("a restore code is issued into an HttpOnly cookie and never into the Locati
   assert.match(post, /maxAge: CONTROL_COOKIE_TTL_SECONDS/);
   assert.match(post, /path,/);
   assert.match(post, /redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}#device-restore-code`, 303\)/);
-  assert.doesNotMatch(post, /restore=/, "the code must not be a query parameter");
   assert.doesNotMatch(post, /encodeURIComponent\(issued\.code\)/);
+  assert.doesNotMatch(post, /\?[^`]*issued\.code/, "the code must not be placed in a query parameter");
 
   // And the device page no longer reads one from the URL either: reading it would keep
   // the leak alive for every link already in the wild.
@@ -158,6 +165,7 @@ test("a restore code is issued into an HttpOnly cookie and never into the Locati
   assert.match(get, /getCookie\(c, RESTORE_CODE_COOKIE\)/);
   assert.match(get, /deleteCookie\(c, RESTORE_CODE_COOKIE, \{ path \}\)/);
   assert.match(get, /decodeRestoreCode\(raw\)/);
+  assert.match(get, /restoreCodeIsFresh\(issued\)/);
 });
 
 test("the invite form redirects, and the overview reads the token once", () => {

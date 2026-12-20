@@ -9,6 +9,7 @@ import {
   RESTORE_CODE_COOKIE,
   decodeRestoreCode,
   formErrorPath,
+  restoreCodeIsFresh,
   restoreCodePath,
 } from "../lib/portal-controls.js";
 import {
@@ -178,7 +179,8 @@ async function getDevicePageUnsafe(c) {
     if (!raw) return null;
     const path = restoreCodePath(family.id, device.id);
     if (path) deleteCookie(c, RESTORE_CODE_COOKIE, { path });
-    return decodeRestoreCode(raw);
+    const issued = decodeRestoreCode(raw);
+    return restoreCodeIsFresh(issued) ? issued : null;
   })();
 
   const recoveryCode = (() => {
