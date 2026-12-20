@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### CI migration-chain guard
+
+- Renumbered the usage-bucket migration that shared a Supabase version with the signed-capture migration. CI now runs the duplicate-version guard before the remaining schema-discipline checks, so a fresh stack cannot fail later with a `schema_migrations_pkey` collision.
+
 ### Enrollment identity and invite state-machine hardening (KB-S0-1A2)
 
 - Serialize same-email account claims with deterministic `devices`/`families` row locks shared by device swap writers, reject anonymous callers, preserve split-custody authorization, and keep repeat claims idempotent.

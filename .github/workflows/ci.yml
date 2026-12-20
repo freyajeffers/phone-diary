@@ -142,6 +142,7 @@ jobs:
       # fail in seconds, and each one carries a negative-control suite next to it.
       - name: Schema discipline (expand-and-contract, portability seams)
         run: |
+          tools/check-migration-versions.sh
           python3 tools/migrate/policy.py --check
           python3 tools/migrate/test_policy.py
           python3 tools/migrate/portability.py --strict
