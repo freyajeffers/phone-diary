@@ -211,6 +211,23 @@ class GuardDialerHeadsUpAndScreenTextTest {
     }
 
     @Test
+    fun `a same app timer captures a changed screen rather than waiting for a window event`() {
+        val service = guardSource()
+        val tick = service.substringAfter("private val screenCaptureTick").substringBefore("private val events")
+
+        assertTrue(tick.contains("captureScreenText(pkg, null)"))
+        assertTrue(tick.contains("scheduleScreenCaptureTick(pkg)"))
+        assertFalse(
+            "the periodic path must not require a foreground package transition",
+            tick.contains("onAccessibilityEvent"),
+        )
+
+        val before = snapshot("Inbox")
+        val after = snapshot("Inbox\\nNew message")
+        assertFalse("a changed screen must have a different canonical snapshot", before.toCanonicalJson() == after.toCanonicalJson())
+    }
+
+    @Test
     fun `identical static captures are suppressed by the per-package content hash`() {
         val service = guardSource()
         val capture =
@@ -239,74 +256,74 @@ class GuardDialerHeadsUpAndScreenTextTest {
         val rejected =
             listOf(
                 ScreenCaptureTick.shouldCaptureOnTick(
-                    packageName,
-                    "com.jeffers.phonediary",
-                    false,
-                    true,
-                    setOf("screen_text"),
-                    emptySet(),
-                    true,
-                    false,
+                    pkg = packageName,
+                    ownPkg = "com.jeffers.phonediary",
+                    gateOpen = false,
+                    requiredCategories = setOf("screen_text"),
+                    consentAllowed = true,
+                    blocked = emptySet(),
+                    interactive = true,
+                    keyguardLocked = false,
                 ),
                 ScreenCaptureTick.shouldCaptureOnTick(
-                    packageName,
-                    "com.jeffers.phonediary",
-                    true,
-                    false,
-                    setOf("screen_text"),
-                    emptySet(),
-                    true,
-                    false,
+                    pkg = packageName,
+                    ownPkg = "com.jeffers.phonediary",
+                    gateOpen = true,
+                    requiredCategories = setOf("screen_text"),
+                    consentAllowed = false,
+                    blocked = emptySet(),
+                    interactive = true,
+                    keyguardLocked = false,
                 ),
                 ScreenCaptureTick.shouldCaptureOnTick(
-                    packageName,
-                    "com.jeffers.phonediary",
-                    true,
-                    true,
-                    emptySet(),
-                    emptySet(),
-                    true,
-                    false,
+                    pkg = packageName,
+                    ownPkg = "com.jeffers.phonediary",
+                    gateOpen = true,
+                    requiredCategories = emptySet(),
+                    consentAllowed = true,
+                    blocked = emptySet(),
+                    interactive = true,
+                    keyguardLocked = false,
                 ),
                 ScreenCaptureTick.shouldCaptureOnTick(
-                    packageName,
-                    "com.jeffers.phonediary",
-                    true,
-                    true,
-                    setOf("screen_text"),
-                    setOf(packageName),
-                    true,
-                    false,
+                    pkg = packageName,
+                    ownPkg = "com.jeffers.phonediary",
+                    gateOpen = true,
+                    requiredCategories = setOf("screen_text"),
+                    consentAllowed = true,
+                    blocked = setOf(packageName),
+                    interactive = true,
+                    keyguardLocked = false,
                 ),
                 ScreenCaptureTick.shouldCaptureOnTick(
-                    packageName,
-                    "com.jeffers.phonediary",
-                    true,
-                    true,
-                    setOf("screen_text"),
-                    emptySet(),
-                    false,
-                    false,
+                    pkg = packageName,
+                    ownPkg = "com.jeffers.phonediary",
+                    gateOpen = true,
+                    requiredCategories = setOf("screen_text"),
+                    consentAllowed = true,
+                    blocked = emptySet(),
+                    interactive = false,
+                    keyguardLocked = false,
                 ),
                 ScreenCaptureTick.shouldCaptureOnTick(
-                    packageName,
-                    "com.jeffers.phonediary",
-                    true,
-                    true,
-                    setOf("screen_text"),
-                    emptySet(),
-                    true,
-                    true,
+                    pkg = packageName,
+                    ownPkg = "com.jeffers.phonediary",
+                    gateOpen = true,
+                    requiredCategories = setOf("screen_text"),
+                    consentAllowed = true,
+                    blocked = emptySet(),
+                    interactive = true,
+                    keyguardLocked = true,
                 ),
                 ScreenCaptureTick.shouldCaptureOnTick(
-                    "com.jeffers.phonediary",
-                    "com.jeffers.phonediary",
-                    true,
-                    true,
-                    setOf("screen_text"),
-                    emptySet(),
-                    true,
-                    false,
+                    pkg = "com.jeffers.phonediary",
+                    ownPkg = "com.jeffers.phonediary",
+                    gateOpen = true,
+                    requiredCategories = setOf("screen_text"),
+                    consentAllowed = true,
+                    blocked = emptySet(),
+                    interactive = true,
+                    keyguardLocked = false,
                 ),
             )
         assertTrue(rejected.all { !it })
