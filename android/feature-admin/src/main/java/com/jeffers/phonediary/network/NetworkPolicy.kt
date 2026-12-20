@@ -40,6 +40,8 @@ private const val FALLBACK_STARTED = "fallback_started_elapsed"
  * would be a code nobody can reason about.
  */
 private const val FALLBACK_BUDGET = "fallback_budget_ms"
+private const val FALLBACK_WINDOW_STARTED = "fallback_window_started_elapsed"
+private const val FALLBACK_COUNT = "fallback_count"
 private const val RESTORE_WORK = "pd_private_dns_restore"
 
 private val privateDnsCallbackLock = Any()
@@ -99,6 +101,17 @@ object PrivateDnsManager {
      * A downgrade that can be extended by the network that caused it is not a bounded window.
      */
     const val CEILING_MS = 15L * 60L * 1000L
+
+    /** Captive portals may not force repeated DNS downgrades indefinitely. */
+    const val FALLBACK_WINDOW_MS = 60L * 60L * 1000L
+    const val MAX_FALLBACKS_PER_HOUR = 3
+
+    fun fallbackAllowed(
+        count: Int,
+        windowStartedElapsedMs: Long,
+        nowElapsedMs: Long,
+    ): Boolean =
+        nowElapsedMs - windowStartedElapsedMs >= FALLBACK_WINDOW_MS || count < MAX_FALLBACKS_PER_HOUR
 
     private val label = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 
@@ -260,6 +273,9 @@ object PrivateDnsManager {
      * starts a fresh window (R10-NET-02).
      */
     fun resumePendingFallback(context: Context) {
+        // Boot can invalidate the previous callback; always register against the current default
+        // network before inspecting persisted fallback state.
+        startPrivateDnsMonitoring(context.applicationContext)
         val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (!preferences.getBoolean(FALLBACK_ACTIVE, false)) return
         if (preferences.getString(HOST, null).isNullOrBlank()) return
@@ -320,7 +336,18 @@ private fun applyPrivateDnsOnIo(
 }
 
 private fun fallbackToOpportunistic(context: Context) {
-    val host = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString(HOST, null) ?: return
+    val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    val now = android.os.SystemClock.elapsedRealtime()
+    val windowStarted = preferences.getLong(FALLBACK_WINDOW_STARTED, now)
+    val count = preferences.getInt(FALLBACK_COUNT, 0)
+    if (!PrivateDnsManager.fallbackAllowed(count, windowStarted, now)) {
+        CaptureLog.forContext(context).record(
+            "DO_PRIVATE_DNS_FALLBACK_RATE_LIMITED",
+            "Private DNS captive-portal fallback rate limit reached",
+        )
+        return
+    }
+    val host = preferences.getString(HOST, null) ?: return
     if (!DeviceOwnerGuard.isOwner(context)) return
     val applied = runBlocking(Dispatchers.IO) { applyPrivateDnsOnIo(context, null, preserveFallbackHost = true) }
     if (!applied) {
@@ -336,7 +363,9 @@ private fun fallbackToOpportunistic(context: Context) {
         .putString(HOST, host)
         .putBoolean(FALLBACK_ACTIVE, true)
         // The ceiling is measured from here, on a clock the network cannot move.
-        .putLong(FALLBACK_STARTED, android.os.SystemClock.elapsedRealtime())
+        .putLong(FALLBACK_STARTED, now)
+        .putLong(FALLBACK_WINDOW_STARTED, if (now - windowStarted >= PrivateDnsManager.FALLBACK_WINDOW_MS) now else windowStarted)
+        .putInt(FALLBACK_COUNT, if (now - windowStarted >= PrivateDnsManager.FALLBACK_WINDOW_MS) 1 else count + 1)
         // A downgrade the network caused is a captive-portal window, not a parent's: the
         // budget a break-glass pause left behind would otherwise outlive its own code.
         .remove(FALLBACK_BUDGET)
@@ -431,6 +460,8 @@ private fun clearFallbackState(context: Context) {
         .remove(HOST)
         .remove(FALLBACK_ACTIVE)
         .remove(FALLBACK_BUDGET)
+        .remove(FALLBACK_WINDOW_STARTED)
+        .remove(FALLBACK_COUNT)
         .apply()
     runCatching { WorkManager.getInstance(context).cancelUniqueWork(RESTORE_WORK) }
 }
@@ -449,10 +480,20 @@ class PrivateDnsRestoreWorker(
             when (action) {
                 PrivateDnsManager.FallbackAction.NONE ->
                     Result.success()
-                PrivateDnsManager.FallbackAction.RESTORE,
-                PrivateDnsManager.FallbackAction.RESTORE_AT_CEILING,
-                ->
+                PrivateDnsManager.FallbackAction.RESTORE ->
                     if (restorePrivateDnsForWorker(applicationContext)) Result.success() else Result.retry()
+                PrivateDnsManager.FallbackAction.RESTORE_AT_CEILING -> {
+                    val restored = restorePrivateDnsForWorker(applicationContext)
+                    if (!restored) {
+                        CaptureLog.forContext(applicationContext).record(
+                            "DO_PRIVATE_DNS_CEILING_RESTORE_FAILED",
+                            "Private DNS restore failed at the monotonic fallback ceiling",
+                        )
+                    }
+                    // Do not let WorkManager retry forever after the deterministic ceiling. The
+                    // next Device Owner reconciliation will retry the locked host.
+                    Result.success()
+                }
                 PrivateDnsManager.FallbackAction.WAIT -> Result.retry()
             }
         }

@@ -88,7 +88,12 @@ class PhoneDiaryApiTest {
                         body[0] = CharArray(contentLength) { reader.read().toChar() }.concatToString()
                         val response = "{}"
                         socket.getOutputStream().bufferedWriter(StandardCharsets.UTF_8).use { writer ->
-                            writer.write("HTTP/1.1 200 OK\\r\\nContent-Length: 2\\r\\nConnection: close\\r\\n\\r\\n{}")
+                            writer.write(
+                                "HTTP/1.1 200 OK\r\n" +
+                                    "Content-Type: application/json\r\n" +
+                                    "Content-Length: 2\r\n" +
+                                    "Connection: close\r\n\r\n{}",
+                            )
                         }
                     }
                 }
@@ -335,6 +340,42 @@ class PhoneDiaryApiTest {
             assertEquals(Instant.parse("2026-12-17T00:00:03Z"), exported.to)
             assertTrue("one row at a one-row limit is a cap, not a complete diary", exported.truncated)
             server.close()
+        }
+    }
+
+    @Test
+    fun `a successful HTML captive portal is rejected instead of becoming an empty RPC result`() {
+        withHttpResponse(status = 200, body = "<html>sign in</html>") { baseUrl ->
+            val api = api(baseUrl)
+            api.restoreSession(Session("test-token", null, "device-user", 0L))
+
+            val exception = runCatching { api.renameDevice("device-id", "Phone") }.exceptionOrNull()
+            assertTrue(exception is ApiException)
+            assertEquals(ApiError.UNKNOWN, (exception as ApiException).error)
+        }
+    }
+
+    @Test
+    fun `a successful malformed JSON RPC is rejected`() {
+        withHttpResponse(status = 200, body = "{not-json") { baseUrl ->
+            val api = api(baseUrl)
+            api.restoreSession(Session("test-token", null, "device-user", 0L))
+
+            val exception = runCatching { api.renameDevice("device-id", "Phone") }.exceptionOrNull()
+            assertTrue(exception is ApiException)
+            assertTrue((exception as ApiException).message.contains("invalid JSON"))
+        }
+    }
+
+    @Test
+    fun `responses above two MiB are rejected while streaming`() {
+        withHttpResponse(status = 200, body = "{" + "x".repeat(TransportSecurity.MAX_RESPONSE_BYTES) + "}") { baseUrl ->
+            val api = api(baseUrl)
+            api.restoreSession(Session("test-token", null, "device-user", 0L))
+
+            val exception = runCatching { api.renameDevice("device-id", "Phone") }.exceptionOrNull()
+            assertTrue(exception is ApiException)
+            assertEquals(ApiError.PAYLOAD_TOO_LARGE, (exception as ApiException).error)
         }
     }
 

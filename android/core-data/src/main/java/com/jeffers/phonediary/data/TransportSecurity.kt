@@ -1,5 +1,11 @@
 package com.jeffers.phonediary.data
 
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
+import java.nio.ByteBuffer
+import java.nio.charset.CodingErrorAction
+import java.nio.charset.StandardCharsets
+
 /**
  * The rules every outbound request has to satisfy (R10-NET-01).
  *
@@ -112,19 +118,26 @@ internal fun readResponseBody(
  * A hostile server that never ends its body is the case a declared length does not cover, so
  * the limit is enforced on every chunk instead of on the `Content-Length` header.
  */
-private fun readCapped(stream: java.io.InputStream?): String {
+private fun readCapped(stream: InputStream?): String {
     if (stream == null) return ""
-    return stream.bufferedReader().use { reader ->
-        val buffer = CharArray(8 * 1024)
-        val out = StringBuilder()
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    stream.use { input ->
         while (true) {
-            val read = reader.read(buffer)
-            if (read <= 0) break
-            out.append(buffer, 0, read)
-            if (TransportSecurity.exceedsCap(out.length)) {
+            val read = input.read(buffer)
+            if (read < 0) break
+            if (output.size() + read > TransportSecurity.MAX_RESPONSE_BYTES) {
                 throw ApiException(ApiError.PAYLOAD_TOO_LARGE, "the response is too large")
             }
+            output.write(buffer, 0, read)
         }
-        out.toString()
+    }
+    val decoder = StandardCharsets.UTF_8.newDecoder()
+        .onMalformedInput(CodingErrorAction.REPORT)
+        .onUnmappableCharacter(CodingErrorAction.REPORT)
+    return try {
+        decoder.decode(ByteBuffer.wrap(output.toByteArray())).toString()
+    } catch (error: java.nio.charset.CharacterCodingException) {
+        throw ApiException(ApiError.UNKNOWN, "the backend answered with invalid UTF-8", cause = error)
     }
 }
