@@ -70,23 +70,19 @@ test("no recovery row is rendered when there is nothing extra to offer", () => {
 const notFoundRoute = functionSource("notFoundHandler");
 const onErrorRoute = functionSource("errorHandler");
 
-test("the not-found handler renders the recovery page and stays off the database", () => {
+test("the not-found handler returns generic JSON and stays off the database", () => {
   assert.ok(notFoundRoute.length > 0, "notFound handler should remain identifiable");
-  assert.match(notFoundRoute, /notFoundPage\(\{ signedIn: Boolean\(session\) \}\)/);
-  assert.match(notFoundRoute, /readSessionCookie\(c\.req\.raw\)/);
-  // A 404 must not become a query: loadSession refreshes tokens and touches the
-  // session row, and this route only needs to know whether a cookie is present.
-  assert.doesNotMatch(notFoundRoute, /loadSession\(/);
-  assert.match(notFoundRoute, /404/);
+  assert.match(notFoundRoute, /c\.json\(\{ error: "not_found", message: "resource not found" \}, 404\)/);
+  assert.doesNotMatch(notFoundRoute, /readSessionCookie|loadSession\(/);
+  assert.doesNotMatch(notFoundRoute, /stack|pathname|url/i);
 });
 
-test("the error handler renders the recovery page and keeps its session-elsewhere redirect", () => {
+test("the error handler returns generic JSON with a request id and logs detail server-side", () => {
   assert.ok(onErrorRoute.length > 0, "onError handler should remain identifiable");
-  assert.match(onErrorRoute, /serverErrorPage\(\{/);
-  assert.match(onErrorRoute, /signedIn: Boolean\(session\)/);
-  assert.match(onErrorRoute, /PGRST301/);
-  assert.match(onErrorRoute, /notice=session-elsewhere/);
-  // Only a GET can be retried by reloading; replaying a POST would double-submit it.
-  assert.match(onErrorRoute, /c\.req\.method === "GET"/);
+  assert.match(onErrorRoute, /randomUUID\(\)/);
+  assert.match(onErrorRoute, /X-Request-Id/);
+  assert.match(onErrorRoute, /console\.error/);
+  assert.match(onErrorRoute, /internal server error/);
   assert.match(onErrorRoute, /500/);
+  assert.doesNotMatch(onErrorRoute, /serverErrorPage|notice=session-elsewhere/);
 });

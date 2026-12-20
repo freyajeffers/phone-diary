@@ -1,5 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
-
 /**
  * Defense-in-depth HTTP headers (§13.10, §13.11).
  *
@@ -63,7 +61,7 @@ export function securityHeaders(config) {
  *
  * @param {{remoteIp?: string|null, cfConnectingIp?: string|null, xForwardedFor?: string|null,
  *   xRealIp?: string|null, forwarded?: string|null, xForwardedHost?: string|null,
- *   xForwardedProto?: string|null, authorization?: string|null, token?: string}} req
+ *   xForwardedProto?: string|null}} req
  * @returns {boolean}
  */
 export function healthDetailAllowed(req) {
@@ -79,14 +77,7 @@ export function healthDetailAllowed(req) {
     return false;
   }
   const ip = (req.remoteIp ?? "").trim();
-  if (ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1") return true;
-
-  const supplied = (req.authorization ?? "").replace(/^Bearer\s+/i, "");
-  const expected = req.token ?? "";
-  if (!expected || !supplied) return false;
-  const a = Buffer.from(supplied);
-  const b = Buffer.from(expected);
-  return a.length === b.length && timingSafeEqual(a, b);
+  return ip === "127.0.0.1" || ip === "::1";
 }
 
 /** Public health never carries build or deployment metadata. */

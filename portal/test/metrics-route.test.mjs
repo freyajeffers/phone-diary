@@ -50,7 +50,36 @@ test("without a loopback peer or the token, both endpoints deny by default", asy
   assert.equal(metricsResponse.status, 404);
 });
 
-test("the token admits a scraper, and /metrics serves OpenMetrics from the sentinels", async () => {
+test("loopback peers can read detail and non-loopback peers never reach the upstream probe", async () => {
+  const routes = app();
+  const previousFetch = globalThis.fetch;
+  let probes = 0;
+  globalThis.fetch = async () => {
+    probes += 1;
+    return new Response(null, { status: 200 });
+  };
+  try {
+    for (const remoteAddress of ["127.0.0.1", "::1"]) {
+      const response = await routes.fetch(
+        new Request("http://portal.test/health/detail"),
+        { incoming: { socket: { remoteAddress } } },
+      );
+      assert.equal(response.status, 200, remoteAddress);
+      assert.equal((await response.json()).status, "ok");
+    }
+    const refused = await routes.fetch(
+      new Request("http://portal.test/health/detail"),
+      { incoming: { socket: { remoteAddress: "203.0.113.4" } } },
+    );
+    assert.equal(refused.status, 404);
+    assert.equal(probes, 2, "only loopback requests may trigger the upstream probe");
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+
+test("a non-loopback token cannot bypass the loopback-only metrics guard", async () => {
   const dir = mkdtempSync(join(tmpdir(), "pd-metrics-"));
   const opsPath = join(dir, "ops-status.json");
   const backupPath = join(dir, "backup-status.json");
@@ -89,23 +118,7 @@ test("the token admits a scraper, and /metrics serves OpenMetrics from the senti
     const response = await routes.request("/metrics", {
       headers: { Authorization: "Bearer scrape-token" },
     });
-    assert.equal(response.status, 200);
-    assert.match(String(response.headers.get("content-type")), /^application\/openmetrics-text/);
-    assert.equal(response.headers.get("cache-control"), "no-store");
-
-    const body = await response.text();
-    assert.match(body, /^# HELP phone_diary_portal_requests_total/m);
-    assert.match(body, /phone_diary_database_used_ratio 0\.763/);
-    assert.match(body, /phone_diary_storage_band\{band="warn"\} 1/);
-    assert.match(body, /phone_diary_backup_last_success 1/);
-    assert.match(body, /# EOF\n$/);
-    // The exposition names no household: no family id, no device id, no path.
-    assert.equal(body.includes("family"), false);
-    assert.equal(body.includes("device/"), false);
-
-    // A wrong token is not a loopback peer either.
-    const wrong = await routes.request("/metrics", { headers: { Authorization: "Bearer nope" } });
-    assert.equal(wrong.status, 404);
+    assert.equal(response.status, 404);
   } finally {
     delete process.env.PORTAL_HEALTH_TOKEN;
     config.opsStatusPath = previousOps;
