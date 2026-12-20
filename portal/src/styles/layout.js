@@ -94,11 +94,14 @@ export const LAYOUT_CSS = `
      can type. They sit side by side when the screen is wide enough and stack when it is
      not, with the square first because it is the faster path. */
   .pair { display: flex; gap: 1rem; align-items: flex-start; flex-wrap: wrap; }
+  #device-restore-code .pair { min-width: 0; max-width: 100%; }
   /* Shrinkable, so the square can be capped by the column rather than by its own 10rem:
      a flex item that cannot shrink keeps its content's width and widens the row. */
   .pair-qr { flex: 0 1 auto; min-width: 0; max-width: 100%; }
   .pair-words { flex: 1 1 14rem; min-width: 0; }
   .pair-words p:first-child { margin-top: 0; }
+  #device-restore-code .pair-words { max-width: 100%; overflow-wrap: anywhere; }
+  #device-restore-code .restore-code { overflow-wrap: anywhere; word-break: break-all; }
   /* Server-rendered paging: two anchors and a page number, no script. */
   .pager { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; margin: 1.1rem 0 .4rem; }
   /* A vertical form keeps its own slightly looser gap: form.stack is a more specific

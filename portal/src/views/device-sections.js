@@ -32,18 +32,18 @@ export const deviceInfoLabels = [
 /** What the phone says it is — enough to confirm it is the right phone. */
 export function deviceIdentitySection(device) {
   const info = device.info ?? {};
-  const rows = deviceInfoLabels
+  const labelledRows = deviceInfoLabels
     .filter(([key]) => info[key] !== undefined && info[key] !== "")
     .map(
       ([key, label]) =>
-        `<tr><th>${escapeHtml(label)}</th><td>${escapeHtml(String(info[key]))}</td></tr>`,
+        `<tr><th>${escapeHtml(label)}</th><td data-label="${escapeHtml(label)}">${escapeHtml(String(info[key]))}</td></tr>`,
     )
     .join("");
 
-  if (!rows) {
+  if (!labelledRows) {
     return `<h2>This phone</h2><p class="meta">${t("body.device-sections.1")}</p>`;
   }
-  return `<h2>This phone</h2><table><tbody>${rows}</tbody></table>`;
+  return `<h2>This phone</h2><table class="table-cards"><tbody>${labelledRows}</tbody></table>`;
 }
 
 /** Which data is retained, and which apps are never read. */
@@ -62,8 +62,8 @@ export function captureSection(device, family, csrf, capture, installedApps, rea
   const blockedRows = blocked.length
     ? blocked
         .map(
-          (pkg) => `<tr><td class="meta">${escapeHtml(pkg)}</td>
-      <td>${readOnly
+          (/** @type {string} */ pkg) => `<tr><td data-label="App" class="meta">${escapeHtml(pkg)}</td>
+      <td data-label="Action">${readOnly
         ? `<span class="meta">blocked</span>`
         : `<form method="post" action="/f/${family.id}/devices/${device.id}/capture">
         <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
@@ -100,7 +100,7 @@ ${readOnly ? "" : `<form method="post" action="/f/${family.id}/devices/${device.
 <p class="meta">${policySource === "signed policy"
     ? `These blocks come from signed policy revision ${escapeHtml(String(policyRevision))}; the phone applies them on its next check-in.`
     : "This list is the server projection until this phone has a signed policy."}</p>
-<table><tbody>${blockedRows}</tbody></table>
+<table class="table-cards"><tbody>${blockedRows}</tbody></table>
 ${options && !readOnly ? `<form method="post" action="/f/${family.id}/devices/${device.id}/capture" class="row">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <input type="hidden" name="action" value="block">

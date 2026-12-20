@@ -1,3 +1,5 @@
+@file:Suppress("TooManyFunctions")
+
 package com.jeffers.phonediary.screens
 
 import kotlinx.serialization.json.JsonArray
