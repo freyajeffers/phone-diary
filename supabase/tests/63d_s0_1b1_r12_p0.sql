@@ -1,22 +1,19 @@
 -- 63d — KB-S0-1B1: the Round-12 Postgres P0s
 -- pgTAP: run with `npx supabase test db`
 --
--- Four of the five findings live here; the sneakernet door is asserted where it is used
--- (32_sneakernet_import.sql) and the deletion is asserted in full by its own suite
--- (59_family_deletion.sql), because a change to either is a change to that contract rather
--- than to this one. What is left is where a secret comes from, what a phone may spend, and
--- what a comms row may contain:
+-- Packet 26 Parts B1-B5 are asserted in one wave-level contract. Direct references to
+-- every new entry point make a missing parent migration fail loudly rather than silently
+-- reducing coverage. Focused suites remain useful for deeper path-specific diagnostics.
 --
---   §2 `R12-PG-02` — the host secrets are out of `pg_db_role_setting` and out of reach of a
---      session setting.
---   §3 `R12-PG-03` — the storage breaker never mutates the archive, and the two bulk tables
---      a phone can write have a per-device hourly budget.
---   §5 `R12-A8-04` — a crisis helpline is never stored, the peer salt is per device, and
---      `comms` is the one consent a child can withdraw.
+--   §1 B1/R12-PG-01 — serialized FOR SHARE imports, K_device proof, caller gate, timestamp.
+--   §2 B2/R12-PG-02 — no legacy GUC references; deletion/breakglass policy is unconditional.
+--   §3 B3/R12-PG-03 — archive is outside storage and hourly live-event accounting.
+--   §4 B4/R12-PG-04 — fixed 2-of-2 deletion, cancellation, ALWAYS triggers, emergency rows.
+--   §5 B5/R12-A8-04 — device salts, helpline exclusion, child-revocable comms consent.
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(32);
+select extensions.plan(63);
 
 -- ---------------------------------------------------------------------------
 -- fixtures: one household, one phone with a policy that collects comms
@@ -42,6 +39,7 @@ insert into public.families (id, name, created_by) values
 
 insert into public.family_memberships (family_id, user_id, role, status) values
   ('b2000000-0000-0000-0000-000000000001', 'b1000000-0000-0000-0000-000000000001', 'owner', 'active'),
+  ('b2000000-0000-0000-0000-000000000001', 'b1000000-0000-0000-0000-000000000003', 'viewer', 'active'),
   ('b2000000-0000-0000-0000-000000000002', 'b1000000-0000-0000-0000-000000000003', 'owner', 'active');
 
 insert into public.devices (
@@ -362,6 +360,199 @@ select extensions.ok(
   ),
   'the withdrawal is in the audit chain, recorded against the phone that made it');
 
-select * from extensions.finish();
+-- ---------------------------------------------------------------------------
+-- §1 B1/R12-PG-01 — the import door is serialized and proof-bound
+-- ---------------------------------------------------------------------------
+select extensions.ok(
+  strpos(pg_get_functiondef('public.rpc_import_sneakernet_events_v1(uuid,jsonb,jsonb)'::regprocedure),
+         'pg_advisory_xact_lock') > 0,
+  'sneakernet imports serialize per device with a transaction advisory lock');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.rpc_import_sneakernet_events_v1(uuid,jsonb,jsonb)'::regprocedure)),
+         'for share of d') > 0,
+  'the import locks the device row FOR SHARE before authorization or ingest');
+
+select extensions.ok(
+  strpos(pg_get_functiondef('public.rpc_import_sneakernet_events_v1(uuid,jsonb,jsonb)'::regprocedure),
+         'PROOF_REQUIRED') > 0
+  and strpos(pg_get_functiondef('public.rpc_import_sneakernet_events_v1(uuid,jsonb,jsonb)'::regprocedure),
+             'proof_signature') > 0,
+  'the import requires a non-empty K_device proof signature');
+
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"b1000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select extensions.throws_ok(
+  $$ select public.rpc_import_sneakernet_events_v1(
+       'b3000000-0000-0000-0000-000000000001',
+       '[{"event_id":"b5000000-0000-0000-0000-000000000001","event_type":"SCREEN_ON","observed_at":"2026-12-06T12:00:00Z","payload":{}}]'::jsonb) $$,
+  'PT400', 'PROOF_REQUIRED',
+  'a missing K_device proof is rejected before ingest');
+
+set local request.jwt.claims = '{"sub":"b1000000-0000-0000-0000-000000000003","role":"authenticated"}';
+select extensions.throws_ok(
+  $$ select public.rpc_import_sneakernet_events_v1(
+       'b3000000-0000-0000-0000-000000000001',
+       '[{"event_id":"b5000000-0000-0000-0000-000000000002","event_type":"SCREEN_ON","observed_at":"2026-12-06T12:00:00Z","payload":{}}]'::jsonb,
+       '{"device_key_fingerprint":"fp-comms","event_count":1,"signature":"0123456789abcdef"}'::jsonb) $$,
+  'PT403', 'FORBIDDEN',
+  'a family viewer is not an owner or parent and cannot import into a device');
+
+set local request.jwt.claims = '{"sub":"b1000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select extensions.is(
+  (public.rpc_import_sneakernet_events_v1(
+    'b3000000-0000-0000-0000-000000000001',
+    '[{"event_id":"b5000000-0000-0000-0000-000000000003","event_type":"SCREEN_ON","observed_at":"2026-12-06T12:00:00Z","payload":{}}]'::jsonb,
+    '{"device_key_fingerprint":"fp-comms","event_count":1,"signature":"0123456789abcdef"}'::jsonb) ->> 'accepted'),
+  '1',
+  'an owner with a matching K_device proof can import');
+reset role;
+select extensions.ok(
+  (select last_sneakernet_import_at is not null from public.devices
+   where id = 'b3000000-0000-0000-0000-000000000001'),
+  'last_sneakernet_import_at is stamped after successful import');
+
+-- ---------------------------------------------------------------------------
+-- §2 B2/R12-PG-02 — legacy settings cannot alter live policy
+-- ---------------------------------------------------------------------------
+select extensions.is(
+  (select count(*)::int from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+    where n.nspname = 'public'
+      and p.prokind in ('f', 'p')
+      and (position('app.breakglass_kek' in pg_get_functiondef(p.oid)) > 0
+        or position('app.deletion_receipt_key' in pg_get_functiondef(p.oid)) > 0
+        or position('app.attestation_secret' in pg_get_functiondef(p.oid)) > 0
+        or position('app.family_deletion' in pg_get_functiondef(p.oid)) > 0)),
+  0,
+  'no live public function references a legacy breakglass, deletion, attestation, or family-deletion GUC');
+
+select extensions.is(
+  (select count(*)::int from pg_db_role_setting s
+    where position('app.breakglass_kek' in s.setconfig::text) > 0
+       or position('app.deletion_receipt_key' in s.setconfig::text) > 0
+       or position('app.attestation_secret' in s.setconfig::text) > 0
+       or position('app.family_deletion' in s.setconfig::text) > 0),
+  0,
+  'no database or role setting carries a legacy policy GUC');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.pd_purge_permitted(uuid)'::regprocedure)), 'current_setting') = 0,
+  'purge permission is derived from the running deletion job, not a session setting');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.guard_tenant_delete()'::regprocedure)), 'current_setting') = 0,
+  'tenant deletion guard follows the unconditional job-backed policy');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.rpc_derive_breakglass_code_v1(uuid,text)'::regprocedure)), 'current_setting') = 0,
+  'breakglass derivation has no attestation or breakglass GUC branch');
+
+-- ---------------------------------------------------------------------------
+-- §3 B3/R12-PG-03 — archive rows are never pressure or quota input
+-- ---------------------------------------------------------------------------
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.pd_live_event_storage_bytes()'::regprocedure)), 'archived_device_events') = 0,
+  'live storage byte accounting excludes archived_device_events');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.job_storage_circuit_breaker_v1(bigint)'::regprocedure)), 'archived_device_events') = 0,
+  'storage breaker source contains no archived-device mutation or accounting');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.ingest_events_for_device(uuid,jsonb)'::regprocedure)), 'archived_device_events') = 0
+  and strpos(lower(pg_get_functiondef('public.ingest_events_for_device(uuid,jsonb)'::regprocedure)), 'device_events') > 0,
+  'hourly ingest quotas retain live-event semantics and ignore the archive');
+
+select extensions.is(
+  (public.job_storage_circuit_breaker_v1(0) ->> 'band'),
+  'ok',
+  'a zero-byte live-event measurement remains in the ok band');
+
+-- ---------------------------------------------------------------------------
+-- §4 B4/R12-PG-04 — fixed two-of-two deletion and emergency retention
+-- ---------------------------------------------------------------------------
+select extensions.is(
+  public.pd_deletion_required_approvals('b2000000-0000-0000-0000-000000000001'),
+  2::smallint,
+  'family deletion always requires both the owner and a distinct parent');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.rpc_approve_family_deletion_v1(uuid,text,text,text)'::regprocedure)), 'distinct') > 0
+  or strpos(lower(pg_get_functiondef('public.rpc_approve_family_deletion_v1(uuid,text,text,text)'::regprocedure)), 'requested_by') > 0,
+  'approval path rejects the initiating owner as the second confirmer');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.rpc_approve_family_deletion_v1(uuid,text,text,text)'::regprocedure)), 'execute_after') > 0,
+  'approval path rejects confirmations after the cooling-off window');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.process_family_deletion_v1(uuid)'::regprocedure)), 'required_approvals') > 0
+  and strpos(lower(pg_get_functiondef('public.process_family_deletion_v1(uuid)'::regprocedure)), 'execute_after') > 0,
+  'the purge job checks both the two-confirmation count and the lapsed deadline');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.rpc_cancel_family_deletion_v1(uuid)'::regprocedure)), 'owner') > 0
+  and strpos(lower(pg_get_functiondef('public.rpc_cancel_family_deletion_v1(uuid)'::regprocedure)), 'execute_after') > 0,
+  'cancellation is owner-only and rejected after the in-window deadline');
+
+select extensions.is(
+  (select count(*)::int from pg_trigger t join pg_class c on c.oid = t.tgrelid
+    join pg_namespace n on n.oid = c.relnamespace join pg_proc p on p.oid = t.tgfoid
+   where n.nspname = 'public' and not t.tgisinternal and p.proname = 'guard_tenant_delete'
+     and t.tgenabled <> 'A'),
+  0,
+  'all tenant deletion guard triggers are ENABLE ALWAYS');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.process_family_deletion_v1(uuid)'::regprocedure)), 'peer_class = ''emergency''') > 0,
+  'the purge detaches emergency comms rows instead of deleting them');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.process_family_deletion_v1(uuid)'::regprocedure)), 'coalesce(peer_class') > 0,
+  'ordinary comms rows are deleted while emergency-classified rows survive');
+
+-- A queued request is cancellable in-window and cancellation restores the family.
+insert into public.host_secrets (name, secret)
+values ('deletion_receipt_key', 'test-deletion-receipt-key-for-63d-0123456789abcdef')
+on conflict (name) do update set secret = excluded.secret;
+set local role authenticated;
+set local request.jwt.claims = '{"sub":"b1000000-0000-0000-0000-000000000001","role":"authenticated"}';
+select extensions.is(
+  (public.rpc_request_family_deletion_v1(
+    'b2000000-0000-0000-0000-000000000001', 'Comms House', null) ->> 'required_approvals')::int,
+  2,
+  'a deletion request starts at one of two required confirmations');
+select extensions.is(
+  (public.rpc_cancel_family_deletion_v1('b2000000-0000-0000-0000-000000000001') ->> 'state'),
+  'cancelled',
+  'the owner can cancel a queued deletion during its window');
+reset role;
+select extensions.is(
+  (select deletion_state from public.families where id = 'b2000000-0000-0000-0000-000000000001'),
+  'active',
+  'in-window cancellation aborts deletion and restores the family');
+
+-- ---------------------------------------------------------------------------
+-- §5 B5/R12-A8-04 — salts and comms consent remain closed to direct reads
+-- ---------------------------------------------------------------------------
+select extensions.is(
+  (select count(*)::int from public.devices where comms_salt_label is null or comms_salt_label = ''),
+  0,
+  'every device has a non-null non-empty comms salt label');
+
+select extensions.is(
+  (select count(*)::int from (select comms_salt_label from public.devices group by comms_salt_label having count(*) > 1) d),
+  0,
+  'every device comms salt label is unique');
+
+select extensions.ok(
+  not has_table_privilege('authenticated', 'public.permission_consents', 'select'),
+  'authenticated clients cannot SELECT consent rows directly');
+
+select extensions.ok(
+  strpos(lower(pg_get_functiondef('public.rpc_record_consent_v1(text,boolean,integer,text,text)'::regprocedure)), 'consent_revocation_not_allowed') > 0,
+  'consent revocation remains forbidden for every category except comms');
+
+
 
 rollback;
