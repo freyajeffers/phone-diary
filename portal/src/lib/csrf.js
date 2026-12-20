@@ -22,6 +22,7 @@
 // the token to this browser; the comparison is constant-time.
 
 import { config } from "../env.js";
+import { isAllowedHost, validatePublicUrl } from "./public-url.js";
 import { timeRequestReturnTarget } from "./ux-helpers.js";
 import { formErrorPath, SESSION_EXPIRED } from "./portal-controls.js";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
@@ -126,20 +127,25 @@ export function csrfTokensMatch(supplied, expected) {
  * the release scripts without protecting anyone.
  *
  * @param {{method: string, path: string, headers: Headers, canonicalOrigin: string,
+ *   allowedHosts?: Set<string>|string[], allowedSchemes?: string[],
  *   suppliedToken: string, cookieToken: string, now?: number}} request
  * @returns {{ok: true} | {ok: false, reason: "origin"|"token"|"expired"}}
  */
-export function csrfVerdict({ headers, canonicalOrigin, suppliedToken, cookieToken, now = Date.now() }) {
-  const site = String(headers.get("sec-fetch-site") ?? "").toLowerCase();
+export function csrfVerdict({
+  headers,
+  canonicalOrigin,
+  allowedHosts,
+  allowedSchemes = ["https"],
+  suppliedToken,
+  cookieToken,
+  now = Date.now(),
+}) {
+  const site = String(headers.get("sec-fetch-site") ?? "").trim().toLowerCase();
   if (site && site !== "same-origin" && site !== "none") return { ok: false, reason: "origin" };
 
-  const origin = String(headers.get("origin") ?? "");
-  if (origin) {
-    // `Origin: null` is a sandboxed or local-file document. It names no site, so it cannot
-    // be this one.
-    if (origin === "null" || !sameOrigin(origin, canonicalOrigin)) {
-      return { ok: false, reason: "origin" };
-    }
+  const origin = String(headers.get("origin") ?? "").trim();
+  if (origin && !sameOrigin(origin, canonicalOrigin, allowedHosts, allowedSchemes)) {
+    return { ok: false, reason: "origin" };
   }
 
   if (!csrfTokensMatch(suppliedToken, cookieToken)) return { ok: false, reason: "token" };
@@ -148,10 +154,23 @@ export function csrfVerdict({ headers, canonicalOrigin, suppliedToken, cookieTok
   return { ok: true };
 }
 
-/** @param {string} origin @param {string} canonical */
-function sameOrigin(origin, canonical) {
+/** @param {string} origin @param {string} canonical @param {Set<string>|string[]|undefined} allowedHosts @param {string[]} allowedSchemes */
+function sameOrigin(origin, canonical, allowedHosts, allowedSchemes) {
   const folded = foldOrigin(origin);
-  return folded !== "" && folded === foldOrigin(canonical);
+  if (!folded) return false;
+  if (allowedHosts) {
+    const url = new URL(origin);
+    if (
+      url.username ||
+      url.password ||
+      url.pathname !== "/" ||
+      url.search ||
+      url.hash ||
+      !isAllowedHost(url.host, allowedHosts)
+    ) return false;
+    return validatePublicUrl(folded, { allowedHosts, allowedSchemes });
+  }
+  return folded === foldOrigin(canonical);
 }
 
 /** @param {string} value */

@@ -2,7 +2,8 @@
 // The request pipeline: host pinning, bodies, the CSRF decision, theme, family guard.
 
 import { publicBaseUrl } from "../auth.js";
-import { config, normaliseHost } from "../env.js";
+import { config } from "../env.js";
+import { isAllowedHost } from "../lib/public-url.js";
 import { runWithLocale } from "../i18n/index.js";
 import { LOCALE_COOKIE, negotiateLocale } from "../i18n/locale.js";
 import { MAX_FORM_BYTES, MAX_MULTIPART_BYTES, fieldOf, readBodyLimited, readMultipart } from "../lib/body.js";
@@ -122,12 +123,13 @@ export async function hostGuard(c, next) {
  * @returns {{ok: true} | {ok: false, status: 400|421, sentence: string}}
  */
 export function hostVerdict(req) {
-  const host = normaliseHost(req.headers.get("host") ?? "");
-  if (!host) {
-    return { ok: false, status: 400, sentence: "That request did not say which site it was for." };
-  }
-  if (!hostAllowed(host)) {
-    return { ok: false, status: 421, sentence: "This portal does not answer for that address." };
+  const host = req.headers.get("host") ?? "";
+  if (!host || !hostAllowed(host)) {
+    return {
+      ok: false,
+      status: host ? 421 : 400,
+      sentence: host ? "This portal does not answer for that address." : "That request did not say which site it was for.",
+    };
   }
 
   // Every name a proxy says the request came for must also be one this portal serves. A
@@ -135,7 +137,7 @@ export function hostVerdict(req) {
   // arrived through something unexpected, and refusing is cheaper than reasoning about it.
   const forwarded = String(req.headers.get("x-forwarded-host") ?? "")
     .split(",")
-    .map(normaliseHost)
+    .map((value) => value.trim())
     .filter(Boolean);
   for (const value of forwarded) {
     if (!hostAllowed(value)) {
@@ -154,22 +156,12 @@ export function hostVerdict(req) {
 }
 
 /**
- * Whether a host (already folded by `normaliseHost`) is one this portal serves.
- *
- * A deployment that states a public URL but no allowlist is a startup error, so the list
- * here is always something an operator chose or something derived from the port the
- * process is listening on. The loopback entries come from that port: a development
- * instance is reached as `127.0.0.1:<port>` and nothing else.
- *
+ * Whether a host is one this portal serves. The canonical parser and exact allowlist live in
+ * `lib/public-url.js`; this middleware deliberately has no second host policy.
  * @param {string} host
  */
 export function hostAllowed(host) {
-  const folded = normaliseHost(host);
-  if (!folded) return false;
-  if (config.allowedHosts.includes(folded)) return true;
-  // `Host: 127.0.0.1` and `Host: 127.0.0.1:8091` are the same server; a client that omits
-  // the port is not misdirected, it is just terse.
-  return config.allowedHosts.includes(`${folded}:${config.port}`);
+  return isAllowedHost(host, config.allowedHosts);
 }
 
 // ---------------------------------------------------------------------------
@@ -244,6 +236,8 @@ export async function csrfGuard(c, next) {
     path,
     headers: c.req.raw.headers,
     canonicalOrigin: canonicalOrigin(c),
+    allowedHosts: config.allowedHosts,
+    allowedSchemes: config.publiclyServed ? ["https"] : ["http", "https"],
     suppliedToken: String(c.req.header("x-csrf") ?? bodyField(c, "csrf")),
     cookieToken: getCookie(c, config.csrfCookie) ?? "",
   });
