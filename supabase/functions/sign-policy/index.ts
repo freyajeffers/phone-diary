@@ -17,23 +17,17 @@
 // calls rpc_publish_policy_v1 (or _v2) with it, so publication stays auditable
 // in SQL.
 //
-// Envelope version (R9-CR-01, R10-05, Wave S0-2B):
-//
-//   * **v1** — the body text Postgres produced, signed directly. Retired: the
-//     fleet cutover proved every active phone advertises `envelope_v2` before
-//     this function stopped emitting it (see
-//     `20261213180000_s0_2b_envelope_v2_cutover.sql`), so no branch here
-//     produces v1 any more.
+//   * **v1** — the body text Postgres produced, signed directly. What every
+//     deployed phone knows how to verify.
 //   * **v2** — a domain tag, then the RFC 8785 canonical form of an envelope
 //     binding device, family, revision, body hash, signing key and issue time.
-//     The only version this function emits.
+//     Emitted only for a phone that advertised `envelope_v2` (or a family whose
+//     split custody is latched), because a v1 phone that receives v2 bytes
+//     refuses the policy and stops applying limits.
 //
-// The version is chosen here and nowhere else, and it is not a preference: a
-// caller cannot ask for a downgrade, and a phone that never advertised
-// `envelope_v2` is refused rather than handed bytes it would reject. The
-// `ENFORCE_ENVELOPE_V2_ONLY` switch that used to gate the cutover is gone with
-// the v1 path it guarded — a deploy variable that could bring a retired signing
-// path back is the downgrade the envelope version exists to prevent.
+// The version is chosen here and nowhere else: `ENFORCE_ENVELOPE_V2_ONLY`
+// (Wave S0-2B) retires v1, and a caller cannot ask for a downgrade on a capable
+// device or an upgrade on an incapable one.
 
 import { corsHeaders, handleCors } from "../_shared/cors.js";
 import { createRestClient } from "../_shared/postgrest.js";
@@ -164,6 +158,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY");
   const keyId = Deno.env.get("POLICY_SIGNING_KEY_ID");
   const pkcs8 = Deno.env.get("POLICY_SIGNING_KEY_PKCS8");
+  const enforceV2Only = Deno.env.get("ENFORCE_ENVELOPE_V2_ONLY") === "true";
 
   if (!url || !anonKey) return json(req, { error: "server_misconfigured" }, 500);
   if (!keyId || !pkcs8) {
@@ -278,6 +273,7 @@ Deno.serve(async (req: Request): Promise<Response> => {
   }
 
   const selected = selectEnvelopeVersion({
+    enforceV2Only,
     requested: request.envelope_version,
     advertisedV2: signing.envelope_v2 === true,
     custodyLatched: signing.split_custody_latched === true,
@@ -336,21 +332,22 @@ Deno.serve(async (req: Request): Promise<Response> => {
 
     const current = Number.isInteger(signing.current_revision) ? Number(signing.current_revision) : 0;
 
-    // The envelope names the revision it was signed for, so that revision is
-    // the only one the publish can succeed against. (v1 left this null and
-    // trusted whatever revision the form carried.)
-    const envelope = policyEnvelope({
-      deviceId: request.device_id,
-      familyId: signing.family_id,
-      policyVersion: current + 1,
-      bodySha256,
-      issuedAt: new Date(),
-      signingKeyId: keyId,
-    });
-    domain = POLICY_DOMAIN;
-    signedText = envelopeText(POLICY_DOMAIN, envelope);
-    expectedRevision = current;
-    canonicalText = signedText.slice(POLICY_DOMAIN.length);
+    if (envelopeVersion === 2) {
+      const envelope = policyEnvelope({
+        deviceId: request.device_id,
+        familyId: signing.family_id,
+        policyVersion: current + 1,
+        bodySha256,
+        issuedAt: new Date(),
+        signingKeyId: keyId,
+      });
+      domain = POLICY_DOMAIN;
+      signedText = envelopeText(POLICY_DOMAIN, envelope);
+      expectedRevision = current;
+      canonicalText = signedText.slice(POLICY_DOMAIN.length);
+    } else {
+      signedText = canonicalText;
+    }
   } else {
     const prepared = await rest.rpc("rpc_prepare_unenroll_v1", {
       p_device: request.device_id,
@@ -401,22 +398,23 @@ Deno.serve(async (req: Request): Promise<Response> => {
     } else if (cosigned.error !== "parent_cosignature_missing") {
       return json(req, { error: cosigned.error }, cosigned.status);
     }
-    // An unenrollment carries the same envelope as a policy: the tag says what
-    // the signature is for, and the bound fields are what the queue re-checks
-    // against live device state.
-    const envelope = unenrollEnvelope({
-      commandId: request.command_id,
-      deviceId: request.device_id,
-      deviceKeyFingerprint: String(authorization.device_key_fingerprint ?? ""),
-      expiresAt: String(authorization.expires_at ?? ""),
-      familyId: signing.family_id,
-      kind: request.kind,
-      policyKeyId: keyId,
-      policyRevision: Number(authorization.policy_revision),
-    });
-    domain = UNENROLL_DOMAIN;
-    signedText = envelopeText(UNENROLL_DOMAIN, envelope);
-    canonicalText = signedText.slice(UNENROLL_DOMAIN.length);
+    if (envelopeVersion === 2) {
+      const envelope = unenrollEnvelope({
+        commandId: request.command_id,
+        deviceId: request.device_id,
+        deviceKeyFingerprint: String(authorization.device_key_fingerprint ?? ""),
+        expiresAt: String(authorization.expires_at ?? ""),
+        familyId: signing.family_id,
+        kind: request.kind,
+        policyKeyId: keyId,
+        policyRevision: Number(authorization.policy_revision),
+      });
+      domain = UNENROLL_DOMAIN;
+      signedText = envelopeText(UNENROLL_DOMAIN, envelope);
+      canonicalText = signedText.slice(UNENROLL_DOMAIN.length);
+    } else {
+      signedText = canonicalText;
+    }
   }
 
   let signature: string;
