@@ -14,7 +14,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(24);
+select extensions.plan(27);
 
 -- ---------------------------------------------------------------------------
 -- fixtures: two families, each with a parent, an enrolled device, and a viewer
@@ -99,7 +99,7 @@ select extensions.is(
        {"event_id":"00000000-0000-0000-0000-000000000203","event_type":"APP_FOREGROUND_STARTED","observed_at":"2026-12-06T11:10:00Z","payload":{"package_name":"com.example.blocked"}}
      ]'::jsonb,
      jsonb_build_object('device_key_fingerprint', 'fp-a', 'event_count', 3,
-                        'envelope_version', 1))) ->> 'accepted',
+                           'envelope_version', 1, 'signature', 'proof-signature-a-001'))) ->> 'accepted',
   '3',
   'a parent imports the events carried off an offline phone');
 
@@ -107,7 +107,8 @@ select extensions.is(
   (public.rpc_import_sneakernet_events_v1(
      'daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
      '[{"event_id":"00000000-0000-0000-0000-000000000201","event_type":"NOTIFICATION_POSTED","observed_at":"2026-12-06T11:00:00Z","payload":{"package_name":"com.example.chat"}}]'::jsonb,
-     jsonb_build_object('device_key_fingerprint', 'fp-a', 'event_count', 1))) ->> 'accepted',
+     jsonb_build_object('device_key_fingerprint', 'fp-a', 'event_count', 1,
+                       'signature', 'proof-signature-a-001'))) ->> 'accepted',
   '0',
   'importing the same bundle twice stores nothing twice');
 
@@ -186,11 +187,33 @@ select extensions.throws_ok(
   $$select public.rpc_import_sneakernet_events_v1(
       'daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
       '[{"event_id":"00000000-0000-0000-0000-000000000503","event_type":"SCREEN_ON","observed_at":"2026-12-06T12:00:00Z","payload":{}}]'::jsonb,
-      '{"device_key_fingerprint":"fp-a","event_count":2}'::jsonb)$$,
+      '{"device_key_fingerprint":"fp-a","event_count":2,"signature":"proof-signature-a-001"}'::jsonb)$$,
   'PT400', 'PROOF_MISMATCH',
   'a proof whose count does not match the batch is refused');
 
--- A viewer is a family member: they may read the diary, not write into it.
+reset role;
+create temporary table sneakernet_before_rollback on commit drop as
+  select last_sneakernet_import_at
+    from public.devices
+   where id = 'daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+set local role authenticated;
+
+select extensions.throws_ok(
+  $$select public.rpc_import_sneakernet_events_v1(
+      'daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      '[{"event_id":"00000000-0000-0000-0000-000000000506","event_type":"SCREEN_ON","observed_at":"2026-12-06T12:00:00Z","payload":{}}]'::jsonb,
+      '{"device_key_fingerprint":"fp-a","event_count":1}'::jsonb)$$,
+  'PT400', 'PROOF_INVALID',
+  'a fingerprint-only proof is refused without the K_device signature');
+
+reset role;
+select extensions.is(
+  (select last_sneakernet_import_at from public.devices
+    where id = 'daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa'),
+  (select last_sneakernet_import_at from sneakernet_before_rollback),
+  'a rejected import leaves last_sneakernet_import_at unchanged');
+
+-- A viewer is a family member: they may read the diary and may not write into it.
 reset role;
 set local role authenticated;
 set local request.jwt.claims = '{"sub":"e5555555-5555-5555-5555-555555555555","role":"authenticated"}';
@@ -234,8 +257,17 @@ select extensions.lives_ok(
   $$select public.rpc_import_sneakernet_events_v1(
       'dbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
       '[{"event_id":"00000000-0000-0000-0000-000000000302","event_type":"SCREEN_ON","observed_at":"2026-12-06T12:00:00Z","payload":{"package_name":"com.example.chat","text":"kept"}}]'::jsonb,
-      '{"device_key_fingerprint":"fp-b","event_count":1}'::jsonb)$$,
+      '{"device_key_fingerprint":"fp-b","event_count":1,"signature":"proof-signature-b-001"}'::jsonb)$$,
   'a parent may import for their own device');
+
+set local request.jwt.claims = '{"sub":"c3333333-3333-3333-3333-333333333333","role":"authenticated"}';
+
+select extensions.lives_ok(
+  $$select public.rpc_import_sneakernet_events_v1(
+      'daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+      '[{"event_id":"00000000-0000-0000-0000-000000000306","event_type":"SCREEN_ON","observed_at":"2026-12-06T12:00:00Z","payload":{}}]'::jsonb,
+      '{"device_key_fingerprint":"fp-a","event_count":1,"signature":"proof-signature-a-002"}'::jsonb)$$,
+  'the enrolled device owner may import even without a family membership row');
 
 -- ---------------------------------------------------------------------------
 -- the capture block list applies to the file path too
@@ -254,7 +286,8 @@ select extensions.is(
   (public.rpc_import_sneakernet_events_v1(
      'daaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
      '[{"event_id":"00000000-0000-0000-0000-000000000401","event_type":"APP_FOREGROUND_STARTED","observed_at":"2026-12-06T13:00:00Z","payload":{"package_name":"com.example.blocked"}}]'::jsonb,
-     jsonb_build_object('device_key_fingerprint', 'fp-a', 'event_count', 1))) ->> 'blocked',
+     jsonb_build_object('device_key_fingerprint', 'fp-a', 'event_count', 1,
+                       'signature', 'proof-signature-a-001'))) ->> 'blocked',
   '1',
   'a capture-blocked app is counted as blocked, not accepted');
 
