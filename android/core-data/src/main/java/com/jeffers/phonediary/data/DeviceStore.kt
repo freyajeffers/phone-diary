@@ -8,6 +8,7 @@ import com.jeffers.phonediary.security.VaultDomains
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.time.LocalDate
 
 /**
  * What this device knows about itself after pairing: which family it belongs
@@ -357,13 +358,21 @@ class DeviceStore(
      *   this policy and does not get to replace it.
      */
     fun bindGraduationAtOnce(graduationAt: String): Boolean {
-        if (graduationAt.isBlank()) return false
+        val candidate = graduationAt.trim()
+        if (candidate.isBlank() || !validGraduationDate(candidate)) return false
         return AtomicFileStore.withLock(file) {
             val current = loadLocked() ?: return@withLock false
             if (current.graduationAt.isNotBlank()) return@withLock false
-            saveLocked(current.copy(graduationAt = graduationAt))
+            saveLocked(current.copy(graduationAt = candidate))
             true
         }
+    }
+
+    /** Accept only an ISO UTC date/date-time; malformed policy input must never become a latch. */
+    private fun validGraduationDate(value: String): Boolean {
+        val day = value.substringBefore('T').substringBefore(' ')
+        return day.matches(Regex("""\d{4}-\d{2}-\d{2}""")) &&
+            runCatching { LocalDate.parse(day) }.isSuccess
     }
 
     /**

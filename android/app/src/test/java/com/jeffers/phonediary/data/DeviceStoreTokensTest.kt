@@ -172,6 +172,13 @@ class DeviceStoreTokensTest {
     }
 
     @Test
+    fun `malformed graduation dates never become an enrollment latch`() {
+        store().save(enrollment())
+        assertFalse(store().bindGraduationAtOnce("not-a-date"))
+        assertTrue(store().bindGraduationAtOnce("2030-06-15T00:00:00Z"))
+        assertEquals("2030-06-15T00:00:00Z", store().load()!!.graduationAt)
+    }
+    @Test
     fun `the graduation date is written once and never replaced`() {
         store().save(enrollment())
         assertTrue(store().bindGraduationAtOnce("2030-06-15"))

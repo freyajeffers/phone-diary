@@ -216,7 +216,11 @@ object DeviceOwnerUnenroller {
             return UnenrollReport(false, false, 0, listOf("not_device_owner"))
         }
         val graduation = DeviceStore(context).load()?.graduationAt.orEmpty()
-        when (GraduationGate.status(context)) {
+        val trustedClock = runCatching { PauseStore(context).clock() }.getOrNull()
+        if (trustedClock == null || !trustedClock.isAnchored()) {
+            return UnenrollReport(false, false, 0, listOf(TRUSTED_CLOCK_UNAVAILABLE))
+        }
+        when (GraduationGate.decision(graduation, trustedClock.nowMillis())) {
             GraduationGate.Decision.NotSet ->
                 return UnenrollReport(false, false, 0, listOf("graduation_date_not_set"))
             is GraduationGate.Decision.NotYet ->
