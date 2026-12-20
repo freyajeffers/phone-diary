@@ -34,29 +34,37 @@ const SCREEN_SNAPSHOT = Object.freeze({
       class_name: "android.widget.TextView",
       text: "North entrance — 7:30 PM",
       resource_id: "com.example.messages:id/private_preview",
-      bounds: Object.freeze({ left: 18, top: 244, right: 702, bottom: 308 }),
+      bounds: Object.freeze({ x: 113, y: 227, width: 641, height: 59 }),
     }),
   ]),
-  bounds: Object.freeze({ left: 0, top: 96, right: 720, bottom: 1280 }),
+  bounds: Object.freeze({ x: 7, y: 83, width: 701, height: 1193 }),
   metadata: Object.freeze({
     package_name: "com.example.messages",
     activity_name: "com.example.messages.PrivateThreadActivity",
-    captured_at: "2026-12-15T20:21:00.000Z",
     device_label: "Casey's personal phone",
+    orientation: "portrait-private-thread",
   }),
 });
 
+// Enumerate each snapshot-derived leaf rather than checking only the whole JSON blob:
+// screen_text, tree node content, both sets of bounds, and metadata are all PII.
 const SNAPSHOT_FORBIDDEN = Object.freeze([
   SCREEN_SNAPSHOT.screen_text,
   SCREEN_SNAPSHOT.tree[0].class_name,
   SCREEN_SNAPSHOT.tree[0].text,
   SCREEN_SNAPSHOT.tree[0].resource_id,
+  `"x":${SCREEN_SNAPSHOT.tree[0].bounds.x}`,
+  `"y":${SCREEN_SNAPSHOT.tree[0].bounds.y}`,
+  `"width":${SCREEN_SNAPSHOT.tree[0].bounds.width}`,
+  `"height":${SCREEN_SNAPSHOT.tree[0].bounds.height}`,
+  `"x":${SCREEN_SNAPSHOT.bounds.x}`,
+  `"y":${SCREEN_SNAPSHOT.bounds.y}`,
+  `"width":${SCREEN_SNAPSHOT.bounds.width}`,
+  `"height":${SCREEN_SNAPSHOT.bounds.height}`,
   SCREEN_SNAPSHOT.metadata.package_name,
   SCREEN_SNAPSHOT.metadata.activity_name,
-  SCREEN_SNAPSHOT.metadata.captured_at,
   SCREEN_SNAPSHOT.metadata.device_label,
-  JSON.stringify(SCREEN_SNAPSHOT.tree[0].bounds),
-  JSON.stringify(SCREEN_SNAPSHOT.bounds),
+  SCREEN_SNAPSHOT.metadata.orientation,
 ]);
 
 /** @param {string} text */
