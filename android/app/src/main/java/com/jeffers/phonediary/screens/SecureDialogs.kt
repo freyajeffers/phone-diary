@@ -37,8 +37,9 @@ fun SecureDialogWindow() {
  * `decorFitsSystemWindows = false` is not part of the security story; it is what keeps the
  * dialog's insets aligned with the rest of the app's frame.
  */
-fun secureDialogProperties(): DialogProperties =
+fun secureDialogProperties(usePlatformDefaultWidth: Boolean = true): DialogProperties =
     DialogProperties(
         securePolicy = SecureFlagPolicy.SecureOn,
         decorFitsSystemWindows = false,
+        usePlatformDefaultWidth = usePlatformDefaultWidth,
     )

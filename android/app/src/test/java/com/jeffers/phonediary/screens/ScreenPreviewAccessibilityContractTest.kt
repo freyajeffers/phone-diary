@@ -32,6 +32,14 @@ class ScreenPreviewAccessibilityContractTest {
     }
 
     @Test
+    fun `selected snapshot opens a secure full screen viewer`() {
+        assertTrue(screen.contains("ScreenPreviewFullScreenBody"))
+        assertTrue(screen.contains("usePlatformDefaultWidth = false"))
+        assertTrue(screen.contains("Modifier.fillMaxWidth().weight(1f)"))
+        assertTrue(screen.contains("Dialog("))
+    }
+
+    @Test
     fun `schematic boundary colours meet WCAG non-text AA`() {
         val palette = PhoneDiaryPalette.Light
         assertTrue("outline/surface", contrast(palette.outline, palette.surface) >= 3.0)

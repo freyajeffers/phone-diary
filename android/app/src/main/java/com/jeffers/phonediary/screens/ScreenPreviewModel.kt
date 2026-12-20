@@ -105,7 +105,7 @@ private fun JsonElement?.objectOrNull(): JsonObject? = this as? JsonObject
 private fun JsonElement?.arrayOrEmpty(): JsonArray = this as? JsonArray ?: JsonArray(emptyList())
 
 private fun geometryOf(node: JsonObject): ScreenPreviewGeometry? {
-    val source = node.value("bounds", "rect", "geometry").objectOrNull() ?: node
+    val source = node.value("bounds", "rect", "geometry", "b").objectOrNull() ?: node
     val x = source.value("x", "left", "l").number()
     val y = source.value("y", "top", "t").number()
     val right = source.value("right", "r").number(x)
@@ -120,32 +120,93 @@ private fun geometryOf(node: JsonObject): ScreenPreviewGeometry? {
 
 private fun parseEnvironment(snapshot: JsonObject): ScreenPreviewEnvironment {
     val source = snapshot.value("env", "environment", "display")?.objectOrNull() ?: snapshot
-    val width = source.value("w", "width", "screen_width_px").number(DEFAULT_WIDTH)
-    val height = source.value("h", "height", "screen_height_px").number(DEFAULT_HEIGHT)
+    val windows = snapshot["windows"].arrayOrEmpty().orEmptyObjects()
+    val windowBounds = windows.mapNotNull(::geometryOf)
+    val inferredWidth = windowBounds.maxOfOrNull { it.x + it.width } ?: DEFAULT_WIDTH
+    val inferredHeight = windowBounds.maxOfOrNull { it.y + it.height } ?: DEFAULT_HEIGHT
+    val width = source.value("w", "width", "screen_width_px").number(inferredWidth)
+    val height = source.value("h", "height", "screen_height_px").number(inferredHeight)
     return ScreenPreviewEnvironment(
         width = width.takeIf { it > 0f } ?: DEFAULT_WIDTH,
         height = height.takeIf { it > 0f } ?: DEFAULT_HEIGHT,
     )
 }
 
-/** Decode only structural fields; text and other snapshot leaves are intentionally ignored. */
+private fun JsonArray.orEmptyObjects(): List<JsonObject> = mapNotNull { it as? JsonObject }
+
+private fun flattenNodes(
+    node: JsonObject,
+    into: MutableList<JsonObject>,
+) {
+    into += node
+    (node["children"] as? JsonArray)?.forEach { child ->
+        (child as? JsonObject)?.let { flattenNodes(it, into) }
+    }
+}
+
+private fun canonicalNodes(snapshot: JsonObject): List<JsonObject> {
+    val windows = snapshot["windows"].arrayOrEmpty().orEmptyObjects()
+    if (windows.isEmpty()) {
+        return snapshot
+            .value("nodes", "elements", "layout", "children")
+            .arrayOrEmpty()
+            .mapNotNull { it as? JsonObject }
+    }
+    return buildList {
+        windows.forEach { window ->
+            val type =
+                window["t"]
+                    ?.jsonPrimitive
+                    ?.contentOrNull
+                    ?.lowercase()
+                    .orEmpty()
+            val root = window["root"] as? JsonObject
+            if (root != null) {
+                flattenNodes(root, this)
+            } else if (type == "sys" || type == "ime") {
+                window["b"]?.let { bounds ->
+                    add(JsonObject(mapOf("role" to JsonPrimitive(type), "b" to bounds)))
+                }
+            }
+        }
+    }
+}
+
+private fun roleForNode(node: JsonObject): String {
+    val explicit =
+        node
+            .value("role", "type", "kind", "c")
+            .text()
+            .trim()
+            .lowercase()
+    if (explicit.isNotEmpty()) return explicit
+    val className = node.value("class", "className").text().lowercase()
+    return when {
+        "webview" in className -> "web"
+        "floatingactionbutton" in className -> "fab"
+        "button" in className -> "btn"
+        "edittext" in className || "textfield" in className -> "edit"
+        "checkbox" in className -> "chk"
+        "switch" in className -> "sw"
+        "radiobutton" in className -> "rad"
+        "seekbar" in className -> "rng"
+        "imageview" in className -> "img"
+        "textview" in className -> "txt"
+        else -> "box".takeIf { className.isNotEmpty() }.orEmpty()
+    }
+}
+
+/** Decode the canonical v1 window tree or the compact test form; text leaves are ignored. */
 fun parseScreenPreview(snapshot: JsonObject): ScreenPreviewDocument {
     val environment = parseEnvironment(snapshot)
     val parsed =
-        snapshot
-            .value("nodes", "elements", "layout", "children")
-            .arrayOrEmpty()
+        canonicalNodes(snapshot)
             .mapNotNull { item ->
-                val node = item as? JsonObject ?: return@mapNotNull null
+                val node = item
                 val role =
-                    node
-                        .value("role", "type", "kind", "c")
-                        .text()
-                        .trim()
-                        .lowercase()
-                        .ifEmpty {
-                            if (node["gap"]?.jsonPrimitive?.booleanOrNull == true) "gap" else ""
-                        }
+                    roleForNode(node).ifEmpty {
+                        if (node["gap"]?.jsonPrimitive?.booleanOrNull == true) "gap" else ""
+                    }
                 val geometry =
                     geometryOf(node) ?: when (role) {
                         "sys" -> ScreenPreviewGeometry(0f, 0f, environment.width, SYSTEM_BAND)

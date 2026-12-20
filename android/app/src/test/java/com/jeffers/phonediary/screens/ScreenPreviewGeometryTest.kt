@@ -176,6 +176,76 @@ class ScreenPreviewGeometryTest {
     }
 
     @Test
+    fun `parses the canonical v1 windows and class names into drawable elements`() {
+        val snapshot =
+            JsonObject(
+                mapOf(
+                    "v" to JsonPrimitive("pd.screen_snapshot.v1"),
+                    "windows" to
+                        JsonArray(
+                            listOf(
+                                JsonObject(
+                                    mapOf(
+                                        "t" to JsonPrimitive("app"),
+                                        "b" to
+                                            JsonObject(
+                                                mapOf(
+                                                    "l" to JsonPrimitive(0),
+                                                    "t" to JsonPrimitive(0),
+                                                    "r" to JsonPrimitive(360),
+                                                    "b" to JsonPrimitive(720),
+                                                ),
+                                            ),
+                                        "root" to
+                                            JsonObject(
+                                                mapOf(
+                                                    "b" to
+                                                        JsonObject(
+                                                            mapOf(
+                                                                "l" to JsonPrimitive(0),
+                                                                "t" to JsonPrimitive(0),
+                                                                "r" to JsonPrimitive(360),
+                                                                "b" to JsonPrimitive(720),
+                                                            ),
+                                                        ),
+                                                    "class" to JsonPrimitive("android.widget.FrameLayout"),
+                                                    "children" to
+                                                        JsonArray(
+                                                            listOf(
+                                                                JsonObject(
+                                                                    mapOf(
+                                                                        "b" to
+                                                                            JsonObject(
+                                                                                mapOf(
+                                                                                    "l" to JsonPrimitive(20),
+                                                                                    "t" to JsonPrimitive(40),
+                                                                                    "r" to JsonPrimitive(340),
+                                                                                    "b" to JsonPrimitive(90),
+                                                                                ),
+                                                                            ),
+                                                                        "class" to JsonPrimitive("android.widget.Button"),
+                                                                    ),
+                                                                ),
+                                                            ),
+                                                        ),
+                                                ),
+                                            ),
+                                    ),
+                                ),
+                            ),
+                        ),
+                ),
+            )
+
+        val parsed = parseScreenPreview(snapshot)
+
+        assertEquals(ScreenPreviewEnvironment(360f, 720f), parsed.environment)
+        assertTrue("roles=${parsed.elements.map { it.role }}", parsed.elements.any { it.role == "btn" })
+        assertTrue(parsed.elements.any { it.geometry == ScreenPreviewGeometry(20f, 40f, 320f, 50f) })
+        assertTrue(screenPreviewLayout(parsed, 180f, 360f).elements.isNotEmpty())
+    }
+
+    @Test
     fun `preview work does not modify capture log sources`() {
         assertFalse(ScreenPreviewGeometryTest::class.java.name.contains("CaptureLog"))
         assertTrue(CAPTURE_LOG_ACTIVITY_SOURCE.exists())

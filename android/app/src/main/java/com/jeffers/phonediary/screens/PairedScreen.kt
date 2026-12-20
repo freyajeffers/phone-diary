@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +46,7 @@ import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import com.jeffers.phonediary.BuildConfig
 import com.jeffers.phonediary.ConsentAccessSection
 import com.jeffers.phonediary.GuardSection
@@ -620,60 +622,118 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
         BackupNoticeLine(notice = exportNotice)
     }
     if (previewsOpen) {
-        AlertDialog(
-            onDismissRequest = { previewsOpen = false },
-            properties = secureDialogProperties(),
-            title = { Text(stringResource(R.string.screen_previews_title)) },
-            text = {
-                SecureDialogWindow()
-                ScreenPreviewDialogBody(
-                    loading = previewsLoading || selectedLoading,
-                    listError = previewsError,
-                    detailError = selectedError,
-                    detailExpired = selectedExpired,
-                    previews = previews,
-                    selected = selectedPreview,
-                    onSelect = { eventId ->
-                        selectedLoading = true
-                        selectedError = false
-                        selectedExpired = false
-                        scope.launch {
-                            val result =
-                                withContext(Dispatchers.IO) {
-                                    runCatching {
-                                        PhoneDiaryApi(
-                                            BuildConfig.SUPABASE_URL,
-                                            BuildConfig.SUPABASE_ANON_KEY,
-                                        ).also { it.restoreSession(enrollment.toSession()) }
-                                            .myScreenSnapshot(eventId)
-                                    }
-                                }
-                            result.fold(
-                                onSuccess = { snapshot ->
-                                    val expired = snapshot?.isExpired() == true
-                                    selectedPreview = snapshot?.takeUnless { expired }
-                                    selectedExpired = expired
-                                    selectedError = snapshot == null
-                                },
-                                onFailure = { selectedError = true },
-                            )
-                            selectedLoading = false
-                        }
-                    },
-                    onBack = {
-                        selectedPreview = null
-                        selectedError = false
-                        selectedExpired = false
-                    },
-                )
-            },
-            confirmButton = {
-                TextAction(label = stringResource(android.R.string.ok)) {
-                    previewsOpen = false
+        if (selectedPreview != null) {
+            Dialog(
+                onDismissRequest = {
                     selectedPreview = null
+                    selectedError = false
+                    selectedExpired = false
+                },
+                properties = secureDialogProperties(usePlatformDefaultWidth = false),
+            ) {
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = MaterialTheme.colorScheme.background,
+                ) {
+                    SecureDialogWindow()
+                    ScreenPreviewFullScreenBody(
+                        selected = selectedPreview,
+                        onBack = {
+                            selectedPreview = null
+                            selectedError = false
+                            selectedExpired = false
+                        },
+                    )
                 }
-            },
-        )
+            }
+        } else {
+            AlertDialog(
+                onDismissRequest = { previewsOpen = false },
+                properties = secureDialogProperties(),
+                title = { Text(stringResource(R.string.screen_previews_title)) },
+                text = {
+                    SecureDialogWindow()
+                    ScreenPreviewDialogBody(
+                        loading = previewsLoading || selectedLoading,
+                        listError = previewsError,
+                        detailError = selectedError,
+                        detailExpired = selectedExpired,
+                        previews = previews,
+                        selected = null,
+                        onSelect = { eventId ->
+                            selectedLoading = true
+                            selectedError = false
+                            selectedExpired = false
+                            scope.launch {
+                                val result =
+                                    withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            PhoneDiaryApi(
+                                                BuildConfig.SUPABASE_URL,
+                                                BuildConfig.SUPABASE_ANON_KEY,
+                                            ).also { it.restoreSession(enrollment.toSession()) }
+                                                .myScreenSnapshot(eventId)
+                                        }
+                                    }
+                                result.fold(
+                                    onSuccess = { snapshot ->
+                                        val expired = snapshot?.isExpired() == true
+                                        selectedPreview = snapshot?.takeUnless { expired }
+                                        selectedExpired = expired
+                                        selectedError = snapshot == null
+                                    },
+                                    onFailure = { selectedError = true },
+                                )
+                                selectedLoading = false
+                            }
+                        },
+                        onBack = {
+                            selectedPreview = null
+                            selectedError = false
+                            selectedExpired = false
+                        },
+                    )
+                },
+                confirmButton = {
+                    TextAction(label = stringResource(android.R.string.ok)) {
+                        previewsOpen = false
+                        selectedPreview = null
+                    }
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ScreenPreviewFullScreenBody(
+    selected: ScreenSnapshot?,
+    onBack: () -> Unit,
+) {
+    if (selected == null) return
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        TextAction(label = stringResource(R.string.screen_previews_heading), onClick = onBack)
+        Box(
+            modifier = Modifier.fillMaxWidth().weight(1f),
+            contentAlignment = Alignment.Center,
+        ) {
+            ScreenPreviewCanvas(
+                snapshot = selected.schematic,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Text(stringResource(R.string.screen_preview_canvas_description))
+        selected.expiresAtMillis?.let { expires ->
+            Text(
+                stringResource(
+                    R.string.screen_preview_expires_label,
+                    LocaleTime.short(expires),
+                ),
+            )
+        }
     }
 }
 
