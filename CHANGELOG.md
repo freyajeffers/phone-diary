@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### WAVE-S0-3 Portal auth hardening sign-off (KB-S0-3A2 / Packet 24 Part B)
+
+- Verified AEAD session-cookie seal/unseal, tamper rejection, key rotation, `__Host-`/`SameSite` attributes, OAuth S256 Code+PKCE, removal of implicit fragment/token endpoints, and K_parent-gated server-side passkey enrollment. `portal` focused auth/security tests passed 208/208 and the full suite passed 1506/1506.
+
 ### WAVE-S0-3 Portal integration sign-off (KB-S0-3A1 / Packet 24 Part A)
 
 - Verified the composed portal security pipeline: loopback health probes precede host pinning and CSRF; host pinning, streaming body caps, and central CSRF precede route handlers; generic 404 and 5xx boundaries protect unmatched and failing routes.
