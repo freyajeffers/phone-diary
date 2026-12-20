@@ -90,8 +90,21 @@ $$;
 create function pg_temp.challenge_of(p_body jsonb) returns text language sql immutable as $$
   select public.pd_challenge_for(p_body::text)
 $$;
+create function pg_temp.v2_payload(p_revision integer) returns text language sql immutable as $$
+  select encode(
+    convert_to('PD_POLICY_V1', 'UTF8') || '\x00'::bytea ||
+    convert_to(jsonb_build_object(
+      'body_sha256', encode(extensions.digest(pg_temp.v1_body()::text, 'sha256'), 'hex'),
+      'device_id', 'c3000000-0000-0000-0000-00000000000a',
+      'envelope_version', 2,
+      'family_id', 'c2000000-0000-0000-0000-00000000000a',
+      'issued_at', '2026-01-01T00:00:00.000Z',
+      'policy_version', p_revision,
+      'signing_key_id', 'w12-key')::text, 'UTF8'),
+    'base64')
+$$;
 
-select extensions.plan(62);
+select extensions.plan(63);
 
 -- ---------------------------------------------------------------------------
 -- §1 the registry holds two kinds of key, and refuses a key it cannot verify
@@ -383,6 +396,18 @@ select extensions.is(
   'true',
   'the same publication with a bound co-signature goes through');
 
+-- Exercise the v2 branch of the co-signed entry point as well; the v1 call above
+-- remains to prove the legacy path still receives a timestamp.
+select public.rpc_publish_policy_v3(
+  'c3000000-0000-0000-0000-00000000000a', 1, pg_temp.v1_body(),
+  'signature-bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'w12-key', 2,
+  pg_temp.v2_payload(2),
+  pg_temp.cosign(
+    (select k.key_fingerprint from public.family_parent_keys k
+      where k.family_id = 'c2000000-0000-0000-0000-00000000000a'
+        and k.scheme = 'ed25519' limit 1),
+    pg_temp.challenge_of(pg_temp.v1_body())));
+
 select extensions.is(
   (select pr.parent_cosignature ->> 'scheme' from public.policy_revisions pr
     where pr.device_id = 'c3000000-0000-0000-0000-00000000000a'
@@ -396,6 +421,18 @@ select extensions.is(
     order by pr.revision desc limit 1),
   'ed25519',
   'the envelope names it too, so a phone reading either surface sees the same signature');
+
+select extensions.is(
+  (select pr.envelope ->> 'issued_at' from public.policy_revisions pr
+    where pr.device_id = 'c3000000-0000-0000-0000-00000000000a'
+    order by pr.revision desc limit 1),
+  (select convert_from(substring(decode(pr.signed_payload, 'base64')
+                                from octet_length(convert_to('PD_POLICY_V1', 'UTF8')) + 2),
+                       'UTF8')::jsonb ->> 'issued_at'
+     from public.policy_revisions pr
+    where pr.device_id = 'c3000000-0000-0000-0000-00000000000a'
+    order by pr.revision desc limit 1),
+  'the co-signed outer envelope carries the exact issued_at that was signed');
 
 -- The phone has to receive it: delivery returns the parent signature beside the server's.
 set local request.jwt.claims =
