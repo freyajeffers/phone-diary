@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.sneakernet
 
+import com.jeffers.phonediary.data.PinnedSigningKeys
 import com.jeffers.phonediary.data.PolicyAcceptance
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.data.SplitCustodyStore
@@ -185,6 +186,7 @@ class SneakernetPolicyTest {
         // bundle path did not grow its own, weaker copy.
         val keys = Ed25519.keyPairGenerator().generateKeyPair()
         val store = PolicyStore(storage.database)
+        PinnedSigningKeys.install(mapOf("test-key" to pem(keys.public)))
         val delivery =
             com.jeffers.phonediary.data.PolicyDelivery(
                 revision = 3,
@@ -207,8 +209,10 @@ class SneakernetPolicyTest {
         revision: Int,
         keys: KeyPair,
         keyId: String = "test-key",
-    ): PolicyPayload =
-        PolicyPayload(
+    ): PolicyPayload {
+        // R12-A2-02: offline fixtures must explicitly pin the signer they generate.
+        PinnedSigningKeys.install(mapOf(keyId to pem(keys.public)))
+        return PolicyPayload(
             revision = revision,
             canonical = canonical,
             sha256 = PolicyAcceptance.sha256Hex(canonical.toByteArray()),
@@ -216,6 +220,7 @@ class SneakernetPolicyTest {
             signingKey = pem(keys.public),
             signature = Base64.getEncoder().encodeToString(sign(keys.private, canonical.toByteArray())),
         )
+    }
 
     private fun sign(
         privateKey: PrivateKey,

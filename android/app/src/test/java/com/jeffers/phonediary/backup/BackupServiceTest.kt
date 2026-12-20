@@ -71,6 +71,15 @@ class BackupServiceTest {
         }
     }
 
+    @Test
+    fun `a preference symlink is refused rather than followed`() {
+        val root = temp.newFolder("shared_prefs_symlink")
+        val outside = temp.newFolder("outside_prefs")
+        val real = File(outside, "capture.xml").apply { writeText("<map />") }
+        Files.createSymbolicLink(File(root, "capture.xml").toPath(), real.toPath())
+        assertNull(BackupConfinement.prefsName(root, "capture"))
+    }
+
     // --- Extras under noBackupFilesDir ---------------------------------------------------
 
     @Test

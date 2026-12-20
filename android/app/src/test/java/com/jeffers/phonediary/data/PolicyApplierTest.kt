@@ -116,6 +116,8 @@ class PolicyApplierTest {
     private fun signedPolicy(): JsonObject {
         val canonical = """{"device_owner":{"hardening_profile":"standard"},"rules":{"apps":[]}}"""
         val keyPair = Ed25519.keyPairGenerator().generateKeyPair()
+        // R12-A2-02 requires the test build to carry the signer pin explicitly.
+        PinnedSigningKeys.install(mapOf("test-key" to pem(keyPair.public)))
         // The signature covers the tagged v2 envelope, not the body: the envelope is what
         // names this device, this family, revision 7 and the hash of the body above.
         val envelope =

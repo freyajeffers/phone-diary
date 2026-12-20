@@ -90,31 +90,23 @@ class PolicyAcceptanceTest {
     }
 
     @Test
-    fun `without a pin the first policy is trusted and a later swap is not`() {
-        // A developer build: no pin, so trust-on-first-use. The phone then holds the key it
-        // accepted under that id and a second delivery cannot re-key it.
+    fun `without a pin the first policy is refused fail closed`() {
+        // A build without compiled pins cannot trust a delivery-provided key.
         val first = freshKeyPair()
         val outcome = PolicyAcceptance.apply(v2Delivery(1, "dev-key", first), store(), binding = BINDING)
-        assertEquals(PolicyAcceptance.Outcome.Applied(1), outcome)
-
-        val swapped =
-            PolicyAcceptance.apply(v2Delivery(2, "dev-key", freshKeyPair()), store(), binding = BINDING)
-        assertEquals(PolicyAcceptance.Outcome.Refused(2, "signature_invalid"), swapped)
-        assertEquals(1, store().load()?.revision)
+        assertEquals(PolicyAcceptance.Outcome.Refused(1, PolicyAcceptance.KEY_NOT_PINNED), outcome)
+        assertEquals(null, store().load())
     }
 
     @Test
-    fun `a changed key id is refused before any signature is checked`() {
+    fun `without a pin a changed key id is refused before signature verification`() {
         PinnedSigningKeys.install(emptyMap())
         val first = freshKeyPair()
         assertEquals(
-            PolicyAcceptance.Outcome.Applied(1),
+            PolicyAcceptance.Outcome.Refused(1, PolicyAcceptance.KEY_NOT_PINNED),
             PolicyAcceptance.apply(v2Delivery(1, "key-a", first), store(), binding = BINDING),
         )
-
-        val changed =
-            PolicyAcceptance.apply(v2Delivery(2, "key-b", freshKeyPair()), store(), binding = BINDING)
-        assertEquals(PolicyAcceptance.Outcome.Refused(2, "key_changed"), changed)
+        assertEquals(null, store().load())
     }
 
     @Test
