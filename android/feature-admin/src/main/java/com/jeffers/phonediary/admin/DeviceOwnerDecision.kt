@@ -67,6 +67,13 @@ object DeviceOwnerDecision {
      */
     const val API_CLONE_PROFILE = 34
 
+    /** Restrictions that must never depend on optional policy toggles in managed profiles. */
+    private val mandatoryManagedRestrictions =
+        setOf(
+            DeviceOwnerRestrictions.DEBUGGING_FEATURES,
+            DeviceOwnerRestrictions.INSTALL_UNKNOWN_SOURCES_GLOBALLY,
+        )
+
     /** Every restriction this build can ask a phone for, at its newest API. */
     fun allRestrictions(): Set<String> =
         setOf(
@@ -115,8 +122,7 @@ object DeviceOwnerDecision {
         if (profile != HardeningProfile.DEV) {
             result += DeviceOwnerRestrictions.SAFE_BOOT
             result += DeviceOwnerRestrictions.ADD_USER
-            result += DeviceOwnerRestrictions.DEBUGGING_FEATURES
-            result += DeviceOwnerRestrictions.INSTALL_UNKNOWN_SOURCES_GLOBALLY
+            result += mandatoryManagedRestrictions
             // One phone, one guard. A clone or a second user is the same apps with none of
             // this policy applied to them, so both are refused at every supported level and
             // the newer names are added only where the platform knows them.
