@@ -335,8 +335,12 @@ export async function readScreenSnapshot(client, deviceId, eventId) {
     p_device: deviceId,
     p_event: eventId,
   });
-  if (error) throw rpcFailure(error);
-  return data ?? null;
+  if (error) {
+    const failure = rpcFailure(error);
+    failure.message = `rpc_read_screen_snapshot_v1 failed for device ${deviceId}, event ${eventId}: ${failure.message}`;
+    throw failure;
+  }
+  return data;
 }
 
 /** The most recent position sample, or {available:false}. */
