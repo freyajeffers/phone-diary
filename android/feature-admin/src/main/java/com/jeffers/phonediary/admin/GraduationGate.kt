@@ -125,7 +125,11 @@ object GraduationGate {
     ): Binding {
         val store = DeviceStore(context)
         val stored = store.load()?.graduationAt
-        val binding = bindingAllowed(stored, graduationAt, System.currentTimeMillis())
+        val bindingNow =
+            runCatching { PauseStore(context).clock() }
+                .map { it.nowMillis() }
+                .getOrDefault(System.currentTimeMillis())
+        val binding = bindingAllowed(stored, graduationAt, bindingNow)
         when (binding) {
             Binding.Bind -> {
                 if (store.bindGraduationAtOnce(graduationAt.orEmpty())) {

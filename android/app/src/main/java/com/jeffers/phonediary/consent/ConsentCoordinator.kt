@@ -4,6 +4,7 @@ import android.content.Context
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.admin.PhoneDiaryAdmin
 import com.jeffers.phonediary.data.PhoneDiaryApi
+import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.device.CapabilityReporter
 import com.jeffers.phonediary.notifications.ConsentStore
@@ -59,6 +60,13 @@ class ConsentPreferences(
         reason: String = "turned off on this phone",
     ) {
         setCategoryOptedIn(category, optedIn = false, source = "revoked on the phone")
+        ConsentEscalation.refresh(
+            contextForRevocation,
+            PolicyStore(contextForRevocation).requiredCategories(),
+            PolicyStore(contextForRevocation).requiredCategories().filterTo(mutableSetOf()) {
+                categoryOptedIn(it)
+            },
+        )
         com.jeffers.phonediary.notifications
             .ConsentStore(contextForRevocation)
             .revoke(category)
@@ -225,7 +233,12 @@ object ConsentGrantController {
                 ?: return emptyList()
         val admin = PhoneDiaryAdmin.component(context)
         return ConsentGrantPolicy
-            .runtimePermissionsToGrant(categories)
+            .runtimePermissionsToGrant(
+                categories.filter { category ->
+                    ConsentPreferences(context).categoryOptedIn(category) &&
+                        CollectionGate.allows(category)
+                }.toSet(),
+            )
             .filter { permission ->
                 runCatching {
                     manager.setPermissionGrantState(

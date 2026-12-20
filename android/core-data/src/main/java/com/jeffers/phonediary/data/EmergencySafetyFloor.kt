@@ -63,9 +63,17 @@ object EmergencySafetyFloor {
     /** The names in [packages] that a policy must not be allowed to hide or suspend. */
     fun refused(packages: Iterable<String>): Set<String> = packages.filter(::isUnblockable).toSet()
 
+    /** Refusal against the complete floor, including packages resolved on this OEM image. */
+    fun refused(packages: Iterable<String>, unblockable: Set<String>): Set<String> =
+        packages.filter { it.isNotBlank() && it in unblockable }.toSet()
+
     /** The names in [packages] a policy may act on: the floor, minus nothing. */
     fun permitted(packages: Iterable<String>): Set<String> {
         val allowed = packages.filterNot(::isUnblockable).filter(String::isNotBlank)
         return allowed.toSet()
     }
+
+    /** Policy targets that remain after the fixed and device-resolved safety floor. */
+    fun permitted(packages: Iterable<String>, unblockable: Set<String>): Set<String> =
+        packages.filter { it.isNotBlank() && it !in unblockable }.toSet()
 }

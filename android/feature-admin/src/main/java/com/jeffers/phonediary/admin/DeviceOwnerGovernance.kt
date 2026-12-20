@@ -68,14 +68,22 @@ object SystemAppController {
         if (!DeviceOwnerGuard.isOwner(context)) return false
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return false
         val admin = PhoneDiaryAdmin.component(context)
-        val unblockable = EmergencySafetyFloor.refused(packages)
-        if (unblockable.isNotEmpty()) {
+        // The fixed floor covers AOSP/OEM fallbacks; the resolved floor covers an OEM package
+        // name that is not in that list. Resolution is additive and may never shrink the floor.
+        val unblockablePackages =
+            EmergencySafetyFloor.unblockablePackages(DialerPackages.resolve(context))
+        val refused = EmergencySafetyFloor.refused(packages, unblockablePackages)
+        if (refused.isNotEmpty()) {
             CaptureLog.forContext(context).record(
                 "SAFETY_FLOOR_REFUSED",
-                "${unblockable.size} emergency package(s) were not hidden",
+                "${refused.size} emergency package(s) were not hidden",
             )
         }
-        val targets = EmergencySafetyFloor.permitted(packages).filter { it != context.packageName }.toSet()
+        val targets =
+            EmergencySafetyFloor
+                .permitted(packages, unblockablePackages)
+                .filter { it != context.packageName }
+                .toSet()
         val before = DeviceOwnerStateLedger.read(context).packageBaselines.associateBy { it.packageName }
         if (!DeviceOwnerStateLedger.capturePackageBaselines(context, manager, admin, targets)) return false
         var failed = false
@@ -132,7 +140,7 @@ object DeviceOwnerPackageController {
                 dialerPackages,
                 imePackages,
                 emergencyPackages,
-            ) - EmergencySafetyFloor.EMERGENCY_PACKAGES
+            ) - EmergencySafetyFloor.unblockablePackages(emergencyPackages)
         if (targets.isEmpty()) return emptySet()
         val manager = context.getSystemService(DevicePolicyManager::class.java) ?: return emptySet()
         DeviceOwnerStateLedger.capturePackageBaselines(

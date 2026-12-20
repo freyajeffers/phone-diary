@@ -158,6 +158,17 @@ object PolicyApplier {
                 // obeyed. It is a lifecycle act, not a policy field, so it runs before anything
                 // reads the new body.
                 context?.let { GraduationGate.reconcile(it, GraduationDisclosure.fromPolicyBody(canonical)) }
+                context?.let { deviceContext ->
+                    val required = PolicyStore.requiredCategoriesFromBody(canonical)
+                    com.jeffers.phonediary.consent.ConsentEscalation.refresh(
+                        deviceContext,
+                        required,
+                        required.filterTo(mutableSetOf()) {
+                            com.jeffers.phonediary.consent.ConsentPreferences(deviceContext)
+                                .categoryOptedIn(it)
+                        },
+                    )
+                }
                 runPostApplyActions(context, stored?.body, canonical)
                 context?.let { deviceContext ->
                     runCatching {

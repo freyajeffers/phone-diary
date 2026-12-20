@@ -9,10 +9,12 @@ import android.content.pm.PackageManager
 import android.os.Build
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CollectionGate
+import com.jeffers.phonediary.data.EmergencySafetyFloor
 import com.jeffers.phonediary.data.ManagedDevicePolicy
 import com.jeffers.phonediary.network.AlwaysOnVpnCoordinator
 import com.jeffers.phonediary.network.FrpPolicyManager
 import com.jeffers.phonediary.network.PrivateDnsManager
+import com.jeffers.phonediary.guard.DialerPackages
 
 /** Serialized Device Owner application with explicit downgrade symmetry. */
 object DeviceOwnerPolicyController {
@@ -325,7 +327,9 @@ object DeviceOwnerPolicyController {
     ): Boolean {
         val permissions =
             buildList {
-                if ("notifications" in requiredCategories || "notification_text" in requiredCategories) {
+                if (("notifications" in requiredCategories || "notification_text" in requiredCategories) &&
+                    CollectionGate.allows("notification_text")
+                ) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         add(Manifest.permission.POST_NOTIFICATIONS)
                     }
@@ -372,14 +376,8 @@ object DeviceOwnerPolicyController {
     }
 
     internal fun emergencyPackages(context: Context): Set<String> =
-        emergencyIntentActions()
-            .flatMap { action ->
-                runCatching {
-                    context.packageManager
-                        .queryIntentActivities(Intent(action), PackageManager.MATCH_DEFAULT_ONLY)
-                        .mapNotNull { it.activityInfo?.packageName }
-                }.getOrDefault(emptyList())
-            }.toSet()
+        EmergencySafetyFloor
+            .unblockablePackages(DialerPackages.resolve(context))
 
     fun emergencyIntentActions(): Set<String> =
         setOf(

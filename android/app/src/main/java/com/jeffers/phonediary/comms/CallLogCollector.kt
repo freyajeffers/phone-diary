@@ -8,6 +8,7 @@ import android.os.HandlerThread
 import android.provider.CallLog
 import androidx.core.content.ContextCompat
 import com.jeffers.phonediary.consent.ConsentPreferences
+import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.CollectionGateStore
 import com.jeffers.phonediary.data.CommsWatermarkStore
 import com.jeffers.phonediary.data.DeviceEvent
@@ -38,10 +39,11 @@ object CallLogCollector {
         emergencyStopActive: Boolean = false,
     ): Int =
         synchronized(lock) {
-            if (emergencyStopActive) return 0
+            if (emergencyStopActive || !CollectionGateStore.isOpen(context)) return 0
             val required = PolicyStore(context).requiredCategories()
             if (ConsentPreferences.CATEGORY_CALL_LOG !in required ||
-                !ConsentPreferences(context).categoryOptedIn(ConsentPreferences.CATEGORY_CALL_LOG)
+                !ConsentPreferences(context).categoryOptedIn(ConsentPreferences.CATEGORY_CALL_LOG) ||
+                !CollectionGate.allows(ConsentPreferences.CATEGORY_CALL_LOG)
             ) {
                 return 0
             }
