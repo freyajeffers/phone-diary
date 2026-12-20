@@ -14,7 +14,7 @@ root = Path.cwd()
 app = re.search(r'versionName\s*=\s*"([^"]+)"', (root / "android/app/build.gradle.kts").read_text())
 portal = json.loads((root / "portal/package.json").read_text())["version"]
 lock = json.loads((root / "portal/package-lock.json").read_text())
-heading = re.search(r'^## \[([^]]+)\]', (root / "CHANGELOG.md").read_text(), re.MULTILINE)
+heading = re.search(r'^## \[([0-9]+\.[0-9]+\.[0-9]+)\]', (root / "CHANGELOG.md").read_text(), re.MULTILINE)
 values = [app.group(1) if app else "", portal, lock["version"], lock["packages"][""]["version"], heading.group(1) if heading else ""]
 print("\n".join(values))
 PY
