@@ -305,27 +305,21 @@ export function splitEnvelope(signedPayload) {
 /**
  * Which envelope version may be emitted, or why none may be.
  *
- * Wave S0-2B retired `envelope_version = 1`. The order of the rules is the
- * security property:
+ * The order of the rules is the security property:
  *
- *   * a request that names v1 is refused by name. The version is not a
- *     preference a caller may keep using after the fleet moved;
- *   * an incapable device is refused rather than handed v2. Handing it over
- *     would be a silent policy outage — the phone would refuse bytes it cannot
- *     verify and keep its previous limits — which is the failure the rollout
- *     order exists to prevent;
- *   * everything else is v2. There is no branch that produces v1 any more,
- *     because the switch that used to guard one is gone: a configuration value
- *     that can bring a retired signing path back is the same downgrade the
- *     envelope version exists to prevent, one mistyped deployment away.
+ *   * the cutover flag retires v1 fail-closed;
+ *   * a capable or latched device is never offered v1, even when asked;
+ *   * an incapable device is never handed v2, even when asked.
  *
  * @param {object} [input]
+ * @param {boolean} [input.enforceV2Only]
  * @param {number | null} [input.requested]
  * @param {boolean} [input.advertisedV2]
  * @param {boolean} [input.custodyLatched]
- * @returns {{version: 2, error?: undefined} | {error: string, status: number, version?: undefined}}
+ * @returns {{version: 1 | 2, error?: undefined} | {error: string, status: number, version?: undefined}}
  */
 export function selectEnvelopeVersion({
+  enforceV2Only = false,
   requested = null,
   advertisedV2 = false,
   custodyLatched = false,
@@ -333,9 +327,15 @@ export function selectEnvelopeVersion({
   if (requested !== null && requested !== undefined && requested !== 1 && requested !== 2) {
     return { error: "invalid_envelope_version", status: 400 };
   }
-  if (requested === 1) return { error: "envelope_v1_retired", status: 409 };
+  if (enforceV2Only) {
+    if (requested === 1) return { error: "envelope_v1_retired", status: 409 };
+    return { version: 2 };
+  }
 
   const capable = advertisedV2 === true || custodyLatched === true;
-  if (!capable) return { error: "envelope_v2_not_advertised", status: 409 };
-  return { version: 2 };
+  if (requested === 1 && capable) return { error: "envelope_downgrade_rejected", status: 409 };
+  if (requested === 2 && !capable) {
+    return { error: "envelope_v2_not_advertised", status: 409 };
+  }
+  return { version: capable ? 2 : 1 };
 }
