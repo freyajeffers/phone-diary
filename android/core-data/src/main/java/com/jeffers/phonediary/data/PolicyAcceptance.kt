@@ -1,5 +1,6 @@
 package com.jeffers.phonediary.data
 
+import android.util.Log
 import com.jeffers.phonediary.security.ParentCosignature
 import com.jeffers.phonediary.security.ParentCustodyCheck
 import com.jeffers.phonediary.security.PinnedParentKey
@@ -79,6 +80,8 @@ object PolicyAcceptance {
     /** The build pins keys, and this delivery's key id is not one of them. */
     const val KEY_NOT_PINNED: String = "key_not_pinned"
 
+    private const val TAG = "PolicyAcceptance"
+
     /** A v1 signature, which no network path accepts after Wave S0-2B. */
     const val ENVELOPE_V1_RETIRED: String = "envelope_v1_retired"
 
@@ -148,20 +151,14 @@ object PolicyAcceptance {
             return Outcome.Refused(delivery.revision, "key_changed")
         }
 
-        // Where the verification key comes from, in order, and never from the delivery's own
-        // PEM for a key id this phone already holds:
-        //
-        //  1. the compile-time pin — exclusive when this build carries one, so a key the
-        //     server minted after the APK was signed is refused even under a familiar id;
-        //  2. the key this phone already accepted under this id — the shipped model;
-        //  3. the delivery's own PEM, only for the *first* policy on a build with no pin.
-        //     That is trust-on-first-use, it is what a developer build has, and it is the
-        //     only case where the PEM in a delivery is believed.
-        val pinned = PinnedSigningKeys.publicKeyPem(delivery.keyId)
-        if (pinned == null && PinnedSigningKeys.pinned()) {
-            return Outcome.Refused(delivery.revision, KEY_NOT_PINNED)
-        }
-        val verifierPem = pinned ?: stored?.signingKeyPem ?: delivery.signingKeyPem
+        // The compiled pin is the only trust anchor. Never fall back to a stored or delivered
+        // certificate: either source can be attacker-controlled after enrollment or restore.
+        val verifierPem =
+            PinnedSigningKeys.publicKeyPem(delivery.keyId)
+                ?: run {
+                    Log.w(TAG, "POLICY_SIGNER_NOT_PINNED keyId=${delivery.keyId}")
+                    return Outcome.Refused(delivery.revision, KEY_NOT_PINNED)
+                }
 
         val envelopeFailure = verifyEnvelope(delivery, verifierPem, binding)
         if (envelopeFailure != null) {

@@ -37,6 +37,16 @@ class UserControlSupportTest {
     }
 
     @Test
+    fun `the guarded operation runs at API 30 and is a no-op below it`() {
+        var calls = 0
+
+        assertTrue(UserControlSupport.ifAvailable(30) { calls++ })
+        assertFalse(UserControlSupport.ifAvailable(29) { calls++ })
+
+        assertEquals("the DPM operation must run only at API 30 and newer", 1, calls)
+    }
+
+    @Test
     fun `no site guards the call on the newer constant any more`() {
         val offenders =
             featureAdminSources()

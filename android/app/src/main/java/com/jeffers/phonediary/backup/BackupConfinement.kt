@@ -45,8 +45,8 @@ object BackupConfinement {
         name: String,
     ): String? {
         if (!isBareName(name)) return null
-        val existing = File(prefDir, "$name.xml")
-        return name.takeIf { existing.isFile }
+        val existing = guardedPath(prefDir, "$name.xml") ?: return null
+        return name.takeIf { existing.isFile && !isSymlink(existing) }
     }
 
     /**
@@ -64,30 +64,36 @@ object BackupConfinement {
         // `device.json`, the database key and the legacy queue files never travel, so a
         // payload that names one is not a payload this build wrote.
         if (excluded(name.substringAfterLast('/'))) return null
-        val canonicalRoot = runCatching { root.canonicalFile }.getOrNull() ?: return null
-        return File(root, name).takeIf { candidate ->
-            !isSymlink(candidate) && resolvesInside(canonicalRoot, candidate)
-        }
+        return guardedPath(root, name)
     }
 
     /**
-     * Where [candidate] really lives, and whether that is inside [root].
+     * Canonicalizes an untrusted relative path before returning it for any filesystem use.
      *
-     * Both the parent and the resolved leaf are checked: a parent symlinked into the root
-     * would pass a leaf-only check, and a leaf symlinked out of it would pass a parent-only
-     * one.
+     * The check rejects every symlink in the path, including one that still resolves inside
+     * the root. That is intentional: a symlink is mutable redirection and can change between
+     * validation and the subsequent read or write. Missing leaf/parent components are allowed
+     * for restore targets, but all existing components must be real directories/files under
+     * the canonical root.
      */
-    private fun resolvesInside(
+    private fun guardedPath(
         root: File,
-        candidate: File,
-    ): Boolean {
-        val parent = runCatching { candidate.parentFile?.canonicalFile }.getOrNull() ?: return false
-        if (!inside(root, parent)) return false
-        val resolved = runCatching { candidate.canonicalFile }.getOrNull() ?: return false
-        return inside(root, resolved)
+        relativePath: String,
+    ): File? {
+        val canonicalRoot = runCatching { root.canonicalFile }.getOrNull() ?: return null
+        val candidate = File(root, relativePath)
+        val canonicalCandidate = runCatching { candidate.canonicalFile }.getOrNull() ?: return null
+        if (!inside(canonicalRoot, canonicalCandidate)) return null
+
+        var current: File? = candidate
+        while (current != null && current.path != root.path) {
+            if (isSymlink(current)) return null
+            current = current.parentFile
+        }
+        return canonicalCandidate
     }
 
-    /** A single file name with no path in it: what a `SharedPreferences` name must be. */
+    /** A single file name with no path: what a `SharedPreferences` name must be. */
     private fun isBareName(name: String): Boolean = BARE.matches(name)
 
     /** A relative path with no traversal, no absolute prefix and no empty segment. */

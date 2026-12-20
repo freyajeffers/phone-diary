@@ -21,11 +21,8 @@ val phoneDiaryVersionCode = rootProject.extensions.extraProperties["phoneDiaryVe
  * PEM's newlines cannot survive in it. Base64 is the transport, and a pair the app cannot
  * decode is dropped rather than kept half-read (see `PinnedSigningKeys.parse`).
  *
- * Empty is a real state and a dangerous one: with no pin, `PolicyAcceptance` falls back to
- * trust-on-first-use for the first policy a phone sees, which is exactly the substitution
- * this pin exists to stop. It is allowed because a developer build has no production key to
- * pin, and it is announced — the release path warns below and `tools/build-release.sh`
- * refuses to hide it.
+ * Empty is a fail-closed state: `PolicyAcceptance` rejects every policy until a compiled pin is
+ * supplied. Release builds reject an empty or invalid value during configuration below.
  */
 val pinnedSigningKeys = (project.findProperty("pdPinnedSigningKeys") as String?)?.trim().orEmpty()
 require(pinnedSigningKeys.none { it == '"' || it == '\\' || it == '$' }) {
@@ -63,8 +60,8 @@ fun validPinnedSigningKeys(encoded: String): Boolean =
 
 if (pinnedSigningKeys.isBlank()) {
     logger.warn(
-        "warning: no -PpdPinnedSigningKeys: this app will trust the first policy signing key it " +
-            "sees instead of refusing a key it was not built with (R12-A2-02).",
+        "warning: no -PpdPinnedSigningKeys: PolicyAcceptance will reject every policy until " +
+            "this build is compiled with a pinned signing key (R12-A2-02).",
     )
 }
 
@@ -171,12 +168,14 @@ android {
          * because it puts the release key in the debug build path.
          */
         debug {
+            buildConfigField("String", "PINNED_SIGNING_KEYS", "\"$pinnedSigningKeys\"")
             val storePath = System.getenv("PD_RELEASE_KEYSTORE")
             if (System.getenv("PD_SIGN_DEBUG_WITH_RELEASE") == "1" && !storePath.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
         release {
+            buildConfigField("String", "PINNED_SIGNING_KEYS", "\"$pinnedSigningKeys\"")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
