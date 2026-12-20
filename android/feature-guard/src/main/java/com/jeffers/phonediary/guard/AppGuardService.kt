@@ -383,15 +383,21 @@ class AppGuardService : AccessibilityService() {
         packageName: String,
         event: AccessibilityEvent?,
     ) {
+        // Keep the rejection order explicit: the emergency stop and category policy must
+        // short-circuit before consent, blocklist, device state, or any accessibility read.
+        if (!CollectionGateStore.isOpen(applicationContext)) return
+        val requiredCategories = policy.requiredCategories()
+        if ("screen_text" !in requiredCategories) return
+        if (!CollectionGate.allows("screen_text")) return
         if (!ScreenCaptureTick.shouldCaptureOnTick(
                 packageName,
                 applicationContext.packageName,
-                CollectionGateStore.isOpen(applicationContext),
-                CollectionGate.allows("screen_text"),
-                policy.requiredCategories(),
-                captureBlocks(),
-                getSystemService(PowerManager::class.java)?.isInteractive == true,
-                getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true,
+                gateOpen = true,
+                requiredCategories = requiredCategories,
+                consentAllowed = true,
+                blocked = captureBlocks(),
+                interactive = getSystemService(PowerManager::class.java)?.isInteractive == true,
+                keyguardLocked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true,
             )
         ) {
             return
@@ -399,12 +405,18 @@ class AppGuardService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - (lastCaptureAt[packageName] ?: 0L) < policy.capture().screenTextSeconds * 1000L) return
 
-        // All AccessibilityService access stays on the main thread. The root package is
-        // validated before copying; the event source is only a fallback for launch races.
+        // All AccessibilityService access stays on the main thread. Use event.source only
+        // when the active root exists but has no package; a known different package is a
+        // validation failure, not permission to inspect the event source.
         val active = runCatching { rootInActiveWindow }.getOrNull()
+        val activePackage = active?.packageName?.toString()
         val root =
-            active?.takeIf { it.packageName?.toString() == packageName }
-                ?: event?.source?.takeIf { it.packageName?.toString() == packageName }
+            when {
+                activePackage == packageName -> active
+                activePackage == null -> event?.source?.takeIf { it.packageName?.toString() == packageName }
+                else -> null
+            }
+        if (root == null) return
         val windows =
             runCatching {
                 val all = getWindowsOnAllDisplays()
@@ -412,7 +424,6 @@ class AppGuardService : AccessibilityService() {
                     for (index in 0 until all.size()) addAll(all.valueAt(index))
                 }
             }.getOrDefault(emptyList())
-        if (root == null) return
         val raw = ScreenText.Gatherer()
         gatherText(root, 0, raw)
         val rawText = raw.toString()
