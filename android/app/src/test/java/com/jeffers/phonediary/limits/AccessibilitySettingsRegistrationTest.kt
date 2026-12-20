@@ -2,8 +2,8 @@ package com.jeffers.phonediary.limits
 
 import android.database.ContentObserver
 import android.provider.Settings
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AccessibilitySettingsRegistrationTest {
@@ -16,7 +16,8 @@ class AccessibilitySettingsRegistrationTest {
 
         registration.register()
 
-        assertEquals(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, registrar.registeredSetting)
+        assertTrue(registrar.registeredSettings.contains(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES))
+        assertTrue(registrar.registeredSettings.contains("enabled_notification_listeners"))
         assertSame(observer, registrar.registeredObserver)
 
         registration.unregister()
@@ -25,7 +26,7 @@ class AccessibilitySettingsRegistrationTest {
     }
 
     private class RecordingRegistrar : ContentObserverRegistrar {
-        var registeredSetting: String? = null
+        val registeredSettings = mutableListOf<String>()
         var registeredObserver: ContentObserver? = null
         var unregisteredObserver: ContentObserver? = null
 
@@ -33,7 +34,7 @@ class AccessibilitySettingsRegistrationTest {
             settingName: String,
             observer: ContentObserver,
         ) {
-            registeredSetting = settingName
+            registeredSettings += settingName
             registeredObserver = observer
         }
 

@@ -40,6 +40,12 @@ class AccessibilitySettingsRegistration(
 ) {
     fun register() {
         registrar.register(Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, observer)
+        registrar.register(NOTIFICATION_LISTENERS_SETTING, observer)
+    }
+
+    private companion object {
+        // Settings.Secure has no public SDK constant on all API levels we support.
+        const val NOTIFICATION_LISTENERS_SETTING = "enabled_notification_listeners"
     }
 
     fun unregister() {

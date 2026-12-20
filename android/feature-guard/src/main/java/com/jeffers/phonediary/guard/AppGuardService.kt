@@ -229,6 +229,11 @@ class AppGuardService : AccessibilityService() {
                     // Retries a registration that was refused for a missing permission; a no-op
                     // once both observers are live, so this does not start threads per tick.
                     CommsObservers.start(applicationContext)
+                    // Usage access is an AppOps permission, not a Secure setting. The bounded
+                    // watchdog tick is its change detector; the two Secure settings above wake
+                    // this same reconciliation immediately for Accessibility and notifications.
+                    runCatching { LimitsWatchdog.refresh(applicationContext) }
+                        .onFailure { error -> Log.w(TAG, "could not refresh access state", error) }
                     currentPackage?.let { pkg ->
                         // Accrue the interval, but do not emit an "app ended"
                         // event every minute: that would flood the diary with
