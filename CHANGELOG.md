@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Local accessibility gate browser discovery
+
+- The portal accessibility and no-JavaScript tests now discover Puppeteer’s locally downloaded Chrome for Testing on ARM64 hosts, while continuing to reject confined snap wrappers.
+
 ## [0.32.1] — 2026-12-20
 
 ### Policy envelope consistency and release verification

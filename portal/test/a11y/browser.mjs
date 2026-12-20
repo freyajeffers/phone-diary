@@ -53,6 +53,34 @@ function playwrightChrome() {
 }
 
 /**
+ * Puppeteer downloads Chrome for Testing under `~/.cache/puppeteer/chrome/`.
+ * This is a valid local browser, unlike the Ubuntu snap wrappers, and is
+ * searched after the explicit system/Playwright candidates.
+ *
+ * @returns {string|null}
+ */
+function puppeteerChrome() {
+  const root = join(homedir(), ".cache", "puppeteer", "chrome");
+  if (!existsSync(root)) return null;
+  const versions = readdirSync(root).sort().reverse();
+  for (const version of versions) {
+    const versionDir = join(root, version);
+    for (const platform of readdirSync(versionDir)) {
+      if (!platform.startsWith("linux") && !platform.startsWith("chrome-linux")) continue;
+      const platformDir = join(versionDir, platform);
+      const direct = join(platformDir, "chrome");
+      if (executable(direct)) return direct;
+      for (const nested of readdirSync(platformDir)) {
+        if (!nested.startsWith("chrome-linux")) continue;
+        const candidate = join(platformDir, nested, "chrome");
+        if (executable(candidate)) return candidate;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * The browser this run will drive.
  *
  * `PD_CHROME`/`CHROME_PATH` win, and an override that names a path that is not there is a
@@ -81,6 +109,8 @@ export function findChrome() {
   }
   const playwright = playwrightChrome();
   if (playwright) return playwright;
+  const puppeteer = puppeteerChrome();
+  if (puppeteer) return puppeteer;
   throw new Error(HOW_TO_FIX);
 }
 
