@@ -76,4 +76,14 @@ dependencies {
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.kotlinx.coroutines.android)
+
+    // The remote-action ledger is a library module with its own pure state machines, so its
+    // behaviour is tested where the code lives rather than from the app module that happens to
+    // call it. Robolectric supplies the DevicePolicyManager the owner check reads; nothing in
+    // production changes for it.
+    testImplementation(libs.junit)
+    testImplementation(libs.robolectric)
+    // Robolectric's BOM asks for a BouncyCastle the verification metadata does not carry for
+    // this module's configuration; the pin keeps the test classpath on the verified provider.
+    testImplementation(libs.bouncycastle.bcprov)
 }

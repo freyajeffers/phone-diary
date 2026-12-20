@@ -32,6 +32,7 @@ class RekorVerifierTest {
         val spkiBase64: String,
         val logIdHex: String,
         val expectedSubjectDigest: String,
+        val signingKey: KeyPair,
     ) {
         /** The fixture's own key and id, which agree with each other by construction. */
         val pin: RekorVerifier.Pin get() = RekorVerifier.Pin(spkiBase64, logIdHex)
@@ -76,6 +77,7 @@ class RekorVerifierTest {
             spkiBase64 = Base64.getEncoder().encodeToString(spki),
             logIdHex = logId,
             expectedSubjectDigest = subject,
+            signingKey = keys,
         )
     }
 
@@ -272,6 +274,63 @@ class RekorVerifierTest {
                 nowEpochSeconds = nowSeconds,
             ),
         )
+    }
+
+    @Test
+    fun `non power of two trees verify with the RFC 6962 audit path`() {
+        val base = fixture(logIndex = 2, leafCount = 5)
+
+        assertNull(refusal(base))
+    }
+
+    @Test
+    fun `a signed tree head must match the inclusion proof`() {
+        val base = fixture()
+        val payload = RekorTransparency.treeHeadPayload(base.proof.treeSize, base.proof.rootHashHex)
+        val treeHead =
+            RekorTransparency.SignedTreeHead(
+                treeSize = base.proof.treeSize,
+                rootHashHex = base.proof.rootHashHex,
+                signedPayload = payload,
+                signatureBase64 = Base64.getEncoder().encodeToString(sign(base.signingKey, payload)),
+            )
+
+        assertEquals(null, RekorTransparency.verifyInclusion(base.proof, treeHead, base.pin))
+    }
+
+    @Test
+    fun `a tampered tree head signature is refused`() {
+        val base = fixture()
+        val payload = RekorTransparency.treeHeadPayload(base.proof.treeSize, base.proof.rootHashHex)
+        val treeHead =
+            RekorTransparency.SignedTreeHead(
+                treeSize = base.proof.treeSize,
+                rootHashHex = base.proof.rootHashHex,
+                signedPayload = payload,
+                signatureBase64 = Base64.getEncoder().encodeToString(sign(ecKeyPair(), payload)),
+            )
+
+        assertEquals("rekor_tree_head_signature_invalid", RekorTransparency.verifyInclusion(base.proof, treeHead, base.pin))
+    }
+
+    @Test
+    fun `a mismatched signed tree head is refused`() {
+        val base = fixture()
+        val treeHead =
+            RekorTransparency.SignedTreeHead(
+                treeSize = base.proof.treeSize,
+                rootHashHex = "11".repeat(32),
+                signedPayload = RekorTransparency.treeHeadPayload(base.proof.treeSize, "11".repeat(32)),
+                signatureBase64 =
+                    Base64.getEncoder().encodeToString(
+                        sign(
+                            base.signingKey,
+                            RekorTransparency.treeHeadPayload(base.proof.treeSize, "11".repeat(32)),
+                        ),
+                    ),
+            )
+
+        assertEquals("rekor_tree_head_root_mismatch", RekorTransparency.verifyInclusion(base.proof, treeHead, base.pin))
     }
 
     @Test
