@@ -284,7 +284,18 @@ class BackupServiceTest {
         assertEquals(setOf("destroy"), vaultUses)
     }
 
-    // --- R9-SM-05: a restore never writes the phone's custody state ----------------------
+    @Test
+    fun `the reset sweep covers every private directory and destroys the wrapping key`() {
+        val source = codeOnly(mainSource("java/com/jeffers/phonediary/backup/BackupService.kt"))
+        val wipe = source.substringAfter("private fun clearLocalState()")
+            .substringBefore("private fun buildPayload()")
+        assertTrue(wipe.contains("context.noBackupFilesDir"))
+        assertTrue(wipe.contains("context.cacheDir"))
+        assertTrue(wipe.contains("context.codeCacheDir"))
+        assertTrue(wipe.contains("DeviceKeyVault.destroy()"))
+        assertTrue(wipe.contains("DiaryDatabase.wipe(context)"))
+    }
+
 
     @Test
     fun `custody state is refused as a file and as a value`() {
