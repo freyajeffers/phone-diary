@@ -53,6 +53,9 @@ object VisibleWindows {
             .distinct()
             .toList()
 
+    /** Android publishes Home/PiP/Bubble windows asynchronously; wait one settled frame. */
+    const val POST_HOME_RECHECK_DELAY_MILLIS: Long = 300L
+
     /**
      * The packages on screen that are *not* the focused one.
      *

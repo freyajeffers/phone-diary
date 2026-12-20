@@ -211,6 +211,16 @@ class AppGuardService : AccessibilityService() {
      * and re-checks the limit while the same app is still on screen.
      */
     private val tickHandler = Handler(Looper.getMainLooper())
+    /** Re-check after Home/PiP/Bubble transitions settle in the window manager. */
+    private val delayedPaneRecheck = Runnable {
+        sidePanes.reconcile(
+            currentPackage,
+            trackablePane,
+            SystemClock.elapsedRealtime(),
+            emitEndedEvents = true,
+        )
+    }
+
     private val budgetTick =
         object : Runnable {
             override fun run() {
@@ -287,6 +297,10 @@ class AppGuardService : AccessibilityService() {
                 if (isWindowListChange || now - lastPaneSweepAtMillis >= PANE_SWEEP_INTERVAL_MILLIS) {
                     lastPaneSweepAtMillis = now
                     sidePanes.reconcile(currentPackage, trackablePane, now, emitEndedEvents = isWindowListChange)
+                    // Home, PiP and bubbles can publish their window list in stages. Re-read
+                    // after the platform settles so a transient list cannot become a bypass.
+                    tickHandler.removeCallbacks(delayedPaneRecheck)
+                    tickHandler.postDelayed(delayedPaneRecheck, VisibleWindows.POST_HOME_RECHECK_DELAY_MILLIS)
                 }
             }
             return
@@ -903,6 +917,7 @@ class AppGuardService : AccessibilityService() {
             sidePanes.closeAll()
         }
         tickHandler.removeCallbacks(budgetTick)
+        tickHandler.removeCallbacks(delayedPaneRecheck)
         tickHandler.removeCallbacks(screenCaptureTick)
         captureExecutor.shutdownNow()
         CommsObservers.stop(applicationContext)
