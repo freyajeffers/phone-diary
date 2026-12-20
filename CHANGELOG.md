@@ -4,6 +4,9 @@
 
 - Serialize same-email account claims with deterministic `devices`/`families` row locks shared by device swap writers, reject anonymous callers, preserve split-custody authorization, and keep repeat claims idempotent.
 - Harden invite acceptance to require a real authenticated account and a confirmed matching addressed email; normalize stored invite addresses while retaining legacy blank invites. Parent invite issuance remains gated by the existing 2-of-2 authorization.
+### Edge Function route registry
+
+- Added `supabase/functions/routes.json` as the canonical machine-readable registry for the `sign-policy` and `notify-push` gateway prefixes. `tools/verify-edge-function-routes.mjs` rejects duplicate and segment-prefix overlaps and is part of `tools/test-functions.sh`; no legacy aliases are declared.
 
 ## [0.32.2] — 2026-12-20
 

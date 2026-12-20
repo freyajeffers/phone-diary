@@ -9,6 +9,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+echo "== Edge Function route-prefix table =="
+node tools/verify-edge-function-routes.mjs --self-test
+
 echo "== CORS policy tests =="
 node supabase/functions/_shared/cors_test.mjs
 

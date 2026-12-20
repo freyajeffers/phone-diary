@@ -26,6 +26,15 @@ max_rows = 1000
 # environments where this config is not applied.
 auto_expose_new_tables = false
 
+# Edge Function paths are declared in supabase/functions/routes.json. Keep these
+# gateway entries explicit so local and hosted deployments expose only the two
+# registered function names; the route verifier enforces segment boundaries.
+[functions.sign-policy]
+verify_jwt = false
+
+[functions.notify-push]
+verify_jwt = false
+
 [api.tls]
 # Enable HTTPS endpoints locally using a self-signed certificate.
 enabled = false
