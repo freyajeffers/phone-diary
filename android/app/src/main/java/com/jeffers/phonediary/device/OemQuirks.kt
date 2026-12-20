@@ -57,6 +57,8 @@ data class OemQuirk(
 data class OemBatteryAdvice(
     val label: String,
     val steps: List<String>,
+    /** DPM restrictions that close this OEM's secondary-profile/container paths. */
+    @SerialName("container_restrictions") val containerRestrictions: List<String> = emptyList(),
     @SerialName("protected_packages") val protectedPackages: List<String> = emptyList(),
     @SerialName("battery_settings") val batterySettings: OemBatteryPage? = null,
     val quirks: List<OemQuirk> = emptyList(),
