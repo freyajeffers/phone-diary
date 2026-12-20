@@ -26,6 +26,8 @@ test("recovery names the exact target and distinguishes continuity from reset", 
   const html = recoverySection(device, code, family.id, "csrf-token");
 
   assert.match(html, /Recover this existing phone/);
+  assert.match(html, /id="device-recovery-code" class="notice ok" role="status"/);
+  assert.match(html, /Recovery code issued for this phone/);
   assert.match(html, /Freya phone \(SM-F741U\)/);
   assert.match(html, /bound to device dev-recovery/);
   assert.match(html, /Start over/);
@@ -95,6 +97,9 @@ test("each issued code is drawn as a scannable square beside its letters", () =>
   const restore = restoreSection(device, { code: "ABCDEFGHJK", expiresAt: future }, family.id, "csrf-token");
   assert.match(restore, /<svg [^>]*role="img"/);
   assert.match(restore, /aria-label="Restore code for Freya phone/);
+  assert.match(restore, /id="device-restore-code" class="notice ok" role="status"/);
+  assert.match(restore, /Restore code issued for this phone/);
+  assert.doesNotMatch(restore, /Generate a restore code/);
   assert.match(restore, /class="restore-code">ABCDEFGHJK</);
 });
 

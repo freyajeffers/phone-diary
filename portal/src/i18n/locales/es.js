@@ -304,6 +304,8 @@ export default {
   "body.w11b.device-danger.18": "Reutilizar este código de recuperación",
   "body.w11b.device-danger.19": "Emitir un código de recuperación",
   "body.w11b.device-danger.20": "Revocarlo y emitir un código nuevo",
+  "body.w11b.device-danger.21": "Código de restauración emitido para este teléfono",
+  "body.w11b.device-danger.22": "Código de recuperación emitido para este teléfono",
   "body.w11b.device-danger.11": "Si se reinstala la aplicación, incluido el cambio entre una depuración y una\nversión de lanzamiento: el teléfono puede recuperar su diario y su identidad. Necesita un código de\naquí: un uso, quince minutos.",
   "body.w11b.device-sections.1": "¿Cuánto tiempo se guardan las cosas?",
   "body.w11b.device-summary.1": "Los datos de uso no están disponibles temporalmente.",

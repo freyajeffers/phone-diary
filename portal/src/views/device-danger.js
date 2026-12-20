@@ -159,7 +159,7 @@ export function restoreSection(device, code, familyId, csrf) {
   return `<h2>Restoring this phone</h2>
 <p class="meta">${t("body.w11b.device-danger.11")}</p>
 ${code
-    ? `<div class="notice"><div class="pair">
+    ? `<div id="device-restore-code" class="notice ok" role="status"><p><strong>${t("body.w11b.device-danger.21")}</strong></p><div class="pair">
         ${qr}
         <div class="pair-words">
           <p class="restore-code">${escapeHtml(code.code)}</p>
@@ -167,10 +167,10 @@ ${code
         </div>
       </div></div>`
     : ""}
-<form method="post" action="/f/${familyId}/devices/${device.id}/restore-code">
+${code ? "" : `<form method="post" action="/f/${familyId}/devices/${device.id}/restore-code">
   <input type="hidden" name="csrf" value="${escapeHtml(csrf)}">
   <button type="submit">Generate a restore code</button>
-</form>`;
+</form>`}`;
 }
 
 /** @param {any} device @param {any} code @param {string} familyId @param {string} csrf */
@@ -181,7 +181,8 @@ export function recoverySection(device, code, familyId, csrf) {
   const qr = code ? codeQr(code.code, `Recovery code for ${target}, as a square the Phone Diary app can scan.`) : "";
   return `<h2>${t("body.w11b.device-danger.12")}</h2>
 <p>${t("body.w11b.device-danger.13")} ${t("body.w11b.device-danger.14")}</p>
-${code ? `<div class="notice ok" role="status">
+${code ? `<div id="device-recovery-code" class="notice ok" role="status">
+  <p><strong>${t("body.w11b.device-danger.22")}</strong></p>
   <div class="pair">
     ${qr}
     <div class="pair-words">

@@ -646,7 +646,7 @@ export async function postDeviceRestoreCode(c) {
       secure: config.secureCookies,
       maxAge: CONTROL_COOKIE_TTL_SECONDS,
     });
-    return c.redirect(`/f/${family.id}/devices/${device.id}`, 303);
+    return c.redirect(`/f/${family.id}/devices/${device.id}#device-restore-code`, 303);
   } catch (err) {
     // A viewer's refusal must not leave the database's word in the redirect: the parent
     // comes back to the phone's page with a sentence that says what happened and that
@@ -674,7 +674,7 @@ export async function postDeviceRecoveryCode(c) {
       secure: config.secureCookies,
       maxAge: CONTROL_COOKIE_TTL_SECONDS,
     });
-    return c.redirect(`/f/${family.id}/devices/${device.id}`, 303);
+    return c.redirect(`/f/${family.id}/devices/${device.id}#device-recovery-code`, 303);
   } catch {
     return c.redirect(`/f/${family.id}/devices/${device.id}?error=recovery-failed`, 303);
   }

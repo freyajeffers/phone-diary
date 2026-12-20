@@ -502,10 +502,10 @@ test("the invite POST still redirects, and the link is rebuilt from the cookie",
   assert.match(get, /inviteLink\(publicBaseUrl\(c\.req\.raw\), issued\.token\)/);
 });
 
-test("the restore POST still redirects to the bare device page", () => {
+test("the restore POST redirects to the issued code anchor", () => {
   const post = route('app.post("/f/:familyId/devices/:deviceId/restore-code"');
   assert.match(post, /setCookie\(c, RESTORE_CODE_COOKIE/);
-  assert.match(post, /return c\.redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}`, 303\)/);
+  assert.match(post, /return c\.redirect\(`\/f\/\$\{family\.id\}\/devices\/\$\{device\.id\}#device-restore-code`, 303\)/);
   assert.doesNotMatch(post, /restore=\$\{/, "a code in the query string is a code in the history");
 });
 
