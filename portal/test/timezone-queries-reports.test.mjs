@@ -74,11 +74,15 @@ function recordingClient(table, rows) {
   };
 }
 
-test("both device projections select the zone every 'today' is measured in", async () => {
-  const list = recordingClient("devices", []);
-  await listDevices(list.client, "family-1");
-  const single = recordingClient("devices", [{ id: "device-1" }]);
-  await getDevice(single.client, "device-1");
+test("both device projections select and return the zone every 'today' is measured in", async () => {
+  const timezone = "America/Los_Angeles";
+  const list = recordingClient("devices", [{ id: "device-1", timezone }]);
+  const listed = await listDevices(list.client, "family-1");
+  const single = recordingClient("devices", [{ id: "device-1", timezone }]);
+  const selected = await getDevice(single.client, "device-1");
+
+  assert.equal(listed[0].timezone, timezone);
+  assert.equal(selected.timezone, timezone);
 
   for (const [name, columns] of [
     ["listDevices", list.selects[0]],
