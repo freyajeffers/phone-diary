@@ -10,13 +10,56 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.jsonPrimitive
+import kotlin.math.min
 
 internal const val MAX_ELEMENTS = 512
-internal const val MAX_GAPS = 64
+internal const val MAX_GAPS = 8
 private const val DEFAULT_WIDTH = 360f
 private const val DEFAULT_HEIGHT = 720f
 internal const val SYSTEM_BAND = 24f
 internal const val IME_BAND = 240f
+
+data class ScaleTransform(
+    val scale: Float,
+    val offsetX: Float,
+    val offsetY: Float,
+) {
+    val isDrawable: Boolean get() = scale > 0f
+}
+
+/** Pure, defensive aspect-preserving transform for the source environment. */
+fun scaleEnvironment(
+    environmentWidth: Float,
+    environmentHeight: Float,
+    canvasWidth: Float,
+    canvasHeight: Float,
+): ScaleTransform {
+    val valid = { value: Float -> value.isFinite() && value > 0f }
+    if (!valid(environmentWidth) ||
+        !valid(environmentHeight) ||
+        !valid(canvasWidth) ||
+        !valid(canvasHeight)
+    ) {
+        return ScaleTransform(0f, 0f, 0f)
+    }
+    val scale = min(canvasWidth / environmentWidth, canvasHeight / environmentHeight)
+    if (!valid(scale)) return ScaleTransform(0f, 0f, 0f)
+    return ScaleTransform(
+        scale = scale,
+        offsetX = (canvasWidth - environmentWidth * scale) / 2f,
+        offsetY = (canvasHeight - environmentHeight * scale) / 2f,
+    )
+}
+
+internal fun safeGeometry(geometry: ScreenPreviewGeometry): ScreenPreviewGeometry =
+    geometry.takeIf {
+        it.x.isFinite() &&
+            it.y.isFinite() &&
+            it.width.isFinite() &&
+            it.height.isFinite() &&
+            it.width > 0f &&
+            it.height > 0f
+    } ?: ScreenPreviewGeometry(0f, 0f, 0f, 0f)
 
 data class ScreenPreviewEnvironment(
     val width: Float,

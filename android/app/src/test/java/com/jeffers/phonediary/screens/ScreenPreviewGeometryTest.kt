@@ -29,6 +29,28 @@ class ScreenPreviewGeometryTest {
     }
 
     @Test
+    fun `scale transform centers and preserves aspect ratio`() {
+        val transform = scaleEnvironment(1000f, 800f, 300f, 300f)
+
+        assertEquals(.3f, transform.scale, 0.0001f)
+        assertEquals(0f, transform.offsetX, 0.0001f)
+        assertEquals(30f, transform.offsetY, 0.0001f)
+    }
+
+    @Test
+    fun `scale transform rejects non finite and non positive dimensions`() {
+        val invalid =
+            listOf(
+                scaleEnvironment(0f, 100f, 100f, 100f),
+                scaleEnvironment(Float.NaN, 100f, 100f, 100f),
+                scaleEnvironment(100f, Float.POSITIVE_INFINITY, 100f, 100f),
+                scaleEnvironment(100f, 100f, -1f, 100f),
+            )
+
+        assertTrue(invalid.all { it.scale == 0f && it.offsetX == 0f && it.offsetY == 0f })
+    }
+
+    @Test
     fun `role placements retain role and source geometry`() {
         val source = ScreenPreviewGeometry(12f, 18f, 60f, 24f)
         val layout =
@@ -41,6 +63,27 @@ class ScreenPreviewGeometryTest {
         assertEquals("fab", layout.elements.single().role)
         assertEquals(source, layout.elements.single().source)
         assertEquals(ScreenPreviewGeometry(24f, 36f, 120f, 48f), layout.elements.single().canvas)
+    }
+
+    @Test
+    fun `unknown roles remain deterministic neutral placements`() {
+        val layout =
+            screenPreviewLayout(
+                ScreenPreviewDocument(
+                    ScreenPreviewEnvironment(100f, 100f),
+                    listOf(ScreenPreviewElement("future_role", ScreenPreviewGeometry(1f, 2f, 3f, 4f))),
+                ),
+                100f,
+                100f,
+            )
+
+        assertEquals("future_role", layout.elements.single().role)
+        assertTrue(
+            layout.elements
+                .single()
+                .canvas
+                .isDrawable(),
+        )
     }
 
     @Test

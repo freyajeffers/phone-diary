@@ -12,6 +12,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.jeffers.phonediary.ui.PhoneDiaryPalette
@@ -21,29 +22,20 @@ import kotlin.math.min
 
 private val roleHatching = setOf("img", "surf", "vid", "web")
 private val bandRoles = setOf("sys", "ime")
-
-private fun fitScale(
-    environment: ScreenPreviewEnvironment,
-    width: Float,
-    height: Float,
-): Float {
-    if (!width.isFinite() || !height.isFinite() || width <= 0f || height <= 0f) return 0f
-    val sourceWidth = environment.width.takeIf { it > 0f && it.isFinite() } ?: return 0f
-    val sourceHeight = environment.height.takeIf { it > 0f && it.isFinite() } ?: return 0f
-    return min(width / sourceWidth, height / sourceHeight).takeIf { it.isFinite() && it > 0f } ?: 0f
-}
+private const val MIN_VISIBLE_SIZE = 2f
 
 private fun mapGeometry(
     geometry: ScreenPreviewGeometry,
-    scale: Float,
-    offset: Offset,
-): ScreenPreviewGeometry =
-    ScreenPreviewGeometry(
-        x = offset.x + geometry.x * scale,
-        y = offset.y + geometry.y * scale,
-        width = max(0f, geometry.width * scale),
-        height = max(0f, geometry.height * scale),
-    )
+    transform: ScaleTransform,
+): ScreenPreviewGeometry {
+    val safe = safeGeometry(geometry)
+    if (!transform.isDrawable || !safe.isDrawable()) return ScreenPreviewGeometry(0f, 0f, 0f, 0f)
+    val width = max(MIN_VISIBLE_SIZE, safe.width * transform.scale)
+    val height = max(MIN_VISIBLE_SIZE, safe.height * transform.scale)
+    val centerX = transform.offsetX + (safe.x + safe.width / 2f) * transform.scale
+    val centerY = transform.offsetY + (safe.y + safe.height / 2f) * transform.scale
+    return ScreenPreviewGeometry(centerX - width / 2f, centerY - height / 2f, width, height)
+}
 
 private fun intersects(
     a: ScreenPreviewGeometry,
@@ -73,32 +65,47 @@ fun screenPreviewLayout(
 ): ScreenPreviewLayout {
     val safeWidth = canvasWidth.takeIf { it.isFinite() && it > 0f } ?: 0f
     val safeHeight = canvasHeight.takeIf { it.isFinite() && it > 0f } ?: 0f
-    val scale = fitScale(document.environment, safeWidth, safeHeight)
-    val viewportWidth = document.environment.width * scale
-    val viewportHeight = document.environment.height * scale
-    val offset =
-        Offset(
-            x = max(0f, (safeWidth - viewportWidth) / 2f),
-            y = max(0f, (safeHeight - viewportHeight) / 2f),
+    val transform =
+        scaleEnvironment(
+            document.environment.width,
+            document.environment.height,
+            safeWidth,
+            safeHeight,
         )
+    val viewportWidth =
+        (document.environment.width * transform.scale).takeIf { it.isFinite() && it > 0f } ?: 0f
+    val viewportHeight =
+        (document.environment.height * transform.scale).takeIf { it.isFinite() && it > 0f } ?: 0f
+    val offset = Offset(transform.offsetX, transform.offsetY)
     val viewport = ScreenPreviewGeometry(offset.x, offset.y, viewportWidth, viewportHeight)
     val placements =
         document.elements.map { element ->
-            ScreenPreviewPlacement(element.role, element.geometry, mapGeometry(element.geometry, scale, offset))
+            ScreenPreviewPlacement(
+                element.role.lowercase(),
+                safeGeometry(element.geometry),
+                mapGeometry(element.geometry, transform),
+            )
         }
     val bands =
         placements.filter { it.role in bandRoles }.map { placement ->
+            val sourceHeight = placement.source.height * transform.scale
             val height =
-                placement.canvas.height.takeIf { it > 0f } ?: if (placement.role == "sys") {
-                    SYSTEM_BAND * scale
+                sourceHeight.takeIf { it.isFinite() && it > 0f } ?: if (placement.role == "sys") {
+                    SYSTEM_BAND * transform.scale
                 } else {
-                    IME_BAND * scale
+                    IME_BAND * transform.scale
                 }
             ScreenPreviewBand(
                 role = placement.role,
                 canvas =
                     placement.canvas.copy(
                         x = viewport.x,
+                        y =
+                            if (placement.role == "sys") {
+                                viewport.y
+                            } else {
+                                viewport.y + viewport.height - min(height, viewport.height)
+                            },
                         width = viewport.width,
                         height = min(height, viewport.height),
                     ),
@@ -106,7 +113,7 @@ fun screenPreviewLayout(
         }
     val gaps =
         document.gaps
-            .map { mapGeometry(it, scale, offset) }
+            .map { mapGeometry(it, transform) }
             .filter { it.isDrawable() }
             .take(MAX_GAPS)
     val overlapHalos =
@@ -117,7 +124,7 @@ fun screenPreviewLayout(
                 }
             }.distinct()
             .take(MAX_ELEMENTS)
-    return ScreenPreviewLayout(scale, offset, viewport, placements, bands, gaps, overlapHalos)
+    return ScreenPreviewLayout(transform.scale, offset, viewport, placements, bands, gaps, overlapHalos)
 }
 
 private fun roleOf(element: ScreenPreviewPlacement): String = element.role.lowercase()
@@ -127,15 +134,22 @@ private fun DrawScope.hatch(
     color: Color,
 ) {
     val step = 8f
-    var start = rect.x - rect.height
-    while (start < rect.x + rect.width) {
-        drawLine(
-            color = color,
-            start = Offset(start, rect.y),
-            end = Offset(start + rect.height, rect.y + rect.height),
-            strokeWidth = 1f,
-        )
-        start += step
+    clipRect(
+        left = rect.x,
+        top = rect.y,
+        right = rect.x + rect.width,
+        bottom = rect.y + rect.height,
+    ) {
+        var start = rect.x - rect.height
+        while (start < rect.x + rect.width) {
+            drawLine(
+                color = color,
+                start = Offset(start, rect.y),
+                end = Offset(start + rect.height, rect.y + rect.height),
+                strokeWidth = 1f,
+            )
+            start += step
+        }
     }
 }
 
@@ -262,10 +276,11 @@ fun ScreenPreviewCanvas(
         if (layout.scale <= 0f) return@Canvas
         layout.overlapHalos.forEach { halo ->
             drawRect(
-                PhoneDiaryPalette.Light.tertiary,
+                PhoneDiaryPalette.Light.tertiary.copy(alpha = 0.8f),
                 Offset(halo.x - 2f, halo.y - 2f),
                 androidx.compose.ui.geometry
                     .Size(halo.width + 4f, halo.height + 4f),
+                style = Stroke(2f),
             )
         }
         layout.bands.forEach { band ->
@@ -305,10 +320,11 @@ fun ScreenPreviewCanvas(
         if (layout.scale <= 0f) return@Canvas
         layout.overlapHalos.forEach { halo ->
             drawRect(
-                PhoneDiaryPalette.Light.tertiary,
+                PhoneDiaryPalette.Light.tertiary.copy(alpha = 0.8f),
                 Offset(halo.x - 2f, halo.y - 2f),
                 androidx.compose.ui.geometry
                     .Size(halo.width + 4f, halo.height + 4f),
+                style = Stroke(2f),
             )
         }
         layout.bands.forEach { band ->
