@@ -31,6 +31,11 @@ The tables below describe the logical API surface. Mechanism mapping:
 | Device attestation | Portal host, then SQL at enrollment | `POST /attest/challenge` + `POST /attest` verify the chain (§19.3); `rpc_enroll_device_v1` accepts the signed verdict |
 | Media and exports | Storage signed URL | short-lived URL |
 
+The canonical Edge Function route registry is `supabase/functions/routes.json`. Each
+function owns a complete route prefix under `/functions/v1`; `tools/verify-edge-function-routes.mjs`
+rejects duplicate or string-prefix overlaps (including `/notify` versus `/notify-push`).
+There are no compatibility aliases: callers must use the registered prefixes.
+
 Clients hold **no** INSERT/UPDATE/DELETE grant on tenant tables. Reads go through views, writes go through RPC, and the grant surface is the function list.
 
 #### Attestation endpoints (portal host)

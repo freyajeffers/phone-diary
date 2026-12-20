@@ -1,0 +1,20 @@
+{
+  "$schema": "./routes.schema.json",
+  "version": 1,
+  "gateway_base_path": "/functions/v1",
+  "host_scope": "supabase_gateway",
+  "routes": [
+    {
+      "function": "sign-policy",
+      "prefix": "/functions/v1/sign-policy",
+      "methods": ["POST", "OPTIONS"],
+      "aliases": []
+    },
+    {
+      "function": "notify-push",
+      "prefix": "/functions/v1/notify-push",
+      "methods": ["POST", "OPTIONS"],
+      "aliases": []
+    }
+  ]
+}

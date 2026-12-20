@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "required": ["version", "gateway_base_path", "host_scope", "routes"],
+  "properties": {
+    "version": {"const": 1},
+    "gateway_base_path": {"type": "string", "pattern": "^/[^/]+(?:/[^/]+)*$"},
+    "host_scope": {"type": "string", "minLength": 1},
+    "routes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["function", "prefix", "methods", "aliases"],
+        "properties": {
+          "function": {"type": "string", "pattern": "^[a-z0-9-]+$"},
+          "prefix": {"type": "string", "pattern": "^/[^/]+(?:/[^/]+)*$"},
+          "methods": {"type": "array", "items": {"type": "string"}},
+          "aliases": {"type": "array", "items": {"type": "string"}}
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "additionalProperties": false
+}
