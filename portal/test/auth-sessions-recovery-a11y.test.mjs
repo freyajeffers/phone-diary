@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 
 import { publicBaseUrl } from "../src/auth.js";
-import { config } from "../src/env.js";
+import { config, normaliseHost } from "../src/env.js";
 import { callbackErrorKey, magicLinkFailure } from "../src/lib/magic-link.js";
 import { ERRORS, NOTICES, SIGNED_OUT, signInFlash } from "../src/lib/sign-in-flash.js";
 import { RETURN_TO_COOKIE, safeReturnPath, sessionUserAgent } from "../src/session.js";
@@ -34,11 +34,14 @@ const sessionSource = read("../src/session.js");
 /** Runs `fn` with `config.publicUrl` set, restoring it afterwards. */
 function withPublicUrl(value, fn) {
   const saved = config.publicUrl;
+  const savedHosts = config.allowedHosts;
   config.publicUrl = value;
+  config.allowedHosts = [...new Set([...savedHosts, normaliseHost("portal.example.com")])];
   try {
     return fn();
   } finally {
     config.publicUrl = saved;
+    config.allowedHosts = savedHosts;
   }
 }
 

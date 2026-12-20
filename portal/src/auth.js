@@ -11,6 +11,7 @@
 
 import { createClient } from "@supabase/supabase-js";
 import { config, isLoopbackUrl } from "./env.js";
+import { validatePublicUrl } from "./lib/public-url.js";
 import { requestIdHeaders } from "./lib/request-context.js";
 
 export { isLoopbackUrl };
@@ -97,14 +98,28 @@ export function publicBaseUrl(req) {
   if (config.publicUrl && !(isLoopbackUrl(config.publicUrl) && forwardedHost)) {
     return config.publicUrl;
   }
-  if (forwardedHost) return `${proto}://${forwardedHost}`;
+  if (forwardedHost) {
+    const candidate = `${proto}://${forwardedHost}`;
+    return validatePublicUrl(candidate, {
+      allowedHosts: config.allowedHosts,
+      allowedSchemes: ["http", "https"],
+    })
+      ? candidate
+      : "";
+  }
 
   // No proxy header: this request reached the portal directly, so its own scheme is
   // whatever the local connection was. `http` is right for a dev instance and the
   // deployed unit always arrives through a tunnel, which sets the headers above.
   const directProto = /^https?$/i.test(forwardedProto) ? forwardedProto.toLowerCase() : "http";
-  const host = req.headers.get("host");
-  return `${directProto}://${host}`;
+  const host = req.headers.get("host") || new URL(req.url).host;
+  const candidate = `${directProto}://${host}`;
+  return validatePublicUrl(candidate, {
+    allowedHosts: config.allowedHosts,
+    allowedSchemes: ["http", "https"],
+  })
+    ? candidate
+    : "";
 }
 
 /** @param {string} email @param {string} redirectTo */

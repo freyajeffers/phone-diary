@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { parseAllowedHosts, validatePublicUrl } from "./lib/public-url.js";
 
 /** Package version, read once at startup rather than per request. */
 function readVersion() {
@@ -92,6 +93,7 @@ const port = Number(process.env.PORT ?? 8090);
 // Set when the portal is served through a tunnel: the request's own origin is
 // then the proxy's, and auth callbacks must come back to the public name.
 const publicUrl = (process.env.PORTAL_PUBLIC_URL ?? "").replace(/\/+$/, "");
+const publicAllowedHosts = parseAllowedHosts(process.env.PORTAL_ALLOWED_HOSTS);
 
 // A public URL that names a host a parent could reach says this process is a deployment
 // and not somebody's laptop. That distinction is a security boundary, so it is derived
@@ -180,6 +182,8 @@ export const config = {
     process.env.FUNCTIONS_URL ??
     `${process.env.SUPABASE_URL ?? "http://127.0.0.1:54321"}/functions/v1`,
   publicUrl,
+  /** Exact URL host pins supplied by the operator; empty means no public URL can validate. */
+  publicAllowedHosts,
   /** True when `publicUrl` names a host a parent could reach. See `assertConfigured`. */
   publiclyServed,
   /** The hosts a request's `Host` (and every forwarded host) must name. */
@@ -326,6 +330,17 @@ export function assertConfigured() {
   const problems = [];
   if (!config.anonKey) {
     problems.push("SUPABASE_ANON_KEY is required (npx supabase status -o env | grep ANON_KEY)");
+  }
+  if (config.publicUrl) {
+    const validPublicUrl = validatePublicUrl(config.publicUrl, {
+      allowedHosts: config.publicAllowedHosts,
+      allowedSchemes: config.publiclyServed ? ["https"] : ["http", "https"],
+    });
+    if (!validPublicUrl) {
+      problems.push(
+        "PORTAL_PUBLIC_URL is invalid or not pinned by PORTAL_ALLOWED_HOSTS (exact host, allowed scheme and port required)",
+      );
+    }
   }
   if (deployment && !config.publicUrl) {
     problems.push(
