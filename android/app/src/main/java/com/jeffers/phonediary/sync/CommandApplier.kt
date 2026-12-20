@@ -146,7 +146,9 @@ object CommandApplier {
                 "unenroll_device_owner", "UNENROLL_DEVICE_OWNER" -> applyUnenroll(api, context, id, command)
                 "reset_device" -> applyReset(api, context, id)
                 RestrictedCommands.KIND_EMERGENCY_STOP ->
-                    RestrictedCommands.acknowledge(api, id) { RestrictedCommands.emergencyStop(context, id, signed) }
+                    RestrictedCommands.acknowledge(api, id) {
+                        RestrictedCommands.emergencyStop(context, id, signed, command)
+                    }
                 RestrictedCommands.KIND_RESUME_COLLECTION ->
                     RestrictedCommands.acknowledge(api, id) {
                         RestrictedCommands.resumeCollection(

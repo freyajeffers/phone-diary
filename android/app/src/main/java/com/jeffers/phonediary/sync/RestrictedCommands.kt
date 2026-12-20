@@ -80,9 +80,20 @@ internal object RestrictedCommands {
         context: Context,
         commandId: String,
         signatureVerified: Boolean,
+        command: JsonObject,
         nowMs: Long = System.currentTimeMillis(),
     ): String? {
         signatureRefusal(signatureVerified)?.let { return it }
+        // The stop's Rekor bundle, when the server sends one, is verified against the stop
+        // subject before the gate closes; a tampered bundle is dropped rather than honored.
+        val result =
+            DeviceOwnerRemoteActions.applyEmergencyStop(
+                context = context,
+                commandId = commandId,
+                rekorProof = proofOf(command),
+                nowMs = nowMs,
+            )
+        result.refusal?.let { return it }
         val store = CollectionGateStore(context)
         val before = store.state()
         val after =
@@ -93,9 +104,6 @@ internal object RestrictedCommands {
                     reason = "parent_emergency_stop",
                 ),
             )
-        // The stop also cancels a wipe countdown and blocks the next 72 hours, so the two safety
-        // controls cannot be played against each other.
-        DeviceOwnerRemoteActions.recordEmergencyStop(context, nowMs)
         if (!before.stopped) {
             record(
                 context,

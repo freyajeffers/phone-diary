@@ -23,6 +23,15 @@ internal object RemoteActionStore {
     private const val KEY_PENDING_WIPE_CMD_ID = "pending_wipe_cmd_id"
     private const val KEY_WIPE_BLOCKED_UNTIL_MS = "wipe_blocked_until_ms"
     private const val KEY_WIPE_CONSUMED = "wipe_consumed"
+    private const val KEY_WIPE_CANCELLED_CMD = "wipe_cancelled_command_id"
+    private const val KEY_WIPE_CANCELLED_AT_MS = "wipe_cancelled_at_ms"
+    private const val KEY_WIPE_EXECUTED_CMD = "wipe_executed_command_id"
+    private const val KEY_WIPE_EXECUTED_AT_MS = "wipe_executed_at_ms"
+    private const val KEY_WIPE_SCHEDULED_AT_MS = "wipe_scheduled_at_ms"
+    private const val KEY_STOP_COMMAND_ID = "stop_command_id"
+    private const val KEY_STOP_ACTIVATED_AT_MS = "stop_activated_at_ms"
+    private const val KEY_STOP_EXPIRES_AT_MS = "stop_expires_at_ms"
+    private const val KEY_STOP_CONSUMED = "stop_consumed"
 
     fun lockState(context: Context): RemoteLockState {
         val prefs = prefs(context)
@@ -41,6 +50,11 @@ internal object RemoteActionStore {
             executeAtMs = prefs.getLong(KEY_PENDING_WIPE_AT_MS, 0L),
             blockedUntilMs = prefs.getLong(KEY_WIPE_BLOCKED_UNTIL_MS, 0L),
             consumed = prefs.getStringSet(KEY_WIPE_CONSUMED, emptySet()).orEmpty(),
+            cancelledCommandId = prefs.getString(KEY_WIPE_CANCELLED_CMD, null),
+            cancelledAtMs = prefs.getLong(KEY_WIPE_CANCELLED_AT_MS, 0L),
+            executedCommandId = prefs.getString(KEY_WIPE_EXECUTED_CMD, null),
+            executedAtMs = prefs.getLong(KEY_WIPE_EXECUTED_AT_MS, 0L),
+            scheduledAtMs = prefs.getLong(KEY_WIPE_SCHEDULED_AT_MS, 0L),
         )
     }
 
@@ -67,6 +81,34 @@ internal object RemoteActionStore {
             .putLong(KEY_PENDING_WIPE_AT_MS, state.executeAtMs)
             .putLong(KEY_WIPE_BLOCKED_UNTIL_MS, state.blockedUntilMs)
             .putStringSet(KEY_WIPE_CONSUMED, state.consumed)
+            .putString(KEY_WIPE_CANCELLED_CMD, state.cancelledCommandId)
+            .putLong(KEY_WIPE_CANCELLED_AT_MS, state.cancelledAtMs)
+            .putString(KEY_WIPE_EXECUTED_CMD, state.executedCommandId)
+            .putLong(KEY_WIPE_EXECUTED_AT_MS, state.executedAtMs)
+            .putLong(KEY_WIPE_SCHEDULED_AT_MS, state.scheduledAtMs)
+            .commit()
+    }
+
+    fun stopState(context: Context): RemoteStopState {
+        val prefs = prefs(context)
+        return RemoteStopState(
+            commandId = prefs.getString(KEY_STOP_COMMAND_ID, null),
+            activatedAtMs = prefs.getLong(KEY_STOP_ACTIVATED_AT_MS, 0L),
+            expiresAtMs = prefs.getLong(KEY_STOP_EXPIRES_AT_MS, 0L),
+            consumed = prefs.getStringSet(KEY_STOP_CONSUMED, emptySet()).orEmpty(),
+        )
+    }
+
+    fun writeStopState(
+        context: Context,
+        state: RemoteStopState,
+    ) {
+        prefs(context)
+            .edit()
+            .putString(KEY_STOP_COMMAND_ID, state.commandId)
+            .putLong(KEY_STOP_ACTIVATED_AT_MS, state.activatedAtMs)
+            .putLong(KEY_STOP_EXPIRES_AT_MS, state.expiresAtMs)
+            .putStringSet(KEY_STOP_CONSUMED, state.consumed)
             .commit()
     }
 
