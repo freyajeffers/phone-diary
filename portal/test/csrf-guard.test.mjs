@@ -149,13 +149,31 @@ test("the default port is the same origin written out", () => {
   const token = newCsrfToken();
   // A proxy that rewrites `:443` in one header and not the other must not refuse every
   // form on the page.
-  assert.deepEqual(verdict({ origin: "https://portal.example.org:443", supplied: token, cookieToken: token }), {
+  assert.deepEqual(verdict({ site: "same-origin", origin: "https://portal.example.org:443", supplied: token, cookieToken: token }), {
     ok: true,
   });
   assert.deepEqual(verdict({ origin: "http://portal.example.org:80", supplied: token, cookieToken: token }), {
     ok: false,
     reason: "origin",
   }, "a different scheme is a different origin");
+});
+
+test("the central allowlist, not a copied public URL, decides accepted Origins", () => {
+  const token = newCsrfToken();
+  /** @param {string} origin @param {string} [canonicalOrigin] */
+  const accepted = (origin, canonicalOrigin = "https://other.example.org") => csrfVerdict({
+    method: "POST",
+    path: "/sign-out",
+    headers: new Headers({ origin, "sec-fetch-site": "same-origin" }),
+    canonicalOrigin,
+    allowedHosts: new Set(["portal.example.org"]),
+    allowedSchemes: ["https"],
+    suppliedToken: token,
+    cookieToken: token,
+  });
+  assert.deepEqual(accepted("https://portal.example.org"), { ok: true });
+  assert.deepEqual(accepted("https://evil.example.org", "https://portal.example.org"), { ok: false, reason: "origin" });
+  assert.deepEqual(accepted("https://user:pass@portal.example.org", "https://portal.example.org"), { ok: false, reason: "origin" });
 });
 
 test("a missing or mismatched token is refused even with perfect provenance", () => {
