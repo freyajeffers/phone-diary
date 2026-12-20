@@ -4,6 +4,10 @@
 
 - The portal accessibility and no-JavaScript tests now discover Puppeteer’s locally downloaded Chrome for Testing on ARM64 hosts, while continuing to reject confined snap wrappers.
 
+### Visual regression CI baseline correction
+
+- Restore the 42 visual goldens to the pinned Playwright Chromium rasterization used by CI; the immediately preceding refresh had been recorded with a different browser state and caused the matrix to fail 42 of 72 cases.
+
 ## [0.32.1] — 2026-12-20
 
 ### Policy envelope consistency and release verification
