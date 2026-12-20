@@ -3,6 +3,7 @@
 // withdraw it.
 
 import { config } from "../env.js";
+import { validatePublicUrl } from "../lib/public-url.js";
 import { formErrorPath } from "../lib/portal-controls.js";
 import { listDevices } from "../lib/queries.js";
 import {
@@ -34,9 +35,21 @@ function zeroTouchConfigured() {
  * @param {any} c
  */
 function portalOrigin(c) {
-  if (config.publicUrl) return config.publicUrl;
+  if (
+    config.publicUrl &&
+    validatePublicUrl(config.publicUrl, {
+      allowedHosts: config.publicAllowedHosts,
+      allowedSchemes: config.publiclyServed ? ["https"] : ["http", "https"],
+    })
+  ) return config.publicUrl;
   try {
-    return new URL(c.req.url).origin;
+    const origin = new URL(c.req.url).origin;
+    return validatePublicUrl(origin, {
+      allowedHosts: config.allowedHosts,
+      allowedSchemes: ["http", "https"],
+    })
+      ? origin
+      : "";
   } catch {
     return "";
   }

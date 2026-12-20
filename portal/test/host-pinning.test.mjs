@@ -87,6 +87,18 @@ test("a public URL that is not https is refused", () => {
   assert.match(refused.message, /must be https:\/\//);
 });
 
+test("a malformed or host-mismatched public URL is refused at startup", () => {
+  for (const publicUrl of ["https://evil.example.org", "https://[broken"]) {
+    const refused = configure({
+      PORTAL_PUBLIC_URL: publicUrl,
+      PORTAL_ALLOWED_HOSTS: "portal.example.org",
+      PORTAL_CSRF_SECRET: "s".repeat(44),
+      PORTAL_SESSION_SECRET: "k".repeat(44),
+    });
+    assert.equal(refused.ok, false, publicUrl);
+    assert.match(refused.message, /PORTAL_PUBLIC_URL is invalid or not pinned/);
+  }
+});
 test("a public URL with no CSRF key is refused: forms would die on every restart", () => {
   const refused = configure({
     PORTAL_PUBLIC_URL: "https://portal.example.org",
@@ -121,7 +133,14 @@ test("every problem is reported at once, not one per restart", () => {
 test("a development instance still starts with nothing configured", () => {
   // The whole point of the defaults: `PORT=8091 ./run.sh` after `supabase start`.
   assert.equal(configure({}).ok, true);
-  assert.equal(configure({ PORTAL_PUBLIC_URL: "http://127.0.0.1:8091" }).ok, true);
+  assert.equal(
+    configure({
+      PORT: "8091",
+      PORTAL_PUBLIC_URL: "http://127.0.0.1:8091",
+      PORTAL_ALLOWED_HOSTS: "127.0.0.1:8091",
+    }).ok,
+    true,
+  );
 });
 
 test("a deployment that states no public URL is refused, even on loopback", () => {
