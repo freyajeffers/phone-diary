@@ -453,12 +453,7 @@ object DeviceOwnerPackageController {
         // own, and suspending that would end the call screen rather than a pause (T41).
         val dialers = DialerPackages.resolve(context)
         val emergency =
-            runCatching {
-                context.packageManager
-                    .queryIntentActivities(Intent("android.intent.action.CALL_EMERGENCY"), 0)
-                    .mapNotNull { it.activityInfo?.packageName }
-                    .toSet()
-            }.getOrDefault(emptySet()) + PauseScope.EMERGENCY_PACKAGES
+            DialerPackages.resolveEmergency(context) + PauseScope.EMERGENCY_PACKAGES
         val ime =
             runCatching {
                 context

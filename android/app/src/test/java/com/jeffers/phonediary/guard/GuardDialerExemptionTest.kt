@@ -106,6 +106,18 @@ class GuardDialerExemptionTest {
     }
 
     @Test
+    fun `emergency handler admission rejects a user-installed decoy`() {
+        assertEquals(
+            setOf("com.android.dialer", "com.example.defaultdialer"),
+            DialerPackages.admittedHandlers(
+                telecomDialer = "com.example.defaultdialer",
+                dialHandlers = listOf("com.android.dialer", "com.example.defaultdialer", "com.example.decoy"),
+                systemPackages = setOf("com.android.dialer"),
+            ),
+        )
+    }
+
+    @Test
     fun `merge ignores a null or blank dialer instead of exempting everything`() {
         assertEquals(
             setOf("com.android.dialer"),

@@ -31,13 +31,31 @@ object DialerPackages {
      *   system's in-call screen, as this device reports them. Never throws: a device that
      *   cannot answer yields an empty set, and the fixed allowlist still applies.
      */
-    fun resolve(context: Context): Set<String> =
-        merge(
-            telecomDialer = defaultDialerPackage(context),
+    fun resolve(context: Context): Set<String> {
+        val systemPackages = systemPackages(context.packageManager)
+        val defaultDialer = defaultDialerPackage(context)
+        return merge(
+            telecomDialer = defaultDialer,
             dialHandlers = dialHandlers(context.packageManager),
             inCallUi = inCallUiPackages(context.packageManager),
-            systemPackages = systemPackages(context.packageManager),
+            systemPackages = systemPackages,
         )
+    }
+
+    /** Emergency-call handlers follow the same system/default rule as normal dial handlers. */
+    fun resolveEmergency(context: Context): Set<String> {
+        val defaultDialer = defaultDialerPackage(context)
+        val systemPackages = systemPackages(context.packageManager)
+        return admittedHandlers(
+            telecomDialer = defaultDialer,
+            dialHandlers = runCatching {
+                context.packageManager
+                    .queryIntentActivities(Intent("android.intent.action.CALL_EMERGENCY"), 0)
+                    .mapNotNull { it.activityInfo?.packageName }
+            }.getOrDefault(emptyList()),
+            systemPackages = systemPackages,
+        )
+    }
 
     /**
      * The rule itself, with the PackageManager taken out so it can be tested without a
