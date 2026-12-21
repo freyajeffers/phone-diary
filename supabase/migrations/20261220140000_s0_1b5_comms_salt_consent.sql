@@ -21,6 +21,8 @@ alter table public.devices
 alter table public.devices
   add constraint devices_comms_salt_label_check
   check (comms_salt_label ~ '^[a-z0-9-]{1,32}$' and comms_salt_label <> 'family-v1');
+-- pd-backfill: every existing row was filled above (md5(id)); the column also has a
+-- default '' and a before-insert/update trigger, so no row can reach this step empty.
 alter table public.devices
   alter column comms_salt_label set not null;
 
