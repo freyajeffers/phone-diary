@@ -18,6 +18,12 @@
 ### Android ktlint failures in `:core-data`
 
 - `EmergencySafetyFloor.refused(Iterable, Set)` / `permitted(Iterable, Set)` and `TransportSecurity.readCapped`'s UTF-8 decoder chain now match the ktlint function-signature, multiline-expression and chain-continuation rules, so the Android CI job's `ktlintCheck` is green again. Formatting only; no behavior change.
+### The embedder's database role is a sandbox, not a narrow key (R12-SC-05)
+
+- `pd_embed_worker` is pinned as `NOLOGIN NOINHERIT NOBYPASSRLS NOSUPERUSER`, a member of nothing (so it can never `SET ROLE` into a wider role), owning nothing, and holding no table, view or sequence privilege. Its whole surface is `CONNECT`, `USAGE` on `public`, and `EXECUTE` on the two job functions it exists for.
+- The new migration `20261221100000_s0_5a1_embed_role_sandbox.sql` re-states those attributes idempotently, revokes stray relation grants, re-grants the two functions, and **fails** if `BYPASSRLS` is ever true again. On Supabase the migration role is not a superuser (it cannot `ALTER ROLE` a `SUPERUSER`-attributed role), so the migration says so and checks the state instead of assuming its own `ALTER` worked.
+- pgTAP `84_embed_role_sandbox.sql` (18 assertions) proves it as a caller: `SET ROLE pd_embed_worker` cannot read `device_events`, cannot write `event_embeddings`, cannot create a table; with an explicit `SELECT` grant and a parent's JWT claims it still sees no row because no policy admits it; its job functions list and write the vector end to end; and on a fixture table it owns for one transaction, an owner sees through its own policy unless the table is `FORCE ROW LEVEL SECURITY`.
+- The systemd unit carries this role's token as a credential, not configuration (`LoadCredentialEncrypted=embed-token:/etc/phone-diary/embed.cred`, or `LoadCredential=` on a host with no systemd credential key): `/etc/phone-diary/embed.env` is mode 0644 and holds only URLs and the model name, while the token is sealed at rest and decrypted into the service's own tmpfs. Verified end to end against the live local stack with the real worker, the real `nomic-embed-text` model and the token read from a `$CREDENTIALS_DIRECTORY` (2/2 events embedded through PostgREST, a second pass a no-op, and a direct table read still `42501`).
 
 ### Reproducibility gate restored after R10-NET-01
 

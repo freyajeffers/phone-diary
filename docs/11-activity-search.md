@@ -353,8 +353,10 @@ Implementation as built:
   diary is append-only (`APPEND_ONLY` trigger) and an embedding is derived data a
   new model should be able to replace. Writing vectors into `device_events` would
   have meant weakening that trigger.
-- `job_unembedded_events_v1` / `job_set_event_embedding_v1` are **service_role
-  only**. A client that could write a vector could forge ranking.
+- `job_unembedded_events_v1` / `job_set_event_embedding_v1` are **pd_embed_worker
+  only**. A client that could write a vector could forge ranking. The role cannot
+  bypass row level security, owns nothing and holds no table privilege, so the
+  functions are its only surface (see `docs/06-security-and-integrity.md` §17.7a).
 - `tools/embed-events.mjs` runs the pass: read unembedded text, embed locally,
   store. Safe to run on a timer; it is idempotent.
 - The portal embeds the *query* at search time and calls

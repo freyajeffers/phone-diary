@@ -379,6 +379,18 @@ Every RPC obeys all of these; a review checklist item, not a convention.
 9. Never returns another family's identifiers, even in an error message.
 10. Reviewed together with its pgTAP test in the same pull request.
 
+### 17.7a Background workers: the embedder (`pd_embed_worker`)
+
+A timer on the host embeds diary text and writes the vector back. It is the one process that runs as a database role of its own, and the role is a sandbox rather than a narrow key:
+
+- `pd_embed_worker` is `NOLOGIN NOINHERIT NOBYPASSRLS NOSUPERUSER` and is a member of nothing, so it cannot `SET ROLE` into a wider role. PostgREST assumes it from a JWT whose `role` claim names it (`authenticator` is a member).
+- It owns no table and holds no table, view or sequence privilege. Its only grants are `CONNECT` on the database, `USAGE` on `public`, and `EXECUTE` on `job_unembedded_events_v1` / `job_set_event_embedding_v1`.
+- Those two functions are `security definer`, so they answer for the whole queue as their owner. That is the documented surface: the worker can list unembedded text and write one vector, and it reads no table directly (a direct `SELECT` is `42501`).
+- "Even on tables it owns": an owner is exempt from its own policies unless the table is forced, which is why the role may own nothing at all (`pg_shdepend` has no owned object) and lacks `CREATE` on `public`. `supabase/tests/84_embed_role_sandbox.sql` shows both halves on a fixture table it is given ownership of for one transaction: without `FORCE` the owner sees through its own policy, with `FORCE` it does not.
+- The migration re-states the attributes and fails if `BYPASSRLS` is ever true again (`20261221100000_s0_5a1_embed_role_sandbox.sql`). On a database where the migration role is not a superuser (Supabase's `postgres` is not), Postgres refuses the `ALTER ROLE` and the migration checks the state instead of assuming it.
+
+The host side holds the same rule about the credential: `/etc/phone-diary/embed.cred` is a `systemd-creds`-sealed file delivered as the `embed-token` credential in `$CREDENTIALS_DIRECTORY`, and `/etc/phone-diary/embed.env` carries only non-secret configuration. The token's `role` claim is checked by `tools/ops/embed-credential.mjs` before it is sent, and a token naming any role but `pd_embed_worker` is refused by name.
+
 ### 17.8 Storage immutability
 
 - No `INSERT`/`UPDATE`/`DELETE` policy on `storage.objects` for `anon` or `authenticated`.
