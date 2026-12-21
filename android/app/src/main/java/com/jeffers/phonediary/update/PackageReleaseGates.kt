@@ -180,8 +180,14 @@ internal object PackageReleaseGates {
         val rekor = logged?.rekor
         val setFailure = if (rekor == null) "rekor_set_missing" else trust.verifySet(rekor)
         if (!record(Gate.REKOR_SET, setFailure == null, setFailure)) return Evaluation(results)
-        val entry = logged ?: return Evaluation(results)
-        val entryRekor = rekor ?: return Evaluation(results)
+        // Gate 2 passes only when both are present, so this is unreachable today; it fails closed
+        // rather than returning an allowed evaluation that skipped the remaining gates.
+        val entry = logged
+        val entryRekor = rekor
+        if (entry == null || entryRekor == null) {
+            record(Gate.REKOR_INCLUSION, passed = false, reason = "rekor_proof_missing")
+            return Evaluation(results)
+        }
 
         // Gate 3 — the inclusion proof, the signed tree head, and binding to this archive.
         val inclusionFailure =
