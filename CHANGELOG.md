@@ -1,5 +1,17 @@
 ## [Unreleased]
 
+### Package release gates for updater installs (R9-UP-01..03)
+
+- Every PackageInstaller submission now runs an ordered, fail-closed gate pipeline before commit: the signed `entry.jar`/index origin, the Rekor SET, the RFC 6962 inclusion proof against a signed tree head, and the compiled policy (signer allowlist, digest binding, monotonic version). A missing, tampered, stale, mis-signed or non-matching package is refused with a distinct gate and reason, and the session is abandoned.
+- The gate runs on the digest computed while bytes are staged into the install session, so the final policy gate checks the exact bytes that will be committed rather than a file that may have changed since verification.
+- Gate results and the overall verdict are appended to `package_release_gates.jsonl` in the app's private files directory, one JSON object per gate plus a result line, for post-hoc audit.
+- Releases carry their verified index bytes and entry-jar outcome, and an optional Rekor proof from the signed index; a release without a verifiable origin or without a proof fails closed. The single session-creation/commit path is the gated installer.
+
+### Rekor SET and signed RFC 6962 tree-head verification
+
+- Verify Rekor SET signatures over the exact canonical envelope, bind inclusion proofs to RFC 6962 domain-separated Merkle roots, and add a reusable signed-tree-head API that fails closed on tampered or mismatched heads.
+- Correct audit-path reconstruction for non-power-of-two tree sizes and reject truncated or trailing proof hashes.
+
 ### CodeQL's four open alerts, fixed at the source
 - `tools/embed-events.mjs` built its RPC URL by string concatenation from configuration; it now uses `new URL(path, base)`, so no file or row data can reach the request target (`js/file-access-to-http`).
 - `tools/test_check_portal_deps.py` compared against a bare `registry.npmjs.org` literal; it now asserts on the gate's own `REGISTRY_HOST`, so the check cannot pass on a URL that merely contains the host somewhere (`py/incomplete-url-substring-sanitization`).

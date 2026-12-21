@@ -166,14 +166,22 @@ internal object SelfUpdatePackageInstaller {
         check(FdroidIndexVerifier.verifyIndexEntry(release, packageName, installedVersionCode)) {
             "F-Droid release metadata is not trusted"
         }
-        // A cheap pre-flight refusal so a hostile file is not staged at all; the authoritative
-        // checks are the staged bytes below.
-        verifyArchiveIdentity(context, apk, release, packageName)
-        requireSecurity(
-            FdroidUpdateVerifier.matches(apk, release.sha256, release.size),
-            "downloaded APK does not match the trusted F-Droid release",
-        )
-        requireSchemeNotWeaker(context, packageName, apk)
+        // The gate runs on the exact bytes that are about to be committed: the APK digest comes
+        // from staging (the bytes written into the session), and the index/entry-jar origin is
+        // carried by the release from the verified fetch. A submission with no proof, or with a
+        // proof that fails any gate, is refused here and the session is abandoned.
+        val evidence =
+            PackageReleaseGates.Evidence(
+                packageName = packageName,
+                release = release,
+                installedVersionCode = installedVersionCode,
+                indexBytes = release.indexBytes,
+                entryJar = release.entryJar,
+                stagedSha256 = "", // replaced by the digest staging computed
+                proof = release.proof,
+                highestAcceptedIndexTimestamp = IndexFreshness(context).highestTimestamp(),
+                nowEpochMillis = System.currentTimeMillis(),
+            )
 
         val isOwner = DeviceOwnerGuard.isOwner(context)
         val packageInstaller = context.packageManager.packageInstaller
@@ -190,8 +198,32 @@ internal object SelfUpdatePackageInstaller {
         try {
             val session = packageInstaller.openSession(sessionId)
             try {
-                SessionStaging.stageSession(session, apk, release)
+                val staged = SessionStaging.stageSession(session, apk, release)
                 SessionStaging.verifyStagedArchive(context, session, packageName, release)
+                val gated = evidence.copy(stagedSha256 = staged.sha256)
+                val audit =
+                    PackageReleaseAudit.auditor(
+                        context = context,
+                        packageName = packageName,
+                        versionCode = release.versionCode,
+                        sha256 = release.sha256,
+                        stagedSha256 = staged.sha256,
+                    )
+                val evaluation = PackageReleaseGates.evaluate(gated, audit)
+                PackageReleaseAudit.recordOutcome(
+                    context = context,
+                    packageName = packageName,
+                    versionCode = release.versionCode,
+                    sha256 = release.sha256,
+                    stagedSha256 = staged.sha256,
+                    evaluation = evaluation,
+                )
+                val failure = evaluation.failure
+                if (failure != null) {
+                    throw SecurityException(
+                        "package release gate ${failure.gate.name.lowercase()} failed: ${failure.reason}",
+                    )
+                }
                 session.commit(callback(context, packageName, release, apk, sessionId).intentSender)
                 committed = true
             } finally {
@@ -208,7 +240,7 @@ internal object SelfUpdatePackageInstaller {
         }
     }
 
-    private fun requireSchemeNotWeaker(
+    internal fun verifySchemeNotWeaker(
         context: Context,
         packageName: String,
         apk: File,

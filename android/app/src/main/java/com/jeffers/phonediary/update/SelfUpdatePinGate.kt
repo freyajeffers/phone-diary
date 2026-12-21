@@ -19,7 +19,7 @@ internal class ParentPinPending(
  *
  * Kept out of [SelfUpdateInstaller] so the installer stays a coordinator: this is the part
  * that turns a signed policy, the repository's candidate and the server-anchored clock into
- * one decision, and re-asks the archive on disk just before the session is committed.
+ * one decision. The package installer performs all archive checks on the immutable session bytes.
  */
 internal object SelfUpdatePinGate {
     /**
@@ -50,28 +50,24 @@ internal object SelfUpdatePinGate {
     }
 
     /**
-     * The bytes on disk, asked again just before the session is committed.
-     *
-     * The index's hash was verified while the file was fetched, and a pin was checked against
-     * the index before it was; both of those describe intentions. This reads the archive that
-     * is about to be installed — its SHA-256 and its own signing certificates — so a mirror that
-     * swapped the file mid-flight, or a cache somebody else wrote to, is refused where it would
-     * otherwise become the running app. The refusal is a `SecurityException`, which the caller
-     * already treats as a failed attempt: nothing is submitted, and the file is purged.
+     * The download stream's authenticated digest and signer claim are checked against the parent
+     * pin here. The PackageInstaller session then rechecks the actual staged bytes before commit,
+     * so a cache-path swap aborts rather than becoming the running app.
      */
     fun verifyDownloaded(
         context: Context,
         pin: SelfUpdatePin?,
-        apk: java.io.File,
         release: FdroidRelease,
     ) {
         if (pin == null) return
-        val digest = FdroidUpdateVerifier.sha256Hex(apk)
+        // The download stream already authenticated this digest. The session staging gate is the
+        // only file read and will abort if the cache path changed before installation.
+        val digest = release.sha256
         val verdict =
             SelfUpdateReleaseGate.recheck(
                 pin = pin,
                 actualSha256 = digest,
-                archiveSignerDigests = SelfUpdatePackageInstaller.archiveSignerDigests(context, apk).orEmpty(),
+                archiveSignerDigests = release.signerDigests,
             )
         if (verdict is SelfUpdateReleaseGate.Verdict.Refused) {
             throw SecurityException(

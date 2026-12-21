@@ -72,13 +72,15 @@ internal object SessionStaging {
         session: PackageInstaller.Session,
         apk: File,
         release: FdroidRelease,
-    ) {
+    ): Staged {
+        var staged: Staged? = null
         FileInputStream(apk).use { input ->
             session.openWrite("base.apk", 0, release.size).use { output ->
-                stageBytes(input, output, release.size, release.sha256)
+                staged = stageBytes(input, output, release.size, release.sha256)
                 session.fsync(output)
             }
         }
+        return requireNotNull(staged) { "staging produced no digest" }
     }
 
     /**
@@ -103,6 +105,7 @@ internal object SessionStaging {
                 }
             }
             SelfUpdatePackageInstaller.verifyArchiveIdentity(context, spool, release, packageName)
+            SelfUpdatePackageInstaller.verifySchemeNotWeaker(context, packageName, spool)
         } finally {
             spool.delete()
         }

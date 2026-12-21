@@ -41,7 +41,7 @@ internal object SelfUpdateRepository {
     fun fetchVerifiedIndex(
         context: Context,
         repositoryBaseUrl: String = SelfUpdatePolicy.DEFAULT_REPOSITORY_BASE_URL,
-    ): String {
+    ): VerifiedIndex {
         val base = trustedRepositoryBaseUrl(repositoryBaseUrl)
         val entryJarBytes = fetchBytes(base + FdroidEntryJar.ENTRY_JAR_NAME, FdroidEntryJar.MAX_ENTRY_JAR_BYTES)
         val entryJar = spoolEntryJar(context, entryJarBytes)
@@ -52,8 +52,14 @@ internal object SelfUpdateRepository {
             when (val verdict = FdroidEntryJar.accept(signed, indexBytes, freshness.highestTimestamp())) {
                 is FdroidEntryJar.Outcome.Signed -> {
                     freshness.record(verdict.claim.timestamp)
-                    String(indexBytes, StandardCharsets.UTF_8)
+                    VerifiedIndex(
+                        json = String(indexBytes, StandardCharsets.UTF_8),
+                        bytes = indexBytes,
+                        entryJar = verdict,
+                        highestAcceptedTimestamp = verdict.claim.timestamp,
+                    )
                 }
+
                 is FdroidEntryJar.Outcome.Refused ->
                     throw SecurityException("repository index is not trustworthy: ${verdict.reason}")
             }
@@ -90,13 +96,20 @@ internal object SelfUpdateRepository {
                 )
             try {
                 checkContentLength(connection.contentLengthLong, release.size)
-                copyLimited(connection.inputStream, temporary, release.size)
+                FileOutputStream(temporary).use { output ->
+                    SessionStaging.stageBytes(
+                        input = connection.inputStream,
+                        output = output,
+                        expectedSize = release.size,
+                        expectedSha256 = release.sha256,
+                    )
+                    output.fd.sync()
+                }
             } finally {
                 connection.disconnect()
             }
-            require(FdroidUpdateVerifier.matches(temporary, release.sha256, release.size)) {
-                "repository APK SHA-256 or size does not match index"
-            }
+            // The digest was computed over the same bytes written above; do not reopen the
+            // temporary file for a second verification pass before promotion.
             val finalApk = SelfUpdateCache.promoteVerifiedApk(temporary, target)
             restrictToOwner(finalApk)
             verified = true
@@ -241,27 +254,3 @@ private fun readLimited(
         }
         output.toByteArray()
     }
-
-private fun copyLimited(
-    input: InputStream,
-    target: File,
-    expectedSize: Long,
-) {
-    input.use { source ->
-        FileOutputStream(target).use { output ->
-            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-            var total = 0L
-            while (true) {
-                val count = source.read(buffer)
-                if (count < 0) break
-                total += count
-                require(total <= expectedSize && total <= APK_MAX_BYTES) {
-                    "downloaded APK exceeds indexed size"
-                }
-                output.write(buffer, 0, count)
-            }
-            require(total == expectedSize) { "downloaded APK size is incomplete" }
-            output.fd.sync()
-        }
-    }
-}

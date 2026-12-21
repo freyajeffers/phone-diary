@@ -167,8 +167,9 @@ internal object SelfUpdateInstaller {
                 ?.toInt()
                 ?: return null
         val currentVersionName = installed.versionName ?: return null
+        val index = SelfUpdateRepository.fetchVerifiedIndex(context, repositoryBaseUrl)
         return FdroidUpdateIndex.newestAvailable(
-            raw = SelfUpdateRepository.fetchVerifiedIndex(context, repositoryBaseUrl),
+            index = index,
             packageName = BuildConfig.APPLICATION_ID,
             currentVersionCode = currentVersionCode,
             currentVersionName = currentVersionName,
@@ -240,8 +241,7 @@ internal object SelfUpdateInstaller {
         val apk = SelfUpdateRepository.downloadAndVerify(context, release, repositoryBaseUrl)
         var submitted = false
         try {
-            SelfUpdatePackageInstaller.verifyArchiveIdentity(context, apk, release)
-            SelfUpdatePinGate.verifyDownloaded(context, pin, apk, release)
+            SelfUpdatePinGate.verifyDownloaded(context, pin, release)
             val isOwner = DeviceOwnerGuard.isOwner(context)
             SelfUpdatePackageInstaller.submit(context, release, apk)
             submitted = true
@@ -278,7 +278,7 @@ private object CuratedUpdateInstaller {
                 .packages(managedPolicy)
                 .filterNot { it == BuildConfig.APPLICATION_ID }
         if (curatedPackages.isEmpty()) return
-        val rawIndex = SelfUpdateRepository.fetchVerifiedIndex(context, repositoryBaseUrl)
+        val index = SelfUpdateRepository.fetchVerifiedIndex(context, repositoryBaseUrl)
         curatedPackages.forEach { packageName ->
             val installed = installedPackage(context, packageName)
             if (installed == null) {
@@ -291,7 +291,7 @@ private object CuratedUpdateInstaller {
             val currentVersionName = installed.versionName ?: "0"
             val release =
                 FdroidUpdateIndex.newestAvailable(
-                    raw = rawIndex,
+                    index = index,
                     packageName = packageName,
                     currentVersionCode = currentVersionCode,
                     currentVersionName = currentVersionName,
@@ -321,7 +321,6 @@ private object CuratedUpdateInstaller {
             var submitted = false
             try {
                 apk = SelfUpdateRepository.downloadAndVerify(context, release, repositoryBaseUrl)
-                SelfUpdatePackageInstaller.verifyArchiveIdentity(context, apk, release, packageName)
                 SelfUpdatePackageInstaller.submit(context, packageName, release, apk)
                 submitted = true
                 attemptStore.recordSubmitted(release.versionCode)
