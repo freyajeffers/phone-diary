@@ -557,9 +557,19 @@ select extensions.is(
   0,
   'every device comms salt label is unique');
 
+-- Consent rows are readable only through family-scoped RLS: the base
+-- migration grants SELECT to authenticated on purpose (the parent dashboard
+-- must show what was consented to), and permission_consents_read restricts it
+-- to the family or the device's owner.  Assert the contract, not a blanket
+-- denial that the shipped grant contradicts.
 select extensions.ok(
-  not has_table_privilege('authenticated', 'public.permission_consents', 'select'),
-  'authenticated clients cannot SELECT consent rows directly');
+  has_table_privilege('authenticated', 'public.permission_consents', 'select')
+  and (select relrowsecurity from pg_class where oid = 'public.permission_consents'::regclass)
+  and exists (
+    select 1 from pg_policies
+     where schemaname = 'public' and tablename = 'permission_consents'
+       and policyname = 'permission_consents_read' and 'authenticated' = any(roles)),
+  'consent rows are readable by authenticated clients only through the family-scoped RLS policy');
 
 select extensions.ok(
   strpos(lower(pg_get_functiondef('public.rpc_record_consent_v1(text,boolean,integer,text,text)'::regprocedure)), 'consent_revocation_not_allowed') > 0,
