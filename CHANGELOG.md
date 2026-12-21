@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### A refusal keeps its own words, not just its errcode (t_7039d98e)
+- `20261219073000` restored PT422 for an unknown event type through the ingest RPC, but the wrapper still rebuilt the exception: the client got `PT422 VALIDATION_FAILED` with the fixed detail `event batch contains an invalid typed field`, so the type that was refused (`unknown event_type MADE_UP_EVENT`, raised by the `device_events_known_type` trigger) never reached the phone or a parent reading a sync problem. `20261221203000_ingest_pt422_keeps_its_detail.sql` is a forward-only replacement whose handler re-raises a `PT%` refusal with a bare `raise;` (the whole error, message and detail included) and keeps flattening only parse failures to PT400. The function's comment says so, since that comment is the only description the database holds.
+- `supabase/tests/85_ingest_errcode_contract.sql` (6 assertions) pins the contract from outside `rpc_ingest_events_v1`: PT422 for an unknown type, the trigger's detail surviving the RPC, PT400 with the generic sentence for a non-timestamp `observed_at` and a non-UUID `event_id`, and no rows stored by a refused batch. It fails if the passthrough is dropped (verified by temporarily restoring the PT400-flattening body) and fails on the detail alone against `20261219073000`.
+
 ### CodeQL's four open alerts, fixed at the source
 - `tools/embed-events.mjs` built its RPC URL by string concatenation from configuration; it now uses `new URL(path, base)`, so no file or row data can reach the request target (`js/file-access-to-http`).
 - `tools/test_check_portal_deps.py` compared against a bare `registry.npmjs.org` literal; it now asserts on the gate's own `REGISTRY_HOST`, so the check cannot pass on a URL that merely contains the host somewhere (`py/incomplete-url-substring-sanitization`).
