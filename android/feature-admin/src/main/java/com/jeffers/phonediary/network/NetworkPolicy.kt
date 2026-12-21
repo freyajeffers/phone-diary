@@ -110,8 +110,7 @@ object PrivateDnsManager {
         count: Int,
         windowStartedElapsedMs: Long,
         nowElapsedMs: Long,
-    ): Boolean =
-        nowElapsedMs - windowStartedElapsedMs >= FALLBACK_WINDOW_MS || count < MAX_FALLBACKS_PER_HOUR
+    ): Boolean = nowElapsedMs - windowStartedElapsedMs >= FALLBACK_WINDOW_MS || count < MAX_FALLBACKS_PER_HOUR
 
     private val label = Regex("[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?")
 

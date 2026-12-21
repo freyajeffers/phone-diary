@@ -5,16 +5,15 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import com.jeffers.phonediary.data.CaptureLog
 import com.jeffers.phonediary.data.CollectionGate
 import com.jeffers.phonediary.data.EmergencySafetyFloor
 import com.jeffers.phonediary.data.ManagedDevicePolicy
+import com.jeffers.phonediary.guard.DialerPackages
 import com.jeffers.phonediary.network.AlwaysOnVpnCoordinator
 import com.jeffers.phonediary.network.FrpPolicyManager
 import com.jeffers.phonediary.network.PrivateDnsManager
-import com.jeffers.phonediary.guard.DialerPackages
 
 /** Serialized Device Owner application with explicit downgrade symmetry. */
 object DeviceOwnerPolicyController {
