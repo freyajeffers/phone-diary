@@ -33,8 +33,8 @@ trap 'rm -f "$tmp"' EXIT
 python3 - "$root/tools/migrate/run.sh" "$tmp" <<'PY'
 import sys
 src = open(sys.argv[1]).read()
-old = """  set +e
-  docker exec -e PGOPTIONS='-c search_path=public,extensions' -i "$NAME" \\
+old = r"""  set +e
+  docker exec -w /work/tests -e PGOPTIONS='-c search_path=public,extensions' -i "$NAME" \
     psql -U postgres -q -v ON_ERROR_STOP=1 -f - < "$f" > "$tap" 2>&1
   psql_status=$?
   set -e
