@@ -15,7 +15,8 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import com.jeffers.phonediary.ui.PhoneDiaryPalette
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialTheme
 import kotlinx.serialization.json.JsonObject
 import kotlin.math.max
 import kotlin.math.min
@@ -45,6 +46,16 @@ private fun intersects(
         a.x + a.width > b.x &&
         a.y < b.y + b.height &&
         a.y + a.height > b.y
+
+private fun containsRect(
+    outer: ScreenPreviewGeometry,
+    inner: ScreenPreviewGeometry,
+    tolerance: Float = 1f,
+): Boolean =
+    outer.x - tolerance <= inner.x &&
+        outer.y - tolerance <= inner.y &&
+        outer.x + outer.width + tolerance >= inner.x + inner.width &&
+        outer.y + outer.height + tolerance >= inner.y + inner.height
 
 private fun intersection(
     a: ScreenPreviewGeometry,
@@ -116,11 +127,16 @@ fun screenPreviewLayout(
             .map { mapGeometry(it, transform) }
             .filter { it.isDrawable() }
             .take(MAX_GAPS)
+    val contentPlacements = placements.filter { it.role !in bandRoles }
     val overlapHalos =
-        placements
+        contentPlacements
             .flatMapIndexed { index, first ->
-                placements.drop(index + 1).mapNotNull { second ->
-                    intersection(first.canvas, second.canvas).takeIf { intersects(first.canvas, second.canvas) }
+                contentPlacements.drop(index + 1).mapNotNull { second ->
+                    val partialOverlap =
+                        intersects(first.canvas, second.canvas) &&
+                            !containsRect(first.canvas, second.canvas) &&
+                            !containsRect(second.canvas, first.canvas)
+                    intersection(first.canvas, second.canvas).takeIf { partialOverlap }
                 }
             }.distinct()
             .take(MAX_ELEMENTS)
@@ -153,7 +169,10 @@ private fun DrawScope.hatch(
     }
 }
 
-private fun DrawScope.drawRole(element: ScreenPreviewPlacement) {
+private fun DrawScope.drawRole(
+    element: ScreenPreviewPlacement,
+    colors: ColorScheme,
+) {
     val rect =
         Rect(
             element.canvas.x,
@@ -163,9 +182,9 @@ private fun DrawScope.drawRole(element: ScreenPreviewPlacement) {
         )
     if (rect.width <= 0f || rect.height <= 0f) return
     val role = roleOf(element)
-    val outline = PhoneDiaryPalette.Light.outline
-    val fill = PhoneDiaryPalette.Light.surface
-    val accent = PhoneDiaryPalette.Light.primary
+    val outline = colors.outline
+    val fill = colors.surface
+    val accent = colors.primary
     when {
         role in roleHatching -> {
             drawRect(fill, rect.topLeft, rect.size)
@@ -230,14 +249,17 @@ private fun DrawScope.drawRole(element: ScreenPreviewPlacement) {
     }
 }
 
-private fun DrawScope.drawGap(gap: ScreenPreviewGeometry) {
+private fun DrawScope.drawGap(
+    gap: ScreenPreviewGeometry,
+    colors: ColorScheme,
+) {
     if (!gap.isDrawable()) return
     val center = Offset(gap.x + gap.width / 2f, gap.y + gap.height / 2f)
     val radius = min(8f, min(gap.width, gap.height) / 2f)
-    drawCircle(PhoneDiaryPalette.Light.onPrimary, radius, center)
-    drawCircle(PhoneDiaryPalette.Light.outline, radius, center, style = Stroke(1f))
+    drawCircle(colors.surface, radius, center)
+    drawCircle(colors.outline, radius, center, style = Stroke(1f))
     // The marker is a deliberately content-free '?' for an uncertain geometry gap.
-    val mark = PhoneDiaryPalette.Light.outline
+    val mark = colors.outline
     drawArc(
         mark,
         -60f,
@@ -262,8 +284,9 @@ private fun DrawScope.drawGap(gap: ScreenPreviewGeometry) {
 fun ScreenPreviewCanvas(
     snapshot: JsonObject,
     modifier: Modifier = Modifier,
-    background: Color = PhoneDiaryPalette.Light.background,
+    background: Color = MaterialTheme.colorScheme.background,
 ) {
+    val colors = MaterialTheme.colorScheme
     val document = parseScreenPreview(snapshot)
     Canvas(
         modifier =
@@ -276,7 +299,7 @@ fun ScreenPreviewCanvas(
         if (layout.scale <= 0f) return@Canvas
         layout.overlapHalos.forEach { halo ->
             drawRect(
-                PhoneDiaryPalette.Light.tertiary.copy(alpha = 0.8f),
+                colors.tertiary.copy(alpha = 0.8f),
                 Offset(halo.x - 2f, halo.y - 2f),
                 androidx.compose.ui.geometry
                     .Size(halo.width + 4f, halo.height + 4f),
@@ -286,9 +309,9 @@ fun ScreenPreviewCanvas(
         layout.bands.forEach { band ->
             val color =
                 if (band.role == "ime") {
-                    PhoneDiaryPalette.Light.surfaceVariant
+                    colors.surfaceVariant
                 } else {
-                    PhoneDiaryPalette.Light.outlineVariant
+                    colors.outlineVariant
                 }
             drawRect(
                 color,
@@ -297,8 +320,8 @@ fun ScreenPreviewCanvas(
                     .Size(band.canvas.width, band.canvas.height),
             )
         }
-        layout.elements.filter { it.role !in bandRoles }.forEach(::drawRole)
-        layout.gaps.forEach(::drawGap)
+        layout.elements.filter { it.role !in bandRoles }.forEach { drawRole(it, colors) }
+        layout.gaps.forEach { drawGap(it, colors) }
     }
 }
 
@@ -307,8 +330,9 @@ fun ScreenPreviewCanvas(
 fun ScreenPreviewCanvas(
     document: ScreenPreviewDocument,
     modifier: Modifier = Modifier,
-    background: Color = PhoneDiaryPalette.Light.background,
+    background: Color = MaterialTheme.colorScheme.background,
 ) {
+    val colors = MaterialTheme.colorScheme
     Canvas(
         modifier =
             modifier.semantics {
@@ -320,7 +344,7 @@ fun ScreenPreviewCanvas(
         if (layout.scale <= 0f) return@Canvas
         layout.overlapHalos.forEach { halo ->
             drawRect(
-                PhoneDiaryPalette.Light.tertiary.copy(alpha = 0.8f),
+                colors.tertiary.copy(alpha = 0.8f),
                 Offset(halo.x - 2f, halo.y - 2f),
                 androidx.compose.ui.geometry
                     .Size(halo.width + 4f, halo.height + 4f),
@@ -330,9 +354,9 @@ fun ScreenPreviewCanvas(
         layout.bands.forEach { band ->
             val color =
                 if (band.role == "ime") {
-                    PhoneDiaryPalette.Light.surfaceVariant
+                    colors.surfaceVariant
                 } else {
-                    PhoneDiaryPalette.Light.outlineVariant
+                    colors.outlineVariant
                 }
             drawRect(
                 color,
@@ -341,7 +365,7 @@ fun ScreenPreviewCanvas(
                     .Size(band.canvas.width, band.canvas.height),
             )
         }
-        layout.elements.filter { it.role !in bandRoles }.forEach(::drawRole)
-        layout.gaps.forEach(::drawGap)
+        layout.elements.filter { it.role !in bandRoles }.forEach { drawRole(it, colors) }
+        layout.gaps.forEach { drawGap(it, colors) }
     }
 }
