@@ -6,6 +6,13 @@
 - `cache-read-only` is `github.ref != 'refs/heads/master'` on every `setup-gradle` job (`ci.yml` android and reproducible, `codeql.yml`), so only master writes the shared Gradle cache and a pull request or tag build restores it read-only.
 - diffoscope is pinned instead of resolved from the runner image: `DIFFOSCOPE_VERSION`/`DIFFOSCOPE_PACKAGES` in `tools/reproducible_build.py` name version 259 and the SHA-256 of both packages, `tools/install_diffoscope.py` installs only archives that match, and `--diffoscope require` refuses any other version. The job prints and records the version it used.
 - The reproducibility gate supplies its own public-only backend URL and anon key fixtures: the release configuration refuses empty ones, so CI (which has no release.env) failed at configuration time while a machine that had one built against a real backend.
+### Android ktlint failures in `:core-data`
+
+- `EmergencySafetyFloor.refused(Iterable, Set)` / `permitted(Iterable, Set)` and `TransportSecurity.readCapped`'s UTF-8 decoder chain now match the ktlint function-signature, multiline-expression and chain-continuation rules, so the Android CI job's `ktlintCheck` is green again. Formatting only; no behavior change.
+
+### Reproducibility gate restored after R10-NET-01
+
+- `tools/reproducible_build.py` now passes a public-only HTTPS `-PpdSupabaseUrl` fixture (alongside the existing policy pin and portal URL). R10-NET-01 turned an empty backend URL into a hard refusal for any release build, so the gate failed during configuration before compiling; both the GitHub CI job and the signed-release evidence job invoke this script.
 
 ### Android accessibility fixes
 

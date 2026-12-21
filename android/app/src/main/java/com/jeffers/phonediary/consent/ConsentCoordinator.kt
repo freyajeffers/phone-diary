@@ -3,8 +3,8 @@ package com.jeffers.phonediary.consent
 import android.content.Context
 import com.jeffers.phonediary.admin.DeviceOwnerGuard
 import com.jeffers.phonediary.admin.PhoneDiaryAdmin
-import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.CollectionGate
+import com.jeffers.phonediary.data.PhoneDiaryApi
 import com.jeffers.phonediary.data.PolicyStore
 import com.jeffers.phonediary.device.CapabilityReporter
 import com.jeffers.phonediary.notifications.ConsentStore
@@ -234,12 +234,12 @@ object ConsentGrantController {
         val admin = PhoneDiaryAdmin.component(context)
         return ConsentGrantPolicy
             .runtimePermissionsToGrant(
-                categories.filter { category ->
-                    ConsentPreferences(context).categoryOptedIn(category) &&
-                        CollectionGate.allows(category)
-                }.toSet(),
-            )
-            .filter { permission ->
+                categories
+                    .filter { category ->
+                        ConsentPreferences(context).categoryOptedIn(category) &&
+                            CollectionGate.allows(category)
+                    }.toSet(),
+            ).filter { permission ->
                 runCatching {
                     manager.setPermissionGrantState(
                         admin,

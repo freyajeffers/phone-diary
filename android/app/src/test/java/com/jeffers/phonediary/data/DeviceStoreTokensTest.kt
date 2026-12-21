@@ -178,6 +178,7 @@ class DeviceStoreTokensTest {
         assertTrue(store().bindGraduationAtOnce("2030-06-15T00:00:00Z"))
         assertEquals("2030-06-15T00:00:00Z", store().load()!!.graduationAt)
     }
+
     @Test
     fun `the graduation date is written once and never replaced`() {
         store().save(enrollment())

@@ -132,9 +132,11 @@ private fun readCapped(stream: InputStream?): String {
             output.write(buffer, 0, read)
         }
     }
-    val decoder = StandardCharsets.UTF_8.newDecoder()
-        .onMalformedInput(CodingErrorAction.REPORT)
-        .onUnmappableCharacter(CodingErrorAction.REPORT)
+    val decoder =
+        StandardCharsets.UTF_8
+            .newDecoder()
+            .onMalformedInput(CodingErrorAction.REPORT)
+            .onUnmappableCharacter(CodingErrorAction.REPORT)
     return try {
         decoder.decode(ByteBuffer.wrap(output.toByteArray())).toString()
     } catch (error: java.nio.charset.CharacterCodingException) {

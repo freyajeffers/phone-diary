@@ -244,6 +244,8 @@ class CommandTest(unittest.TestCase):
         joined = " ".join(arguments)
         self.assertIn("-PpdVersionCode=2000000001", joined)
         self.assertIn("-PpdBuildStateFile=/tmp/state", joined)
+        self.assertIn("-PpdSupabaseUrl=https://", joined)
+        self.assertIn("-PpdPortalUrl=https://", joined)
         self.assertIn("--no-build-cache", joined)
         self.assertIn("--no-configuration-cache", joined)
         self.assertIn(":app:assembleRelease", joined)

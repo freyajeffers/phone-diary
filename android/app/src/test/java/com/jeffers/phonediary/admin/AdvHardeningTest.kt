@@ -40,6 +40,7 @@ class AdvHardeningTest {
         assertEquals(setOf("com.oem.incall"), EmergencySafetyFloor.refused(setOf("com.oem.incall"), resolved))
         assertEquals(setOf("com.example.game"), EmergencySafetyFloor.permitted(setOf("com.oem.incall", "com.example.game"), resolved))
     }
+
     @Test
     fun `a policy cannot hide or suspend its way past the floor`() {
         val requested = setOf("com.android.dialer", "com.example.game", "com.google.android.apps.messaging")
