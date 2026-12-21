@@ -294,6 +294,45 @@ class PreviousEnrollmentWipeTest {
         assertFalse(shouldPollEnrollment(rePairing = true))
     }
 
+    /**
+     * Recovery is continuity, and it speaks to the server that can say why it refused.
+     *
+     * The old consume entry point raised for every unusable code, so the phone could only
+     * show an HTTP status. v2 answers `{ok:false, code, reason}` and the client turns that
+     * into the failure message. What must not change: recovery never runs the pairing
+     * wipe, so the local policy, diary and acknowledgements survive it.
+     */
+    @Test
+    fun `recovery consumes through v2 and surfaces the server's reason`() {
+        val source = mainSourceInAnyModule("java/com/jeffers/phonediary/pairing/EnrollmentService.kt")
+        val recover = source.indexOf("fun recover(")
+        assertTrue("the recovery entry point must exist", recover >= 0)
+        val pair = source.indexOf("fun pair(")
+        assertTrue("pair() must still be there to compare against", pair in 0 until recover)
+
+        assertTrue(
+            "recovery must call the answering entry point",
+            source.indexOf("\"rpc_consume_device_recovery_v2\"", recover) >= 0,
+        )
+        assertTrue(
+            "a refusal envelope must be turned into a failure rather than read as success",
+            source.indexOf("result[\"ok\"]", recover) >= 0,
+        )
+        assertTrue(
+            "the server's reason is what the failure carries",
+            source.indexOf("result[\"reason\"]", recover) >= 0,
+        )
+
+        // The wipe helper is pairing's, and recovery must not reach it between its own
+        // start and the save of its enrollment.
+        val recoverSave = source.indexOf("DeviceStore(context).savePaired(enrollment)", recover)
+        assertTrue("recovery saves its enrollment", recoverSave > recover)
+        assertTrue(
+            "recovery must not run the pairing wipe",
+            source.indexOf("clearPreviousFamilyStores(context)", recover) !in recover until recoverSave,
+        )
+    }
+
     private fun enrollment(
         deviceId: String,
         familyId: String = "family-1",
