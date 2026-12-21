@@ -1,14 +1,21 @@
 /*
  * The page half of `verify.html`: read a bundle the parent dropped on it, hand it to
- * `PDVerify`, and render the result with `textContent` and nothing else.
+ * `PDVerify` and `PDPosture`, and render the result with `textContent` and nothing else.
  *
- * Deliberately dumb. Every rule lives in `verify_core.js`, which the Node test runs directly
- * against the same fixture file this page runs in a browser — so a rendering change cannot
- * quietly change a verdict, and a verdict change cannot hide in the DOM code.
+ * Deliberately dumb. Every rule lives in `verify_core.js` (the bundle's own rules) and
+ * `verify_posture.js` (the monitor's checkpoint-level classification), which the Node
+ * test runs directly against the same fixtures this page runs in a browser — so a
+ * rendering change cannot quietly change a verdict, and a verdict change cannot hide
+ * in the DOM code.
  *
- * There is no `innerHTML` here, and a test asserts that: a bundle is untrusted input, and a
- * verifier that builds markup out of it is a verifier that can be made to run an attacker's
- * script on the parent's machine while telling the parent the record is intact.
+ * There is no `innerHTML` here, and a test asserts that: a bundle is untrusted input,
+ * and a verifier that builds markup out of it is a verifier that can be made to run an
+ * attacker's script on the parent's machine while telling the parent the record is
+ * intact.
+ *
+ * The page is meant to be served from the parent's own host, or opened from a folder
+ * over file://. It never contacts the diary host: the CSP allows no network source at
+ * all, and the only bytes it reads are the files the parent chooses.
  */
 (function (root) {
   "use strict";
@@ -72,7 +79,77 @@
     container.appendChild(link);
   }
 
-  function render(documentRoot, result, sourceName) {
+  function findingList(findings) {
+    var list = el("ul", "findings");
+    if (findings.length) {
+      findings.forEach(function (finding) {
+        var item = el("li");
+        item.appendChild(el("strong", null, finding.code));
+        item.appendChild(document.createTextNode(" — " + (finding.sentence || finding.code)));
+        if (finding.detail) item.appendChild(el("span", "meta", " " + finding.detail));
+        list.appendChild(item);
+      });
+    } else {
+      list.appendChild(el("li", null, "No findings."));
+    }
+    return list;
+  }
+
+  function renderPosture(container, postureResult) {
+    var box = el("section");
+    box.appendChild(el("h2", null, "Witness monitor classification (recomputed here)"));
+    box.appendChild(
+      el(
+        "p",
+        "verdict " + (postureResult.exit_code === 0 ? "ok" : "bad"),
+        postureResult.severity + " — exit " + postureResult.exit_code
+      )
+    );
+    box.appendChild(
+      el(
+        "p",
+        "meta",
+        postureResult.severity === "GREEN"
+          ? "No RED or AMBER condition was found in the rows a bundle can decide."
+          : postureResult.exit_code === 3
+            ? "The classification could not run: a checkpoint in this bundle is not a checkpoint."
+            : "The rows below name what the monitor would have raised for this evidence."
+      )
+    );
+
+    var table = el("table");
+    var head = el("tr");
+    head.appendChild(el("th", null, "Check"));
+    head.appendChild(el("th", null, "Severity"));
+    head.appendChild(el("th", null, "Result"));
+    table.appendChild(head);
+    postureResult.checks.forEach(function (check) {
+      var row = el("tr");
+      row.appendChild(el("td", null, check.code));
+      row.appendChild(el("td", null, check.severity));
+      row.appendChild(el("td", null, check.status === "pass" ? "pass" : check.status === "fail" ? "FAIL" : "not checked"));
+      table.appendChild(row);
+      if (check.detail) {
+        var detailRow = el("tr");
+        var cell = el("td", "meta", check.detail);
+        cell.setAttribute("colspan", "3");
+        detailRow.appendChild(cell);
+        table.appendChild(detailRow);
+      }
+    });
+    box.appendChild(table);
+    box.appendChild(findingList(postureResult.alerts));
+
+    box.appendChild(el("h3", null, "What this page cannot decide from a bundle"));
+    var uncovered = el("ul", "meta");
+    postureResult.not_checked.forEach(function (item) {
+      uncovered.appendChild(el("li", null, item.rows + " — " + item.reason));
+    });
+    box.appendChild(uncovered);
+    container.appendChild(box);
+  }
+
+  function render(documentRoot, result, sourceName, postureResult) {
     var derived = result.derived;
     var verdict = el(
       "p",
@@ -95,19 +172,7 @@
       )
     );
 
-    var findingList = el("ul", "findings");
-    if (result.findings.length) {
-      result.findings.forEach(function (finding) {
-        var item = el("li");
-        item.appendChild(el("strong", null, finding.code));
-        item.appendChild(document.createTextNode(" — " + (finding.sentence || finding.code)));
-        if (finding.detail) item.appendChild(el("span", "meta", " " + finding.detail));
-        findingList.appendChild(item);
-      });
-    } else {
-      findingList.appendChild(el("li", null, "No findings."));
-    }
-    documentRoot.appendChild(findingList);
+    documentRoot.appendChild(findingList(result.findings));
 
     var table = el("table");
     var head = el("tr");
@@ -136,6 +201,8 @@
       documentRoot.appendChild(dayTable);
     }
 
+    if (postureResult) renderPosture(documentRoot, postureResult);
+
     var qr = el("div", "qr");
     if (derived.rekor_log_indexes && derived.rekor_log_indexes.length) {
       var newest = Math.max.apply(null, derived.rekor_log_indexes);
@@ -150,7 +217,18 @@
     var status = document.getElementById("pd-status");
     var input = document.getElementById("pd-file");
     var drop = document.getElementById("pd-drop");
+    var postureInput = document.getElementById("pd-posture-file");
+    var postureDrop = document.getElementById("pd-posture-drop");
+    var postureStatus = document.getElementById("pd-posture-status");
     if (!target || !input) return;
+
+    var current = null;
+
+    function classifyAndRender() {
+      if (!current) return;
+      var postureResult = root.PDPosture ? root.PDPosture.classify(current.bundle, { posture: current.posture }) : null;
+      render(target, current.result, current.name, postureResult);
+    }
 
     function handleFile(file) {
       if (!file) return;
@@ -170,7 +248,34 @@
         }
         var result = root.PDVerify.verifyBundle(data, {});
         status.textContent = "";
-        render(target, result, file.name);
+        current = { bundle: data, result: result, name: file.name, posture: current ? current.posture : null };
+        classifyAndRender();
+      };
+      reader.readAsText(file);
+    }
+
+    function handlePostureFile(file) {
+      if (!file) return;
+      postureStatus.textContent = "Reading " + file.name + "…";
+      var reader = new FileReader();
+      reader.onerror = function () {
+        postureStatus.textContent = "That file could not be read.";
+      };
+      reader.onload = function () {
+        var data;
+        try {
+          data = JSON.parse(String(reader.result));
+        } catch (error) {
+          postureStatus.textContent = "The posture record is not JSON.";
+          return;
+        }
+        if (!data || typeof data !== "object" || data.v !== (root.PDPosture ? root.PDPosture.POSTURE_VERSION : 1)) {
+          postureStatus.textContent = "That is not a posture record (it needs v = 1).";
+          return;
+        }
+        postureStatus.textContent = "Posture loaded from " + file.name + ".";
+        if (current) current.posture = data;
+        classifyAndRender();
       };
       reader.readAsText(file);
     }
@@ -178,30 +283,38 @@
     input.addEventListener("change", function () {
       handleFile(input.files && input.files[0]);
     });
+    if (postureInput) {
+      postureInput.addEventListener("change", function () {
+        handlePostureFile(postureInput.files && postureInput.files[0]);
+      });
+    }
     var printButton = document.getElementById("pd-print");
     if (printButton) {
       printButton.addEventListener("click", function () {
         root.print();
       });
     }
-    if (drop) {
+    function wireDrop(zone, handler) {
+      if (!zone) return;
       ["dragenter", "dragover"].forEach(function (name) {
-        drop.addEventListener(name, function (event) {
+        zone.addEventListener(name, function (event) {
           event.preventDefault();
-          drop.classList.add("over");
+          zone.classList.add("over");
         });
       });
       ["dragleave", "drop"].forEach(function (name) {
-        drop.addEventListener(name, function (event) {
+        zone.addEventListener(name, function (event) {
           event.preventDefault();
-          drop.classList.remove("over");
+          zone.classList.remove("over");
         });
       });
-      drop.addEventListener("drop", function (event) {
+      zone.addEventListener("drop", function (event) {
         var transfer = event.dataTransfer;
-        if (transfer && transfer.files && transfer.files.length) handleFile(transfer.files[0]);
+        if (transfer && transfer.files && transfer.files.length) handler(transfer.files[0]);
       });
     }
+    wireDrop(drop, handleFile);
+    wireDrop(postureDrop, handlePostureFile);
   }
 
   if (typeof document !== "undefined") {
