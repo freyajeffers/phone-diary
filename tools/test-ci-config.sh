@@ -329,6 +329,10 @@ for command in (
     "python3 tools/launch/test_launch_gate.py",
     "python3 tools/launch/checklist.py verify-definition",
     "python3 tools/launch/evidence.py --check",
+    # The witness-bundle verifier and its fixtures: the bundle is what a parent hands a
+    # third party, so a dropped step would retire the only check that it still verifies.
+    "python3 tools/verify/test_witness_bundle.py",
+    "python3 tools/verify/gen-witness-fixtures.py --check",
 ):
     if command not in deploy_runs:
         raise SystemExit(f"deploy job must run {command}")
