@@ -52,19 +52,22 @@ export const SNAPSHOT_MODAL_JS = `
     };
 
     const show = async (button) => {
-      const url = button.getAttribute("data-snapshot-url");
+      const url = button.getAttribute("data-snapshot-url") || button.getAttribute("href");
       if (!dialog || !url) return;
-      if (dialog.open) return;
-      returnFocus = button;
+      const switchingInside = dialog.open && dialog.contains(button);
+      if (dialog.open && !switchingInside) return;
+      if (!switchingInside) returnFocus = button;
       const loading = document.createElement("p");
       loading.className = "meta";
       loading.textContent = dialog.dataset.loadingLabel || "Loading layout preview…";
       dialog.replaceChildren(loading);
-      try {
-        dialog.showModal();
-      } catch {
-        returnFocus = null;
-        return;
+      if (!dialog.open) {
+        try {
+          dialog.showModal();
+        } catch {
+          returnFocus = null;
+          return;
+        }
       }
       try {
         const controller = new AbortController();

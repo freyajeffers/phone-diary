@@ -421,6 +421,27 @@ export const COMPONENTS_A_CSS = `
     font-weight: 700;
     letter-spacing: .08em;
   }
+  .screen-preview-svg.screen-preview-bounds .screen-preview-node,
+  .screen-preview-svg.screen-preview-bounds .screen-preview-control,
+  .screen-preview-svg.screen-preview-bounds .screen-preview-clickable-card,
+  .screen-preview-svg.screen-preview-bounds .screen-preview-overlap-fill,
+  .screen-preview-svg.screen-preview-bounds .screen-preview-webview-surface {
+    fill: none;
+  }
+  .screen-preview-svg.screen-preview-bounds .screen-preview-node {
+    stroke-dasharray: 3 2;
+    stroke-width: 1;
+  }
+  .screen-preview-svg.screen-preview-bounds .screen-preview-control,
+  .screen-preview-svg.screen-preview-bounds .screen-preview-clickable-card {
+    stroke-width: 1.5;
+  }
+  .screen-preview-svg.screen-preview-bounds .screen-preview-text,
+  .screen-preview-svg.screen-preview-bounds .screen-preview-web-text {
+    font-family: var(--font-mono);
+    font-size: 10px;
+    opacity: .72;
+  }
 
   .link-button { display: inline; padding: 0; border: 0; background: none; color: var(--accent);
     font: inherit; text-decoration: underline; cursor: pointer; }
