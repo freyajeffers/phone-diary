@@ -858,5 +858,198 @@ class CheckpointContractTest(unittest.TestCase):
         )
 
 
+# --------------------------------------------------------------------------- the contract schema
+
+
+class ContractSchemaTest(unittest.TestCase):
+    """`checkpoint.CHECKPOINT_SCHEMA` is §2.2 of the contract, enforced on every written body."""
+
+    def valid(self) -> dict:
+        return checkpoint_module.genesis_body(
+            FAMILY, 3, canonical.zero_hash(), "2026-12-13T00:00:00Z"
+        )
+
+    def test_a_genesis_body_conforms(self):
+        self.assertEqual(checkpoint_module.schema_errors(self.valid()), [])
+
+    def test_a_full_body_with_every_optional_field_conforms(self):
+        body = self.valid()
+        body.update(
+            {
+                "device_batch_heads": [
+                    {"device_id_sha256": DEVICE_A, "last_sync_seq": 7, "last_batch_sha256": "a" * 64}
+                ],
+                "rekor_status": "anchored",
+                "rekor_log_index": 148291044,
+                "rekor_entry_uuid": "108e9186e8c5677a",
+                "daily_counts": [{"day": "2026-12-12", "events": 214}],
+                "membership_set_sha256": "b" * 64,
+                "emergency_stop_devices": [DEVICE_B],
+                "retired_device_ids": [DEVICE_B],
+                "unembedded_event_count": 0,
+            }
+        )
+        self.assertEqual(checkpoint_module.schema_errors(body), [])
+
+    def test_each_required_field_is_named_when_missing(self):
+        for name in checkpoint_module.REQUIRED_FIELDS:
+            broken = dict(self.valid())
+            del broken[name]
+            with self.subTest(field=name):
+                errors = checkpoint_module.schema_errors(broken)
+                self.assertTrue(any(name in error for error in errors), errors)
+
+    def test_wrong_types_and_values_are_refused(self):
+        cases = {
+            "v": 3,
+            "checkpoint_seq": 0,
+            "checkpoint_seq_type": "1",
+            "audit_seq": -1,
+            "prev_checkpoint_sha256": "abc",
+            "audit_head_hash": "A" * 64,
+            "family_id_sha256": "9F2C",
+            "anchored_at": "yesterday",
+            "rekor_status": "maybe",
+            "daily_counts": [{"day": "12/12/2026", "events": 1}],
+            "device_batch_heads": [{"device_id_sha256": DEVICE_A}],
+            "emergency_stop_devices": "not-an-array",
+            "unembedded_event_count": -2,
+        }
+        for label, value in cases.items():
+            body = self.valid()
+            if label == "checkpoint_seq_type":
+                body["checkpoint_seq"] = value
+            else:
+                body[label] = value
+            with self.subTest(case=label):
+                self.assertNotEqual(checkpoint_module.schema_errors(body), [])
+
+    def test_a_boolean_is_not_an_integer(self):
+        body = self.valid()
+        body["audit_seq"] = True
+        self.assertNotEqual(checkpoint_module.schema_errors(body), [])
+
+    def test_validate_schema_raises_with_every_violation_named(self):
+        body = self.valid()
+        body["v"] = 9
+        body["anchored_at"] = ""
+        with self.assertRaises(checkpoint_module.CheckpointError) as raised:
+            checkpoint_module.validate_schema(body)
+        message = str(raised.exception)
+        self.assertIn("$.v", message)
+        self.assertIn("$.anchored_at", message)
+
+    def test_a_sequence_beyond_the_key_space_is_refused(self):
+        body = self.valid()
+        body["checkpoint_seq"] = 1_000_000_000_000  # 13 digits: no chk_<012d> key can hold it
+        self.assertNotEqual(checkpoint_module.schema_errors(body), [])
+
+
+# --------------------------------------------------------------------------- heartbeat floor
+
+
+class HeartbeatFloorTest(Harness):
+    def test_the_heartbeat_does_not_rise_on_a_fork(self):
+        """`last_ok.json` is the verifier's floor, so a RED tick must not raise it."""
+        build_chain(self.bucket, count=3)
+        self.run_monitor()
+        self.assertEqual(self.last_ok_payload()["latest_checkpoint_seq"], 3)
+
+        # A rewritten chain: #4 onward from a different history.
+        self.bucket.remove(checkpoint_module.key_for(FAMILY, 3))
+        build_chain(
+            self.bucket,
+            count=1,
+            start=4,
+            previous=hashlib.sha256(b"elsewhere").hexdigest(),
+        )
+        red = self.run_monitor(now=NOW + dt.timedelta(minutes=30))
+        self.assertEqual(red.severity, monitor_module.RED)
+        self.assertEqual(self.last_ok_payload()["latest_checkpoint_seq"], 3)
+        self.assertEqual(self.last_ok_payload()["state"], "red")
+
+    def test_an_s3_object_locked_only_on_head_is_read_through_head(self):
+        """ListObjectsV2 carries no Object Lock metadata; the monitor must HEAD the object."""
+
+        class S3Like(worm_store.LocalWormStore):
+            def __init__(self, root, locked_until):
+                super().__init__(root)
+                self.locked_until = locked_until
+                self.heads: list[str] = []
+
+            def list(self, prefix):
+                out = []
+                for meta in super().list(prefix):
+                    out.append(
+                        worm_store.ObjectMeta(
+                            key=meta.key,
+                            size=meta.size,
+                            last_modified=meta.last_modified,
+                            etag=meta.etag,
+                            retention_mode=None,  # what a real ListObjectsV2 returns
+                            retain_until=None,
+                            source="s3",
+                        )
+                    )
+                return out
+
+            def head(self, key):
+                self.heads.append(key)
+                meta = super().head(key)
+                return worm_store.ObjectMeta(
+                    key=meta.key,
+                    size=meta.size,
+                    last_modified=meta.last_modified,
+                    etag=meta.etag,
+                    retention_mode="COMPLIANCE",
+                    retain_until=self.locked_until,
+                    source="s3",
+                )
+
+        self.bucket.set_policy(
+            [
+                {
+                    "Effect": "Allow",
+                    "Action": "s3:PutObject",
+                    "Resource": [f"arn:aws:s3:::bucket/checkpoints/{FAMILY}/*"],
+                }
+            ]
+        )
+        build_chain(self.bucket)
+        store = S3Like(self.bucket.root, NOW + dt.timedelta(days=60))
+        report = self.run_monitor(store=store)
+        self.assertNotIn("WORM_OBJECT_RETENTION_MISSING", self.codes(report))
+        self.assertTrue(store.heads, "the monitor read ListObjectsV2 metadata as if it were HEAD")
+
+    def test_an_expired_object_retention_is_red(self):
+        class S3Like(worm_store.LocalWormStore):
+            def list(self, prefix):
+                return [
+                    worm_store.ObjectMeta(
+                        key=meta.key,
+                        size=meta.size,
+                        last_modified=meta.last_modified,
+                        etag=meta.etag,
+                        retention_mode="COMPLIANCE",
+                        retain_until=NOW - dt.timedelta(days=1),
+                        source="s3",
+                    )
+                    for meta in super().list(prefix)
+                ]
+
+        self.bucket.set_policy(
+            [
+                {
+                    "Effect": "Allow",
+                    "Action": "s3:PutObject",
+                    "Resource": [f"arn:aws:s3:::bucket/checkpoints/{FAMILY}/*"],
+                }
+            ]
+        )
+        build_chain(self.bucket)
+        report = self.run_monitor(store=S3Like(self.bucket.root))
+        self.assertIn("WORM_OBJECT_RETENTION_EXPIRED", self.codes(report))
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
