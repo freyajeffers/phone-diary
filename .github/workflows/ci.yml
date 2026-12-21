@@ -296,8 +296,17 @@ jobs:
       # any other gate, so a swapped jar is a way to run arbitrary code inside CI with the
       # Gradle caches and any token the job holds (R10-SC-03, R12-SC-03).
       #
-      # `cache-read-only` on anything but master: master populates the shared Gradle
-      # dependency cache; pull requests read it read-only, preventing supply-chain writes.
+      # `cache-read-only` outside master: master populates the shared Gradle dependency
+      # cache; pull requests and tag builds read it read-only, so an untrusted tree can
+      # never seed what a later trusted run restores (R12-SC-03).
+      #
+      # The wrapper pin runs first because setup-gradle's validation compares the wrapper
+      # against Gradle's published checksums for the declared version: a wrapper and a
+      # properties file both swapped to an older, internally consistent release would
+      # validate. tools/release-guard.sh holds the exact jar this repository ships.
+      - name: Gradle wrapper pin
+        run: bash -c 'source tools/release-guard.sh && require_pinned_wrapper'
+
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           validate-wrappers: true
@@ -449,27 +458,32 @@ jobs:
       # any other gate, so a swapped jar is a way to run arbitrary code inside CI with the
       # Gradle caches and any token the job holds (R10-SC-03, R12-SC-03).
       #
-      # `cache-read-only` on anything but master: master populates the shared Gradle
-      # dependency cache; pull requests read it read-only, preventing supply-chain writes.
+      # `cache-read-only` outside master: master populates the shared Gradle dependency
+      # cache; pull requests and tag builds read it read-only, so an untrusted tree can
+      # never seed what a later trusted run restores (R12-SC-03).
+      #
+      # The wrapper pin runs first because setup-gradle's validation compares the wrapper
+      # against Gradle's published checksums for the declared version: a wrapper and a
+      # properties file both swapped to an older, internally consistent release would
+      # validate. tools/release-guard.sh holds the exact jar this repository ships.
+      - name: Gradle wrapper pin
+        run: bash -c 'source tools/release-guard.sh && require_pinned_wrapper'
+
       - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           validate-wrappers: true
           cache-disabled: false
           cache-read-only: ${{ github.ref != 'refs/heads/master' }}
 
-      # The gate compares the two builds itself; diffoscope is what turns a difference
-      # into a named one. Installed and required, so a green run proves the tool was
-      # present and records the version that was used.
-      #
-      # From the distribution, not pip: `pip install diffoscope` resolves whatever is
-      # newest at run time, so the tool that explains a difference is a different program
-      # from one week to the next. The archive package is pinned by the runner image
-      # (ubuntu-24.04) and its version is recorded in reproducible-build.json (R12-SC-01).
+      # The pinned diffoscope (R12-SC-01). Installing it from the runner's package index
+      # resolves whatever version is served that day (ubuntu-24.04 has had 249 and 259),
+      # so the tool that explains a difference was a different program from one week to
+      # the next. tools/install_diffoscope.py downloads the exact packages DIFFOSCOPE_PACKAGES
+      # names, refuses anything whose SHA-256 differs, and reproducible_build.py then
+      # refuses any other version under --diffoscope require: the pin is enforced on both
+      # ends rather than being a comment.
       - name: Install diffoscope
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends diffoscope
-          diffoscope --version
+        run: python3 tools/install_diffoscope.py
 
       - name: Build twice and compare the unsigned APKs
         run: |
