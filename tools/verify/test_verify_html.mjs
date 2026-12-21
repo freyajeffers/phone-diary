@@ -35,6 +35,7 @@ const HTML = readFileSync(join(HERE, "verify.html"), "utf8");
 const FIXTURES = JSON.parse(readFileSync(join(HERE, "fixtures", "bundles.json"), "utf8"));
 const REAL_ENTRY = JSON.parse(readFileSync(join(HERE, "fixtures", "rekor-hashedrekord.json"), "utf8"));
 const JCS = JSON.parse(readFileSync(join(HERE, "fixtures", "jcs-vectors.json"), "utf8"));
+const POSTURE_CASES = JSON.parse(readFileSync(join(HERE, "fixtures", "posture-cases.json"), "utf8"));
 
 /** Pull the inline blocks out of the shipped HTML, in document order. */
 function inlineBlocks(tag) {
@@ -117,7 +118,7 @@ test("every inline block matches the hash its CSP declares", () => {
   // Quoted, or Chromium drops the source and blocks the script it was meant to allow.
   const declared = new Set((policy[1].match(/'sha256-[A-Za-z0-9+/=]+'/g) || []).map((item) => item.slice(1, -1)));
   const blocks = [...scripts, ...styles];
-  assert.equal(blocks.length, 4, "three scripts and one stylesheet are expected");
+  assert.equal(blocks.length, 5, "four scripts and one stylesheet are expected");
   for (const block of blocks) {
     const hash = "sha256-" + createHash("sha256").update(block, "utf8").digest("base64");
     assert.ok(declared.has(hash), `a ${block.length}-byte inline block has no matching CSP hash`);
@@ -303,6 +304,67 @@ test("every finding code a case can produce has a sentence, and both halves agre
   for (const finding of produced.findings) {
     assert.ok(finding.sentence && finding.sentence.length > 10, `${finding.code} rendered no sentence`);
   }
+});
+
+test("the page's posture classification agrees with the generated cases", () => {
+  // Both halves read the same file and neither is the other's oracle: the expected
+  // severities were written down by gen-posture-fixtures.py, which refuses to write a
+  // case the Python half does not classify that way.
+  for (const [name, entry] of Object.entries(POSTURE_CASES.cases)) {
+    const result = page.PDPosture.classify(entry.bundle, { posture: entry.posture, now: POSTURE_CASES.now });
+    const codes = [...new Set(result.alerts.map((alert) => alert.code))].sort();
+    assert.equal(result.severity, entry.expected.severity, name);
+    assert.deepEqual(codes, [...entry.expected.alerts].sort(), name);
+  }
+});
+
+test("the page's checkpoint schema is the monitor's own table", () => {
+  // The page cannot import checkpoint.CHECKPOINT_SCHEMA (standard-library Python in
+  // another tree), so it embeds it; test_posture.py compares the two.
+  const schema = page.PDPosture.CHECKPOINT_SCHEMA;
+  assert.deepEqual([...schema.required], [
+    "v",
+    "family_id_sha256",
+    "checkpoint_seq",
+    "prev_checkpoint_sha256",
+    "audit_seq",
+    "audit_head_hash",
+    "device_batch_heads",
+    "anchored_at"
+  ]);
+  const good = {
+    v: 2,
+    family_id_sha256: "9f2c1d0a4b6e8c31",
+    checkpoint_seq: 1,
+    prev_checkpoint_sha256: "0".repeat(64),
+    audit_seq: 0,
+    audit_head_hash: "0".repeat(64),
+    device_batch_heads: [],
+    anchored_at: "2026-12-13T17:00:00Z"
+  };
+  assert.deepEqual([...page.PDPosture.checkpointSchemaErrors(good)], []);
+  for (const field of schema.required) {
+    const broken = JSON.parse(JSON.stringify(good));
+    delete broken[field];
+    assert.ok(page.PDPosture.checkpointSchemaErrors(broken).length, field + " must be required");
+  }
+  assert.ok(page.PDPosture.checkpointSchemaErrors({ ...good, v: 1 }).length);
+  assert.ok(page.PDPosture.checkpointSchemaErrors({ ...good, anchored_at: "yesterday" }).length);
+  assert.ok(page.PDPosture.checkpointSchemaErrors({ ...good, device_batch_heads: [{ device_id_sha256: "x" }] }).length);
+});
+
+test("a posture record is required before the WORM rows can pass", () => {
+  const entry = POSTURE_CASES.cases.valid;
+  const withPosture = page.PDPosture.classify(entry.bundle, { posture: entry.posture, now: POSTURE_CASES.now });
+  const without = page.PDPosture.classify(entry.bundle, { now: POSTURE_CASES.now });
+  const worm = (result) => result.checks.filter((row) => row.code.startsWith("WORM_"));
+  assert.ok(worm(withPosture).every((row) => row.status === "pass"));
+  assert.ok(worm(without).every((row) => row.status === "not_checked"), "absence of evidence is not a pass");
+  assert.ok(without.not_checked.length, "what the page cannot decide must be listed");
+  const missing = POSTURE_CASES.cases.missing_policy;
+  const red = page.PDPosture.classify(missing.bundle, { posture: missing.posture, now: POSTURE_CASES.now });
+  assert.equal(red.severity, "RED");
+  assert.equal(red.exit_code, 1);
 });
 
 test("the shipped page is what the builder produces", () => {

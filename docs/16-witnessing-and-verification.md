@@ -389,12 +389,24 @@ from its sources.
   markup out of it can be made to run an attacker's script while telling the parent the record
   is intact. A source scan in the test suite enforces each of those.
 * **The tests run the shipped bytes.** `test_verify_html.mjs` reads `verify.html`, extracts the
-  three inline scripts it actually contains, and runs them in a `vm` context. Nothing imports
+  four inline scripts it actually contains, and runs them in a `vm` context. Nothing imports
   `verify_core.js` directly, so a page that shipped an older copy of a rule fails.
-* **A browser check was run once by hand** (Chromium, `file://`): the page loaded under its own
-  CSP with zero violations and zero console errors, read a dropped bundle, and rendered the
-  findings and the derived table. It is not in the CI gate because the static hash test covers
-  regressions without a browser.
+* **The browser check is a script, not a memory.** `browser_check.mjs` launches Chromium
+  headless, opens the shipped page over `file://`, drops every fixture bundle through the
+  real file input (and each posture record through its own), reads the rendered verdict back
+  from the DOM, and records every network request: 36 cases, zero requests beyond the page
+  itself. It runs in `tools/check-ci.sh` and skips with a message where no Chromium is
+  installed, rather than passing silently.
+
+### The monitor's classification, recomputed offline
+
+The page and `posture.py` also decide the rows of the monitor's §1.3 table that a bundle can
+decide (§2.2 checkpoint schema, WORM slot discipline, write-token scope, the RED verdict),
+report the rest as `not checked` with the reason, and take the bucket facts from a
+parent-collected posture record rather than from the bundle. `posture.py --collect` builds
+that record from the parent's own storage; without it, the WORM rows are `not checked`, and a
+posture record with no policy is RED. Both halves are held to
+`fixtures/posture-cases.json`.
 
 ### Sharing the truth between the two implementations
 
