@@ -164,7 +164,8 @@ object PolicyApplier {
                         deviceContext,
                         required,
                         required.filterTo(mutableSetOf()) {
-                            com.jeffers.phonediary.consent.ConsentPreferences(deviceContext)
+                            com.jeffers.phonediary.consent
+                                .ConsentPreferences(deviceContext)
                                 .categoryOptedIn(it)
                         },
                     )

@@ -50,7 +50,13 @@ class OemQuirksTest {
     fun `OEM container profiles carry the platform restrictions we enforce`() {
         val expected = setOf("no_user_switch", "no_add_clone_profile", "no_add_private_profile")
         listOf("google", "samsung", "xiaomi").forEach { vendor ->
-            assertEquals(expected, shipped.manufacturers.getValue(vendor).containerRestrictions.toSet())
+            assertEquals(
+                expected,
+                shipped.manufacturers
+                    .getValue(vendor)
+                    .containerRestrictions
+                    .toSet(),
+            )
         }
     }
 

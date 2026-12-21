@@ -89,10 +89,11 @@ class VisibleWindowsTest {
 
     @Test
     fun `a window list still ignores non-application windows after delayed recheck`() {
-        val packages = VisibleWindows.packages(
-            listOf(window("com.example.overlay", type = 2038), window("com.example.notes")),
-            excluded = emptySet(),
-        )
+        val packages =
+            VisibleWindows.packages(
+                listOf(window("com.example.overlay", type = 2038), window("com.example.notes")),
+                excluded = emptySet(),
+            )
         assertEquals(listOf("com.example.notes"), packages)
     }
 
