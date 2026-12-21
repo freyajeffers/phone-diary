@@ -1,5 +1,14 @@
 ## [Unreleased]
 
+## [0.33.0] — 2026-12-21
+
+### Screen snapshot producer & renderer fixes (SS-FIX-01..04, PR #40)
+
+- **Android producer (`SS-FIX-01`):** Mask `TYPE_MASK_CLASS` and `TYPE_MASK_VARIATION` in `ScreenSnapshot.kt` so real Android password fields (`TYPE_CLASS_TEXT | TYPE_TEXT_VARIATION_PASSWORD`, `VISIBLE_PASSWORD`, `WEB_PASSWORD`, and `TYPE_CLASS_NUMBER | TYPE_NUMBER_VARIATION_PASSWORD`) are redacted without false-positiving URI inputs, and wire display density (`dp`) and `capture()` into `AppGuardService.kt`.
+- **Portal SVG renderer (`SS-FIX-02`):** Normalize wide wire viewports (`>480px`, e.g. `1080×2400` / `1080×2640`) into a `360`-unit logical SVG coordinate space, restore non-mutating `.parent` links on JSON trees for `WebView` containment/clipping/password masking, clip per-node text to its bounding rect, and render metadata-only `sys` and `ime` windows as styled bands.
+- **Portal Schematic vs. Bounds & modal switching (`SS-FIX-03`):** Add hollow dashed wireframe CSS for `.screen-preview-bounds` and allow in-dialog mode links (`href`) to reload the snapshot modal fragment in place while preserving `returnFocus`.
+- **Android child preview (`SS-FIX-04`):** Exclude `sys`/`ime` bands and parent-child containment from `overlapHalos` in `ScreenPreviewCanvas.kt` and read `MaterialTheme.colorScheme` for native dark-mode support.
+
 ### Package release gates for updater installs (R9-UP-01..03)
 
 - Every PackageInstaller submission now runs an ordered, fail-closed gate pipeline before commit: the signed `entry.jar`/index origin, the Rekor SET, the RFC 6962 inclusion proof against a signed tree head, and the compiled policy (signer allowlist, digest binding, monotonic version). A missing, tampered, stale, mis-signed or non-matching package is refused with a distinct gate and reason, and the session is abandoned.
