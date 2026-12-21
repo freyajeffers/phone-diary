@@ -1,5 +1,12 @@
 ## [Unreleased]
 
+### Gradle CI lockdown: wrapper pin, read-only cache, pinned diffoscope (KB-S0-5A1 / S0-5)
+
+- `setup-gradle` now runs behind an explicit wrapper pin in the Android job: `validate-wrappers: true` compares the wrapper with Gradle's published checksums *for the declared version*, so a wrapper jar and a properties file swapped together to an older release would validate. `tools/release-guard.sh` names the one jar this repository ships, and `tools/test-ci-config.sh` fails if the step is dropped or moved after `setup-gradle`.
+- `cache-read-only` is `github.ref != 'refs/heads/master'` on every `setup-gradle` job (`ci.yml` android and reproducible, `codeql.yml`), so only master writes the shared Gradle cache and a pull request or tag build restores it read-only.
+- diffoscope is pinned instead of resolved from the runner image: `DIFFOSCOPE_VERSION`/`DIFFOSCOPE_PACKAGES` in `tools/reproducible_build.py` name version 259 and the SHA-256 of both packages, `tools/install_diffoscope.py` installs only archives that match, and `--diffoscope require` refuses any other version. The job prints and records the version it used.
+- The reproducibility gate supplies its own public-only backend URL and anon key fixtures: the release configuration refuses empty ones, so CI (which has no release.env) failed at configuration time while a machine that had one built against a real backend.
+
 ### Android accessibility fixes
 
 - Give disabled action buttons an explicit high-contrast container/content pair in every theme instead of Material's low-contrast alpha overlay.
