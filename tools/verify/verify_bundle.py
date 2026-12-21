@@ -12,6 +12,15 @@ Every number on the cover sheet comes from `Derived`, which is filled only from 
 passed verification. The bundle's own `summary` is never read — `fixtures/bundles.json` has a
 `summary_lie` case whose cover sheet must be identical to the honest one, and the test asserts
 exactly that.
+
+Two documents are called "bundle" here, and this CLI reads both: that `verify-bundle.json`
+(verified by `bundle.py`) and a *witness bundle* -- the dead-man monitor's own evidence, as a
+directory or zip of `checkpoints/<family>/chk_<012d>.json` objects, the write token's bucket
+policy and the parent's `last_ok.json`. The witness bundle is verified by `witness_bundle.py`,
+which validates every checkpoint against the contract's schema, checks WORM slot discipline
+and the token scope, and recomputes the RED P0 classification from the checkpoint stream:
+
+    python3 tools/verify/verify_bundle.py tools/verify/fixtures/witness/valid
 """
 
 from __future__ import annotations
@@ -20,6 +29,7 @@ import argparse
 import hashlib
 import json
 import sys
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -27,6 +37,7 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parent / "witness"))
 
 import bundle as bundle_module  # noqa: E402
+import witness_bundle as witness_module  # noqa: E402
 
 EXIT_VERIFIED = 0
 EXIT_FINDING = 1
@@ -246,9 +257,39 @@ def cover_sheet_pdf(result: bundle_module.Result, bundle_digest: str) -> bytes:
     return bytes(out)
 
 
+def _print_witness_report(result: witness_module.Result, source: str) -> None:
+    """The witness bundle's report: a verdict, each check with its reason, then findings."""
+    print(f"{'PASS' if result.ok else 'FAIL'}  {source}  (witness bundle, {result.kind or 'unreadable'})")
+    if result.family:
+        print(f"  family         {result.family}")
+    print(f"  checkpoints    {result.checkpoints} (#{result.lowest}-#{result.highest})")
+    severity = result.severity
+    print(
+        f"  RED P0         recomputed {severity.recomputed}, declared {severity.declared or 'nothing'}"
+        f"{' -- confirmed' if severity.confirmed else ''}"
+    )
+    if severity.reasons:
+        print(f"                 from {', '.join(severity.reasons)}")
+    for check in result.checks:
+        reason = f"  {check.reason}" if check.reason else ""
+        print(f"  [{check.status}] {check.name:<14}{reason}")
+    for finding in result.findings:
+        print(f"  {finding.code}: {finding.sentence()} [{finding.detail}]")
+
+
+def _witness_argument(path: str) -> bool:
+    """Is this path a witness bundle (a directory, or a zip) rather than a JSON document?"""
+    target = Path(path).expanduser()
+    if target.is_dir():
+        return True
+    if target.is_file() and zipfile.is_zipfile(target):
+        return True
+    return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("bundle", help="path to verify-bundle.json")
+    parser.add_argument("bundle", help="path to verify-bundle.json, or to a witness bundle directory/zip")
     parser.add_argument("--json", action="store_true", dest="as_json", help="print the result as JSON")
     parser.add_argument("--min-checkpoint-seq", type=int, default=None, help="out-of-band floor")
     parser.add_argument("--last-ok", default=None, help="the parent monitor's last_ok.json, for the floor")
@@ -259,6 +300,22 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     import datetime as dt
+
+    if _witness_argument(args.bundle):
+        if args.cover_sheet or args.pdf:
+            print("verify_bundle: the cover sheet is for a verify-bundle.json, not a witness bundle", file=sys.stderr)
+            return EXIT_UNREADABLE
+        loaded = witness_module.load_bundle(args.bundle)
+        result = witness_module.verify_witness_bundle(
+            loaded,
+            min_checkpoint_seq=args.min_checkpoint_seq,
+            last_ok_path=args.last_ok,
+        )
+        if args.as_json:
+            print(json.dumps(result.as_dict(), indent=2, sort_keys=True))
+        else:
+            _print_witness_report(result, args.bundle)
+        return EXIT_VERIFIED if result.ok else EXIT_FINDING
 
     try:
         payload = Path(args.bundle).read_bytes()

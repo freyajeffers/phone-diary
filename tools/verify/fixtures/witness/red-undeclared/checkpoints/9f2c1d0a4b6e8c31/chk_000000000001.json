@@ -1,0 +1,22 @@
+{
+  "anchored_at": "2026-12-13T15:00:00Z",
+  "audit_head_hash": "5689fc411674474e30c75be00391d6c22be846358a7dd3baf05c288f66e0864b",
+  "audit_seq": 102,
+  "checkpoint_seq": 1,
+  "daily_counts": [
+    {
+      "day": "2026-12-13",
+      "events": 3
+    }
+  ],
+  "device_batch_heads": [],
+  "device_chains_merkle_root": "6395c78bb5ec3bb72ea11d09dbc2a8d0fbe6599c5d5f8ba7bd94f00a7a05c4d2",
+  "family_id_sha256": "9f2c1d0a4b6e8c31",
+  "latest_policy_sha256": "823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812",
+  "membership_set_sha256": "17373ca1c7634a4be4a13861a891abd975ec916caab8f3dcf5142fa4997d0b96",
+  "prev_checkpoint_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "rekor_entry_uuid": "fixture-uuid-1",
+  "rekor_log_index": 148291001,
+  "rekor_status": "anchored",
+  "v": 2
+}

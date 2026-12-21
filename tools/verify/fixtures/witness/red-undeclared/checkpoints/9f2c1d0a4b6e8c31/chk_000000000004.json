@@ -1,0 +1,36 @@
+{
+  "anchored_at": "2026-12-13T18:00:00Z",
+  "audit_head_hash": "b84ea48faacf13a1f8ff12f7483659e94fb5abdd8e7e894020570c78630cd981",
+  "audit_seq": 108,
+  "checkpoint_seq": 4,
+  "daily_counts": [
+    {
+      "day": "2026-12-13",
+      "events": 12
+    }
+  ],
+  "device_batch_heads": [
+    {
+      "device_id_sha256": "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb",
+      "last_batch_sha256": "f3a1b852a7774425faa9e4fa1cd8f312f557bcb1a2cd22d256b241a802acba2a",
+      "last_sync_seq": 9
+    },
+    {
+      "device_id_sha256": "bfd79bee5730679daae2cb9af1636d0446509838c2474fffb5247d92ed89aa6c",
+      "last_batch_sha256": "4eb805ab4fdf3fb563bc762dc8d075cfd6d8981ce3eb65adb8963643322c701c",
+      "last_sync_seq": 9
+    }
+  ],
+  "device_chains_merkle_root": "90f1fb1ef62855d4e3ffb17b97a42864a9bd34c42f0d8b5d979d5bd7c162aad3",
+  "emergency_stop_devices": [
+    "dd5e8641af47e250fe2bdb2b4e4d0cb910154cee5c4122d814b5b7ce6b78f3bb"
+  ],
+  "family_id_sha256": "9f2c1d0a4b6e8c31",
+  "latest_policy_sha256": "823412d1eacb67956220e532959f0104603057c88704863ca38e7cd188fda812",
+  "membership_set_sha256": "17373ca1c7634a4be4a13861a891abd975ec916caab8f3dcf5142fa4997d0b96",
+  "prev_checkpoint_sha256": "cee8fa2bd598ca76b76f4fea6b13fcfb4ad036ace71e8e1ef772fa90623cbb7f",
+  "rekor_entry_uuid": "fixture-uuid-4",
+  "rekor_log_index": 148291004,
+  "rekor_status": "anchored",
+  "v": 2
+}
