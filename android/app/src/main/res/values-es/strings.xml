@@ -61,7 +61,8 @@
     <string name="screen_preview_raw_data_description">Mostrar los datos capturados como JSON sin procesar</string>
     <string name="screen_preview_app_label">App</string>
     <string name="screen_preview_timestamp_label">Capturada</string>
-    <string name="screen_preview_expires_label">Caduca</string>
+    <string name="screen_preview_expires_label">Caduca %1$s</string>
+    <string name="screen_preview_screen_text_label">Texto de pantalla</string>
     <string name="screen_preview_no_text">No se capturó texto de pantalla.</string>
     <string name="screen_preview_text_truncated">El texto de pantalla se recortó.</string>
     <string name="screen_preview_unknown_app">App desconocida</string>

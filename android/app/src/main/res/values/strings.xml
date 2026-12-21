@@ -80,7 +80,8 @@
     <string name="screen_preview_raw_data_description">Show the captured data as raw JSON</string>
     <string name="screen_preview_app_label">App</string>
     <string name="screen_preview_timestamp_label">Captured</string>
-    <string name="screen_preview_expires_label">Expires</string>
+    <string name="screen_preview_expires_label">Expires %1$s</string>
+    <string name="screen_preview_screen_text_label">Screen text</string>
     <string name="screen_preview_no_text">No screen text was captured.</string>
     <string name="screen_preview_text_truncated">Screen text was truncated.</string>
     <string name="screen_preview_unknown_app">Unknown app</string>

@@ -17,6 +17,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -491,6 +492,7 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
     var selectedLoading by remember { mutableStateOf(false) }
     var selectedError by remember { mutableStateOf(false) }
     var selectedExpired by remember { mutableStateOf(false) }
+    var rawPreview by remember { mutableStateOf(false) }
     val saveCopy =
         rememberLauncherForActivityResult(
             ActivityResultContracts.CreateDocument("text/csv"),
@@ -653,10 +655,13 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
                     SecureDialogWindow()
                     ScreenPreviewFullScreenBody(
                         selected = selectedPreview,
+                        raw = rawPreview,
+                        onRawChange = { rawPreview = it },
                         onBack = {
                             selectedPreview = null
                             selectedError = false
                             selectedExpired = false
+                            rawPreview = false
                         },
                     )
                 }
@@ -706,6 +711,7 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
                             selectedPreview = null
                             selectedError = false
                             selectedExpired = false
+                            rawPreview = false
                         },
                     )
                 },
@@ -723,6 +729,8 @@ private fun DiaryCopyCard(enrollment: Enrollment) {
 @Composable
 private fun ScreenPreviewFullScreenBody(
     selected: ScreenSnapshot?,
+    raw: Boolean,
+    onRawChange: (Boolean) -> Unit,
     onBack: () -> Unit,
 ) {
     if (selected == null) return
@@ -731,16 +739,56 @@ private fun ScreenPreviewFullScreenBody(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         TextAction(label = stringResource(R.string.screen_previews_heading), onClick = onBack)
+        // The same two views the parent's portal offers. The toggle only changes how the
+        // already-fetched payload is drawn; neither branch writes it anywhere.
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PdSecondaryButton(
+                label = stringResource(R.string.screen_preview_schematic),
+                onClick = { onRawChange(false) },
+            )
+            PdSecondaryButton(
+                label = stringResource(R.string.screen_preview_raw_data),
+                onClick = { onRawChange(true) },
+            )
+        }
         Box(
             modifier = Modifier.fillMaxWidth().weight(1f),
             contentAlignment = Alignment.Center,
         ) {
-            ScreenPreviewCanvas(
-                snapshot = selected.schematic,
-                modifier = Modifier.fillMaxSize(),
-            )
+            if (raw) {
+                Column(
+                    modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = selected.snapshot.verbatimJson(),
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Text(
+                        text = stringResource(R.string.screen_preview_screen_text_label),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                    Text(
+                        text =
+                            selected.screenText.ifBlank {
+                                stringResource(R.string.screen_preview_no_text)
+                            },
+                        modifier = Modifier.fillMaxWidth(),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    if (selected.truncated) {
+                        Text(stringResource(R.string.screen_preview_text_truncated))
+                    }
+                }
+            } else {
+                ScreenPreviewCanvas(
+                    snapshot = selected.schematic,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
         }
-        Text(stringResource(R.string.screen_preview_canvas_description))
+        if (!raw) Text(stringResource(R.string.screen_preview_canvas_description))
         selected.expiresAtMillis?.let { expires ->
             Text(
                 stringResource(
