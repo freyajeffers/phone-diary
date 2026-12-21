@@ -30,8 +30,14 @@ set -uo pipefail
 
 # The app signing key recorded in docs/08-release-engineering.md §20.4a.
 # tools/build-release.sh compares the APK against the keystore actually used; this
-# constant compares it against the published identity. Both must agree.
-PINNED_SIGNER_SHA256=4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723
+# constant compares it against the published identity. Both must agree. The value is
+# read out of tools/signing-allowlist.json rather than written again here, so the pin
+# has one source; tools/check-signing-allowlist.py proves the two agree.
+PINNED_SIGNER_SHA256=$(python3 - "$(cd "$(dirname "$0")" && pwd)/signing-allowlist.json" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1], encoding="utf-8"))["packages"]["com.jeffers.phonediary"])
+PY
+)
 PACKAGE=com.jeffers.phonediary
 ADMIN_RECEIVER=$PACKAGE.admin.PhoneDiaryAdmin
 USER_ADMIN_RECEIVER=$PACKAGE.admin.UserSpaceAdmin

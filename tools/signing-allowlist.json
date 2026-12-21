@@ -1,0 +1,8 @@
+{
+  "schema": "pd-signing-allowlist-v1",
+  "comment": "The only signing certificates this project accepts, per package. Read by the Android updater (SigningAllowlist.kt), the release scripts (tools/build-release.sh, tools/verify-published.sh, tools/verify-dpc-manifest.sh), the F-Droid watcher pin and the portal release-gate page. tools/check-signing-allowlist.py holds every reader to this file; a digest recorded anywhere else is a copy that can disagree.",
+  "packages": {
+    "com.jeffers.phonediary": "4f7bdc2092c4856fec465f97c36afe703fbea2473d6328e0887e50a40b8d7723",
+    "com.jeffers.pantrycraft": "3dc21064c2dfbea69d65c5bee7aba930adf085b3d80abe3b478987d7324cd914"
+  }
+}
