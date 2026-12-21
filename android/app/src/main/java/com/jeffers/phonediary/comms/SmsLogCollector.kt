@@ -68,21 +68,12 @@ object SmsLogCollector {
     ): Int =
         synchronized(lock) {
             if (emergencyStopActive || !CollectionGateStore.isOpen(context)) return 0
-            val policy = PolicyStore(context)
-            val required = policy.requiredCategories()
-            val wantMeta =
-                ("sms_metadata" in required || "sms_text" in required) &&
-                    ConsentPreferences(context).categoryOptedIn("sms_metadata") &&
-                    CollectionGate.allows("sms_metadata")
-            val wantBody =
-                "sms_text" in required &&
-                    ConsentPreferences(context).categoryOptedIn("sms_text") &&
-                    CollectionGate.allows("sms_text")
+            val wantMeta = mayCollect(context, "sms_metadata")
+            val wantBody = mayCollect(context, "sms_text")
             if (!wantMeta) return 0
-            val hasPermission =
-                ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) ==
-                    PackageManager.PERMISSION_GRANTED
-            if (!hasPermission) {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_SMS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
                 return 0
             }
 
@@ -90,23 +81,13 @@ object SmsLogCollector {
             val lastDateMs =
                 cursorValue(watermarks, KEY_LAST_SMS_DATE_MS, System.currentTimeMillis() - 15 * 60 * 1000L)
             val lastId = cursorValue(watermarks, KEY_LAST_SMS_ID, -1L)
-            var maxDateMs = lastDateMs
-            var maxId = lastId
+            var watermark = lastDateMs to lastId
             var count = 0
-
-            val projection =
-                arrayOf(
-                    Telephony.Sms._ID,
-                    Telephony.Sms.ADDRESS,
-                    Telephony.Sms.TYPE,
-                    Telephony.Sms.DATE,
-                    Telephony.Sms.BODY,
-                )
 
             context.contentResolver
                 .query(
                     Telephony.Sms.CONTENT_URI,
-                    projection,
+                    PROJECTION,
                     "(${Telephony.Sms.DATE} > ?) OR (${Telephony.Sms.DATE} = ? AND ${Telephony.Sms._ID} > ?)",
                     arrayOf(lastDateMs.toString(), lastDateMs.toString(), lastId.toString()),
                     "${Telephony.Sms.DATE} ASC, ${Telephony.Sms._ID} ASC",
@@ -124,48 +105,88 @@ object SmsLogCollector {
                         val address = cursor.getString(idxAddress).orEmpty()
 
                         // Advance composite watermark even on silently-dropped crisis lines (zero tip-off marker).
-                        val advanced = advanceCommsWatermark(maxDateMs, maxId, dateMs, rowId)
-                        maxDateMs = advanced.first
-                        maxId = advanced.second
+                        watermark = advanceCommsWatermark(watermark.first, watermark.second, dateMs, rowId)
                         if (isCrisisAddress(address)) continue
 
-                        val direction =
-                            when (cursor.getInt(idxType)) {
-                                Telephony.Sms.MESSAGE_TYPE_INBOX -> "incoming"
-                                Telephony.Sms.MESSAGE_TYPE_SENT -> "outgoing"
-                                else -> "other"
-                            }
-                        val safeBody = if (wantBody) redactOtp(cursor.getString(idxBody).orEmpty()).take(500) else null
-                        val observed = Instant.ofEpochMilli(dateMs).toString()
-                        val recorded = Instant.now().toString()
                         store.append(
-                            DeviceEvent(
-                                eventId = UUID.randomUUID().toString(),
-                                eventType = if (wantBody) "SMS_MESSAGE" else "SMS_METADATA",
-                                observedAt = observed,
-                                recordedAt = recorded,
-                                payload =
-                                    buildJsonObject {
-                                        put("direction", direction)
-                                        put("address", address)
-                                        if (safeBody != null) put("text", safeBody)
-                                    },
+                            smsEvent(
+                                dateMs = dateMs,
+                                address = address,
+                                type = cursor.getInt(idxType),
+                                body = cursor.getString(idxBody).orEmpty(),
+                                wantBody = wantBody,
                             ),
                         )
                         count++
                     }
                 }
 
-            if (maxDateMs != lastDateMs || maxId != lastId) {
+            if (watermark != (lastDateMs to lastId)) {
                 watermarks.put(
                     mapOf(
-                        KEY_LAST_SMS_DATE_MS to maxDateMs.toString(),
-                        KEY_LAST_SMS_ID to maxId.toString(),
+                        KEY_LAST_SMS_DATE_MS to watermark.first.toString(),
+                        KEY_LAST_SMS_ID to watermark.second.toString(),
                     ),
                 )
             }
             count
         }
+
+    /** The projection every SMS read uses; column indices come from it. */
+    private val PROJECTION =
+        arrayOf(
+            Telephony.Sms._ID,
+            Telephony.Sms.ADDRESS,
+            Telephony.Sms.TYPE,
+            Telephony.Sms.DATE,
+            Telephony.Sms.BODY,
+        )
+
+    /** True when the policy requires the category, the parent opted in, and the gate allows it. */
+    private fun mayCollect(
+        context: Context,
+        category: String,
+    ): Boolean {
+        val required = PolicyStore(context).requiredCategories()
+        // Metadata is the carrier for message text: wanting text implies reading metadata.
+        val needed =
+            when (category) {
+                "sms_metadata" -> "sms_metadata" in required || "sms_text" in required
+                else -> category in required
+            }
+        return needed &&
+            ConsentPreferences(context).categoryOptedIn(category) &&
+            CollectionGate.allows(category)
+    }
+
+    /** One diary row for a single SMS, with the body redacted or omitted per policy. */
+    private fun smsEvent(
+        dateMs: Long,
+        address: String,
+        type: Int,
+        body: String,
+        wantBody: Boolean,
+    ): DeviceEvent {
+        val direction =
+            when (type) {
+                Telephony.Sms.MESSAGE_TYPE_INBOX -> "incoming"
+                Telephony.Sms.MESSAGE_TYPE_SENT -> "outgoing"
+                else -> "other"
+            }
+        val safeBody = if (wantBody) redactOtp(body).take(500) else null
+        return DeviceEvent(
+            eventId = UUID.randomUUID().toString(),
+            eventType = if (wantBody) "SMS_MESSAGE" else "SMS_METADATA",
+            observedAt = Instant.ofEpochMilli(dateMs).toString(),
+            recordedAt = Instant.now().toString(),
+            payload =
+                buildJsonObject {
+                    put("direction", direction)
+                    put("address", address)
+                    if (safeBody != null) put("text", safeBody)
+                },
+        )
+    }
 
     private fun cursorValue(
         store: CommsWatermarkStore,

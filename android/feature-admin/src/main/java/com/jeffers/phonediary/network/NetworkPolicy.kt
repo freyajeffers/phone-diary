@@ -356,6 +356,7 @@ private fun fallbackToOpportunistic(context: Context) {
         )
         return
     }
+    val (nextWindowStart, nextCount) = fallbackWindow(now, windowStarted, count)
     context
         .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         .edit()
@@ -363,8 +364,8 @@ private fun fallbackToOpportunistic(context: Context) {
         .putBoolean(FALLBACK_ACTIVE, true)
         // The ceiling is measured from here, on a clock the network cannot move.
         .putLong(FALLBACK_STARTED, now)
-        .putLong(FALLBACK_WINDOW_STARTED, if (now - windowStarted >= PrivateDnsManager.FALLBACK_WINDOW_MS) now else windowStarted)
-        .putInt(FALLBACK_COUNT, if (now - windowStarted >= PrivateDnsManager.FALLBACK_WINDOW_MS) 1 else count + 1)
+        .putLong(FALLBACK_WINDOW_STARTED, nextWindowStart)
+        .putInt(FALLBACK_COUNT, nextCount)
         // A downgrade the network caused is a captive-portal window, not a parent's: the
         // budget a break-glass pause left behind would otherwise outlive its own code.
         .remove(FALLBACK_BUDGET)
@@ -375,6 +376,18 @@ private fun fallbackToOpportunistic(context: Context) {
     )
     enqueuePrivateDnsRestore(context)
 }
+
+/** The (window start, count) a fallback should record: a fresh window once the old one expired. */
+private fun fallbackWindow(
+    now: Long,
+    windowStarted: Long,
+    count: Int,
+): Pair<Long, Int> =
+    if (now - windowStarted >= PrivateDnsManager.FALLBACK_WINDOW_MS) {
+        now to 1
+    } else {
+        windowStarted to count + 1
+    }
 
 private fun restoreConfiguredHost(context: Context): Boolean {
     val preferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

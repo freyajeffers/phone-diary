@@ -48,11 +48,12 @@ object DialerPackages {
         val systemPackages = systemPackages(context.packageManager)
         return admittedHandlers(
             telecomDialer = defaultDialer,
-            dialHandlers = runCatching {
-                context.packageManager
-                    .queryIntentActivities(Intent("android.intent.action.CALL_EMERGENCY"), 0)
-                    .mapNotNull { it.activityInfo?.packageName }
-            }.getOrDefault(emptyList()),
+            dialHandlers =
+                runCatching {
+                    context.packageManager
+                        .queryIntentActivities(Intent("android.intent.action.CALL_EMERGENCY"), 0)
+                        .mapNotNull { it.activityInfo?.packageName }
+                }.getOrDefault(emptyList()),
             systemPackages = systemPackages,
         )
     }

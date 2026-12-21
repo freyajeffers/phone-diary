@@ -331,6 +331,9 @@ class EmergencyStopStore(
     companion object {
         private const val TAG = "PD_EMERGENCY_STOP"
 
-        fun forContext(context: Context): EmergencyStopStore = EmergencyStopStore(EmergencyStopCollection.fileFor(context))
+        fun forContext(context: Context): EmergencyStopStore {
+            val file = EmergencyStopCollection.fileFor(context)
+            return EmergencyStopStore(file)
+        }
     }
 }

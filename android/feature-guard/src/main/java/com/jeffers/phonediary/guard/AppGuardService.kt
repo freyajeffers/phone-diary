@@ -211,15 +211,17 @@ class AppGuardService : AccessibilityService() {
      * and re-checks the limit while the same app is still on screen.
      */
     private val tickHandler = Handler(Looper.getMainLooper())
+
     /** Re-check after Home/PiP/Bubble transitions settle in the window manager. */
-    private val delayedPaneRecheck = Runnable {
-        sidePanes.reconcile(
-            currentPackage,
-            trackablePane,
-            SystemClock.elapsedRealtime(),
-            emitEndedEvents = true,
-        )
-    }
+    private val delayedPaneRecheck =
+        Runnable {
+            sidePanes.reconcile(
+                currentPackage,
+                trackablePane,
+                SystemClock.elapsedRealtime(),
+                emitEndedEvents = true,
+            )
+        }
 
     private val budgetTick =
         object : Runnable {

@@ -453,7 +453,8 @@ class PhoneDiaryApi(
         val value =
             try {
                 Json.parseToJsonElement(response)
-            } catch (error: Exception) {
+            } catch (error: IllegalArgumentException) {
+                // SerializationException (malformed JSON) is an IllegalArgumentException.
                 throw ApiException(ApiError.UNKNOWN, "fetch commands returned invalid JSON", cause = error)
             }
         return value.jsonArray.mapNotNull { it as? JsonObject }
@@ -520,7 +521,8 @@ class PhoneDiaryApi(
         val response = request("POST", "/rest/v1/rpc/$name", params.toString(), requireSessionToken())
         return try {
             Json.parseToJsonElement(response).jsonObject
-        } catch (error: Exception) {
+        } catch (error: IllegalArgumentException) {
+            // SerializationException (malformed JSON) is an IllegalArgumentException.
             throw ApiException(ApiError.UNKNOWN, "RPC $name returned invalid JSON", cause = error)
         }
     }
@@ -697,12 +699,7 @@ class PhoneDiaryApi(
             throw ApiException(ApiError.UNKNOWN, reason)
         }
         val target = URL(baseUrl.trimEnd('/') + path)
-        val connection =
-            (target.openConnection() as? HttpURLConnection)
-                ?: throw ApiException(ApiError.UNKNOWN, "backend did not provide an HTTP connection")
-        if (target.protocol.equals("https", ignoreCase = true) && connection !is HttpsURLConnection) {
-            throw ApiException(ApiError.UNKNOWN, "HTTPS backend did not provide an HttpsURLConnection")
-        }
+        val connection = openHttpConnection(target)
         connection.apply {
             requestMethod = method
             connectTimeout = timeoutMillis
@@ -869,6 +866,20 @@ private fun decodeScreenSnapshot(element: JsonElement): ScreenSnapshot {
 private fun JsonObject.requiredSnapshotString(name: String): String =
     this[name]?.jsonPrimitive?.content
         ?: throw IllegalArgumentException("missing $name")
+
+/**
+ * Opens [target] as an HTTP connection, refusing a backend that hands back anything
+ * else, or plain HTTP where HTTPS was asked for.
+ */
+private fun openHttpConnection(target: URL): HttpURLConnection {
+    val connection =
+        (target.openConnection() as? HttpURLConnection)
+            ?: throw ApiException(ApiError.UNKNOWN, "backend did not provide an HTTP connection")
+    if (target.protocol.equals("https", ignoreCase = true) && connection !is HttpsURLConnection) {
+        throw ApiException(ApiError.UNKNOWN, "HTTPS backend did not provide an HttpsURLConnection")
+    }
+    return connection
+}
 
 private fun JsonObject.optionalSnapshotString(name: String): String? {
     val value = this[name]?.jsonPrimitive?.contentOrNull

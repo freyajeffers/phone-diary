@@ -264,7 +264,10 @@ class CollectionGateStore(
     }
 
     /** The gate's answer, failing closed when the record cannot be read. */
-    fun decision(nowMs: Long = System.currentTimeMillis()): CollectionGate.Verdict = CollectionGate.evaluate({ verdict(nowMs) }, nowMs)
+    fun decision(nowMs: Long = System.currentTimeMillis()): CollectionGate.Verdict {
+        val read = { verdict(nowMs) }
+        return CollectionGate.evaluate(read, nowMs)
+    }
 
     fun state(nowMs: Long = System.currentTimeMillis()): CollectionGateState {
         val verdict =
@@ -362,7 +365,10 @@ class CollectionGateStore(
         )
     }
 
-    private fun stoppedUnreadable(): CollectionGateState = CollectionGateState(stopped = true, reason = CollectionGate.REASON_UNREADABLE)
+    private fun stoppedUnreadable(): CollectionGateState {
+        val reason = CollectionGate.REASON_UNREADABLE
+        return CollectionGateState(stopped = true, reason = reason)
+    }
 
     private data class Legacy(
         val signals: List<StopSignal> = emptyList(),
