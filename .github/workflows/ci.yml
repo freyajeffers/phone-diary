@@ -623,6 +623,16 @@ jobs:
       - name: Witness monitor (checks, state, object-lock and write-token posture, SigV4)
         run: python3 tools/witness/test_deadman_monitor.py
 
+      # The monitor and the append-only client against a live S3-compatible endpoint on
+      # loopback: real SigV4 (a wrong signature is refused), write-once storage (a second
+      # write to a slot is 412), Object Lock headers, a scoped bucket policy. The whole
+      # run is simulated: three chained checkpoints, a missed dead-man signal that must be
+      # RED and delivered inside quiet hours, a duplicate-slot write, a restart with the
+      # state file lost, a tampered object, and every produced chk_*.json validated
+      # against the contract's schema.
+      - name: Witness drill (simulated run, WORM checkpoints over HTTP)
+        run: python3 tools/witness/drill_worm_checkpoints.py
+
       # The normative contract document against the code it describes: docs/specs/
       # KB-S0-5A2-contract.md names every alert code, threshold and finding both verifiers
       # can emit, and this test fails when either side moves without the other.

@@ -321,6 +321,7 @@ for command in (
     "deploy/test_stack_firewall.py",
     "node --test tools/ops/test_worker_token.mjs",
     "node --test tools/witness/anchor-chains.test.mjs",
+    "python3 tools/witness/drill_worm_checkpoints.py",
     "bash tools/ops/test_status.sh",
     # The v1.0.0 launch gate's definition check and its own negative controls: a dropped
     # checklist row or a ledger that no longer parses must fail a pull request, not only

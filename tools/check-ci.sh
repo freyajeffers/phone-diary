@@ -402,6 +402,17 @@ else
   python3 tools/witness/test_witnessing_contract.py || true
   witnessing=1
 fi
+# The simulated run: a real S3-compatible endpoint on loopback (SigV4 verified, write-once
+# enforced), checkpoints appended by the real worm_put client, ticks run by the real monitor
+# CLI, and every resulting chk_*.json validated against the contract's schema. The unit
+# tests prove each check fires; this proves the pieces are wired to each other.
+if python3 tools/witness/drill_worm_checkpoints.py >"${TMPDIR:-/tmp}/pd-witness-drill.log" 2>&1; then
+  echo "WITNESS DRILL (simulated run against a live endpoint): PASS"
+else
+  echo "WITNESS DRILL (simulated run against a live endpoint): FAIL" >&2
+  tail -40 "${TMPDIR:-/tmp}/pd-witness-drill.log" || true
+  witnessing=1
+fi
 if python3 tools/verify/test_verify_bundle.py >"${TMPDIR:-/tmp}/pd-verify-tests.log" 2>&1; then
   echo "OFFLINE VERIFIER (python): PASS — $(sed -n 's/^Ran \([0-9][0-9]*\) tests.*/\1 tests/p' "${TMPDIR:-/tmp}/pd-verify-tests.log" 2>/dev/null | tail -1)"
 else
