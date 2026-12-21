@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-YY9uShCarEJ5uv8oFIOSS7Bq1EUxbY8KXB4q5m4SnSg='; style-src 'sha256-/0XqwUusHZMBricGO7YDMs+K77Cv6PuIoJdtjhHvNeg='; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-rKcGlcMyZEyIxcmbqz+gYNp6Pc4VrhiOYW0eVw7uV4I='; style-src 'sha256-/0XqwUusHZMBricGO7YDMs+K77Cv6PuIoJdtjhHvNeg='; img-src data:; base-uri 'none'; form-action 'none'; connect-src 'none'">
 <title>Phone Diary — standalone verifier</title>
 <style>
 :root { color-scheme: light dark; }* { box-sizing: border-box; }body { font: 16px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; max-width: 56rem; color: #16171a; background: #fbfaf8; }h1 { font-size: 1.5rem; margin: 0 0 .25rem; }h2 { font-size: 1.15rem; margin: 1.6rem 0 .5rem; }h3 { font-size: 1rem; margin: 1.1rem 0 .3rem; }p { margin: .5rem 0; }.meta { color: #52525b; font-size: .85rem; }.verdict { font-size: 1.15rem; font-weight: 600; margin: 1rem 0; }.verdict:empty { display: none; }.link { border: 1px solid #d9d9d9; border-radius: .5rem; padding: .75rem .9rem; margin: .5rem 0; }.link.ok { border-color: #5c8a6b; }.link.fail { border-color: #a4161a; }.link.warn { border-color: #b7791f; }.badge { font-size: .8rem; font-weight: 600; letter-spacing: .02em; }.ok .badge { color: #0b5f33; }.fail .badge { color: #a4161a; }.warn .badge { color: #8a5a00; }code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .85rem; }pre { overflow-x: auto; background: #f1efe9; padding: .5rem .6rem; border-radius: .4rem; }.sas-words { display: flex; flex-wrap: wrap; gap: .4rem; list-style: none; padding: 0; margin: .5rem 0; }.sas-word { font: 600 .95rem ui-monospace, monospace; padding: .2rem .5rem; border: 1px solid #cfcbc0; border-radius: .35rem; font-variant-numeric: tabular-nums; }#pd-drop { border: 2px dashed #b7b3a9; border-radius: .6rem; padding: 1.5rem 1rem; text-align: center; margin: 1rem 0; background: #f4f1ea; }#pd-drop.over { border-color: #0b5f33; background: #eef5ef; }label.pd-pick { display: inline-block; min-height: 48px; line-height: 48px; padding: 0 1.1rem; border-radius: .4rem; background: #16171a; color: #fbfaf8; font-weight: 600; cursor: pointer; }label.pd-pick:focus-within { outline: 3px solid #0b5f33; outline-offset: 2px; }input[type=file] { position: absolute; width: 1px; height: 1px; opacity: 0; }button { min-height: 44px; padding: 0 1rem; border-radius: .4rem; border: 1px solid #16171a; background: transparent; font: inherit; cursor: pointer; }textarea, input[type=text] { width: 100%; font: .85rem ui-monospace, monospace; padding: .4rem; border: 1px solid #b7b3a9; border-radius: .35rem; background: #fff; color: #16171a; }details { margin: .75rem 0; }summary { cursor: pointer; font-weight: 600; }a { color: #1d4ed8; }@media (prefers-color-scheme: dark) {body { color: #f2efe9; background: #16171a; }.meta { color: #a8a8b3; }.link { border-color: #3a3a42; }pre { background: #1f2024; }.sas-word { border-color: #4a4a55; }#pd-drop { background: #1f2024; border-color: #4a4a55; }label.pd-pick { background: #f2efe9; color: #16171a; }button { border-color: #f2efe9; color: inherit; }textarea, input[type=text] { background: #1f2024; color: #f2efe9; border-color: #4a4a55; }a { color: #93c5fd; }}
@@ -118,6 +118,12 @@ async function verifyEd25519(pem, text, signature) {
   if (!key || !sig || sig.length !== 64) return false;
   try { return await crypto.subtle.verify("Ed25519", key, sig, encoder.encode(text)); } catch { return false; }
 }
+// The bytes a batch proof signed: the canonical inventory digest when the proof
+// carries one (a signed inventory report), otherwise the batch hash it received.
+const proofMessage = (proof) =>
+  typeof proof.signed_payload_sha256 === "string" && proof.signed_payload_sha256
+    ? proof.signed_payload_sha256
+    : String(proof.batch_sha256);
 function derToRaw(signature) {
   if (signature.length === 64) return signature;
   if (signature.length < 8 || signature[0] !== 0x30) return null;
@@ -274,10 +280,10 @@ async function verifyBundle(bundle) {
       else {
         if (proof.key_fingerprint && proof.key_fingerprint !== device.key_fingerprint) add(3, "PROOF_KEY_FINGERPRINT", "fail", "batch " + proof.id + " was signed with another key");
         const valid = (proof.algorithm === "ECDSA-P256" || isP256Pem(device.public_key_pem))
-          ? await verifyP256(device.public_key_pem, encoder.encode(String(proof.batch_sha256)), toBytes(proof.proof_signature))
-          : await verifyEd25519(device.public_key_pem, String(proof.batch_sha256), proof.proof_signature);
+          ? await verifyP256(device.public_key_pem, encoder.encode(proofMessage(proof)), toBytes(proof.proof_signature))
+          : await verifyEd25519(device.public_key_pem, proofMessage(proof), proof.proof_signature);
         if (valid) signedBatches += 1;
-        else add(3, "PROOF_SIGNATURE_INVALID", "fail", "batch " + proof.id + ": the device signature does not verify over batch_sha256");
+        else add(3, "PROOF_SIGNATURE_INVALID", "fail", "batch " + proof.id + ": the device signature does not verify over the signed message");
       }
     }
   }

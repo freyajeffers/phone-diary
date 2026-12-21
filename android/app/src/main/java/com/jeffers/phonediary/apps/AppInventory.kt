@@ -123,9 +123,9 @@ object AppInventory {
                     listOf(
                         "PD_DEVICE_APP_ROW_V1",
                         deviceId,
-                        entry.packageName.take(200),
-                        (entry.label.ifEmpty { entry.packageName }).take(120),
-                        entry.versionName.take(60),
+                        entry.packageName.takeCodePoints(200),
+                        (entry.label.ifEmpty { entry.packageName }).takeCodePoints(120),
+                        entry.versionName.takeCodePoints(60),
                         if (entry.isSystem) "1" else "0",
                         if (entry.quarantined) "1" else "0",
                     ).joinToString("|")
@@ -134,6 +134,24 @@ object AppInventory {
         return MessageDigest.getInstance("SHA-256").digest(material.toByteArray()).joinToString("") {
             "%02x".format(it)
         }
+    }
+
+    /**
+     * The first [max] Unicode code points, matching PostgreSQL's `left(text, n)`.
+     *
+     * `String.take` counts UTF-16 code units, so a label one character over the
+     * limit with a supplementary character (an emoji) at the edge would be cut
+     * through the surrogate pair here while the server keeps it whole: the two
+     * digests then disagree and the whole inventory is refused with
+     * PROOF_MISMATCH. Counting code points keeps the client's canonical bytes
+     * equal to the server's for every input.
+     */
+    private fun String.takeCodePoints(max: Int): String {
+        if (max <= 0) return ""
+        if (length <= max) return this
+        val count = codePointCount(0, length)
+        if (count <= max) return this
+        return substring(0, offsetByCodePoints(0, max))
     }
 
     /** The launcher package, resolved once — used to keep "Home" recognisable. */

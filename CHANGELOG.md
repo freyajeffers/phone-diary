@@ -1,5 +1,9 @@
 ## [Unreleased]
 
+### Verification follows the signed inventory message, and truncation counts code points
+- A signed inventory proof signs the canonical inventory digest, not the batch hash the server received. The bundle export (`rpc_verification_bundle_v1`) now carries `signed_payload_sha256`, `algorithm` and `cycle_id` for each proof (`20261221153104`), and `tools/verify-family-chain.mjs` and `tools/verify-standalone/verify.html` verify the signature over the signed message when it is present, falling back to `batch_sha256` for older proofs. Without this every legitimate signed inventory report read as `PROOF_SIGNATURE_INVALID`.
+- `AppInventory.canonicalBatchSha256` truncated fields with `String.take`, which counts UTF-16 code units, while PostgreSQL's `left(text, n)` counts characters. A label at the length limit ending in an emoji was cut mid-surrogate on the phone and kept whole by the server, so the digests disagreed and the server refused the whole inventory with `PROOF_MISMATCH`. It now truncates by code point, with a supplementary-character test against a value the SQL function produced.
+
 ### The portal e2e suite follows the signed-inventory guard, and two stale gates (release-gate repair)
 - The inventory guard (`20261221010000`) accepts a `device_apps` row only when it carries a batch proof's signature material. The e2e harness still inserted rows raw, so `in:chat` lost its resolved label and the tick-list published no new revision. Both fixtures now record a proof through `pd_record_device_batch_proof` and write the row with its signature, scheme, key fingerprint and canonical payload digest.
 - The restore-code redirect has pointed at `#device-restore-code` since `50898095`; the assertion still compared the whole `Location`. It now checks the path and the fragment separately.

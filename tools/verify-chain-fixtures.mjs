@@ -172,12 +172,16 @@ export function buildFixtureSet(options = {}) {
       id: proofOne,
       device_id: deviceId,
       batch_sha256: sha256Hex("batch-one"),
+      // A signed inventory report: the signature is over the canonical inventory
+      // digest, not over the batch hash the server received.
+      signed_payload_sha256: sha256Hex("canonical-inventory-one"),
+      algorithm: "Ed25519",
       envelope_version: 2,
       local_seq_from: 1,
       local_seq_to: 2,
       event_count: 2,
       key_fingerprint: deviceFingerprint,
-      proof_signature: signEd(deviceKey.privateKey, sha256Hex("batch-one")),
+      proof_signature: signEd(deviceKey.privateKey, sha256Hex("canonical-inventory-one")),
       proof_kind: "sync",
       received_text: iso(4000),
     },
@@ -579,7 +583,7 @@ export function variants() {
     const stranger = generateKeyPairSync("ed25519");
     bundle.sync_proofs[0].proof_signature = sign(
       null,
-      Buffer.from(bundle.sync_proofs[0].batch_sha256, "utf8"),
+      Buffer.from(bundle.sync_proofs[0].signed_payload_sha256, "utf8"),
       stranger.privateKey,
     ).toString("base64");
     out["proof-signature-forged"] = {

@@ -66,6 +66,17 @@ class AppInventoryDigestTest {
     }
 
     @Test
+    fun `truncation counts Unicode code points like PostgreSQL's left()`() {
+        // 119 ASCII characters plus one emoji: 120 code points, 121 UTF-16 code units.
+        // `take(120)` would cut the surrogate pair; PostgreSQL keeps the emoji whole.
+        val label = "a".repeat(119) + "\uD83D\uDE00"
+        assertEquals(
+            "2b50c422b217b7059ae7a371ef5c2e3b146b519c0f20f0425bd06c13a222426b",
+            AppInventory.canonicalBatchSha256(device, listOf(entry("com.example.chat", label, "1.2"))),
+        )
+    }
+
+    @Test
     fun `an empty label falls back to the package name, as the server stores it`() {
         assertEquals(
             AppInventory.canonicalBatchSha256(device, listOf(entry("com.example.chat", "", "1.2"))),

@@ -566,14 +566,22 @@ function verifyProofs(bundle, findings) {
         }
         const key = publicKeyFromPem(device.public_key_pem);
         const sig = b64urlBytes(proof.proof_signature);
+        // A signed inventory proof signs the canonical inventory digest, which the
+        // bundle carries as signed_payload_sha256; every other proof signs the batch
+        // hash it received. Verifying the wrong one is how a legitimate report reads
+        // as PROOF_SIGNATURE_INVALID.
+        const message =
+          typeof proof.signed_payload_sha256 === "string" && proof.signed_payload_sha256
+            ? proof.signed_payload_sha256
+            : String(proof.batch_sha256);
         const valid =
           (proof.algorithm === "ECDSA-P256" || key?.asymmetricKeyType === "ec") && sig
-            ? verifyP256(device.public_key_pem, Buffer.from(String(proof.batch_sha256), "utf8"), sig)
-            : verifyEd25519(device.public_key_pem, String(proof.batch_sha256), proof.proof_signature);
+            ? verifyP256(device.public_key_pem, Buffer.from(message, "utf8"), sig)
+            : verifyEd25519(device.public_key_pem, message, proof.proof_signature);
         if (valid) signedBatches += 1;
         else {
           signedFailures += 1;
-          add(findings, 3, "PROOF_SIGNATURE_INVALID", "fail", `batch ${proof.id}: the device signature does not verify over batch_sha256`);
+          add(findings, 3, "PROOF_SIGNATURE_INVALID", "fail", `batch ${proof.id}: the device signature does not verify over ${message === proof.signed_payload_sha256 ? "signed_payload_sha256" : "batch_sha256"}`);
         }
       }
     }
